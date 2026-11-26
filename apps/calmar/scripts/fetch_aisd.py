@@ -18,8 +18,10 @@ The script needs only the Python standard library. It
      refuses an archive that later differs from the recorded one;
   3. unpacks them under OUT/extracted without letting a member escape it;
   4. writes OUT/aisd-summary.json: what the archives contain (folders, file
-     types, image sizes and bit depths) and which scans belong to the
-     published 52-scan test split.
+     types, image sizes and bit depths), which scans belong to the published
+     52-scan test split, how the PNG slices are windowed, which labels the
+     masks use, and the acquisition fields of the DICOM headers (geometry,
+     rescale, window, scanner; never names, identifiers or dates).
 
     python3 scripts/fetch_aisd.py --out ~/data/aisd
     python3 scripts/fetch_aisd.py --out ~/data/aisd --zips ~/Downloads
@@ -39,6 +41,7 @@ import shutil
 import struct
 import sys
 import tarfile
+import zlib
 import urllib.parse
 import urllib.request
 import zipfile
@@ -210,6 +213,217 @@ def describe(path: Path) -> dict:
     return info
 
 
+def png_pixels(path: Path) -> bytes | None:
+    """Pixels of an 8-bit greyscale, non-interlaced PNG, row after row. None for any other PNG."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+    if (depth, colour, interlace) != (8, 0, 0):
+        return None
+    packed, offset = [], 8
+    while offset + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[offset:offset + 8])
+        if kind == b"IDAT":
+            packed.append(data[offset + 8:offset + 8 + length])
+        offset += 12 + length
+    raw = zlib.decompress(b"".join(packed))
+    out = bytearray(width * height)
+    previous = bytes(width)
+    for y in range(height):
+        start = y * (width + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + width])
+        if kind and not any(line) and (kind == 1 or not any(previous)):
+            kind = 0       # an all-zero row over an all-zero row (or a Sub row) decodes to zeros: most mask rows
+        if kind == 1:      # Sub
+            for x in range(1, width):
+                line[x] = (line[x] + line[x - 1]) & 255
+        elif kind == 2:    # Up
+            if any(previous):
+                line = bytearray((a + b) & 255 for a, b in zip(line, previous))
+        elif kind == 3:    # Average
+            left = 0
+            for x in range(width):
+                left = line[x] = (line[x] + ((left + previous[x]) >> 1)) & 255
+        elif kind == 4:    # Paeth
+            left = upper_left = 0
+            for x in range(width):
+                up = previous[x]
+                estimate = left + up - upper_left
+                a, b, c = abs(estimate - left), abs(estimate - up), abs(estimate - upper_left)
+                predictor = left if a <= b and a <= c else up if b <= c else upper_left
+                left = line[x] = (line[x] + predictor) & 255
+                upper_left = up
+        elif kind != 0:
+            return None
+        out[y * width:(y + 1) * width] = line
+        previous = bytes(line)
+    return bytes(out)
+
+
+def scan_folders(top: Path) -> dict[str, Path]:
+    """Scan id -> folder, for folders named by a 7-digit id."""
+    return {p.name: p for p in sorted(top.rglob("*")) if p.is_dir() and re.fullmatch(r"\d{7}", p.name)}
+
+
+def evenly(items: list, count: int) -> list:
+    if count <= 0 or len(items) <= count:
+        return items
+    return [items[round(i * (len(items) - 1) / (count - 1))] for i in range(count)] if count > 1 else items[:1]
+
+
+def inspect_pixels(root: Path, image_scans: int, mask_scans: int) -> dict:
+    """How the image PNGs are windowed and which labels the mask PNGs use, on a spread of scans."""
+    report = {}
+    images = scan_folders(root / "image") if (root / "image").is_dir() else {}
+    masks = scan_folders(root / "mask") if (root / "mask").is_dir() else {}
+    if images:
+        histogram, slices = [0] * 256, 0
+        chosen = evenly(sorted(images), image_scans)
+        for index, scan in enumerate(chosen, 1):
+            print(f"\r  reading image pixels: scan {index}/{len(chosen)}", end="", flush=True)
+            for path in sorted(images[scan].glob("*.png")):
+                pixels = png_pixels(path)
+                if pixels is None:
+                    continue
+                slices += 1
+                for value, n in enumerate(pixels.count(bytes([v])) for v in range(256)):
+                    histogram[value] += n
+        print()
+        total = sum(histogram) or 1
+        inside = histogram[1:255]
+        cumulative, levels = 0, {}
+        for value, n in enumerate(inside, 1):
+            cumulative += n
+            for name, share in (("p05", 0.05), ("p25", 0.25), ("p50", 0.5), ("p75", 0.75), ("p95", 0.95)):
+                if name not in levels and cumulative >= share * (sum(inside) or 1):
+                    levels[name] = value
+        report["image"] = {
+            "scansRead": len(chosen), "slicesRead": slices,
+            "fractionAt0": round(histogram[0] / total, 4), "fractionAt255": round(histogram[255] / total, 4),
+            "distinctValues": sum(1 for n in histogram if n),
+            "percentilesBetween1And254": levels,
+            "histogram16Bins": [round(sum(histogram[i:i + 16]) / total, 4) for i in range(0, 256, 16)],
+        }
+    if masks:
+        labels, per_scan, empty_scans, lesion_slices, slices = Counter(), [], 0, 0, 0
+        chosen = evenly(sorted(masks), mask_scans)
+        only_invisible = 0
+        for index, scan in enumerate(chosen, 1):
+            if index % 10 == 0 or index == len(chosen):
+                print(f"\r  reading mask pixels: scan {index}/{len(chosen)}", end="", flush=True)
+            scan_labels = Counter()
+            for path in sorted(masks[scan].glob("*.png")):
+                pixels = png_pixels(path)
+                if pixels is None:
+                    continue
+                slices += 1
+                found = {value: pixels.count(bytes([value])) for value in set(pixels) if value}
+                lesion_slices += bool(found)
+                scan_labels.update(found)
+            labels.update(scan_labels)
+            lesion = sum(n for value, n in scan_labels.items() if value in (1, 2, 3, 5))
+            per_scan.append(lesion)
+            empty_scans += not scan_labels
+            only_invisible += bool(scan_labels) and set(scan_labels) == {4}
+        print()
+        ordered = sorted(per_scan)
+        report["mask"] = {
+            "scansRead": len(chosen), "slicesRead": slices, "slicesWithAnyLabel": lesion_slices,
+            "labelPixelCounts": {str(value): n for value, n in sorted(labels.items())},
+            "scansWithNoLabel": empty_scans, "scansWithOnlyLabel4Invisible": only_invisible,
+            "lesionPixelsPerScanLabels1235": {"min": ordered[0], "p25": ordered[len(ordered) // 4], "median": ordered[len(ordered) // 2],
+                                               "p75": ordered[3 * len(ordered) // 4], "max": ordered[-1]} if ordered else None,
+        }
+    if images and masks:
+        report["scanIds"] = {"imageOnly": sorted(set(images) - set(masks)), "maskOnly": sorted(set(masks) - set(images)),
+                             "slicesDiffer": sorted(s for s in set(images) & set(masks)
+                                                    if len(list(images[s].glob("*.png"))) != len(list(masks[s].glob("*.png"))))[:20]}
+    return report
+
+
+# Acquisition fields only: no names, identifiers, dates or times are read into the summary.
+DICOM_FIELDS = {
+    (0x0002, 0x0010): "TransferSyntaxUID", (0x0008, 0x0060): "Modality", (0x0008, 0x0070): "Manufacturer",
+    (0x0008, 0x1090): "ManufacturerModelName", (0x0018, 0x0050): "SliceThickness", (0x0018, 0x0060): "KVP",
+    (0x0018, 0x1120): "GantryDetectorTilt", (0x0018, 0x1210): "ConvolutionKernel", (0x0020, 0x0037): "ImageOrientationPatient",
+    (0x0028, 0x0010): "Rows", (0x0028, 0x0011): "Columns", (0x0028, 0x0030): "PixelSpacing",
+    (0x0028, 0x0100): "BitsAllocated", (0x0028, 0x0101): "BitsStored", (0x0028, 0x0103): "PixelRepresentation",
+    (0x0028, 0x1050): "WindowCenter", (0x0028, 0x1051): "WindowWidth",
+    (0x0028, 0x1052): "RescaleIntercept", (0x0028, 0x1053): "RescaleSlope",
+}
+LONG_VR = {b"OB", b"OW", b"OF", b"SQ", b"UT", b"UN", b"OD", b"OL", b"UC", b"UR", b"OV", b"SV", b"UV"}
+
+
+def dicom_fields(path: Path) -> dict | None:
+    """The DICOM_FIELDS of one file (little-endian transfer syntaxes), or None if it is not DICOM."""
+    with path.open("rb") as handle:
+        data = handle.read(1 << 18)
+    if len(data) < 140 or data[128:132] != b"DICM":
+        return None
+    found, offset, explicit = {}, 132, True
+    while offset + 8 <= len(data):
+        group, element = struct.unpack("<HH", data[offset:offset + 4])
+        if group >= 0x7FE0:
+            break
+        in_meta = group == 0x0002
+        if in_meta or explicit:
+            vr = data[offset + 4:offset + 6]
+            if vr in LONG_VR:
+                length, header = struct.unpack("<I", data[offset + 8:offset + 12])[0], 12
+            else:
+                length, header = struct.unpack("<H", data[offset + 6:offset + 8])[0], 8
+        else:
+            vr, length, header = b"", struct.unpack("<I", data[offset + 4:offset + 8])[0], 8
+        start = offset + header
+        if length == 0xFFFFFFFF:  # a sequence of undefined length: skip to its delimiter
+            end = data.find(b"\xfe\xff\xdd\xe0", start)
+            if end < 0:
+                break
+            offset = end + 8
+            continue
+        value = data[start:start + length]
+        name = DICOM_FIELDS.get((group, element))
+        if name:
+            if vr == b"US" or (not vr and name in ("Rows", "Columns", "BitsAllocated", "BitsStored", "PixelRepresentation")):
+                found[name] = struct.unpack("<H", value[:2])[0] if len(value) >= 2 else None
+            else:
+                found[name] = value.decode("ascii", "replace").strip(" \x00")
+            if name == "TransferSyntaxUID":
+                explicit = found[name] != "1.2.840.10008.1.2"
+        offset = start + length
+    return found
+
+
+def inspect_dicom(root: Path, scans: int) -> dict | None:
+    """Acquisition fields across a spread of scans: one header per scan, and files per scan."""
+    top = root / "dicom"
+    if not top.is_dir():
+        return None
+    by_scan: dict[str, list[Path]] = {}
+    for path in top.rglob("*"):
+        if path.is_file() and not path.name.startswith("."):
+            scan = next((part for part in path.relative_to(top).parts if re.fullmatch(r"\d{7}", part)), None)
+            by_scan.setdefault(scan or str(path.parent.relative_to(top)), []).append(path)
+    values: dict[str, Counter] = {}
+    not_dicom, read = 0, 0
+    for scan in evenly(sorted(by_scan), scans):
+        fields = dicom_fields(sorted(by_scan[scan])[len(by_scan[scan]) // 2])
+        if fields is None:
+            not_dicom += 1
+            continue
+        read += 1
+        for name, value in fields.items():
+            values.setdefault(name, Counter())[str(value)] += 1
+    counts = sorted(len(files) for files in by_scan.values())
+    return {
+        "scanFolders": len(by_scan), "headersRead": read, "notDicom": not_dicom,
+        "filesPerScan": {"min": counts[0], "median": counts[len(counts) // 2], "max": counts[-1]} if counts else None,
+        "layoutExample": [str(p.relative_to(root)) for p in sorted(next(iter(by_scan.values())))[:2]] if by_scan else [],
+        "fields": {name: dict(counter.most_common(8)) for name, counter in sorted(values.items())},
+    }
+
+
 def summarise(root: Path) -> dict:
     """What was unpacked: per top-level folder, file types, scan ids and one described example of each type."""
     summary = {}
@@ -247,6 +461,8 @@ def main(argv=None) -> int:
     parser.add_argument("--with-dicom", action="store_true", help="also fetch and unpack the four DICOM archives")
     parser.add_argument("--skip-extract", action="store_true", help="do not unpack; summarise what is already under OUT/extracted")
     parser.add_argument("--accept-changed", action="store_true", help="record a new checksum when an archive differs from the manifest")
+    parser.add_argument("--image-scans", type=int, default=12, help="scans whose image pixels are read for the windowing summary (0 = all; default 12)")
+    parser.add_argument("--mask-scans", type=int, default=0, help="scans whose mask pixels are read for the label summary (0 = all, the default)")
     args = parser.parse_args(argv)
 
     out = args.out.expanduser().resolve()
@@ -289,6 +505,8 @@ def main(argv=None) -> int:
                          "recorded": manifest.get("recorded") or date.today().isoformat(), "checked": date.today().isoformat()})
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
         summary = {"dataset": "AISD", "publishedTestScans": len(TEST_IDS), "folders": summarise(extracted)}
+        summary["pixels"] = inspect_pixels(extracted, args.image_scans, args.mask_scans)
+        summary["dicom"] = inspect_dicom(extracted, 60)
         (out / "aisd-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     except FetchError as error:
         print(f"\n{error}", file=sys.stderr)
@@ -300,6 +518,16 @@ def main(argv=None) -> int:
               f"({info['testScans']} test, {info['trainScans']} train), types {info['fileTypes']}")
         for kind, example in info["examples"].items():
             print(f"    {kind}: {json.dumps({k: v for k, v in example.items() if k != 'path'})}  e.g. {example['path']}")
+    for name in ("pixels", "dicom"):
+        if summary.get(name):
+            print(f"\n{name}:")
+            for key, value in summary[name].items():
+                if isinstance(value, dict) and key in ("image", "mask", "fields"):
+                    print(f"  {key}:")
+                    for inner, detail in value.items():
+                        print(f"    {inner}: {json.dumps(detail)}")
+                else:
+                    print(f"  {key}: {json.dumps(value)}")
     print("\nNon-commercial terms apply. Do not commit or redistribute these files.")
     return 0
 
