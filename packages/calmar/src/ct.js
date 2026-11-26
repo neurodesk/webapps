@@ -1,0 +1,111 @@
+// Hounsfield-unit helpers for the CT route. Pure functions: no DOM, no ONNX.
+//
+// CT differs from MRI in one useful way: intensities are physical. Air is
+// about -1000 HU, cerebrospinal fluid 0 to 15, brain 20 to 45, fresh blood 50
+// to 90 and skull several hundred and more. The models CALMaR already runs
+// (SynthStrip, SynthMorph) normalise by percentiles of the whole volume, so
+// on raw CT the skull and the air set the scale and brain contrast collapses
+// into a few percent of it. These helpers first check that a volume really is
+// in Hounsfield units, then cut it to a soft-tissue window for the models and
+// use the units again to take skull and air out of a brain mask.
+import { connectedComponents3D } from './volume-utils.js';
+import { fillHoles } from './seals.js';
+
+/** Soft-tissue window given to the models, in HU. */
+export const CT_MODEL_WINDOW = Object.freeze({ lo: 0, hi: 100 });
+/** Display window for reading brain parenchyma (level 40, width 80), in HU. */
+export const CT_DISPLAY_WINDOW = Object.freeze({ lo: 0, hi: 80 });
+/** A brain mask keeps voxels inside this range before holes are refilled, in HU. */
+export const CT_BRAIN_RANGE = Object.freeze({ lo: -30, hi: 100 });
+
+/**
+ * Does this volume hold Hounsfield units?
+ *
+ * A head CT in HU has soft tissue between -20 and 100 and dense bone above
+ * 300. Air (below -900) is present unless the scan was skull-stripped or
+ * cropped. Some converters drop the DICOM rescale intercept and store
+ * HU + 1024 (air at 0, brain near 1060); that case is reported with
+ * `offset: 1024` so the caller can ask for a corrected file or subtract it
+ * knowingly. Anything else is `unknown`: never window it as CT.
+ *
+ * Fractions are of a regular sample of voxels.
+ */
+export function hounsfieldEvidence(data, { maxSamples = 200000 } = {}) {
+  const step = Math.max(1, Math.floor(data.length / maxSamples));
+  const count = (shift) => {
+    let n = 0, air = 0, soft = 0, bone = 0, min = Infinity, max = -Infinity;
+    for (let i = 0; i < data.length; i += step) {
+      const v = data[i] - shift;
+      n++;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      if (v <= -900) air++;
+      else if (v >= -20 && v <= 100) soft++;
+      else if (v >= 300) bone++;
+    }
+    return { air: air / n, softTissue: soft / n, bone: bone / n, min, max };
+  };
+  const plausible = (f) => f.softTissue >= 0.05 && f.min >= -4096 && f.max <= 32767
+    && (f.bone >= 0.002 || f.air >= 0.02) && f.max >= 100;
+  const direct = count(0);
+  // Unshifted HU reach below zero (air, fat, noise around CSF). A scan that
+  // never does is either skull-stripped or not in HU, and its values alone
+  // cannot tell which.
+  if (plausible(direct) && direct.min < -20) return { kind: 'hounsfield', offset: 0, ...direct };
+  const shifted = count(1024);
+  if (direct.min >= 0 && plausible(shifted) && shifted.air >= 0.02) {
+    return { kind: 'offset-1024', offset: 1024, ...shifted };
+  }
+  return { kind: 'unknown', offset: 0, ...direct };
+}
+
+/** A copy of `hu` clipped to [lo, hi]. The default is the window the models see. */
+export function windowHounsfield(hu, { lo = CT_MODEL_WINDOW.lo, hi = CT_MODEL_WINDOW.hi } = {}) {
+  if (!(hi > lo)) throw new Error('The window needs hi above lo.');
+  const out = new Float32Array(hu.length);
+  for (let i = 0; i < hu.length; i++) {
+    const v = hu[i];
+    out[i] = v < lo ? lo : v > hi ? hi : v;
+  }
+  return out;
+}
+
+/**
+ * Take skull, air and fat out of a brain mask using the Hounsfield units.
+ *
+ * SynthStrip run on a head CT includes inner skull and sometimes sinus. Bone
+ * and air are unambiguous in HU, so voxels outside [lo, hi] are dropped, the
+ * largest connected piece is kept, and enclosed holes are filled again: a
+ * calcified pineal gland or choroid plexus, or a dense clot, lies inside the
+ * brain and comes back, while skull at the surface does not.
+ *
+ * Returns the trimmed mask and how many voxels it removed.
+ */
+export function trimBrainMaskByHounsfield(mask, hu, dims, { lo = CT_BRAIN_RANGE.lo, hi = CT_BRAIN_RANGE.hi } = {}) {
+  const n = dims[0] * dims[1] * dims[2];
+  if (mask.length !== n || hu.length !== n) throw new Error('The mask and the CT must be on the same grid.');
+  const kept = new Uint8Array(n);
+  let before = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    before++;
+    if (hu[i] >= lo && hu[i] <= hi) kept[i] = 1;
+  }
+  const { labels, numComponents } = connectedComponents3D(kept, dims);
+  let largest = 0;
+  if (numComponents > 0) {
+    const sizes = new Int32Array(numComponents + 1);
+    for (let i = 0; i < n; i++) if (labels[i]) sizes[labels[i]]++;
+    for (let label = 1; label <= numComponents; label++) if (sizes[label] > sizes[largest]) largest = label;
+  }
+  const piece = new Uint8Array(n);
+  if (largest) for (let i = 0; i < n; i++) if (labels[i] === largest) piece[i] = 1;
+  // Refill only what the original mask covered, so the mask never grows.
+  const filled = largest ? fillHoles(piece, dims) : piece;
+  let after = 0;
+  for (let i = 0; i < n; i++) {
+    filled[i] = filled[i] && mask[i] ? 1 : 0;
+    after += filled[i];
+  }
+  return { mask: filled, before, after, removed: before - after };
+}
