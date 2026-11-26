@@ -221,6 +221,30 @@ test('shared Vite development config injects the production shell contract', asy
   assert.match(themed, /data-analytics-href="data:text\/javascript/);
 });
 
+test('the development server serves the automation contract but leaves Vite\'s JSON imports to Vite', async () => {
+  const config = await neurodeskViteConfig({ appId: 'deface' });
+  const plugin = config.plugins.find(({ name }) => name === 'neurodesk-automation-contract');
+  let middleware;
+  plugin.configureServer({ middlewares: { use: handler => { middleware = handler; } } });
+  const request = url => {
+    const response = { headers: {}, body: undefined, setHeader(key, value) { this.headers[key] = value; }, end(body) { this.body = body; } };
+    let passed = false;
+    middleware({ url }, response, () => { passed = true; });
+    return { response, passed };
+  };
+
+  const served = request('/automation.json');
+  assert.equal(served.passed, false);
+  assert.equal(served.response.headers['Content-Type'], 'application/json');
+  assert.equal(typeof JSON.parse(served.response.body), 'object');
+
+  const imported = request('/automation.json?import');
+  assert.equal(imported.passed, true, 'an import of automation.json must reach Vite, which turns it into a module');
+  assert.equal(imported.response.body, undefined);
+
+  assert.equal(request('/index.html').passed, true);
+});
+
 test('composite assembly redirects baked standalone controls to shared root assets', () => {
   const standalone = injectCompositeTheme(document, metadata);
   const composite = injectCompositeTheme(standalone, { ...metadata, standaloneHref: '../standalone.json', componentsHref: '../shell-adapters/components/' });
