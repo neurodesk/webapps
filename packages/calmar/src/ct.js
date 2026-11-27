@@ -59,6 +59,23 @@ export function hounsfieldEvidence(data, { maxSamples = 200000 } = {}) {
   return { kind: 'unknown', offset: 0, ...direct };
 }
 
+/**
+ * The volume as Hounsfield units, or an error when it is not a CT.
+ *
+ * A volume stored as HU + 1024 is corrected and reported in `evidence`; one
+ * whose values do not look like a head CT is refused, because windowing an MRI
+ * as if it were CT would hand the models a flat image.
+ */
+export function toHounsfield(data) {
+  const evidence = hounsfieldEvidence(data);
+  if (evidence.kind === 'unknown') {
+    throw new Error('This image is not in Hounsfield units, so it cannot be read as CT.');
+  }
+  const hu = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i++) hu[i] = data[i] - evidence.offset;
+  return { hu, evidence };
+}
+
 /** A copy of `hu` clipped to [lo, hi]. The default is the window the models see. */
 export function windowHounsfield(hu, { lo = CT_MODEL_WINDOW.lo, hi = CT_MODEL_WINDOW.hi } = {}) {
   if (!(hi > lo)) throw new Error('The window needs hi above lo.');
@@ -108,4 +125,17 @@ export function trimBrainMaskByHounsfield(mask, hu, dims, { lo = CT_BRAIN_RANGE.
     after += filled[i];
   }
   return { mask: filled, before, after, removed: before - after };
+}
+
+/**
+ * What a CT lesion model is given: the windowed image inside the brain mask
+ * and the bottom of the window everywhere else. Skull, scalp, the couch and
+ * the head holder carry no stroke signal and differ between scanners, so they
+ * are removed before the volume is normalised.
+ */
+export function ctModelInput(windowed, brainMask, { lo = CT_MODEL_WINDOW.lo } = {}) {
+  if (windowed.length !== brainMask.length) throw new Error('The CT and the brain mask must be on the same grid.');
+  const out = new Float32Array(windowed.length);
+  for (let i = 0; i < windowed.length; i++) out[i] = brainMask[i] ? windowed[i] : lo;
+  return out;
 }

@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   CT_BRAIN_RANGE,
   CT_MODEL_WINDOW,
+  ctModelInput,
   hounsfieldEvidence,
+  toHounsfield,
   trimBrainMaskByHounsfield,
   windowHounsfield
 } from '../src/ct.js';
@@ -101,4 +103,28 @@ test('a brain mask that leaks into skull and air is trimmed back to brain, keepi
   const none = trimBrainMaskByHounsfield(skull, hu, dims);
   assert.equal(none.after, 0);
   assert.throws(() => trimBrainMaskByHounsfield(new Uint8Array(8), hu, dims), /same grid/);
+});
+
+test('a CT is turned into Hounsfield units and masked to the brain for the lesion model', () => {
+  const { hu, brain } = phantom();
+  const direct = toHounsfield(Int16Array.from(hu));
+  assert.equal(direct.evidence.kind, 'hounsfield');
+  assert.deepEqual(direct.hu, hu);
+  // The rescale intercept was lost: the offset is removed and reported.
+  const shifted = toHounsfield(Int16Array.from(hu, (v) => v + 1024));
+  assert.equal(shifted.evidence.offset, 1024);
+  assert.deepEqual(shifted.hu, hu);
+  // An MRI-like intensity scale is refused, not windowed.
+  assert.throws(() => toHounsfield(Float32Array.from(hu, (v) => (v + 1000) / 4)), /not in Hounsfield units/);
+
+  const windowed = windowHounsfield(hu);
+  const input = ctModelInput(windowed, brain);
+  let outside = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (brain[i]) assert.equal(input[i], windowed[i]);
+    else outside = Math.max(outside, input[i]);
+  }
+  assert.equal(outside, CT_MODEL_WINDOW.lo, 'skull and scalp are gone from the model input');
+  assert.equal(input[at(31, 19, 31)], 75, 'the clot keeps its units');
+  assert.throws(() => ctModelInput(windowed, new Uint8Array(8)), /same grid/);
 });

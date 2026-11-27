@@ -26,6 +26,19 @@ SynthStrip, PCA prealignment and eight-axis SynthStroke test-time augmentation,
 with the same overlap, threshold and component cleanup settings. Preparation
 never approves a candidate or continues into mapping.
 
+For a head CT in Hounsfield units there is an experimental route. No CT lesion
+model is bundled, so you supply one, an ONNX file with a `.json` description of
+the same name beside it:
+
+```bash
+calmar prepare CT.nii.gz candidate-results --modality ct --model ct-lesion.onnx
+```
+
+The CT is checked for Hounsfield units, cut to a 0 to 100 HU window, brain
+extracted and aligned as a T1 is, and the candidate comes back on the CT grid.
+The bundled T1 model is never run on CT. `map` does not take a CT as
+`--structural` yet.
+
 Open the candidate and original T1 in a mask editor, inspect and correct the
 lesion, then save a binary native-space mask. Mapping requires explicit approval:
 

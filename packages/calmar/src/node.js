@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 // ORT 1.29 telemetry otherwise creates a device ID/database outside result directories.
 process.env.ORT_DISABLE_TELEMETRY = '1';
 const ort = await import('onnxruntime-node');
@@ -19,6 +20,14 @@ import { orientFloat32, inverseOrient } from './volume-utils.js';
 import { decodeFcPack } from './fc-weighted-sum.js';
 import { writeNifti1 } from './nifti-writer.js';
 import { serializeOverlapCsv } from './overlap-export.js';
+import {
+  CT_BRAIN_RANGE,
+  CT_MODEL_WINDOW,
+  ctModelInput,
+  toHounsfield,
+  trimBrainMaskByHounsfield,
+  windowHounsfield,
+} from './ct.js';
 
 export const MODEL_ASSETS = assets;
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -115,15 +124,159 @@ const writeVolume = (volume, description) =>
     })
   );
 
-export async function prepareLesion({ input, output, ...options }) {
+// A CT lesion model is a file the caller names: an ONNX export and, beside it,
+// a .json with the same name that says the model reads CT and how it was
+// trained. The settings a model does not state are the ones CALMaR's own
+// lesion model runs with.
+export async function loadCtLesionModel(path) {
+  if (!path)
+    throw new Error(
+      'CT needs --model FILE.onnx. CALMaR does not ship a CT lesion model yet, and its T1 model does not read CT.'
+    );
+  const sidecarPath = path.replace(/\.onnx$/i, '') + '.json';
+  let sidecar;
+  try {
+    sidecar = JSON.parse(await readFile(sidecarPath, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error(`${sidecarPath}: ${error.message}`);
+    throw new Error(`${sidecarPath} is missing: a CT lesion model comes with its description.`);
+  }
+  if (String(sidecar.inputModality).toUpperCase() !== 'CT')
+    throw new Error(`${basename(path)} is not described as a CT model.`);
+  const base = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
+  const bytes = await readFile(path);
+  return {
+    bytes,
+    sha256: hash(bytes),
+    sidecar,
+    entry: {
+      id: sidecar.id || basename(path).replace(/\.onnx$/i, ''),
+      patchSize: sidecar.patchSize || base.patchSize,
+      probabilityThreshold: sidecar.probabilityThreshold ?? base.probabilityThreshold,
+      minComponentSize: sidecar.minComponentSize ?? base.minComponentSize,
+      overlap: sidecar.overlap ?? base.overlap,
+      testTimeAugmentation: sidecar.testTimeAugmentation ?? base.testTimeAugmentation,
+      preprocessing: { ...base.preprocessing, ...(sidecar.preprocessing || {}) },
+    },
+  };
+}
+
+// CT before any model sees it: Hounsfield units checked, the soft-tissue window
+// for brain extraction, skull and air taken out of the brain mask by their
+// units, then the same rigid alignment the T1 route uses.
+async function ctWorkingVolume(volume, settings, options) {
+  const { hu, evidence } = toHounsfield(volume.data);
+  const windowed = { ...volume, data: windowHounsfield(hu, CT_MODEL_WINDOW) };
+  const stripped = await extractBrain(windowed, settings, options);
+  const trim = trimBrainMaskByHounsfield(stripped, hu, volume.dims, CT_BRAIN_RANGE);
+  if (!trim.after) throw new Error('No brain was found in this CT.');
+  const aligned = prealignVolumes(windowed, trim.mask, await loadAtlas('lnm-mni160', options));
+  return {
+    windowed,
+    brainMask: trim.mask,
+    aligned,
+    record: {
+      hounsfield: evidence.kind,
+      offsetRemoved: evidence.offset,
+      windowHu: [CT_MODEL_WINDOW.lo, CT_MODEL_WINDOW.hi],
+      brainRangeHu: [CT_BRAIN_RANGE.lo, CT_BRAIN_RANGE.hi],
+      brainMaskVoxels: { extracted: trim.before, kept: trim.after },
+    },
+  };
+}
+
+const gzVolume = (data, grid, description) =>
+  gzipSync(
+    Buffer.from(
+      writeNifti1(data, {
+        dims: grid.dims,
+        spacing: [1, 1, 1],
+        affine: grid.affine.flat(),
+        description,
+      })
+    )
+  );
+
+// One training case for a CT lesion model: the CT, its brain mask and its
+// labels on the grid `prepare --modality ct` gives the model, made by the same
+// steps, so a model is trained on what the app will hand it.
+export async function prepareCtTrainingCase({ input, labels, output, ...options }) {
   const settings = validateOptions(options);
+  if (!input || !labels || !output)
+    throw new Error('A CT, its label volume and an output directory are required.');
+  const volume = decodeVolume(await readFile(input));
+  const labelVolume = decodeVolume(await readFile(labels));
+  if (
+    labelVolume.dims.some((value, axis) => value !== volume.dims[axis]) ||
+    labelVolume.affine.some((row, axis) =>
+      row.some((value, column) => Math.abs(value - volume.affine[axis][column]) > 1e-3)
+    )
+  )
+    throw new Error('The labels are not on the CT grid.');
+  const ct = await ctWorkingVolume(volume, settings, options);
+  const { aligned } = ct;
+  const alignedLabels = Uint8Array.from(
+    resampleAffine(
+      labelVolume.data,
+      volume.dims,
+      volume.affine,
+      aligned.dims,
+      aligned.samplingAffine,
+      'nearest'
+    ),
+    Math.round
+  );
+  const voxelMl = (volume.spacing[0] * volume.spacing[1] * volume.spacing[2]) / 1000;
+  const count = (data) => {
+    const counts = {};
+    for (const value of data) if (value) counts[value] = (counts[value] || 0) + 1;
+    return counts;
+  };
+  const ml = (counts, size) =>
+    Object.fromEntries(
+      Object.entries(counts).map(([label, voxels]) => [label, Number((voxels * size).toFixed(2))])
+    );
+  await mkdir(output, { recursive: true });
+  await writeFile(
+    join(output, 'ct.nii.gz'),
+    gzVolume(aligned.data, aligned, 'CT, 0 to 100 HU, CALMaR prealigned')
+  );
+  await writeFile(
+    join(output, 'brain.nii.gz'),
+    gzVolume(aligned.brainMask, aligned, 'Brain mask, CALMaR prealigned')
+  );
+  await writeFile(
+    join(output, 'labels.nii.gz'),
+    gzVolume(alignedLabels, aligned, 'Labels, CALMaR prealigned')
+  );
+  const record = {
+    tool: 'calmar',
+    version: packageJson.version,
+    ...ct.record,
+    dims: aligned.dims,
+    brainMl: Number((aligned.brainMask.reduce((sum, value) => sum + value, 0) / 1000).toFixed(1)),
+    labelMl: { native: ml(count(labelVolume.data), voxelMl), aligned: ml(count(alignedLabels), 0.001) },
+    samplingAffine: aligned.samplingAffine,
+  };
+  await writeFile(join(output, 'case.json'), JSON.stringify(record, null, 1) + '\n');
+  return record;
+}
+
+export async function prepareLesion({ input, output, modality = 't1', model: modelPath, ...options }) {
+  const settings = validateOptions(options);
+  if (!['t1', 'ct'].includes(modality)) throw new Error('Modality must be t1 or ct.');
+  if (modality === 't1' && modelPath) throw new Error('--model goes with --modality ct.');
+  const ctModel = modality === 'ct' ? await loadCtLesionModel(modelPath) : null;
   await assertNewOutput(output);
-  if (!input) throw new Error('A structural T1 image is required.');
+  if (!input)
+    throw new Error(ctModel ? 'A head CT is required.' : 'A structural T1 image is required.');
   const volume = decodeVolume(await readFile(input));
   const reference = await loadAtlas('lnm-mni160', options);
   let aligned;
-  const entry = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
-  const model = await getAsset(entry.id, options);
+  const entry =
+    ctModel?.entry ?? manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
+  const ct = ctModel ? await ctWorkingVolume(volume, settings, options) : null;
+  const model = ctModel?.bytes ?? (await getAsset(entry.id, options));
   const session = await ort.InferenceSession.create(model, {
     executionProviders: ['cpu'],
     graphOptimizationLevel: 'all',
@@ -133,10 +286,18 @@ export async function prepareLesion({ input, output, ...options }) {
   let result;
   try {
     result = await prepare(volume, {
-      extractBrain: (image) => extractBrain(image, settings, options),
+      extractBrain: (image) => (ct ? ct.brainMask : extractBrain(image, settings, options)),
       prealign: async (image, brain) => {
-        aligned = prealignVolumes(image, brain, reference);
-        return { ...aligned, spacing: [1, 1, 1] };
+        aligned = ct ? ct.aligned : prealignVolumes(image, brain, reference);
+        return {
+          ...aligned,
+          // A model trained on brain-masked CT says so in its description.
+          data:
+            ct && entry.preprocessing?.brainMasked
+              ? ctModelInput(aligned.data, aligned.brainMask)
+              : aligned.data,
+          spacing: [1, 1, 1],
+        };
       },
       segment: (image) =>
         segmentCandidate(image, entry, async (patch, dims) => {
@@ -177,10 +338,17 @@ export async function prepareLesion({ input, output, ...options }) {
     version: packageJson.version,
     requiresReview: true,
     inputSha256: hash(await readFile(input)),
-    models: ['lnm-synthstrip', entry.id].map((id) => {
-      const model = manifest.modelAssets.find((asset) => asset.id === id);
-      return { id, checksum: model.checksum };
-    }),
+    modality,
+    ...(ct ? { ct: ct.record } : {}),
+    models: [
+      {
+        id: 'lnm-synthstrip',
+        checksum: manifest.modelAssets.find((asset) => asset.id === 'lnm-synthstrip').checksum,
+      },
+      ctModel
+        ? { id: entry.id, checksum: `sha256:${ctModel.sha256}`, training: ctModel.sidecar.training }
+        : { id: entry.id, checksum: entry.checksum },
+    ],
     segmentation: {
       paddingMode: entry.preprocessing?.paddingMode ?? 'multiple',
       overlap: entry.overlap,
@@ -189,8 +357,9 @@ export async function prepareLesion({ input, output, ...options }) {
       minComponentSize: entry.minComponentSize,
     },
     grid: { dims: volume.dims, affine: volume.affine },
-    nextStep:
-      'Review and edit the native-space candidate. Run calmar map --reviewed with --structural for a native-space mask, or provide a reviewed mask on the selected atlas grid.',
+    nextStep: ct
+      ? 'Review and edit the native-space candidate. calmar map does not take a CT as --structural yet: provide a reviewed mask on the selected atlas grid.'
+      : 'Review and edit the native-space candidate. Run calmar map --reviewed with --structural for a native-space mask, or provide a reviewed mask on the selected atlas grid.',
   };
   await writeFile(join(output, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n');
   return provenance;
