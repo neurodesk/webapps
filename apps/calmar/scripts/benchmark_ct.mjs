@@ -12,6 +12,10 @@
 //   raw     the Hounsfield volume as a user would load it today
 //   window  the volume clipped to the 0..100 HU soft-tissue window first
 //           (packages/calmar/src/ct.js windowHounsfield)
+//   ct      with --model FILE.onnx: the CT route (`calmar prepare --modality ct`)
+//           with a CT lesion model, such as the one scripts/train_ct_lesion_model.py
+//           exports. --label NAME files the results under another name, so several
+//           models can sit in one results.json next to the two baselines.
 //
 // Scoring, per scan, against two references:
 //   acute   AISD labels 2, 3, 5 (clear acute, blurred acute, infarct)
@@ -22,6 +26,7 @@
 //
 //   node scripts/benchmark_ct.mjs --aisd ~/data/aisd/nifti --models ~/data/aisd/calmar-models --out ~/data/aisd/benchmark
 //   ... --variants window --split test --limit 4      (resumes; run again to continue)
+//   ... --model ~/data/aisd/ct-model/ct-lesion.onnx   (scores that CT model; add --label to name it)
 //   ... --rescore                                     (score the saved candidates again, without running the tool)
 //   ... --summary                                     (print the table from results.json only)
 //
@@ -40,14 +45,15 @@ const repo = resolve(here, '../../..');
 const { values: args } = parseArgs({
   options: {
     aisd: { type: 'string' }, models: { type: 'string' }, out: { type: 'string' },
-    split: { type: 'string', default: 'test' }, variants: { type: 'string', default: 'raw,window' },
+    split: { type: 'string', default: 'test' }, variants: { type: 'string' },
+    model: { type: 'string' }, label: { type: 'string', default: 'ct' },
     scans: { type: 'string' }, limit: { type: 'string', default: '0' }, threads: { type: 'string', default: '4' },
     summary: { type: 'boolean', default: false }, rescore: { type: 'boolean', default: false },
   },
 });
 const home = (path) => resolve(path.replace(/^~(?=$|\/)/, process.env.HOME || '~'));
 if (!args.out || (!args.summary && (!args.aisd || (!args.models && !args.rescore)))) {
-  console.error('Usage: benchmark_ct.mjs --aisd DIR/nifti --models DIR --out DIR [--split test|train|all] [--variants raw,window] [--scans a,b] [--limit N] [--threads N] [--rescore] [--summary]');
+  console.error('Usage: benchmark_ct.mjs --aisd DIR/nifti --models DIR --out DIR [--split test|train|all] [--variants raw,window] [--model FILE.onnx [--label NAME]] [--scans a,b] [--limit N] [--threads N] [--rescore] [--summary]');
   process.exit(2);
 }
 const out = home(args.out);
@@ -55,8 +61,13 @@ if (out === repo || out.startsWith(repo + '/')) {
   console.error('Choose --out outside the repository: AISD-derived files must not be committed.');
   process.exit(2);
 }
-const VARIANTS = args.variants.split(',').filter(Boolean);
-for (const variant of VARIANTS) if (!['raw', 'window'].includes(variant)) { console.error(`Unknown variant ${variant}`); process.exit(2); }
+if (['raw', 'window'].includes(args.label)) { console.error('--label cannot be raw or window.'); process.exit(2); }
+// With --model the CT model is what is run, unless --variants asks for the baselines as well.
+const VARIANTS = (args.variants ?? (args.model ? args.label : 'raw,window')).split(',').filter(Boolean).map((variant) => (variant === 'ct' ? args.label : variant));
+for (const variant of VARIANTS) {
+  if (!['raw', 'window', args.label].includes(variant)) { console.error(`Unknown variant ${variant}`); process.exit(2); }
+  if (variant === args.label && !args.model && !args.rescore && !args.summary) { console.error(`Variant ${variant} needs --model FILE.onnx.`); process.exit(2); }
+}
 const REFERENCES = { acute: [2, 3, 5], all: [1, 2, 3, 5] };
 const IGNORE_LABEL = 4;
 
@@ -131,10 +142,10 @@ if (args.summary) {
 
 // Each scan runs in its own process: brain extraction on a full-field CT peaks near 4 GB, so a scan that
 // runs out of memory is recorded as failed instead of ending the whole benchmark.
-function calmarPrepare(input, output) {
+function calmarPrepare(input, output, extra = []) {
   return new Promise((resolvePrepare, reject) => {
     const child = spawn(process.execPath, [join(repo, 'packages/calmar/bin/calmar.js'), 'prepare', input, output,
-      '--cache-dir', home(args.models), '--threads', String(Number(args.threads))],
+      '--cache-dir', home(args.models), '--threads', String(Number(args.threads)), ...extra],
     { env: { ...process.env, NEURODESK_OFFLINE: '1' }, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-600); });
@@ -160,8 +171,20 @@ const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesi
 results.meta = {
   calmarVersion: packageJson.version, lesionModel: { id: model.id, sourceVersion: model.sourceVersion, checksum: model.checksum },
   references: REFERENCES, ignoredLabel: IGNORE_LABEL, window: CT_MODEL_WINDOW, split: args.split,
-  note: 'The lesion model was trained on T1 MRI. These runs measure it on CT without any training.',
+  note: 'raw and window run the lesion model trained on T1 MRI, without any training on CT. Other variants are CT models, listed under models.',
 };
+// A CT model's results are tied to that exact file: another model needs another label.
+if (args.model && VARIANTS.includes(args.label) && !args.rescore) {
+  const { loadCtLesionModel } = await import(join(repo, 'packages/calmar/src/node.js'));
+  const loaded = await loadCtLesionModel(home(args.model));
+  const identity = { checksum: `sha256:${loaded.sha256}`, settings: loaded.entry };
+  const known = results.models?.[args.label];
+  if (known && JSON.stringify({ checksum: known.checksum, settings: known.settings }) !== JSON.stringify(identity) && Object.keys(results.runs[args.label] || {}).length) {
+    console.error(`${resultsPath} already holds results under "${args.label}" from another model or other settings. Pass --label NAME to keep both.`);
+    process.exit(2);
+  }
+  results.models = { ...results.models, [args.label]: { file: home(args.model), ...identity, training: loaded.sidecar.training } };
+}
 await mkdir(out, { recursive: true });
 const scratch = await mkdtemp(join(tmpdir(), 'calmar-ct-'));
 const limit = Number(args.limit);
@@ -203,7 +226,7 @@ try {
           }
         }
         globalThis.gc?.();
-        await calmarPrepare(input, work);
+        await calmarPrepare(input, work, variant === args.label ? ['--modality', 'ct', '--model', home(args.model)] : []);
         const candidate = decodeVolume(await readFile(join(work, 'candidate-lesion.nii')));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
         if (candidate.data.length !== labels.data.length) throw new Error('the candidate is not on the label grid');
