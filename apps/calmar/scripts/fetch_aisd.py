@@ -74,7 +74,6 @@ TEST_IDS = frozenset("""
 0538319 0226133 0091657 0537925 0073489 0538502 0091476 0226136 0538532 0073312 0539025 0226309 0226307
 0091383 0021092 0537990 0226299 0073060 0538505 0073424 0091534 0226125 0072691 0538425 0226199 0226261
 """.split())
-MAGIC = {".zip": b"PK", ".gz": b"\x1f\x8b"}
 
 
 class FetchError(RuntimeError):
@@ -93,10 +92,23 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def looks_like(path: Path, name: str) -> bool:
+def archive_kind(path: Path) -> str:
+    """What a file is by its first bytes: zip, gzip, tar, 7z, rar, html or unknown. Names are not trusted."""
     with path.open("rb") as handle:
-        head = handle.read(4)
-    return head.startswith(MAGIC[Path(name).suffix])
+        head = handle.read(512)
+    if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
+        return "zip"
+    if head.startswith(b"\x1f\x8b"):
+        return "gzip"
+    if head.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return "7z"
+    if head.startswith(b"Rar!\x1a\x07"):
+        return "rar"
+    if head[257:262] == b"ustar":
+        return "tar"
+    if head.lstrip()[:1] == b"<" and b"html" in head.lower():
+        return "html"
+    return "unknown"
 
 
 def _stream(url: str, dest: Path) -> None:
@@ -118,13 +130,17 @@ def _stream(url: str, dest: Path) -> None:
 
 
 def download(name: str, file_id: str, dest: Path) -> None:
-    """Download one Google Drive file, following the large-file confirmation form once."""
+    """Download one Google Drive file, following the large-file confirmation form once.
+
+    Whatever arrives is kept unless it is a web page: an archive is identified
+    by its content afterwards, because not every AISD file is what its name says.
+    """
     part = dest.with_name(dest.name + ".part")
     base = "https://drive.usercontent.google.com/download"
     query = {"id": file_id, "export": "download", "confirm": "t"}
     for attempt in range(2):
         _stream(f"{base}?{urllib.parse.urlencode(query)}", part)
-        if looks_like(part, name):
+        if archive_kind(part) != "html":
             part.replace(dest)
             return
         page = part.read_bytes()[:200000].decode("utf-8", "replace")
@@ -170,7 +186,11 @@ def extract_zip(archive: Path, root: Path) -> int:
 
 def extract_tar(archive: Path, root: Path) -> int:
     count = 0
-    with tarfile.open(archive, "r:gz") as bundle:
+    try:
+        bundle = tarfile.open(archive, "r:*")
+    except tarfile.ReadError as error:
+        raise FetchError(f"{archive.name} is compressed but holds no tar archive ({error}).") from error
+    with bundle:
         for member in bundle:
             if not (member.isfile() or member.isdir()):
                 continue  # no links or devices
@@ -477,40 +497,67 @@ def main(argv=None) -> int:
     manifest_path = out / "aisd-manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"files": {}}
     wanted = dict(ARCHIVES, **(DICOM_ARCHIVES if args.with_dicom else {}))
+    problems: dict[str, str] = {}
 
-    try:
-        for name, file_id in wanted.items():
-            path = (args.zips.expanduser() / name) if args.zips else downloads / name
-            if args.zips and not path.exists():
-                raise FetchError(f"{name} is not in {args.zips}. Download it from {browser_link(file_id)}")
+    for name, file_id in wanted.items():
+        try:
+            supplied = args.zips.expanduser() / name if args.zips else None
+            path = supplied if supplied and supplied.exists() else downloads / name
             if not path.exists():
+                if args.zips and name in ARCHIVES:
+                    raise FetchError(f"{name} is not in {args.zips}. Download it from {browser_link(file_id)}")
                 print(f"Downloading {name} from Google Drive ...")
                 download(name, file_id, path)
-            if not looks_like(path, name):
-                raise FetchError(f"{path} is not a {Path(name).suffix} archive (an HTML page saved by mistake?).")
-            entry = {"bytes": path.stat().st_size, "sha256": sha256_of(path), "source": browser_link(file_id)}
+            kind = archive_kind(path)
+            entry = {"bytes": path.stat().st_size, "sha256": sha256_of(path), "kind": kind, "source": browser_link(file_id)}
             known = manifest["files"].get(name)
-            if known and (known["sha256"], known["bytes"]) != (entry["sha256"], entry["bytes"]) and not args.accept_changed:
+            changed = bool(known) and (known["sha256"], known["bytes"]) != (entry["sha256"], entry["bytes"])
+            if changed and not args.accept_changed:
                 raise FetchError(f"{name} differs from the archive recorded in {manifest_path.name} "
                                  f"({known['sha256'][:12]}… then, {entry['sha256'][:12]}… now). "
                                  "Pass --accept-changed if the dataset was updated.")
-            manifest["files"][name] = entry
-            print(f"  {name}: {entry['bytes'] / 1e6:.1f} MB  sha256 {entry['sha256']}")
-            if not args.skip_extract:
-                target = extracted / ("dicom" if name.startswith("dicom") else Path(name).stem)
+            print(f"  {name}: {entry['bytes'] / 1e6:.1f} MB  {kind}  sha256 {entry['sha256']}")
+            target = extracted / ("dicom" if name.startswith("dicom") else Path(name).stem)
+            if kind == "html":
+                raise FetchError(f"{path} is a web page, not an archive. Delete it and download {browser_link(file_id)} in a browser.")
+            if kind not in ("zip", "gzip", "tar"):
+                with path.open("rb") as handle:
+                    head = handle.read(16).hex(" ")
+                manifest["files"][name] = entry
+                tool = {"7z": f'7z x -p{PASSWORD.decode()} "{path}" -o"{target}"',
+                        "rar": f'unrar x -p{PASSWORD.decode()} "{path}" "{target}/"'}.get(kind)
+                raise FetchError(
+                    f"{name} is a {kind} file, not what its name says (first bytes: {head}).\n"
+                    + (f"  Unpack it yourself:  {tool}\n  then run this script again." if tool
+                       else f"  It was kept at {path}; the README gives \"{PASSWORD.decode()}\" as its password."))
+            # Manifests written before "unpacked" was recorded come from runs that always unpacked.
+            already = (bool(known) and not changed and known.get("unpacked", True)
+                       and target.is_dir() and any(target.iterdir()))
+            if args.skip_extract or already:
+                entry["unpacked"] = bool(already or (known and known.get("unpacked")))
+                if already:
+                    print(f"  already unpacked into {target}")
+            else:
                 target.mkdir(parents=True, exist_ok=True)
-                count = extract_zip(path, target) if name.endswith(".zip") else extract_tar(path, target)
+                count = extract_zip(path, target) if kind == "zip" else extract_tar(path, target)
+                entry["unpacked"] = True
                 print(f"  unpacked {count} files into {target}")
-        manifest.update({"dataset": "AISD", "source": SOURCE, "terms": TERMS, "citation": CITATION,
-                         "recorded": manifest.get("recorded") or date.today().isoformat(), "checked": date.today().isoformat()})
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-        summary = {"dataset": "AISD", "publishedTestScans": len(TEST_IDS), "folders": summarise(extracted)}
-        summary["pixels"] = inspect_pixels(extracted, args.image_scans, args.mask_scans)
-        summary["dicom"] = inspect_dicom(extracted, 60)
-        (out / "aisd-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    except FetchError as error:
-        print(f"\n{error}", file=sys.stderr)
-        return 1
+            manifest["files"][name] = entry
+        except FetchError as error:
+            problems[name] = str(error)
+            print(f"  ! {name}: not available, continuing ({str(error).splitlines()[0]})")
+        except (OSError, zipfile.BadZipFile, tarfile.TarError) as error:
+            problems[name] = f"{type(error).__name__}: {error}"
+            print(f"  ! {name}: {problems[name]}; continuing")
+
+    manifest.update({"dataset": "AISD", "source": SOURCE, "terms": TERMS, "citation": CITATION,
+                     "recorded": manifest.get("recorded") or date.today().isoformat(), "checked": date.today().isoformat()})
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    summary = {"dataset": "AISD", "publishedTestScans": len(TEST_IDS), "folders": summarise(extracted)}
+    summary["pixels"] = inspect_pixels(extracted, args.image_scans, args.mask_scans)
+    summary["dicom"] = inspect_dicom(extracted, 60)
+    summary["notAvailable"] = problems
+    (out / "aisd-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     print(f"\nWrote {manifest_path} and {out / 'aisd-summary.json'}:")
     for folder, info in summary["folders"].items():
@@ -528,8 +575,13 @@ def main(argv=None) -> int:
                         print(f"    {inner}: {json.dumps(detail)}")
                 else:
                     print(f"  {key}: {json.dumps(value)}")
+    if problems:
+        print("\nNot available:")
+        for name, reason in problems.items():
+            print(f"  {name}: {reason}")
     print("\nNon-commercial terms apply. Do not commit or redistribute these files.")
-    return 0
+    # 1: an image or mask archive is missing; 3: only optional DICOM archives are.
+    return 1 if set(problems) & set(ARCHIVES) else 3 if problems else 0
 
 
 if __name__ == "__main__":
