@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// Opt-in benchmark: CALMaR's lesion preparation on AISD acute-stroke CT.
+//
+// Runs the command-line tool (`calmar prepare`: fast SynthStrip, PCA
+// prealignment, the app's lesion model with 8-axis test-time augmentation and
+// its component cleanup; the same shared code as the browser) on each scan
+// written by scripts/convert_aisd.py and scores the candidate against AISD's
+// labels. Nothing here changes the app: it measures what the existing models
+// do with CT, as the baseline any CT model has to beat.
+//
+// Variants:
+//   raw     the Hounsfield volume as a user would load it today
+//   window  the volume clipped to the 0..100 HU soft-tissue window first
+//           (packages/calmar/src/ct.js windowHounsfield)
+//
+// Scoring, per scan, against two references:
+//   acute   AISD labels 2, 3, 5 (clear acute, blurred acute, infarct)
+//   all     labels 1, 2, 3, 5 (also remote, i.e. old, infarcts): the set the
+//           dataset itself counts as lesion
+// Voxels labelled 4 (acute infarct invisible on CT) are left out of both the
+// reference and the prediction: a model is neither rewarded nor punished there.
+//
+//   node scripts/benchmark_ct.mjs --aisd ~/data/aisd/nifti --models ~/data/aisd/calmar-models --out ~/data/aisd/benchmark
+//   ... --variants window --split test --limit 4      (resumes; run again to continue)
+//   ... --rescore                                     (score the saved candidates again, without running the tool)
+//   ... --summary                                     (print the table from results.json only)
+//
+// AISD is non-commercial: write --out outside this repository.
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { parseArgs } from 'node:util';
+import { spawn } from 'node:child_process';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, '../../..');
+const { values: args } = parseArgs({
+  options: {
+    aisd: { type: 'string' }, models: { type: 'string' }, out: { type: 'string' },
+    split: { type: 'string', default: 'test' }, variants: { type: 'string', default: 'raw,window' },
+    scans: { type: 'string' }, limit: { type: 'string', default: '0' }, threads: { type: 'string', default: '4' },
+    summary: { type: 'boolean', default: false }, rescore: { type: 'boolean', default: false },
+  },
+});
+const home = (path) => resolve(path.replace(/^~(?=$|\/)/, process.env.HOME || '~'));
+if (!args.out || (!args.summary && (!args.aisd || (!args.models && !args.rescore)))) {
+  console.error('Usage: benchmark_ct.mjs --aisd DIR/nifti --models DIR --out DIR [--split test|train|all] [--variants raw,window] [--scans a,b] [--limit N] [--threads N] [--rescore] [--summary]');
+  process.exit(2);
+}
+const out = home(args.out);
+if (out === repo || out.startsWith(repo + '/')) {
+  console.error('Choose --out outside the repository: AISD-derived files must not be committed.');
+  process.exit(2);
+}
+const VARIANTS = args.variants.split(',').filter(Boolean);
+for (const variant of VARIANTS) if (!['raw', 'window'].includes(variant)) { console.error(`Unknown variant ${variant}`); process.exit(2); }
+const REFERENCES = { acute: [2, 3, 5], all: [1, 2, 3, 5] };
+const IGNORE_LABEL = 4;
+
+/** Overlap scores of a binary prediction against the voxels whose label is in `labels`, leaving out `ignore`. */
+export function score(prediction, labelVolume, labels, voxelMl, ignore = IGNORE_LABEL) {
+  let tp = 0, fp = 0, fn = 0;
+  for (let i = 0; i < labelVolume.length; i++) {
+    const label = labelVolume[i];
+    if (label === ignore) continue;
+    const truth = labels.includes(label);
+    const predicted = prediction[i] > 0;
+    if (truth && predicted) tp++;
+    else if (predicted) fp++;
+    else if (truth) fn++;
+  }
+  const round = (value, digits = 4) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : null);
+  return {
+    referenceMl: round((tp + fn) * voxelMl, 2), predictedMl: round((tp + fp) * voxelMl, 2), falsePositiveMl: round(fp * voxelMl, 2),
+    dice: tp + fp + fn === 0 ? null : round((2 * tp) / (2 * tp + fp + fn)),
+    precision: tp + fp === 0 ? null : round(tp / (tp + fp)), recall: tp + fn === 0 ? null : round(tp / (tp + fn)),
+    detected: tp + fn === 0 ? null : tp > 0,
+  };
+}
+
+const quantile = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null);
+export function summarise(results) {
+  const rows = [];
+  for (const [variant, scans] of Object.entries(results.runs || {})) {
+    const failed = Object.values(scans).filter((record) => record.failed).length;
+    if (failed) rows.push({ variant, failed });
+    for (const reference of Object.keys(REFERENCES)) {
+      const records = Object.values(scans).filter((record) => record[reference]?.referenceMl > 0);
+      for (const [stratum, keep] of [['all sizes', () => true], ['under 5 ml', (ml) => ml < 5], ['5 to 20 ml', (ml) => ml >= 5 && ml < 20], ['20 ml and over', (ml) => ml >= 20]]) {
+        const group = records.filter((record) => keep(record[reference].referenceMl));
+        if (!group.length) continue;
+        const dice = group.map((record) => record[reference].dice ?? 0).sort((a, b) => a - b);
+        const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+        rows.push({
+          variant, reference, stratum, scans: group.length,
+          diceMedian: quantile(dice, 0.5), diceP25: quantile(dice, 0.25), diceP75: quantile(dice, 0.75), diceMean: Number(mean(dice).toFixed(4)),
+          detected: group.filter((record) => record[reference].detected).length,
+          precisionMean: Number(mean(group.map((record) => record[reference].precision ?? 0)).toFixed(4)),
+          recallMean: Number(mean(group.map((record) => record[reference].recall ?? 0)).toFixed(4)),
+          predictedMlMedian: quantile(group.map((record) => record[reference].predictedMl).sort((a, b) => a - b), 0.5),
+          referenceMlMedian: quantile(group.map((record) => record[reference].referenceMl).sort((a, b) => a - b), 0.5),
+          emptyPredictions: group.filter((record) => record[reference].predictedMl === 0).length,
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+function printSummary(results) {
+  const rows = summarise(results);
+  console.log('\nvariant  reference  lesion size      scans  Dice median (p25-p75)   mean   detected  precision  recall  predicted/reference ml (median)  empty');
+  for (const row of rows) {
+    if (row.failed) { console.log(`${row.variant.padEnd(8)} ${row.failed} scan${row.failed === 1 ? '' : 's'} failed and will be tried again on the next run`); continue; }
+    console.log(`${row.variant.padEnd(8)} ${row.reference.padEnd(10)} ${row.stratum.padEnd(15)} ${String(row.scans).padStart(5)}  `
+      + `${row.diceMedian.toFixed(3)} (${row.diceP25.toFixed(3)}-${row.diceP75.toFixed(3)})   ${row.diceMean.toFixed(3)}  `
+      + `${String(row.detected).padStart(3)}/${String(row.scans).padEnd(4)} ${row.precisionMean.toFixed(3).padStart(9)} ${row.recallMean.toFixed(3).padStart(7)}  `
+      + `${String(row.predictedMlMedian).padStart(8)} / ${String(row.referenceMlMedian).padEnd(8)}                 ${row.emptyPredictions}`);
+  }
+}
+
+const resultsPath = join(out, 'results.json');
+const results = existsSync(resultsPath) ? JSON.parse(await readFile(resultsPath, 'utf8')) : { dataset: 'AISD', runs: {} };
+if (args.summary) {
+  printSummary(results);
+  process.exit(0);
+}
+
+// Each scan runs in its own process: brain extraction on a full-field CT peaks near 4 GB, so a scan that
+// runs out of memory is recorded as failed instead of ending the whole benchmark.
+function calmarPrepare(input, output) {
+  return new Promise((resolvePrepare, reject) => {
+    const child = spawn(process.execPath, [join(repo, 'packages/calmar/bin/calmar.js'), 'prepare', input, output,
+      '--cache-dir', home(args.models), '--threads', String(Number(args.threads))],
+    { env: { ...process.env, NEURODESK_OFFLINE: '1' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-600); });
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code === 0) resolvePrepare();
+      else reject(new Error(signal === 'SIGKILL' ? 'calmar prepare was killed (out of memory?)'
+        : `calmar prepare failed (${signal || `exit ${code}`}): ${stderr.trim().split('\n').filter((line) => !line.includes('cpuid_info')).pop() || ''}`));
+    });
+  });
+}
+const { decodeVolume } = await import(join(repo, 'packages/calmar/src/nifti.js'));
+const { writeNifti1 } = await import(join(repo, 'packages/calmar/src/nifti-writer.js'));
+const { hounsfieldEvidence, windowHounsfield, CT_MODEL_WINDOW } = await import(join(repo, 'packages/calmar/src/ct.js'));
+const manifest = JSON.parse(await readFile(join(repo, 'packages/calmar/model.manifest.json'), 'utf8'));
+const packageJson = JSON.parse(await readFile(join(repo, 'packages/calmar/package.json'), 'utf8'));
+
+const aisd = home(args.aisd);
+const index = JSON.parse(await readFile(join(aisd, 'index.json'), 'utf8'));
+let scans = Object.values(index.scans).filter((record) => args.split === 'all' || record.split === args.split).map((record) => record.id).sort();
+if (args.scans) scans = scans.filter((id) => args.scans.split(',').includes(id));
+const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
+results.meta = {
+  calmarVersion: packageJson.version, lesionModel: { id: model.id, sourceVersion: model.sourceVersion, checksum: model.checksum },
+  references: REFERENCES, ignoredLabel: IGNORE_LABEL, window: CT_MODEL_WINDOW, split: args.split,
+  note: 'The lesion model was trained on T1 MRI. These runs measure it on CT without any training.',
+};
+await mkdir(out, { recursive: true });
+const scratch = await mkdtemp(join(tmpdir(), 'calmar-ct-'));
+const limit = Number(args.limit);
+let done = 0;
+let stopped = false;
+try {
+  for (const variant of VARIANTS) {
+    results.runs[variant] ??= {};
+    for (const id of scans) {
+      if (args.rescore) {
+        const saved = join(out, variant, `${id}_candidate.nii.gz`);
+        if (!existsSync(saved)) continue;
+        const candidate = decodeVolume(await readFile(saved));
+        const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
+        if (candidate.data.length !== labels.data.length) throw new Error(`${id}: the saved candidate is not on the label grid`);
+        const voxelMl = labels.spacing[0] * labels.spacing[1] * labels.spacing[2] / 1000;
+        const record = { seconds: results.runs[variant][id]?.seconds ?? null };
+        for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
+        results.runs[variant][id] = record;
+        done++;
+        continue;
+      }
+      if (results.runs[variant][id] && !results.runs[variant][id].failed) continue;   // a failed scan is tried again
+      if (limit && done >= limit) { stopped = true; break; }
+      const started = Date.now();
+      let input = join(aisd, id, 'ct.nii.gz');
+      const work = join(scratch, `${variant}-${id}`);
+      let record;
+      try {
+        let voxelMl;
+        {
+          const ct = decodeVolume(await readFile(input));
+          const evidence = hounsfieldEvidence(ct.data);
+          if (evidence.kind !== 'hounsfield') throw new Error(`the CT is not in Hounsfield units (${evidence.kind})`);
+          voxelMl = ct.spacing[0] * ct.spacing[1] * ct.spacing[2] / 1000;
+          if (variant === 'window') {
+            input = join(scratch, `${id}.nii`);
+            await writeFile(input, Buffer.from(writeNifti1(windowHounsfield(ct.data), { dims: ct.dims, spacing: ct.spacing, affine: ct.affine.flat(), description: 'CT, 0 to 100 HU' })));
+          }
+        }
+        globalThis.gc?.();
+        await calmarPrepare(input, work);
+        const candidate = decodeVolume(await readFile(join(work, 'candidate-lesion.nii')));
+        const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
+        if (candidate.data.length !== labels.data.length) throw new Error('the candidate is not on the label grid');
+        record = { seconds: Math.round((Date.now() - started) / 1000) };
+        for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
+        await mkdir(join(out, variant), { recursive: true });
+        await writeFile(join(out, variant, `${id}_candidate.nii.gz`), gzipSync(await readFile(join(work, 'candidate-lesion.nii'))));
+      } catch (error) {
+        record = { failed: error.message, seconds: Math.round((Date.now() - started) / 1000) };
+      }
+      await rm(work, { recursive: true, force: true });
+      if (variant === 'window') await rm(input, { force: true });
+      results.runs[variant][id] = record;
+      await writeFile(resultsPath, JSON.stringify(results, null, 1) + '\n');
+      done++;
+      console.log(`${variant} ${id}: ${record.failed ? 'FAILED ' + record.failed : `Dice acute ${record.acute.dice} all ${record.all.dice}, predicted ${record.all.predictedMl} ml for ${record.all.referenceMl} ml`} (${record.seconds} s)`);
+    }
+    if (stopped) break;
+  }
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}
+if (args.rescore) await writeFile(resultsPath, JSON.stringify(results, null, 1) + '\n');
+const left = args.rescore ? 0 : VARIANTS.reduce((sum, variant) => sum + scans.filter((id) => !results.runs[variant]?.[id] || results.runs[variant][id].failed).length, 0);
+printSummary(results);
+console.log(`\n${resultsPath}: ${left} run${left === 1 ? '' : 's'} still to do for this selection.`);
+process.exit(left ? 3 : 0);
