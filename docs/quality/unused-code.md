@@ -107,6 +107,11 @@ Run `pnpm quality:unused` for current counts after dependency changes.
 
 ## Triage records
 
+- [2026-11-30](unused-code-triage-2026-11-30.md) accepts the three upstream file
+  deletions retained by the QSMbly (#793) and dicompare (#986) syncs, confirms
+  all eight upstream-owned findings from the 2026-10-22 record are gone, and
+  notes the newly exposed upstream `SeriesComplianceResult` type in dicompare.
+
 - [2026-10-22](unused-code-triage-2026-10-22.md) registers two runtime-loaded
   files as roots, removes SYNcro's dead `templateAsset` export and lists the
   eight upstream-owned findings that remain.
