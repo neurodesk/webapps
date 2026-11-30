@@ -127,3 +127,7 @@ input[type="file"]::file-selector-button:hover { border-color: var(--nd-color-bo
 /* Knowledge-base report: findings nobody has approved yet (the drafts export). */
 .kb-draft-badge { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; color: var(--nd-color-warning); background: var(--nd-color-warning-bg); border: 1px solid var(--nd-color-warning); }
 .kb-drafts-note { color: var(--nd-color-warning); }
+
+/* About: a long version value wraps on its own side and leaves the label whole. */
+.about-version-label { flex: 0 0 auto; margin-right: var(--nd-space-sm); }
+.about-version-value { min-width: 0; text-align: right; overflow-wrap: anywhere; }

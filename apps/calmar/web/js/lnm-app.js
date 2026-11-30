@@ -207,6 +207,34 @@ function atlasSpaceName(atlasOption) {
   return atlasOption?.displayName || 'selected atlas';
 }
 
+// The knowledge base the report draws on is pinned in the manifest. Its version
+// is shown on the page (under the evidence choice, and in About), so anyone can
+// tell which snapshot a deployment carries without first generating a report.
+// `version` is what the report's provenance line calls the knowledge-base
+// version; `sourceCommit` is the exact commit of the KB repository exported.
+export function formatKbVersion(manifest, assetId = 'aphasia-kb') {
+  const entry = (manifest?.annotationAssets || []).find((asset) => asset.id === assetId);
+  if (!entry) return null;
+  const digest = String(entry.kbContentDigest || '');
+  const version = entry.kbCommit ? String(entry.kbCommit) : digest ? `digest ${digest.slice(0, 8)}` : '';
+  if (!version) return null;
+  const exported = String(entry.kbExportedOn || '');
+  const source = /^[0-9a-f]{40}$/.test(entry.kbSourceCommit || '') ? entry.kbSourceCommit : '';
+  const repository = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(entry.kbRepository || '') ? entry.kbRepository : '';
+  const summary = `version ${version}${exported ? `, exported ${exported}` : ''}`;
+  return {
+    version,
+    exported,
+    digest,
+    // One line, in the form the knowledge-base explorer and the notebook use to name a snapshot.
+    line: [entry.kbCommit, digest && `digest ${digest}`, exported && `exported ${exported}`].filter(Boolean).join(' · '),
+    summary,
+    detail: entry.kbCommit && digest ? `${summary}, content digest ${digest}` : summary,
+    sourceCommit: source.slice(0, 7),
+    sourceUrl: source && repository ? `${repository}/commit/${source}` : '',
+  };
+}
+
 export function formatVersionLabel(version, buildInfo = null) {
   let label = version ? `v${version}` : '';
   const versionText = version || '';
@@ -366,6 +394,7 @@ export class LesionNetworkMappingApp {
     await this.setupExamples();
     this.populateAtlasSelect();
     this.populateVersionLabel();
+    this.populateKbVersionLabel();
     this.automation = registerCalmarAutomation(this);
     this.updateOutput('Ready.');
   }
@@ -1814,6 +1843,59 @@ export class LesionNetworkMappingApp {
     }
   }
 
+  // Which knowledge-base snapshot this deployment carries: a line under the
+  // evidence choice and a row in About. The manifest is read on its own,
+  // best-effort: this sets no pipeline state, and a manifest that cannot be read
+  // leaves the line hidden.
+  async populateKbVersionLabel() {
+    try {
+      const r = await fetch('./models/manifest.json');
+      if (r.ok) this._kbVersionManifest = await r.json();
+    } catch (e) { /* best-effort */ }
+    this.renderKbVersion();
+  }
+
+  renderKbVersion() {
+    const manifest = this._kbVersionManifest;
+    const approved = formatKbVersion(manifest);
+    // The line follows the evidence choice: the drafts export is its own snapshot.
+    let selected = approved;
+    if (this.kbEvidence === 'drafts') {
+      try {
+        selected = formatKbVersion(manifest, kbAssetId(manifest, 'drafts')) || approved;
+      } catch (e) { /* no knowledge-base report in this manifest */ }
+    }
+    const note = document.getElementById('kbVersionNote');
+    if (note) {
+      note.textContent = selected ? `Knowledge base ${selected.line}` : '';
+      note.title = selected
+        ? `Knowledge base ${selected.detail}${selected.sourceCommit ? `, source commit ${selected.sourceCommit}` : ''}`
+        : '';
+      note.hidden = !selected;
+    }
+    // About names the approved snapshot: its version, then where it came from.
+    const about = document.getElementById('aboutKbVersion');
+    if (about) {
+      about.textContent = approved
+        ? `${approved.version}${approved.exported ? `, exported ${approved.exported}` : ''}`
+        : 'not available';
+    }
+    const source = document.getElementById('aboutKbSource');
+    if (source) {
+      source.textContent = '';
+      if (approved?.sourceUrl) {
+        const link = document.createElement('a');
+        link.href = approved.sourceUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `commit ${approved.sourceCommit}`;
+        source.append(link);
+      }
+      if (approved?.digest) source.append(`${source.childNodes.length ? ' · ' : ''}digest ${approved.digest}`);
+      if (!source.childNodes.length) source.textContent = 'not available';
+    }
+  }
+
   // `assertCurrent` is the cancellation check of the example load that asked.
   async setStructural(file, { fromDiffusion = null, assertCurrent: assertLoadCurrent } = {}) {
     if (!file) return;
@@ -2320,6 +2402,7 @@ export class LesionNetworkMappingApp {
     this.cancelKbReport();
     if (value === 'off') {
       this.kbEvidence = 'off';
+      this.renderKbVersion();
       clearKbReport(document);
       this.patientBehavior?.render();
       this.renderMethodSummary();
@@ -2343,6 +2426,7 @@ export class LesionNetworkMappingApp {
     }
     this.kbEvidence = evidence;
     this.knowledgeBase = null;
+    this.renderKbVersion();
     this.updateOutput(evidence === 'drafts'
       ? 'Knowledge-base evidence: approved findings plus unreviewed drafts (each draft is marked in the report).'
       : 'Knowledge-base evidence: approved findings only.');
