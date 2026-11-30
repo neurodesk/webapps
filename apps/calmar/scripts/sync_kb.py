@@ -29,6 +29,16 @@ repository, or calmar's stroke-aphasia-kb/ submodule directory (a full clone).
     python3 scripts/sync_kb.py --kb ../../../stroke-aphasia-kb
     python3 scripts/sync_kb.py --kb ../../../calmar/stroke-aphasia-kb --include approved,in_review,draft
     python3 scripts/sync_kb.py --kb ../../../stroke-aphasia-kb --both
+
+`--committed` takes the export files committed in that checkout
+(export/stroke-aphasia-kb.json, export/stroke-aphasia-kb-drafts.json,
+export/kb-parity.json) instead of running the exporter. A fresh export of the
+same commit carries today's date and can carry another content digest (the
+digest covers the source files' bytes, which can change without changing what is
+exported), so use this to pin the very snapshot other tools read from that
+commit, such as the calmar notebook, which reports it as its export digest.
+
+    python3 scripts/sync_kb.py --kb ../../../stroke-aphasia-kb --both --committed
 """
 from __future__ import annotations
 
@@ -46,6 +56,8 @@ DRAFT_STATUSES = "approved,in_review,draft"
 FIXTURES = APP / "tests/fixtures/kb-parity"
 MANIFESTS = (APP / "web/models/manifest.json", APP.parents[1] / "packages/calmar/model.manifest.json")
 EXPORT_FORMAT = 2   # bump when export_webapp.py changes the JSON shape; the cache key carries it
+COMMITTED_EXPORTS = {"aphasia-kb": "export/stroke-aphasia-kb.json", "aphasia-kb-drafts": "export/stroke-aphasia-kb-drafts.json"}
+COMMITTED_FIXTURES = "export/kb-parity.json"
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -65,6 +77,9 @@ def main(argv=None) -> int:
                         help="entry statuses to export (default: approved → aphasia-kb; any other set → aphasia-kb-drafts)")
     parser.add_argument("--both", action="store_true",
                         help=f"write both assets: approved (aphasia-kb) and {DRAFT_STATUSES} (aphasia-kb-drafts)")
+    parser.add_argument("--committed", action="store_true",
+                        help="use the export files committed in the KB checkout instead of running the exporter "
+                             "(pins the exact snapshot, with its own content digest and export date)")
     parser.add_argument("--allow-dirty", action="store_true", help="export even if the KB has uncommitted changes")
     parser.add_argument("--python", default=sys.executable, help="interpreter for export_webapp.py (needs pandas, pyyaml)")
     args = parser.parse_args(argv)
@@ -105,16 +120,46 @@ def asset_for(include: str) -> tuple[str, Path]:
     return ("aphasia-kb", ASSET) if statuses == ("approved",) else ("aphasia-kb-drafts", DRAFTS_ASSET)
 
 
+def take_committed(kb: Path, asset_id: str, asset: Path, include: str) -> int:
+    """Write the asset from the export committed in the KB checkout, serialised as the exporter writes it."""
+    source = kb / COMMITTED_EXPORTS[asset_id]
+    if not source.is_file():
+        print(f"{source} not found: this KB commit carries no committed export; run without --committed.", file=sys.stderr)
+        return 2
+    data = json.loads(source.read_text(encoding="utf-8"))
+    wanted = [s.strip() for s in include.split(",") if s.strip()]
+    statuses = (data.get("version") or {}).get("statuses")
+    if statuses != wanted:
+        print(f"{source} holds statuses {statuses}, not {wanted}.", file=sys.stderr)
+        return 1
+    print(f"taking {source.relative_to(kb)} as committed in the KB (digest {data['version'].get('contentDigest')}, "
+          f"exported {data['version'].get('exportedOn')})")
+    asset.write_text(json.dumps(data, ensure_ascii=False, indent=None, sort_keys=True) + "\n", encoding="utf-8")
+    if asset_id == "aphasia-kb":   # the parity fixtures follow the approved export
+        fixtures = kb / COMMITTED_FIXTURES
+        if not fixtures.is_file():
+            print(f"{fixtures} not found: the Python/JavaScript parity fixtures cannot follow this export.", file=sys.stderr)
+            return 2
+        FIXTURES.mkdir(parents=True, exist_ok=True)
+        (FIXTURES / "kb-parity.json").write_bytes(fixtures.read_bytes())
+    return 0
+
+
 def sync_one(args, kb: Path, export: Path, include: str, dirty) -> int:
     asset_id, asset = asset_for(include)
     before = hashlib.sha256(asset.read_bytes()).hexdigest() if asset.exists() else None
-    cmd = [args.python, "-I", str(export), "--include", include, "--out", str(asset)]
-    if asset_id == "aphasia-kb":   # the parity fixtures follow the approved export
-        cmd += ["--fixtures", str(FIXTURES)]
-    print("$ " + " ".join(cmd))
-    done = subprocess.run(cmd, cwd=str(kb), text=True)
-    if done.returncode:
-        return done.returncode
+    if args.committed:
+        rc = take_committed(kb, asset_id, asset, include)
+        if rc:
+            return rc
+    else:
+        cmd = [args.python, "-I", str(export), "--include", include, "--out", str(asset)]
+        if asset_id == "aphasia-kb":   # the parity fixtures follow the approved export
+            cmd += ["--fixtures", str(FIXTURES)]
+        print("$ " + " ".join(cmd))
+        done = subprocess.run(cmd, cwd=str(kb), text=True)
+        if done.returncode:
+            return done.returncode
 
     data = json.loads(asset.read_text(encoding="utf-8"))
     version = data["version"]
