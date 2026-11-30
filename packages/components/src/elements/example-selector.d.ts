@@ -37,6 +37,8 @@ export interface ExampleSelectorOptions<T extends AppExample = AppExample> {
   scope?: HTMLElement;
   /** False lists only the examples, for an owner with its own picker for every slot. */
   fileActions?: boolean;
+  /** False when the workspace footer provides status and cancellation. */
+  inlineFeedback?: boolean;
 }
 
 export interface ExampleSelectorElement<T extends AppExample = AppExample> extends HTMLElement {
@@ -45,6 +47,7 @@ export interface ExampleSelectorElement<T extends AppExample = AppExample> exten
   onStatus: NonNullable<ExampleSelectorOptions<T>['onStatus']>;
   scope: HTMLElement | undefined;
   fileActions: boolean;
+  inlineFeedback: boolean;
   readonly uploadScope: HTMLElement | undefined;
   disabled: boolean;
   readonly select: HTMLSelectElement;

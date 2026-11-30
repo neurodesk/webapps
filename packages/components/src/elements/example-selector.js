@@ -22,6 +22,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #active = null;
     #picks = 0;
     #fileActions = true;
+    #inlineFeedback = true;
     #rotationIndex = new Map();
 
     static get observedAttributes() {
@@ -29,7 +30,7 @@ export function defineExampleSelector(view = globalThis.window) {
     }
 
     connectedCallback() {
-      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'disabled']);
+      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'inlineFeedback', 'disabled']);
       this.#initialize();
       this.#bindScope();
       bindPageDrop(this.ownerDocument);
@@ -81,6 +82,13 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#renderOptions();
     }
 
+    get inlineFeedback() { return this.#inlineFeedback; }
+    set inlineFeedback(value) {
+      this.#inlineFeedback = value !== false;
+      if (this.#message && !this.#inlineFeedback) this.#message.hidden = true;
+      this.#refresh();
+    }
+
     get disabled() { return this.hasAttribute('disabled'); }
     set disabled(value) { this.toggleAttribute('disabled', Boolean(value)); }
     get select() {
@@ -124,6 +132,7 @@ export function defineExampleSelector(view = globalThis.window) {
       label.append(' ', this.#info);
       this.#message = doc.createElement('p');
       this.#message.className = 'nd-hint';
+      this.#message.hidden = !this.#inlineFeedback;
       this.#message.id = `${this.#select.id}-status`;
       this.#message.setAttribute('role', 'status');
       this.#message.setAttribute('aria-live', 'polite');
@@ -248,8 +257,9 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #status(state, text, error = false, extra = {}, inline = true) {
       this.dataset.exampleState = state;
-      this.#message.hidden = !inline;
-      this.#message.textContent = inline ? text : '';
+      const showInline = inline && this.#inlineFeedback;
+      this.#message.hidden = !showInline;
+      this.#message.textContent = showInline ? text : '';
       this.#onStatus?.(text, error);
       this.dispatchEvent(new view.CustomEvent('nd-example-status', {
         bubbles: true,
@@ -261,7 +271,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #refresh() {
       if (!this.#select) return;
       this.#select.disabled = this.disabled || this.#active !== null;
-      this.#cancelButton.hidden = this.#active === null;
+      this.#cancelButton.hidden = !this.#inlineFeedback || this.#active === null;
       this.setAttribute('aria-busy', String(this.#active !== null));
     }
 
@@ -380,7 +390,7 @@ export function defineExampleSelector(view = globalThis.window) {
   }, view);
 }
 
-export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true }, doc = globalThis.document) {
+export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, inlineFeedback = true }, doc = globalThis.document) {
   defineExampleSelector(doc.defaultView);
   const element = doc.createElement('nd-example-selector');
   element.examples = examples;
@@ -388,5 +398,6 @@ export function createExampleSelector({ examples, onLoad, onStatus = () => {}, s
   element.onStatus = onStatus;
   element.scope = scope;
   element.fileActions = fileActions;
+  element.inlineFeedback = inlineFeedback;
   return element;
 }
