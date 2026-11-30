@@ -99,7 +99,7 @@ globalThis.File = class {
   }
 };
 
-const { LesionNetworkMappingApp, formatVersionLabel } =
+const { LesionNetworkMappingApp, formatVersionLabel, formatKbVersion } =
   await import(path.join(ROOT, 'web/js/lnm-app.js'));
 
 // A stub stands for the shared ViewerController, whose loads run the caller's
@@ -2236,6 +2236,36 @@ for (const kind of ['structural', 'lesion']) {
     'v0.17.1 (31ff9d1)',
     'plain versions should still surface build-info SHA'
   );
+}
+
+// ---- Test 14b: the pinned knowledge base is described from the manifest alone ----
+{
+  const kbAsset = {
+    id: 'kb-approved', supportStatus: 'supported', kbCommit: 'cc92791',
+    kbExportedOn: '2026-11-02', kbContentDigest: '4959b3b0c6e2146b',
+    kbSourceCommit: '5ad3d7425318e24ba225422456782d0db154830c', kbRepository: 'https://github.com/micmas/stroke-aphasia-kb',
+  };
+  const manifestWith = (...annotationAssets) => ({
+    kbReport: { annotationAssetId: 'kb-approved', draftsAnnotationAssetId: 'kb-drafts' },
+    annotationAssets,
+  });
+  const drafts = { ...kbAsset, id: 'kb-drafts', kbCommit: 'ffffff0' };
+  const kbManifest = manifestWith(drafts, kbAsset);
+  assert.deepEqual(formatKbVersion(kbManifest), {
+    digest: '4959b3b0c6e2146b',
+    line: '5ad3d74 · digest 4959b3b0c6e2146b · exported 2026-11-02',
+    exportVersion: 'cc92791, exported 2026-11-02',
+    sourceCommit: '5ad3d74',
+    sourceUrl: 'https://github.com/micmas/stroke-aphasia-kb/commit/5ad3d7425318e24ba225422456782d0db154830c',
+  });
+  assert.equal(formatKbVersion(kbManifest, 'drafts').exportVersion, 'ffffff0, exported 2026-11-02');
+  assert.equal(formatKbVersion(manifestWith(kbAsset, { ...drafts, supportStatus: 'pending' }), 'drafts'), null);
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbCommit: null })).exportVersion,
+    'digest 4959b3b0, exported 2026-11-02');
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbSourceCommit: 'main' })).sourceUrl, '');
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbRepository: 'javascript:alert(1)' })).sourceUrl, '');
+  assert.equal(formatKbVersion(manifestWith()), null);
+  assert.equal(formatKbVersion(null), null);
 }
 
 // ---- Test 15: atlas label coverage note is neutral, not a brain-mask warning ----

@@ -2512,34 +2512,34 @@
     {
       "id": "aphasia-kb",
       "filename": "annotations/aphasia-kb.json",
-      "sizeBytes": 1581673,
-      "checksum": "sha256:824403e5684171d42b62fe91edd2163311aaa4141f014de32ae19c01df72e8bd",
-      "cacheKey": "aphasia-kb-4959b3b0c6e2146b-e2-824403e56841",
+      "sizeBytes": 1583098,
+      "checksum": "sha256:98ed515661df7a256ede9c0aced3cd457912593c0535ffe41719a95ae796bb8a",
+      "cacheKey": "aphasia-kb-f417e0fcedb777bd-e2-98ed515661df",
       "sourceUrl": "./models/annotations/aphasia-kb.json",
-      "sourceVersion": "aphasia-kb-approved-4959b3b0c6e2146b-export2",
+      "sourceVersion": "aphasia-kb-approved-f417e0fcedb777bd-export2",
       "method": "export_webapp.py of the knowledge-base repository github.com/micmas/stroke-aphasia-kb (run by apps/calmar/scripts/sync_kb.py)",
-      "kbContentDigest": "4959b3b0c6e2146b",
+      "kbContentDigest": "f417e0fcedb777bd",
       "kbStatuses": [
         "approved"
       ],
       "supportStatus": "supported",
       "_comment": "The stroke aphasia knowledge base (its own repository, github.com/micmas/stroke-aphasia-kb; formerly calmar's aphasia-kb/) exported for the browser: approved entries, their findings with citations and review provenance, the curated atlas mapping (units, regions, ENIGMA bundles) and the display rules, including the v2.7 lesion-mapping design fields (lm_*, design_cautions) and cohort groups. Regenerate with `python3 apps/calmar/scripts/sync_kb.py --kb <stroke-aphasia-kb checkout>`, which runs the KB's export_webapp.py and rewrites this entry (cacheKey follows the content digest). Findings are group-level literature associations, never clinical predictions.",
       "exportFormat": 2,
-      "kbCommit": "cc92791",
-      "kbExportedOn": "2026-11-02",
+      "kbCommit": "dde0e8d",
+      "kbExportedOn": "2026-11-05",
       "kbRepository": "https://github.com/micmas/stroke-aphasia-kb",
-      "kbSourceCommit": "5ad3d7425318e24ba225422456782d0db154830c"
+      "kbSourceCommit": "3de528cf647b86812da702dd73b213c0bebfc4cc"
     },
     {
       "id": "aphasia-kb-drafts",
       "filename": "annotations/aphasia-kb-drafts.json",
-      "sizeBytes": 2758411,
-      "checksum": "sha256:9f2ac2318a334321a1c1c66488cdd064e367a13a04c3928f2998966af20bc06a",
-      "cacheKey": "aphasia-kb-drafts-3fb894f6947ff482-e2-9f2ac2318a33",
+      "sizeBytes": 2766537,
+      "checksum": "sha256:f3ee1f36bf6ad1beaf44a4b30fa1a1268b95b90fdba1e0dcbc4217b28c95a862",
+      "cacheKey": "aphasia-kb-drafts-8f31b590da5e004e-e2-f3ee1f36bf6a",
       "sourceUrl": "./models/annotations/aphasia-kb-drafts.json",
-      "sourceVersion": "aphasia-kb-drafts-approved-in_review-draft-3fb894f6947ff482-export2",
+      "sourceVersion": "aphasia-kb-drafts-approved-in_review-draft-8f31b590da5e004e-export2",
       "method": "export_webapp.py of the knowledge-base repository github.com/micmas/stroke-aphasia-kb (run by apps/calmar/scripts/sync_kb.py)",
-      "kbContentDigest": "3fb894f6947ff482",
+      "kbContentDigest": "8f31b590da5e004e",
       "kbStatuses": [
         "approved",
         "in_review",
@@ -2548,10 +2548,10 @@
       "supportStatus": "supported",
       "_comment": "The stroke aphasia knowledge base with its unreviewed drafts: the same export as aphasia-kb plus entries and findings nobody has approved yet (statuses in kbStatuses). The report offers it as 'approved + unreviewed drafts' and marks each draft finding. Regenerate with `python3 apps/calmar/scripts/sync_kb.py --kb <stroke-aphasia-kb checkout> --both`. Findings are group-level literature associations, never clinical predictions.",
       "exportFormat": 2,
-      "kbCommit": "cc92791",
-      "kbExportedOn": "2026-11-02",
+      "kbCommit": "dde0e8d",
+      "kbExportedOn": "2026-11-05",
       "kbRepository": "https://github.com/micmas/stroke-aphasia-kb",
-      "kbSourceCommit": "5ad3d7425318e24ba225422456782d0db154830c"
+      "kbSourceCommit": "3de528cf647b86812da702dd73b213c0bebfc4cc"
     }
   ],
   "atlasOptions": [

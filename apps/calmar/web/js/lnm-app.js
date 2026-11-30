@@ -207,6 +207,32 @@ function atlasSpaceName(atlasOption) {
   return atlasOption?.displayName || 'selected atlas';
 }
 
+// The knowledge base the report draws on is pinned in the manifest. Its version
+// is shown on the page (under the evidence choice, and in About), so anyone can
+// tell which snapshot a deployment carries without first generating a report.
+// `version` is what the report's provenance line calls the knowledge-base
+// version; `sourceCommit` is the exact commit of the KB repository exported.
+export function formatKbVersion(manifest, evidence = 'approved') {
+  if (!manifest?.kbReport?.annotationAssetId || !Array.isArray(manifest.annotationAssets)) return null;
+  const assetId = kbAssetId(manifest, evidence);
+  const entry = manifest.annotationAssets.find((asset) => asset.id === assetId && asset.supportStatus === 'supported');
+  if (!entry) return null;
+  const digest = String(entry.kbContentDigest || '');
+  const version = entry.kbCommit ? String(entry.kbCommit) : digest ? `digest ${digest.slice(0, 8)}` : '';
+  if (!version) return null;
+  const source = /^[0-9a-f]{40}$/.test(entry.kbSourceCommit || '') ? entry.kbSourceCommit : '';
+  const sourceCommit = source.slice(0, 7);
+  const repository = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(entry.kbRepository || '') ? entry.kbRepository : '';
+  const exported = entry.kbExportedOn ? `exported ${entry.kbExportedOn}` : '';
+  return {
+    digest,
+    line: [sourceCommit || entry.kbCommit, digest && `digest ${digest}`, exported].filter(Boolean).join(' · '),
+    exportVersion: [version, exported].filter(Boolean).join(', '),
+    sourceCommit,
+    sourceUrl: source && repository ? `${repository}/commit/${source}` : '',
+  };
+}
+
 export function formatVersionLabel(version, buildInfo = null) {
   let label = version ? `v${version}` : '';
   const versionText = version || '';
@@ -366,6 +392,8 @@ export class LesionNetworkMappingApp {
     await this.setupExamples();
     this.populateAtlasSelect();
     this.populateVersionLabel();
+    // The label is optional. A later workflow can retry a failed manifest load.
+    void this.ensureManifest().catch(() => {});
     this.automation = registerCalmarAutomation(this);
     this.updateOutput('Ready.');
   }
@@ -1814,6 +1842,35 @@ export class LesionNetworkMappingApp {
     }
   }
 
+  renderKbVersion() {
+    const approved = formatKbVersion(this.manifest);
+    const selected = this.kbEvidence === 'off' ? null : formatKbVersion(this.manifest, this.kbEvidence);
+    const note = document.getElementById('kbVersionNote');
+    if (note) {
+      note.textContent = selected ? `Knowledge base ${selected.line}` : '';
+      note.hidden = !selected;
+    }
+    // About names the approved snapshot: its version, then where it came from.
+    const about = document.getElementById('aboutKbVersion');
+    if (about) {
+      about.textContent = approved?.exportVersion || 'not available';
+    }
+    const source = document.getElementById('aboutKbSource');
+    if (source) {
+      source.textContent = '';
+      if (approved?.sourceUrl) {
+        const link = document.createElement('a');
+        link.href = approved.sourceUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `commit ${approved.sourceCommit}`;
+        source.append(link);
+      }
+      if (approved?.digest) source.append(`${source.childNodes.length ? ' · ' : ''}digest ${approved.digest}`);
+      if (!source.childNodes.length) source.textContent = 'not available';
+    }
+  }
+
   // `assertCurrent` is the cancellation check of the example load that asked.
   async setStructural(file, { fromDiffusion = null, assertCurrent: assertLoadCurrent } = {}) {
     if (!file) return;
@@ -2320,6 +2377,7 @@ export class LesionNetworkMappingApp {
     this.cancelKbReport();
     if (value === 'off') {
       this.kbEvidence = 'off';
+      this.renderKbVersion();
       clearKbReport(document);
       this.patientBehavior?.render();
       this.renderMethodSummary();
@@ -2343,6 +2401,7 @@ export class LesionNetworkMappingApp {
     }
     this.kbEvidence = evidence;
     this.knowledgeBase = null;
+    this.renderKbVersion();
     this.updateOutput(evidence === 'drafts'
       ? 'Knowledge-base evidence: approved findings plus unreviewed drafts (each draft is marked in the report).'
       : 'Knowledge-base evidence: approved findings only.');
@@ -2675,6 +2734,13 @@ export class LesionNetworkMappingApp {
 
   async ensureManifest() {
     if (this.manifest) return this.manifest;
+    this.manifestRequest ??= this.loadManifest().finally(() => {
+      this.manifestRequest = null;
+    });
+    return this.manifestRequest;
+  }
+
+  async loadManifest() {
     const response = await fetch('./models/manifest.json');
     if (!response.ok) {
       throw new Error(`Failed to load manifest: HTTP ${response.status}`);
@@ -2687,6 +2753,7 @@ export class LesionNetworkMappingApp {
       }
       this.populateAtlasSelect();
     }
+    this.renderKbVersion();
     return this.manifest;
   }
 
