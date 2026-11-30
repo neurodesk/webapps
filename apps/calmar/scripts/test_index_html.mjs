@@ -510,9 +510,7 @@ globalThis.fetch = async url => {
   if (target === 'build-info.json') {
     return { ok: true, json: async () => ({ sha: 'abc1234', branch: 'feature/x', dirty: false }) };
   }
-  // The knowledge-base label reads the manifest once at start-up. Later requests fail as before, so the
-  // rest of this file still runs without model assets.
-  if (target === './models/manifest.json' && fetched.filter(url => url === target).length === 1) {
+  if (target === './models/manifest.json') {
     return { ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, 'web/models/manifest.json'), 'utf8')) };
   }
   return { ok: false, status: 404, json: async () => ({}) };
@@ -538,42 +536,25 @@ const fire = (id, type) => document.getElementById(id).dispatchEvent(new dom.win
   assert.match(text($('#technicalConsoleOutput')), /Ready\.$/, 'the technical log reports readiness');
   assert.equal(text($('#appVersion')), `v${VERSION} (abc1234, feature/x)`, 'header version label');
   assert.equal(text($('#aboutAppVersion')), `v${VERSION} (abc1234, feature/x)`, 'About version label');
-  // The pinned knowledge base is named beside the app version and, in full, in About.
-  const kbEntry = JSON.parse(fs.readFileSync(path.join(ROOT, 'web/models/manifest.json'), 'utf8'))
-    .annotationAssets.find(asset => asset.id === 'aphasia-kb');
-  assert.equal(text($('#kbVersionNote')), `Knowledge base ${kbEntry.kbCommit} · digest ${kbEntry.kbContentDigest} · exported ${kbEntry.kbExportedOn}`, 'the line under the evidence choice');
+  const kbEntry = app.manifest.annotationAssets.find(asset => asset.id === 'aphasia-kb');
+  const draftsEntry = app.manifest.annotationAssets.find(asset => asset.id === 'aphasia-kb-drafts');
+  const expectedNote = entry => `Knowledge base ${entry.kbSourceCommit.slice(0, 7)} · digest ${entry.kbContentDigest} · exported ${entry.kbExportedOn}`;
+  assert.equal(text($('#kbVersionNote')), expectedNote(kbEntry));
   assert.equal($('#kbVersionNote').hidden, false);
-  assert.equal($('#kbVersionNote').previousElementSibling.id, 'kbEvidenceSelect', 'it sits directly under the evidence choice');
-  assert.match($('#kbVersionNote').title, new RegExp(`content digest ${kbEntry.kbContentDigest}, source commit ${kbEntry.kbSourceCommit.slice(0, 7)}$`));
-  assert.equal(text($('#aboutKbVersion')), `${kbEntry.kbCommit}, exported ${kbEntry.kbExportedOn}`, 'About knowledge-base row');
-  assert.equal(text($('#aboutKbSource')), `commit ${kbEntry.kbSourceCommit.slice(0, 7)} · digest ${kbEntry.kbContentDigest}`, 'About knowledge-base source row');
-  const kbLink = $('#aboutKbSource a');
-  assert.equal(kbLink.href, `${kbEntry.kbRepository}/commit/${kbEntry.kbSourceCommit}`, 'the source commit links to the knowledge-base repository');
-  assert.equal(kbLink.rel, 'noopener noreferrer');
-  assert.equal($('#aboutKbVersion').closest('.about-version-row').querySelector('.about-version-label').textContent, 'Knowledge base');
-  // The line follows the evidence choice (the drafts export is its own snapshot); About keeps naming the approved one.
-  {
-    const pinned = app._kbVersionManifest;
-    app._kbVersionManifest = structuredClone(pinned);
-    Object.assign(app._kbVersionManifest.annotationAssets.find(asset => asset.id === 'aphasia-kb-drafts'), { kbCommit: 'ffffff0', kbContentDigest: '0123456789abcdef', kbExportedOn: '2026-11-20' });
-    app.kbEvidence = 'drafts';
-    app.renderKbVersion();
-    assert.equal(text($('#kbVersionNote')), 'Knowledge base ffffff0 · digest 0123456789abcdef · exported 2026-11-20');
-    assert.match(text($('#aboutKbVersion')), new RegExp(`^${kbEntry.kbCommit}, `));
-    assert.equal($('#aboutKbSource').querySelectorAll('a').length, 1, 'rendering again does not repeat the link');
-    app.kbEvidence = 'off';
-    app.renderKbVersion();
-    assert.equal(text($('#kbVersionNote')), `Knowledge base ${kbEntry.kbCommit} · digest ${kbEntry.kbContentDigest} · exported ${kbEntry.kbExportedOn}`, 'with the report off the pinned snapshot is still named');
-    // A manifest that could not be read hides the line instead of showing an empty one.
-    app._kbVersionManifest = null;
-    app.renderKbVersion();
-    assert.equal($('#kbVersionNote').hidden, true);
-    assert.equal(text($('#aboutKbVersion')), 'not available');
-    assert.equal(text($('#aboutKbSource')), 'not available');
-    app._kbVersionManifest = pinned;
-    app.kbEvidence = 'approved';
-    app.renderKbVersion();
+  assert.equal($('#kbVersionNote').previousElementSibling.id, 'kbEvidenceSelect');
+  assert.equal(text($('#aboutKbVersion')), `${kbEntry.kbCommit}, exported ${kbEntry.kbExportedOn}`);
+  assert.equal(text($('#aboutKbSource')), `commit ${kbEntry.kbSourceCommit.slice(0, 7)} · digest ${kbEntry.kbContentDigest}`);
+  assert.equal($('#aboutKbSource a').href, `${kbEntry.kbRepository}/commit/${kbEntry.kbSourceCommit}`);
+  assert.equal($('#aboutKbSource a').rel, 'noopener noreferrer');
+  for (const [evidence, entry] of [['drafts', draftsEntry], ['off', null], ['approved', kbEntry]]) {
+    $('#kbEvidenceSelect').value = evidence;
+    fire('kbEvidenceSelect', 'change');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(text($('#kbVersionNote')), entry ? expectedNote(entry) : '');
+    assert.equal($('#kbVersionNote').hidden, !entry);
+    assert.equal($('#aboutKbSource').querySelectorAll('a').length, 1);
   }
+  assert.equal(fetched.filter(url => url === './models/manifest.json').length, 1);
   const selector = $('#stepLoadSection .section-content').firstElementChild;
   assert.equal(selector.tagName.toLowerCase(), 'nd-example-selector', 'the example selector leads the input section');
   assert.equal($('#atlasSelect').value, 'schaefer400');

@@ -212,25 +212,23 @@ function atlasSpaceName(atlasOption) {
 // tell which snapshot a deployment carries without first generating a report.
 // `version` is what the report's provenance line calls the knowledge-base
 // version; `sourceCommit` is the exact commit of the KB repository exported.
-export function formatKbVersion(manifest, assetId = 'aphasia-kb') {
-  const entry = (manifest?.annotationAssets || []).find((asset) => asset.id === assetId);
+export function formatKbVersion(manifest, evidence = 'approved') {
+  if (!manifest?.kbReport?.annotationAssetId || !Array.isArray(manifest.annotationAssets)) return null;
+  const assetId = kbAssetId(manifest, evidence);
+  const entry = manifest.annotationAssets.find((asset) => asset.id === assetId && asset.supportStatus === 'supported');
   if (!entry) return null;
   const digest = String(entry.kbContentDigest || '');
   const version = entry.kbCommit ? String(entry.kbCommit) : digest ? `digest ${digest.slice(0, 8)}` : '';
   if (!version) return null;
-  const exported = String(entry.kbExportedOn || '');
   const source = /^[0-9a-f]{40}$/.test(entry.kbSourceCommit || '') ? entry.kbSourceCommit : '';
+  const sourceCommit = source.slice(0, 7);
   const repository = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(entry.kbRepository || '') ? entry.kbRepository : '';
-  const summary = `version ${version}${exported ? `, exported ${exported}` : ''}`;
+  const exported = entry.kbExportedOn ? `exported ${entry.kbExportedOn}` : '';
   return {
-    version,
-    exported,
     digest,
-    // One line, in the form the knowledge-base explorer and the notebook use to name a snapshot.
-    line: [entry.kbCommit, digest && `digest ${digest}`, exported && `exported ${exported}`].filter(Boolean).join(' · '),
-    summary,
-    detail: entry.kbCommit && digest ? `${summary}, content digest ${digest}` : summary,
-    sourceCommit: source.slice(0, 7),
+    line: [sourceCommit || entry.kbCommit, digest && `digest ${digest}`, exported].filter(Boolean).join(' · '),
+    exportVersion: [version, exported].filter(Boolean).join(', '),
+    sourceCommit,
     sourceUrl: source && repository ? `${repository}/commit/${source}` : '',
   };
 }
@@ -394,7 +392,8 @@ export class LesionNetworkMappingApp {
     await this.setupExamples();
     this.populateAtlasSelect();
     this.populateVersionLabel();
-    this.populateKbVersionLabel();
+    // The label is optional. A later workflow can retry a failed manifest load.
+    void this.ensureManifest().catch(() => {});
     this.automation = registerCalmarAutomation(this);
     this.updateOutput('Ready.');
   }
@@ -1843,42 +1842,18 @@ export class LesionNetworkMappingApp {
     }
   }
 
-  // Which knowledge-base snapshot this deployment carries: a line under the
-  // evidence choice and a row in About. The manifest is read on its own,
-  // best-effort: this sets no pipeline state, and a manifest that cannot be read
-  // leaves the line hidden.
-  async populateKbVersionLabel() {
-    try {
-      const r = await fetch('./models/manifest.json');
-      if (r.ok) this._kbVersionManifest = await r.json();
-    } catch (e) { /* best-effort */ }
-    this.renderKbVersion();
-  }
-
   renderKbVersion() {
-    const manifest = this._kbVersionManifest;
-    const approved = formatKbVersion(manifest);
-    // The line follows the evidence choice: the drafts export is its own snapshot.
-    let selected = approved;
-    if (this.kbEvidence === 'drafts') {
-      try {
-        selected = formatKbVersion(manifest, kbAssetId(manifest, 'drafts')) || approved;
-      } catch (e) { /* no knowledge-base report in this manifest */ }
-    }
+    const approved = formatKbVersion(this.manifest);
+    const selected = this.kbEvidence === 'off' ? null : formatKbVersion(this.manifest, this.kbEvidence);
     const note = document.getElementById('kbVersionNote');
     if (note) {
       note.textContent = selected ? `Knowledge base ${selected.line}` : '';
-      note.title = selected
-        ? `Knowledge base ${selected.detail}${selected.sourceCommit ? `, source commit ${selected.sourceCommit}` : ''}`
-        : '';
       note.hidden = !selected;
     }
     // About names the approved snapshot: its version, then where it came from.
     const about = document.getElementById('aboutKbVersion');
     if (about) {
-      about.textContent = approved
-        ? `${approved.version}${approved.exported ? `, exported ${approved.exported}` : ''}`
-        : 'not available';
+      about.textContent = approved?.exportVersion || 'not available';
     }
     const source = document.getElementById('aboutKbSource');
     if (source) {
@@ -2759,6 +2734,13 @@ export class LesionNetworkMappingApp {
 
   async ensureManifest() {
     if (this.manifest) return this.manifest;
+    this.manifestRequest ??= this.loadManifest().finally(() => {
+      this.manifestRequest = null;
+    });
+    return this.manifestRequest;
+  }
+
+  async loadManifest() {
     const response = await fetch('./models/manifest.json');
     if (!response.ok) {
       throw new Error(`Failed to load manifest: HTTP ${response.status}`);
@@ -2771,6 +2753,7 @@ export class LesionNetworkMappingApp {
       }
       this.populateAtlasSelect();
     }
+    this.renderKbVersion();
     return this.manifest;
   }
 

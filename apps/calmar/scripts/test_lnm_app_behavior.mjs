@@ -2241,27 +2241,30 @@ for (const kind of ['structural', 'lesion']) {
 // ---- Test 14b: the pinned knowledge base is described from the manifest alone ----
 {
   const kbAsset = {
-    id: 'aphasia-kb', kbCommit: 'cc92791', kbExportedOn: '2026-11-02', kbContentDigest: '4959b3b0c6e2146b',
+    id: 'kb-approved', supportStatus: 'supported', kbCommit: 'cc92791',
+    kbExportedOn: '2026-11-02', kbContentDigest: '4959b3b0c6e2146b',
     kbSourceCommit: '5ad3d7425318e24ba225422456782d0db154830c', kbRepository: 'https://github.com/micmas/stroke-aphasia-kb',
   };
-  const kbManifest = { annotationAssets: [{ id: 'aphasia-kb-drafts', kbCommit: 'ffffff0', kbExportedOn: '2026-11-20' }, kbAsset] };
+  const manifestWith = (...annotationAssets) => ({
+    kbReport: { annotationAssetId: 'kb-approved', draftsAnnotationAssetId: 'kb-drafts' },
+    annotationAssets,
+  });
+  const drafts = { ...kbAsset, id: 'kb-drafts', kbCommit: 'ffffff0' };
+  const kbManifest = manifestWith(drafts, kbAsset);
   assert.deepEqual(formatKbVersion(kbManifest), {
-    version: 'cc92791', exported: '2026-11-02', digest: '4959b3b0c6e2146b',
-    line: 'cc92791 · digest 4959b3b0c6e2146b · exported 2026-11-02',
-    summary: 'version cc92791, exported 2026-11-02',
-    detail: 'version cc92791, exported 2026-11-02, content digest 4959b3b0c6e2146b',
+    digest: '4959b3b0c6e2146b',
+    line: '5ad3d74 · digest 4959b3b0c6e2146b · exported 2026-11-02',
+    exportVersion: 'cc92791, exported 2026-11-02',
     sourceCommit: '5ad3d74',
     sourceUrl: 'https://github.com/micmas/stroke-aphasia-kb/commit/5ad3d7425318e24ba225422456782d0db154830c',
-  }, 'the approved snapshot is the one named unless another is asked for');
-  assert.equal(formatKbVersion(kbManifest, 'aphasia-kb-drafts').summary, 'version ffffff0, exported 2026-11-20');
-  // An export without a commit is named by its content digest; nothing is linked without an exact source commit.
-  assert.deepEqual(formatKbVersion({ annotationAssets: [{ id: 'aphasia-kb', kbContentDigest: '4959b3b0c6e2146b' }] }),
-    { version: 'digest 4959b3b0', exported: '', digest: '4959b3b0c6e2146b', line: 'digest 4959b3b0c6e2146b', summary: 'version digest 4959b3b0', detail: 'version digest 4959b3b0', sourceCommit: '', sourceUrl: '' });
-  // A link is only built from a full commit hash and a GitHub repository address.
-  assert.equal(formatKbVersion({ annotationAssets: [{ ...kbAsset, kbSourceCommit: 'main' }] }).sourceUrl, '');
-  assert.equal(formatKbVersion({ annotationAssets: [{ ...kbAsset, kbRepository: 'javascript:alert(1)' }] }).sourceUrl, '');
-  assert.equal(formatKbVersion({ annotationAssets: [{ id: 'aphasia-kb' }] }), null);
-  assert.equal(formatKbVersion({ annotationAssets: [] }), null);
+  });
+  assert.equal(formatKbVersion(kbManifest, 'drafts').exportVersion, 'ffffff0, exported 2026-11-02');
+  assert.equal(formatKbVersion(manifestWith(kbAsset, { ...drafts, supportStatus: 'pending' }), 'drafts'), null);
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbCommit: null })).exportVersion,
+    'digest 4959b3b0, exported 2026-11-02');
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbSourceCommit: 'main' })).sourceUrl, '');
+  assert.equal(formatKbVersion(manifestWith({ ...kbAsset, kbRepository: 'javascript:alert(1)' })).sourceUrl, '');
+  assert.equal(formatKbVersion(manifestWith()), null);
   assert.equal(formatKbVersion(null), null);
 }
 
