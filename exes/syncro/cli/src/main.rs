@@ -47,7 +47,7 @@ const REMOVED: [(&str, &str); 4] = [
     ),
 ];
 
-const TEMPLATE: &str = "MNI152_T1_1mm_brain.nii.gz";
+const TEMPLATE: &str = "tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz";
 
 struct Args {
     input: String,

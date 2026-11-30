@@ -1,11 +1,28 @@
 # Licensing and provenance
 
-This monorepo contains independently developed applications and packages. There is
-no blanket repository-wide licence. The canonical source commit and declared licence
-for each app are recorded in `registry/apps.yml`.
+Original Neurodesk code, shared components, site shell, build tooling, and
+unmarked Neurodesk-authored files in this repository are released under the
+MIT License (`LICENSE`). Individual applications, packages, executables, and
+vendored third-party components that declare their own `LICENSE` or `NOTICE`
+files remain under their respective open-source licenses. The canonical source
+commit and declared licence for each app are recorded in `registry/apps.yml`.
 
-- `packages/calmar`: source licence unresolved, preserving CALMAR `NOASSERTION` as
-  npm `UNLICENSED` (`packages/calmar/LICENSE`, `packages/calmar/NOTICE`).
+- `apps/calmar` and `packages/calmar`: MIT (`apps/calmar/LICENSE`,
+  `packages/calmar/LICENSE`, `packages/calmar/NOTICE`); third-party models,
+  atlases, and connectivity packs retain their own manifest terms
+- `apps/vesselboost` and `packages/vesselboost`: MIT (`apps/vesselboost/LICENSE`,
+  `packages/vesselboost/LICENSE`, `packages/vesselboost/NOTICE`); QSM.rs and Rust
+  third-party notices are under `packages/vesselboost/preprocessing/`, and
+  pretrained model weights retain their manifest terms
+- `apps/spinalcordtoolbox`: MIT (`apps/spinalcordtoolbox/LICENSE`,
+  `apps/spinalcordtoolbox/NOTICE`) for the web
+  application AND LGPL-3.0-only for the vendored upstream Spinal Cord Toolbox
+  Python modules in `apps/spinalcordtoolbox/vendor/sct/`
+  (`apps/spinalcordtoolbox/vendor/sct/LICENSE`); `packages/spinalcordtoolbox`
+  (extracted segmentation pipeline without `vendor/sct`) is MIT
+  (`packages/spinalcordtoolbox/LICENSE`, `packages/spinalcordtoolbox/NOTICE`)
+- `apps/dicompare` and `packages/dicompare`: MIT (`apps/dicompare/LICENSE`,
+  `packages/dicompare/LICENSE`, `packages/dicompare/NOTICE`)
 - `packages/components`: MIT (`packages/components/LICENSE`)
 - `packages/omezarr-convert`: Apache-2.0 (`packages/omezarr-convert/LICENSE`); its vendored OME-NGFF JSON
   schemas are under the W3C Software and Document License (`packages/omezarr-convert/schemas/LICENSE.md`,
@@ -101,11 +118,22 @@ for each app are recorded in `registry/apps.yml`.
 - `apps/surfannotate`: MIT (`apps/surfannotate/LICENSE`); bundled third-party
   notices in `apps/surfannotate/THIRD-PARTY.md`
 - `apps/openads`, `packages/openads`: JHU Non-Profit Research Software License Agreement (`apps/openads/LICENSE`, `packages/openads/LICENSE`, `© The Johns Hopkins University`); derived from OpenADS (ADSWeb) and StrokeView by Andreia V. Faria, Chin-Fu Liu, and the Faria Lab (Johns Hopkins University School of Medicine). Non-commercial academic and non-profit research use only; attribution and third-party notices are in `apps/openads/NOTICE` and `packages/openads/NOTICE`.
-- `packages/vesselboost`: UNLICENSED / NOASSERTION; extracted source preserves the upstream app status. QSM.rs and Rust third-party notices are included under `packages/vesselboost/preprocessing/`.
-- `packages/spinalcordtoolbox`: UNLICENSED / NOASSERTION; extracted source preserves the upstream app status.
-- `apps/vesselboost`, `apps/spinalcordtoolbox`, `apps/calmar`, and `apps/dicompare`:
-  no machine-detectable top-level licence was present in the imported upstream
-  snapshot; these are recorded as `NOASSERTION` until their maintainers add one.
+- `apps/dwi2trx`: BSD-2-Clause AND BSD-3-Clause (`packages/dwi2trx/LICENSE`,
+  `apps/dwi2trx/NOTICE`, and vendored `@dipy/gpu-streamlines` under BSD-3-Clause
+  in `apps/dwi2trx/vendor/gpu-streamlines/LICENSE`)
+- `apps/fastprep`: GPL-3.0-or-later (`apps/fastprep/package.json`), because it
+  bundles `@neurodesk/sdc` (GPL-3.0-or-later) and `@niivue/meica` (LGPL-2.1-only);
+  `packages/fastprep` orchestration source and `exes/fastprep` / `exes/glm` are
+  Apache-2.0 (`packages/fastprep/NOTICE`)
+- `apps/noddi` and `packages/noddi`: Apache-2.0 AND BSD-3-Clause AND MIT AND
+  Artistic-2.0 (`packages/noddi/LICENSE`, `packages/noddi/LICENSE-NODDI-TOOLBOX`,
+  `packages/noddi/NOTICE`)
+- `apps/topofit` and `packages/topofit`: GPL-3.0-only (`packages/topofit/LICENSE`,
+  `packages/topofit/NOTICE`, BrainNet / TopoFit)
+- `packages/syncro`: Apache-2.0 (`packages/syncro/LICENSE`, `packages/syncro/NOTICE`);
+  it normalizes to the open `tpl-MNI152NLin2009cAsym` 1 mm brain template
+  downloaded from Hugging Face under the permissive McConnell Brain Imaging
+  Centre (McGill University) notice (`packages/syncro/data/MNI152-LICENSE.txt`)
 
 Model and atlas licences are separate from application source licences. Scientific
 asset manifests record their known licence and provenance; `NOASSERTION` means the

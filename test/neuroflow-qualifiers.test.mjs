@@ -12,18 +12,22 @@ async function tool(app, operationId) {
     .find(value => value.extensions['neurodesk/automation'].operation === operationId);
 }
 
-test('SYNcro and disconnectome identify the same pinned FSL nonlinear sixth-generation template', async () => {
+test('SYNcro and disconnectome declare their own pinned MNI152 spaces without conflating them', async () => {
   const manifest = JSON.parse(await readFile(new URL('../models/syncro.manifest.json', import.meta.url)));
-  const template = manifest.assets.find(asset => asset.filename === 'MNI152_T1_1mm_brain.nii.gz');
-  assert.equal(template.sha256, '32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212');
-  assert.equal(TEMPLATE.sha256, template.sha256);
+  const template = manifest.assets.find(asset => asset.filename === 'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz');
+  assert.equal(template.sha256, '0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309');
+  assert.equal(TEMPLATE.sha256, '32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212');
   const normalize = await tool('syncro', 'normalize');
   const analyze = await tool('disconnectome', 'analyze');
   for (const declaration of [
     normalize.outputs['output_normalized-primary'], normalize.outputs['output_normalized-brain'],
     normalize.outputs['output_synthetic-brain'], normalize.outputs.output_lesion,
-    normalize.outputs.output_pathological, analyze.inputs.input_lesion, analyze.inputs.input_anatomical,
+    normalize.outputs.output_pathological,
   ]) {
+    assert.equal(declaration.space, 'MNI152NLin2009cAsym');
+    assert.equal(declaration.resolution, 1);
+  }
+  for (const declaration of [analyze.inputs.input_lesion, analyze.inputs.input_anatomical]) {
     assert.equal(declaration.space, 'MNI152NLin6Asym');
     assert.equal(declaration.resolution, 1);
   }

@@ -27,6 +27,6 @@ test('grid mismatch detection recognizes each native reason without reclassifyin
 });
 
 test('grid refusal names the target dimensions and normalization app', () => {
-  assert.equal(gridAdvice({ dim: [182, 218, 182] }), 'Not on the 182 × 218 × 182 MNI152 grid; normalize it with SYNcro first.');
-  assert.equal(gridAdvice({ dim: [91, 109, 91] }), 'Not on the 91 × 109 × 91 MNI152 grid; normalize it with SYNcro first.');
+  assert.equal(gridAdvice({ dim: [182, 218, 182] }), 'Not on the 182 × 218 × 182 MNI152NLin6Asym grid; register it to the MNI152NLin6Asym 1 mm template first.');
+  assert.equal(gridAdvice({ dim: [91, 109, 91] }), 'Not on the 91 × 109 × 91 MNI152NLin6Asym grid; register it to the MNI152NLin6Asym 1 mm template first.');
 });

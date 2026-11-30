@@ -2,7 +2,8 @@ import { verifyStandaloneDialog } from '../../../test-utils/standalone-dialog.mj
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {unzipSync} from 'fflate';
-test.beforeEach(async({page})=>{await page.context().route('**/MNI152_T1_1mm_brain.nii.gz',async route=>route.fulfill({body:await readFile(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz',import.meta.url))}));});
+import {TEMPLATE_FILENAME,ensureSyncroTemplatePath} from './template.mjs';
+test.beforeEach(async({page})=>{await page.context().route(`**/${TEMPLATE_FILENAME}`,async route=>route.fulfill({path:await ensureSyncroTemplatePath()}));});
 function scan(name,translation=0,value=20){
  const buffer=Buffer.alloc(352+4096);
  buffer.writeInt32LE(348,0);
@@ -85,7 +86,7 @@ test('cancellation restores input controls and an unreadable file keeps the prev
  await expect(page.locator('#synthsrBackend')).toHaveValue('webgpu');
  await expect(page.locator('#mindgrabBackend')).toHaveValue('auto');
  await expect(page.locator('#normalization')).toHaveValue('greedy');
- await page.context().route('**/MNI152_T1_1mm_brain.nii.gz',()=>{});
+ await page.context().route(`**/${TEMPLATE_FILENAME}`,()=>{});
  await page.locator('#runButton').click();
  await expect(page.locator('#synthsrBackend')).toBeDisabled();
  await expect(page.locator('#mindgrabBackend')).toBeDisabled();

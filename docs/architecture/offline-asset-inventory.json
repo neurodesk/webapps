@@ -1802,16 +1802,16 @@
     "syncro": {
       "assets": [
         {
-          "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/MNI152_T1_1mm_brain.nii.gz",
+          "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
           "kind": "atlas-template",
           "sources": [
             "models/syncro.manifest.json",
             "apps/syncro/src/assets.js"
           ],
-          "sha256": "32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212",
-          "bytes": 3219212,
-          "license": "FSL non-commercial terms; see FSL-LICENSE.txt",
-          "filename": "MNI152_T1_1mm_brain.nii.gz",
+          "sha256": "0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309",
+          "bytes": 3388655,
+          "license": "McConnell Brain Imaging Centre permissive notice; see MNI152-LICENSE.txt",
+          "filename": "tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
           "variant": "templateAsset"
         },
         {

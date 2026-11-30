@@ -11,7 +11,7 @@ const HELP = `Usage: disconnectome LESION.nii[.gz] OUTPUT_DIR [options]
 
 Scores a lesion mask against every bundle of a tract atlas: the fraction of
 each bundle's streamlines that pass through the lesion. The lesion must be on
-the MNI152 1 mm grid (182 x 218 x 182, sform); normalize it with SYNcro first.
+the MNI152NLin6Asym 1 mm grid (182 x 218 x 182, sform); register it to that template first.
 
 Options:
   --atlas ID        Query atlas:

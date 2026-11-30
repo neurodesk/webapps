@@ -62,10 +62,10 @@ function inputReference(operation, role) {
 }
 
 function promoteSpace(field, kind, operation, { app, operationId }) {
-  if (field.space === 'MNI152-1mm' && (
-    app === 'syncro' && operationId === 'normalize' ||
-    app === 'disconnectome' && operationId === 'analyze'
-  )) return 'MNI152NLin6Asym';
+  if (field.space === 'MNI152-1mm') {
+    if (app === 'syncro' && operationId === 'normalize') return 'MNI152NLin2009cAsym';
+    if (app === 'disconnectome' && operationId === 'analyze') return 'MNI152NLin6Asym';
+  }
   if (kind !== 'artifacts') return undefined;
   if (field.space === 'input' && app === 'dwicorrect') return inputReference(operation, 'dwi');
   if (field.space === 'input' && app === 'sdc') return inputReference(operation, 'image1');

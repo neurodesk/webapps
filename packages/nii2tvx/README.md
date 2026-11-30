@@ -86,7 +86,7 @@ disconnectome --help
 result cannot be carried from one to the other. The lesion must be on the
 MNI152 1 mm grid (182 × 218 × 182, sform) that both atlases use. Any other
 lesion is refused with the app's advice, "Not on the 182 × 218 × 182 MNI152
-grid; normalize it with SYNcro first.", followed by the reason the C core gave.
+grid; register it to the MNI152NLin6Asym 1 mm template first.", followed by the reason the C core gave.
 Input is NIfTI only; the web app converts DICOM.
 
 `OUTPUT_DIR` must be new or empty. Progress and the count of disconnected

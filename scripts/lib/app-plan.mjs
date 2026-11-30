@@ -35,7 +35,7 @@ const LINT_TOOLING_PATHS = [LINT_RUNNER, /^scripts\/quality\//];
 const ROOT_FILE = /^(?:scripts|test-utils|registry|test)\//;
 // An app's model manifest belongs to that app alone.
 const MODEL_MANIFEST = /^models\/([^/]+)\.manifest\.json$/;
-const NON_CODE_FILES = new Set(['README.md', 'LICENSES.md']);
+const NON_CODE_FILES = new Set(['README.md', 'LICENSES.md', 'LICENSE']);
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_CONFIG = 'pnpm-workspace.yaml';
 const E2E_TEST_DATA = 'scripts/lib/e2e-test-data.mjs';

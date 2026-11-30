@@ -1,0 +1,12 @@
+Spinal Cord Toolbox web app
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+
+The web application source in this directory is distributed under the MIT
+License (see LICENSE).
+
+Vendored upstream Spinal Cord Toolbox Python modules under vendor/sct/
+(Copyright Polytechnique Montreal) remain under the GNU Lesser General Public
+License, version 3 (see vendor/sct/LICENSE).
+
+Converted deep-learning model weights retain their upstream release licenses
+and provenance as recorded in models/spinalcordtoolbox.manifest.json.

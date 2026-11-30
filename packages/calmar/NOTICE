@@ -1,8 +1,8 @@
 CALMAR lesion network mapping
 
 Scientific helpers are extracted from neurodesk/calmar-webapp, imported at
-646b2d9b412fd57af3ba8942cd3f83e2fced5653. CALMAR source licensing remains
-unresolved (NOASSERTION); extraction does not assign MIT or another licence.
+646b2d9b412fd57af3ba8942cd3f83e2fced5653, and distributed under the MIT
+License (see LICENSE).
 
 Third-party model provenance is retained unchanged in model.manifest.json:
 - FreeSurfer SynthStrip, Hoopes et al. 2022, Apache-2.0.

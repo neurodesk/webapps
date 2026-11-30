@@ -236,7 +236,7 @@ apps:
     model_manifest: models/vesselboost.manifest.json
     asset_manifest_schema: scientific-assets-v1
     source: neurodesk/vesselboost-webapp@6ba7d073941744343399a039ea2609b385e5a9ff
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -263,7 +263,7 @@ apps:
     model_manifest: models/spinalcordtoolbox.manifest.json
     asset_manifest_schema: scientific-assets-v1
     source: neurodesk/spinalcordtoolbox-webapp@5135c2d95814c2fa4c90f52aa74ba91f2651c920
-    license: NOASSERTION
+    license: MIT AND LGPL-3.0-only
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -290,7 +290,7 @@ apps:
     model_manifest: apps/calmar/web/models/manifest.json
     asset_manifest_schema: pipeline-assets-v1
     source: neurodesk/calmar-webapp@646b2d9b412fd57af3ba8942cd3f83e2fced5653
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -371,7 +371,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: astewartau/dicompare-web@a1125277d3b4af86daa18435e395d6d53d15ad60
-    license: NOASSERTION
+    license: MIT
     maintainers: [astewartau]
     support_status: active
     handoff: dicom
@@ -663,7 +663,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@7b2754ae1958356ea688015d4514958e450144b3
-    license: NOASSERTION
+    license: BSD-2-Clause AND BSD-3-Clause
     maintainers: [neurodesk]
     support_status: active
     handoff: dicom
@@ -792,7 +792,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@7b2754ae1958356ea688015d4514958e450144b3
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: imaging-workspace
@@ -896,7 +896,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     handoff: dicom
@@ -975,7 +975,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
@@ -1028,7 +1028,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
@@ -1053,7 +1053,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: Apache-2.0
+    license: GPL-3.0-or-later
     maintainers: [neurodesk]
     support_status: experimental
     handoff: none
@@ -1081,7 +1081,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: Apache-2.0 AND BSD-3-Clause
+    license: Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0
     maintainers: [neurodesk]
     support_status: experimental
     handoff: dicom
@@ -1294,7 +1294,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     handoff: none
@@ -1426,7 +1426,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace

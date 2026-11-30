@@ -36,6 +36,7 @@
   "version": "0.6.20261124",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "neurodeskWebapp": {
     "static": {
       "coiServiceWorker": true

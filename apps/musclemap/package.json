@@ -4,6 +4,7 @@
   "releaseSeries": "1.5",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "MuscleMap — in-browser muscle segmentation and fat metrics.",
   "scripts": {
     "models:generate": "node scripts/generate_model_contracts.mjs",

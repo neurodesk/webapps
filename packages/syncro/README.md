@@ -1,8 +1,9 @@
 # SYNcro
 
-Normalize a primary NIfTI scan of any contrast to the MNI152 1 mm brain template: SynthSR synthesizes a T1-weighted
-image, MindGrab extracts its brain, Greedy (or ANTs SyN) registers it to the template, and the scan, a pathological
-modality and a lesion map follow the same transforms; niimath masks the result.
+Normalize a primary NIfTI scan of any contrast to the open MNI152NLin2009cAsym 1 mm brain template (193 × 229 × 193,
+permissive McConnell Brain Imaging Centre notice): SynthSR synthesizes a T1-weighted image, MindGrab extracts its
+brain, Greedy (or ANTs SyN) registers it to the template, and the scan, a pathological modality and a lesion map
+follow the same transforms; niimath masks the result.
 
 One Rust core (`exes/syncro`) decides every step and its exact command line. The standalone `syncro` command runs
 those commands as native processes; the web app runs the same core as WebAssembly and maps each command to its
@@ -86,5 +87,5 @@ uint8. Inputs whose names would give duplicate outputs are refused.
 evidence covers a few real scans, not clinical validation. Review the acquired image, brain mask and MNI alignment
 before using results.
 
-Code is Apache-2.0 with upstream attribution. The MNI template has separate FSL non-commercial terms in
-`data/FSL-LICENSE.txt`.
+Code is Apache-2.0 with upstream attribution. The MNI152NLin2009cAsym template is governed by the permissive McConnell
+Brain Imaging Centre (McGill University) notice in `data/MNI152-LICENSE.txt`.

@@ -134,4 +134,4 @@ have a workspace package and any declared scientific asset manifest to exist.
 
 ## Licensing
 
-This is a mixed-licence monorepo. See each app/package licence and [LICENSES.md](LICENSES.md).
+Original Neurodesk code, shared components, site shell, and repository tooling are released under the [MIT License](LICENSE). Individual apps, packages, and vendored third-party components that carry their own `LICENSE` or `NOTICE` files remain under their respective open-source licenses; see [LICENSES.md](LICENSES.md) and `registry/apps.yml` for per-app provenance and licensing. Scientific models, atlases, and example datasets remain under their own manifest terms.

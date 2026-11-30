@@ -3,6 +3,7 @@
   "version": "0.6.20261124",
   "private": true,
   "type": "module",
+  "license": "BSD-3-Clause",
   "description": "Client-side, in-browser DICOM/NIfTI/MGZ to video tool",
   "scripts": {
     "dev": "python3 -m http.server 8000 --directory web",
