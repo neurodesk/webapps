@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
+
+const reference = JSON.parse(await readFile(new URL("../../../packages/tumour-report/validation/container-reference.json", import.meta.url), "utf8"));
 
 // Offline desktop verification: loads the bundled BEAMSTER native T1c example,
 // runs Raidionics v1.3 + Greedy MNI RADS on CPU, and checks the downloaded mask and JSON report.
@@ -15,7 +18,7 @@ export async function verifyOffline(page, { download }) {
   const mask = await download('#resultList .nd-volume-toggle:has-text("Tumour mask (native)") .nd-download-btn');
   assert.equal(mask.filename, "BEAMSTER_A_038_T1c_tumour_mask.nii.gz");
   const nifti = gunzipSync(mask.bytes);
-  assert.deepEqual([nifti.readInt16LE(42), nifti.readInt16LE(44), nifti.readInt16LE(46)], [512, 512, 250]);
+  assert.deepEqual([nifti.readInt16LE(42), nifti.readInt16LE(44), nifti.readInt16LE(46)], reference.example.dims);
 
   const reportDownload = await download('#resultList .nd-volume-toggle:has-text("Report (JSON)") .nd-download-btn');
   const report = JSON.parse(reportDownload.bytes.toString("utf8"));
