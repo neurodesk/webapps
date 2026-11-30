@@ -342,7 +342,7 @@ apps:
     runtime: static-esm
     model_manifest: models/seedseg.manifest.json
     asset_manifest_schema: scientific-assets-v1
-    source: astewartau/prostate@5629326d6ae5d2a98aefe6e1946234fc212ee94c
+    source: astewartau/prostate@c60b3e4ba1b944815dbfc2cf79a71b3490aad37c
     license: MIT
     maintainers: [astewartau]
     support_status: active
@@ -370,7 +370,7 @@ apps:
     runtime: react-vite
     model_manifest: null
     asset_manifest_schema: null
-    source: astewartau/dicompare-web@753039d38213f8474e7519d0e5fab4f70380b941
+    source: astewartau/dicompare-web@a1125277d3b4af86daa18435e395d6d53d15ad60
     license: NOASSERTION
     maintainers: [astewartau]
     support_status: active
