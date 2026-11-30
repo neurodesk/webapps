@@ -41,7 +41,10 @@ async function cached(cache, url, sha256) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(300000) });
+      const response = await fetch(url, {
+        headers: { 'Accept-Encoding': 'identity' },
+        signal: AbortSignal.timeout(300000),
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
       const received = await fileHash(partial);
