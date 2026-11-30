@@ -47,7 +47,7 @@ test('documented runtime roots stay registered as Knip entries', () => {
     'packages/greedy': ['src/worker.js'],
     'packages/desktop': ['src/main.js', 'neuroflow/runtime/neurodesk.mjs'],
     'site/easter-eggs/vessel-surfer-leaderboard': ['src/worker.js'],
-    '.': ['site/app-shell.js', 'site/landing.js', 'site/theme.js', 'exes/nii2tvx/wasm_demo.mjs', 'docs/architecture/dwi-reverse-pe-options/mindgrab-mask.mjs', 'docs/architecture/dwi-reverse-pe-options/drbuddi-wasm/browser-schedule.mjs', 'docs/architecture/dwi-synb0-disco/ort_web_check.mjs', 'exes/fastprep/core/src/assets/sdc.js', 'test-utils/lint-coverage-suite.mjs', 'exes/drbuddi-probe/validation/browser.mjs', 'exes/drbuddi-probe/validation/worker.mjs'],
+    '.': ['site/app-shell.js', 'site/landing.js', 'site/theme.js', 'exes/nii2tvx/wasm_demo.mjs', 'docs/architecture/dwi-reverse-pe-options/mindgrab-mask.mjs', 'docs/architecture/dwi-reverse-pe-options/drbuddi-wasm/browser-schedule.mjs', 'docs/architecture/dwi-synb0-disco/ort_web_check.mjs', 'exes/fastprep/core/src/assets/sdc.js', 'test-utils/lint-coverage-suite.mjs'],
   };
   for (const [workspace, entries] of Object.entries(roots)) {
     for (const entry of entries) assert.ok(config.workspaces[workspace].entry.includes(entry), `${workspace}/${entry}`);
