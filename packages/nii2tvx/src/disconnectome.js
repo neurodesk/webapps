@@ -17,5 +17,5 @@ export function isGridMismatch(error) {
 }
 
 export function gridAdvice(grid) {
-  return `Not on the ${grid.dim.join(' × ')} MNI152 grid; normalize it with SYNcro first.`;
+  return `Not on the ${grid.dim.join(' × ')} MNI152NLin6Asym grid; register it to the MNI152NLin6Asym 1 mm template first.`;
 }

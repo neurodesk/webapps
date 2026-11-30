@@ -27,7 +27,7 @@ the streamline never enters, which inflated a small deep lesion's score from 0.0
    NIfTI files and complete DICOM series are accepted; DICOM is converted locally. The smaller
    NIfTI is taken as the lesion, since a mask compresses far smaller than the scan it was drawn
    on; a name containing `lesion`, `mask` or `roi` settles it outright. With no anatomical
-   scan, the MNI152 template SYNcro ships stands in as the backdrop.
+   scan, the MNI152NLin6Asym 1 mm template stands in as the backdrop.
 2. Look at the lesion in red at 70 % over the scan.
 3. **Generate disconnectome** downloads the chosen atlas once (cached afterwards, and each
    atlas is kept open in the worker so switching back is free) and scores every bundle in
@@ -48,9 +48,9 @@ point spacing. Do not count fibres on screen and expect the reported fraction.
 
 ## Grid
 
-A lesion must be on the atlas grid, MNI152 1 mm, 182 × 218 × 182, sform. Anything else is
-refused with the reason and a pointer to [SYNcro](../syncro/), which normalizes to exactly that
-template. The app never resamples a lesion silently.
+A lesion must be on the atlas grid, MNI152NLin6Asym 1 mm, 182 × 218 × 182, sform. Anything else is
+refused with the reason and instructions to register it to the MNI152NLin6Asym 1 mm
+template first. The app never resamples a lesion silently.
 
 ```bash
 pnpm --filter disconnectome dev

@@ -58,6 +58,7 @@
   "version": "0.9.20261124",
   "private": true,
   "type": "module",
+  "license": "MIT AND LGPL-3.0-only",
   "neurodeskWebapp": {
     "static": {
       "coiServiceWorker": true,

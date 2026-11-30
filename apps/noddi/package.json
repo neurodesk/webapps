@@ -3,6 +3,7 @@
   "version": "0.8.20261124",
   "private": true,
   "type": "module",
+  "license": "Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app noddi",

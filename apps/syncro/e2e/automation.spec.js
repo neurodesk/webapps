@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 import { readVolume } from '../../../packages/synthsr/src/index.js';
+import { TEMPLATE_FILENAME, ensureSyncroTemplatePath } from './template.mjs';
 
 // The MNI template grid, compared as the SYNcro core does (dims equal, affine within 0.01 mm).
 const sameGeometry = (a, b) => a.dims.every((d, i) => d === b.dims[i])
@@ -22,8 +23,8 @@ shifted.writeInt16LE(1, 254);
 shifted.writeFloatLE(1000, 292);
 
 test.beforeEach(async ({ page }) => {
-  await page.context().route('**/MNI152_T1_1mm_brain.nii.gz', async (route) => route.fulfill({
-    body: await readFile(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz', import.meta.url)),
+  await page.context().route(`**/${TEMPLATE_FILENAME}`, async (route) => route.fulfill({
+    path: await ensureSyncroTemplatePath(),
   }));
   for (const [filename, path] of [
     ['synthsr-v2.onnx', process.env.SYNTHSR_MODEL],
@@ -84,11 +85,11 @@ test('the pinned T1 example normalizes onto the MNI152 template with WASM SynthS
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
     if (['synthetic-brain', 'normalized-primary', 'normalized-brain'].includes(artifact.role)) {
       const volume = readVolume(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-      expect(volume.dims).toEqual([182, 218, 182]);
+      expect(volume.dims).toEqual([193, 229, 193]);
       volumes.set(artifact.role, volume);
     }
   }
-  const templateBytes = await readFile(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz', import.meta.url));
+  const templateBytes = await readFile(await ensureSyncroTemplatePath());
   const template = readVolume(templateBytes.buffer.slice(templateBytes.byteOffset, templateBytes.byteOffset + templateBytes.byteLength));
   const synthetic = volumes.get('synthetic-brain');
   const primary = volumes.get('normalized-primary');
@@ -118,8 +119,8 @@ test('the pinned T1 example normalizes onto the MNI152 template with WASM SynthS
   expect(primaryTissue / templateSupport, 'primary tissue survives inside the brain, excluding minimum-intensity background').toBeGreaterThanOrEqual(0.01);
   expect(tissueMax, 'brain contains varying primary tissue intensities').toBeGreaterThan(tissueMin);
 
-  // Independent of anything SYNcro reports: the FSL template is the reference. The pinned
-  // example is a stroke patient, so its brain cannot match the template as closely as the
+  // Independent of anything SYNcro reports: the open MNI152NLin2009cAsym template is the reference.
+  // The pinned example is a stroke patient, so its brain cannot match the template as closely as the
   // displaced healthy head below.
   const reference = await readNifti(templateBytes);
   const original = await readNifti(await readFile(process.env.SYNCRO_AUTOMATION_IMAGE));
@@ -215,7 +216,7 @@ function dice(a, b) {
 test('a displaced 2 mm T1 normalizes onto the MNI152 template on the CPU', async ({ page }) => {
   test.setTimeout(1_800_000);
   const input = { name: 'displaced-T1.nii', buffer: displaced(await readFile(new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url))) };
-  const template = await readNifti(await readFile(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz', import.meta.url)));
+  const template = await readNifti(await readFile(await ensureSyncroTemplatePath()));
   await page.goto('./');
   await page.locator('#neurodesk-input-transfer').setInputFiles({ ...input, mimeType: 'application/octet-stream' });
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('adopt', { role: 'primary' }));
@@ -239,9 +240,9 @@ test('a displaced 2 mm T1 normalizes onto the MNI152 template on the CPU', async
   expect(details.stages.synthsr).toMatchObject({ backend: 'wasm', onnxRuntime: '1.29.0' });
   expect(details.stages.registration.engine).toBe('Greedy');
 
-  // Every normalized image sits exactly on the MNI152 1 mm grid of the FSL template.
+  // Every normalized image sits exactly on the MNI152NLin2009cAsym 1 mm grid.
   for (const role of ['normalized-primary', 'normalized-brain', 'synthetic-brain']) {
-    expect(volumes[role].dims, role).toEqual([182, 218, 182]);
+    expect(volumes[role].dims, role).toEqual([193, 229, 193]);
     const affineError = Math.max(...volumes[role].header.affine.flatMap((row, i) => Array.from(row, (value, j) => Math.abs(value - template.header.affine[i][j]))));
     expect(affineError, `${role} affine`).toBeLessThanOrEqual(1e-4);
   }

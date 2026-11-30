@@ -56,6 +56,7 @@ preprocessing. It retains the independent upstream PyTorch mask's Dice >= 0.99 g
 optional preprocessing downloads must match browser bytes exactly. See
 `apps/vesselboost/test/fixtures/upstream-reference/README.md` for scientific provenance.
 
-The imported VesselBoost source and model weights retain **NOASSERTION** status.
-This package is **UNLICENSED**, not newly MIT licensed. `NOTICE` and preprocessing
+The VesselBoost application and package source are distributed under the MIT
+License (`LICENSE`). Pretrained VesselBoost model weights retain **NOASSERTION**
+status in `model.manifest.json`. `NOTICE` and preprocessing
 license files record separately licensed QSM.rs, Rust, components, ORT and SynthStrip.

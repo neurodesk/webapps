@@ -201,8 +201,13 @@ def package(target, local):
             (stage / sub).mkdir(parents=True)
         shutil.copy2(CRATE / 'target/release' / executable, stage / executable)
         versions = stage_tools(target, stage, local, build_env)
-        for filename in ('MNI152_T1_1mm_brain.nii.gz', 'FSL-LICENSE.txt'):
-            shutil.copy2(PACKAGE / 'data' / filename, stage / 'templates' / filename)
+        syncro_manifest = json.loads((ROOT / 'models/syncro.manifest.json').read_text())
+        template_asset = next(
+            asset for asset in syncro_manifest['assets']
+            if asset['filename'] == 'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz'
+        )
+        shutil.copy2(fetch(template_asset), stage / 'templates' / template_asset['filename'])
+        shutil.copy2(PACKAGE / 'data' / 'MNI152-LICENSE.txt', stage / 'templates' / 'MNI152-LICENSE.txt')
         for filename in ('README.md', 'LICENSE', 'NOTICE'):
             shutil.copy2(PACKAGE / filename, stage / filename)
         (stage / 'tools.json').write_text(json.dumps(versions, indent=2) + '\n')

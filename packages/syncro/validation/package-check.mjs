@@ -1,6 +1,6 @@
 // Checks an installed SYNcro command line: rejected inputs, then a full offline normalisation of
 // the pinned OpenNeuro ds000001 sub-01 T1w scan with a synthetic left-hemisphere lesion.
-// The expected results come from outside SYNcro: the published FSL MNI152 1 mm brain template
+// The expected results come from outside SYNcro: the open MNI152NLin2009cAsym 1 mm brain template
 // (pinned by SHA-256) and the lesion's hemisphere, which is fixed by construction.
 // This file reads NIfTI itself so that no code under test judges its own output.
 import {spawnSync} from 'node:child_process';
@@ -19,34 +19,38 @@ const INPUT={
   sha256:'bdb7022ae229c5b8edd16425928c9243c562f84082b9b8e6f97cdba8b9354a98',
 };
 const TEMPLATE={
-  url:new URL('../data/MNI152_T1_1mm_brain.nii.gz',import.meta.url),
-  sha256:'32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212',
+  name:'tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz',
+  url:'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz',
+  sha256:'0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309',
 };
 // The lesion sits this far from the head's intensity centroid, in native world millimetres (RAS).
 const LESION_OFFSET_MM=[-30,0,10];
 const LESION_RADIUS_MM=6;
 // Far enough that skipping the pathological-to-primary affine moves the lesion outside lesionXMm.
 const PATHOLOGICAL_SHIFT_MM=20;
-// With ANTs, Linux, Windows and macOS archives measured Dice 0.9665, correlations 0.815-0.816 and
-// 0.701-0.702 (2026-10-06); with Greedy, Linux measured Dice 0.9670, correlations 0.783 and 0.672
-// (2026-10-27), both with SynthStrip. With MindGrab, macOS measured Greedy Dice 0.9771, correlations
-// 0.851 and 0.757, and ANTs 0.9669, 0.807 and 0.694 (2026-11-21). Without registration the scan
-// correlates 0.13; the template shifted 2 mm, 0.74.
+// Measured on MNI152NLin2009cAsym with MindGrab 1.0.0 (2026-11-30, Linux/macOS/Windows):
+// Greedy measured Dice 0.9774-0.9777, correlations 0.7950-0.7964 and 0.6770-0.6784 (pathological
+// 0.6769-0.6783), lesion x = -35.2 mm; ANTs measured Dice 0.9701-0.9702, correlations
+// 0.7729-0.7754 and 0.6443-0.6467, lesion x = -34.9 mm. Previously on FSL MNI152NLin6Asym, ANTs
+// measured Dice 0.9665-0.9669 and Greedy 0.9670-0.9771. Without registration the scan correlates
+// 0.13; the template shifted 2 mm drops below 0.77.
 const LIMITS={
   brainDice:0.95,
   brainCorrelation:0.77,
-  primaryCorrelation:0.65,
+  primaryCorrelation:0.63,
   lesionXMm:[-42,-18],
   lesionInsideBrain:0.9,
 };
 
 const executableIndex=process.argv.indexOf('--executable');
-if(executableIndex<0)throw new Error('usage: package-check.mjs --executable PATH/syncro [--input SCAN]');
+if(executableIndex<0)throw new Error('usage: package-check.mjs --executable PATH/syncro [--input SCAN] [--template TEMPLATE]');
 const executable=resolve(process.argv[executableIndex+1]);
-// A local scan in place of the pinned download. Only the check's own tests pass it, to judge a
-// stand-in command without the network; a release check always reads the pinned scan.
+// Local scan/template overrides in place of the pinned downloads. Only the check's own tests
+// pass them, to judge a stand-in command without the network; a release check reads the pins.
 const inputIndex=process.argv.indexOf('--input');
 const localInput=inputIndex>=0?resolve(process.argv[inputIndex+1]):null;
+const templateIndex=process.argv.indexOf('--template');
+const localTemplate=templateIndex>=0?resolve(process.argv[templateIndex+1]):null;
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const failures=[];
 
@@ -61,19 +65,21 @@ function check(passed,line) {
   console.log(`${passed?'PASS':'FAIL'} ${line}`);
 }
 
-async function pinnedInput() {
-  const path=join(tmpdir(),'neurodesk-syncro-validation',INPUT.sha256,INPUT.name);
+async function pinnedAsset(asset) {
+  const path=join(tmpdir(),'neurodesk-syncro-validation',asset.sha256,asset.name);
   const cached=await readFile(path).catch(()=>null);
-  if(cached&&sha256(cached)===INPUT.sha256)return path;
-  const response=await fetch(INPUT.url);
-  if(!response.ok)throw new Error(`${INPUT.url}: HTTP ${response.status}`);
+  if(cached&&sha256(cached)===asset.sha256)return path;
+  const response=await fetch(asset.url);
+  if(!response.ok)throw new Error(`${asset.url}: HTTP ${response.status}`);
   const bytes=Buffer.from(await response.arrayBuffer());
-  if(sha256(bytes)!==INPUT.sha256)throw new Error(`${INPUT.url}: SHA-256 differs from its pin`);
+  if(sha256(bytes)!==asset.sha256)throw new Error(`${asset.url}: SHA-256 differs from its pin`);
   await mkdir(join(path,'..'),{recursive:true});
   await writeFile(`${path}.partial`,bytes);
   await rename(`${path}.partial`,path);
   return path;
 }
+const pinnedInput=()=>pinnedAsset(INPUT);
+const pinnedTemplate=()=>pinnedAsset(TEMPLATE);
 
 const READERS={
   2:(view,offset,le)=>view.getUint8(offset),
@@ -271,8 +277,10 @@ async function resumes(inputPath,output,options,pathologicalPath,original) {
 // Exercise the default Greedy path with a pathological scan and its lesion, then ANTs SyN (ANTs must be on
 // PATH or in ANTSPATH: SYNcro does not bundle it).
 async function normalisesPinnedScan(work,engine) {
-  const templateBytes=await readFile(TEMPLATE.url);
-  check(sha256(templateBytes)===TEMPLATE.sha256,`MNI152 template SHA-256 ${TEMPLATE.sha256}`);
+  const templatePath=localTemplate??await pinnedTemplate();
+  const templateBytes=await readFile(templatePath);
+  if(localTemplate)console.log(`INFO template: ${localTemplate} replaces the pinned ${TEMPLATE.name}`);
+  else check(sha256(templateBytes)===TEMPLATE.sha256,`MNI152 template SHA-256 ${TEMPLATE.sha256}`);
   const inputPath=localInput??await pinnedInput();
   if(localInput)console.log(`INFO input: ${localInput} replaces the pinned ${INPUT.name}`);
   const name=basename(inputPath);

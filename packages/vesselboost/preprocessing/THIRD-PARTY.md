@@ -1,6 +1,6 @@
 # Locked Rust dependencies
 
-The WASM source uses these locked dependencies. Host/build-only dependencies are included for completeness. The imported local preprocessing source retains NOASSERTION; the QSM.rs repository declares MIT.
+The WASM source uses these locked dependencies. Host/build-only dependencies are included for completeness. The local preprocessing source is MIT; the QSM.rs repository declares MIT.
 
 - adler2 2.0.1: 0BSD OR MIT OR Apache-2.0
 - approx 0.5.1: Apache-2.0

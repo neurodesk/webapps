@@ -71,7 +71,7 @@ try {
   const output = join(work, 'wrong-grid');
   const refused = disconnectome(WRONG_GRID, output);
   const advice = refused.stderr.split('\n').find((line) => line.startsWith('Not on the'));
-  check(refused.status === 1 && advice === 'Not on the 182 × 218 × 182 MNI152 grid; normalize it with SYNcro first.', `off-grid lesion refused: ${advice}`);
+  check(refused.status === 1 && advice === 'Not on the 182 × 218 × 182 MNI152NLin6Asym grid; register it to the MNI152NLin6Asym 1 mm template first.', `off-grid lesion refused: ${advice}`);
   check(!(await readdir(output).catch(() => null)), 'off-grid lesion wrote nothing');
 } finally {
   await rm(work, { recursive: true, force: true });

@@ -2,6 +2,7 @@
   "name": "neurodesk-webapps",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "packageManager": "pnpm@11.7.0",
   "engines": {
     "node": ">=22.12"

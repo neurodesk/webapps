@@ -3,7 +3,7 @@
   "version": "0.6.20261124",
   "description": "VesselBoost preprocessing and vessel segmentation for browsers and portable command lines",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

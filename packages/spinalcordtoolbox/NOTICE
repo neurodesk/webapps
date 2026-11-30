@@ -1,6 +1,8 @@
 Spinal Cord Toolbox web app segmentation, extracted from apps/spinalcordtoolbox
-in neurodesk/webapps. Imported application source: NOASSERTION.
-No blanket MIT license is asserted for this package.
+in neurodesk/webapps. Application and package source: MIT (see LICENSE).
+The web app also vendors upstream Spinal Cord Toolbox Python modules under
+apps/spinalcordtoolbox/vendor/sct/ (LGPL-3.0-only, Polytechnique Montreal),
+which are not included in this package.
 
 Models: ONNX conversions of Spinal Cord Toolbox (SCT) deep-learning models
 (contrast-agnostic spinal cord, gray matter, SCIsegV2, MS lesion single fold)

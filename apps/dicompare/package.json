@@ -6,6 +6,7 @@
     "name": "Ashley Stewart"
   },
   "private": true,
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "vite",

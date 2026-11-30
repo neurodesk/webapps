@@ -2544,11 +2544,11 @@
         "kind": "example"
       },
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
-        "sha256": "32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212",
-        "bytes": 3219212,
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+        "sha256": "0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309",
+        "bytes": 3388655,
         "kind": "template",
-        "license": "FSL non-commercial licence"
+        "license": "McConnell Brain Imaging Centre permissive notice"
       }
     ],
     "dwi2trx": [

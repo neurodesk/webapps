@@ -9,7 +9,7 @@
       218,
       182
     ],
-    "note": "lesion masks must match exactly; SYNcro normalizes to this template"
+    "note": "lesion masks must match the 182 x 218 x 182 MNI152NLin6Asym atlas grid exactly"
   },
   "atlases": [
     {

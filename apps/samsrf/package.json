@@ -3,6 +3,7 @@
   "version": "0.7.20261124",
   "private": true,
   "type": "module",
+  "license": "BSD-3-Clause",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app samsrf",

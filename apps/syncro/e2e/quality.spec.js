@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { readVolume } from '@neurodesk/synthsr';
 import { assertHardwareAdapter, hardwareGpu, readAdapterInfo } from '../../../test-utils/hardware-gpu.mjs';
+import { TEMPLATE_FILENAME, ensureSyncroTemplatePath } from './template.mjs';
 
 const asBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 // The MNI template grid, compared as the SYNcro core does (dims equal, affine within 0.01 mm).
@@ -36,7 +37,7 @@ test('pinned T1 example completes with the WASM SynthSR backend', async ({ page 
   await page.locator('#download').click();
   const download = await downloading;
   const files = unzipSync(await readFile(await download.path()));
-  const template = readVolume(asBuffer(await readFile(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz', import.meta.url))));
+  const template = readVolume(asBuffer(await readFile(await ensureSyncroTemplatePath())));
   const names = [
     'wbt1sub-101_T1w.nii.gz',
     'wsub-101_T1w.nii.gz',
@@ -73,8 +74,8 @@ test('cropped head fixture cannot publish nearly empty normalized outputs', asyn
   if (process.env.SYNTHSR_MODEL) {
     await page.context().route('**/synthsr-v2.onnx', route => route.fulfill({ path: process.env.SYNTHSR_MODEL }));
   }
-  await page.context().route('**/MNI152_T1_1mm_brain.nii.gz', route => route.fulfill({
-    path: fileURLToPath(new URL('../../../packages/syncro/data/MNI152_T1_1mm_brain.nii.gz', import.meta.url)),
+  await page.context().route(`**/${TEMPLATE_FILENAME}`, async route => route.fulfill({
+    path: await ensureSyncroTemplatePath(),
   }));
   await page.goto('./');
   await page.locator('#movingInput').setInputFiles(fileURLToPath(new URL('../../../exes/synthseg/test/fixtures/small.nii.gz', import.meta.url)));
