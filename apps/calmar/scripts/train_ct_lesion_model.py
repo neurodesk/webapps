@@ -192,22 +192,26 @@ def augment(image, target, torch):
     return image[0], target[0, 0].long()
 
 
-def make_dataset(torch, root, cases, patch, samples, masked, lesion_chance):
-    class Patches(torch.utils.data.Dataset):
-        def __len__(self):
-            return samples
+class Patches:
+    """Random training patches. A plain top-level class, so data-loading workers can be started on any system."""
 
-        def __getitem__(self, _):
-            case_id = cases[int(torch.randint(len(cases), (1,)))]
-            image, target = load_case(root, case_id, masked)
-            if min(image.shape) < patch:
-                raise ValueError(f"{case_id}: volume {image.shape} is smaller than the patch")
-            x, y, z = crop_start(target, patch, lesion_chance, torch)
-            window = (slice(x, x + patch), slice(y, y + patch), slice(z, z + patch))
-            return augment(torch.from_numpy(np.ascontiguousarray(image[window])),
-                           torch.from_numpy(np.ascontiguousarray(target[window])), torch)
+    def __init__(self, root, cases, patch, samples, masked, lesion_chance):
+        self.root, self.cases, self.patch, self.samples = str(root), list(cases), patch, samples
+        self.masked, self.lesion_chance = masked, lesion_chance
 
-    return Patches()
+    def __len__(self):
+        return self.samples
+
+    def __getitem__(self, _):
+        import torch
+        case_id = self.cases[int(torch.randint(len(self.cases), (1,)))]
+        image, target = load_case(self.root, case_id, self.masked)
+        if min(image.shape) < self.patch:
+            raise ValueError(f"{case_id}: volume {image.shape} is smaller than the patch")
+        x, y, z = crop_start(target, self.patch, self.lesion_chance, torch)
+        window = (slice(x, x + self.patch), slice(y, y + self.patch), slice(z, z + self.patch))
+        return augment(torch.from_numpy(np.ascontiguousarray(image[window])),
+                       torch.from_numpy(np.ascontiguousarray(target[window])), torch)
 
 
 def loss_function(torch, logits, target):
@@ -408,7 +412,7 @@ def main():
         make_smoke_data(Path(scratch.name) / "data")
         args.data, args.out, args.init = str(Path(scratch.name) / "data"), str(Path(scratch.name) / "out"), "none"
         args.epochs, args.steps_per_epoch, args.batch, args.patch = 2, 3, 1, 64
-        args.val_count, args.val_every, args.workers, args.warmup = 2, 1, 0, 2
+        args.val_count, args.val_every, args.workers, args.warmup = 2, 1, 1, 2
     if not args.data or not args.out:
         parser.error("--data and --out are required (or --smoke)")
 
@@ -486,12 +490,15 @@ def main():
     elif not fresh and args.init != "none":
         model.load_state_dict(load_file(str(fetch_base_weights(args.init))))     # stopped before the first epoch ended
     if not fresh and not args.export_only:
-        print(f"Resuming after epoch {state['epoch']} (best validation Dice {state['best']:.3f} at epoch {state['bestEpoch']}).")
+        print("Starting this run again: no epoch was completed." if not state["epoch"] else
+              f"Resuming after epoch {state['epoch']} (best validation Dice {state['best']:.3f} at epoch {state['bestEpoch']}).")
 
     if not args.export_only:
-        dataset = make_dataset(torch, root, split["train"], args.patch, args.steps_per_epoch * args.batch, masked, args.lesion_crops)
+        dataset = Patches(root, split["train"], args.patch, args.steps_per_epoch * args.batch, masked, args.lesion_crops)
+        # Workers are started the same way on every system (as macOS does), so a run on Linux tests what a Mac will do.
         loader = torch.utils.data.DataLoader(dataset, batch_size=args.batch, num_workers=args.workers,
-                                             persistent_workers=args.workers > 0, drop_last=True)
+                                             persistent_workers=args.workers > 0, drop_last=True,
+                                             multiprocessing_context="spawn" if args.workers > 0 else None)
         log = open(out / "log.jsonl", "a")
         began = time.time()
         first_epoch = state["epoch"] + 1
