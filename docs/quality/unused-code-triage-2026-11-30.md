@@ -26,8 +26,8 @@ first-party unused-file ratchet (`2 current, 0 new, 0 stale`).
 | App | Finding | Count | Resolution |
 | --- | --- | ---: | --- |
 | `apps/dicompare` | `Template`, `AcquisitionComplianceResult`, `ProcessingProgress` in `src/types/index.ts`; `SchemaField` in `src/types/schema.ts`; `FileSizeInfo` in `src/utils/fileUploadUtils.ts` | 5 | Removed by the `v0.15.7` upstream sync in PR #986 (`f25e35eb`). |
-| `apps/dicompare` | `src/types/fieldValues.ts` | 1 | Deleted upstream in `astewartau/dicompare-web#37`, kept by PR #986 due to earlier local edits (`e5f31c0a`, `80265a92`). Repository-wide search confirmed zero references; deletion accepted here. |
-| `apps/qsmbly` | `js/modules/file-io/index.js`, `js/modules/mask/index.js` | 2 | Deleted upstream in `astewartau/qsmbly#217`, kept by PR #793 due to earlier local edits (`55603365`, `cd790d51`, `RodentMask.js` re-export). Repository-wide search confirmed zero references; both deletions accepted here. |
+| `apps/dicompare` | `src/types/fieldValues.ts` | 1 | Deleted upstream in `astewartau/dicompare-web#37`, kept by PR #986 due to earlier local edits (`e5f31c0a`, `80265a92`). Repository-wide search confirmed zero runtime or tooling references; deletion accepted here. |
+| `apps/qsmbly` | `js/modules/file-io/index.js`, `js/modules/mask/index.js` | 2 | Deleted upstream in `astewartau/qsmbly#217`, kept by PR #793 because both files differed from the sync base (local edits `55603365`, `cd790d51`; later upstream merge `22aa4bffe`). Repository-wide search confirmed zero runtime or tooling references; both deletions accepted here. |
 
 All eight upstream-owned findings from the 2026-10-22 record are now gone.
 
