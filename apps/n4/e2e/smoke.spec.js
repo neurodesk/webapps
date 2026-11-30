@@ -366,3 +366,73 @@ test("a dropped BIDS folder corrects the chosen run and keeps its sidecar", asyn
   // The run's own sidecar (the example's) and the dataset's dwi.json both reach the output.
   expect(JSON.parse(readFileSync(await sidecar.path(), "utf8"))).toMatchObject({ PhaseEncodingDirection: "j-", InheritedField: "ds/dwi.json", RunSidecar: 2 });
 });
+
+test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto and Reset on real NiiVue 1.0", async ({ page }) => {
+  await page.goto("/");
+  const trigger = page.locator("#viewer [data-nd-control=\"contrastToggle\"]");
+  await expect(trigger).toBeDisabled();
+  await page.locator("#imageInput").setInputFiles(biasedSeries().files);
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
+  const row = page.locator("#viewer nd-contrast-control");
+  await expect(row).toBeHidden();
+  await trigger.click();
+  await expect(row).toBeVisible();
+
+  const first = row.locator("[data-role=\"first\"]");
+  const second = row.locator("[data-role=\"second\"]");
+  const initialMin = Number(await first.inputValue());
+  const initialMax = Number(await second.inputValue());
+  expect(initialMax).toBeGreaterThan(initialMin);
+
+  await first.fill("20");
+  await first.press("Enter");
+  await second.fill("80");
+  await second.press("Enter");
+  await expect(trigger).toHaveClass(/nd-contrast-modified/);
+  // Verify the live NiiVue volume accepted and persisted the applied calibration bounds
+  await expect.poll(() => row.evaluate((el) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? [t.min, t.max] : null;
+  })).toEqual([20, 80]);
+
+  await row.getByRole("button", { name: "W/L", exact: true }).click();
+  await expect(first).toHaveValue("50");
+  await expect(second).toHaveValue("60");
+
+  // Middle-bar drag shifts Level while preserving Width
+  const panBox = await row.locator(".nd-contrast-selected").boundingBox();
+  expect(panBox && panBox.width > 12).toBe(true);
+  await page.mouse.move(panBox.x + panBox.width / 2, panBox.y + panBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(panBox.x + panBox.width / 2 + 18, panBox.y + panBox.height / 2, { steps: 3 });
+  await page.mouse.up();
+  expect(Number(await first.inputValue())).toBeGreaterThan(50);
+  expect(Math.abs(Number(await second.inputValue()) - 60)).toBeLessThanOrEqual(2);
+  await expect.poll(() => row.evaluate((el) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? [t.min > 20, Math.abs((t.max - t.min) - 60) <= 2] : null;
+  })).toEqual([true, true]);
+
+  await row.getByRole("button", { name: "Min/Max", exact: true }).click();
+  const expectedAuto = await row.evaluate((el) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? el.adapter.autoRange(t.id) : null;
+  });
+  expect(expectedAuto && expectedAuto.max > expectedAuto.min).toBe(true);
+  await row.getByRole("button", { name: "Auto", exact: true }).click();
+  await expect.poll(() => row.evaluate((el, auto) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? [Math.abs(t.min - auto.min) < 1, Math.abs(t.max - auto.max) < 1] : null;
+  }, expectedAuto)).toEqual([true, true]);
+  await row.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
+  await expect.poll(() => row.evaluate((el, [iMin, iMax]) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? [Math.abs(t.min - iMin) < 1, Math.abs(t.max - iMax) < 1] : null;
+  }, [initialMin, initialMax])).toEqual([true, true]);
+
+  await first.focus();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeHidden();
+  await expect(trigger).toBeFocused();
+});

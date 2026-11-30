@@ -66,3 +66,42 @@ test('cancelled work exposes no old artifact and a subsequent operation succeeds
   const snapshot = await dispatch(page, 'snapshot');
   expect(snapshot.state, JSON.stringify(snapshot.error)).toBe('succeeded');
 });
+
+test('viewer contrast controls adjust display range on real NiiVue 0.62', async ({ page }) => {
+  await page.goto('./');
+  const trigger = page.locator('#viewer [data-nd-control="contrastToggle"]');
+  await expect(trigger).toBeDisabled();
+  await expect(page.locator('#niftiInput')).toBeEnabled({ timeout: 30000 });
+  await page.locator('#niftiInput').setInputFiles(fixture);
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
+  const row = page.locator('#viewer nd-contrast-control');
+  await expect(row).toBeHidden();
+  await trigger.click();
+  await expect(row).toBeVisible();
+
+  const first = row.locator('[data-role="first"]');
+  const second = row.locator('[data-role="second"]');
+  const initMin = Number(await first.inputValue());
+  const initMax = Number(await second.inputValue());
+  expect(initMax).toBeGreaterThan(initMin);
+
+  const mid = Number((initMin + (initMax - initMin) * 0.25).toPrecision(4));
+  await first.fill(String(mid));
+  await first.press('Enter');
+  await expect(trigger).toHaveClass(/nd-contrast-modified/);
+  await expect.poll(() => row.evaluate((el, expected) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? Math.abs(t.min - expected) < 1e-3 : false;
+  }, mid)).toBe(true);
+
+  await row.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
+  await expect.poll(() => row.evaluate((el, expected) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? Math.abs(t.min - expected) < 1e-3 : false;
+  }, initMin)).toBe(true);
+  await first.focus();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeHidden();
+  await expect(trigger).toBeFocused();
+});

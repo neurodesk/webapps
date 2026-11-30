@@ -1,6 +1,11 @@
+import type { ContrastSource, NiivueContrastOptions } from '../viewer/contrast.js';
+import type { ContrastControlElement } from './contrast-control.js';
+
 export interface ViewerToolbarOptions {
   views?: false | { id: string; label: string; active?: boolean; disabled?: boolean; hidden?: boolean; buttonId?: string; onClick?(event: MouseEvent): void }[];
   viewsLabel?: string;
+  contrast?: boolean | ContrastSource;
+  contrastOptions?: NiivueContrastOptions;
   window?: boolean;
   overlay?: boolean;
   colormap?: boolean;
@@ -10,6 +15,7 @@ export interface ViewerToolbarOptions {
 }
 
 export interface ToolbarControls {
+  contrastToggle: HTMLButtonElement;
   windowMin: HTMLInputElement;
   windowMax: HTMLInputElement;
   rangeMin: HTMLInputElement;
@@ -28,6 +34,7 @@ export interface ViewerToolbarElement extends HTMLElement {
   options: ViewerToolbarOptions;
   readonly viewTabs: HTMLDivElement;
   readonly actions: HTMLDivElement;
+  readonly contrast: ContrastControlElement | null;
   control<K extends keyof ToolbarControls>(name: K): ToolbarControls[K] | null;
   setActive(id: string): void;
 }
