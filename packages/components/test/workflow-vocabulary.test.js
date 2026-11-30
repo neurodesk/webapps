@@ -373,3 +373,26 @@ test('viewer colour-scale legend strip defines continuous and categorical classe
   }
   assert.ok(rules.every((line) => !/#[0-9a-f]{3,8}\b|\brgba?\(/i.test(line)), 'no colour literals');
 });
+
+test('image contrast row and slider use shared tokens only and meet touch sizing', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  const contrastLines = css.split('\n').filter((line) => /\.nd-contrast-/.test(line));
+  for (const selector of [
+    '.nd-contrast-trigger',
+    '.nd-contrast-row',
+    '.nd-contrast-input',
+    '.nd-contrast-slider',
+    '.nd-contrast-track',
+    '.nd-contrast-selected',
+    '.nd-contrast-range',
+    '.nd-contrast-actions',
+  ]) {
+    assert.ok(contrastLines.some((line) => line.includes(selector)), `imaging-workspace.css must define ${selector}`);
+  }
+  assert.ok(contrastLines.every((line) => !/#[0-9a-f]{3,8}\b|\brgba?\(|(?:[:]\s*|solid\s+)white\b/i.test(line)), 'contrast styles must use theme tokens only');
+  const touchRules = css.slice(css.indexOf('@media (pointer: coarse), (max-width: 780px)'));
+  assert.match(touchRules, /\.nd-contrast-row :is\(button, select, input\.nd-contrast-input\)\s*\{[^}]*min-height: 44px/);
+  assert.match(touchRules, /\.nd-contrast-row :is\(select, input\.nd-contrast-input\)\s*\{[^}]*font-size: 16px/);
+  assert.match(touchRules, /\.nd-contrast-range::-webkit-slider-thumb\s*\{[^}]*width: 44px;[^}]*height: 44px/);
+  assert.match(touchRules, /\.nd-contrast-range::-moz-range-thumb\s*\{[^}]*width: 44px;[^}]*height: 44px/);
+});

@@ -1,4 +1,5 @@
 import { createElement } from '../core/dom.js';
+import { createContrastControl } from './contrast-control.js';
 import { defineElement, upgradeProperties } from './define.js';
 
 let nextId = 0;
@@ -62,8 +63,18 @@ function createToolbarClass(view) {
         }));
       }
 
+      const hasContrast = Boolean(config.contrast);
+      const showWindow = hasContrast ? config.window === true : config.window !== false;
+      const contrastToggle = hasContrast ? createElement('button', {
+        className: 'nd-btn nd-btn-secondary nd-btn-sm nd-contrast-trigger',
+        id: 'contrastToggle',
+        type: 'button',
+        text: 'Contrast',
+        ownerDocument: doc,
+      }) : null;
       const actions = createElement('div', { className: 'nd-viewer-actions', ownerDocument: doc }, [
-        config.window !== false ? renderWindowControls(doc) : null,
+        contrastToggle,
+        showWindow ? renderWindowControls(doc) : null,
         config.overlay !== false ? renderOverlayControls(doc) : null,
         config.colormap !== false ? createElement('select', { className: 'nd-colormap-select', id: 'colormapSelect', 'aria-label': 'Colormap', ownerDocument: doc }, [
           createElement('option', { value: 'gray', text: 'Gray', ownerDocument: doc }),
@@ -74,9 +85,15 @@ function createToolbarClass(view) {
         config.download !== false ? createElement('button', { className: 'nd-btn nd-btn-sm nd-btn-icon', id: 'downloadCurrentVolume', type: 'button', title: 'Download current image as NIfTI', text: 'Download', disabled: true, ownerDocument: doc }) : null,
         config.screenshot !== false ? createElement('button', { className: 'nd-btn nd-btn-sm nd-btn-icon', id: 'screenshotViewer', type: 'button', title: 'Save screenshot as PNG', text: 'Shot', ownerDocument: doc }) : null,
       ]);
+      const contrast = hasContrast ? createContrastControl({ trigger: contrastToggle }, doc) : null;
       root.append(viewTabs, actions);
+      if (contrast) root.append(contrast);
       this.viewTabs = viewTabs;
       this.actions = actions;
+      this.contrast = contrast;
+      if (contrast && config.contrast !== true) {
+        contrast.attach(config.contrast, config.contrastOptions);
+      }
       for (const control of actions.querySelectorAll('[id]')) {
         // App-supplied actions retain their own IDs.
         if (config.actions?.some(action => action === control || action.contains(control))) continue;

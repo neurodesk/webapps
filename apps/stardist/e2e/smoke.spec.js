@@ -2,6 +2,7 @@
 // refusals, the example's failure, retry and cancellation paths. workflow.spec.js runs StarDist.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { encode as encodePng } from "fast-png";
 import { examples } from "./reference.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -105,4 +106,58 @@ test("cancelling the example download leaves no input and permits a retry", asyn
   await expect(page.locator("#runButton")).toBeDisabled();
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+});
+
+test("contrast Auto ignores hot-pixel outliers on 16-bit microscopy while Reset restores header bounds", async ({ page }) => {
+  const data = new Uint16Array(32 * 32);
+  for (let i = 0; i < data.length - 1; i++) data[i] = 100 + (i % 100);
+  data[data.length - 1] = 65535;
+  const png = Buffer.from(encodePng({ width: 32, height: 32, data, depth: 16, channels: 1 }));
+
+  await page.goto("./");
+  const trigger = page.locator("#viewer [data-nd-control=\"contrastToggle\"]");
+  await expect(trigger).toBeDisabled();
+  await page.locator("#imageInput").setInputFiles({ name: "hotpixel.png", mimeType: "image/png", buffer: png });
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
+
+  await trigger.click();
+  const row = page.locator("#viewer nd-contrast-control");
+  const first = row.locator("[data-role=\"first\"]");
+  const second = row.locator("[data-role=\"second\"]");
+  const track = row.locator(".nd-contrast-track-area");
+  await expect(row).toBeVisible();
+  expect(Number(await second.inputValue())).toBe(65535);
+
+  // On open, the slider domain must stay robust (not flattened to 65535): clicking 60% along track sets Max inside signal range
+  const trackBox = await track.boundingBox();
+  expect(trackBox).toBeTruthy();
+  await page.mouse.click(trackBox.x + trackBox.width * 0.6, trackBox.y + trackBox.height / 2);
+  const afterOpenSlider = Number(await second.inputValue());
+  expect(afterOpenSlider).toBeGreaterThan(100);
+  expect(afterOpenSlider).toBeLessThan(300);
+
+  await row.getByRole("button", { name: "Auto", exact: true }).click();
+  const autoMin = Number(await first.inputValue());
+  const autoMax = Number(await second.inputValue());
+  expect(autoMin).toBeGreaterThanOrEqual(100);
+  expect(autoMin).toBeLessThanOrEqual(105);
+  expect(autoMax).toBeGreaterThanOrEqual(194);
+  expect(autoMax).toBeLessThanOrEqual(200);
+  await expect.poll(() => row.evaluate((el) => {
+    const t = el.adapter?.getTargets?.()[0];
+    return t ? [t.min >= 100 && t.min <= 105, t.max >= 194 && t.max <= 200] : null;
+  })).toEqual([true, true]);
+
+  await row.getByRole("button", { name: "Reset", exact: true }).click();
+  expect(Number(await second.inputValue())).toBe(65535);
+  await expect.poll(() => row.evaluate((el) => el.adapter?.getTargets?.()[0]?.max)).toBe(65535);
+
+  // After Reset, the slider domain must STILL stay robust (not re-flattened to 65535)
+  await page.mouse.click(trackBox.x + trackBox.width * 0.6, trackBox.y + trackBox.height / 2);
+  const afterResetSlider = Number(await second.inputValue());
+  expect(afterResetSlider).toBeGreaterThan(100);
+  expect(afterResetSlider).toBeLessThan(300);
+
+  await row.getByRole("button", { name: "Reset", exact: true }).click();
+  expect(Number(await second.inputValue())).toBe(65535);
 });

@@ -26,6 +26,7 @@ const fixture = `<!doctype html>
     </section>
     <nd-viewer-toolbar id="firstToolbar"></nd-viewer-toolbar>
     <nd-viewer-toolbar id="secondToolbar"></nd-viewer-toolbar>
+    <nd-viewer-toolbar id="contrastToolbar"></nd-viewer-toolbar>
     <nd-result-list id="results"></nd-result-list>
     <nd-console id="firstConsole" label="First log" collapsed></nd-console>
     <nd-console id="secondConsole" label="Second log" collapsed></nd-console>
@@ -43,6 +44,35 @@ const fixture = `<!doctype html>
     for (const id of ['firstToolbar', 'secondToolbar']) {
       byId(id).options = { overlay: false, colormap: false, screenshot: false };
     }
+    const contrastVolume = state.contrastVolume = {
+      id: 'c1', name: 'T1.nii.gz', calMin: 100, calMax: 900,
+      robustMin: 150, robustMax: 850, globalMin: 0, globalMax: 1000,
+      hdr: { datatypeCode: 16 },
+    };
+    const contrastListeners = new Map();
+    const fakeNv = {
+      volumes: [contrastVolume],
+      createExtensionContext() {
+        const own = [];
+        return {
+          on(type, fn) {
+            if (!contrastListeners.has(type)) contrastListeners.set(type, new Set());
+            contrastListeners.get(type).add(fn);
+            own.push([type, fn]);
+          },
+          dispose() {
+            for (const [type, fn] of own.splice(0)) contrastListeners.get(type)?.delete(fn);
+          },
+        };
+      },
+      async setVolume(_idx, opts) {
+        if (opts.calMin !== undefined) contrastVolume.calMin = opts.calMin;
+        if (opts.calMax !== undefined) contrastVolume.calMax = opts.calMax;
+        for (const fn of contrastListeners.get('volumeUpdated') || []) fn({ detail: { changes: opts } });
+      },
+    };
+    state.setContrastWindow = (min, max) => fakeNv.setVolume(0, { calMin: min, calMax: max });
+    byId('contrastToolbar').options = { contrast: fakeNv, overlay: false, colormap: false, download: false, screenshot: false };
     const example = byId('example');
     example.examples = [{
       id: 'small', label: 'Small fixture', description: 'Browser test input.',
@@ -137,6 +167,92 @@ try {
       await page.locator('#firstToolbar').getByRole('button', { name: 'Axial', exact: true }).click();
       await expect(page.locator('#firstToolbar [data-view="axial"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('#secondToolbar [data-view="multiplanar"]')).toHaveAttribute('aria-pressed', 'true');
+
+      // Contrast disclosure, Min/Max <-> W/L, middle-bar Level pan, Auto/Reset, Escape, and phone touch sizing
+      const contrastBar = page.locator('#contrastToolbar');
+      const contrastBtn = contrastBar.getByRole('button', { name: 'Contrast', exact: true });
+      const contrastRow = contrastBar.locator('nd-contrast-control');
+      await expect(contrastRow).toBeHidden();
+      await contrastBtn.click();
+      await expect(contrastRow).toBeVisible();
+      await expect(contrastBtn).toHaveAttribute('aria-expanded', 'true');
+      if (mobile) {
+        const metrics = await page.evaluate(() => {
+          const row = document.querySelector('#contrastToolbar nd-contrast-control');
+          const inputs = [...row.querySelectorAll('input.nd-contrast-input')];
+          const buttons = [...row.querySelectorAll('button')];
+          return {
+            minInputFont: Math.min(...inputs.map(el => parseFloat(getComputedStyle(el).fontSize))),
+            minInputHeight: Math.min(...inputs.map(el => el.getBoundingClientRect().height)),
+            minButtonHeight: Math.min(...buttons.map(el => el.getBoundingClientRect().height)),
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+          };
+        });
+        assert.ok(metrics.minInputFont >= 16, `phone contrast inputs must be >= 16px, got ${metrics.minInputFont}`);
+        assert.ok(metrics.minInputHeight >= 44, `phone contrast inputs must be >= 44px, got ${metrics.minInputHeight}`);
+        assert.ok(metrics.minButtonHeight >= 44, `phone contrast buttons must be >= 44px, got ${metrics.minButtonHeight}`);
+        assert.equal(metrics.overflow, false, 'expanded contrast row must not overflow phone viewport');
+      }
+      await contrastRow.getByRole('button', { name: 'W/L', exact: true }).click();
+      await expect(contrastRow.locator('[data-role="first"]')).toHaveValue('500');
+      await expect(contrastRow.locator('[data-role="second"]')).toHaveValue('800');
+      await contrastRow.locator('[data-role="first"]').fill('550');
+      await contrastRow.locator('[data-role="first"]').press('Enter');
+      await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([150, 950]);
+      // Real pointer drag on the middle bar pans Level while preserving width (800)
+      const panBox = await contrastRow.locator('.nd-contrast-selected').boundingBox();
+      assert.ok(panBox && panBox.width > 20, 'middle pan bar must be visible');
+      await page.mouse.move(panBox.x + panBox.width / 2, panBox.y + panBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(panBox.x + panBox.width / 2 - 20, panBox.y + panBox.height / 2, { steps: 3 });
+      await page.mouse.up();
+      const afterPan = await page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax]);
+      assert.ok(afterPan[0] < 150 && Math.abs((afterPan[1] - afterPan[0]) - 800) < 2, `middle-bar Level pan preserved width: ${afterPan}`);
+      if (mobile) {
+        // Real Chromium touch drag on overlapping thumbs (both on tick 500) must move the intended endpoint on the first touch
+        const cdp = await context.newCDPSession(page);
+        const touchDrag = async (startX, endX, y) => {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y, id: 1 }] });
+          for (let step = 1; step <= 4; step++) {
+            const x = startX + ((endX - startX) * step) / 4;
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] });
+          }
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        };
+        const trackBox = await contrastRow.locator('.nd-contrast-track-area').boundingBox();
+        assert.ok(trackBox && trackBox.width > 40, 'contrast slider track must be measurable on phone');
+        const midX = trackBox.x + trackBox.width * 0.5;
+        const midY = trackBox.y + trackBox.height / 2;
+
+        // 1) Touch left of overlapping center and drag left -> moves calMin, preserves exact calMax (500.5)
+        await page.evaluate(() => window.fixture.setContrastWindow(500, 500.5));
+        await touchDrag(midX - 6, midX - 45, midY);
+        const afterLeftTouch = await page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax]);
+        assert.ok(afterLeftTouch[0] < 400, `first touch left of overlapping thumbs must move calMin down, got ${afterLeftTouch}`);
+        assert.equal(afterLeftTouch[1], 500.5, `calMax must stay exact at 500.5, got ${afterLeftTouch}`);
+
+        // 2) Touch dead-center on overlapping thumbs and drag left -> resolves ambiguous to calMin
+        await page.evaluate(() => window.fixture.setContrastWindow(500, 500.5));
+        await touchDrag(midX, midX - 45, midY);
+        const afterCenterLeft = await page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax]);
+        assert.ok(afterCenterLeft[0] < 400 && afterCenterLeft[1] === 500.5, `center touch dragging left must move calMin: ${afterCenterLeft}`);
+
+        // 3) Touch dead-center on overlapping thumbs and drag right -> resolves ambiguous to calMax
+        await page.evaluate(() => window.fixture.setContrastWindow(500, 500.5));
+        await touchDrag(midX, midX + 45, midY);
+        const afterCenterRight = await page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax]);
+        assert.ok(afterCenterRight[0] === 500 && afterCenterRight[1] > 600, `center touch dragging right must move calMax: ${afterCenterRight}`);
+        await cdp.detach();
+      }
+      await contrastRow.getByRole('button', { name: 'Min/Max', exact: true }).click();
+      await contrastRow.getByRole('button', { name: 'Auto', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([150, 850]);
+      await contrastRow.getByRole('button', { name: 'Reset', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([100, 900]);
+      await contrastRow.locator('[data-role="first"]').focus();
+      await page.keyboard.press('Escape');
+      await expect(contrastRow).toBeHidden();
+      await expect(contrastBtn).toBeFocused();
 
       await page.locator('#firstFile input').setInputFiles({ name: 'first.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('first') });
       await page.locator('#secondFile input').setInputFiles({ name: 'second.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('second') });
