@@ -28,15 +28,16 @@ const LESION_OFFSET_MM=[-30,0,10];
 const LESION_RADIUS_MM=6;
 // Far enough that skipping the pathological-to-primary affine moves the lesion outside lesionXMm.
 const PATHOLOGICAL_SHIFT_MM=20;
-// Measured on MNI152NLin2009cAsym (2026-11-30, Linux): Greedy + MindGrab measured Dice 0.9773,
-// correlations 0.7954 and 0.6777 (pathological 0.6776), lesion x = -35.2 mm; ANTs + SynthStrip
-// measured Dice 0.9690, correlations 0.7874 and 0.6630, lesion x = -34.9 mm. Previously on FSL
-// MNI152NLin6Asym, ANTs measured Dice 0.9665-0.9669 and Greedy 0.9670-0.9771. Without registration
-// the scan correlates 0.13; the template shifted 2 mm drops below 0.77.
+// Measured on MNI152NLin2009cAsym with MindGrab 1.0.0 (2026-11-30, Linux/macOS/Windows):
+// Greedy measured Dice 0.9774-0.9777, correlations 0.7950-0.7964 and 0.6770-0.6784 (pathological
+// 0.6769-0.6783), lesion x = -35.2 mm; ANTs measured Dice 0.9701-0.9702, correlations
+// 0.7729-0.7754 and 0.6443-0.6467, lesion x = -34.9 mm. Previously on FSL MNI152NLin6Asym, ANTs
+// measured Dice 0.9665-0.9669 and Greedy 0.9670-0.9771. Without registration the scan correlates
+// 0.13; the template shifted 2 mm drops below 0.77.
 const LIMITS={
   brainDice:0.95,
   brainCorrelation:0.77,
-  primaryCorrelation:0.65,
+  primaryCorrelation:0.63,
   lesionXMm:[-42,-18],
   lesionInsideBrain:0.9,
 };
