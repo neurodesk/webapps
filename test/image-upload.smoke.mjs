@@ -6,7 +6,16 @@ import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 import { findApp } from '../scripts/lib/apps-registry.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
+import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+
+function niftiUpload(name, dims) {
+  return {
+    name,
+    mimeType: 'application/gzip',
+    buffer: syntheticNifti({ dims, spacing: [1, 1, 1] }),
+  };
+}
 
 function syntheticPng(name = 'lesion.png', width = 64, height = 64) {
   const crcTable = new Uint32Array(256);
@@ -149,6 +158,37 @@ const checks = [
     await expect(page.locator('#filetable tbody tr')).toHaveCount(1);
   }],
   ['mri2vid', '#pickFiles', async page => expect(page.locator('#optionsPanel')).toBeVisible()],
+  ['simcortex', '#imageInput', async page => {
+    const input = page.locator('#imageInput');
+    const file = page.locator('#fileInfo');
+    const run = page.locator('#runButton');
+    const status = page.locator('#statusText');
+    const empty = page.locator('#emptyState');
+    await expect(file).toBeVisible();
+    await expect(file).toHaveText('upload-t1.nii.gz');
+    await expect(status).toHaveText('MRI loaded');
+    await expect(run).toBeEnabled();
+    await expect(empty).toBeHidden();
+
+    await input.setInputFiles(niftiUpload('replacement-t1.nii.gz', [16, 12, 8]));
+    await expect(file).toHaveText('replacement-t1.nii.gz');
+    await expect(status).toHaveText('MRI loaded');
+    await expect(run).toBeEnabled();
+    await expect(empty).toBeHidden();
+
+    await input.setInputFiles({
+      name: 'invalid-t1.nii',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('not an image'),
+    });
+    await expect(status).toContainText('not a NIfTI');
+    await expect(file).toBeHidden();
+    await expect(empty).toBeVisible();
+    await expect(run).toBeDisabled();
+  }, {
+    files: () => niftiUpload('upload-t1.nii.gz', [16, 16, 16]),
+    label: 'parses, displays and replaces a local NIfTI and rejects a malformed replacement',
+  }],
   ['dermoscope', '#imageInput', async page => {
     await expect(page.locator('#fileInfo')).toContainText('lesion.png');
     await expect(page.locator('#runButton')).toBeEnabled();

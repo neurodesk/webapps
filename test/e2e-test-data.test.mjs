@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { provisioners, unpublished } from '../scripts/lib/e2e-test-data.mjs';
+import { provisioners, provisionTestData, unpublished } from '../scripts/lib/e2e-test-data.mjs';
 import { fetchPinnedExample } from '../scripts/desktop/scientific-evidence.mjs';
 
 // The full argument text of every `test.skip(...)` call, across line breaks.
@@ -105,6 +105,15 @@ test('a CPU subset provisions only variables its full provisioner declares', asy
     assert.ok(cpu.env.length > 0, `${app}: an empty CPU subset is no subset`);
     for (const variable of cpu.env) assert.ok(env.includes(variable), `${app}: ${variable} is not in its full provisioner`);
   }
+});
+
+test('SimCortex enables browser-side pinned asset validation without a provisioner download', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    assert.fail('SimCortex validates delivery in the browser');
+  });
+  assert.deepEqual(await provisionTestData('simcortex'), { SIMCORTEX_RELEASED_ASSETS: '1' });
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.ok(!Object.hasOwn(unpublished, 'SIMCORTEX_RELEASED_ASSETS'));
 });
 
 // SYNcro's pinned example runs through WASM SynthSR on Linux, not only on the macOS GPU job (issue #211).

@@ -29,6 +29,7 @@ export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({
   samsrf: 36 * 60 * 1000,
   sdc: 16 * 60 * 1000,
   seedseg: 14 * 60 * 1000,
+  simcortex: 45 * 60 * 1000,
   spinalcordtoolbox: 14 * 60 * 1000,
   syncro: 32 * 60 * 1000,
   topofit: 17 * 60 * 1000,

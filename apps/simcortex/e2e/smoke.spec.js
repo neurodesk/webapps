@@ -1,0 +1,145 @@
+import { test, expect } from "@playwright/test";
+import release from "../../../models/simcortex.manifest.json" with { type: "json" };
+import examples from "../examples.json" with { type: "json" };
+import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
+import { writeNifti } from "../src/compute/io/write.ts";
+
+const nifti = writeNifti(Float32Array.from({ length: 8 ** 3 }, (_, i) => i % 57), [8, 8, 8],
+  new Float64Array([1, 0, 0, -4, 0, 1, 0, -4, 0, 0, 1, -4, 0, 0, 0, 1]));
+const synthetic = { name: "synthetic.nii", mimeType: "application/octet-stream", buffer: Buffer.from(nifti) };
+const template = release.assets.find(asset => asset.filename.endsWith(".nii.gz"));
+const missing = "asset unavailable (404)";
+
+test("workspace starts isolated and opts out of analytics", async ({ page }) => {
+  const unexpected = [];
+  page.on("request", request => {
+    if (!request.url().startsWith("http://127.0.0.1:") || request.method() !== "GET" || /\/analytics\.js/.test(request.url())) {
+      unexpected.push(request.url());
+    }
+  });
+  await page.goto("./");
+  await expect(page.locator("#viewer")).toBeVisible();
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+  const bar = page.locator(".nd-app-bar:visible");
+  await expect(bar).toHaveCount(1);
+  await bar.getByRole("button", { name: "Privacy", exact: true }).click();
+  await expect(page.locator("#infoDialog")).toContainText("Medical images and results stay in this browser.");
+  expect(unexpected).toEqual([]);
+});
+
+test("interface and automation validate input and fail closed when the pinned template is unavailable", async ({ page }) => {
+  // Fail before any model reads or inference, even in a production build with live pins.
+  await page.context().route(template.url, route => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } }));
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({ ...synthetic, buffer: Buffer.from("broken") });
+  await expect(page.locator("#statusText")).toContainText("not a NIfTI");
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(page.locator("#fileInfo")).toHaveText(synthetic.name);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(missing);
+  await expect(page.locator("#cancelButton")).toBeHidden();
+  await expect(page.locator("#resultList .nd-download-btn")).toHaveCount(0);
+  await page.locator("#neurodesk-input-transfer").setInputFiles(synthetic);
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", { parameters: { forceCpu: true } });
+  });
+  await expect.poll(() => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).error?.message))
+    .toContain(missing);
+});
+
+test("synthetic DICOM is converted locally through the production worker", async ({ page }) => {
+  const requests = [];
+  page.on("request", request => requests.push([request.method(), request.url()]));
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(dicomSeries());
+  await expect(page.locator("#fileInfo")).toHaveText(/\.nii(?:\.gz)?$/);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  expect(requests.some(([, url]) => /dcm2niix.*\.wasm$/.test(url))).toBe(true);
+  expect(requests.every(([method, url]) => method === "GET" && new URL(url).origin === new URL(page.url()).origin)).toBe(true);
+});
+
+test("example fetch failures and cancellation permit retry", async ({ page }) => {
+  const example = examples[0];
+  const asset = example.files[0];
+  let requests = 0;
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  await page.route(asset.url, async route => {
+    if (++requests === 2) {
+      await wait;
+      await route.abort().catch(() => {});
+      return;
+    }
+    await route.fulfill({ status: 404, body: "Example unavailable" });
+  });
+  await page.goto("./");
+  const picker = page.locator("select[data-neurodesk-example]");
+  const selector = page.locator("[data-neurodesk-examples]");
+  const cancel = page.locator("#cancelButton");
+  const status = page.locator("#statusText");
+  const file = page.locator("#fileInfo");
+  const run = page.locator("#runButton");
+  const downloads = page.locator("#resultList .nd-download-btn");
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(file).toHaveText(synthetic.name);
+  await picker.selectOption(example.id);
+  await expect(selector).toHaveAttribute("data-example-state", "error");
+  await expect(status).toContainText(`Could not download ${asset.name} (HTTP 404).`);
+  expect(requests).toBe(1);
+  await expect(picker).toBeEnabled();
+  await expect(picker).toHaveValue("");
+  await expect(cancel).toBeHidden();
+  await expect(run).toBeDisabled();
+  await expect(file).toBeHidden();
+  await expect(downloads).toHaveCount(0);
+
+  await picker.selectOption(example.id);
+  try {
+    await expect.poll(() => requests).toBe(2);
+    await expect(selector).toHaveAttribute("data-example-state", "loading");
+    await expect(picker).toBeDisabled();
+    await cancel.click();
+    await expect(selector).toHaveAttribute("data-example-state", "cancelled");
+    await expect(status).toHaveText("Cancelled");
+    await expect(selector).toHaveAttribute("aria-busy", "false");
+    await expect(picker).toBeEnabled();
+    await expect(picker).toHaveValue("");
+  } finally {
+    release();
+  }
+  await expect(cancel).toBeHidden();
+  await expect(run).toBeDisabled();
+  await expect(file).toBeHidden();
+  await expect(downloads).toHaveCount(0);
+
+  await picker.selectOption(example.id);
+  await expect(selector).toHaveAttribute("data-example-state", "error");
+  await expect(status).toContainText("(HTTP 404)");
+  expect(requests).toBe(3);
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(run).toBeEnabled();
+  await expect(file).toBeVisible();
+  await expect(file).toHaveText(synthetic.name);
+  await expect(downloads).toHaveCount(0);
+});
+
+test("the production worker rejects synthetic demo requests before computation", async ({ page }) => {
+  const { readdirSync } = await import("node:fs");
+  const assets = readdirSync(new URL("../dist/assets/", import.meta.url));
+  const pipeline = assets.find(file => file.startsWith("pipeline.worker-"));
+  expect(pipeline).toBeDefined();
+  expect(assets.some(file => file.startsWith("cpuPool.worker-"))).toBe(true);
+  expect(assets.some(file => file.startsWith("package.worker-"))).toBe(true);
+  await page.goto("./");
+  const response = await page.evaluate(filename => {
+    const worker = new Worker(new URL(`assets/${filename}`, location.href), { type: "module" });
+    return new Promise((resolve, reject) => {
+      worker.onerror = event => reject(new Error(event.message));
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.postMessage({ type: "run", mode: "demo", forceCpu: true });
+    }).finally(() => worker.terminate());
+  }, pipeline);
+  expect(response).toMatchObject({ type: "error", message: "This build only supports full reconstruction." });
+});

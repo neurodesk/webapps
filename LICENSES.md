@@ -32,6 +32,10 @@ commit and declared licence for each app are recorded in `registry/apps.yml`.
 - `apps/qsmbly`: MIT (`apps/qsmbly/LICENSE`)
 - `packages/qsmbly`: GPL-3.0-only (`packages/qsmbly/LICENSE`, `packages/qsmbly/NOTICE`); its
   release archives redistribute the unmodified GPL-3.0-only QSMxT 9.22.0 binaries and dcm2niix
+- `apps/simcortex`: Apache-2.0 (`apps/simcortex/LICENSE`);
+  pretrained model weights retain CC BY 4.0 and the MNI152 registration
+  template retains its separate FSL non-commercial terms. See
+  `apps/simcortex/public/THIRD_PARTY_NOTICES.txt`.
 - `apps/synthsr`: Apache-2.0 (`apps/synthsr/LICENSE`); upstream attribution in `apps/synthsr/NOTICE`
 - `packages/synthsr`: Apache-2.0 (`packages/synthsr/LICENSE`); shared browser/native SynthSR pipeline
 - `apps/seedseg` web application: MIT (`apps/seedseg/web/LICENSE`)

@@ -20,6 +20,10 @@
     "expect": "no loadable example",
     "reason": "SeedSeg publishes no example in examples.json, so there is nothing for the tools to load and run."
   },
+  "simcortex": {
+    "expect": "no loadable example",
+    "reason": "Full WebMCP reconstruction awaits dedicated runtime validation. The catalogue smoke skips that run."
+  },
   "syncro": {
     "expect": "run failed",
     "error": "buffer|binding|memory|MiB",

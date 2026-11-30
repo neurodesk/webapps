@@ -3545,3 +3545,17 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  simcortex:
+    packages:
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    builders: Kaveh Moradkhani developed the original SimCortex browser implementation.
+    citations:
+      - group: Cortical reconstruction
+        title: SimCortex v2
+        reference: "Moradkhani K, Bouix S. (2026). SimCortex v2: Joint Cortical Surface Reconstruction with Near-Zero Collisions and Self-Intersections. arXiv:2610.07378."
+        url: https://arxiv.org/abs/2610.07378
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

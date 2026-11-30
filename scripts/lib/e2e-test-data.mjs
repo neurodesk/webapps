@@ -85,6 +85,9 @@ export const provisioners = {
   },
   // The browser reference registers the 1 mm example once, about 3 min on a 4-core runner.
   ants: { env: ['ANTS_LIVE_DATA', 'ANTS_BROWSER_REFERENCE'], provision: async () => ({ ANTS_LIVE_DATA: '1', ANTS_BROWSER_REFERENCE: 'check' }) },
+  // The browser verifies the public manifest pins during delivery and fetches the
+  // released inputs itself. The shared @heavy tier controls full reconstruction.
+  simcortex: flag('SIMCORTEX_RELEASED_ASSETS'),
   'brain-extraction': flag('BRAIN_EXTRACTION_REAL_MODELS'),
   // The browser reference runs quality control of the pinned example with each of the four models
   // on the CPU backend, about 12 min on eight cores.

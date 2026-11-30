@@ -1,0 +1,30 @@
+{
+  "name": "simcortex",
+  "version": "0.0.20261129",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app simcortex",
+    "preview": "vite preview",
+    "test": "vitest run && node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@niivue/niivue": "0.69.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "vite": "^5.0.0",
+    "vitest": "3.2.7",
+    "jsdom": "26.1.0",
+    "typescript": "5.9.3",
+    "@webgpu/types": "0.1.71",
+    "@types/node": "24.13.3"
+  },
+  "license": "Apache-2.0"
+}

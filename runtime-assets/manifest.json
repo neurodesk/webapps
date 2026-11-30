@@ -399,7 +399,7 @@
       "version": "0.38.0",
       "target": "ngff-codecs/0.38.0",
       "deduplicate": true,
-      "consumers": ["elastix", "lightsheet-atlas", "omezarr-convert", "stitching", "surfannotate"],
+      "consumers": ["elastix", "lightsheet-atlas", "omezarr-convert", "simcortex", "stitching", "surfannotate"],
       "match_by": "sha256",
       "reason": "Identical Blosc and Zstd codec chunks shared by microscopy apps; embedded WASM stays with its loader.",
       "files": [

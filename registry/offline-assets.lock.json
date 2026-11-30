@@ -6567,6 +6567,70 @@
       "contentType": "application/zip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/LICENSE": {
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+      "bytes": 18657,
+      "contentType": null,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/NOTICE": {
+      "sha256": "5a0870fbee569cd6e98ab33658f5a14884e022a0784cb5a6d4cd752d4631291c",
+      "bytes": 1112,
+      "contentType": null,
+      "kind": "attribution",
+      "license": "Mixed asset terms documented in README.md and NOTICE",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/README.md": {
+      "sha256": "030eec6ac5a67b5aa5d54bd3c37968c156ae6b22120bf6dc1bb7e5a45b2929fa",
+      "bytes": 3278,
+      "contentType": null,
+      "kind": "attribution",
+      "license": "Mixed asset terms documented in README.md and NOTICE",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/deform-70d02372a0586759/manifest.json": {
+      "sha256": "3e78248e561bd93441d4d5486f01e52c80ddfe9b52f8202b13ebd2e269024643",
+      "bytes": 22473,
+      "contentType": null,
+      "kind": "model",
+      "license": "CC-BY-4.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/seg-bdaf8afe4e68b6a9/manifest.json": {
+      "sha256": "fc1434a9ddac7bcbddce3fa8b27f9260266cc8a43f193d6eb78e788906687801",
+      "bytes": 7554,
+      "contentType": null,
+      "kind": "model",
+      "license": "CC-BY-4.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/seg-bdaf8afe4e68b6a9/weights.bin": {
+      "sha256": "bdaf8afe4e68b6a9fa38590bb6df8b4b7f2b11db2460598014c61e8f7b35651d",
+      "bytes": 10074288,
+      "contentType": null,
+      "kind": "model",
+      "license": "CC-BY-4.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/deform-70d02372a0586759/weights.bin": {
+      "sha256": "70d02372a0586759c78b282fe87df1c15c845c4af1ff1c35da57f1e1db41d6f0",
+      "bytes": 24151536,
+      "contentType": null,
+      "kind": "model",
+      "license": "CC-BY-4.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/templates/mni152-9c255b63e668242b/MNI152_T1_1mm.nii.gz": {
+      "sha256": "9c255b63e668242b94621b446be0c9a04a1216bd25423b746a0c6f9443ea0fc0",
+      "bytes": 10917429,
+      "contentType": null,
+      "kind": "template",
+      "license": "FSL non-commercial licence",
+      "dependencies": []
     }
   },
   "apps": {
@@ -8139,6 +8203,17 @@
     ],
     "brkraw": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/4ddce56a93ea1e69e9852099934836ad4827159c/brkraw/examples/UNC_PV6.0.1_FLASH_TurboRARE_EPI.zip"
+    ],
+    "simcortex": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/LICENSE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/NOTICE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/deform-70d02372a0586759/manifest.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/deform-70d02372a0586759/weights.bin",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/seg-bdaf8afe4e68b6a9/manifest.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/models/seg-bdaf8afe4e68b6a9/weights.bin",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/templates/mni152-9c255b63e668242b/MNI152_T1_1mm.nii.gz"
     ]
   }
 }
