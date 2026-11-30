@@ -28,10 +28,13 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   try { information = informationScript ? JSON.parse(informationScript.textContent) : null; }
   catch (error) { console.warn('Neurodesk app information could not be parsed:', error); }
 
-  const analyticsUrl = new URL(metadata.analyticsHref, document.baseURI);
-  import(/* @vite-ignore */ analyticsUrl.href)
-    .then(({ initAnalytics }) => initAnalytics(metadata.measurementId))
-    .catch((error) => console.warn('Neurodesk page-view analytics could not start:', error));
+  const analyticsEnabled = !document.querySelector('meta[name="neurodesk-analytics"][content="disabled"]');
+  if (analyticsEnabled) {
+    const analyticsUrl = new URL(metadata.analyticsHref, document.baseURI);
+    import(/* @vite-ignore */ analyticsUrl.href)
+      .then(({ initAnalytics }) => initAnalytics(metadata.measurementId))
+      .catch((error) => console.warn('Neurodesk page-view analytics could not start:', error));
+  }
 
   import(/* @vite-ignore */ new URL('ui/pageDrop.js', metadata.componentsHref).href)
     .then(({ bindPageDrop }) => bindPageDrop(document))
@@ -280,7 +283,10 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         || `<p>Please cite the scientific software, methods, and models used in your analysis. App-specific citation details are available in the documentation and source repository.</p>`;
     }
     const appPrivacy = information?.privacy ? `<p>${escapeHtml(information.privacy)}</p>` : '';
-    return `<p>Imaging files are processed in your browser unless the app clearly states otherwise. The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics.</p>${appPrivacy}${agentPrivacyHtml()}`;
+    const analyticsPrivacy = analyticsEnabled
+      ? `The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics.`
+      : 'Page-view analytics are disabled for this application.';
+    return `<p>Imaging files are processed in your browser unless the app clearly states otherwise. ${analyticsPrivacy}</p>${appPrivacy}${agentPrivacyHtml()}`;
   }
 
   function openFallbackDialog(kind) {
