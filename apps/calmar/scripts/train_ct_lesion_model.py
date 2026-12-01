@@ -24,12 +24,25 @@ validation with the same window positions and Gaussian blending.
   ... --export-only               redo validation and the ONNX export from the best weights
   python3 scripts/train_ct_lesion_model.py --smoke     a two-minute self-test on made-up volumes
 
+Two datasets at once: give --data twice. Each batch then draws from both
+(--weights 2,1 = two patches of the first for one of the second), each keeps
+its own validation scans (--val-count 45,10), and the model that is kept is
+the one with the best average of the two validation scores. --continue-from
+starts from an earlier CT model (its best.safetensors) and not from the T1
+weights. A folder may hold visibility.json ({"<case>": {"visible": false}}):
+the lesion outline of such a case is left out of training, for outlines drawn
+from another imaging method that the CT itself does not show.
+
+  ... --data ~/data/aisd/training --data ~/data/cpaisd/training --weights 2,1 --val-count 45,10 \
+      --continue-from ~/data/aisd/ct-model/epoch100/best.safetensors --lr 1e-4 --epochs 60 --out ~/data/ct-model-joint
+
 Output in --out: best.safetensors, last.pt (to resume), log.jsonl, split.json,
 validation.json, and ct-lesion.onnx with ct-lesion.json, the pair that
 `calmar prepare --modality ct --model ct-lesion.onnx` and benchmark_ct.mjs read.
 
-AISD is released for non-commercial research: keep --out outside the
-repository and check its terms before sharing a model trained on it.
+AISD is released for non-commercial purposes: keep --out outside the
+repository. Every exported description says "Non-commercial research use,
+trained on AISD" and carries the citations to give when the model is used.
 """
 import argparse
 import gzip
@@ -48,7 +61,8 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import numpy as np
 
 LESION_LABELS = (1, 2, 3, 5)
-IGNORE_LABEL = 4
+IGNORE_LABEL = 4            # AISD: acute infarct that cannot be seen on the CT; CPAISD: penumbra
+NOT_ASSESSED_LABEL = 6      # CPAISD: slices nobody outlined
 IGNORE = 255
 THRESHOLDS = [round(0.1 + 0.05 * i, 2) for i in range(17)]
 
@@ -58,6 +72,32 @@ BASE = {
     "revision": "b693a650026359705688fbce409219c4dbb5d6be",
     "sha256": "d56c089e8c4bcc0ad2281f1e80b7c0e265f3b7138dee17fb2d160487604eee66",
 }
+# What travels with every exported model. AISD is "made freely available to academic and non-academic
+# entities for non-commercial purposes" (its README; no licence file), so weights trained on it carry that
+# restriction, whatever the licence of the weights they started from.
+DATASET_CITATIONS = {
+    "AISD": {"title": "AISD (training data)",
+             "reference": "Liang K, Han K, Li X, Cheng X, Li Y, Wang Y, Yu Y. Symmetry-Enhanced Attention Network for Acute "
+                          "Ischemic Infarct Segmentation with Non-Contrast CT Images. MICCAI 2021.",
+             "url": "https://github.com/GriffinLiang/AISD"},
+    "CPAISD": {"title": "CPAISD (training data)",
+               "reference": "Umerenkov D, Kudin S, Peksheva M, Pavlov D. CPAISD: Core-Penumbra Acute Ischemic Stroke Dataset. "
+                            "Zenodo. 2024.",
+               "doi": "10.5281/zenodo.10892316"},
+}
+BASE_CITATION = {"title": "SynthStroke (starting weights)",
+                 "reference": "Chalcroft L, Crinion J, Price CJ, Ashburner J. Synthetic data for robust stroke segmentation. "
+                              "Machine Learning for Biomedical Imaging. 2025.",
+                 "url": "https://github.com/liamchalcroft/SynthStroke"}
+
+
+def model_licence(datasets):
+    """AISD's non-commercial terms bind any model trained on it; CPAISD (CC BY 4.0) adds only attribution."""
+    names = [name for name in dict.fromkeys(datasets)]
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"Non-commercial research use, trained on {listed}"
+
+
 ARCHITECTURE = dict(
     spatial_dims=3, in_channels=1, out_channels=2, channels=(32, 64, 128, 256, 320, 320), strides=(2, 2, 2, 2, 2),
     kernel_size=3, up_kernel_size=3, num_res_units=1, act="PRELU", norm="INSTANCE", dropout=0.0, bias=True,
@@ -103,14 +143,16 @@ def zscore(volume):
     return ((volume - mean) / std).astype(np.float32)
 
 
-def load_case(root, case_id, masked):
-    """Model input [x, y, z] and target (0 background, 1 lesion, 255 ignored) for one prepared case."""
+def load_case(root, case_id, masked, lesion_ignored=False):
+    """Model input [x, y, z] and target (0 background, 1 lesion, 255 ignored) for one prepared case.
+
+    `lesion_ignored`: the outline is not something the CT shows, so it is neither lesion nor background."""
     folder = Path(root) / case_id
     ct = read_nifti(folder / "ct.nii.gz").astype(np.float32)
     labels = read_nifti(folder / "labels.nii.gz")
     target = np.zeros(labels.shape, np.uint8)
-    target[np.isin(labels, LESION_LABELS)] = 1
-    target[labels == IGNORE_LABEL] = IGNORE
+    target[np.isin(labels, LESION_LABELS)] = IGNORE if lesion_ignored else 1
+    target[np.isin(labels, (IGNORE_LABEL, NOT_ASSESSED_LABEL))] = IGNORE
     if masked:
         brain = read_nifti(folder / "brain.nii.gz") > 0
         ct = np.where(brain, ct, 0).astype(np.float32)
@@ -193,10 +235,12 @@ def augment(image, target, torch):
 
 
 class Patches:
-    """Random training patches. A plain top-level class, so data-loading workers can be started on any system."""
+    """Random training patches. A plain top-level class, so data-loading workers can be started on any system.
 
-    def __init__(self, root, cases, patch, samples, masked, lesion_chance):
-        self.root, self.cases, self.patch, self.samples = str(root), list(cases), patch, samples
+    `groups` is one list per dataset of (folder, case, lesion_ignored); `weights` says how often each dataset is drawn."""
+
+    def __init__(self, groups, weights, patch, samples, masked, lesion_chance):
+        self.groups, self.weights, self.patch, self.samples = groups, list(weights), patch, samples
         self.masked, self.lesion_chance = masked, lesion_chance
 
     def __len__(self):
@@ -204,8 +248,9 @@ class Patches:
 
     def __getitem__(self, _):
         import torch
-        case_id = self.cases[int(torch.randint(len(self.cases), (1,)))]
-        image, target = load_case(self.root, case_id, self.masked)
+        group = self.groups[int(torch.multinomial(torch.tensor(self.weights, dtype=torch.float32), 1))]
+        root, case_id, lesion_ignored = group[int(torch.randint(len(group), (1,)))]
+        image, target = load_case(root, case_id, self.masked, lesion_ignored)
         if min(image.shape) < self.patch:
             raise ValueError(f"{case_id}: volume {image.shape} is smaller than the patch")
         x, y, z = crop_start(target, self.patch, self.lesion_chance, torch)
@@ -262,12 +307,14 @@ def predict(torch, model, volume, patch, device, overlap=0.25, tta=False, amp=Fa
     return (total / weights.clamp_min(1e-30)).cpu().numpy()
 
 
-def validate(torch, model, root, cases, patch, device, masked, tta, amp):
-    """Per validation scan: lesion volume and, at each threshold, overlap with the reference in the aligned grid."""
+def validate(torch, model, cases, patch, device, masked, tta, amp):
+    """Per validation scan: lesion volume and, at each threshold, overlap with the reference in the aligned grid.
+
+    `cases` maps a key to (folder, case)."""
     model.eval()
     records = {}
-    for case_id in cases:
-        volume, target = load_case(root, case_id, masked)
+    for case_id, (root, name) in cases.items():
+        volume, target = load_case(root, name, masked)
         probability = predict(torch, model, volume, patch, device, tta=tta, amp=amp)
         valid = target != IGNORE
         truth = (target == 1) & valid
@@ -331,8 +378,11 @@ def export_onnx(torch, model, out, patch, description):
 
 # ---------------------------------------------------------------- self-test data
 
-def make_smoke_data(root, count=6, dims=(80, 80, 96)):
-    """Made-up 'CT': a brain-density ellipsoid in a skull shell with a darker blob as the lesion."""
+def make_smoke_data(root, count=6, dims=(80, 80, 96), dataset="AISD"):
+    """Made-up 'CT': a brain-density ellipsoid in a skull shell with a darker blob as the lesion.
+
+    As "CPAISD" only a slab is outlined, one case is held out, and one outline is of tissue that looks normal."""
+    partly = dataset == "CPAISD"
     rng = np.random.default_rng(0)
     grid = np.stack(np.meshgrid(*[np.arange(n, dtype=np.float32) for n in dims], indexing="ij"))
     cases = {}
@@ -343,16 +393,24 @@ def make_smoke_data(root, count=6, dims=(80, 80, 96)):
         ct += rng.normal(0, 2, dims).astype(np.float32) * (radius < 0.9)
         spot = rng.uniform(0.35, 0.65, 3) * np.array(dims)
         lesion = np.sqrt(((grid - spot[:, None, None, None]) ** 2).sum(0)) < rng.uniform(6, 10)
-        ct[lesion] -= 8
+        unseen = partly and index == 1
+        if not unseen:
+            ct[lesion] -= 8
         labels = np.where(lesion, 2, 0).astype(np.uint8)
         labels[(np.sqrt(((grid - (spot + 14)[:, None, None, None]) ** 2).sum(0)) < 4) & (radius < 0.9)] = IGNORE_LABEL
+        if partly:
+            low, high = int(max(spot[2] - 16, 0)), int(min(spot[2] + 16, dims[2]))
+            labels[:, :, :low] = NOT_ASSESSED_LABEL
+            labels[:, :, high:] = NOT_ASSESSED_LABEL
         case_id = f"smoke{index:02d}"
         (root / case_id).mkdir(parents=True)
         write_nifti(root / case_id / "ct.nii.gz", np.clip(ct, 0, 100))
         write_nifti(root / case_id / "labels.nii.gz", labels)
         write_nifti(root / case_id / "brain.nii.gz", (radius < 0.9).astype(np.uint8))
-        cases[case_id] = {"id": case_id, "split": "train"}
-    (root / "index.json").write_text(json.dumps({"dataset": "made up", "cases": cases}))
+        cases[case_id] = {"id": case_id, "split": "test" if partly and index == 0 else "train"}
+    (root / "index.json").write_text(json.dumps({"dataset": dataset, "cases": cases}))
+    if partly:
+        (root / "visibility.json").write_text(json.dumps({case: {"visible": case != "smoke01"} for case in cases}))
 
 
 def self_checks(torch):
@@ -380,12 +438,24 @@ def self_checks(torch):
 
 # ---------------------------------------------------------------- main
 
+def by_dataset(records, datasets, threshold):
+    """One summary per dataset, and the average of their mean Dice: no dataset outvotes another by its size."""
+    parts = {}
+    for index, name in enumerate(datasets):
+        own = {key: r for key, r in records.items() if key.startswith(f"{index}:")}
+        if own:
+            parts[name] = summarise(own, threshold)
+    scored = [part["diceMean"] for part in parts.values() if part["scans"]]
+    return {"threshold": threshold, "score": round(sum(scored) / len(scored), 4) if scored else 0.0, "datasets": parts}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--data", help="folder written by prepare_ct_training.mjs")
+    parser.add_argument("--data", action="append", help="folder written by prepare_ct_training.mjs; repeat for a second dataset")
     parser.add_argument("--out", help="where the model and logs go (outside the repository)")
     parser.add_argument("--init", default="~/.cache/neurodesk/calmar-training/synthstroke-baseline.safetensors",
                         help="SynthStroke baseline weights; downloaded here when missing. 'none' starts from random weights")
+    parser.add_argument("--continue-from", help="best.safetensors of an earlier CT model to start from, in place of --init")
     parser.add_argument("--input", choices=["head", "brain"],
                         help="head: the windowed CT as it is (default). brain: everything outside the brain mask set to 0")
     parser.add_argument("--epochs", type=int, default=100)
@@ -395,7 +465,8 @@ def main():
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--warmup", type=int, default=200, help="steps of linear warm-up")
     parser.add_argument("--lesion-crops", type=float, default=0.7, help="share of patches cut around a lesion voxel")
-    parser.add_argument("--val-count", type=int, default=45, help="training scans held out for validation")
+    parser.add_argument("--val-count", default="45", help="training scans held out for validation; one number per --data, separated by commas")
+    parser.add_argument("--weights", help="how often each --data is drawn, e.g. 2,1 (default: by its number of scans)")
     parser.add_argument("--val-every", type=int, default=5, help="epochs between validations")
     parser.add_argument("--seed", type=int, default=20261127)
     parser.add_argument("--workers", type=int, default=min(8, max(1, (os.cpu_count() or 2) - 1)))
@@ -410,9 +481,10 @@ def main():
     if args.smoke:
         scratch = tempfile.TemporaryDirectory(prefix="calmar-ct-smoke-")
         make_smoke_data(Path(scratch.name) / "data")
-        args.data, args.out, args.init = str(Path(scratch.name) / "data"), str(Path(scratch.name) / "out"), "none"
+        make_smoke_data(Path(scratch.name) / "partly-outlined", count=5, dataset="CPAISD")
+        args.data, args.out, args.init = [str(Path(scratch.name) / "data"), str(Path(scratch.name) / "partly-outlined")], str(Path(scratch.name) / "out"), "none"
         args.epochs, args.steps_per_epoch, args.batch, args.patch = 2, 3, 1, 64
-        args.val_count, args.val_every, args.workers, args.warmup = 2, 1, 1, 2
+        args.val_count, args.weights, args.val_every, args.workers, args.warmup = "2,1", "2,1", 1, 1, 2
     if not args.data or not args.out:
         parser.error("--data and --out are required (or --smoke)")
 
@@ -422,7 +494,7 @@ def main():
 
     if args.smoke:
         self_checks(torch)
-    root = Path(args.data).expanduser()
+    roots = [Path(folder).expanduser().resolve() for folder in args.data]
     out = Path(args.out).expanduser().resolve()
     repository = next((p for p in Path(__file__).resolve().parents if (p / "packages" / "calmar").is_dir()), None)
     if repository and (out == repository or repository in out.parents):
@@ -433,14 +505,32 @@ def main():
     amp = device.type == "cuda" and not args.no_amp
     torch.manual_seed(args.seed)
 
-    index = json.loads((root / "index.json").read_text())
-    available = sorted(c["id"] for c in index["cases"].values() if c["split"] == "train" and (root / c["id"] / "ct.nii.gz").exists())
-    held_back = sum(1 for c in index["cases"].values() if c["split"] != "train")
+    # What each folder holds. A case is known everywhere below by "<position of its folder>:<its name>".
+    names, available, hidden, shown, held_back = [], [], set(), {}, 0
+    for position, root in enumerate(roots):
+        index = json.loads((root / "index.json").read_text())
+        names.append(index.get("dataset") or "AISD")
+        available.append(sorted(f"{position}:{c['id']}" for c in index["cases"].values()
+                                if c["split"] == "train" and (root / c["id"] / "ct.nii.gz").exists()))
+        held_back += sum(1 for c in index["cases"].values() if c["split"] != "train")
+        notes = root / "visibility.json"
+        if notes.exists():
+            judged = json.loads(notes.read_text())
+            hidden |= {f"{position}:{case}" for case, note in judged.items() if note.get("visible") is False}
+            shown[position] = {f"{position}:{case}" for case, note in judged.items() if note.get("visible") is True}
+    place = lambda key: (roots[int(key.split(":", 1)[0])], key.split(":", 1)[1])
+    counts = [int(v) for v in str(args.val_count).split(",")]
+    if len(counts) != len(roots):
+        raise SystemExit(f"--val-count needs one number per --data ({len(roots)}), separated by commas.")
+
     split_path = out / "split.json"
     if split_path.exists():
         # A run keeps the scans, the input and the starting weights it began with.
         split = json.loads(split_path.read_text())
-        missing = [c for c in split["train"] + split["validation"] if c not in available]
+        for part in ("train", "validation"):                      # runs made before several folders were possible
+            split[part] = [key if ":" in key else f"0:{key}" for key in split[part]]
+        known = {key for group in available for key in group}
+        missing = [key for key in split["train"] + split["validation"] if key not in known]
         if missing:
             raise SystemExit(f"{split_path} names {len(missing)} cases that are not in --data (first: {missing[0]}).")
         if args.input and args.input != split["input"]:
@@ -448,29 +538,55 @@ def main():
         if not (args.resume or args.export_only):
             raise SystemExit(f"{out} already holds a run. Add --resume to continue it, or choose a new --out.")
     else:
-        if len(available) <= args.val_count:
-            raise SystemExit(f"Only {len(available)} training cases in {root}: not enough to hold out {args.val_count}.")
-        order = np.random.default_rng(args.seed).permutation(len(available))
-        validation = sorted(available[i] for i in order[:args.val_count])
-        split = {"seed": args.seed, "input": args.input or "head",
-                 "startedFrom": "random weights" if args.init == "none" else f"{BASE['repo']}@{BASE['revision']} (MIT)",
-                 "validation": validation, "train": [c for c in available if c not in validation]}
+        validation = []
+        for position, (group, count) in enumerate(zip(available, counts)):
+            # Where outlines were judged, validation scans are ones with an outline the CT shows: a scan without
+            # one says nothing about agreement. The first folder is drawn as single-folder runs always were.
+            usable = [key for key in group if (key in shown[position] if position in shown else key not in hidden)]
+            if len(usable) <= count:
+                raise SystemExit(f"Only {len(usable)} usable training cases in {roots[position]}: not enough to hold out {count}.")
+            order = np.random.default_rng(args.seed + position).permutation(len(usable))
+            validation += sorted(usable[i] for i in order[:count])
+        weights = [float(v) for v in args.weights.split(",")] if args.weights else [float(len(group)) for group in available]
+        if len(weights) != len(roots) or min(weights) <= 0:
+            raise SystemExit(f"--weights needs one positive number per --data ({len(roots)}).")
+        if args.continue_from:
+            source = Path(args.continue_from).expanduser()
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            started_from = f"an earlier CALMaR CT model ({source.parent.name}/{source.name}, sha256 {digest[:16]}), itself from {BASE['repo']}@{BASE['revision']} (MIT)"
+        else:
+            started_from = "random weights" if args.init == "none" else f"{BASE['repo']}@{BASE['revision']} (MIT)"
+        split = {"seed": args.seed, "input": args.input or "head", "startedFrom": started_from,
+                 "datasets": names, "folders": [str(root) for root in roots], "weights": weights,
+                 "validation": validation, "train": [key for group in available for key in group if key not in validation]}
+    names = split.get("datasets", names)
     masked = split["input"] == "brain"
-    print(f"{len(split['train'])} training and {len(split['validation'])} validation scans"
-          + (f"; {held_back} test scans in --data are not read" if held_back else "") + f". Device: {device}"
+    groups = [[(str(place(key)[0]), place(key)[1], key in hidden) for key in split["train"] if key.startswith(f"{position}:")]
+              for position in range(len(roots))]
+    validation_cases = {key: (str(place(key)[0]), place(key)[1]) for key in split["validation"]}
+    print("; ".join(f"{names[position]}: {len(group)} training and {sum(1 for key in split['validation'] if key.startswith(f'{position}:'))} validation scans"
+                    + (f" ({sum(1 for case in group if case[2])} with the outline left out)" if any(case[2] for case in group) else "")
+                    for position, group in enumerate(groups))
+          + (f"; {held_back} held-out scans in --data are not read" if held_back else "") + f". Device: {device}"
           + (" with mixed precision" if amp else "") + f". Input: {split['input']}.")
 
     model = UNet(**ARCHITECTURE)
     fresh = not split_path.exists()
     if fresh and args.export_only:
         raise SystemExit(f"{out} holds no run to export.")
-    if fresh and args.init != "none":
-        state = load_file(str(fetch_base_weights(args.init)))
-        missing, unexpected = model.load_state_dict(state, strict=False)
-        if missing or unexpected:
-            raise SystemExit(f"The weights do not fit the network: {len(missing)} missing, {len(unexpected)} unexpected keys.")
-        print("Starting from the SynthStroke baseline.")
+
+    def starting_weights():
+        if args.continue_from:
+            return load_file(str(Path(args.continue_from).expanduser()))
+        return load_file(str(fetch_base_weights(args.init))) if args.init != "none" else None
+
     if fresh:
+        state_dict = starting_weights()
+        if state_dict is not None:
+            missing, unexpected = model.load_state_dict(state_dict, strict=False)
+            if missing or unexpected:
+                raise SystemExit(f"The weights do not fit the network: {len(missing)} missing, {len(unexpected)} unexpected keys.")
+        print(f"Starting from {split['startedFrom']}.")
         split_path.write_text(json.dumps(split, indent=1) + "\n")
     model.to(device)
 
@@ -487,14 +603,21 @@ def main():
         schedule.load_state_dict(saved["schedule"])
         scaler.load_state_dict(saved["scaler"])
         state = saved["state"]
-    elif not fresh and args.init != "none":
-        model.load_state_dict(load_file(str(fetch_base_weights(args.init))))     # stopped before the first epoch ended
+    elif not fresh and not args.export_only:
+        state_dict = starting_weights()                # stopped before the first epoch ended
+        if state_dict is not None:
+            model.load_state_dict(state_dict)
     if not fresh and not args.export_only:
         print("Starting this run again: no epoch was completed." if not state["epoch"] else
-              f"Resuming after epoch {state['epoch']} (best validation Dice {state['best']:.3f} at epoch {state['bestEpoch']}).")
+              f"Resuming after epoch {state['epoch']} (best validation score {state['best']:.3f} at epoch {state['bestEpoch']}).")
+
+    def validation_line(summary):
+        return "; ".join(f"{name} Dice mean {part['diceMean']:.3f} median {part['diceMedian']:.3f}, lesion found in {part['detected']}/{part['scans']}"
+                         for name, part in summary["datasets"].items())
 
     if not args.export_only:
-        dataset = Patches(root, split["train"], args.patch, args.steps_per_epoch * args.batch, masked, args.lesion_crops)
+        dataset = Patches(groups, split.get("weights") or [float(len(group)) for group in groups], args.patch,
+                          args.steps_per_epoch * args.batch, masked, args.lesion_crops)
         # Workers are started the same way on every system (as macOS does), so a run on Linux tests what a Mac will do.
         loader = torch.utils.data.DataLoader(dataset, batch_size=args.batch, num_workers=args.workers,
                                              persistent_workers=args.workers > 0, drop_last=True,
@@ -502,6 +625,15 @@ def main():
         log = open(out / "log.jsonl", "a")
         began = time.time()
         first_epoch = state["epoch"] + 1
+        if not state["epoch"] and args.continue_from:
+            # Where the earlier model stands on these validation scans, before any step: the number to beat.
+            start = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp), names, 0.5)
+            log.write(json.dumps({"epoch": 0, "validation": start}) + "\n")
+            log.flush()
+            # The earlier model is the first "best": if training never beats it, it is what gets exported.
+            state["best"], state["bestEpoch"] = start["score"], 0
+            save_file({k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}, str(out / "best.safetensors"))
+            print(f"before training: validation {validation_line(start)} (score {start['score']:.3f})")
         for epoch in range(first_epoch, args.epochs + 1):
             model.train()
             running, steps, started = 0.0, 0, time.time()
@@ -526,10 +658,9 @@ def main():
                      "secondsPerStep": round((time.time() - started) / max(1, steps), 3)}
             state["epoch"] = epoch
             if epoch % args.val_every == 0 or epoch == args.epochs:
-                records = validate(torch, model, root, split["validation"], args.patch, device, masked, tta=False, amp=amp)
-                entry["validation"] = summarise(records, 0.5)
-                if entry["validation"]["diceMean"] > state["best"]:
-                    state["best"], state["bestEpoch"] = entry["validation"]["diceMean"], epoch
+                entry["validation"] = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp), names, 0.5)
+                if entry["validation"]["score"] > state["best"]:
+                    state["best"], state["bestEpoch"] = entry["validation"]["score"], epoch
                     save_file({k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}, str(out / "best.safetensors"))
             torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "schedule": schedule.state_dict(),
                         "scaler": scaler.state_dict(), "state": state}, out / "last.pt")
@@ -537,8 +668,7 @@ def main():
             log.flush()
             validation = entry.get("validation")
             print(f"epoch {epoch}/{args.epochs}: loss {entry['loss']:.4f}"
-                  + (f", validation Dice mean {validation['diceMean']:.3f} median {validation['diceMedian']:.3f}, "
-                     f"lesion found in {validation['detected']}/{validation['scans']} (best {state['best']:.3f} at epoch {state['bestEpoch']})" if validation else "")
+                  + (f", validation {validation_line(validation)} (best score {state['best']:.3f} at epoch {state['bestEpoch']})" if validation else "")
                   + f" [{(time.time() - began) / 60:.0f} min]")
         log.close()
 
@@ -548,19 +678,24 @@ def main():
         raise SystemExit(f"{best_path} is missing: nothing was validated yet.")
     model.load_state_dict(load_file(str(best_path)))
     model.to(device)
-    records = validate(torch, model, root, split["validation"], args.patch, device, masked, tta=True, amp=amp)
-    table = [summarise(records, threshold) for threshold in THRESHOLDS]
-    chosen = max(table, key=lambda row: (row["diceMean"], -abs(row["threshold"] - 0.5)))
+    records = validate(torch, model, validation_cases, args.patch, device, masked, tta=True, amp=amp)
+    table = [by_dataset(records, names, threshold) for threshold in THRESHOLDS]
+    chosen = max(table, key=lambda row: (row["score"], -abs(row["threshold"] - 0.5)))
     (out / "validation.json").write_text(json.dumps({
-        "note": "Held-out training scans, aligned grid, 8 mirrorings, before small components are removed.",
+        "note": "Held-out training scans, aligned grid, 8 mirrorings, before small components are removed. "
+                "score = the average over datasets of their mean Dice.",
         "chosen": chosen, "byThreshold": table,
-        "scans": {case_id: {"referenceMl": r["referenceMl"], "dice": round(dice_of(r["counts"][chosen["threshold"]]), 4)} for case_id, r in records.items()},
+        "scans": {key: {"dataset": names[int(key.split(":", 1)[0])], "referenceMl": r["referenceMl"],
+                        "dice": round(dice_of(r["counts"][chosen["threshold"]]), 4)} for key, r in records.items()},
     }, indent=1) + "\n")
-    print(f"Validation with mirrorings: Dice mean {chosen['diceMean']:.3f}, median {chosen['diceMedian']:.3f} at threshold {chosen['threshold']} "
-          f"(lesion found in {chosen['detected']}/{chosen['scans']}).")
+    print(f"Validation with mirrorings at threshold {chosen['threshold']}: {validation_line(chosen)}.")
 
+    used = list(dict.fromkeys(names))
     export_onnx(torch, model, out, args.patch, {
-        "id": "calmar-ct-lesion-aisd",
+        "id": "calmar-ct-lesion-" + "-".join(name.lower() for name in used),
+        "licence": model_licence(used),
+        "citations": [DATASET_CITATIONS[name] for name in used if name in DATASET_CITATIONS]
+                     + ([] if split["startedFrom"] == "random weights" else [BASE_CITATION]),
         "inputModality": "CT",
         "patchSize": [args.patch] * 3,
         "probabilityThreshold": chosen["threshold"],
@@ -572,8 +707,11 @@ def main():
         "training": {
             "script": "apps/calmar/scripts/train_ct_lesion_model.py",
             "startedFrom": split["startedFrom"],
-            "dataset": "AISD, released for non-commercial research",
-            "lesionLabels": list(LESION_LABELS), "ignoredLabel": IGNORE_LABEL,
+            "datasets": [{"name": names[position], "trainingScans": len(group), "outlineLeftOut": sum(1 for case in group if case[2]),
+                          "validationScans": sum(1 for key in split["validation"] if key.startswith(f"{position}:"))}
+                         for position, group in enumerate(groups)],
+            "weights": split.get("weights"),
+            "lesionLabels": list(LESION_LABELS), "ignoredLabels": [IGNORE_LABEL, NOT_ASSESSED_LABEL],
             "trainingScans": len(split["train"]), "validationScans": len(split["validation"]), "seed": split.get("seed"),
             "epochs": state["epoch"], "bestEpoch": state["bestEpoch"], "stepsPerEpoch": args.steps_per_epoch, "batch": args.batch,
             "learningRate": args.lr, "validation": chosen,
@@ -583,7 +721,11 @@ def main():
     if args.smoke:
         entries = [json.loads(line) for line in (out / "log.jsonl").read_text().splitlines()]
         assert len(entries) == 2 and all(math.isfinite(e["loss"]) for e in entries), entries
-        assert json.loads((out / "ct-lesion.json").read_text())["inputModality"] == "CT"
+        assert set(entries[-1]["validation"]["datasets"]) == {"AISD", "CPAISD"}, entries[-1]
+        written = json.loads((out / "ct-lesion.json").read_text())
+        assert written["inputModality"] == "CT" and written["licence"] == "Non-commercial research use, trained on AISD and CPAISD", written
+        assert [c["title"][:6] for c in written["citations"]] == ["AISD (", "CPAISD"], written["citations"]
+        assert written["training"]["datasets"][1]["outlineLeftOut"] == 1 and written["id"] == "calmar-ct-lesion-aisd-cpaisd", written["training"]
         print("Self-test passed.")
         scratch.cleanup()
 
