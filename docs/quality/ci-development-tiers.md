@@ -1,8 +1,8 @@
 # CI development tiers
 
 Keep iterative PRs in draft. Drafts run repository contracts (`workspace-contracts`),
-fast quality checks (`correctness` and `dependencies`, deferring `unused-code` and
-`mutation` until ready), shared package tests (`package-tests`, which runs in parallel
+fast quality checks (`correctness`, `unused-code` (~45–75 s, moved onto drafts after #989),
+and `dependencies`, deferring only `mutation` until ready), shared package tests (`package-tests`, which runs in parallel
 with `workspace-contracts` and skips doc/changeset/easter-egg-only drafts), the homepage
 easter egg unless every changed path lies in a tree it cannot read, and app unit and build
 tests (`app-tests`) for directly edited `apps/<id>/` files and `models/<id>.manifest.json`.
@@ -38,7 +38,11 @@ on draft browser runs now dispatches `ci` or marks the pull request ready,
 where a ready pull request has a budget of two full-plan runs in 24 hours
 ([enforcement](#enforcement-in-ci)).
 
-Mark the PR ready when it is ready for integration testing. `ready_for_review`
+Mark the PR ready only after the current pushed head's draft `ci` and `quality`
+runs have finished green (marking ready earlier cancels the in-flight draft run
+via the shared concurrency group, and a skipped `converted_to_draft` run provides
+no validation; if `main` has changed shared workflow or generated paths, rebase
+or merge and revalidate in draft first). `ready_for_review`
 and every subsequent push to a ready PR run the complete affected-app plan,
 composite checks, and path-selected native/reference suites. Reopening also
 refreshes the checks. Converting a PR back to draft cancels the previous PR
@@ -283,7 +287,7 @@ to start its jobs. It fails, which opens an issue, when a budget in
 
 | Budget | Limit | What exceeding it means |
 | --- | --- | --- |
-| Whole-catalogue `ci` runs of one pull request | 2 | Fixes were pushed to a ready pull request. Convert it to draft first. |
+| Whole-catalogue `ci` runs of one pull request | 2 | A PR was promoted before draft checks finished, fixes were pushed while ready, or a `full-ci` override was used. Wait for draft `ci` and `quality` checks to pass before marking ready, convert to draft before pushing fixes, and review the listed runs. |
 | Whole-catalogue pull request `ci` runs in total | 10 | A file the planner ties to every app is changing often. Read the `app-plan` summaries. |
 
 The total is five pull requests at their own budget. Replayed over the 60

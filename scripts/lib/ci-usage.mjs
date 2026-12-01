@@ -66,12 +66,34 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
     byWorkflow.set(key, row);
   }
 
+  const completedCiByKey = new Map();
+  for (const run of runs) {
+    if (run.name !== 'ci' || run.event !== 'pull_request' || run.conclusion !== 'success' || !run.head_sha) continue;
+    const completedAt = Date.parse(run.updated_at);
+    if (!Number.isFinite(completedAt)) continue;
+    const key = `${pullRequestOf(run)}\u0000${run.head_sha}`;
+    const list = completedCiByKey.get(key) ?? [];
+    list.push({ id: run.id, completedAt });
+    completedCiByKey.set(key, list);
+  }
+
   const largeByPullRequest = new Map();
   for (const run of largeRunCandidates(runs, now)) {
     if ((jobCounts.get(run.id) ?? 0) < LARGE_RUN_JOBS) continue;
-    const list = largeByPullRequest.get(pullRequestOf(run)) ?? [];
-    list.push({ id: run.id, sha: run.head_sha.slice(0, 9), conclusion: run.conclusion ?? run.status, jobs: jobCounts.get(run.id), wallMinutes: Math.round(wallSeconds(run, now) / 60) });
-    largeByPullRequest.set(pullRequestOf(run), list);
+    const key = pullRequestOf(run);
+    const list = largeByPullRequest.get(key) ?? [];
+    const startedAt = Date.parse(run.created_at ?? run.run_started_at);
+    const prior = completedCiByKey.get(`${key}\u0000${run.head_sha}`) ?? [];
+    const withoutPriorCompletedRun = !(Number.isFinite(startedAt) && prior.some((other) => other.id !== run.id && other.completedAt <= startedAt));
+    list.push({
+      id: run.id,
+      sha: run.head_sha.slice(0, 9),
+      conclusion: run.conclusion ?? run.status,
+      jobs: jobCounts.get(run.id),
+      wallMinutes: Math.round(wallSeconds(run, now) / 60),
+      withoutPriorCompletedRun,
+    });
+    largeByPullRequest.set(key, list);
   }
 
   const byPush = new Map();
@@ -139,7 +161,11 @@ export function budgetFindings(usage, budgets = BUDGETS) {
   const findings = [];
   for (const { pullRequest, runs } of usage.largeRuns) {
     if (runs.length > budgets.largeRunsPerPullRequest) {
-      findings.push(`${pullRequest} started ${runs.length} whole-catalogue ci runs (budget ${budgets.largeRunsPerPullRequest}): convert a ready pull request to draft before pushing fixes.`);
+      const unvalidated = runs.filter((run) => run.withoutPriorCompletedRun).length;
+      const detail = unvalidated
+        ? `${unvalidated} of ${runs.length} started without a prior passing ci run on that head in this window; `
+        : '';
+      findings.push(`${pullRequest} started ${runs.length} whole-catalogue ci runs (budget ${budgets.largeRunsPerPullRequest}): ${detail}wait for draft ci and quality checks to pass before marking ready, convert to draft before pushing fixes, or review any full-ci override.`);
     }
   }
   const total = usage.largeRuns.reduce((sum, { runs }) => sum + runs.length, 0);
@@ -155,7 +181,7 @@ export function usageMarkdown(usage, findings, { since, until }) {
   lines.push('### Whole-catalogue pull request ci runs', '');
   if (!usage.largeRuns.length) lines.push('None.');
   for (const { pullRequest, runs } of usage.largeRuns) {
-    lines.push(`- ${pullRequest}: ${runs.map((run) => `${run.sha} (${run.jobs} jobs, ${run.wallMinutes} min, ${run.conclusion})`).join(', ')}`);
+    lines.push(`- ${pullRequest}: ${runs.map((run) => `run ${run.id} ${run.sha} (${run.jobs} jobs, ${run.wallMinutes} min, ${run.conclusion})`).join(', ')}`);
   }
   lines.push('', '### Workflows per push to main (besides ci and the deploy)', '');
   if (!usage.pushes.length) lines.push('None.');

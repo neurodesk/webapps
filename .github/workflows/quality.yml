@@ -44,7 +44,7 @@ jobs:
     concurrency:
       group: unused-code-${{ github.ref }}
       cancel-in-progress: true
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: github.event_name != 'schedule' && github.event.action != 'converted_to_draft'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

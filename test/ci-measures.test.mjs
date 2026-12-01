@@ -473,7 +473,7 @@ test('a refused job listing makes the measures that read jobs unavailable, after
   const result = await reportWith(t, { mode: ['fail-jobs'] });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /### Inside every budget/);
-  assert.match(result.stdout, /- #864: aaaaaaaaa \(120 jobs, 40 min, success\)/);
+  assert.match(result.stdout, /- #864: run 1 aaaaaaaaa \(120 jobs, 40 min, success\)/);
   assert.match(result.stdout, /\| Ready to green, median and 90th percentile \| unavailable: gh: You have exceeded a secondary rate limit \(HTTP 403\) \| - \|/);
   assert.match(result.stdout, /\| Job minutes per merged pull request, median \| unavailable: gh: You have exceeded/);
   assert.match(result.stdout, /Job minutes by role unavailable: gh: You have exceeded/);

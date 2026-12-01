@@ -61,8 +61,8 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
     if (file !== 'ci.yml' && flow.on?.pull_request?.types?.includes('ready_for_review')) {
       for (const [id, job] of Object.entries(flow.jobs)) {
         if (id === 'gate' || (job.needs && job.needs !== 'gate')) continue;
-        // Fast quality checks (correctness, dependencies) still run on drafts; heavier ones defer.
-        if (file === 'quality.yml' && (id === 'correctness' || id === 'dependencies')) continue;
+        // Fast quality checks (correctness, unused-code, dependencies) still run on drafts; mutation defers.
+        if (file === 'quality.yml' && (id === 'correctness' || id === 'unused-code' || id === 'dependencies')) continue;
         assert.equal(evaluate(job.if ?? 'true', {
           event_name: 'pull_request', event: { pull_request: { draft: true } },
         }, {}, gate({ event_name: 'pull_request', event: { pull_request: { draft: true } } }, true, dispatcherCalls)), false, `${file}: entry job ${id} must defer drafts or be restricted to non-PR events`);
