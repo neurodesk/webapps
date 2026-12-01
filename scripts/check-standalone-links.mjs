@@ -32,9 +32,9 @@ function encodeDigest(digest) {
 }
 
 // The registry API URL that exists only while `image` (`[registry/]repo[:tag][@digest]`)
-// is published. Docker Hub tags use the unauthenticated Hub v2 tag endpoint; other
-// OCI registries (such as ghcr.io or quay.io) and digest-only Docker Hub references
-// use the OCI Distribution v2 manifest endpoint.
+// is published. Docker Hub tag references use the unauthenticated Hub v2 tag endpoint;
+// digest-pinned references and other OCI registries (such as ghcr.io or quay.io) use
+// the OCI Distribution v2 manifest endpoint.
 export function dockerImageUrl(image) {
   const at = image.indexOf('@');
   const name = at >= 0 ? image.slice(0, at) : image;
@@ -50,7 +50,7 @@ export function dockerImageUrl(image) {
   const repository = hasRegistry ? fullRepository.slice(slash + 1) : fullRepository;
   if (!registry || DOCKER_HUB_HOSTS.has(registry.toLowerCase())) {
     const path = repository.includes('/') ? repository : `library/${repository}`;
-    if (!tag && digest) {
+    if (digest) {
       return `https://registry-1.docker.io/v2/${path}/manifests/${encodeDigest(digest)}`;
     }
     return `https://hub.docker.com/v2/repositories/${path}/tags/${encodeURIComponent(tag ?? 'latest')}`;
@@ -89,21 +89,75 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const transient = (status) => status === 408 || status === 429 || status >= 500;
 
 export function parseBearerChallenge(header) {
-  if (!header || !/^Bearer\s+/i.test(header)) return null;
-  const params = {};
-  const pattern = /([a-zA-Z0-9_-]+)=(?:"([^"]*)"|([^,\s]*))/g;
-  for (const match of header.replace(/^Bearer\s+/i, '').matchAll(pattern)) {
-    params[match[1].toLowerCase()] = match[2] ?? match[3];
-  }
-  if (!params.realm || !/^https:\/\//i.test(params.realm)) return null;
-  try {
-    const tokenUrl = new URL(params.realm);
-    if (params.service) tokenUrl.searchParams.set('service', params.service);
-    if (params.scope) tokenUrl.searchParams.set('scope', params.scope);
-    return tokenUrl.href;
-  } catch {
+  if (typeof header !== 'string' || !header.trim()) return null;
+  // Walk RFC 9110 challenges: <scheme> [token68 | auth-param *(, auth-param)]
+  // without splitting on commas inside quoted-strings or leaking parameters
+  // across adjacent schemes (e.g. a trailing Basic challenge).
+  const token = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+/;
+  let pos = 0;
+  const skipWs = () => {
+    while (pos < header.length && (header[pos] === ' ' || header[pos] === '\t')) pos += 1;
+  };
+  const readQuoted = () => {
+    pos += 1; // opening "
+    let out = '';
+    while (pos < header.length) {
+      const ch = header[pos++];
+      if (ch === '\\' && pos < header.length) out += header[pos++];
+      else if (ch === '"') return out;
+      else out += ch;
+    }
     return null;
+  };
+  const readToken = () => {
+    const match = token.exec(header.slice(pos));
+    if (!match) return null;
+    pos += match[0].length;
+    return match[0];
+  };
+  while (pos < header.length) {
+    while (pos < header.length && (header[pos] === ' ' || header[pos] === '\t' || header[pos] === ',')) pos += 1;
+    if (pos >= header.length) break;
+    const scheme = readToken();
+    if (!scheme) return null;
+    const params = {};
+    skipWs();
+    if (header[pos] !== ',') {
+      while (pos < header.length) {
+        while (pos < header.length && (header[pos] === ' ' || header[pos] === '\t' || header[pos] === ',')) pos += 1;
+        if (pos >= header.length) break;
+        const saved = pos;
+        const key = readToken();
+        if (!key) break;
+        skipWs();
+        if (header[pos] !== '=') {
+          if (Object.keys(params).length === 0 && (pos >= header.length || header[pos] === ',')) {
+            break;
+          }
+          pos = saved;
+          break;
+        }
+        pos += 1; // '='
+        skipWs();
+        const value = header[pos] === '"' ? readQuoted() : readToken();
+        if (value === null) return null;
+        params[key.toLowerCase()] = value;
+        skipWs();
+      }
+    }
+    if (scheme.toLowerCase() === 'bearer') {
+      if (!params.realm || !/^https:\/\//i.test(params.realm)) continue;
+      try {
+        const tokenUrl = new URL(params.realm);
+        if (params.service) tokenUrl.searchParams.set('service', params.service);
+        if (params.scope) tokenUrl.searchParams.set('scope', params.scope);
+        return tokenUrl.href;
+      } catch {
+        continue;
+      }
+    }
   }
+  return null;
 }
 
 async function fetchBearerToken(tokenUrl, fetcher) {
@@ -127,8 +181,7 @@ async function fetchBearerToken(tokenUrl, fetcher) {
   return { ok: true, token };
 }
 
-async function request(url, method, fetcher, extraHeaders = {}) {
-  const oci = OCI_MANIFEST_URL.test(url);
+async function request(url, method, fetcher, extraHeaders = {}, oci = OCI_MANIFEST_URL.test(url)) {
   const headers = {
     'user-agent': USER_AGENT,
     ...(oci ? { accept: OCI_MANIFEST_ACCEPT } : {}),
@@ -140,7 +193,23 @@ async function request(url, method, fetcher, extraHeaders = {}) {
   return {
     status: response.status,
     authenticate: response.headers?.get?.('www-authenticate') ?? null,
+    finalUrl: typeof response.url === 'string' && /^https:\/\//i.test(response.url) ? response.url : url,
   };
+}
+
+async function sendWithOciAuth(url, method, fetcher, oci, extraHeaders) {
+  let response = await request(url, method, fetcher, extraHeaders, oci);
+  if (oci && response.status === 401 && !extraHeaders.authorization) {
+    const tokenUrl = parseBearerChallenge(response.authenticate);
+    if (tokenUrl) {
+      const auth = await fetchBearerToken(tokenUrl, fetcher);
+      if (!auth.ok) return { status: auth.status, headers: extraHeaders, finalUrl: response.finalUrl, authFailed: true };
+      const authedHeaders = { ...extraHeaders, authorization: `Bearer ${auth.token}` };
+      response = await request(response.finalUrl, method, fetcher, authedHeaders, oci);
+      return { status: response.status, headers: authedHeaders, finalUrl: response.finalUrl, authFailed: false };
+    }
+  }
+  return { status: response.status, headers: extraHeaders, finalUrl: response.finalUrl, authFailed: false };
 }
 
 // The final status of `url`: HEAD, exchanging an anonymous OCI Bearer token when
@@ -151,28 +220,12 @@ export async function checkLink(url, { fetcher = fetch, attempts = ATTEMPTS, bac
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const oci = OCI_MANIFEST_URL.test(url);
-      let extraHeaders = {};
-      let response = await request(url, 'HEAD', fetcher, extraHeaders);
-      if (oci && response.status === 401) {
-        const tokenUrl = parseBearerChallenge(response.authenticate);
-        if (tokenUrl) {
-          const auth = await fetchBearerToken(tokenUrl, fetcher);
-          if (!auth.ok) {
-            result = { ok: false, status: auth.status };
-            if (!transient(auth.status)) return result;
-            if (attempt < attempts) await sleep(backoffMs * 2 ** (attempt - 1));
-            continue;
-          }
-          extraHeaders = { authorization: `Bearer ${auth.token}` };
-          response = await request(url, 'HEAD', fetcher, extraHeaders);
-        }
+      let step = await sendWithOciAuth(url, 'HEAD', fetcher, oci, {});
+      if (!step.authFailed && [403, 405, 501].includes(step.status)) {
+        step = await sendWithOciAuth(step.finalUrl, 'GET', fetcher, oci, step.headers);
       }
-      let { status } = response;
-      if ([403, 405, 501].includes(status)) {
-        ({ status } = await request(url, 'GET', fetcher, extraHeaders));
-      }
-      result = { ok: status >= 200 && status < 300, status };
-      if (result.ok || !transient(status)) return result;
+      result = { ok: step.status >= 200 && step.status < 300, status: step.status };
+      if (result.ok || !transient(step.status)) return result;
     } catch (error) {
       result = { ok: false, status: error.cause?.code || error.name || 'error' };
     }

@@ -16,6 +16,10 @@ test('Docker and OCI images become the registry tag or manifest URL that must ex
     'https://registry-1.docker.io/v2/vnmd/musclemap_1.4.0/manifests/sha256:fde084d6dd64c4eb467403fdd05f740999b103669ef095fed0f08438d81e2d7d',
   );
   assert.equal(
+    dockerImageUrl('vnmd/musclemap_1.4.0:20260827@sha256:fde084d6dd64c4eb467403fdd05f740999b103669ef095fed0f08438d81e2d7d'),
+    'https://registry-1.docker.io/v2/vnmd/musclemap_1.4.0/manifests/sha256:fde084d6dd64c4eb467403fdd05f740999b103669ef095fed0f08438d81e2d7d',
+  );
+  assert.equal(
     dockerImageUrl('ghcr.io/neurodesk/simcortex:2.0.0_20261127'),
     'https://ghcr.io/v2/neurodesk/simcortex/manifests/2.0.0_20261127',
   );
@@ -56,8 +60,11 @@ test('every link a Standalone dialog offers is checked, with where the catalog n
     if (app.openrecon) assert.ok(links.has(`https://github.com/neurodesk/openrecon/tree/main/recipes/${app.openrecon.recipe}`), id);
     if (app.computeServer?.download) assert.ok(links.has(app.computeServer.download.url), id);
   }
+  const simcortexImage = catalog.apps.simcortex.containers[0].dockerImage;
+  const simcortexUrl = dockerImageUrl(simcortexImage);
+  assert.match(simcortexUrl, /^https:\/\/ghcr\.io\/v2\/neurodesk\/simcortex\/manifests\//);
   assert.ok(
-    where('https://ghcr.io/v2/neurodesk/simcortex/manifests/2.0.0_20261127').includes('$.apps.simcortex.containers[0].dockerImage'),
+    where(simcortexUrl).includes('$.apps.simcortex.containers[0].dockerImage'),
     'GHCR images resolve against ghcr.io rather than Docker Hub',
   );
 });
@@ -118,10 +125,27 @@ test('Bearer challenges become anonymous HTTPS token URLs', () => {
     parseBearerChallenge('Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:neurodesk/simcortex:pull"'),
     'https://ghcr.io/token?service=ghcr.io&scope=repository%3Aneurodesk%2Fsimcortex%3Apull',
   );
+  assert.equal(
+    parseBearerChallenge('Bearer realm="https://ghcr.io/token", service="ghcr.io", Basic realm="https://evil.test/login"'),
+    'https://ghcr.io/token?service=ghcr.io',
+  );
+  assert.equal(
+    parseBearerChallenge('Basic realm="https://other.test/login", Bearer realm="https://ghcr.io/token", service="ghcr.io"'),
+    'https://ghcr.io/token?service=ghcr.io',
+  );
+  assert.equal(
+    parseBearerChallenge('Negotiate, Bearer realm="https://ghcr.io/token"'),
+    'https://ghcr.io/token',
+  );
+  assert.equal(
+    parseBearerChallenge('Bearer realm = "https://ghcr.io/token", error_description = "a, \\"b\\"", scope = "repository:neurodesk/simcortex:pull"'),
+    'https://ghcr.io/token?scope=repository%3Aneurodesk%2Fsimcortex%3Apull',
+  );
   assert.equal(parseBearerChallenge('Basic realm="https://ghcr.io/token"'), null);
   assert.equal(parseBearerChallenge('Bearer realm="http://insecure.test/token"'), null);
   assert.equal(parseBearerChallenge('Bearer service="ghcr.io"'), null);
   assert.equal(parseBearerChallenge('Bearer realm="https://[invalid"'), null);
+  assert.equal(parseBearerChallenge('Bearer realm="https://unterminated'), null);
   assert.equal(parseBearerChallenge(null), null);
 });
 
@@ -202,12 +226,59 @@ test('OCI manifest checks exchange anonymous Bearer tokens on 401 and verify mis
   assert.equal(fallbackCalls[3].headers.authorization, 'Bearer tok-get');
   assert.equal(fallbackCalls[3].headers.range, undefined);
 
-  // Non-OCI 401 does not follow Bearer challenges
+  // Refused unauthenticated HEAD (405) followed by GET 401 exchanges a token and retries GET
+  const getChallengeCalls = [];
+  const getChallengeFetcher = async (url, init) => {
+    getChallengeCalls.push({ method: init.method, url, headers: init.headers });
+    if (url === manifestUrl && init.method === 'HEAD') return { status: 405, body: null };
+    if (url === manifestUrl && init.method === 'GET' && !init.headers.authorization) return { status: 401, headers: challenge, body: null };
+    if (url === tokenUrl) return { status: 200, json: async () => ({ token: 'tok-get-401' }), body: null };
+    if (url === manifestUrl && init.method === 'GET' && init.headers.authorization === 'Bearer tok-get-401') return { status: 200, body: null };
+    throw new Error(`Unexpected request: ${init.method} ${url}`);
+  };
+  assert.deepEqual(await checkLink(manifestUrl, { fetcher: getChallengeFetcher, backoffMs: 0 }), { ok: true, status: 200 });
+  assert.equal(getChallengeCalls.length, 4);
+  assert.equal(getChallengeCalls[3].method, 'GET');
+  assert.equal(getChallengeCalls[3].headers.authorization, 'Bearer tok-get-401');
+  assert.equal(getChallengeCalls[3].headers.range, undefined);
+
+  // Cross-origin redirect sends authenticated retry to the redirected final URL
+  const redirectedUrl = 'https://mirror.example/v2/neurodesk/simcortex/manifests/2.0.0_20261127';
+  const redirectCalls = [];
+  const redirectFetcher = async (url, init) => {
+    redirectCalls.push({ method: init.method, url, headers: init.headers });
+    if (url === manifestUrl && !init.headers.authorization) return { status: 401, url: redirectedUrl, headers: challenge, body: null };
+    if (url === tokenUrl) return { status: 200, json: async () => ({ token: 'tok-redir' }), body: null };
+    if (url === redirectedUrl && init.headers.authorization === 'Bearer tok-redir') return { status: 200, body: null };
+    throw new Error(`Unexpected request: ${init.method} ${url}`);
+  };
+  assert.deepEqual(await checkLink(manifestUrl, { fetcher: redirectFetcher, backoffMs: 0 }), { ok: true, status: 200 });
+  assert.equal(redirectCalls[2].url, redirectedUrl);
+  assert.match(redirectCalls[2].headers.accept, /application\/vnd\.oci\.image\.manifest\.v1\+json/);
+
+  // OCI 401 with no Bearer challenge fails immediately without retrying
+  let bare401Calls = 0;
+  const bare401Fetcher = async () => {
+    bare401Calls += 1;
+    return { status: 401, headers: new Headers(), body: null };
+  };
+  assert.deepEqual(await checkLink(manifestUrl, { fetcher: bare401Fetcher, backoffMs: 0 }), { ok: false, status: 401 });
+  assert.equal(bare401Calls, 1);
+
+  // Non-OCI 401 does not follow Bearer challenges, and non-OCI GET fallback keeps range and omits accept
   const plainCalls = [];
   const plainFetcher = async (url, init) => {
-    plainCalls.push(`${init.method} ${url}`);
+    plainCalls.push({ method: init.method, url, headers: init.headers });
     return { status: 401, headers: challenge, body: null };
   };
   assert.deepEqual(await checkLink('https://example.test/private', { fetcher: plainFetcher, backoffMs: 0 }), { ok: false, status: 401 });
-  assert.deepEqual(plainCalls, ['HEAD https://example.test/private']);
+  assert.deepEqual(plainCalls.map((call) => `${call.method} ${call.url}`), ['HEAD https://example.test/private']);
+  const nonOciFallback = [];
+  const nonOciFetcher = async (url, init) => {
+    nonOciFallback.push({ method: init.method, headers: init.headers });
+    return { status: init.method === 'HEAD' ? 405 : 206, body: null };
+  };
+  assert.deepEqual(await checkLink('https://example.test/archive.simg', { fetcher: nonOciFetcher, backoffMs: 0 }), { ok: true, status: 206 });
+  assert.equal(nonOciFallback[1].headers.range, 'bytes=0-0');
+  assert.equal(nonOciFallback[1].headers.accept, undefined);
 });
