@@ -17,6 +17,7 @@ if (appOption !== -1 && !Object.hasOwn(sources.apps, selectedApp)) {
   throw new Error('--app requires an app ID in offline-assets.sources.json');
 }
 const selected = selectedApp ? [[selectedApp, sources.apps[selectedApp]]] : Object.entries(sources.apps);
+const KIND_PRIORITY = { model: 6, template: 5, example: 4, attribution: 3, 'runtime-cdn': 2, runtime: 1, dependency: 0 };
 const sharedMeta = new Map();
 for (const entries of Object.values(sources.apps)) {
   for (const entry of entries) {
@@ -24,7 +25,9 @@ for (const entries of Object.values(sources.apps)) {
     const url = canonicalUrl(entry.url);
     const meta = sharedMeta.get(url) || {};
     if (entry.license && !meta.license) meta.license = entry.license;
-    if (entry.kind && (!meta.kind || meta.kind === 'dependency')) meta.kind = entry.kind;
+    if (entry.kind && (!meta.kind || (KIND_PRIORITY[entry.kind] ?? 0) > (KIND_PRIORITY[meta.kind] ?? 0))) {
+      meta.kind = entry.kind;
+    }
     sharedMeta.set(url, meta);
   }
 }
@@ -96,8 +99,8 @@ async function acquire(source) {
     const bytes = (await stat(path)).size;
     checkSize(source, bytes);
     const merged = sharedMeta.get(url);
-    const kind = source.kind || merged?.kind || previous.assets[url]?.kind || 'dependency';
-    const license = source.license || merged?.license || previous.assets[url]?.license;
+    const kind = merged?.kind || source.kind || previous.assets[url]?.kind || 'dependency';
+    const license = merged?.license || source.license || previous.assets[url]?.license;
     assets[url] = { sha256, bytes, contentType, kind, ...(license ? { license } : {}) };
     const children = [];
     if (bytes < 8_000_000 && (url.endsWith('.js') || url.endsWith('.mjs') || url.endsWith('/+esm'))) {

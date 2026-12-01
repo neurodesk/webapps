@@ -154,6 +154,7 @@ it("converts NIfTI-1 and NIfTI-2 spatial units to millimetres and validates spac
   const n2 = new Uint8Array(544 + 32);
   const n2v = new DataView(n2.buffer);
   n2v.setInt32(0, 540, true);
+  n2.set([110, 43, 50, 0, 13, 10, 26, 10], 4);
   n2v.setInt16(12, 16, true);
   n2v.setInt16(14, 32, true);
   [3, 2, 2, 2, 1, 1, 1, 1].forEach((value, i) => n2v.setBigInt64(16 + 8 * i, BigInt(value), true));
@@ -208,6 +209,54 @@ it("bounds gzip decompression and rejects implausible N4 padding grids before al
   // N4 refuses absurdly tiny voxel spacing before allocating a multi-gigabyte padded grid.
   expect(() => n4BiasFieldCorrection(new Float32Array(8), [2, 2, 2], [0.001, 0.001, 0.001], new Uint8Array(8).fill(1)))
     .toThrow("exceeds the maximum supported size");
+  // N4 also bounds the B-spline lattice through the final refinement level even when padded voxels are tiny.
+  expect(() => n4BiasFieldCorrection(new Float32Array(16 ** 3), [16, 16, 16], [1000, 1000, 1000], new Uint8Array(16 ** 3).fill(1)))
+    .toThrow("B-spline lattice");
+
+  // Gzipped NIfTI with >64 KiB of trailing bytes still loads cleanly up to its voxel payload.
+  const base = writeNifti(new Float32Array(8), [2, 2, 2], affine);
+  const trailing = new Uint8Array(base.length + 100 * 1024);
+  trailing.set(base, 0);
+  const loadedTrailing = await readVolume(await gzip(trailing));
+  expect(loadedTrailing.dims).toEqual([2, 2, 2]);
+
+  // Normalized preview for qform_code=2 + sform_code=1 (100 mm apart) writes sform = qform = vol.affine in mm.
+  const swapped = base.slice();
+  const sdv = new DataView(swapped.buffer);
+  sdv.setInt16(252, 2, true);
+  sdv.setInt16(254, 1, true);
+  sdv.setFloat32(268, affine[3] + 100, true);
+  const swappedVol = await readVolume(swapped);
+  const normalizedPreview = writeNifti(swappedVol.data, swappedVol.dims, swappedVol.affine);
+  const pDv = new DataView(normalizedPreview.buffer);
+  expect(pDv.getFloat32(268, true)).toBeCloseTo(affine[3], 5);
+  expect(pDv.getFloat32(292, true)).toBeCloseTo(affine[3], 5);
+  expect(pDv.getUint8(123)).toBe(10);
+
+  // Missing NIfTI-1 magic is rejected before viewer load.
+  const noMagic = base.slice();
+  noMagic.fill(0, 344, 348);
+  await expect(readVolume(noMagic)).rejects.toThrow("not a NIfTI");
+
+  // Finite primary sform with NaN qform origin (when ITK selects qform) is rejected.
+  const nanItk = base.slice();
+  const ndv = new DataView(nanItk.buffer);
+  ndv.setInt16(252, 1, true);
+  ndv.setInt16(254, 2, true);
+  ndv.setFloat32(268, Number.NaN, true);
+  await expect(readVolume(nanItk)).rejects.toThrow("invalid coordinates");
+
+  // Finite float64 voxel values that overflow float32 are sanitized to 0.
+  const f64Bytes = new Uint8Array(352 + 8 * 8);
+  f64Bytes.set(base.subarray(0, 352), 0);
+  const f64v = new DataView(f64Bytes.buffer);
+  f64v.setInt16(70, 64, true);
+  f64v.setInt16(72, 64, true);
+  f64v.setFloat64(352, 1e300, true);
+  for (let i = 1; i < 8; i++) f64v.setFloat64(352 + i * 8, i * 10, true);
+  const f64Vol = await readVolume(f64Bytes);
+  expect(f64Vol.data.every(Number.isFinite)).toBe(true);
+  expect(f64Vol.data[0]).toBe(0);
 });
 
 it("aligns native exported surfaces to the input sform frame when valid qform and sform differ", async () => {

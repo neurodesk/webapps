@@ -142,7 +142,7 @@ export async function readVolume(
     if (neededBytes > maxDecodedBytes) {
       throw new VolumeFormatError("compressed volume exceeds maximum allowed decoded size");
     }
-    bytes = await gunzipBounded(bytes, Math.min(maxDecodedBytes, neededBytes + 64 * 1024), false);
+    bytes = await gunzipBounded(bytes, neededBytes, true);
   }
   const header = parseVolumeHeader(bytes, maxVoxels);
   const data = toCOrder(
@@ -321,7 +321,8 @@ function readData(bytes: Uint8Array, offset: number, n: number, datatype: number
   for (let i = 0; i < n; i++) {
     const raw = get(i);
     const val = scale ? raw * slope + safeInter : raw;
-    out[i] = Number.isFinite(val) ? val : 0;
+    const f = Math.fround(val);
+    out[i] = Number.isFinite(f) ? f : 0;
   }
   return out;
 }
@@ -415,6 +416,9 @@ function niftiCommonHeader(
     };
   }
   const itkMatrix = itkNiftiMatrix(qform, sform, qformCode, sformCode);
+  if (!itkMatrix.every(Number.isFinite)) {
+    throw new VolumeFormatError("MRI orientation contains invalid coordinates");
+  }
   if (!isOrthonormal(affine)) {
     throw new VolumeFormatError("the image orientation is sheared (non-orthonormal); SimCortex (like ANTs/ITK) cannot use it");
   }
@@ -434,6 +438,9 @@ function niftiCommonHeader(
 }
 
 function parseNifti1Header(bytes: Uint8Array, dv: DataView, little: boolean, maxVoxels: number): ParsedHeader {
+  // Verify NIfTI-1 magic ("n+1\0" or "ni1\0") so arbitrary headers with size 348 are rejected before viewer load.
+  const magicValid = bytes[344] === 0x6e && (bytes[345] === 0x2b || bytes[345] === 0x69) && bytes[346] === 0x31 && bytes[347] === 0x00;
+  if (!magicValid) throw new VolumeFormatError("not a NIfTI-1/2 or MGH/MGZ file");
   // Reuse the shared NIfTI-1 header reader for standard header fields; keep only ITK's separate qform/sform inputs local.
   const shared = parseNiftiHeader(bytes.subarray(0, 348));
   const f32 = (o: number) => dv.getFloat32(o, little);
@@ -459,6 +466,13 @@ function parseNifti1Header(bytes: Uint8Array, dv: DataView, little: boolean, max
 }
 
 function parseNifti2Header(dv: DataView, little: boolean, maxVoxels: number): ParsedHeader {
+  const m0 = dv.getUint8(4);
+  const m1 = dv.getUint8(5);
+  const m2 = dv.getUint8(6);
+  const m3 = dv.getUint8(7);
+  if (m0 !== 0x6e || (m1 !== 0x2b && m1 !== 0x69) || m2 !== 0x32 || m3 !== 0x00) {
+    throw new VolumeFormatError("not a NIfTI-1/2 or MGH/MGZ file");
+  }
   const i16 = (o: number) => dv.getInt16(o, little);
   const i32 = (o: number) => dv.getInt32(o, little);
   const f64 = (o: number) => dv.getFloat64(o, little);

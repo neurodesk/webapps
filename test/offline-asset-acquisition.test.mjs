@@ -179,3 +179,21 @@ test('targeted refresh preserves shared asset license metadata and keeps lock ke
   const keys = Object.keys(lock.assets);
   assert.deepEqual(keys, [...keys].sort((a, b) => a.localeCompare(b)));
 });
+
+test('targeted refresh preserves higher-priority model kind across shared URL declarations', async t => {
+  const f = await fixture(t, {
+    syncro: [{ ...pin, kind: 'template' }],
+    fastprep: [{ url, kind: 'model', license: 'Apache-2.0' }],
+  }, {
+    previous: {
+      assets: { [url]: { sha256, bytes, kind: 'model', license: 'Apache-2.0' } },
+      apps: { fastprep: [url], syncro: [url] },
+    },
+    files: { [sha256]: payload },
+  });
+  const result = await f.run('--refresh', '--app', 'syncro');
+  assert.equal(result.status, 0, result.stderr);
+  const lock = JSON.parse(await f.readLock());
+  assert.equal(lock.assets[url].kind, 'model');
+  assert.equal(lock.assets[url].license, 'Apache-2.0');
+});

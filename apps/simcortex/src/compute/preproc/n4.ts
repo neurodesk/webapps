@@ -350,6 +350,7 @@ export interface N4Result {
 export type N4Progress = (level: number, iteration: number, convergence: number) => void;
 
 const MAX_N4_PADDED_VOXELS = 512 * 512 * 512;
+const MAX_N4_LATTICE_POINTS = 4_000_000;
 
 export function n4BiasFieldCorrection(img: Float32Array, dims: Dims3, spacing: [number, number, number], mask: Uint8Array, o: N4Options = N4_REFERENCE, progress?: N4Progress): N4Result {
   // 1. pad to whole spans (ANTs CLI, float arithmetic as written)
@@ -371,6 +372,12 @@ export function n4BiasFieldCorrection(img: Float32Array, dims: Dims3, spacing: [
   const paddedVoxels = P[0] * P[1] * P[2];
   if (!Number.isSafeInteger(paddedVoxels) || paddedVoxels <= 0 || paddedVoxels > MAX_N4_PADDED_VOXELS) {
     throw new Error(`N4 padded grid (${P.join("×")}) exceeds the maximum supported size; check voxel spacing units`);
+  }
+  const refineScale = 2 ** Math.max(0, o.iterations.length - 1);
+  const finalNcp = ncp.map((n) => (n - o.splineOrder) * refineScale + o.splineOrder);
+  const finalLatticePoints = finalNcp[0] * finalNcp[1] * finalNcp[2];
+  if (!Number.isSafeInteger(finalLatticePoints) || finalLatticePoints <= 0 || finalLatticePoints > MAX_N4_LATTICE_POINTS) {
+    throw new Error(`N4 B-spline lattice (${finalNcp.join("×")}) exceeds the maximum supported size; check voxel spacing units`);
   }
   const pad = (src: ArrayLike<number>, out: Float32Array | Uint8Array) => {
     for (let i = 0; i < dims[0]; i++)

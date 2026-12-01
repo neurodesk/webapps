@@ -90,7 +90,7 @@ export function readme(mode: RunInfo["mode"]): string {
 ${BANNERS[mode]}
 Coordinates: surfaces are PLY meshes in RAS millimetres.
   *_space-MNI152_*  MNI152 (the template grid)
-  *_space-native_*  the input volume's primary RAS frame (sform when set, else qform)
+  *_space-native_*  the input volume's primary RAS frame in millimetres (sform when set, else qform; scaled from xyzt_units)
 The 4x4 *_mode-surface_xfm.txt matrices map surface vertices between spaces:
   v_out = M @ [x, y, z, 1]^T
 Do not apply image (ANTs) transforms to vertices.

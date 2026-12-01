@@ -182,8 +182,8 @@ async function selectInput(files, signal, assertCurrent) {
 
 function showInput() {
   detachViewer();
-  const { file } = source;
-  makeViewer([{ key: "t1w_native", filename: file.name }], () => file.arrayBuffer());
+  const { preview } = source;
+  makeViewer([{ key: "t1w_native", filename: "native_preview.nii" }], () => Promise.resolve(preview.slice(0)));
   show("native", "slices");
 }
 
@@ -300,8 +300,13 @@ async function reconstruct(signal, forceCpu, publish) {
     const rows = Object.fromEntries(artifacts.map(({ entry, file }) => [entry.key, {
       entry, file, description: entry.label, viewable: entry.kind === "volume" || (entry.kind === "surface" && !entry.postprocessed),
     }]));
+    const viewerOutputs = outputs.map(entry => (
+      entry.key === "t1w_native" ? { ...entry, filename: "native_preview.nii" } : entry
+    ));
     detachViewer();
-    makeViewer(outputs, key => byKey[key].arrayBuffer());
+    makeViewer(viewerOutputs, key => (
+      key === "t1w_native" ? Promise.resolve(source.preview.slice(0)) : byKey[key].arrayBuffer()
+    ));
     hasOutputs = true;
     const compute = computeProvenance(jobDetail(id));
     results.render(rows);

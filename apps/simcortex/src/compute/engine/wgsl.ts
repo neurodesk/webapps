@@ -64,15 +64,23 @@ export function evalShader(len: number, up: boolean): string {
   let ay = axis(y, p.iH, p.sy, p.acf);
   let ax = axis(x, p.iW, p.sx, p.acf);
   let plane = p.iH * p.iW;
-  let z0 = (az.i0 - p.lo) * plane; let z1 = (az.i1 - p.lo) * plane;
-  let y0 = ay.i0 * p.iW; let y1 = ay.i1 * p.iW;
+  let z0 = (az.i0 - p.lo) * plane;
+  let z1 = (az.i1 - p.lo) * plane;
+  let y0 = ay.i0 * p.iW;
+  let y1 = ay.i1 * p.iW;
   let dst0 = (u32(i32(z) + p.dstShift) * HW + yx) * p.dstC + p.cOff;
   for (var c = 0u; c < p.C; c++) {
-    let v000 = val(z0 + y0 + ax.i0, c); let v001 = val(z0 + y0 + ax.i1, c);
-    let v010 = val(z0 + y1 + ax.i0, c); let v011 = val(z0 + y1 + ax.i1, c);
-    let v100 = val(z1 + y0 + ax.i0, c); let v101 = val(z1 + y0 + ax.i1, c);
-    let v110 = val(z1 + y1 + ax.i0, c); let v111 = val(z1 + y1 + ax.i1, c);
-    let tz = az.l; let ty = ay.l; let tx = ax.l;
+    let v000 = val(z0 + y0 + ax.i0, c);
+    let v001 = val(z0 + y0 + ax.i1, c);
+    let v010 = val(z0 + y1 + ax.i0, c);
+    let v011 = val(z0 + y1 + ax.i1, c);
+    let v100 = val(z1 + y0 + ax.i0, c);
+    let v101 = val(z1 + y0 + ax.i1, c);
+    let v110 = val(z1 + y1 + ax.i0, c);
+    let v111 = val(z1 + y1 + ax.i1, c);
+    let tz = az.l;
+    let ty = ay.l;
+    let tx = ax.l;
     let r = (1.0 - tz) * ((1.0 - ty) * ((1.0 - tx) * v000 + tx * v001) + ty * ((1.0 - tx) * v010 + tx * v011))
           + tz * ((1.0 - ty) * ((1.0 - tx) * v100 + tx * v101) + ty * ((1.0 - tx) * v110 + tx * v111));
     dst[dst0 + c] = r;
@@ -201,11 +209,17 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec
   let mean = sh[0] / f32(end - start);
   workgroupBarrier();
   var q = 0.0;
-  for (var v = start + li; v < end; v += ${wg}u) { let d = data[(p.voxOff + v) * p.C + c] - mean; q += d * d; }
+  for (var v = start + li; v < end; v += ${wg}u) {
+    let d = data[(p.voxOff + v) * p.C + c] - mean;
+    q += d * d;
+  }
   sh[li] = q;
   workgroupBarrier();
   reduce(li);
-  if (li == 0u) { part[(b * p.C + c) * 2u] = mean; part[(b * p.C + c) * 2u + 1u] = sh[0]; }
+  if (li == 0u) {
+    part[(b * p.C + c) * 2u] = mean;
+    part[(b * p.C + c) * 2u + 1u] = sh[0];
+  }
 }
 `;
 
@@ -224,11 +238,25 @@ export const FILTER_SHADER = `${FIELD_HEAD}
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
   let v = linearGroup(wid, nwg) * ${WG}u + li;
   if (v >= p.n) { return; }
-  let x = v % p.W; let y = (v / p.W) % p.H; let z = v / (p.W * p.H);
-  var pos: u32; var len: u32; var stride: u32;
-  if (p.axis == 0u) { pos = z; len = p.D; stride = p.H * p.W; }
-  else if (p.axis == 1u) { pos = y; len = p.H; stride = p.W; }
-  else { pos = x; len = p.W; stride = 1u; }
+  let x = v % p.W;
+  let y = (v / p.W) % p.H;
+  let z = v / (p.W * p.H);
+  var pos: u32;
+  var len: u32;
+  var stride: u32;
+  if (p.axis == 0u) {
+    pos = z;
+    len = p.D;
+    stride = p.H * p.W;
+  } else if (p.axis == 1u) {
+    pos = y;
+    len = p.H;
+    stride = p.W;
+  } else {
+    pos = x;
+    len = p.W;
+    stride = 1u;
+  }
   let base = v - pos * stride;
   var acc = vec3<f32>(0.0);
   for (var i = 0u; i <= 2u * p.r; i++) {
@@ -236,21 +264,35 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec
     let j = (base + q * stride) * 3u;
     acc += tp[i] * vec3<f32>(src[j], src[j + 1u], src[j + 2u]);
   }
-  outb[v * 3u] = acc.x; outb[v * 3u + 1u] = acc.y; outb[v * 3u + 2u] = acc.z;
+  outb[v * 3u] = acc.x;
+  outb[v * 3u + 1u] = acc.y;
+  outb[v * 3u + 2u] = acc.z;
 }
 `;
 
 /** Trilinear, border-clamped sample of the 3-channel field bound as `src`. */
 const SAMPLE = `
 fn sample3(D: u32, H: u32, W: u32, pd: f32, ph: f32, pw: f32) -> vec3<f32> {
-  let d = clamp(pd, 0.0, f32(D - 1u)); let h = clamp(ph, 0.0, f32(H - 1u)); let w = clamp(pw, 0.0, f32(W - 1u));
-  let z0 = u32(floor(d)); let y0 = u32(floor(h)); let x0 = u32(floor(w));
-  let z1 = min(z0 + 1u, D - 1u); let y1 = min(y0 + 1u, H - 1u); let x1 = min(x0 + 1u, W - 1u);
-  let tz = d - f32(z0); let ty = h - f32(y0); let tx = w - f32(x0);
+  let d = clamp(pd, 0.0, f32(D - 1u));
+  let h = clamp(ph, 0.0, f32(H - 1u));
+  let w = clamp(pw, 0.0, f32(W - 1u));
+  let z0 = u32(floor(d));
+  let y0 = u32(floor(h));
+  let x0 = u32(floor(w));
+  let z1 = min(z0 + 1u, D - 1u);
+  let y1 = min(y0 + 1u, H - 1u);
+  let x1 = min(x0 + 1u, W - 1u);
+  let tz = d - f32(z0);
+  let ty = h - f32(y0);
+  let tx = w - f32(x0);
   var r = vec3<f32>(0.0);
   for (var k = 0u; k < 8u; k++) {
-    let zz = select(z0, z1, (k & 4u) != 0u); let yy = select(y0, y1, (k & 2u) != 0u); let xx = select(x0, x1, (k & 1u) != 0u);
-    let wz = select(1.0 - tz, tz, (k & 4u) != 0u); let wy = select(1.0 - ty, ty, (k & 2u) != 0u); let wx = select(1.0 - tx, tx, (k & 1u) != 0u);
+    let zz = select(z0, z1, (k & 4u) != 0u);
+    let yy = select(y0, y1, (k & 2u) != 0u);
+    let xx = select(x0, x1, (k & 1u) != 0u);
+    let wz = select(1.0 - tz, tz, (k & 4u) != 0u);
+    let wy = select(1.0 - ty, ty, (k & 2u) != 0u);
+    let wx = select(1.0 - tx, tx, (k & 1u) != 0u);
     let i = ((zz * H + yy) * W + xx) * 3u;
     r += (wz * wy * wx) * vec3<f32>(src[i], src[i + 1u], src[i + 2u]);
   }
@@ -265,11 +307,20 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec
   let v = linearGroup(wid, nwg) * ${WG}u + li;
   if (v >= p.n) { return; }
   let i = v * 3u;
-  if (p.axis == 1u) { outb[i] = src[i] * p.k; outb[i + 1u] = src[i + 1u] * p.k; outb[i + 2u] = src[i + 2u] * p.k; return; }
-  let x = v % p.W; let y = (v / p.W) % p.H; let z = v / (p.W * p.H);
+  if (p.axis == 1u) {
+    outb[i] = src[i] * p.k;
+    outb[i + 1u] = src[i + 1u] * p.k;
+    outb[i + 2u] = src[i + 2u] * p.k;
+    return;
+  }
+  let x = v % p.W;
+  let y = (v / p.W) % p.H;
+  let z = v / (p.W * p.H);
   let f = vec3<f32>(src[i], src[i + 1u], src[i + 2u]);
   let s = sample3(p.D, p.H, p.W, f32(z) + f.x, f32(y) + f.y, f32(x) + f.z);
-  outb[i] = f.x + s.x; outb[i + 1u] = f.y + s.y; outb[i + 2u] = f.z + s.z;
+  outb[i] = f.x + s.x;
+  outb[i + 1u] = f.y + s.y;
+  outb[i + 2u] = f.z + s.z;
 }
 `;
 
@@ -281,7 +332,9 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec
   let v = linearGroup(wid, nwg) * ${WG}u + li;
   if (v >= p.n) { return; }
   let s = sample3(p.D, p.H, p.W, pts[v * 3u], pts[v * 3u + 1u], pts[v * 3u + 2u]);
-  outb[v * 3u] = s.x; outb[v * 3u + 1u] = s.y; outb[v * 3u + 2u] = s.z;
+  outb[v * 3u] = s.x;
+  outb[v * 3u + 1u] = s.y;
+  outb[v * 3u + 2u] = s.z;
 }
 `;
 
@@ -300,8 +353,15 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec
   for (var e = 0u; e < 4u; e++) {
     let v = t * 4u + e;
     if (v >= p.nVox) { break; }
-    var best = 0u; var bv = src[v * p.C];
-    for (var c = 1u; c < p.C; c++) { let x = src[v * p.C + c]; if (x > bv) { bv = x; best = c; } }
+    var best = 0u;
+    var bv = src[v * p.C];
+    for (var c = 1u; c < p.C; c++) {
+      let x = src[v * p.C + c];
+      if (x > bv) {
+        bv = x;
+        best = c;
+      }
+    }
     word |= best << (8u * e);
   }
   outb[t] = word;
@@ -319,13 +379,18 @@ ${struct("P", POOL_PARAMS, new Set())}
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
   let v = linearGroup(wid, nwg) * ${WG}u + li;
   if (v >= p.n) { return; }
-  let x = v % p.OW; let y = (v / p.OW) % p.OH; let z = v / (p.OW * p.OH);
+  let x = v % p.OW;
+  let y = (v / p.OW) % p.OH;
+  let z = v / (p.OW * p.OH);
   // input rows/columns (odd sizes drop the last one, like PyTorch)
-  let H = p.IH; let W = p.IW;
+  let H = p.IH;
+  let W = p.IW;
   for (var c = 0u; c < p.C; c++) {
     var a = 0.0;
     for (var k = 0u; k < 8u; k++) {
-      let zz = 2u * z + (k >> 2u); let yy = 2u * y + ((k >> 1u) & 1u); let xx = 2u * x + (k & 1u);
+      let zz = 2u * z + (k >> 2u);
+      let yy = 2u * y + ((k >> 1u) & 1u);
+      let xx = 2u * x + (k & 1u);
       a += src[((zz * H + yy) * W + xx) * p.C + c];
     }
     outb[v * p.C + c] = a / 8.0;
