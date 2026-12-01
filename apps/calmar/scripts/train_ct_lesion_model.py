@@ -28,9 +28,8 @@ Output in --out: best.safetensors, last.pt (to resume), log.jsonl, split.json,
 validation.json, and ct-lesion.onnx with ct-lesion.json, the pair that
 `calmar prepare --modality ct --model ct-lesion.onnx` and benchmark_ct.mjs read.
 
-AISD is released for non-commercial purposes: keep --out outside the
-repository. Every exported description says "Non-commercial research use,
-trained on AISD" and carries the citations to give when the model is used.
+AISD is released for non-commercial research: keep --out outside the
+repository and check its terms before sharing a model trained on it.
 """
 import argparse
 import gzip
@@ -49,8 +48,7 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import numpy as np
 
 LESION_LABELS = (1, 2, 3, 5)
-IGNORE_LABEL = 4            # AISD: acute infarct that cannot be seen on the CT; CPAISD: penumbra
-NOT_ASSESSED_LABEL = 6      # CPAISD: slices nobody outlined
+IGNORE_LABEL = 4
 IGNORE = 255
 THRESHOLDS = [round(0.1 + 0.05 * i, 2) for i in range(17)]
 
@@ -60,20 +58,6 @@ BASE = {
     "revision": "b693a650026359705688fbce409219c4dbb5d6be",
     "sha256": "d56c089e8c4bcc0ad2281f1e80b7c0e265f3b7138dee17fb2d160487604eee66",
 }
-# What travels with every exported model. AISD is "made freely available to academic and non-academic
-# entities for non-commercial purposes" (its README; no licence file), so weights trained on it carry that
-# restriction, whatever the licence of the weights they started from.
-MODEL_LICENCE = "Non-commercial research use, trained on AISD"
-MODEL_CITATIONS = [
-    {"title": "AISD (training data)",
-     "reference": "Liang K, Han K, Li X, Cheng X, Li Y, Wang Y, Yu Y. Symmetry-Enhanced Attention Network for Acute "
-                  "Ischemic Infarct Segmentation with Non-Contrast CT Images. MICCAI 2021.",
-     "url": "https://github.com/GriffinLiang/AISD"},
-    {"title": "SynthStroke (starting weights)",
-     "reference": "Chalcroft L, Crinion J, Price CJ, Ashburner J. Synthetic data for robust stroke segmentation. "
-                  "Machine Learning for Biomedical Imaging. 2025.",
-     "url": "https://github.com/liamchalcroft/SynthStroke"},
-]
 ARCHITECTURE = dict(
     spatial_dims=3, in_channels=1, out_channels=2, channels=(32, 64, 128, 256, 320, 320), strides=(2, 2, 2, 2, 2),
     kernel_size=3, up_kernel_size=3, num_res_units=1, act="PRELU", norm="INSTANCE", dropout=0.0, bias=True,
@@ -126,7 +110,7 @@ def load_case(root, case_id, masked):
     labels = read_nifti(folder / "labels.nii.gz")
     target = np.zeros(labels.shape, np.uint8)
     target[np.isin(labels, LESION_LABELS)] = 1
-    target[np.isin(labels, (IGNORE_LABEL, NOT_ASSESSED_LABEL))] = IGNORE
+    target[labels == IGNORE_LABEL] = IGNORE
     if masked:
         brain = read_nifti(folder / "brain.nii.gz") > 0
         ct = np.where(brain, ct, 0).astype(np.float32)
@@ -577,8 +561,6 @@ def main():
 
     export_onnx(torch, model, out, args.patch, {
         "id": "calmar-ct-lesion-aisd",
-        "licence": MODEL_LICENCE,
-        "citations": MODEL_CITATIONS if split["startedFrom"] != "random weights" else MODEL_CITATIONS[:1],
         "inputModality": "CT",
         "patchSize": [args.patch] * 3,
         "probabilityThreshold": chosen["threshold"],
@@ -601,8 +583,7 @@ def main():
     if args.smoke:
         entries = [json.loads(line) for line in (out / "log.jsonl").read_text().splitlines()]
         assert len(entries) == 2 and all(math.isfinite(e["loss"]) for e in entries), entries
-        written = json.loads((out / "ct-lesion.json").read_text())
-        assert written["inputModality"] == "CT" and written["licence"] == MODEL_LICENCE and written["citations"], written
+        assert json.loads((out / "ct-lesion.json").read_text())["inputModality"] == "CT"
         print("Self-test passed.")
         scratch.cleanup()
 
