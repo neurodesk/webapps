@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { catalogApps, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, cpuWorkflowApps, hardwareWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
@@ -77,6 +78,45 @@ test('shared dialog displays verified releases and keeps unpublished platforms u
 test('every app has an executable offline workflow test', async () => {
   const registry = await loadAppsRegistry();
   assert.deepEqual([...workflowApps].sort(), registry.apps.map(app => app.id).sort(), 'Implement an offline computation or interactive workflow test before adding an app');
+});
+
+// Guards against the broad selector literals that trigger Playwright strict-mode errors when #resultList renders multiple rows.
+const UNSCOPED_RESULT_DOWNLOAD = /(['"`])#resultList(?:\s*>\s*|\s+)(?:\.nd-volume-toggle(?:\s*>\s*|\s+))?(?:\.nd-download-btn|button(?::has-text\([^)]*\))?)\s*\1/;
+
+test('offline workflow tests do not use broad unscoped #resultList download selector literals', async () => {
+  for (const bad of [
+    "'#resultList .nd-download-btn'",
+    "'#resultList>.nd-download-btn'",
+    '"#resultList .nd-volume-toggle .nd-download-btn"',
+    '`#resultList button:has-text("Download")`',
+  ]) {
+    assert.match(bad, UNSCOPED_RESULT_DOWNLOAD, `contract regex must catch ${bad}`);
+  }
+  for (const good of [
+    '\'#resultList .nd-volume-toggle[data-stage="output"] .nd-download-btn\'',
+    '\'#resultList .nd-volume-toggle:has-text("Mask") .nd-download-btn\'',
+    '\'#resultList button:has-text("Download") >> nth=0\'',
+  ]) {
+    assert.doesNotMatch(good, UNSCOPED_RESULT_DOWNLOAD, `contract regex must allow ${good}`);
+  }
+  const appDirs = (await readdir(join(repoRoot, 'apps'), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .map(entry => join('apps', entry.name, 'test/offline.mjs'))
+    .filter(rel => existsSync(join(repoRoot, rel)));
+  const files = [...appDirs.sort(), 'templates/app-template/test/offline.mjs', 'scripts/desktop/workflows.mjs'];
+  const matcher = new RegExp(UNSCOPED_RESULT_DOWNLOAD.source, 'g');
+  const violations = [];
+  for (const rel of files) {
+    const source = await readFile(join(repoRoot, rel), 'utf8');
+    for (const match of source.matchAll(matcher)) {
+      violations.push(`${rel}: ${match[0]}`);
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Scope #resultList download selectors to one element (prefer `#resultList .nd-volume-toggle[data-stage="…"] .nd-download-btn`) so Playwright strict mode does not fail when multiple outputs render',
+  );
 });
 
 test('standalone choices are ordered, omit technical clutter and never offer the all-apps suite', async () => {
