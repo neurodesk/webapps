@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-21ae5fc5",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "Unused re-export shim apps/histo2mri/src/core/nmi.js",
+  "summary": "apps/histo2mri/src/core/nmi.js only re-exports `@neurodesk/histo2mri`/core/nmi. No file in the app imports it; the only match for \"core/nmi\" is the file itself. Safe to delete after confirming no external path consumers.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "histo2mri"
+    ]
+  },
+  "dedupeKey": "knip:apps/histo2mri/src/core/nmi.js:file",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/histo2mri/src/core/nmi.js",
+      "apps/histo2mri/src/main.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-01T04:04:33.452Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Searches for \"nmi\" and \"core/nmi\" in apps/histo2mri were complete: true and showed no importers."
+    }
+  ],
+  "createdAt": "2026-12-01T04:04:33.452Z",
+  "updatedAt": "2026-12-01T04:04:33.452Z",
+  "stateUpdatedAt": "2026-12-01T04:04:33.452Z",
+  "lastSeenAt": "2026-12-01T04:04:33.452Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}

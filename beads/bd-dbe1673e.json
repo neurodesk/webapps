@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-dbe1673e",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "Unused dependency `@niivue/niimath` in bison",
+  "summary": "`@niivue/niimath` is declared in apps/bison/package.json but no app source, script or test references it. The only other mention is the optimizeDeps.exclude entry in vite.config.js, which is moot without an import. Remove the dependency and that exclude entry.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "bison"
+    ]
+  },
+  "dedupeKey": "knip:apps/bison/package.json:`@niivue/niimath`",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/bison/package.json",
+      "apps/bison/vite.config.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-01T04:04:33.453Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "search_app_files for \"niimath\" in apps/bison returned only 2 matches (complete: true): package.json and vite.config.js."
+    }
+  ],
+  "createdAt": "2026-12-01T04:04:33.453Z",
+  "updatedAt": "2026-12-01T04:04:33.453Z",
+  "stateUpdatedAt": "2026-12-01T04:04:33.453Z",
+  "lastSeenAt": "2026-12-01T04:04:33.453Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}
