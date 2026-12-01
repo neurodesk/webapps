@@ -1750,6 +1750,40 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
+  apps/simcortex:
+    dependencies:
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 0.69.0
+        version: 0.69.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      '@types/node':
+        specifier: 24.13.3
+        version: 24.13.3
+      '@webgpu/types':
+        specifier: 0.1.71
+        version: 0.1.71
+      jsdom:
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.13.3)(@vitest/ui@3.2.7)(jsdom@26.1.0)(lightningcss@1.32.0)
+
   apps/skin-chromophore:
     dependencies:
       '@neurodesk/skin-chromophore':

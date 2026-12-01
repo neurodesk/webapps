@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 2,
+  "app": "simcortex",
+  "title": "SimCortex",
+  "description": "Joint cortical surface reconstruction from T1-weighted MRI.",
+  "defaultOperation": "reconstruct",
+  "operations": {
+    "reconstruct": {
+      "title": "Reconstruct cortical surfaces",
+      "description": "Run the SimCortex v2.0.0 browser pipeline. Export NIfTI volumes, binary PLY surfaces in RAS millimetres, 4×4 text transforms, provenance JSON and a ZIP archive.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:image",
+          "formats": [
+            "nifti",
+            "dicom",
+            "mgz"
+          ],
+          "description": "One whole-head T1-weighted NIfTI, MGH/MGZ volume or a complete DICOM series.",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "forceCpu": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use the CPU from the start, including when retrying a failed GPU run."
+        }
+      },
+      "artifacts": {
+        "t1w_native": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "native"
+        },
+        "t1w_mni": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152"
+        },
+        "seg9": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152"
+        },
+        "ribbon_prob": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152"
+        },
+        "lh_white_mni": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "lh_white_mni_largest": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "lh_white_native": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "lh_white_native_largest": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "lh_pial_mni": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "lh_pial_native": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "rh_white_mni": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "rh_white_mni_largest": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "rh_white_native": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "rh_white_native_largest": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "rh_pial_mni": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-RAS-mm"
+        },
+        "rh_pial_native": {
+          "type": "neuro:surface",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "scanner-RAS-mm"
+        },
+        "xfm_mni_to_native": {
+          "type": "neuro:transform",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "MNI152-to-native-RAS-mm"
+        },
+        "xfm_native_to_mni": {
+          "type": "neuro:transform",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "native-to-MNI152-RAS-mm"
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "archive": {
+          "type": "file:zip",
+          "mediaType": "application/zip",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

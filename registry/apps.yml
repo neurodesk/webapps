@@ -2331,3 +2331,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: simcortex
+    path: simcortex
+    catalog: neuro
+    title: SimCortex
+    description: Joint cortical surface reconstruction from T1-weighted MRI.
+    categories: [surfaces]
+    keywords: [cortex, cortical surfaces, white matter, pial, MRI, reconstruction, deep learning]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti, mgz]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/simcortex.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: Kaveh-Moradkhani/SimCortex-WebApp@f2bf33d1fe616e1b1dace67078ee15048e51c9f0
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
