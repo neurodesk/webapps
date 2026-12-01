@@ -182,9 +182,10 @@ const checks = [
       buffer: Buffer.from('not an image'),
     });
     await expect(status).toContainText('not a NIfTI');
-    await expect(file).toBeHidden();
-    await expect(empty).toBeVisible();
-    await expect(run).toBeDisabled();
+    await expect(file).toBeVisible();
+    await expect(file).toHaveText('replacement-t1.nii.gz');
+    await expect(empty).toBeHidden();
+    await expect(run).toBeEnabled();
   }, {
     files: () => niftiUpload('upload-t1.nii.gz', [16, 16, 16]),
     label: 'parses, displays and replaces a local NIfTI and rejects a malformed replacement',

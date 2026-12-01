@@ -21,8 +21,8 @@
     "reason": "SeedSeg publishes no example in examples.json, so there is nothing for the tools to load and run."
   },
   "simcortex": {
-    "expect": "no loadable example",
-    "reason": "Full WebMCP reconstruction awaits dedicated runtime validation. The catalogue smoke skips that run."
+    "expect": "timed out",
+    "reason": "Full CPU reconstruction of the 1 mm head MRI takes ~17 minutes on 8 native cores and outlasts the catalogue WebMCP smoke budget on a SwiftShader Chromium."
   },
   "syncro": {
     "expect": "run failed",

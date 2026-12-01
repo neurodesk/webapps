@@ -349,10 +349,17 @@ export interface N4Result {
 
 export type N4Progress = (level: number, iteration: number, convergence: number) => void;
 
+const MAX_N4_PADDED_VOXELS = 512 * 512 * 512;
+
 export function n4BiasFieldCorrection(img: Float32Array, dims: Dims3, spacing: [number, number, number], mask: Uint8Array, o: N4Options = N4_REFERENCE, progress?: N4Progress): N4Result {
   // 1. pad to whole spans (ANTs CLI, float arithmetic as written)
-  const lower: number[] = [], upper: number[] = [], ncp: number[] = [];
+  const lower: number[] = [];
+  const upper: number[] = [];
+  const ncp: number[] = [];
   for (let d = 0; d < 3; d++) {
+    if (!Number.isFinite(spacing[d]) || !(spacing[d] > 0)) {
+      throw new Error(`Invalid voxel spacing for N4 bias-field correction: ${spacing.join(", ")}`);
+    }
     const domain = f32(f32(dims[d] - 1) * f32(spacing[d]));
     const spans = Math.ceil(f32(domain / f32(o.splineDistance)));
     const extra = Math.trunc(f32(f32(f32(f32(spans * f32(o.splineDistance)) - domain) / f32(spacing[d])) + 0.5));
@@ -361,6 +368,10 @@ export function n4BiasFieldCorrection(img: Float32Array, dims: Dims3, spacing: [
     ncp.push(spans + o.splineOrder);
   }
   const P = dims.map((n, d) => n + lower[d] + upper[d]) as Dims3;
+  const paddedVoxels = P[0] * P[1] * P[2];
+  if (!Number.isSafeInteger(paddedVoxels) || paddedVoxels <= 0 || paddedVoxels > MAX_N4_PADDED_VOXELS) {
+    throw new Error(`N4 padded grid (${P.join("×")}) exceeds the maximum supported size; check voxel spacing units`);
+  }
   const pad = (src: ArrayLike<number>, out: Float32Array | Uint8Array) => {
     for (let i = 0; i < dims[0]; i++)
       for (let j = 0; j < dims[1]; j++)

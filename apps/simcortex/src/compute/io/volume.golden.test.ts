@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GOLDEN_DIR, haveGolden, loadCase } from "../testing/golden";
+import { GOLDEN_DIR, haveGolden, loadCase } from "../../../test/golden";
 import { readVolume } from "./volume";
 
 const f64 = (a: Float32Array) => new Float64Array(a.buffer, a.byteOffset, a.length / 2);

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ItkGeometry } from "../io/volume";
-import { haveGolden, loadCase } from "../testing/golden";
+import { haveGolden, loadCase } from "../../../test/golden";
 import { applyAffine, registerAffine, type AffineTransform } from "./affine";
 import { indexToPoint, resampleLinear, type ItkImage, type Vec3 } from "./itkImage";
 

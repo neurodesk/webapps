@@ -17,6 +17,17 @@ if (appOption !== -1 && !Object.hasOwn(sources.apps, selectedApp)) {
   throw new Error('--app requires an app ID in offline-assets.sources.json');
 }
 const selected = selectedApp ? [[selectedApp, sources.apps[selectedApp]]] : Object.entries(sources.apps);
+const sharedMeta = new Map();
+for (const entries of Object.values(sources.apps)) {
+  for (const entry of entries) {
+    if (entry.path || !entry.url) continue;
+    const url = canonicalUrl(entry.url);
+    const meta = sharedMeta.get(url) || {};
+    if (entry.license && !meta.license) meta.license = entry.license;
+    if (entry.kind && (!meta.kind || meta.kind === 'dependency')) meta.kind = entry.kind;
+    sharedMeta.set(url, meta);
+  }
+}
 let previous = { schemaVersion: 1, assets: {}, apps: {} };
 try { previous = JSON.parse(await readFile(lockPath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const assets = refresh && !selectedApp ? {} : { ...previous.assets };
@@ -84,7 +95,10 @@ async function acquire(source) {
     const sha256 = basename(path);
     const bytes = (await stat(path)).size;
     checkSize(source, bytes);
-    assets[url] = { sha256, bytes, contentType, kind: source.kind || 'dependency', ...(source.license ? { license: source.license } : {}) };
+    const merged = sharedMeta.get(url);
+    const kind = source.kind || merged?.kind || previous.assets[url]?.kind || 'dependency';
+    const license = source.license || merged?.license || previous.assets[url]?.license;
+    assets[url] = { sha256, bytes, contentType, kind, ...(license ? { license } : {}) };
     const children = [];
     if (bytes < 8_000_000 && (url.endsWith('.js') || url.endsWith('.mjs') || url.endsWith('/+esm'))) {
       const text = await readFile(path, 'utf8');
@@ -135,7 +149,7 @@ for (const [id, entries] of selected) {
   }
   console.log(`${id}: ${apps[id].length}/${entries.length} source assets`);
 }
-const lock = { schemaVersion: 1, assets: selectedApp ? assets : Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b))), apps };
+const lock = { schemaVersion: 1, assets: Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b))), apps };
 if (refresh && !failures.length) await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
 await writeFile(join(cache, 'failures.json'), `${JSON.stringify(failures, null, 2)}\n`);
 if (failures.length) {

@@ -23,6 +23,7 @@ import {
   cropStart,
   lpsToRas,
   mat4Inv,
+  mat4Mul,
   normalizeMeanStd,
   padReplicateEnd,
   rasAffineOf,
@@ -134,7 +135,11 @@ export async function runPipeline(p: PipelineInputs): Promise<PipelineResult> {
     report("preproc", 0.95, "resampling to MNI152");
     const t1 = resampleLinear(movingItk, fixed, (x, o) => applyAffine(reg.transform, x[0], x[1], x[2], o));
     const mniToNativeLps = affineToMatrix(reg.transform);
-    const mniToNative = lpsToRas(mniToNativeLps);
+    const mniToNativeItk = lpsToRas(mniToNativeLps);
+    // Map registration's ITK frame into the input file's primary RAS frame (sform when set, else qform)
+    // so exported native surfaces align with the native MRI in NiiVue and nibabel even when qform != sform.
+    const itkToNative = mat4Mul(moving.affine, mat4Inv(rasAffineOf(moving.itk)));
+    const mniToNative = mat4Mul(itkToNative, mniToNativeItk);
     return { t1, dims: fixed.size as Dims3, affine: rasAffineOf(fixed), mniToNative, nativeToMni: mat4Inv(mniToNative) };
   });
 

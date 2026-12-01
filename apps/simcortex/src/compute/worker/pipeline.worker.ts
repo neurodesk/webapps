@@ -13,7 +13,7 @@ import { demoInputs, demoSegment } from "../demo";
 import { CpuBackend } from "../engine/cpu";
 import { CpuPoolBackend, poolAvailable } from "../engine/cpuPool";
 import type { Backend } from "../engine/types";
-import { WebGpuBackend } from "../engine/webgpu";
+import { GpuFailureError, WebGpuBackend } from "../engine/webgpu";
 import { VolumeFormatError } from "../io/volume";
 import { runPipeline } from "../pipeline/pipeline";
 import { loadWeightPack } from "../weights";
@@ -121,7 +121,7 @@ self.onmessage = async (e: MessageEvent<RunRequest>) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const code = err instanceof VolumeFormatError ? "invalid_input"
-      : GPU_FAILURE.test(message) ? "gpu_lost"
+      : (err instanceof GpuFailureError || GPU_FAILURE.test(message)) ? "gpu_lost"
       : /out of memory|allocation/i.test(message) ? "resources"
       : "pipeline_failed";
     post({ type: "error", message, code });

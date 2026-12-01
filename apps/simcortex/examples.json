@@ -12,9 +12,6 @@
         "sha256": "58220b40d179b7a93dd3ce231dd7afaa39989c75658b2b8e4c2f34abf8f16416",
         "bytes": 5176902
       }
-    ],
-    "automation": {
-      "unavailable": "Full WebMCP reconstruction awaits dedicated runtime validation with an extended CPU budget."
-    }
+    ]
   }
 ]

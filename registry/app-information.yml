@@ -3549,12 +3549,34 @@ apps:
   simcortex:
     packages:
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     builders: Kaveh Moradkhani developed the original SimCortex browser implementation.
     citations:
       - group: Cortical reconstruction
         title: SimCortex v2
         reference: "Moradkhani K, Bouix S. (2026). SimCortex v2: Joint Cortical Surface Reconstruction with Near-Zero Collisions and Self-Intersections. arXiv:2610.07378."
         url: https://arxiv.org/abs/2610.07378
+      - group: Preprocessing
+        title: N4 bias field correction
+        reference: "Tustison NJ, Avants BB, Cook PA, et al. N4ITK: improved N3 bias correction. IEEE Transactions on Medical Imaging. 2010;29(6):1310–1320."
+        doi: 10.1109/TMI.2010.2046908
+      - group: Registration
+        title: ANTs
+        reference: "Avants BB, Tustison NJ, Song G, Cook PA, Klein A, Gee JC. A reproducible evaluation of ANTs similarity metric performance in brain image registration. NeuroImage. 2011;54(3):2033–2044."
+        doi: 10.1016/j.neuroimage.2010.09.025
+      - group: Template
+        title: MNI152 average template
+        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
+        doi: 10.1098/rstb.2001.0915
+      - group: Surface extraction
+        title: Marching Cubes
+        reference: "Lorensen WE, Cline HE. Marching cubes: A high resolution 3D surface construction algorithm. ACM SIGGRAPH Computer Graphics. 1987;21(4):163–169."
+        doi: 10.1145/37401.37422
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."

@@ -81,8 +81,14 @@ export function marchingCubesClassic(vol: Float32Array, dims: Dims3, level: numb
         const row = index * 16;
         if (CASES_CLASSIC[row] === -1) continue;
         // prepare_for_adding_triangles (note the 2/3 and 6/7 swaps)
-        vv[0] = v0; vv[1] = v1; vv[2] = v3; vv[3] = v2;
-        vv[4] = v4; vv[5] = v5; vv[6] = v7; vv[7] = v6;
+        vv[0] = v0;
+        vv[1] = v1;
+        vv[2] = v3;
+        vv[3] = v2;
+        vv[4] = v4;
+        vv[5] = v5;
+        vv[6] = v7;
+        vv[7] = v6;
         for (let t = 0; t < 16 && CASES_CLASSIC[row + t] !== -1; t++) {
           let vi = CASES_CLASSIC[row + t];
           // get_index_in_facelayer
@@ -117,8 +123,14 @@ export function marchingCubesClassic(vol: Float32Array, dims: Dims3, level: numb
             const t1 = 1.0 / (FLT_EPSILON + Math.abs(vv[dz1 * 4 + dy1 * 2 + dx1]));
             const t2 = 1.0 / (FLT_EPSILON + Math.abs(vv[dz2 * 4 + dy2 * 2 + dx2]));
             let fx = 0.0, fy = 0.0, fz = 0.0, ff = 0.0;
-            fx += dx1 * t1; fy += dy1 * t1; fz += dz1 * t1; ff += t1;
-            fx += dx2 * t2; fy += dy2 * t2; fz += dz2 * t2; ff += t2;
+            fx += dx1 * t1;
+            fy += dy1 * t1;
+            fz += dz1 * t1;
+            ff += t1;
+            fx += dx2 * t2;
+            fy += dy2 * t2;
+            fz += dz2 * t2;
+            ff += t2;
             vidx = addVertex(x + (1 * fx) / ff, y + (1 * fy) / ff, z + (1 * fz) / ff);
             layer[li] = vidx;
           }

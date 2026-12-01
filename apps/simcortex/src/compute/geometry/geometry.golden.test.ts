@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Geometry core vs the reference Python stack (synthetic golden data, bit-exact where possible). */
 import { describe, expect, it } from "vitest";
-import { haveGolden, loadCase } from "../testing/golden";
+import { haveGolden, loadCase } from "../../../test/golden";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { isNonCritical } from "./simplePoint";

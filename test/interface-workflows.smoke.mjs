@@ -1322,14 +1322,16 @@ try {
       await expect(input).toBeDisabled();
       await expect(picker).toBeDisabled();
       await expect(run).toBeDisabled();
-      await expect(file).toBeHidden();
+      await expect(file).toBeVisible();
+      await expect(file).toHaveText('interface-t1.nii.gz');
       await cancel.tap();
       await expect(selector).toHaveAttribute('data-example-state', 'cancelled');
       await expect(status).toHaveText('Cancelled');
       await expect(cancel).toBeHidden();
-      await expect(file).toBeHidden();
-      await expect(empty).toBeVisible();
-      await expect(run).toBeDisabled();
+      await expect(file).toBeVisible();
+      await expect(file).toHaveText('interface-t1.nii.gz');
+      await expect(empty).toBeHidden();
+      await expect(run).toBeEnabled();
       await expect(input).toBeEnabled();
       await expect(picker).toBeEnabled();
       await expect(picker).toHaveValue('');
@@ -1345,6 +1347,20 @@ try {
     await expect(run).toBeEnabled();
     await expect(cancel).toBeHidden();
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+
+    // Dropping a new file after loading an example offers Undo back to the example.
+    const dropBytes = Array.from(syntheticNifti({ dims: [12, 12, 12], spacing: [1, 1, 1] }));
+    await page.evaluate(bytes => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(bytes)], 'dropped-t1.nii.gz', { type: 'application/gzip' }));
+      document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, dropBytes);
+    await expect(file).toHaveText('dropped-t1.nii.gz');
+    const undo = page.locator('#status button', { hasText: 'Undo' });
+    await expect(undo).toBeVisible();
+    await undo.tap();
+    await expect(file).toHaveText(asset.name);
+    await expect(run).toBeEnabled();
   });
   await check('pipeline-builder', async page => {
     await expect(page.locator('#statusText')).toContainText('operations from the Neurodesk catalog', { timeout: 60000 });

@@ -27,3 +27,8 @@ export const deploymentAssets: AssetConfig = {
   seg: weights("models/seg-bdaf8afe4e68b6a9", "seg"),
   deform: weights("models/deform-70d02372a0586759", "deform"),
 };
+
+export const sourceWebapp = {
+  version: release.provenance.browser_release,
+  commit: release.source_commit,
+};

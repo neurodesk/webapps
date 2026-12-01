@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { once } from 'node:events';
@@ -15,7 +16,7 @@ const pin = { url, sha256, bytes };
 const badHash = '0'.repeat(64);
 
 async function fixture(t, entries, { previous = {}, files = {}, fetchBodies = {} } = {}) {
-  const scratch = process.env.TMPDIR || new URL('../../tmp/', import.meta.url).pathname;
+  const scratch = process.env.TMPDIR || tmpdir();
   await mkdir(scratch, { recursive: true });
   const root = await mkdtemp(join(scratch, 'offline-assets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -157,4 +158,24 @@ test('unpinned transitive dependencies can be refreshed and then verified from t
   const verified = await f.run();
   assert.equal(verified.status, 0, verified.stderr);
   assert.doesNotMatch(verified.stdout, /Fetching /);
+});
+
+test('targeted refresh preserves shared asset license metadata and keeps lock keys sorted', async t => {
+  const f = await fixture(t, {
+    app: [pin],
+    other: [{ url, license: 'CC-BY-4.0', kind: 'example' }, { url: unrelatedUrl }],
+  }, {
+    previous: {
+      assets: { [unrelatedUrl]: { sha256: badHash, bytes: 99, kind: 'example' } },
+      apps: { other: [unrelatedUrl, url] },
+    },
+    files: { [sha256]: payload },
+  });
+  const result = await f.run('--refresh', '--app', 'app');
+  assert.equal(result.status, 0, result.stderr);
+  const lock = JSON.parse(await f.readLock());
+  assert.equal(lock.assets[url].license, 'CC-BY-4.0');
+  assert.equal(lock.assets[url].kind, 'example');
+  const keys = Object.keys(lock.assets);
+  assert.deepEqual(keys, [...keys].sort((a, b) => a.localeCompare(b)));
 });

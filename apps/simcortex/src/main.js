@@ -94,8 +94,7 @@ function clearResults() {
 }
 
 function makeViewer(entries, buffer) {
-  const current = new CortexViewer($("gl1"), entries, buffer,
-    document.documentElement.dataset.neurodeskTheme === "light", source.dims);
+  const current = new CortexViewer($("gl1"), entries, buffer, false, source.dims);
   viewer = current;
   current.onLocation = location => {
     if (viewer === current) $("location").textContent = formatLocation(location);
@@ -115,8 +114,14 @@ function show(space, view, key) {
     try {
       await ready;
       if (!stillCurrent()) return;
-      await current.showSpace(space);
-      if (!stillCurrent()) return;
+      if (current.space !== space) {
+        await current.showSpace(space);
+        if (!stillCurrent()) return;
+      }
+      if (current.layersAvailable(space).includes("t1")) {
+        await current.setVolume("t1", { visible: true });
+        if (!stillCurrent()) return;
+      }
       for (const sid of SURFACES) {
         current.setSurface(sid, { visible: view === "surfaces" && (!key || key.startsWith(sid)) });
       }
@@ -154,24 +159,24 @@ const results = createResultList({
   onDownload: (_key, result) => downloadFile(result.file),
 });
 
-function clearInput() {
-  clearResults();
-  detachViewer();
-  source = undefined;
-  $("fileInfo").hidden = true;
-  imageField.setHasFiles(false);
+function syncInputFiles(files) {
+  imageField.input.dispatchEvent(new CustomEvent("nd-files", {
+    bubbles: true,
+    detail: { files },
+  }));
 }
 
 async function selectInput(files, signal, assertCurrent) {
-  clearInput();
   const selected = await runAbortable(signal, () => files, () => {});
   const input = await loadImage(selected, signal);
   signal.throwIfAborted();
   assertCurrent?.();
+  clearResults();
   source = input;
   $("fileInfo").textContent = input.file.name;
   $("fileInfo").hidden = false;
   imageField.setHasFiles(true);
+  syncInputFiles([input.file]);
   showInput();
 }
 
@@ -185,17 +190,21 @@ function showInput() {
 const exampleControl = createExampleSelector({
   examples,
   scope: $("controls"),
-  inlineFeedback: false,
   onStatus(message, error) {
     if (error) progress.setError(message);
     else if (active) progress.setText(message);
   },
   onLoad: async (_example, { fetchFiles, signal, setMessage, assertCurrent }) => {
-    await task("Loading example…", signal, async signal => {
-      await selectInput(fetchFiles(), signal, assertCurrent);
-      progress.end("MRI loaded", { success: false });
-      setMessage("MRI loaded", { inline: false });
-    });
+    try {
+      await task("Loading example…", signal, async signal => {
+        await selectInput(fetchFiles(), signal, assertCurrent);
+        progress.end("MRI loaded", { success: false });
+        setMessage("MRI loaded", { inline: false });
+      });
+    } catch (error) {
+      if (source) syncInputFiles([source.file]);
+      throw error;
+    }
   },
 });
 $("exampleControl").append(exampleControl);
@@ -226,7 +235,9 @@ imageField.onFiles(files => {
   void task("Loading MRI…", null, async signal => {
     await selectInput(files, signal);
     progress.end("MRI loaded", { success: false });
-  }).catch(() => {});
+  }).catch(() => {
+    syncInputFiles(source ? [source.file] : []);
+  });
 });
 $("cancelButton").onclick = () => {
   active?.abort();
@@ -273,7 +284,8 @@ async function reconstruct(signal, forceCpu, publish) {
   if (hasOutputs) showInput();
   clearResults();
   const { file } = source;
-  const prediction = forceCpu ? undefined : await runAbortable(signal, computePlan, () => {});
+  const plan = forceCpu ? undefined : await runAbortable(signal, computePlan, () => {});
+  const prediction = plan ? { prediction: plan.prediction, reason: plan.reason } : undefined;
   signal.throwIfAborted();
   const id = await startJob({ file, signal, forceCpu, prediction, mode: "full" });
   try {

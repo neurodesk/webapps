@@ -10,7 +10,7 @@ import { CpuBackend } from "../engine/cpu";
 import type { Dims3 } from "../geometry/volume";
 import { writeNifti } from "../io/write";
 import { goldenWeights } from "../testing/cases";
-import { haveGolden, loadCase } from "../testing/golden";
+import { haveGolden, loadCase } from "../../../test/golden";
 import { headPhantom } from "../testing/phantom";
 import { runPipeline, STAGES, type PipelineProgress } from "./pipeline";
 

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GOLDEN_DIR, loadCase } from "../testing/golden";
+import { GOLDEN_DIR, loadCase } from "../../../test/golden";
 import { runInitSurf } from "./initsurf";
 import type { Dims3 } from "./volume";
 

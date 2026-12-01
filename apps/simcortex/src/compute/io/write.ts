@@ -46,7 +46,13 @@ function affineToQuaternion(A: Mat4): { b: number; c: number; d: number; qfac: n
   return { b, c, d, qfac, pix };
 }
 
-export function writeNifti(data: Float32Array | Uint8Array, dims: [number, number, number], affine: Mat4, description = "SimCortex (browser)"): Uint8Array {
+export function writeNifti(
+  data: Float32Array | Uint8Array,
+  dims: [number, number, number],
+  affine: Mat4,
+  description = "SimCortex (browser)",
+  coordCode = 1,
+): Uint8Array {
   const isU8 = data instanceof Uint8Array;
   const bpv = isU8 ? 1 : 4;
   const n = dims[0] * dims[1] * dims[2];
@@ -66,8 +72,8 @@ export function writeNifti(data: Float32Array | Uint8Array, dims: [number, numbe
   dv.setUint8(123, 10); // xyzt_units: mm, s
   const desc = new TextEncoder().encode(description.slice(0, 79));
   out.set(desc, 148);
-  dv.setInt16(252, 1, true);
-  dv.setInt16(254, 1, true);
+  dv.setInt16(252, coordCode, true);
+  dv.setInt16(254, coordCode, true);
   dv.setFloat32(256, q.b, true);
   dv.setFloat32(260, q.c, true);
   dv.setFloat32(264, q.d, true);

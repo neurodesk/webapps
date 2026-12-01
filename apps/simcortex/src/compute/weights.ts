@@ -4,7 +4,9 @@
  * and the source checkpoint identity.
  */
 import type { NamedTensor, WeightSource } from "./nets/layers";
-import { fetchVerified, type FileAsset } from "./assets";
+import { fetchVerified, sha256Hex, type FileAsset, type WeightAsset } from "./assets";
+
+export { sha256Hex, type WeightAsset };
 
 export interface WeightManifest {
   format: "simcortex-weights";
@@ -21,11 +23,6 @@ export interface WeightManifest {
 
 export interface WeightPack extends WeightSource {
   manifest: WeightManifest;
-}
-
-export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", data as BufferSource);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** IEEE half → float. */
@@ -83,18 +80,6 @@ export function packFromBinary(manifest: WeightManifest, bin: ArrayBuffer): Weig
       return nt;
     },
   };
-}
-
-export interface WeightAsset {
-  /** Folder URL holding manifest.json and weights.bin (trailing slash optional). */
-  url?: string;
-  /** Pinned SHA-256 of weights.bin. */
-  sha256: string;
-  /** Independently pinned manifest and exact binary URL from the deployment trust root. */
-  manifest?: FileAsset;
-  binaryUrl?: string;
-  /** SHA-256 of the corresponding released PyTorch checkpoint. */
-  checkpointSha256?: string;
 }
 
 /** Fetch, verify (pinned SHA-256) and open a weight pack; the binary is cached in Cache Storage. */

@@ -90,7 +90,7 @@ export function readme(mode: RunInfo["mode"]): string {
 ${BANNERS[mode]}
 Coordinates: surfaces are PLY meshes in RAS millimetres.
   *_space-MNI152_*  MNI152 (the template grid)
-  *_space-native_*  the input scanner space
+  *_space-native_*  the input volume's primary RAS frame (sform when set, else qform)
 The 4x4 *_mode-surface_xfm.txt matrices map surface vertices between spaces:
   v_out = M @ [x, y, z, 1]^T
 Do not apply image (ANTs) transforms to vertices.
@@ -123,13 +123,20 @@ export async function packageResult(r: PipelineResult, info: RunInfo, progress?:
   const add = (f: Omit<PackagedFile, "sha256">) => files.push(f);
   const desc = r.surfaceKind === "deformed" ? "deform" : "initsurf";
   if (info.inputBytes && info.inputFilename) {
-    const ext = /\.mgz$/i.test(info.inputFilename) ? "mgz" : /\.mgh$/i.test(info.inputFilename) ? "mgh" : /\.gz$/i.test(info.inputFilename) ? "nii.gz" : "nii";
+    const gzipped = info.inputBytes.length >= 2 && info.inputBytes[0] === 0x1f && info.inputBytes[1] === 0x8b;
+    const ext = /\.mgz$/i.test(info.inputFilename)
+      ? "mgz"
+      : /\.mgh$/i.test(info.inputFilename)
+        ? (gzipped ? "mgz" : "mgh")
+        : (/\.gz$/i.test(info.inputFilename) || gzipped)
+          ? "nii.gz"
+          : "nii";
     add({ key: "t1w_native", label: "T1w input (native space, as provided)", kind: "volume", space: "native", filename: `${STEM}_T1w.${ext}`, postprocessed: false, data: info.inputBytes });
   }
   const { dims, affine } = r.mni;
-  add({ key: "t1w_mni", label: "T1w in MNI152 (preprocessed)", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-preproc_T1w.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.t1Mni, dims, affine)) });
-  add({ key: "seg9", label: "Nine-class segmentation", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-seg9_dseg.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.seg9, dims, affine)) });
-  add({ key: "ribbon_prob", label: "Cortical ribbon probability", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-ribbon_prob.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.ribbonProb, dims, affine)) });
+  add({ key: "t1w_mni", label: "T1w in MNI152 (preprocessed)", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-preproc_T1w.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.t1Mni, dims, affine, "SimCortex (browser)", 4)) });
+  add({ key: "seg9", label: "Nine-class segmentation", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-seg9_dseg.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.seg9, dims, affine, "SimCortex (browser)", 4)) });
+  add({ key: "ribbon_prob", label: "Cortical ribbon probability", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-ribbon_prob.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.ribbonProb, dims, affine, "SimCortex (browser)", 4)) });
   progress?.(0.3);
   const post: Record<string, Record<string, number>> = {};
   for (const [hemi, H, side] of [["lh", "L", "Left"], ["rh", "R", "Right"]] as const)

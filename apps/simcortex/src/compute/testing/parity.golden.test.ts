@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { CpuBackend } from "../engine/cpu";
 import { parityCases } from "./cases";
-import { haveGolden, loadCase } from "./golden";
+import { haveGolden, loadCase } from "../../../test/golden";
 
 const report = typeof process !== "undefined" && !!process.env?.SIMCORTEX_REPORT;
 

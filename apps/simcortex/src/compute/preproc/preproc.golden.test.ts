@@ -2,7 +2,7 @@
 /** Preprocessing ports vs ANTsPy 0.6.1 (synthetic images only). */
 import { describe, expect, it } from "vitest";
 import type { Dims3 } from "../geometry/volume";
-import { haveGolden, loadCase } from "../testing/golden";
+import { haveGolden, loadCase } from "../../../test/golden";
 import { dilateBall, erodeBall, fillHoles, getLargestComponent, getMask } from "./mask";
 import { n4BiasFieldCorrection } from "./n4";
 

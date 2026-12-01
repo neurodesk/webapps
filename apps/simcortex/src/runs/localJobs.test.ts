@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { cancelJob, deleteJob, getJob, jobFiles, startJob, subscribe } from "./localJobs";
+import { cancelJob, computeProvenance, deleteJob, getJob, jobDetail, jobFiles, startJob, subscribe } from "./localJobs";
 import type { WorkerMessage, WorkerPhase } from "../compute/worker/protocol";
 import type { PipelineResult } from "../compute/pipeline/pipeline";
 
@@ -129,4 +129,39 @@ it("surfaces a worker startup or export failure without publishing results", asy
   expect(getJob(second)?.state).toBe("failed");
   expect(getJob(second)?.error?.message).toBe("Export stopped");
   expect(jobFiles(second)).toEqual([]);
+});
+
+it("keeps only prediction and reason in page_prediction provenance", async () => {
+  vi.stubGlobal("Worker", FakeWorker);
+  const leakyPlan = {
+    prediction: "gpu",
+    reason: "gpu",
+    webglRenderer: "ANGLE (Secret GPU)",
+    cores: 16,
+    ram: 32,
+  } as unknown as { prediction: "gpu"; reason: "gpu" };
+  const id = await startJob({
+    mode: "full",
+    inputBytes: new Uint8Array([1]),
+    prediction: leakyPlan,
+  });
+  jobs.push(id);
+  workers[0].send({
+    type: "backend",
+    kind: "cpu-pool",
+    detail: "cpu (4 threads)",
+    fallbackReason: null,
+    gpuFallback: null,
+    cpuFallback: null,
+    featureLevel: null,
+    selfCheck: null,
+    adapter: null,
+    limits: null,
+    cpuThreads: 4,
+    crossOriginIsolated: true,
+    selectionSeconds: 0.1,
+  });
+  const prov = computeProvenance(jobDetail(id)!);
+  expect(prov?.page_prediction).toEqual({ prediction: "gpu", reason: "gpu" });
+  expect(Object.keys(prov?.page_prediction ?? {})).toEqual(["prediction", "reason"]);
 });

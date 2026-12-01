@@ -1,10 +1,49 @@
 import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
 import release from "../../../models/simcortex.manifest.json" with { type: "json" };
 import examples from "../examples.json" with { type: "json" };
 
 // Provisional budget based on a 1032-second CPU reconstruction.
 const RECONSTRUCTION_TIMEOUT_MS = 40 * 60 * 1000;
+
+function parseMatrix(bytes) {
+  const values = Buffer.from(bytes).toString("utf8").trim().split(/\s+/).map(Number);
+  assert.equal(values.length, 16, "Expected a 4x4 transform matrix");
+  assert.ok(values.every(Number.isFinite), "Transform matrix contains non-finite values");
+  return values;
+}
+
+function parseBinaryPlyVertices(bytes) {
+  const buf = Buffer.from(bytes);
+  const marker = Buffer.from("end_header\n");
+  const idx = buf.indexOf(marker);
+  assert.ok(idx > 0, "PLY file lacks end_header");
+  const header = buf.subarray(0, idx).toString("utf8");
+  const nvMatch = /^element vertex (\d+)$/m.exec(header);
+  const nfMatch = /^element face (\d+)$/m.exec(header);
+  assert.ok(nvMatch && nfMatch, "PLY header missing vertex/face counts");
+  const nv = Number(nvMatch[1]);
+  const nf = Number(nfMatch[1]);
+  const offset = idx + marker.length;
+  assert.ok(offset + nv * 12 <= buf.length, "PLY vertex section truncated");
+  const dv = new DataView(buf.buffer, buf.byteOffset + offset, nv * 12);
+  const verts = new Float32Array(nv * 3);
+  for (let i = 0; i < verts.length; i++) {
+    verts[i] = dv.getFloat32(i * 4, true);
+  }
+  return { nv, nf, verts };
+}
+
+function checkMniNiftiHeader(gzippedBytes, label) {
+  const raw = gunzipSync(gzippedBytes);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  assert.equal(dv.getInt32(0, true), 348, `${label} is not NIfTI-1`);
+  assert.deepEqual([dv.getInt16(42, true), dv.getInt16(44, true), dv.getInt16(46, true)], [182, 218, 182], `${label} dims mismatch`);
+  assert.equal(dv.getInt16(252, true), 4, `${label} qform_code should be MNI_152 (4)`);
+  assert.equal(dv.getInt16(254, true), 4, `${label} sform_code should be MNI_152 (4)`);
+  return { raw, dv };
+}
 
 export async function loadCatalogueMRI(page) {
   await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
@@ -30,6 +69,68 @@ export async function verifyReleasedReconstruction(page, download) {
     assert.ok(archive.bytes.includes(filename), `Archive lacks ${filename}`);
   }
 
+  // Numerical checks on MNI outputs, segmentation classes, transforms, and native-space surface alignment.
+  const t1Mni = await download('#resultList [data-stage="t1w_mni"] .nd-download-btn');
+  checkMniNiftiHeader(t1Mni.bytes, "t1w_mni");
+
+  const seg9File = await download('#resultList [data-stage="seg9"] .nd-download-btn');
+  const { raw: seg9Raw, dv: seg9Dv } = checkMniNiftiHeader(seg9File.bytes, "seg9");
+  assert.equal(seg9Dv.getInt16(70, true), 2, "seg9 should be uint8");
+  const seg9Offset = Math.max(352, Math.round(seg9Dv.getFloat32(108, true)));
+  const counts = new Uint32Array(9);
+  for (let i = seg9Offset; i < seg9Offset + 182 * 218 * 182; i++) {
+    const label = seg9Raw[i];
+    assert.ok(label <= 8, `Unexpected seg9 label ${label}`);
+    counts[label]++;
+  }
+  for (let cls = 1; cls <= 8; cls++) {
+    assert.ok(counts[cls] > 500, `seg9 class ${cls} unexpectedly small (${counts[cls]} voxels)`);
+  }
+  const brainVoxels = counts.slice(1).reduce((sum, v) => sum + v, 0);
+  assert.ok(brainVoxels > 500_000 && brainVoxels < 2_500_000, `Implausible brain volume (${brainVoxels} mm^3)`);
+  const ribbonRatio = counts[3] / counts[4];
+  assert.ok(ribbonRatio > 0.6 && ribbonRatio < 1.6, `Left/right cortical ribbon ratio out of range (${ribbonRatio})`);
+
+  const mniToNative = parseMatrix((await download('#resultList [data-stage="xfm_mni_to_native"] .nd-download-btn')).bytes);
+  const nativeToMni = parseMatrix((await download('#resultList [data-stage="xfm_native_to_mni"] .nd-download-btn')).bytes);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += mniToNative[4 * r + k] * nativeToMni[4 * k + c];
+      const expected = r === c ? 1 : 0;
+      assert.ok(Math.abs(sum - expected) < 1e-4, `Transform inverse mismatch at (${r},${c}): ${sum}`);
+    }
+  }
+
+  for (const hemi of ["lh", "rh"]) {
+    for (const surface of ["white", "pial"]) {
+      const mniPly = parseBinaryPlyVertices((await download(`#resultList [data-stage="${hemi}_${surface}_mni"] .nd-download-btn`)).bytes);
+      const nativePly = parseBinaryPlyVertices((await download(`#resultList [data-stage="${hemi}_${surface}_native"] .nd-download-btn`)).bytes);
+      assert.ok(mniPly.nv > 10_000 && mniPly.nf > 20_000, `${hemi}_${surface}_mni mesh unexpectedly small (${mniPly.nv} verts)`);
+      assert.equal(nativePly.nv, mniPly.nv, `${hemi}_${surface} vertex count differs between spaces`);
+      assert.equal(nativePly.nf, mniPly.nf, `${hemi}_${surface} face count differs between spaces`);
+      let sumX = 0;
+      let maxTransformErr = 0;
+      for (let i = 0; i < mniPly.verts.length; i += 3) {
+        const x = mniPly.verts[i];
+        const y = mniPly.verts[i + 1];
+        const z = mniPly.verts[i + 2];
+        assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${hemi}_${surface}_mni has non-finite vertex`);
+        assert.ok(x >= -95 && x <= 95 && y >= -130 && y <= 95 && z >= -78 && z <= 115, `${hemi}_${surface}_mni vertex out of MNI bounds`);
+        sumX += x;
+        const ex = mniToNative[0] * x + mniToNative[1] * y + mniToNative[2] * z + mniToNative[3];
+        const ey = mniToNative[4] * x + mniToNative[5] * y + mniToNative[6] * z + mniToNative[7];
+        const ez = mniToNative[8] * x + mniToNative[9] * y + mniToNative[10] * z + mniToNative[11];
+        const err = Math.hypot(nativePly.verts[i] - ex, nativePly.verts[i + 1] - ey, nativePly.verts[i + 2] - ez);
+        if (err > maxTransformErr) maxTransformErr = err;
+      }
+      const meanX = sumX / mniPly.nv;
+      if (hemi === "lh") assert.ok(meanX < -10, `lh_${surface}_mni mean X should be negative (${meanX})`);
+      else assert.ok(meanX > 10, `rh_${surface}_mni mean X should be positive (${meanX})`);
+      assert.ok(maxTransformErr < 0.05, `${hemi}_${surface} native transform error too large (${maxTransformErr} mm)`);
+    }
+  }
+
   const record = await download('#resultList [data-stage="provenance"] .nd-download-btn');
   const provenance = JSON.parse(record.bytes);
   assert.equal(provenance.synthetic, false);
@@ -45,5 +146,5 @@ export async function verifyReleasedReconstruction(page, download) {
   for (const checkpoint of Object.values(release.provenance.source_checkpoints)) {
     assert.ok(pins.includes(checkpoint.sha256), `Provenance lacks ${checkpoint.file}`);
   }
-  return { filename: archive.filename, bytes: archive.bytes.length, backend: provenance.compute_backend_kind, deformationSeconds };
+  return { filename: archive.filename, bytes: archive.bytes.length, backend: provenance.compute_backend_kind, deformationSeconds, brainVoxels };
 }

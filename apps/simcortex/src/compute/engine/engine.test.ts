@@ -1,9 +1,11 @@
 // @vitest-environment node
 /** Engine unit tests that need no golden data (they run in CI). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Arena } from "./arena";
 import { CpuBackend } from "./cpu";
 import { axisMap } from "./cpuKernels";
 import { normAffine, StatsAccumulator } from "./norm";
+import { GpuFailureError, WebGpuBackend } from "./webgpu";
 
 describe("cpu engine basics", () => {
   it("3×3×3 conv of a delta reproduces the flipped kernel", async () => {
@@ -20,12 +22,87 @@ describe("cpu engine basics", () => {
         for (let dx = 0; dx < 3; dx++) expect(y[(1 + dz) * 25 + (1 + dy) * 5 + 1 + dx]).toBe(k[(2 - dz) * 9 + (2 - dy) * 3 + (2 - dx)]);
   });
 
-  it("tracks memory and releases tensors", async () => {
+  it("tracks memory and releases tensors and weights", async () => {
     const be = new CpuBackend();
     const t = await be.upload(new Float32Array(8), { c: 1, d: 2, h: 2, w: 2 });
-    expect(be.memory().current).toBe(32);
+    const w = await be.weight(new Float32Array(1), 1, 1, 1);
+    expect(be.memory().current).toBe(36);
     be.release(t);
-    expect(be.memory()).toEqual({ current: 0, peak: 32 });
+    expect(be.memory().current).toBe(4);
+    be.release(w);
+    expect(be.memory()).toEqual({ current: 0, peak: 36 });
+  });
+
+  it("reclaims released weight storage back into the shared arena", async () => {
+    const arena = new Arena();
+    class ArenaCpuBackend extends CpuBackend {
+      protected override floats(n: number): Float32Array {
+        return arena.alloc(n);
+      }
+      protected override recycle(a: Float32Array): void {
+        arena.release(a);
+      }
+    }
+    const be = new ArenaCpuBackend();
+    const w = await be.weight(new Float32Array(27), 1, 1, 3);
+    expect(arena.reservedBytes).toBeGreaterThan(0);
+    const freeBefore = arena.freeBytes;
+    be.release(w);
+    expect(be.memory().current).toBe(0);
+    expect(arena.freeBytes).toBeGreaterThan(freeBefore);
+    expect(arena.freeBytes).toBe(arena.reservedBytes);
+  });
+
+  it("classifies failed WebGPU readback as GpuFailureError and destroys the staging buffer", async () => {
+    const destroy = vi.fn();
+    const unmap = vi.fn();
+    const stagingBuf = {
+      mapAsync: vi.fn().mockRejectedValue(new Error("buffer map aborted")),
+      getMappedRange: vi.fn(),
+      unmap,
+      destroy,
+    };
+    const fakeDevice = {
+      limits: {
+        maxStorageBufferBindingSize: 128 << 20,
+        maxBufferSize: 128 << 20,
+        maxComputeWorkgroupsPerDimension: 65535,
+        maxComputeInvocationsPerWorkgroup: 256,
+        maxComputeWorkgroupSizeX: 256,
+      },
+      lost: new Promise(() => {}),
+      addEventListener: vi.fn(),
+      createBuffer: vi.fn((desc: { usage: number }) => ((desc.usage & 0x1) ? stagingBuf : { destroy: vi.fn() })),
+      createCommandEncoder: vi.fn(() => ({ copyBufferToBuffer: vi.fn(), finish: vi.fn(() => ({})) })),
+      queue: { writeBuffer: vi.fn(), submit: vi.fn() },
+      destroy: vi.fn(),
+    };
+    const fakeAdapter = {
+      info: { vendor: "test", architecture: "mock", description: "mock gpu" },
+      features: new Set(),
+      limits: {
+        maxStorageBufferBindingSize: 128 << 20,
+        maxBufferSize: 128 << 20,
+        maxStorageBuffersPerShaderStage: 8,
+        maxComputeWorkgroupSizeX: 256,
+        maxComputeInvocationsPerWorkgroup: 256,
+        maxComputeWorkgroupStorageSize: 16384,
+      },
+      requestDevice: vi.fn().mockResolvedValue(fakeDevice),
+    };
+    const originalNav = globalThis.navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      value: { gpu: {} },
+      configurable: true,
+    });
+    try {
+      const be = await WebGpuBackend.create({ adapter: fakeAdapter as unknown as GPUAdapter });
+      const tensor = await be.upload(new Float32Array(8), { c: 1, d: 2, h: 2, w: 2 });
+      await expect(be.download(tensor)).rejects.toThrow(GpuFailureError);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { value: originalNav, configurable: true });
+    }
   });
 
   it("chunked materialise and pooling equal whole-tensor evaluation", async () => {

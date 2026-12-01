@@ -55,8 +55,12 @@ export function buildTree(mesh: Mesh): Tree {
     const cmin = [Infinity, Infinity, Infinity], cmax = [-Infinity, -Infinity, -Infinity];
     for (let k = lo; k < hi; k++) {
       const t = order[k];
-      mnx = Math.min(mnx, tb[6 * t]); mny = Math.min(mny, tb[6 * t + 1]); mnz = Math.min(mnz, tb[6 * t + 2]);
-      mxx = Math.max(mxx, tb[6 * t + 3]); mxy = Math.max(mxy, tb[6 * t + 4]); mxz = Math.max(mxz, tb[6 * t + 5]);
+      mnx = Math.min(mnx, tb[6 * t]);
+      mny = Math.min(mny, tb[6 * t + 1]);
+      mnz = Math.min(mnz, tb[6 * t + 2]);
+      mxx = Math.max(mxx, tb[6 * t + 3]);
+      mxy = Math.max(mxy, tb[6 * t + 4]);
+      mxz = Math.max(mxz, tb[6 * t + 5]);
       for (let a = 0; a < 3; a++) {
         cmin[a] = Math.min(cmin[a], cen[3 * t + a]);
         cmax[a] = Math.max(cmax[a], cen[3 * t + a]);
@@ -116,8 +120,12 @@ export function trianglesIntersect(a: ArrayLike<number>, ai: number, b: ArrayLik
   // coordinates relative to P1, as FCL does
   const ox = a[ai], oy = a[ai + 1], oz = a[ai + 2];
   for (let k = 0; k < 9; k += 3) {
-    P[k] = a[ai + k] - ox; P[k + 1] = a[ai + k + 1] - oy; P[k + 2] = a[ai + k + 2] - oz;
-    Q[k] = b[bi + k] - ox; Q[k + 1] = b[bi + k + 1] - oy; Q[k + 2] = b[bi + k + 2] - oz;
+    P[k] = a[ai + k] - ox;
+    P[k + 1] = a[ai + k + 1] - oy;
+    P[k + 2] = a[ai + k + 2] - oz;
+    Q[k] = b[bi + k] - ox;
+    Q[k + 1] = b[bi + k + 1] - oy;
+    Q[k + 2] = b[bi + k + 2] - oz;
   }
   const e = [P[3] - P[0], P[4] - P[1], P[5] - P[2], P[6] - P[3], P[7] - P[4], P[8] - P[5], P[0] - P[6], P[1] - P[7], P[2] - P[8]];
   const f = [Q[3] - Q[0], Q[4] - Q[1], Q[5] - Q[2], Q[6] - Q[3], Q[7] - Q[4], Q[8] - Q[5], Q[0] - Q[6], Q[1] - Q[7], Q[2] - Q[8]];

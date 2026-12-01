@@ -12,7 +12,7 @@ import pipelineWorkerUrl from "../compute/worker/pipeline.worker.ts?worker&url";
 import packageWorkerUrl from "../compute/worker/package.worker.ts?worker&url";
 import type { JobView as SourceJobView, OutputEntry, OutputKey, PhaseId, StageView } from "../api/types";
 import { fullPipelineAvailable, type AssetConfig } from "../compute/assets";
-import { deploymentAssets } from "../deployment-assets";
+import { deploymentAssets, sourceWebapp } from "../deployment-assets";
 import { transferables } from "../compute/worker/protocol";
 import app from "../../package.json";
 import { runAbortable } from "@neurodesk/webapp-components/automation";
@@ -152,7 +152,7 @@ export async function startJob(o: StartOptions): Promise<string> {
     view,
     detail: {
       mode: o.mode,
-      prediction: o.prediction ?? null,
+      prediction: o.prediction ? { prediction: o.prediction.prediction, reason: o.prediction.reason } : null,
       backend: null,
       backendDetail: null,
       backendKind: null,
@@ -286,7 +286,7 @@ export function computeProvenance(d: LocalJobDetail): ComputeProvenance | null {
     gpu_fallback: b.gpuFallback,
     cpu_fallback: b.cpuFallback,
     self_check: b.selfCheck && { passed: b.selfCheck.passed, max_relative_error: Number.isFinite(b.selfCheck.maxError) ? b.selfCheck.maxError : null, failed: b.selfCheck.failed, seconds: b.selfCheck.ms / 1000 },
-    page_prediction: d.prediction,
+    page_prediction: d.prediction ? { prediction: d.prediction.prediction, reason: d.prediction.reason } : null,
   };
 }
 
@@ -320,7 +320,7 @@ function finalize(job: Job, result: PipelineResult): void {
       compute: computeProvenance(job.detail),
       timing: timingProvenance(job),
       appVersion: APP_VERSION,
-      sourceWebapp: { version: "1.0.0-rc.4", commit: "f2bf33d1fe616e1b1dace67078ee15048e51c9f0" },
+      sourceWebapp,
       inputFilename: job.inputName,
       inputBytes: job.inputBytes,
       assetHashes: Object.fromEntries(Object.entries({

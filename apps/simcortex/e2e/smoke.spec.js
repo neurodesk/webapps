@@ -10,10 +10,10 @@ const synthetic = { name: "synthetic.nii", mimeType: "application/octet-stream",
 const template = release.assets.find(asset => asset.filename.endsWith(".nii.gz"));
 const missing = "asset unavailable (404)";
 
-test("workspace starts isolated and opts out of analytics", async ({ page }) => {
+test("workspace starts isolated and opens Privacy dialog", async ({ page }) => {
   const unexpected = [];
   page.on("request", request => {
-    if (!request.url().startsWith("http://127.0.0.1:") || request.method() !== "GET" || /\/analytics\.js/.test(request.url())) {
+    if (!request.url().startsWith("http://127.0.0.1:") || request.method() !== "GET") {
       unexpected.push(request.url());
     }
   });
@@ -25,6 +25,38 @@ test("workspace starts isolated and opts out of analytics", async ({ page }) => 
   await bar.getByRole("button", { name: "Privacy", exact: true }).click();
   await expect(page.locator("#infoDialog")).toContainText("Medical images and results stay in this browser.");
   expect(unexpected).toEqual([]);
+});
+
+test("displays the loaded MRI volume in both dark and light themes", async ({ page }) => {
+  const brightVolume = writeNifti(Float32Array.from({ length: 16 ** 3 }, (_, i) => ((i % 16) > 3 && (i % 16) < 12 ? 200 : 10)), [16, 16, 16],
+    new Float64Array([1, 0, 0, -8, 0, 1, 0, -8, 0, 0, 1, -8, 0, 0, 0, 1]));
+  const brightFile = { name: "bright.nii", mimeType: "application/octet-stream", buffer: Buffer.from(brightVolume) };
+  for (const theme of ["dark", "light"]) {
+    await page.addInitScript(value => {
+      window.localStorage.setItem("neurodesk-theme", value);
+    }, theme);
+    await page.goto("./");
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.neurodeskTheme)).toBe(theme);
+    await page.locator("#imageInput").setInputFiles(brightFile);
+    await expect(page.locator("#fileInfo")).toHaveText(brightFile.name);
+    await expect(page.locator("#emptyState")).toBeHidden();
+    // Verify NiiVue actually rendered non-background MRI pixels onto the WebGL canvas.
+    await expect.poll(async () => {
+      const png = await page.locator("#gl1").screenshot();
+      return page.evaluate(async bytes => {
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        let bright = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 60 && data[i + 1] > 60 && data[i + 2] > 60) bright++;
+        }
+        return bright;
+      }, Array.from(png));
+    }, { timeout: 15000 }).toBeGreaterThan(100);
+  }
 });
 
 test("interface and automation validate input and fail closed when the pinned template is unavailable", async ({ page }) => {
@@ -60,14 +92,15 @@ test("synthetic DICOM is converted locally through the production worker", async
   expect(requests.every(([method, url]) => method === "GET" && new URL(url).origin === new URL(page.url()).origin)).toBe(true);
 });
 
-test("example fetch failures and cancellation permit retry", async ({ page }) => {
+test("example fetch failures and cancellation preserve the prior MRI and permit retry and Undo", async ({ page }) => {
   const example = examples[0];
   const asset = example.files[0];
   let requests = 0;
   let release;
   const wait = new Promise(resolve => { release = resolve; });
   await page.route(asset.url, async route => {
-    if (++requests === 2) {
+    requests += 1;
+    if (requests === 2) {
       await wait;
       await route.abort().catch(() => {});
       return;
@@ -91,8 +124,9 @@ test("example fetch failures and cancellation permit retry", async ({ page }) =>
   await expect(picker).toBeEnabled();
   await expect(picker).toHaveValue("");
   await expect(cancel).toBeHidden();
-  await expect(run).toBeDisabled();
-  await expect(file).toBeHidden();
+  await expect(run).toBeEnabled();
+  await expect(file).toBeVisible();
+  await expect(file).toHaveText(synthetic.name);
   await expect(downloads).toHaveCount(0);
 
   await picker.selectOption(example.id);
@@ -110,18 +144,29 @@ test("example fetch failures and cancellation permit retry", async ({ page }) =>
     release();
   }
   await expect(cancel).toBeHidden();
-  await expect(run).toBeDisabled();
-  await expect(file).toBeHidden();
+  await expect(run).toBeEnabled();
+  await expect(file).toBeVisible();
+  await expect(file).toHaveText(synthetic.name);
   await expect(downloads).toHaveCount(0);
 
   await picker.selectOption(example.id);
   await expect(selector).toHaveAttribute("data-example-state", "error");
   await expect(status).toContainText("(HTTP 404)");
   expect(requests).toBe(3);
-  await page.locator("#imageInput").setInputFiles(synthetic);
-  await expect(run).toBeEnabled();
-  await expect(file).toBeVisible();
+
+  // Verify the preserved input stays synced with pageDrop Undo even after failed/cancelled example attempts.
+  await page.evaluate(bytes => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], "dropped.nii", { type: "application/octet-stream" }));
+    const dropEvent = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt });
+    document.body.dispatchEvent(dropEvent);
+  }, Array.from(synthetic.buffer));
+  await expect(file).toHaveText("dropped.nii");
+  const undo = page.locator("#status button", { hasText: "Undo" });
+  await expect(undo).toBeVisible();
+  await undo.click();
   await expect(file).toHaveText(synthetic.name);
+  await expect(run).toBeEnabled();
   await expect(downloads).toHaveCount(0);
 });
 

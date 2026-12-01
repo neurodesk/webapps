@@ -89,6 +89,13 @@ export interface WebGpuOptions {
 
 const STATS_BLOCK = 4096;
 
+export class GpuFailureError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "GpuFailureError";
+  }
+}
+
 export class WebGpuBackend implements Backend {
   readonly info: BackendInfo;
   private nextId = 1;
@@ -140,8 +147,8 @@ export class WebGpuBackend implements Backend {
   // ------------------------------------------------------------ plumbing
 
   private check(): void {
-    if (this.lostReason) throw new Error(`GPU device lost: ${this.lostReason}`);
-    if (this.gpuError) throw new Error(`GPU error: ${this.gpuError}`);
+    if (this.lostReason) throw new GpuFailureError(`GPU device lost: ${this.lostReason}`);
+    if (this.gpuError) throw new GpuFailureError(`GPU error: ${this.gpuError}`);
   }
 
   private enc(): GPUCommandEncoder {
@@ -310,14 +317,29 @@ export class WebGpuBackend implements Backend {
 
   private async read(buf: GPUBuffer, bytes: number): Promise<ArrayBuffer> {
     const rb = this.buffer(bytes, MAP_READ | COPY_DST);
-    this.enc().copyBufferToBuffer(buf, 0, rb, 0, Math.ceil(bytes / 4) * 4);
-    this.flush();
-    await rb.mapAsync(READ);
-    this.check();
-    const out = rb.getMappedRange().slice(0, bytes);
-    rb.unmap();
-    rb.destroy();
-    return out;
+    let mapped = false;
+    try {
+      this.enc().copyBufferToBuffer(buf, 0, rb, 0, Math.ceil(bytes / 4) * 4);
+      this.flush();
+      await rb.mapAsync(READ);
+      mapped = true;
+      this.check();
+      return rb.getMappedRange().slice(0, bytes);
+    } catch (err) {
+      this.check();
+      if (err instanceof GpuFailureError) throw err;
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new GpuFailureError(`GPU error: readback failed (${detail})`, { cause: err });
+    } finally {
+      if (mapped) {
+        try {
+          rb.unmap();
+        } catch {
+          // Device loss can invalidate an already-mapped buffer before unmap runs.
+        }
+      }
+      rb.destroy();
+    }
   }
 
   async download(t: Tensor): Promise<Float32Array> {

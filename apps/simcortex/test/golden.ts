@@ -4,11 +4,12 @@
  * Tests that need them are skipped when the folder is absent (e.g. in CI).
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildCase, type GoldenCase } from "./goldenCase";
+import { buildCase, type GoldenCase } from "../src/compute/testing/goldenCase";
 
-export const GOLDEN_DIR = process.env.SIMCORTEX_GOLDEN_DIR ?? fileURLToPath(new URL("../../../../../artifacts/golden", import.meta.url));
+const here = dirname(fileURLToPath(import.meta.url));
+export const GOLDEN_DIR = process.env.SIMCORTEX_GOLDEN_DIR ?? resolve(here, "../../../artifacts/golden");
 export const haveGolden = existsSync(join(GOLDEN_DIR, "unet_small", "meta.json"));
 
 export async function loadCase(name: string): Promise<GoldenCase> {

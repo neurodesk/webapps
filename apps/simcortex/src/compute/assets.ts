@@ -4,8 +4,6 @@
  * deployment mapping supplies exact approved URLs and independent pins.
  * Public resources are verified again on every Cache Storage hit.
  */
-import { sha256Hex, type WeightAsset } from "./weights";
-
 export interface FileAsset {
   url: string;
   sha256: string;
@@ -17,6 +15,23 @@ export interface FileAsset {
   sha256Uncompressed?: string;
   bytes?: number;
   licence?: string;
+}
+
+export interface WeightAsset {
+  /** Folder URL holding manifest.json and weights.bin (trailing slash optional). */
+  url?: string;
+  /** Pinned SHA-256 of weights.bin. */
+  sha256: string;
+  /** Independently pinned manifest and exact binary URL from the deployment trust root. */
+  manifest?: FileAsset;
+  binaryUrl?: string;
+  /** SHA-256 of the corresponding released PyTorch checkpoint. */
+  checkpointSha256?: string;
+}
+
+export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", data as BufferSource);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export interface AssetConfig {
@@ -113,7 +128,7 @@ export async function fetchVerified(a: FileAsset, onProgress?: (loaded: number, 
     const decoded = /\.gz$/i.test(new URL(a.url, "http://x/").pathname) && !(buf[0] === 0x1f && buf[1] === 0x8b);
     throw new Error(
       decoded && !a.sha256Uncompressed
-        ? `asset failed its SHA-256 check: ${a.url} (the server decompressed the .gz file; add "sha256_uncompressed" to simcortex-assets.json)`
+        ? `asset failed its SHA-256 check: ${a.url} (the server decompressed the .gz file; add "sha256_uncompressed" to models/simcortex.manifest.json)`
         : `asset failed its SHA-256 check: ${a.url}`,
     );
   }

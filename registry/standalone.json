@@ -3472,7 +3472,7 @@
           "label": "SimCortex 2.0.0 Python/CUDA reference (20261127)",
           "url": "https://github.com/neurodesk/neurocontainers/pull/3982",
           "dockerImage": "ghcr.io/neurodesk/simcortex:2.0.0_20261127",
-          "apptainerUrl": "https://neurocontainers.s3.us-east-2.amazonaws.com/simcortex_2.0.0_20261127.simg",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/simcortex_2.0.0_20261127.simg",
           "apptainerName": "simcortex_2.0.0_20261127",
           "digest": "sha256:09da086a8ecd545fd1b6b5678239ef152ff0ed2b9a66268339418b734633811b",
           "dockerLabel": "Neurocontainers release"

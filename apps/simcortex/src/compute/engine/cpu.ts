@@ -71,6 +71,7 @@ export class CpuBackend implements Backend {
   }
   private nextId = 1;
   private live = new Map<number, Float32Array>();
+  private liveWeights = new Map<number, Float32Array>();
   private current = 0;
   private peak = 0;
 
@@ -119,6 +120,9 @@ export class CpuBackend implements Backend {
     const shared = this.floats(packed.length);
     shared.set(packed);
     const w: CpuWeight = { id: this.nextId++, data: shared, cout, cin, k };
+    this.liveWeights.set(w.id, shared);
+    this.current += shared.byteLength;
+    this.peak = Math.max(this.peak, this.current);
     return w;
   }
 
@@ -343,9 +347,9 @@ export class CpuBackend implements Backend {
   }
 
   release(x: Tensor | Weight): void {
-    const arr = this.live.get(x.id);
+    const arr = this.live.get(x.id) ?? this.liveWeights.get(x.id);
     if (arr === undefined) return;
-    this.live.delete(x.id);
+    if (!this.live.delete(x.id)) this.liveWeights.delete(x.id);
     this.current -= arr.byteLength;
     this.recycle(arr);
   }
@@ -360,6 +364,7 @@ export class CpuBackend implements Backend {
 
   dispose(): void {
     this.live.clear();
+    this.liveWeights.clear();
     this.current = 0;
   }
 }

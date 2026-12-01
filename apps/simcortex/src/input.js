@@ -1,3 +1,4 @@
+import { assertInputSize } from "@neurodesk/webapp-components/file-io";
 import inputWorkerUrl from "./compute/worker/input.worker.ts?worker&url";
 const volumeExtension = /\.(nii(?:\.gz)?|mgh|mgz)$/i;
 
@@ -5,12 +6,14 @@ export async function loadImage(selection, signal) {
   signal.throwIfAborted();
   const files = selection.filter(file => !/\.(json|bval|bvec)$/i.test(file.name));
   if (!files.length || files.some(file => !file.size)) throw new Error("Choose a nonempty T1-weighted MRI.");
+  assertInputSize(files);
   const direct = files.filter(file => volumeExtension.test(file.name));
   if (direct.length && files.length !== 1) throw new Error("Choose one MRI volume or one DICOM series.");
   const images = direct.length ? direct : await convertDicom(files, signal);
   signal.throwIfAborted();
   if (images.length !== 1) throw new Error("Choose files from one T1-weighted DICOM series.");
   const [file] = images;
+  assertInputSize([file]);
   const { dims, format } = await inspectImage(file, signal);
   if ((format === "mgh") !== /\.(mgh|mgz)$/i.test(file.name)) {
     throw new Error("The MRI file extension does not match its volume format.");

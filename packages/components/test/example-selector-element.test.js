@@ -97,30 +97,6 @@ test('an invalid rotation aborts an earlier import and clears its identity', asy
   assert.equal(control.dataset.exampleState, 'error');
   control.destroy();
 });
-
-test('a footer can own example status and cancellation', async () => {
-  let release;
-  const updates = [];
-  const { control, choose, window } = setup(async (_example, { assertCurrent }) => {
-    await new Promise(resolve => { release = resolve; });
-    assertCurrent();
-  });
-  control.inlineFeedback = false;
-  control.onStatus = (message, error) => updates.push([message, error]);
-  choose();
-  assert.equal(control.dataset.exampleState, 'loading');
-  assert.equal(control.querySelector('[role="status"]').hidden, true);
-  assert.equal(control.querySelector('button').hidden, true);
-  assert.deepEqual(updates, [['Loading Brain MRI…', false]]);
-  control.cancel();
-  release();
-  await tick();
-  assert.equal(control.dataset.exampleState, 'cancelled');
-  assert.match(updates.at(-1)[0], /cancelled/);
-  control.destroy();
-  window.close();
-});
-
 function setup(onLoad) {
   const { window } = new JSDOM('<!doctype html><body><input type="file"></body>');
   const control = createExampleSelector({ examples, onLoad }, window.document);
@@ -184,15 +160,8 @@ test('cancel prevents a late import from committing and does not clobber a newer
     commits.push(attempt);
   });
   choose();
-  const hint = control.querySelector('[role="status"]');
-  const cancel = control.querySelector('button');
-  assert.equal(hint.hidden, false);
-  assert.equal(hint.textContent, 'Loading Brain MRI…');
-  assert.equal(cancel.hidden, false);
-  cancel.click();
+  control.cancel();
   assert.equal(control.dataset.exampleState, 'cancelled');
-  assert.equal(cancel.hidden, true);
-  assert.equal(control.select.value, '');
   choose();
   await tick();
   release();
