@@ -53,6 +53,16 @@ export function pullRequestOf(run) {
   return run.head_repository ? `${run.head_repository}:${run.head_branch}` : run.head_branch;
 }
 
+// Whether two pull_request runs belong to the same pull request, tolerating
+// one side having an empty `pull_requests` list (as GitHub returns once a PR
+// merges) while keeping distinct known PR numbers and forks separate.
+function samePullRequest(a, b) {
+  if (a.pull_requests?.length && b.pull_requests?.length) {
+    return a.pull_requests.some((number) => b.pull_requests.includes(number));
+  }
+  return a.head_repository === b.head_repository && a.head_branch === b.head_branch;
+}
+
 // `jobCounts` maps a run id to its number of jobs.
 export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
   const byWorkflow = new Map();
@@ -66,15 +76,20 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
     byWorkflow.set(key, row);
   }
 
-  const completedCiByKey = new Map();
+  // Zero-API-call proxy for whether a head passed draft `ci` before promotion:
+  // tracks passing non-whole-catalogue `ci` pull_request runs visible in the
+  // window (based on each run's latest-attempt `updated_at` in the listing).
+  // `quality` runs are not checked here, and prior whole-catalogue runs do not
+  // count as draft validation.
+  const passingCiBySha = new Map();
   for (const run of runs) {
     if (run.name !== 'ci' || run.event !== 'pull_request' || run.conclusion !== 'success' || !run.head_sha) continue;
+    if ((jobCounts.get(run.id) ?? 0) >= LARGE_RUN_JOBS) continue;
     const completedAt = Date.parse(run.updated_at);
     if (!Number.isFinite(completedAt)) continue;
-    const key = `${pullRequestOf(run)}\u0000${run.head_sha}`;
-    const list = completedCiByKey.get(key) ?? [];
-    list.push({ id: run.id, completedAt });
-    completedCiByKey.set(key, list);
+    const list = passingCiBySha.get(run.head_sha) ?? [];
+    list.push({ id: run.id, completedAt, pull_requests: run.pull_requests, head_repository: run.head_repository, head_branch: run.head_branch });
+    passingCiBySha.set(run.head_sha, list);
   }
 
   const largeByPullRequest = new Map();
@@ -83,15 +98,15 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
     const key = pullRequestOf(run);
     const list = largeByPullRequest.get(key) ?? [];
     const startedAt = Date.parse(run.created_at ?? run.run_started_at);
-    const prior = completedCiByKey.get(`${key}\u0000${run.head_sha}`) ?? [];
-    const withoutPriorCompletedRun = !(Number.isFinite(startedAt) && prior.some((other) => other.id !== run.id && other.completedAt <= startedAt));
+    const prior = passingCiBySha.get(run.head_sha) ?? [];
+    const withoutPriorPassingRun = !(Number.isFinite(startedAt) && prior.some((other) => other.id !== run.id && other.completedAt <= startedAt && samePullRequest(other, run)));
     list.push({
       id: run.id,
       sha: run.head_sha.slice(0, 9),
       conclusion: run.conclusion ?? run.status,
       jobs: jobCounts.get(run.id),
       wallMinutes: Math.round(wallSeconds(run, now) / 60),
-      withoutPriorCompletedRun,
+      withoutPriorPassingRun,
     });
     largeByPullRequest.set(key, list);
   }
@@ -161,9 +176,9 @@ export function budgetFindings(usage, budgets = BUDGETS) {
   const findings = [];
   for (const { pullRequest, runs } of usage.largeRuns) {
     if (runs.length > budgets.largeRunsPerPullRequest) {
-      const unvalidated = runs.filter((run) => run.withoutPriorCompletedRun).length;
+      const unvalidated = runs.filter((run) => run.withoutPriorPassingRun).length;
       const detail = unvalidated
-        ? `${unvalidated} of ${runs.length} started without a prior passing ci run on that head in this window; `
+        ? `${unvalidated} of ${runs.length} started without a prior passing draft ci run visible on that head in this window; `
         : '';
       findings.push(`${pullRequest} started ${runs.length} whole-catalogue ci runs (budget ${budgets.largeRunsPerPullRequest}): ${detail}wait for draft ci and quality checks to pass before marking ready, convert to draft before pushing fixes, or review any full-ci override.`);
     }

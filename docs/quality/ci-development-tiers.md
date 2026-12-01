@@ -1,8 +1,8 @@
 # CI development tiers
 
 Keep iterative PRs in draft. Drafts run repository contracts (`workspace-contracts`),
-fast quality checks (`correctness`, `unused-code` (~45–75 s, moved onto drafts after #989),
-and `dependencies`, deferring only `mutation` until ready), shared package tests (`package-tests`, which runs in parallel
+fast quality checks (`correctness`, `unused-code` and `dependencies`, deferring only
+`mutation` until ready), shared package tests (`package-tests`, which runs in parallel
 with `workspace-contracts` and skips doc/changeset/easter-egg-only drafts), the homepage
 easter egg unless every changed path lies in a tree it cannot read, and app unit and build
 tests (`app-tests`) for directly edited `apps/<id>/` files and `models/<id>.manifest.json`.
@@ -13,17 +13,21 @@ to `site/app-theme.css` test its direct app consumers (`SITE_THEME_CONSUMERS`) p
 complete composite site (`siteCode = true`), and `site/fonts/` tests the complete
 composite site, without running all 63 per-app unit/WASM matrices.
 
-A draft starts no browser job (`browser-e2e`, `browser-e2e-gpu`). To run the
-browser tests of a draft, dispatch `ci` on its branch:
+A draft starts no browser job (`browser-e2e`, `browser-e2e-gpu`) or native
+suite. To test a directly edited app's native workflow while still in draft,
+dispatch that specific workflow (`gh workflow run <app>-native.yml --ref <branch>`).
+To run the browser tests of a narrow draft, dispatch `ci` on its branch:
 
 ```sh
 gh workflow run ci.yml --ref <branch> -f scope=affected
 gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch --limit 1
 ```
 
-The dispatch plans what the branch changed since it left `main` as a ready
-pull request would (unit, browser and macOS GPU tests of those apps, and the
-composite site when the plan needs it), not the draft's narrower plan. Its
+Avoid dispatching `ci.yml -f scope=affected` as routine pre-flight on
+whole-catalogue PRs: the dispatch plans what the branch changed since it left
+`main` as a ready pull request would (unit, browser and macOS GPU tests of
+those apps, and the composite site when the plan needs it), running the same
+full fan-out off the budget. Its
 result shows in Actions and on the commit, not in the pull request's checks
 list: PR #681's checks held only its pull request run while a newer dispatch
 run of the same commit held 115 more. It does not count against the
@@ -42,7 +46,10 @@ Mark the PR ready only after the current pushed head's draft `ci` and `quality`
 runs have finished green (marking ready earlier cancels the in-flight draft run
 via the shared concurrency group, and a skipped `converted_to_draft` run provides
 no validation; if `main` has changed shared workflow or generated paths, rebase
-or merge and revalidate in draft first). `ready_for_review`
+or merge and revalidate in draft first). Keep independent repo-wide plumbing
+(planner, workflow, or root manifest edits) in separate PRs from app or native
+scientific changes when practical so scientific iteration does not re-trigger
+whole-catalogue runs. `ready_for_review`
 and every subsequent push to a ready PR run the complete affected-app plan,
 composite checks, and path-selected native/reference suites. Reopening also
 refreshes the checks. Converting a PR back to draft cancels the previous PR
