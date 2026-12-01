@@ -24,6 +24,10 @@ summary.csv. `split` is "train" for CPAISD's training fold and "test" for its
 validation and test folds together (20 studies kept away from training); the
 original fold is kept as `fold`.
 
+Two training-fold studies the model already reads well, with a known time
+from onset, are set aside as `split: "demo"`: candidates for the app's example
+scans, used neither for training nor in the held-out score.
+
 Six studies run from the vertex down into the neck or chest. They are cut to
 the top 200 mm, which holds the head and all their outlines. One study covers
 32 mm only and is refused: it is not a head CT.
@@ -59,6 +63,7 @@ fetch = _load("fetch_cpaisd")
 
 CORE, PENUMBRA = 1, 2                      # values in CPAISD's mask.npz
 OUT_CORE, OUT_PENUMBRA, OUT_NOT_ASSESSED = 2, 4, 6
+DEMO_CANDIDATES = ("cp015", "cp073")        # 75 F, 1 h from onset; 84 F, 1.5 h, NIHSS 15
 HEAD_MM = 200.0                            # a head from the vertex to below the foramen magnum
 MIN_COVER_MM = 100.0
 AIR_HU = -1024
@@ -215,6 +220,8 @@ def main(argv=None) -> int:
         path = out / f"cp{index:03d}" / "record.json"
         if path.exists():
             scans[f"cp{index:03d}"] = json.loads(path.read_text())
+            if f"cp{index:03d}" in DEMO_CANDIDATES:
+                scans[f"cp{index:03d}"]["split"] = "demo"
     (out / "index.json").write_text(json.dumps({
         "dataset": "CPAISD", "source": fetch.RECORD, "licence": fetch.LICENCE, "citation": fetch.CITATION,
         "labels": {"2": "core (lesion)", "4": "penumbra (not scored)", "6": "outside the outlined slices (not scored)"},

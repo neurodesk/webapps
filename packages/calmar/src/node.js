@@ -200,7 +200,12 @@ const gzVolume = (data, grid, description) =>
 // One training case for a CT lesion model: the CT, its brain mask and its
 // labels on the grid `prepare --modality ct` gives the model, made by the same
 // steps, so a model is trained on what the app will hand it.
-export async function prepareCtTrainingCase({ input, labels, output, ...options }) {
+//
+// `protect` is an optional binary volume on the CT grid, such as an earlier
+// model's candidate. Where it is set and the labels say nothing, the voxel gets
+// label 4 (left out of training). A dataset that outlines only one kind of
+// lesion would otherwise teach a model that everything else it marks is normal.
+export async function prepareCtTrainingCase({ input, labels, output, protect, ...options }) {
   const settings = validateOptions(options);
   if (!input || !labels || !output)
     throw new Error('A CT, its label volume and an output directory are required.');
@@ -213,6 +218,19 @@ export async function prepareCtTrainingCase({ input, labels, output, ...options 
     )
   )
     throw new Error('The labels are not on the CT grid.');
+  let protectedVoxels = 0;
+  if (protect) {
+    const guard = decodeVolume(await readFile(protect));
+    if (guard.dims.some((value, axis) => value !== volume.dims[axis]))
+      throw new Error('The protection volume is not on the CT grid.');
+    labelVolume.data = Uint8Array.from(labelVolume.data);
+    for (let i = 0; i < guard.data.length; i++) {
+      if (guard.data[i] > 0 && labelVolume.data[i] === 0) {
+        labelVolume.data[i] = 4;
+        protectedVoxels++;
+      }
+    }
+  }
   const ct = await ctWorkingVolume(volume, settings, options);
   const { aligned } = ct;
   const alignedLabels = Uint8Array.from(
@@ -256,6 +274,7 @@ export async function prepareCtTrainingCase({ input, labels, output, ...options 
     dims: aligned.dims,
     brainMl: Number((aligned.brainMask.reduce((sum, value) => sum + value, 0) / 1000).toFixed(1)),
     labelMl: { native: ml(count(labelVolume.data), voxelMl), aligned: ml(count(alignedLabels), 0.001) },
+    ...(protect ? { protectedMl: Number((protectedVoxels * voxelMl).toFixed(2)) } : {}),
     samplingAffine: aligned.samplingAffine,
   };
   await writeFile(join(output, 'case.json'), JSON.stringify(record, null, 1) + '\n');

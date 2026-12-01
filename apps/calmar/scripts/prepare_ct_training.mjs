@@ -18,6 +18,11 @@
 //   ... --split all            (default is train: the 52 test scans are scored through benchmark_ct.mjs instead)
 //   ... --jobs 2 --threads 4   (scans at once, and threads each; one scan can take close to 4 GB)
 //   ... --limit 5              (stops after 5 new scans; run again to continue)
+//   ... --protect DIR          (DIR/<id>_candidate.nii.gz, e.g. the ct folder of a benchmark_ct.mjs run:
+//                               what that model marked outside the labels is left out of training, not
+//                               taught as normal; for a dataset that does not outline every lesion)
+//
+// --aisd takes DIR/nifti of AISD or of CPAISD (convert_cpaisd.py).
 //
 // AISD is non-commercial: write --out outside this repository.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -34,7 +39,7 @@ const { values: args } = parseArgs({
     aisd: { type: 'string' }, models: { type: 'string' }, out: { type: 'string' },
     split: { type: 'string', default: 'train' }, scans: { type: 'string' }, limit: { type: 'string', default: '0' },
     threads: { type: 'string', default: '4' }, jobs: { type: 'string', default: '1' },
-    one: { type: 'string' },
+    one: { type: 'string' }, protect: { type: 'string' },
   },
 });
 const home = (path) => resolve(path.replace(/^~(?=$|\/)/, process.env.HOME || '~'));
@@ -58,6 +63,7 @@ if (args.one) {
   await rm(partial, { recursive: true, force: true });
   const record = await prepareCtTrainingCase({
     input: join(aisd, args.one, 'ct.nii.gz'), labels: join(aisd, args.one, 'labels.nii.gz'), output: partial,
+    protect: args.protect ? join(home(args.protect), `${args.one}_candidate.nii.gz`) : undefined,
     cacheDir: home(args.models), offline: true, threads: Number(args.threads),
   });
   await rm(target, { recursive: true, force: true });
@@ -75,7 +81,7 @@ await mkdir(out, { recursive: true });
 
 const runOne = (id) => new Promise((done) => {
   const started = Date.now();
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--aisd', aisd, '--models', home(args.models), '--out', out, '--threads', args.threads, '--one', id],
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--aisd', aisd, '--models', home(args.models), '--out', out, '--threads', args.threads, '--one', id, ...(args.protect ? ['--protect', home(args.protect)] : [])],
     { env: { ...process.env, NEURODESK_OFFLINE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -89,6 +95,9 @@ const runOne = (id) => new Promise((done) => {
   });
 });
 
+// Labels 4 and 6 mark voxels left out of training (not visible, penumbra, protected, not assessed); they
+// can cover the air around the head, so only the lesion labels are compared before and after.
+const lesionMl = (byLabel) => Object.entries(byLabel).filter(([label]) => !['4', '6'].includes(label)).reduce((sum, [, ml]) => sum + ml, 0);
 const todo = scans.filter((id) => !existsSync(join(out, id, 'case.json')));
 const limit = Number(args.limit);
 const queue = limit ? todo.slice(0, limit) : todo.slice();
@@ -102,7 +111,7 @@ const worker = async () => {
     const result = await runOne(id);
     finished++;
     if (result.failed) failures[id] = result.failed;
-    const lesion = result.labelMl ? ['native', 'aligned'].map((grid) => Object.values(result.labelMl[grid]).reduce((a, b) => a + b, 0).toFixed(1)).join(' -> ') : '';
+    const lesion = result.labelMl ? ['native', 'aligned'].map((grid) => lesionMl(result.labelMl[grid]).toFixed(1)).join(' -> ') : '';
     const perScan = (Date.now() - began) / 1000 / finished;
     console.log(`${id}: ${result.failed ? 'FAILED ' + result.failed : `brain ${result.brainMl} ml, labels ${lesion} ml`} (${result.seconds} s; about ${Math.ceil(perScan * queue.length / 60)} min left)`);
   }
@@ -116,10 +125,11 @@ for (const record of Object.values(index.scans).sort((a, b) => a.id.localeCompar
   const path = join(out, record.id, 'case.json');
   if (!existsSync(path)) continue;
   const prepared = JSON.parse(await readFile(path, 'utf8'));
-  const total = (grid) => Object.values(prepared.labelMl[grid]).reduce((a, b) => a + b, 0);
+  const total = (grid) => lesionMl(prepared.labelMl[grid]);
   cases[record.id] = {
     id: record.id, split: record.split, spacingMm: record.spacingMm, gantryTiltDeg: record.gantryTiltDeg,
     brainMl: prepared.brainMl, labelMl: prepared.labelMl.aligned, nativeLabelMl: prepared.labelMl.native,
+    ...(prepared.protectedMl !== undefined ? { protectedMl: prepared.protectedMl } : {}),
   };
   // An adult brain is 900 to 1700 ml; a label volume that changes by more than a quarter (and 1 ml) was cut off or moved.
   const reasons = [];
@@ -128,8 +138,9 @@ for (const record of Object.values(index.scans).sort((a, b) => a.id.localeCompar
   if (reasons.length) flagged.push({ id: record.id, reasons });
 }
 await writeFile(join(out, 'index.json'), JSON.stringify({
-  dataset: 'AISD', grid: { dims: [160, 160, 192], spacingMm: [1, 1, 1] }, windowHu: [0, 100],
-  labels: { 1: 'remote', 2: 'clearAcute', 3: 'blurredAcute', 4: 'invisibleAcute', 5: 'infarct' },
+  dataset: index.dataset || 'AISD', grid: { dims: [160, 160, 192], spacingMm: [1, 1, 1] }, windowHu: [0, 100],
+  labels: index.labels || { 1: 'remote', 2: 'clearAcute', 3: 'blurredAcute', 4: 'invisibleAcute', 5: 'infarct' },
+  ...(index.citation ? { licence: index.licence, citation: index.citation } : {}),
   cases, flagged,
 }, null, 1) + '\n');
 const left = scans.filter((id) => !cases[id]).length;
