@@ -346,7 +346,13 @@ export async function prepareLesion({ input, output, modality = 't1', model: mod
         checksum: manifest.modelAssets.find((asset) => asset.id === 'lnm-synthstrip').checksum,
       },
       ctModel
-        ? { id: entry.id, checksum: `sha256:${ctModel.sha256}`, training: ctModel.sidecar.training }
+        ? {
+            id: entry.id,
+            checksum: `sha256:${ctModel.sha256}`,
+            licence: ctModel.sidecar.licence,
+            citations: ctModel.sidecar.citations,
+            training: ctModel.sidecar.training,
+          }
         : { id: entry.id, checksum: entry.checksum },
     ],
     segmentation: {

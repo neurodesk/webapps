@@ -28,8 +28,9 @@ Output in --out: best.safetensors, last.pt (to resume), log.jsonl, split.json,
 validation.json, and ct-lesion.onnx with ct-lesion.json, the pair that
 `calmar prepare --modality ct --model ct-lesion.onnx` and benchmark_ct.mjs read.
 
-AISD is released for non-commercial research: keep --out outside the
-repository and check its terms before sharing a model trained on it.
+AISD is released for non-commercial purposes: keep --out outside the
+repository. Every exported description says "Non-commercial research use,
+trained on AISD" and carries the citations to give when the model is used.
 """
 import argparse
 import gzip
@@ -58,6 +59,20 @@ BASE = {
     "revision": "b693a650026359705688fbce409219c4dbb5d6be",
     "sha256": "d56c089e8c4bcc0ad2281f1e80b7c0e265f3b7138dee17fb2d160487604eee66",
 }
+# What travels with every exported model. AISD is "made freely available to academic and non-academic
+# entities for non-commercial purposes" (its README; no licence file), so weights trained on it carry that
+# restriction, whatever the licence of the weights they started from.
+MODEL_LICENCE = "Non-commercial research use, trained on AISD"
+MODEL_CITATIONS = [
+    {"title": "AISD (training data)",
+     "reference": "Liang K, Han K, Li X, Cheng X, Li Y, Wang Y, Yu Y. Symmetry-Enhanced Attention Network for Acute "
+                  "Ischemic Infarct Segmentation with Non-Contrast CT Images. MICCAI 2021.",
+     "url": "https://github.com/GriffinLiang/AISD"},
+    {"title": "SynthStroke (starting weights)",
+     "reference": "Chalcroft L, Crinion J, Price CJ, Ashburner J. Synthetic data for robust stroke segmentation. "
+                  "Machine Learning for Biomedical Imaging. 2025.",
+     "url": "https://github.com/liamchalcroft/SynthStroke"},
+]
 ARCHITECTURE = dict(
     spatial_dims=3, in_channels=1, out_channels=2, channels=(32, 64, 128, 256, 320, 320), strides=(2, 2, 2, 2, 2),
     kernel_size=3, up_kernel_size=3, num_res_units=1, act="PRELU", norm="INSTANCE", dropout=0.0, bias=True,
@@ -561,6 +576,8 @@ def main():
 
     export_onnx(torch, model, out, args.patch, {
         "id": "calmar-ct-lesion-aisd",
+        "licence": MODEL_LICENCE,
+        "citations": MODEL_CITATIONS if split["startedFrom"] != "random weights" else MODEL_CITATIONS[:1],
         "inputModality": "CT",
         "patchSize": [args.patch] * 3,
         "probabilityThreshold": chosen["threshold"],
@@ -583,7 +600,8 @@ def main():
     if args.smoke:
         entries = [json.loads(line) for line in (out / "log.jsonl").read_text().splitlines()]
         assert len(entries) == 2 and all(math.isfinite(e["loss"]) for e in entries), entries
-        assert json.loads((out / "ct-lesion.json").read_text())["inputModality"] == "CT"
+        written = json.loads((out / "ct-lesion.json").read_text())
+        assert written["inputModality"] == "CT" and written["licence"] == MODEL_LICENCE and written["citations"], written
         print("Self-test passed.")
         scratch.cleanup()
 
