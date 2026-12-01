@@ -49,7 +49,8 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import numpy as np
 
 LESION_LABELS = (1, 2, 3, 5)
-IGNORE_LABEL = 4
+IGNORE_LABEL = 4            # AISD: acute infarct that cannot be seen on the CT; CPAISD: penumbra
+NOT_ASSESSED_LABEL = 6      # CPAISD: slices nobody outlined
 IGNORE = 255
 THRESHOLDS = [round(0.1 + 0.05 * i, 2) for i in range(17)]
 
@@ -125,7 +126,7 @@ def load_case(root, case_id, masked):
     labels = read_nifti(folder / "labels.nii.gz")
     target = np.zeros(labels.shape, np.uint8)
     target[np.isin(labels, LESION_LABELS)] = 1
-    target[labels == IGNORE_LABEL] = IGNORE
+    target[np.isin(labels, (IGNORE_LABEL, NOT_ASSESSED_LABEL))] = IGNORE
     if masked:
         brain = read_nifti(folder / "brain.nii.gz") > 0
         ct = np.where(brain, ct, 0).astype(np.float32)

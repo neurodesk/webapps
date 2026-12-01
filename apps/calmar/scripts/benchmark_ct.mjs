@@ -21,8 +21,12 @@
 //   acute   AISD labels 2, 3, 5 (clear acute, blurred acute, infarct)
 //   all     labels 1, 2, 3, 5 (also remote, i.e. old, infarcts): the set the
 //           dataset itself counts as lesion
-// Voxels labelled 4 (acute infarct invisible on CT) are left out of both the
-// reference and the prediction: a model is neither rewarded nor punished there.
+// Voxels labelled 4 (acute infarct invisible on CT; the penumbra in CPAISD) or
+// 6 (outside the slices CPAISD outlines) are left out of both the reference and
+// the prediction: a model is neither rewarded nor punished there.
+//
+// --aisd takes any folder in the layout of convert_aisd.py: DIR/nifti of AISD
+// or of CPAISD (convert_cpaisd.py, where the lesion is the perfusion core).
 //
 //   node scripts/benchmark_ct.mjs --aisd ~/data/aisd/nifti --models ~/data/aisd/calmar-models --out ~/data/aisd/benchmark
 //   ... --variants window --split test --limit 4      (resumes; run again to continue)
@@ -69,14 +73,14 @@ for (const variant of VARIANTS) {
   if (variant === args.label && !args.model && !args.rescore && !args.summary) { console.error(`Variant ${variant} needs --model FILE.onnx.`); process.exit(2); }
 }
 const REFERENCES = { acute: [2, 3, 5], all: [1, 2, 3, 5] };
-const IGNORE_LABEL = 4;
+const IGNORE_LABELS = [4, 6];
 
 /** Overlap scores of a binary prediction against the voxels whose label is in `labels`, leaving out `ignore`. */
-export function score(prediction, labelVolume, labels, voxelMl, ignore = IGNORE_LABEL) {
+export function score(prediction, labelVolume, labels, voxelMl, ignore = IGNORE_LABELS) {
   let tp = 0, fp = 0, fn = 0;
   for (let i = 0; i < labelVolume.length; i++) {
     const label = labelVolume[i];
-    if (label === ignore) continue;
+    if (ignore.includes(label)) continue;
     const truth = labels.includes(label);
     const predicted = prediction[i] > 0;
     if (truth && predicted) tp++;
@@ -134,7 +138,7 @@ function printSummary(results) {
 }
 
 const resultsPath = join(out, 'results.json');
-const results = existsSync(resultsPath) ? JSON.parse(await readFile(resultsPath, 'utf8')) : { dataset: 'AISD', runs: {} };
+const results = existsSync(resultsPath) ? JSON.parse(await readFile(resultsPath, 'utf8')) : { runs: {} };
 if (args.summary) {
   printSummary(results);
   process.exit(0);
@@ -167,10 +171,16 @@ const aisd = home(args.aisd);
 const index = JSON.parse(await readFile(join(aisd, 'index.json'), 'utf8'));
 let scans = Object.values(index.scans).filter((record) => args.split === 'all' || record.split === args.split).map((record) => record.id).sort();
 if (args.scans) scans = scans.filter((id) => args.scans.split(',').includes(id));
+const dataset = index.dataset || 'AISD';
+if (results.dataset && results.dataset !== dataset) {
+  console.error(`${resultsPath} holds ${results.dataset} results; choose another --out for ${dataset}.`);
+  process.exit(2);
+}
+results.dataset = dataset;
 const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
 results.meta = {
   calmarVersion: packageJson.version, lesionModel: { id: model.id, sourceVersion: model.sourceVersion, checksum: model.checksum },
-  references: REFERENCES, ignoredLabel: IGNORE_LABEL, window: CT_MODEL_WINDOW, split: args.split,
+  references: REFERENCES, ignoredLabels: IGNORE_LABELS, window: CT_MODEL_WINDOW, split: args.split,
   note: 'raw and window run the lesion model trained on T1 MRI, without any training on CT. Other variants are CT models, listed under models.',
 };
 // A CT model's results are tied to that exact file: another model needs another label.

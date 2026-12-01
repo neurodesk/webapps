@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checks of the CT dataset tools (scripts/fetch_aisd.py, scripts/convert_aisd.py, scripts/fetch_cpaisd.py).
+"""Offline checks of the CT dataset tools (scripts/fetch_aisd.py, convert_aisd.py, fetch_cpaisd.py, convert_cpaisd.py).
 
 No download and no real scan is used. Synthetic PNG and DICOM files are
 written to a temporary folder:
@@ -13,6 +13,10 @@ written to a temporary folder:
     library cannot unpack does not stop the others or the summary, nothing is
     unpacked twice, and a changed archive, a web page saved as an archive and
     a member that would leave the output folder are refused.
+  * convert_cpaisd: outlines become core / penumbra / not assessed with the
+    right volumes, a scan that runs into the neck is cut to the head, a scan
+    that is not a head CT is refused, and validation and test folds are both
+    kept away from training.
   * fetch_cpaisd: an archive that is not the recorded one is refused, the
     layout summary reports studies, slices, mask values and array shapes
     without study names, nothing is unpacked twice, and an interrupted
@@ -279,3 +283,44 @@ with tempfile.TemporaryDirectory() as tmp:
         assert dest.read_bytes() == payload and Handler.seen == expected, (ranges, Handler.seen)
     server.shutdown()
 print('fetch_cpaisd self-test OK')
+
+
+# ---- convert_cpaisd: perfusion outlines on a slab become core / penumbra / not assessed ----
+cc = load_module('convert_cpaisd')
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp) / 'cpaisd'; data = base / 'extracted' / 'dataset'
+    def study(part, name, count, dz, outlined, signed_padding=False):
+        for k in range(count):
+            folder = data / part / name / f'{k:05d}'; folder.mkdir(parents=True)
+            stored = np.full((16, 16), 1024 + 30, np.uint16); stored[0, 0] = 0
+            (folder / 'raw.dcm').write_bytes(dicom(stored, (-4.0, -4.0, 100.0 + dz * k), (1, 0, 0, 0, 1, 0), (0.5, 0.5), k + 1))
+            mask = np.zeros((16, 16), np.uint8)
+            if k in outlined: mask[2:6, 2:6] = 1; mask[8:12, 2:10] = 2
+            np.savez_compressed(folder / 'mask.npz', mask=mask)
+    study('train', 'uid.a', 30, 5.0, range(10, 15))       # 145 mm of head, outlines on five slices
+    study('val', 'uid.b', 60, 5.0, range(50, 55))         # runs 295 mm down from the vertex: cut to the head
+    study('test', 'uid.c', 12, 2.0, range(3, 6))          # 22 mm: not a head CT
+    study('train', 'uid.d', 60, 5.0, range(5, 8))         # outlines below the head part of a long scan: refused
+    (data / 'summary.csv').write_text(',name,manufacturer,model,device,age,sex,dsa,nihss,time,lethality,part\n'
+        '0,uid.a,ACME,One,ACME One,71,F,False,12,2.5,False,train\n1,uid.b,ACME,One,ACME One,64,M,True,unknown,0-24,True,val\n'
+        '2,uid.c,ACME,One,ACME One,80,unknown,unknown,unknown,unknown,False,test\n3,uid.d,ACME,One,ACME One,55,M,False,7,3,False,train\n')
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cc.main(['--cpaisd', str(base)]) == 0
+    index = json.loads((base / 'nifti' / 'index.json').read_text())
+    assert index['dataset'] == 'CPAISD' and sorted(index['scans']) == ['cp000', 'cp001'], index['scans'].keys()
+    assert 'not a head CT' in index['failed']['cp002'] and 'below the top 200 mm' in index['failed']['cp003'], index['failed']
+    a, b = index['scans']['cp000'], index['scans']['cp001']
+    assert (a['split'], a['fold'], b['split'], b['fold']) == ('train', 'train', 'test', 'val'), 'validation and test folds are both kept from training'
+    assert (a['ageYears'], a['sex'], a['nihss'], a['hoursFromOnset'], a['hoursFromOnsetNumber']) == (71, 'F', 12, '2.5', 2.5)
+    assert (b['nihss'], b['hoursFromOnset'], b['hoursFromOnsetNumber'], b['died']) == (None, '0-24', None, True)
+    assert a['dims'] == [16, 16, 30] and a['spacingMm'] == [0.5, 0.5, 5.0] and a['outlinedSlices'] == [10, 14]
+    assert b['slicesCutBelowHead'] == 19 and b['dims'][2] == 41 and b['outlinedSlices'] == [31, 35], b
+    assert abs(a['labelMl']['core'] - 5 * 16 * 0.25 * 5 / 1000) < 1e-6 and abs(a['labelMl']['penumbra'] - 5 * 32 * 0.25 * 5 / 1000) < 1e-6
+    labels, _, _ = load(base / 'nifti' / 'cp000' / 'labels.nii.gz'); ct, affine, _ = load(base / 'nifti' / 'cp000' / 'ct.nii.gz')
+    counts = dict(zip(*[v.tolist() for v in np.unique(labels, return_counts=True)]))
+    assert counts == {0: 5 * 256 - 5 * 48, 2: 5 * 16, 4: 5 * 32, 6: 25 * 256}, counts
+    assert int(ct.min()) == -1024 and int(ct.max()) == 30 and abs(affine[2, 2] - 5.0) < 1e-6
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cc.main(['--cpaisd', str(base)]) == 0, 'a second run has nothing to do and refused studies stay refused'
+        assert cc.main(['--cpaisd', str(base), '--out', str(HERE / 'cpaisd-nifti')]) == 2
+print('convert_cpaisd self-test OK')
