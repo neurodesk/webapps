@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checks of the AISD tools (scripts/fetch_aisd.py and scripts/convert_aisd.py).
+"""Offline checks of the CT dataset tools (scripts/fetch_aisd.py, scripts/convert_aisd.py, scripts/fetch_cpaisd.py).
 
 No download and no real scan is used. Synthetic PNG and DICOM files are
 written to a temporary folder:
@@ -13,6 +13,10 @@ written to a temporary folder:
     library cannot unpack does not stop the others or the summary, nothing is
     unpacked twice, and a changed archive, a web page saved as an archive and
     a member that would leave the output folder are refused.
+  * fetch_cpaisd: an archive that is not the recorded one is refused, the
+    layout summary reports studies, slices, mask values and array shapes
+    without study names, nothing is unpacked twice, and an interrupted
+    download continues from where it stopped.
 
     python3 scripts/test_aisd_tools.py        (needs numpy)
 """
@@ -204,3 +208,74 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     assert fa.main(['--out', str(work / 'o3'), '--zips', str(bad)]) == 1 and not (work / 'escaped.txt').exists() and not (work.parent / 'escaped.txt').exists()
     assert fa.main(['--out', str(HERE / 'aisd')]) == 2, 'the dataset may not be written inside the repository'
 print('fetch_aisd self-test OK')
+
+
+# ---- fetch_cpaisd: the open CT dataset used for a second test and for example scans ----
+import http.server
+import threading
+
+fc = load_module('fetch_cpaisd')
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    archive = work / 'dataset.zip'
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.writestr('dataset/metadata.json', json.dumps({'generation_params': {'test_size': 0.1}}))
+        z.writestr('dataset/summary.csv', 'name,part,age,sex,nihss,time\nstudy_a,train,71,F,12,3\nstudy_b,train,64,M,7,1-2\nstudy_c,test,80,F,unknown,5\n')
+        for part, study in (('train', 'study_a'), ('train', 'study_b'), ('test', 'study_c')):
+            z.writestr(f'dataset/{part}/{study}/metadata.json', json.dumps({'age': 71, 'sex': 'F', 'nihss': 12, 'time': 3, 'manufacturer': 'X'}))
+            for k in range(3):
+                folder = f'dataset/{part}/{study}/slice_{k:03d}'
+                stored = np.full((8, 8), 1024 + 30, np.uint16)
+                z.writestr(f'{folder}/raw.dcm', dicom(stored, (0.0, 0.0, 5.0 * k), (1, 0, 0, 0, 1, 0), (0.5, 0.5), k + 1))
+                for name, array in (('image', stored.astype(np.int16) - 1024), ('mask', np.array([[0, 1], [2, 0]], np.uint8).repeat(4, 0).repeat(4, 1))):
+                    buffer = io.BytesIO(); np.savez_compressed(buffer, **{name: array}); z.writestr(f'{folder}/{name}.npz', buffer.getvalue())
+                z.writestr(f'{folder}/metadata.json', json.dumps({'instance': k + 1}))
+    out = work / 'cpaisd'
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert fc.main(['--out', str(out), '--zip', str(archive)]) == 1, 'an archive that is not the recorded one is refused'
+        assert not (out / 'extracted').exists()
+        assert fc.main(['--out', str(out), '--zip', str(archive), '--accept-changed']) == 0
+    summary = json.loads((out / 'cpaisd-summary.json').read_text())
+    assert (summary['studies'], summary['slices'], summary['studiesByPart']) == (3, 9, {'train': 2, 'test': 1}), summary
+    assert summary['licence'] == 'CC BY 4.0' and '10.5281/zenodo.10892316' in summary['citation']
+    assert summary['layoutExample']['sliceFiles'] == ['image.npz', 'mask.npz', 'metadata.json', 'raw.dcm']
+    assert summary['summaryCsv']['columns'] == ['name', 'part', 'age', 'sex', 'nihss', 'time'] and 'name' not in summary['summaryCsv']['values']
+    assert summary['maskValuesInSample'] == {'0': 288, '1': 144, '2': 144}, summary['maskValuesInSample']
+    assert any('(8, 8)' in text for text in summary['npzArrays']['image.npz:image.npy']), summary['npzArrays']
+    assert summary['dicomFields']['Rows'] == {'8': 3}
+    assert json.loads((out / 'cpaisd-manifest.json').read_text())['matchesRecord'] is False
+    calls = []; real_extract = fc.extract
+    fc.extract = lambda *a: calls.append(a) or real_extract(*a)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert fc.main(['--out', str(out), '--zip', str(archive), '--accept-changed']) == 0 and calls == [], 'nothing is unpacked twice'
+        assert fc.main(['--out', str(out), '--skip-extract']) == 0
+    fc.extract = real_extract
+    escaping = work / 'escaping.zip'
+    with zipfile.ZipFile(escaping, 'w') as z: z.writestr('../../escaped.txt', 'x')
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert fc.main(['--out', str(work / 'o2'), '--zip', str(escaping), '--accept-changed']) == 1
+        assert fc.main(['--out', str(HERE / 'cpaisd')]) == 2, 'the dataset may not be written inside the repository'
+    assert not (work / 'escaped.txt').exists() and not (work.parent / 'escaped.txt').exists()
+
+    # An interrupted download continues from where it stopped; a server without ranges starts again.
+    payload = bytes(range(256)) * 4000
+    class Handler(http.server.BaseHTTPRequestHandler):
+        ranges = True
+        def log_message(self, *args): pass
+        def do_GET(self):
+            start = int(self.headers['Range'].split('=')[1].rstrip('-')) if self.ranges and self.headers.get('Range') else 0
+            Handler.seen.append(start)
+            self.send_response(206 if start else 200); self.send_header('Content-Length', str(len(payload) - start)); self.end_headers()
+            self.wfile.write(payload[start:])
+    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{server.server_port}/dataset.zip'
+    for ranges, expected in ((True, [400000]), (False, [0])):
+        Handler.ranges, Handler.seen = ranges, []
+        dest = work / f'download-{ranges}.zip'
+        dest.with_name(dest.name + '.part').write_bytes(payload[:400000])
+        with contextlib.redirect_stdout(io.StringIO()):
+            fc.download(dest, url, len(payload))
+        assert dest.read_bytes() == payload and Handler.seen == expected, (ranges, Handler.seen)
+    server.shutdown()
+print('fetch_cpaisd self-test OK')
