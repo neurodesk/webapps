@@ -19,9 +19,10 @@
 //   SMOKE_APPS=qsmbly,dcm2niix WEBMCP_REPORT=interaction.json node test/webmcp-interaction.smoke.mjs
 //   SMOKE_APPS=vesselboost WEBMCP_HOLD_DELAY_MS=200 node test/webmcp-interaction.smoke.mjs   (a slow agent)
 //   SMOKE_APPS=browserqc WEBMCP_EXAMPLE_DELAY_MS=20000 node test/webmcp-interaction.smoke.mjs   (a slow network)
+//   WEBMCP_INTERACTION_WORKERS=1 node test/webmcp-interaction.smoke.mjs   (serial run)
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -41,6 +42,14 @@ const WORKSPACE_LINKS = { dicompare: 'Open Workspace' };
 const WORKSPACE = ':not(#neurodeskAgentPrompt *):not(.nd-app-bar *):not(.nd-app-utility-bar *):not(dialog.nd-app-dialog *)';
 const PROMPT = 'dialog#neurodeskAgentPrompt';
 
+function parseWorkers() {
+  const raw = process.env.WEBMCP_INTERACTION_WORKERS;
+  if (raw === undefined || raw === '') return Math.min(4, Math.max(1, availableParallelism()));
+  const value = Number(raw);
+  assert.ok(Number.isInteger(value) && value >= 1, `WEBMCP_INTERACTION_WORKERS must be a positive integer, got ${JSON.stringify(raw)}`);
+  return value;
+}
+
 // Per app, the actions expected not to be performed ("<kind> <name>": reason), or "*" for an app where
 // no action can be checked.
 const SKIPS = JSON.parse(await readFile(new URL('./webmcp-interaction-skips.json', import.meta.url), 'utf8'));
@@ -48,6 +57,7 @@ const registry = await loadAppsRegistry();
 const selection = smokeApps(registry.apps);
 const { apps } = selection;
 for (const id of Object.keys(SKIPS)) assert.ok(registry.apps.some(app => app.id === id), `webmcp-interaction-skips.json names ${id}, which the registry does not have`);
+const workerCount = Math.min(parseWorkers(), Math.max(1, apps.length));
 const scratch = await mkdtemp(join(tmpdir(), 'webmcp-interaction-'));
 const scanPath = join(scratch, 'person-scan.nii.gz');
 await writeFile(scanPath, syntheticNifti({ dims: [8, 8, 8] }));
@@ -56,8 +66,7 @@ await mkdir(folder);
 await writeFile(join(folder, 'slice.nii.gz'), syntheticNifti({ dims: [8, 8, 8] }));
 
 const { origin, close } = await serveSite(join(repoRoot, 'dist'));
-const browser = await chromium.launch({ args: [...GPU_ARGS, FEATURES] });
-const report = [];
+const report = new Array(apps.length);
 const CHECKED = new Set(['touched', 'ended']);
 
 async function tools(page) {
@@ -154,9 +163,18 @@ function shownFiles(page) {
 
 // The files the page holds once they stop changing (2 s unchanged, at most 20 s): an app finishes
 // answering an earlier action in its own time, and that must not count against the next one.
-async function settledFiles(page) {
-  let last = await shownFiles(page);
-  for (let since = Date.now(), deadline = Date.now() + 20000; Date.now() - since < 2000 && Date.now() < deadline;) {
+// These snapshots feed the diagnostic `shown`/`replaced` report fields (never the pass/fail verdict).
+// When reuse is true and a live read matches a prior snapshot that already stayed unchanged for 2 s,
+// skip re-waiting; any change falls back to the full 2 s settle loop.
+async function settledFiles(page, { reuse = false } = {}) {
+  const first = await shownFiles(page);
+  if (reuse && page.settledSnapshot !== null && first === page.settledSnapshot) {
+    return first;
+  }
+  let last = first;
+  let since = Date.now();
+  const deadline = since + 20000;
+  while (Date.now() - since < 2000 && Date.now() < deadline) {
     await page.waitForTimeout(250);
     const now = await shownFiles(page);
     if (now !== last) {
@@ -164,13 +182,14 @@ async function settledFiles(page) {
       since = Date.now();
     }
   }
+  page.settledSnapshot = Date.now() - since >= 2000 ? last : null;
   return last;
 }
 
 // Actions the person can take; each element is marked so the action finds it again.
 async function actions(page) {
   return page.evaluate(([workspace, removers]) => {
-    const visible = element => element.checkVisibility?.() !== false && element.getBoundingClientRect().width > 0;
+    const visible = element => element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false && element.getBoundingClientRect().width > 0;
     const list = [];
     const mark = (element, action) => {
       element.dataset.interactionTarget = String(list.length);
@@ -197,10 +216,11 @@ async function actions(page) {
   }, [WORKSPACE, String(REMOVERS)]);
 }
 
-// Whether the control is the topmost element at its centre, where a person's click lands.
-const onTop = selector => {
+// Whether the control is the topmost element at its centre, where a person's click lands;
+// returns true immediately if the marked node was detached, since it cannot reappear.
+const onTopOrGone = selector => {
   const element = document.querySelector(selector);
-  if (!element) return false;
+  if (!element) return true;
   element.scrollIntoView({ block: 'center' });
   const box = element.getBoundingClientRect();
   const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -208,23 +228,32 @@ const onTop = selector => {
 };
 
 async function perform(context, page, action) {
+  const isPresent = () => page.evaluate(selector => Boolean(document.querySelector(selector)), action.selector);
+  if (!await isPresent()) throw new Error('element is absent');
   const locator = page.locator(action.selector);
   // A busy app may cover its controls for a while after the previous action; wait for it, not a fixed time.
-  if (!action.kind.endsWith('input')) await page.waitForFunction(onTop, action.selector, { timeout: 20000, polling: 250 }).catch(() => {});
+  if (!action.kind.endsWith('input')) {
+    await page.waitForFunction(onTopOrGone, action.selector, { timeout: 20000, polling: 250 }).catch(() => {});
+    if (!await isPresent()) throw new Error('element is absent');
+  }
   if (action.kind.endsWith('input')) {
     const cdp = await context.newCDPSession(page);
-    const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('${action.selector}')` });
-    await cdp.send('DOM.setFileInputFiles', { objectId: result.objectId, files: [action.directory ? folder : scanPath] });
-    await cdp.detach();
+    try {
+      const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('${action.selector}')` });
+      if (!result.objectId) throw new Error('element is absent');
+      await cdp.send('DOM.setFileInputFiles', { objectId: result.objectId, files: [action.directory ? folder : scanPath] });
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
   } else if (action.kind === 'select') {
     // A trusted change of value: focus the closed select and step to the next option, or the previous one at the end.
     // An app may answer the change by resetting the select, so the change event, not the value, says it changed.
     await locator.evaluate(select => {
       select.dataset.interactionChanged = '';
       select.addEventListener('change', () => { select.dataset.interactionChanged = 'yes'; }, { once: true });
-    });
-    const changed = () => locator.evaluate(select => select.dataset.interactionChanged === 'yes');
-    await locator.focus();
+    }, undefined, { timeout: 5000 });
+    const changed = () => locator.evaluate(select => select.dataset.interactionChanged === 'yes', undefined, { timeout: 5000 });
+    await locator.focus({ timeout: 5000 });
     await page.keyboard.press('ArrowDown');
     if (!await changed()) await page.keyboard.press('ArrowUp');
     if (!await changed()) throw new Error('the select has no other option to choose');
@@ -232,23 +261,33 @@ async function perform(context, page, action) {
     await locator.click({ timeout: 5000 });
     await page.keyboard.type('1');
   } else {
-    await locator.click({ timeout: 5000, force: true });
+    await locator.click({ timeout: 5000 });
   }
 }
 
-// The app as the person finds it with files loaded: loaded files bring up the remove and clear buttons
-// an app shows only for a loaded list.
-async function prepare(context, app) {
+async function openPage(context, app) {
   const page = await context.newPage();
+  page.settledSnapshot = null;
   await page.goto(`${origin}/${app.path}/`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await tools(page);
   if (WORKSPACE_LINKS[app.id]) await page.getByRole('link', { name: WORKSPACE_LINKS[app.id] }).click();
+  return page;
+}
+
+// Seed file inputs so the app renders remove and clear buttons that appear only for a loaded list.
+async function seedPage(page) {
   const fileInputs = page.locator(`input[type="file"][data-neurodesk-input]${WORKSPACE}:not(#neurodesk-input-transfer):not([webkitdirectory])`);
   for (let index = 0; index < await fileInputs.count(); index += 1) {
     await fileInputs.nth(index).setInputFiles({ name: `loaded-${index + 1}.nii.gz`, mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [8, 8, 8] }) }).catch(() => {});
   }
   page.unsettled = await ready(page);
   return page;
+}
+
+// The app as the person finds it with files loaded: loaded files bring up the remove and clear buttons
+// an app shows only for a loaded list.
+async function prepare(context, app) {
+  return seedPage(await openPage(context, app));
 }
 
 // The parameters a run tool needs to pass its own input check; the run never starts, since the test
@@ -292,14 +331,28 @@ async function resumeDeclined(page, run, held) {
 
 // One action on the page as it stands: the agent holds a file, the person acts, the tools answer.
 async function attempt(context, page, app, target, run, action, outcome) {
+  const startedAt = Date.now();
+  const timingMs = {};
+  const finish = result => {
+    timingMs.total = Date.now() - startedAt;
+    outcome.timingMs = timingMs;
+    return result;
+  };
+  let phaseStart = Date.now();
   const refused = await hold(page, target);
-  if (refused) return `the agent could not hold a file: ${refused.slice(0, 200)}`;
+  timingMs.hold = Date.now() - phaseStart;
+  if (refused) return finish(`the agent could not hold a file: ${refused.slice(0, 200)}`);
   const before = await call(page, 'app_describe');
   const held = Object.values(before.inputs).flat().map(file => file.name);
-  const shownBefore = await settledFiles(page);
+  phaseStart = Date.now();
+  const shownBefore = await settledFiles(page, { reuse: true });
+  timingMs.settleBefore = Date.now() - phaseStart;
+  page.settledSnapshot = null;
+  phaseStart = Date.now();
   try {
     await perform(context, page, action);
   } catch (error) {
+    timingMs.perform = Date.now() - phaseStart;
     const where = await page.evaluate(selector => {
       const element = document.querySelector(selector);
       if (!element) return 'absent';
@@ -308,16 +361,21 @@ async function attempt(context, page, app, target, run, action, outcome) {
       if (top === element || element.contains(top)) return `on top, ${Math.round(box.width)}x${Math.round(box.height)} at ${Math.round(box.x)},${Math.round(box.y)}`;
       return `under ${top ? top.outerHTML.slice(0, 160) : 'nothing (outside the viewport)'}`;
     }, action.selector).catch(() => 'unknown');
-    return `not performed: ${error.message.split('\n')[0]} [${where}]`;
+    return finish(`not performed: ${error.message.split('\n')[0]} [${where}]`);
   }
+  timingMs.perform = Date.now() - phaseStart;
   // The app answers an action in its own time (a remove reported with nd-files after a click, an
   // example it loads); wait for that work to finish, as the app reports it, before reading the page,
   // so it is not taken for the effect of the next action.
   await page.waitForLoadState('domcontentloaded').catch(() => {});
-  if (!page.url().startsWith(`${origin}/${app.path}/`)) return 'navigated away';
+  if (!page.url().startsWith(`${origin}/${app.path}/`)) return finish('navigated away');
+  phaseStart = Date.now();
   const unsettled = await ready(page, AFTER_ACTION_SECONDS);
+  timingMs.ready = Date.now() - phaseStart;
   if (unsettled) outcome.unsettled = unsettled;
+  phaseStart = Date.now();
   const shownAfter = await settledFiles(page);
+  timingMs.settleAfter = Date.now() - phaseStart;
   const replaced = shownAfter !== shownBefore;
   if (replaced) {
     const [was, now] = [shownBefore, shownAfter].map(list => list.split('|').filter(Boolean));
@@ -326,93 +384,216 @@ async function attempt(context, page, app, target, run, action, outcome) {
   const after = await call(page, 'app_describe');
   const observed = !Object.keys(after.inputs).length ? 'ended' : after.touched ? 'touched' : 'kept';
   outcome.replaced = replaced;
-  if (observed === 'touched') outcome.resume = await resumeDeclined(page, run, held);
+  if (observed === 'touched') {
+    phaseStart = Date.now();
+    outcome.resume = await resumeDeclined(page, run, held);
+    timingMs.resume = Date.now() - phaseStart;
+  }
   if (outcome.resume === 'ended') {
     delete outcome.resume;
-    return 'ended';
+    return finish('ended');
   }
-  if (observed === 'kept') return 'NOT COUNTED';
-  if (outcome.resume) return `RESUME: ${outcome.resume}`;
-  return observed;
+  if (observed === 'kept') return finish('NOT COUNTED');
+  if (outcome.resume) return finish(`RESUME: ${outcome.resume}`);
+  return finish(observed);
 }
 
-try {
-  for (const app of apps) {
-    const entry = { app: app.id, actions: [] };
-    report.push(entry);
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' });
+async function checkApp(browser, app) {
+  const startedAt = Date.now();
+  const entry = { app: app.id, actions: [] };
+  const progress = { phase: 'creating browser context' };
+  const timer = { id: null };
+  let context = null;
+  let raceSettled = false;
+  let timedOut = false;
+  const diagnostics = {};
+  const recordedActions = [];
+  // A page that stops answering (a busy worker after a click) fails its app instead of stalling the catalogue.
+  const deadline = new Promise((_, reject) => {
+    timer.id = setTimeout(() => {
+      timedOut = true;
+      reject(new Error(`no answer within ${APP_SECONDS} s while ${progress.phase}`));
+    }, APP_SECONDS * 1000);
+  });
+  const expected = SKIPS[app.id] ?? {};
+  const work = (async () => {
+    const created = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' });
+    if (raceSettled) {
+      await created.close().catch(() => {});
+      return null;
+    }
+    context = created;
     await context.route(/googletagmanager\.com|google-analytics\.com|cloudflareinsights\.com/, route => route.abort());
     // A slow network for the examples, to show that the work an action starts is waited for.
     if (EXAMPLE_DELAY_MS) await context.route(/huggingface\.co/, async route => {
       await new Promise(resolve => { setTimeout(resolve, EXAMPLE_DELAY_MS); });
       await route.fallback();
     });
-    const progress = { phase: 'opening the page' };
-    const timer = { id: null };
-    // A page that stops answering (a busy worker after a click) fails its app instead of stalling the catalogue.
-    const deadline = new Promise((_, reject) => { timer.id = setTimeout(() => reject(new Error(`no answer within ${APP_SECONDS} s while ${progress.phase}`)), APP_SECONDS * 1000); });
-    const expected = SKIPS[app.id] ?? {};
-    try {
-      await Promise.race([deadline, (async () => {
-        let page = await prepare(context, app);
-        if (page.unsettled) entry.unsettled = page.unsettled;
-        const describe = await call(page, 'app_describe');
-        const [role, field] = Object.values(describe.operations).flatMap(operation => Object.entries(operation.inputs)).find(([, input]) => input.source === 'files') ?? [];
-        if (!role) {
-          entry.note = 'no file role: the agent holds files for no input';
-          assert.ok(expected['*'], `${app.id}: ${entry.note}, and webmcp-interaction-skips.json gives no reason under "*"`);
-          entry.passed = true;
-          console.log(`SKIP ${app.id}: ${entry.note} (expected: ${expected['*']})`);
-          return;
+    progress.phase = 'opening the page';
+    const prepareStart = Date.now();
+    let page = await openPage(context, app);
+    const describe = await call(page, 'app_describe');
+    const [role, field] = Object.values(describe.operations).flatMap(operation => Object.entries(operation.inputs)).find(([, input]) => input.source === 'files') ?? [];
+    if (!role) {
+      diagnostics.prepareMs = Date.now() - prepareStart;
+      const note = 'no file role: the agent holds files for no input';
+      assert.ok(expected['*'], `${app.id}: ${note}, and webmcp-interaction-skips.json gives no reason under "*"`);
+      return {
+        passed: true,
+        note,
+        logLine: `SKIP ${app.id}: ${note} (expected: ${expected['*']})`,
+      };
+    }
+    await seedPage(page);
+    diagnostics.prepareMs = Date.now() - prepareStart;
+    if (page.unsettled) diagnostics.unsettled = page.unsettled;
+    const target = { role, count: Math.max(1, field.minimum) };
+    const operation = Object.values(describe.operations).find(candidate => Object.hasOwn(candidate.inputs, role));
+    const run = { tool: operation.tool, input: runInput(operation) };
+    const found = await actions(page);
+    const planned = found.slice(0, MAX_ACTIONS);
+    diagnostics.found = found.length;
+    diagnostics.bound = MAX_ACTIONS;
+    const matchAction = (list, action, occurrence) => list.filter(candidate => candidate.kind === action.kind && candidate.name === action.name)[occurrence];
+    let pageActions = found;
+    for (const [index, action] of planned.entries()) {
+      if (raceSettled) return null;
+      const outcome = { kind: action.kind, name: action.name };
+      recordedActions.push(outcome);
+      progress.phase = `${action.kind} ${action.name}`;
+      const occurrence = planned.slice(0, index).filter(earlier => earlier.kind === action.kind && earlier.name === action.name).length;
+      const current = pageActions === found ? action : matchAction(pageActions, action, occurrence);
+      outcome.result = page.isClosed()
+        ? 'not performed: the page closed'
+        : current
+          ? await attempt(context, page, app, target, run, current, outcome)
+          : 'not performed: absent on current page';
+      // An earlier action may have hidden this control or left the page; try it once more on a fresh page.
+      if (outcome.result.startsWith('not performed') || outcome.result === 'navigated away') {
+        const firstTiming = outcome.timingMs;
+        delete outcome.unsettled;
+        delete outcome.resume;
+        delete outcome.shown;
+        delete outcome.replaced;
+        await page.close().catch(() => {});
+        const retryPrepareStart = Date.now();
+        page = await prepare(context, app);
+        const retryPrepareMs = Date.now() - retryPrepareStart;
+        pageActions = await actions(page);
+        const again = matchAction(pageActions, action, occurrence);
+        outcome.result = again ? await attempt(context, page, app, target, run, again, outcome) : 'not performed: absent on a fresh page';
+        outcome.fresh = true;
+        outcome.retryTimingMs = { first: firstTiming, prepare: retryPrepareMs };
+        if (outcome.result === 'navigated away') {
+          await page.close().catch(() => {});
+          page = await prepare(context, app);
+          pageActions = await actions(page);
         }
-        const target = { role, count: Math.max(1, field.minimum) };
-        const operation = Object.values(describe.operations).find(candidate => Object.hasOwn(candidate.inputs, role));
-        const run = { tool: operation.tool, input: runInput(operation) };
-        const found = await actions(page);
-        const planned = found.slice(0, MAX_ACTIONS);
-        entry.found = found.length;
-        entry.bound = MAX_ACTIONS;
-        for (const [index, action] of planned.entries()) {
-          const outcome = { kind: action.kind, name: action.name };
-          entry.actions.push(outcome);
-          progress.phase = `${action.kind} ${action.name}`;
-          outcome.result = page.isClosed() ? 'not performed: the page closed' : await attempt(context, page, app, target, run, action, outcome);
-          // An earlier action may have hidden this control or left the page; try it once more on a fresh page.
-          if (outcome.result.startsWith('not performed') || outcome.result === 'navigated away') {
-            await page.close().catch(() => {});
-            page = await prepare(context, app);
-            const again = (await actions(page)).filter(candidate => candidate.kind === action.kind && candidate.name === action.name)[planned.slice(0, index).filter(earlier => earlier.kind === action.kind && earlier.name === action.name).length];
-            outcome.result = again ? await attempt(context, page, app, target, run, again, outcome) : 'not performed: absent on a fresh page';
-            outcome.fresh = true;
-            if (outcome.result === 'navigated away') {
-              await page.close().catch(() => {});
-              page = await prepare(context, app);
-            }
-          }
+      }
+    }
+    const checked = recordedActions.filter(outcome => CHECKED.has(outcome.result));
+    const wrong = recordedActions.filter(outcome => /^(NOT COUNTED|NOT ENDED|RESUME)/.test(outcome.result));
+    assert.deepEqual(wrong, [], `${app.id}: every trusted action touches or ends the examination, and a touch asks to resume`);
+    const unexplained = recordedActions.filter(outcome => !CHECKED.has(outcome.result) && !expected[`${outcome.kind} ${outcome.name}`]);
+    assert.deepEqual(unexplained, [], `${app.id}: every action is performed, or webmcp-interaction-skips.json says why not`);
+    if (!checked.length) assert.ok(expected['*'], `${app.id}: no action was performed (${recordedActions.length} found), and webmcp-interaction-skips.json gives no reason under "*"`);
+    const notes = checked
+      .filter(outcome => expected[`${outcome.kind} ${outcome.name}`])
+      .map(outcome => `NOTE ${app.id}: ${outcome.kind} ${outcome.name} was performed although webmcp-interaction-skips.json expects it not to be`);
+    const bound = found.length > planned.length ? ` (${planned.length} of ${found.length} found, bound ${MAX_ACTIONS})` : '';
+    return {
+      passed: true,
+      checked: checked.length > 0,
+      actions: recordedActions,
+      notes,
+      logLine: `PASS ${app.id}${bound}: ${recordedActions.map(outcome => `${outcome.kind} ${outcome.name}: ${outcome.result}${CHECKED.has(outcome.result) ? '' : ` (expected: ${expected[`${outcome.kind} ${outcome.name}`]})`}`).join('; ') || `no action (expected: ${expected['*']})`}`,
+    };
+  })();
+  // Swallow late rejections if deadline won the race and context.close() aborts in-flight calls.
+  work.catch(() => {});
+  let contextClosed = false;
+  try {
+    const result = await Promise.race([deadline, work]);
+    raceSettled = true;
+    Object.assign(entry, structuredClone(diagnostics));
+    if (result.note) entry.note = result.note;
+    if (result.actions) entry.actions = result.actions;
+    entry.passed = result.passed;
+    if (result.checked !== undefined) entry.checked = result.checked;
+    for (const noteLine of result.notes ?? []) console.log(noteLine);
+    console.log(result.logLine);
+  } catch (error) {
+    raceSettled = true;
+    Object.assign(entry, structuredClone(diagnostics));
+    entry.actions = structuredClone(recordedActions);
+    entry.passed = false;
+    entry.error = error.message;
+    console.log(`FAIL ${app.id}: ${error.message.split('\n')[0]} ${JSON.stringify(entry.actions)}`);
+  } finally {
+    clearTimeout(timer.id);
+    if (!context) {
+      contextClosed = true;
+    } else {
+      const closeTimer = { id: null };
+      try {
+        await Promise.race([
+          context.close().then(() => { contextClosed = true; }),
+          new Promise((_, reject) => { closeTimer.id = setTimeout(() => reject(new Error('context close timed out')), 15000); }),
+        ]);
+      } catch {
+        // A wedged renderer is recovered by relaunching this worker's browser below.
+      } finally {
+        clearTimeout(closeTimer.id);
+      }
+    }
+    entry.durationMs = Date.now() - startedAt;
+  }
+  return { entry, healthy: !timedOut && Boolean(context) && contextClosed && browser.isConnected() };
+}
+
+const launchBrowser = () => chromium.launch({ args: [...GPU_ARGS, FEATURES] });
+
+let nextIndex = 0;
+async function runWorker() {
+  let browser = null;
+  try {
+    browser = await launchBrowser();
+    while (nextIndex < apps.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (!browser || !browser.isConnected()) {
+        try {
+          browser = await launchBrowser();
+        } catch (error) {
+          report[index] = { app: apps[index].id, actions: [], passed: false, error: error.message };
+          console.log(`FAIL ${apps[index].id}: ${error.message.split('\n')[0]} []`);
+          continue;
         }
-        const checked = entry.actions.filter(outcome => CHECKED.has(outcome.result));
-        const wrong = entry.actions.filter(outcome => /^(NOT COUNTED|NOT ENDED|RESUME)/.test(outcome.result));
-        assert.deepEqual(wrong, [], `${app.id}: every trusted action touches or ends the examination, and a touch asks to resume`);
-        const unexplained = entry.actions.filter(outcome => !CHECKED.has(outcome.result) && !expected[`${outcome.kind} ${outcome.name}`]);
-        assert.deepEqual(unexplained, [], `${app.id}: every action is performed, or webmcp-interaction-skips.json says why not`);
-        if (!checked.length) assert.ok(expected['*'], `${app.id}: no action was performed (${entry.actions.length} found), and webmcp-interaction-skips.json gives no reason under "*"`);
-        for (const outcome of checked) if (expected[`${outcome.kind} ${outcome.name}`]) console.log(`NOTE ${app.id}: ${outcome.kind} ${outcome.name} was performed although webmcp-interaction-skips.json expects it not to be`);
-        entry.passed = true;
-        entry.checked = checked.length > 0;
-        const bound = found.length > planned.length ? ` (${planned.length} of ${found.length} found, bound ${MAX_ACTIONS})` : '';
-        console.log(`PASS ${app.id}${bound}: ${entry.actions.map(outcome => `${outcome.kind} ${outcome.name}: ${outcome.result}${CHECKED.has(outcome.result) ? '' : ` (expected: ${expected[`${outcome.kind} ${outcome.name}`]})`}`).join('; ') || `no action (expected: ${expected['*']})`}`);
-      })()]);
-    } catch (error) {
-      entry.passed = false;
-      entry.error = error.message;
-      console.log(`FAIL ${app.id}: ${error.message.split('\n')[0]} ${JSON.stringify(entry.actions)}`);
-    } finally {
-      clearTimeout(timer.id);
-      await context.close();
+      }
+      const { entry, healthy } = await checkApp(browser, apps[index]);
+      report[index] = entry;
+      if (!healthy && nextIndex < apps.length) {
+        await browser.close().catch(() => {});
+        browser = null;
+      }
+    }
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+let workerFailures = [];
+try {
+  const settled = await Promise.allSettled(Array.from({ length: workerCount }, () => runWorker()));
+  workerFailures = settled.filter(result => result.status === 'rejected').map(result => result.reason);
+  for (let index = 0; index < apps.length; index += 1) {
+    if (!report[index]) {
+      const message = workerFailures[0]?.message ?? 'worker stopped before running app';
+      report[index] = { app: apps[index].id, actions: [], passed: false, error: message };
+      console.log(`FAIL ${apps[index].id}: ${message.split('\n')[0]} []`);
     }
   }
 } finally {
-  await browser.close();
   await close();
   await rm(scratch, { recursive: true, force: true });
   if (process.env.WEBMCP_REPORT) await writeFile(process.env.WEBMCP_REPORT, `${JSON.stringify(report, null, 2)}\n`);
@@ -431,4 +612,5 @@ try {
   unchecked = error;
   console.log(`FAIL ${error.message}`);
 }
-process.exitCode = failed.length || unchecked ? 1 : 0;
+for (const error of workerFailures) console.log(`FAIL worker: ${error.message ?? error}`);
+process.exitCode = failed.length || unchecked || workerFailures.length ? 1 : 0;
