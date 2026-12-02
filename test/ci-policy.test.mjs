@@ -260,11 +260,11 @@ test('each quality job runs on exactly the events its former workflow ran on', a
   }
   const draft = { github: { event_name: 'pull_request', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'synchronize', pull_request: { draft: true } } } };
   const converted = { github: { event_name: 'pull_request', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'converted_to_draft', pull_request: { draft: true } } } };
-  for (const name of ['correctness', 'dependencies']) {
+  for (const name of ['correctness', 'unused-code', 'dependencies']) {
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', draft), true, `${name} still checks drafts`);
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', converted), false, `${name} skips converted_to_draft`);
   }
-  for (const name of ['unused-code', 'mutation']) {
+  for (const name of ['mutation']) {
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', draft), false, `${name} defers drafts until ready`);
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', converted), false, `${name} skips converted_to_draft`);
   }
