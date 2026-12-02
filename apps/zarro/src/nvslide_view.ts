@@ -1,15 +1,18 @@
 import {
   NVSlide,
   SlideRenderer,
-  type ChunkedVolumeSource,
   type NVSlideScreen,
+  type SlideTileSource,
 } from '@niivue/niivue'
 import './nvslide_view.css'
+import type { ColorModel } from './rgb_omezarr.ts'
 import {
   PLANE_DEFINITIONS,
   VolumePlaneSource,
+  VolumeRgbPlaneSource,
   windowFor,
   type PlaneDefinition,
+  type RgbaPlaneChunkSource,
   type Shape3,
   type VolumePlane,
 } from './volume_plane_source.ts'
@@ -38,9 +41,10 @@ export type NvSlideViewState =
   | { kind: 'unavailable'; reason: string }
   | {
       kind: 'ready'
-      source: ChunkedVolumeSource
+      source: RgbaPlaneChunkSource
       sourceId: string
       sourceName: string
+      colorModel?: ColorModel
       window: readonly [number, number]
       crosshair: Fraction3
       zoom: number
@@ -85,7 +89,7 @@ export interface NvSlideViewHandle {
 }
 
 interface PaneIdentity {
-  source: ChunkedVolumeSource
+  source: RgbaPlaneChunkSource
   sourceId: string
   normalIndex: number
 }
@@ -126,7 +130,7 @@ interface PaneRuntime {
   readonly cacheBytes: number
   gl: WebGL2RenderingContext | null
   renderer: SlideRenderer | null
-  source: VolumePlaneSource | null
+  source: SlideTileSource | null
   slide: NVSlide | null
   identity: PaneIdentity | null
   retainedFraming: NvSlideFraming | null
@@ -632,7 +636,7 @@ export const mountNvSlideView = (
     if (pane.slide && pane.slideChange) {
       pane.slide.removeEventListener('change', pane.slideChange)
     }
-    pane.source?.dispose()
+    pane.source?.dispose?.()
     pane.source = null
     pane.slide?.dispose()
     pane.slide = null
@@ -671,6 +675,13 @@ export const mountNvSlideView = (
   ): void => {
     const slide = pane.slide
     if (!slide) return
+    if (
+      pane.element.dataset.colorModel === 'rgb' ||
+      pane.element.dataset.colorModel === 'label'
+    ) {
+      delete pane.element.dataset.window
+      return
+    }
     const { calMin, calMax } = windowFor(window)
     const channel = slide.channels[0]
     if (channel && (channel.calMin !== calMin || channel.calMax !== calMax)) {
@@ -689,13 +700,22 @@ export const mountNvSlideView = (
     pane.generation += 1
     if (!ensureRenderer(pane)) return
 
-    const source = new VolumePlaneSource(ready.source, {
+    const colorModel: ColorModel =
+      (ready.colorModel === 'rgb' || ready.colorModel === 'label') &&
+      ready.source.fetchRgbaChunk
+        ? ready.colorModel
+        : 'gray'
+    const sourceOptions = {
       id: `${ready.sourceId}-${pane.definition.plane}-${identity.normalIndex}-g${pane.generation}`,
       name: `${ready.sourceName} · ${pane.definition.label} ${identity.normalIndex + 1}`,
       plane: pane.definition.plane,
       index: identity.normalIndex,
       window: ready.window,
-    })
+    }
+    const source: SlideTileSource =
+      colorModel !== 'gray'
+        ? new VolumeRgbPlaneSource(ready.source, sourceOptions)
+        : new VolumePlaneSource(ready.source, sourceOptions)
     let slide: NVSlide | null = null
     try {
       slide = NVSlide.fromSource(source, {
@@ -741,11 +761,12 @@ export const mountNvSlideView = (
       pane.status.value = ''
       pane.element.dataset.slice = String(identity.normalIndex)
       pane.element.dataset.generation = String(pane.generation)
+      pane.element.dataset.colorModel = colorModel
       applyWindow(pane, ready.window)
       requestDraw(pane)
     } catch (error) {
       slide?.dispose()
-      source.dispose()
+      source.dispose?.()
       throw error
     }
   }

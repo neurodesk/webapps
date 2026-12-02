@@ -541,11 +541,11 @@ apps:
   - id: zarro
     path: zarro
     catalog: microscopy
-    also_in: [preclinical]
+    also_in: [neuro, preclinical]
     title: ZARRo
     description: Stream, view and measure large OME-Zarr images.
     categories: [visualization]
-    keywords: [OME-Zarr, Zarr, microscopy, DANDI, multiscale, streaming, measurement, large volumes]
+    keywords: [OME-Zarr, Zarr, microscopy, DANDI, histology, NextBrain, multiscale, streaming, measurement, large volumes]
     anatomy: [any]
     modalities: [microscopy]
     inputs: [ome-zarr]

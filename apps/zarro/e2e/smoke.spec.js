@@ -162,7 +162,13 @@ function parseNiftiHeader(buffer) {
     return {
       version: 1,
       shape: [42, 44, 46].map((offset) => view.getInt16(offset, true)),
+      datatypeCode: view.getInt16(70, true),
+      bitpix: view.getInt16(72, true),
       voxelOffset: view.getFloat32(108, true),
+      sclSlope: view.getFloat32(112, true),
+      sclInter: view.getFloat32(116, true),
+      calMax: view.getFloat32(124, true),
+      calMin: view.getFloat32(128, true),
     };
   }
   if (headerSize === 540) {
@@ -171,7 +177,13 @@ function parseNiftiHeader(buffer) {
       shape: [24, 32, 40].map((offset) =>
         Number(view.getBigInt64(offset, true)),
       ),
+      datatypeCode: view.getInt16(12, true),
+      bitpix: view.getInt16(14, true),
       voxelOffset: Number(view.getBigInt64(168, true)),
+      sclSlope: view.getFloat64(176, true),
+      sclInter: view.getFloat64(184, true),
+      calMax: view.getFloat64(192, true),
+      calMin: view.getFloat64(200, true),
     };
   }
   throw new Error(`Unexpected NIfTI header size ${headerSize}`);
@@ -277,7 +289,11 @@ test("app boots", async ({ page }) => {
   await expect(page.locator(".nd-imaging-workspace")).toBeVisible();
   await expect(page.locator("#nv-canvas")).toBeVisible();
   await expect(page.locator("#source")).toHaveValue("custom");
-  await expect(page.locator("#source option")).toHaveText(["DANDI Archive", "OME-Zarr URL"]);
+  await expect(page.locator("#source option")).toHaveText([
+    "DANDI Archive",
+    "NextBrain human hemisphere",
+    "OME-Zarr URL",
+  ]);
   await expect(page.getByText("DANDI LEC SPIM example", { exact: true })).toHaveCount(0);
   await expect(page.locator("#dandiArchiveControl")).toBeHidden();
   await expect(page.locator("#zarrUrlControl")).toBeVisible();
@@ -1927,4 +1943,197 @@ test("zoom control represents OME-Zarr levels directly", async ({ page }) => {
   await expect(page.locator("#activeLevel")).toHaveText("L5");
   await expect(page.locator("#visibleLevel")).toHaveText("L5");
   await expect(page.locator("#zoomValue")).toHaveText("L5");
+});
+
+async function readAxialRgbPixelStats(page) {
+  return page.locator('[data-plane="axial"] canvas').evaluate((canvas) => {
+    const gl = canvas.getContext('webgl2');
+    if (!gl) return { colored: 0, nonZero: 0 };
+    const w = canvas.width;
+    const h = canvas.height;
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let colored = 0;
+    let nonZero = 0;
+    for (let i = 0; i < pixels.length; i += 16) {
+      const r = pixels[i];
+      const g = pixels[i + 1];
+      const b = pixels[i + 2];
+      if (r > 30 || g > 30 || b > 30) nonZero++;
+      if (Math.abs(r - g) > 20 || Math.abs(r - b) > 20) colored++;
+    }
+    return { colored, nonZero };
+  });
+}
+
+test('NextBrain H&E OME-Zarr v3 example renders true RGB in NVSlide, enters 3D render, and exports RGB24 NIfTI', async ({ page }) => {
+  test.setTimeout(180_000);
+  const pageErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto('./');
+  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-overview');
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await expect(page.locator('#nvslideView')).toBeVisible();
+  const axialPane = page.locator('[data-plane="axial"]');
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb');
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
+  await expect(page.locator('#colormap')).toBeDisabled();
+  await expect(page.locator('#windowLevel')).toBeDisabled();
+  await expect(page.locator('#windowWidth')).toBeDisabled();
+
+  // Sample rendered pixels from the axial NVSlide WebGL canvas and verify true colour (R != G)
+  await expect.poll(async () => {
+    const s = await readAxialRgbPixelStats(page);
+    return s.colored > 20 && s.nonZero > 20;
+  }, { timeout: 30_000 }).toBe(true);
+
+  await openTools(page);
+  await expect(page.locator('#downloadNifti')).toBeEnabled();
+  const pending = page.waitForEvent('download');
+  await page.locator('#downloadNifti').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/\.nii$/);
+  const bytes = await readDownload(download);
+  const header = parseNiftiHeader(bytes);
+  expect(header.datatypeCode).toBe(128);
+  expect(header.bitpix).toBe(24);
+  const voxelCount = header.shape[0] * header.shape[1] * header.shape[2];
+  expect(bytes.byteLength - header.voxelOffset).toBe(voxelCount * 3);
+  let hasColoredVoxel = false;
+  for (let i = header.voxelOffset; i + 2 < bytes.byteLength; i += 3) {
+    if (Math.abs(bytes[i] - bytes[i + 1]) > 20) {
+      hasColoredVoxel = true;
+      break;
+    }
+  }
+  expect(hasColoredVoxel).toBe(true);
+
+  // Switch loaded RGB volume to 3D Render and verify crop bricks stream with a live read session
+  if (!await page.locator('#navigationPanel').evaluate((panel) => panel.open)) {
+    await page.locator('#navigationPanel > summary').click();
+  }
+  await page.locator('#layout').selectOption('4');
+  await expect(page.locator('#nvslideView')).toBeHidden();
+  await expect(page.locator('#nv-canvas')).toBeVisible();
+  await expect.poll(async () => {
+    const val = await page.locator('#nv-canvas').getAttribute('data-stream-resident');
+    return Number(val ?? '0');
+  }, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect(pageErrors).toEqual([]);
+});
+
+test('NextBrain source loads live sharded Zarr v3 H&E, LUT labels, and aligned PD MRI with calibrated export and share link', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('./?source=nextbrain');
+  await expect(page.locator('#nextbrainControl')).toBeVisible();
+  await expect(page.locator('#nextbrainSubject option')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Load volume' }).click();
+
+  await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(4, { timeout: 60_000 });
+  const axialPane = page.locator('[data-plane="axial"]');
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+  await expect(page.locator('#colormap')).toBeDisabled();
+
+  // Switch to Anatomical labels (NGFF 0.5 labels/aparc) and verify LUT colour rendering
+  await page.getByRole('button', { name: /Show Case 1 — Anatomical labels stain layer/ }).click();
+  await expect(axialPane).toHaveAttribute('data-color-model', 'label', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+  await expect(page.locator('#windowLevel')).toBeDisabled();
+  await expect.poll(async () => {
+    const s = await readAxialRgbPixelStats(page);
+    return s.colored > 20 && s.nonZero > 20;
+  }, { timeout: 30_000 }).toBe(true);
+
+  // Switch to the registered Ex vivo PD MRI layer and verify grayscale GPU windowing returns
+  await page.getByRole('button', { name: /Show Case 1 — Ex vivo PD MRI stain layer/ }).click();
+  await expect(axialPane).toHaveAttribute('data-color-model', 'gray', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+  await expect(page.locator('#windowLevel')).toBeEnabled();
+  await expect(page.locator('#windowWidth')).toBeEnabled();
+
+  // Export PD MRI at coarsest overview level and verify scaled cal_min/cal_max match scl_slope
+  await openTools(page);
+  const pdLevelOptions = await page.locator('#niftiLevel option').all();
+  const coarsestVal = await pdLevelOptions.at(-1).getAttribute('value');
+  await page.locator('#niftiLevel').selectOption(coarsestVal);
+  const pdDownloadPromise = page.waitForEvent('download');
+  await page.locator('#downloadNifti').click();
+  const pdDownload = await pdDownloadPromise;
+  const pdBytes = await readDownload(pdDownload);
+  const pdHeader = parseNiftiHeader(pdBytes);
+  expect(pdHeader.sclSlope).toBeGreaterThan(0);
+  expect(pdHeader.sclSlope).toBeLessThan(0.05);
+  expect(pdHeader.calMax).toBeGreaterThan(0);
+  expect(pdHeader.calMax).toBeLessThan(500);
+
+  // Changing the pending donor selector without clicking Load must NOT corrupt the share link
+  await page.locator('#nextbrainSubject').selectOption('sub-02');
+  const shareUrl = await createShareUrl(page);
+  const params = await decodedShareParams(shareUrl);
+  expect(params.get('source')).toBe('nextbrain');
+  expect(params.get('nextbrainSubject')).toBe('sub-01');
+  expect(params.get('layers')).toContain('sub-01_stain-HE.ome.zarr/labels/aparc');
+
+  // Reopen the share link and verify Case 1 and active PD layer are restored
+  await page.goto(shareUrl);
+  await expect(page.locator('#nextbrainSubject')).toHaveValue('sub-01', { timeout: 60_000 });
+  await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: /Show Case 1 — Ex vivo PD MRI stain layer/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('NextBrain rapid donor switch disposes superseded donor and RGB mosaics are rejected', async ({ page }) => {
+  test.setTimeout(120_000);
+  let releaseSub01;
+  const sub01Held = new Promise((resolve) => {
+    releaseSub01 = resolve;
+  });
+  let sub01Intercepted = false;
+
+  const sub01MetaMatcher = (url) =>
+    url.href.includes('sub-01_stain-HE.ome.zarr') &&
+    url.pathname.endsWith('/zarr.json');
+  await page.context().route(sub01MetaMatcher, async (route) => {
+    sub01Intercepted = true;
+    await sub01Held;
+    await route.continue().catch(() => {});
+  });
+
+  await page.goto('./?source=nextbrain');
+  await page.locator('#nextbrainSubject').selectOption('sub-01');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect.poll(() => sub01Intercepted, { timeout: 15_000 }).toBe(true);
+
+  // Switch to Case 2 while Case 1 metadata is still pending
+  await page.locator('#nextbrainSubject').selectOption('sub-02');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+
+  const axialPane = page.locator('[data-plane="axial"]');
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+
+  // Now release the superseded Case 1 request and wait briefly
+  releaseSub01();
+  await page.waitForTimeout(1000);
+
+  await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(4);
+  await expect(page.locator('#stainLayers')).toContainText('Case 2 — H&E histology');
+  await expect(page.locator('#stainLayers')).not.toContainText('Case 1');
+  // Verify NiiVue holds only a single volume at opacity 1 (no orphan superseded donor)
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-niivue-volume-opacities', '1');
+  const loadedLayers = await page.locator('#nv-canvas').getAttribute('data-loaded-stain-layers');
+  expect((loadedLayers ?? '').split(',').filter(Boolean)).toHaveLength(1);
+  await expect(page.locator('#status')).toContainText('Case 2');
+
+  // Verify two translated RGB stores in one custom layer are rejected cleanly rather than downloading broken NIfTI
+  await page.context().unroute(sub01MetaMatcher);
+  const rgbUrlA = 'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/';
+  const rgbUrlB = 'https://huggingface.co/datasets/neurodeskorg/nextbrain-omezarr/resolve/209cb398541cbbedc5e3004c1728acc69c765bbd/sub-01/sub-01_stain-HE.ome.zarr/';
+  await page.locator('#source').selectOption('custom');
+  await page.locator('#zarrUrl').fill(rgbUrlA);
+  await page.locator('#addZarrUrl').click();
+  await page.locator('#zarrUrls input[type="url"]').nth(1).fill(rgbUrlB);
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#status')).toContainText(/grayscale OME-Zarr stores only/i, { timeout: 30_000 });
 });

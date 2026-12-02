@@ -1,0 +1,56 @@
+{
+  "repo": "neurodeskorg/nextbrain-omezarr",
+  "revision": "209cb398541cbbedc5e3004c1728acc69c765bbd",
+  "subjects": [
+    {
+      "id": "sub-01",
+      "label": "Case 1 (sub-01)",
+      "layers": [
+        { "id": "HE", "name": "Case 1 — H&E histology", "path": "sub-01/sub-01_stain-HE.ome.zarr", "colorModel": "rgb" },
+        { "id": "LFB", "name": "Case 1 — LFB histology", "path": "sub-01/sub-01_stain-LFB.ome.zarr", "colorModel": "rgb" },
+        { "id": "PD", "name": "Case 1 — Ex vivo PD MRI", "path": "sub-01/sub-01_PD.ome.zarr", "colorModel": "gray" },
+        { "id": "aparc", "name": "Case 1 — Anatomical labels", "path": "sub-01/sub-01_stain-HE.ome.zarr/labels/aparc", "colorModel": "label" }
+      ]
+    },
+    {
+      "id": "sub-02",
+      "label": "Case 2 (sub-02)",
+      "layers": [
+        { "id": "HE", "name": "Case 2 — H&E histology", "path": "sub-02/sub-02_stain-HE.ome.zarr", "colorModel": "rgb" },
+        { "id": "LFB", "name": "Case 2 — LFB histology", "path": "sub-02/sub-02_stain-LFB.ome.zarr", "colorModel": "rgb" },
+        { "id": "PD", "name": "Case 2 — Ex vivo PD MRI", "path": "sub-02/sub-02_PD.ome.zarr", "colorModel": "gray" },
+        { "id": "aparc", "name": "Case 2 — Anatomical labels", "path": "sub-02/sub-02_stain-HE.ome.zarr/labels/aparc", "colorModel": "label" }
+      ]
+    },
+    {
+      "id": "sub-03",
+      "label": "Case 3 (sub-03)",
+      "layers": [
+        { "id": "HE", "name": "Case 3 — H&E histology", "path": "sub-03/sub-03_stain-HE.ome.zarr", "colorModel": "rgb" },
+        { "id": "LFB", "name": "Case 3 — LFB histology", "path": "sub-03/sub-03_stain-LFB.ome.zarr", "colorModel": "rgb" },
+        { "id": "PD", "name": "Case 3 — Ex vivo PD MRI", "path": "sub-03/sub-03_PD.ome.zarr", "colorModel": "gray" },
+        { "id": "aparc", "name": "Case 3 — Anatomical labels", "path": "sub-03/sub-03_stain-HE.ome.zarr/labels/aparc", "colorModel": "label" }
+      ]
+    },
+    {
+      "id": "sub-04",
+      "label": "Case 4 (sub-04)",
+      "layers": [
+        { "id": "HE", "name": "Case 4 — H&E histology", "path": "sub-04/sub-04_stain-HE.ome.zarr", "colorModel": "rgb" },
+        { "id": "LFB", "name": "Case 4 — LFB histology", "path": "sub-04/sub-04_stain-LFB.ome.zarr", "colorModel": "rgb" },
+        { "id": "PD", "name": "Case 4 — Ex vivo PD MRI", "path": "sub-04/sub-04_PD.ome.zarr", "colorModel": "gray" },
+        { "id": "aparc", "name": "Case 4 — Anatomical labels", "path": "sub-04/sub-04_stain-HE.ome.zarr/labels/aparc", "colorModel": "label" }
+      ]
+    },
+    {
+      "id": "sub-05",
+      "label": "Case 5 (sub-05)",
+      "layers": [
+        { "id": "HE", "name": "Case 5 — H&E histology", "path": "sub-05/sub-05_stain-HE.ome.zarr", "colorModel": "rgb" },
+        { "id": "LFB", "name": "Case 5 — LFB histology", "path": "sub-05/sub-05_stain-LFB.ome.zarr", "colorModel": "rgb" },
+        { "id": "PD", "name": "Case 5 — Ex vivo PD MRI", "path": "sub-05/sub-05_PD.ome.zarr", "colorModel": "gray" },
+        { "id": "aparc", "name": "Case 5 — Anatomical labels", "path": "sub-05/sub-05_stain-HE.ome.zarr/labels/aparc", "colorModel": "label" }
+      ]
+    }
+  ]
+}

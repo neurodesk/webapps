@@ -90,5 +90,57 @@
     "automation": {
       "unavailable": "Its files are the chunks of an OME-Zarr store that the page assembles itself; the tools fill file inputs and open-url needs the address of a whole store."
     }
+  },
+  {
+    "id": "nextbrain-he-overview",
+    "label": "NextBrain Case 1 H&E histology (overview)",
+    "description": "True-colour 3D H&E human hemisphere overview from NextBrain (OpenNeuro ds007677), 1.6 mm and 3.2 mm OME-Zarr v3.",
+    "expectedResult": "Inspect the hemisphere in true-colour RGB across orthogonal planes and export the field of view as an RGB24 NIfTI.",
+    "sourceUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/",
+    "files": [
+      {
+        "role": "zarr",
+        "name": "zarr.json",
+        "path": "zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/zarr.json",
+        "sha256": "66031ad41ef9a47fb71b8855df3e5b16b137cbfe377b6234a861bad9e29b4c59",
+        "bytes": 5296
+      },
+      {
+        "role": "zarr",
+        "name": "0-zarr.json",
+        "path": "0/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/0/zarr.json",
+        "sha256": "388a0d4f05d7c67cc8df41f8ea6e5d96440a4bd0b256374a5c1c96ec209a71c2",
+        "bytes": 650
+      },
+      {
+        "role": "zarr",
+        "name": "0-c-0-0-0-0",
+        "path": "0/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/0/c/0/0/0/0",
+        "sha256": "7f9a5288334ad633adcddfc66246c0bf44e9e3eb83276906787bc54a0c6dab4a",
+        "bytes": 448822
+      },
+      {
+        "role": "zarr",
+        "name": "1-zarr.json",
+        "path": "1/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/1/zarr.json",
+        "sha256": "6bb07a214266c08559092175e540d54159c4ed32b029cfb774b62322271fe634",
+        "bytes": 648
+      },
+      {
+        "role": "zarr",
+        "name": "1-c-0-0-0-0",
+        "path": "1/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/1/c/0/0/0/0",
+        "sha256": "5a4583d52d19781b9569abcd0404d971510289388a9408a33bf17f97fa66e67c",
+        "bytes": 66151
+      }
+    ],
+    "automation": {
+      "unavailable": "Its files are the chunks of an OME-Zarr store that the page assembles itself; the tools fill file inputs and open-url needs the address of a whole store."
+    }
   }
 ]

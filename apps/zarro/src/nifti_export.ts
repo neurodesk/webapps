@@ -26,6 +26,8 @@ export interface NiftiHeaderOptions {
   numBitsPerVoxel: number
   calMin: number
   calMax: number
+  sclSlope?: number
+  sclInter?: number
   description?: string
   version?: NiftiVersion
 }
@@ -150,8 +152,8 @@ function writeNifti1Header(options: NiftiHeaderOptions): Uint8Array {
     view.setFloat32(76 + index * 4, pixDims[index] ?? 1, littleEndian)
   }
   view.setFloat32(108, NIFTI1_HEADER_BYTES, littleEndian)
-  view.setFloat32(112, 1, littleEndian)
-  view.setFloat32(116, 0, littleEndian)
+  view.setFloat32(112, options.sclSlope ?? 1, littleEndian)
+  view.setFloat32(116, options.sclInter ?? 0, littleEndian)
   view.setUint8(123, 10)
   view.setFloat32(124, options.calMax, littleEndian)
   view.setFloat32(128, options.calMin, littleEndian)
@@ -196,8 +198,8 @@ function writeNifti2Header(options: NiftiHeaderOptions): Uint8Array {
     view.setFloat64(104 + index * 8, pixDims[index] ?? 1, littleEndian)
   }
   view.setBigInt64(168, BigInt(NIFTI2_HEADER_BYTES), littleEndian)
-  view.setFloat64(176, 1, littleEndian)
-  view.setFloat64(184, 0, littleEndian)
+  view.setFloat64(176, options.sclSlope ?? 1, littleEndian)
+  view.setFloat64(184, options.sclInter ?? 0, littleEndian)
   view.setFloat64(192, options.calMax, littleEndian)
   view.setFloat64(200, options.calMin, littleEndian)
   writeText(output, 240, 80, options.description ?? 'ZARRo OME-Zarr export')

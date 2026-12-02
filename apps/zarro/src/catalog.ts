@@ -1,14 +1,14 @@
-export type OmezarrSourceId = 'dandi' | 'custom'
+export type OmezarrSourceId = 'dandi' | 'nextbrain' | 'custom'
 
 const DEFAULT_SOURCE: OmezarrSourceId = 'dandi'
 
-// DANDI is a neuroscience archive; other catalogues open on a plain OME-Zarr URL.
+// DANDI is a neuroscience archive; microscopy opens on the curated NextBrain human histology atlas.
 const CATALOG_DEFAULT_SOURCES: Readonly<Record<string, OmezarrSourceId>> = {
-  microscopy: 'custom',
+  microscopy: 'nextbrain',
 }
 
 export function isOmezarrSourceId(value: string): value is OmezarrSourceId {
-  return value === 'dandi' || value === 'custom'
+  return value === 'dandi' || value === 'nextbrain' || value === 'custom'
 }
 
 export function hostingCatalog(doc: Document): string | null {

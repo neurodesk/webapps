@@ -11,8 +11,8 @@ test('reads the catalogue that hosts the page, if any', () => {
   assert.equal(hostingCatalog(page({})), null)
 })
 
-test('opens on an OME-Zarr URL on the microscopy catalogue', () => {
-  assert.equal(initialSource(null, 'microscopy'), 'custom')
+test('opens on NextBrain human hemispheres on the microscopy catalogue', () => {
+  assert.equal(initialSource(null, 'microscopy'), 'nextbrain')
 })
 
 test('opens on DANDI everywhere else', () => {
@@ -23,11 +23,12 @@ test('opens on DANDI everywhere else', () => {
 
 test('a source named in the link wins over the catalogue default', () => {
   assert.equal(initialSource('dandi', 'microscopy'), 'dandi')
+  assert.equal(initialSource('nextbrain', 'neuro'), 'nextbrain')
   assert.equal(initialSource('custom', null), 'custom')
   assert.equal(initialSource('custom', 'neuro'), 'custom')
 })
 
 test('an unknown requested source falls back to the catalogue default', () => {
-  assert.equal(initialSource('synthetic', 'microscopy'), 'custom')
+  assert.equal(initialSource('synthetic', 'microscopy'), 'nextbrain')
   assert.equal(initialSource('', null), 'dandi')
 })
