@@ -15,7 +15,6 @@
     "@neurodesk/stardist": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.33",
-    "clipper-lib": "6.4.2",
     "fast-png": "8.0.0",
     "onnxruntime-web": "1.29.0"
   },

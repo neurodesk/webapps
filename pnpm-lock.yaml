@@ -1855,9 +1855,6 @@ importers:
       '@niivue/niivue':
         specifier: 1.0.0-rc.33
         version: 1.0.0-rc.33
-      clipper-lib:
-        specifier: 6.4.2
-        version: 6.4.2
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
