@@ -21,9 +21,23 @@
             <span>Source</span>
             <select id="source">
               <option value="dandi" selected>DANDI Archive</option>
+              <option value="nextbrain">NextBrain human hemisphere</option>
               <option value="custom">OME-Zarr URL</option>
             </select>
           </label>
+
+          <div class="field" id="nextbrainControl" hidden>
+            <label class="field" for="nextbrainSubject">
+              <span>Hemisphere <span class="nd-info-icon" tabindex="0" aria-label="About NextBrain hemispheres">i<span class="nd-info-tooltip">Loads aligned 3D H&amp;E, LFB histology and ex vivo PD MRI layers from Hugging Face OME-Zarr v3.</span></span></span>
+              <select id="nextbrainSubject">
+                <option value="sub-01" selected>Case 1 (sub-01)</option>
+                <option value="sub-02">Case 2 (sub-02)</option>
+                <option value="sub-03">Case 3 (sub-03)</option>
+                <option value="sub-04">Case 4 (sub-04)</option>
+                <option value="sub-05">Case 5 (sub-05)</option>
+              </select>
+            </label>
+          </div>
 
           <div class="field" id="dandiArchiveControl">
             <details class="dandi-browser" open>
@@ -191,7 +205,7 @@
           </summary>
 
           <label class="field" for="colormap">
-            <span>Colour map</span>
+            <span>Colour map <span class="nd-info-icon" tabindex="0" aria-label="About colour display">i<span class="nd-info-tooltip">True-colour RGB histology renders directly in the NVSlide layout and uses luminance in 3D/NiiVue layouts.</span></span></span>
             <select id="colormap">
               <option value="gray" selected>Gray</option>
               <option value="viridis">Viridis</option>

@@ -31,6 +31,25 @@ import { AbortableTaskPool } from './abortable_task_pool'
 import { getBackendFromUrl } from './backend'
 import { hostingCatalog, initialSource, type OmezarrSourceId } from './catalog'
 import {
+  nextbrainSubjectForStoreUrl,
+  nextbrainSubjects,
+  nextbrainViewerLayers,
+} from './nextbrain_catalog'
+import {
+  detectOmezarrColorModel,
+  labelIdsToRgba,
+  parseImageLabelLut,
+  rgbPlanesToLuminance,
+  rgbPlanesToRgb24,
+  rgbPlanesToRgba,
+  type ColorModel,
+  type ImageLabelMetadata,
+  type LabelColorTable,
+  type NgffAxisMetadata,
+  type OmeroMetadata,
+} from './rgb_omezarr'
+import type { RgbaPlaneChunkSource } from './volume_plane_source'
+import {
   decodeCompactShareState,
   encodeCompactShareState,
 } from './compact_share_state.ts'
@@ -221,14 +240,24 @@ interface NgffDataset {
 
 interface NgffMultiscale {
   datasets?: NgffDataset[]
-  axes?: Array<{ unit?: string }>
+  axes?: NgffAxisMetadata[]
   coordinateTransformations?: NgffCoordinateTransform[]
 }
 
 interface OmezarrRootAttributes {
   multiscales?: NgffMultiscale[]
+  omero?: OmeroMetadata
+  'image-label'?: ImageLabelMetadata
   ome?: {
     multiscales?: NgffMultiscale[]
+    omero?: OmeroMetadata
+    'image-label'?: ImageLabelMetadata
+  }
+  nextbrain?: {
+    intensity_quantization?: {
+      slope?: number
+      intercept?: number
+    }
   }
 }
 
@@ -250,6 +279,8 @@ interface LoadedSourceBase {
   spacing: Shape3
   crosshairSpacing: Shape3
   dtype: SupportedDtype
+  colorModel: ColorModel
+  intensityScale?: { slope: number; intercept: number }
   datatypeCode: number
   numBitsPerVoxel: number
   defaultWindow: DisplayWindow
@@ -271,6 +302,7 @@ interface OmezarrSource extends LoadedSourceBase {
   baseLevel: number
   levels: OmezarrLevel[]
   decodedCache: DecodedChunkCache
+  labelLut?: LabelColorTable
 }
 
 interface OmezarrLevel {
@@ -425,6 +457,8 @@ const els = {
   addZarrUrl: el<HTMLButtonElement>('addZarrUrl'),
   newCustomLayer: el<HTMLButtonElement>('newCustomLayer'),
   dandiArchiveControl: el<HTMLDivElement>('dandiArchiveControl'),
+  nextbrainControl: el<HTMLDivElement>('nextbrainControl'),
+  nextbrainSubject: el<HTMLSelectElement>('nextbrainSubject'),
   zarrUrlControl: el<HTMLDivElement>('zarrUrlControl'),
   dandisetId: el<HTMLInputElement>('dandisetId'),
   dandiVersion: el<HTMLInputElement>('dandiVersion'),
@@ -536,9 +570,13 @@ function reportViewerActionError(error: unknown): void {
 }
 
 function emptySourceMessage(): string {
-  return els.source.value === 'dandi'
-    ? 'Search DANDI and select an OME-Zarr asset, then press Load volume'
-    : 'Add an OME-Zarr store URL, then press Load volume'
+  if (els.source.value === 'dandi') {
+    return 'Search DANDI and select an OME-Zarr asset, then press Load volume'
+  }
+  if (els.source.value === 'nextbrain') {
+    return 'Choose a NextBrain hemisphere, then press Load volume'
+  }
+  return 'Add an OME-Zarr store URL, then press Load volume'
 }
 
 function showEmptyState(message: string): void {
@@ -552,7 +590,7 @@ els.cancelButton.addEventListener('click', () => statusCancel?.())
 let nv: NiiVue | null = null
 let activeSource: LoadedSource | null = null
 let activeReadSession: ZarrReadSession | null = null
-let activeChunkSource: ChunkedVolumeSource | null = null
+let activeChunkSource: RgbaPlaneChunkSource | null = null
 let chunkPlan: ChunkPlan | null = null
 let chunkedVolume: NVChunkedVolume | null = null
 let nvSlideView: NvSlideViewHandle | null = null
@@ -563,6 +601,9 @@ let displayedCrosshairPath = ''
 let shouldInitializeCustomSource = true
 let stainLayers: StainLayer[] = []
 let activeStainLayerId: string | null = null
+let committedNextbrainSubject: string | null = null
+let sceneEpoch = 0
+let sceneAbortController = new AbortController()
 let requestedBaseLevel: number | null = null
 let fixedZarrLevel: number | null = null
 let focusFraction: Shape3 = [0.5, 0.5, 0.5]
@@ -606,7 +647,7 @@ interface StainLayerRuntime {
   source: OmezarrSource | OmezarrMosaicSource
   readSession: ZarrReadSession
   chunkedVolume: NVChunkedVolume
-  chunkSource: ChunkedVolumeSource
+  chunkSource: RgbaPlaneChunkSource
   detailLevel: number
   lastAdaptiveRequestKey: string | null
 }
@@ -951,6 +992,19 @@ function selectedExportGeometry(source: LoadedSource): ExportGeometry {
   }
 }
 
+function exportNiftiFormat(source: LoadedSource): {
+  datatypeCode: number
+  numBitsPerVoxel: number
+} {
+  if (source.colorModel === 'rgb') {
+    return { datatypeCode: 128, numBitsPerVoxel: 24 }
+  }
+  return {
+    datatypeCode: source.datatypeCode,
+    numBitsPerVoxel: source.numBitsPerVoxel,
+  }
+}
+
 function exportByteLength(source: LoadedSource): number {
   return geometryByteLength(source, selectedExportGeometry(source))
 }
@@ -959,7 +1013,7 @@ function geometryByteLength(
   source: LoadedSource,
   geometry: ExportGeometry,
 ): number {
-  return niftiImageBytes(geometry.shape, source.numBitsPerVoxel)
+  return niftiImageBytes(geometry.shape, exportNiftiFormat(source).numBitsPerVoxel)
 }
 
 function syncNiftiLevelControl(source: LoadedSource | null): void {
@@ -1078,7 +1132,10 @@ function syncDownloadControl(): void {
   }
   const bytes = exportByteLength(source)
   const geometry = selectedExportGeometry(source)
-  const fileBytes = niftiFileBytes(geometry.shape, source.numBitsPerVoxel)
+  const fileBytes = niftiFileBytes(
+    geometry.shape,
+    exportNiftiFormat(source).numBitsPerVoxel,
+  )
   const version = niftiVersionForShape(geometry.shape)
   const levelLabel = geometry.levelIndex !== null ? ` L${geometry.levelIndex}` : ''
   const layerName = activeStainLayer()?.name ?? source.name
@@ -1198,10 +1255,35 @@ function commitAppliedWindow(
   syncNvSlideView()
 }
 
+function isDirectColorModel(model: ColorModel | undefined): boolean {
+  return model === 'rgb' || model === 'label'
+}
+
+function syncDisplayControlsForSource(source: LoadedSource | null): void {
+  const colorModel = source?.colorModel
+  const isDirectColor = isDirectColorModel(colorModel)
+  const nvSlideActive = nvSlideLayoutActive()
+  els.colormap.disabled = isDirectColor || nvSlideActive
+  els.colormap.title =
+    colorModel === 'rgb'
+      ? 'RGB volumes render in true colour.'
+      : colorModel === 'label'
+        ? 'Anatomical labels render with their colour table.'
+        : nvSlideActive
+          ? 'NVSlide currently uses grayscale windowing.'
+          : ''
+  els.windowLevel.disabled = isDirectColor
+  els.windowWidth.disabled = isDirectColor
+  els.windowMin.disabled = isDirectColor
+  els.windowMax.disabled = isDirectColor
+  if (isDirectColor) els.autoContrast.disabled = true
+}
+
 function prepareAutoWindow(source: LoadedSource): void {
   autoWindowSession = null
   els.autoContrast.disabled = true
-  if (source.kind === 'synthetic') return
+  syncDisplayControlsForSource(source)
+  if (source.kind === 'synthetic' || isDirectColorModel(source.colorModel)) return
   const currentWindow = parseWindow(source.defaultWindow)
   const automatic = isGenericDtypeWindow(source.dtype, currentWindow)
   const contrast: AutoContrastState = {
@@ -1224,6 +1306,7 @@ function observeChunkForAutoWindow(
   source: OmezarrSource | OmezarrMosaicSource,
   bytes: Uint8Array,
 ): void {
+  if (isDirectColorModel(source.colorModel)) return
   const contrast = autoContrastStates.get(source)
   if (!contrast) return
   const estimated = contrast.estimator.observe(bytes)
@@ -1491,8 +1574,11 @@ function activateStainRuntime(runtime: StainLayerRuntime): void {
   const win = windowForStainRuntime(runtime)
   runtime.source.defaultWindow = win
   setWindowControls(win, runtime.source.dtype)
-  els.autoContrast.disabled = !autoContrastStates.get(runtime.source)?.window
+  els.autoContrast.disabled =
+    isDirectColorModel(runtime.source.colorModel) ||
+    !autoContrastStates.get(runtime.source)?.window
   els.colormap.value = runtime.chunkedVolume.volume.colormap ?? 'gray'
+  syncDisplayControlsForSource(runtime.source)
   syncZarrLevelControl()
   syncActiveLodIndicator(chunkPlan)
   syncViewControls()
@@ -1774,6 +1860,12 @@ function setCustomStoreUrls(urls: string[]): void {
   syncUrlRowControls()
 }
 
+const STAIN_SOURCE_LABELS: Record<OmezarrSourceId, string> = {
+  dandi: 'DANDI',
+  nextbrain: 'NextBrain',
+  custom: 'Custom URL',
+}
+
 function renderStainLayers(): void {
   els.stainLayers.replaceChildren()
   els.stainLayersControl.hidden = stainLayers.length === 0
@@ -1792,7 +1884,10 @@ function renderStainLayers(): void {
     const name = document.createElement('strong')
     name.textContent = layer.name
     const metadata = document.createElement('small')
-    metadata.textContent = `${layer.storeUrls.length} translated chunk${layer.storeUrls.length === 1 ? '' : 's'} · ${layer.source === 'dandi' ? 'DANDI' : 'Custom URL'}`
+    metadata.textContent =
+      layer.source === 'nextbrain'
+        ? STAIN_SOURCE_LABELS.nextbrain
+        : `${layer.storeUrls.length} translated chunk${layer.storeUrls.length === 1 ? '' : 's'} · ${STAIN_SOURCE_LABELS[layer.source]}`
     select.append(name, metadata)
     select.addEventListener('click', () => {
       selectStainLayer(layer.id, true).catch(reportViewerActionError)
@@ -1822,13 +1917,29 @@ async function loadSelectedStainLayerRuntime(
   const pending = stainLayerRuntimeLoads.get(id)
   if (pending) return pending
 
+  const dispatchEpoch = sceneEpoch
+  const targetLayer = stainLayers.find((layer) => layer.id === id)
+  if (!targetLayer) return null
+  const targetStoreUrls = [...targetLayer.storeUrls]
+  const targetLayerName = targetLayer.name
+
   const load = (async () => {
     stainLayerSceneMutationDepth++
     try {
       await waitForAdaptiveLodIdle()
+      if (dispatchEpoch !== sceneEpoch) return null
       if (stainLayerRuntimes.size > 0) await waitForStainLayerUploads()
+      if (dispatchEpoch !== sceneEpoch) return null
       await applyCurrentStainLayerVisibility(id)
-      await reloadVolume({ reloadSource: true, preserveView: true, signal })
+      await reloadVolume({
+        reloadSource: true,
+        preserveView: true,
+        signal,
+        dispatchEpoch,
+        targetLayerId: id,
+        targetStoreUrls,
+        targetLayerName,
+      })
       return stainLayerRuntimes.get(id) ?? null
     } finally {
       stainLayerSceneMutationDepth--
@@ -1856,6 +1967,9 @@ function syncControlsToActiveLayer(): void {
   if (layer.source === 'custom') {
     els.customStainName.value = layer.name
     setCustomStoreUrls(layer.storeUrls)
+  } else if (layer.source === 'nextbrain' && layer.storeUrls[0]) {
+    const subjectId = nextbrainSubjectForStoreUrl(layer.storeUrls[0])
+    if (subjectId) els.nextbrainSubject.value = subjectId
   }
   renderSelectedDandiStores()
   syncSourceControls()
@@ -2300,6 +2414,7 @@ function customStoreName(rawUrl: string): string {
 function syncSourceControls(): void {
   const isOmezarr = currentSourceKind() === 'omezarr'
   const isDandi = els.source.value === 'dandi'
+  const isNextbrain = els.source.value === 'nextbrain'
   if (!isOmezarr) {
     els.activeLevel.value = ''
     els.activeLevel.removeAttribute('data-levels')
@@ -2310,8 +2425,9 @@ function syncSourceControls(): void {
     setActiveLodLoading()
   }
   els.dandiArchiveControl.hidden = !isDandi
+  els.nextbrainControl.hidden = !isNextbrain
   els.zarrUrlControl.hidden = els.source.value !== 'custom'
-  els.clearDandiSelection.hidden = !isDandi
+  els.clearDandiSelection.hidden = !isDandi && !isNextbrain
   els.clearDandiSelection.disabled = stainLayers.length === 0
   els.dandiSelectedStores.hidden =
     !isDandi || activeStainLayer()?.source !== 'dandi'
@@ -2356,24 +2472,91 @@ function setDefaultWindowForSelectedSource(): void {
   }
 }
 
+function populateNextbrainSubjects(): void {
+  const subjects = nextbrainSubjects()
+  els.nextbrainSubject.replaceChildren(
+    ...subjects.map((subject) => new Option(subject.label, subject.id)),
+  )
+}
+
+function sanitizeParsedLayers(layers: StainLayer[]): StainLayer[] {
+  return layers.map((layer) => {
+    if (layer.source !== 'nextbrain') return layer
+    const allNextbrain =
+      layer.storeUrls.length > 0 &&
+      layer.storeUrls.every((url) => nextbrainSubjectForStoreUrl(url) !== null)
+    return allNextbrain ? layer : { ...layer, source: 'custom' }
+  })
+}
+
+function committedNextbrainSubjectFromLayers(): string | null {
+  for (const layer of stainLayers) {
+    if (layer.source !== 'nextbrain') continue
+    const subjectId = layer.storeUrls[0]
+      ? nextbrainSubjectForStoreUrl(layer.storeUrls[0])
+      : null
+    if (subjectId) return subjectId
+  }
+  return null
+}
+
 function initControlsFromUrl(params: URLSearchParams): void {
-  els.source.value = initialSource(params.get('source'), hostingCatalog(document))
+  populateNextbrainSubjects()
+  const explicitSource = params.get('source')
+  const storeUrls = params.getAll('url').filter(Boolean)
   const layerPayload = params.get('layers')
-  stainLayers = parseStainLayers(layerPayload)
+  stainLayers = sanitizeParsedLayers(parseStainLayers(layerPayload))
   activeStainLayerId = params.get('activeLayer')
   if (!stainLayers.some(({ id }) => id === activeStainLayerId)) {
     activeStainLayerId = stainLayers[0]?.id ?? null
   }
-  const storeUrls = params.getAll('url').filter(Boolean)
+  if (!explicitSource && stainLayers.length === 0 && storeUrls.length > 0) {
+    // Legacy URL-only links (without ?source=) always open as Custom URL rather
+    // than being classified as the catalogue's default curated source.
+    els.source.value = 'custom'
+  } else {
+    els.source.value = initialSource(explicitSource, hostingCatalog(document))
+  }
+  const requestedSubject = params.get('nextbrainSubject')
+  if (
+    requestedSubject &&
+    nextbrainSubjects().some((subject) => subject.id === requestedSubject)
+  ) {
+    els.nextbrainSubject.value = requestedSubject
+    committedNextbrainSubject = requestedSubject
+  }
   if (stainLayers.length === 0 && storeUrls.length > 0) {
-    const source = els.source.value === 'dandi' ? 'dandi' : 'custom'
+    const allNextbrain = storeUrls.every(
+      (url) => nextbrainSubjectForStoreUrl(url) !== null,
+    )
+    const source: OmezarrSourceId =
+      els.source.value === 'dandi'
+        ? 'dandi'
+        : els.source.value === 'nextbrain' && allNextbrain
+          ? 'nextbrain'
+          : 'custom'
+    if (els.source.value === 'nextbrain' && !allNextbrain) {
+      els.source.value = 'custom'
+    }
     const result = addStainLayer([], {
-      name: source === 'dandi' ? 'DANDI stain' : customStoreName(storeUrls[0]!),
+      name:
+        source === 'dandi'
+          ? 'DANDI stain'
+          : source === 'nextbrain'
+            ? 'NextBrain layer'
+            : customStoreName(storeUrls[0]!),
       source,
       storeUrls,
     })
     stainLayers = result.layers
     activeStainLayerId = result.layer.id
+  }
+  const layersSubject = committedNextbrainSubjectFromLayers()
+  if (layersSubject) {
+    committedNextbrainSubject = layersSubject
+    els.nextbrainSubject.value = layersSubject
+  } else if (stainLayers.length > 0) {
+    committedNextbrainSubject = null
   }
   syncControlsToActiveLayer()
   renderStainLayers()
@@ -2467,6 +2650,13 @@ function updateUrlFromControls(): void {
     url.searchParams.delete('dandiset')
     url.searchParams.delete('dandiVersion')
     url.searchParams.delete('dandiQuery')
+  }
+  const shareNextbrainSubject =
+    committedNextbrainSubjectFromLayers() ?? committedNextbrainSubject
+  if (els.source.value === 'nextbrain' && shareNextbrainSubject) {
+    url.searchParams.set('nextbrainSubject', shareNextbrainSubject)
+  } else {
+    url.searchParams.delete('nextbrainSubject')
   }
   window.history.replaceState(null, '', url)
 }
@@ -2651,6 +2841,7 @@ async function loadSyntheticSource(): Promise<RangeSource> {
     spacing: manifest.spacing,
     crosshairSpacing: manifest.spacing,
     dtype: manifest.dtype,
+    colorModel: 'gray',
     datatypeCode: dtypeInfo.code,
     numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: { min: 24, max: 210 },
@@ -2753,11 +2944,37 @@ async function openOmezarrSource(
       )
     }
   }
+  const colorModel = detectOmezarrColorModel(
+    attrs,
+    levels.map((pyramidLevel) => pyramidLevel.array.shape),
+    dtype,
+  )
+  const labelLut =
+    colorModel === 'label' ? (parseImageLabelLut(attrs) ?? undefined) : undefined
+  const quant = attrs.nextbrain?.intensity_quantization
+  const intensityScale =
+    quant &&
+    typeof quant.slope === 'number' &&
+    Number.isFinite(quant.slope) &&
+    quant.slope > 0
+      ? {
+          slope: quant.slope,
+          intercept:
+            typeof quant.intercept === 'number' && Number.isFinite(quant.intercept)
+              ? quant.intercept
+              : 0,
+        }
+      : undefined
   const dtypeInfo = niftiDatatype(dtype)
-  const defaultWindow = isInitialCustomLoad
-    ? { min: dtypeInfo.displayMin, max: dtypeInfo.displayMax }
-    : profile.defaultWindow
-  if (isInitialCustomLoad) {
+  const defaultWindow =
+    colorModel === 'rgb'
+      ? { min: 0, max: 255 }
+      : colorModel === 'label'
+        ? { min: 0, max: Math.max(1, labelLut?.maxId ?? dtypeInfo.displayMax) }
+        : isInitialCustomLoad
+          ? { min: dtypeInfo.displayMin, max: dtypeInfo.displayMax }
+          : profile.defaultWindow
+  if (isInitialCustomLoad && !isDirectColorModel(colorModel)) {
     setWindowControls(defaultWindow, dtype)
     shouldInitializeCustomSource = false
   }
@@ -2769,6 +2986,9 @@ async function openOmezarrSource(
     spacing: finest.spacing,
     crosshairSpacing: finest.spacing,
     dtype,
+    colorModel,
+    labelLut,
+    intensityScale,
     datatypeCode: dtypeInfo.code,
     numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow,
@@ -2786,19 +3006,25 @@ async function openOmezarrSource(
 
 async function loadOmezarrSource(
   readSession: ZarrReadSession,
+  storeUrlsOverride?: readonly string[],
+  confineLayerId?: string | null,
 ): Promise<OmezarrSource | OmezarrMosaicSource> {
-  const profiles = currentStoreUrls().map(customProfile)
+  const urls = storeUrlsOverride ? [...storeUrlsOverride] : currentStoreUrls()
+  const profiles = urls.map(customProfile)
   if (profiles.length === 0) {
     throw new Error(
       els.source.value === 'dandi'
         ? 'Search DANDI and select at least one OME-Zarr asset before loading'
-        : 'Add at least one OME-Zarr store URL before loading',
+        : els.source.value === 'nextbrain'
+          ? 'Choose a NextBrain hemisphere before loading'
+          : 'Add at least one OME-Zarr store URL before loading',
     )
   }
   const decodedCache = new DecodedChunkCache(DECODED_CHUNK_CACHE_BYTES)
   const initializeWindow = shouldInitializeCustomSource
-  const active = activeStainLayer()
-  const confineTo = active ? agentLayerRoots.get(active.id) : undefined
+  const layerId =
+    confineLayerId !== undefined ? confineLayerId : activeStainLayer()?.id ?? null
+  const confineTo = layerId ? agentLayerRoots.get(layerId) : undefined
   const first = await openOmezarrSource(
     profiles[0] as OmezarrProfile,
     requestedBaseLevel,
@@ -2812,6 +3038,11 @@ async function loadOmezarrSource(
   updateUrlFromControls()
   shouldInitializeCustomSource = false
   if (profiles.length === 1) return first
+  if (first.colorModel !== 'gray') {
+    throw new Error(
+      'Translated multi-store mosaics currently support single-channel grayscale OME-Zarr stores only',
+    )
+  }
   const rest = await Promise.all(
     profiles.slice(1).map((profile) =>
       openOmezarrSource(
@@ -2831,12 +3062,26 @@ async function loadOmezarrSource(
         `Store ${source.id} uses ${source.dtype}; all translated stores must use ${first.dtype}`,
       )
     }
+    if (source.colorModel !== 'gray') {
+      throw new Error(
+        'Translated multi-store mosaics currently support single-channel grayscale OME-Zarr stores only',
+      )
+    }
     if (source.levels.length !== first.levels.length) {
       throw new Error(
         `Store ${source.id} has ${source.levels.length} pyramid levels; all translated stores must have ${first.levels.length}`,
       )
     }
   }
+  const sharedIntensityScale =
+    first.intensityScale &&
+    sources.every(
+      (source) =>
+        source.intensityScale?.slope === first.intensityScale?.slope &&
+        source.intensityScale?.intercept === first.intensityScale?.intercept,
+    )
+      ? first.intensityScale
+      : undefined
   const mosaicLevels = first.levels.map(
     (_, levelIndex): OmezarrMosaicLevel => {
       const sourceLevels = sources.map((source) => {
@@ -2894,6 +3139,8 @@ async function loadOmezarrSource(
     spacing: finest.spacing,
     crosshairSpacing: first.crosshairSpacing,
     dtype: first.dtype,
+    colorModel: 'gray',
+    intensityScale: sharedIntensityScale,
     datatypeCode: first.datatypeCode,
     numBitsPerVoxel: first.numBitsPerVoxel,
     defaultWindow: first.defaultWindow,
@@ -2913,9 +3160,11 @@ async function loadOmezarrSource(
 
 async function loadActiveSource(
   readSession: ZarrReadSession,
+  storeUrlsOverride?: readonly string[],
+  confineLayerId?: string | null,
 ): Promise<LoadedSource> {
   return currentSourceKind() === 'omezarr'
-    ? loadOmezarrSource(readSession)
+    ? loadOmezarrSource(readSession, storeUrlsOverride, confineLayerId)
     : loadSyntheticSource()
 }
 
@@ -2990,6 +3239,7 @@ async function fetchOmezarrRegion(
   level: OmezarrLevel,
   request: ChunkedVolumeFetch,
   signal?: AbortSignal,
+  channelIndex = 0,
 ): Promise<Uint8Array> {
   const [x0, y0, z0] = request.texOrigin
   const [sx, sy, sz] = request.texDims
@@ -3006,7 +3256,10 @@ async function fetchOmezarrRegion(
     return new Uint8Array(expectedBytes)
   }
   const selection: Array<number | zarr.Slice> = []
-  for (let i = 0; i < level.array.shape.length - 3; i++) selection.push(0)
+  const leadingDims = level.array.shape.length - 3
+  for (let i = 0; i < leadingDims; i++) {
+    selection.push(i === leadingDims - 1 ? channelIndex : 0)
+  }
   selection.push(zarr.slice(zStart, zEnd))
   selection.push(zarr.slice(yStart, yEnd))
   selection.push(zarr.slice(xStart, xEnd))
@@ -3040,6 +3293,20 @@ async function fetchOmezarrRegion(
     }
   }
   return padded
+}
+
+async function fetchOmezarrRgbPlanes(
+  level: OmezarrLevel,
+  request: ChunkedVolumeFetch,
+  signal?: AbortSignal,
+): Promise<[Uint8Array, Uint8Array, Uint8Array]> {
+  const planeRequest: ChunkedVolumeFetch = { ...request, bytesPerVoxel: 1 }
+  const [r, g, b] = await Promise.all([
+    fetchOmezarrRegion(level, planeRequest, signal, 0),
+    fetchOmezarrRegion(level, planeRequest, signal, 1),
+    fetchOmezarrRegion(level, planeRequest, signal, 2),
+  ])
+  return [r, g, b]
 }
 
 function mosaicRequestKey(
@@ -3139,8 +3406,45 @@ function createMosaicPyramidSource(
 function createOmezarrPyramidSource(
   source: OmezarrSource,
   readSession: ZarrReadSession,
-): ChunkedVolumeSource {
+): RgbaPlaneChunkSource {
   const reads = new AbortableTaskPool(ZARR_REGION_CONCURRENCY)
+  const runChunk = (
+    request: ChunkedVolumeFetch,
+    read: (level: OmezarrLevel, signal: AbortSignal) => Promise<Uint8Array>,
+  ): Promise<Uint8Array> => {
+    const signal = request.signal
+      ? readSession.signalFor(request.signal)
+      : readSession.lifetimeSignal
+    return reads.run(signal, async () => {
+      const level = source.levels[request.levelIndex]
+      if (!level) {
+        throw new Error(
+          `OME-Zarr pyramid level ${request.levelIndex} is missing`,
+        )
+      }
+      const key = omezarrRequestKey(
+        request.levelIndex,
+        request.texOrigin,
+        request.texDims,
+      )
+      stats.requested.add(key)
+      renderHud()
+      try {
+        const bytes = await read(level, signal)
+        observeChunkForAutoWindow(source, bytes)
+        stats.completed.add(key)
+        stats.decodedBytes += bytes.byteLength
+        renderHud()
+        return bytes
+      } catch (err) {
+        if (!isAbortError(err)) {
+          stats.failures++
+          renderHud()
+        }
+        throw err
+      }
+    })
+  }
   return {
     datatypeCode: source.datatypeCode,
     levels: source.levels.map((level) => ({
@@ -3148,40 +3452,43 @@ function createOmezarrPyramidSource(
       shape: level.shape,
       spacing: level.spacing,
     })),
-    fetchChunk: (request) => {
-      const signal = request.signal
-        ? readSession.signalFor(request.signal)
-        : readSession.lifetimeSignal
-      return reads.run(signal, async () => {
-        const level = source.levels[request.levelIndex]
-        if (!level) {
-          throw new Error(
-            `OME-Zarr pyramid level ${request.levelIndex} is missing`,
-          )
+    fetchChunk: (request) =>
+      runChunk(request, async (level, signal) => {
+        if (source.colorModel === 'rgb') {
+          const [r, g, b] = await fetchOmezarrRgbPlanes(level, request, signal)
+          return rgbPlanesToLuminance(r, g, b)
         }
-        const key = omezarrRequestKey(
-          request.levelIndex,
-          request.texOrigin,
-          request.texDims,
-        )
-        stats.requested.add(key)
-        renderHud()
-        try {
-          const bytes = await fetchOmezarrRegion(level, request, signal)
-          observeChunkForAutoWindow(source, bytes)
-          stats.completed.add(key)
-          stats.decodedBytes += bytes.byteLength
-          renderHud()
-          return bytes
-        } catch (err) {
-          if (!isAbortError(err)) {
-            stats.failures++
-            renderHud()
+        return fetchOmezarrRegion(level, request, signal)
+      }),
+    ...(source.colorModel === 'rgb'
+      ? {
+          fetchRgbaChunk: (request: ChunkedVolumeFetch) =>
+            runChunk(request, async (level, signal) => {
+              const [r, g, b] = await fetchOmezarrRgbPlanes(level, request, signal)
+              return rgbPlanesToRgba(r, g, b)
+            }),
+        }
+      : source.colorModel === 'label' && source.labelLut
+        ? {
+            fetchRgbaChunk: (request: ChunkedVolumeFetch) =>
+              runChunk(request, async (level, signal) => {
+                const raw = await fetchOmezarrRegion(
+                  level,
+                  { ...request, bytesPerVoxel: source.numBitsPerVoxel / 8 },
+                  signal,
+                )
+                const ids =
+                  source.dtype === 'uint16'
+                    ? new Uint16Array(
+                        raw.buffer,
+                        raw.byteOffset,
+                        raw.byteLength / 2,
+                      )
+                    : raw
+                return labelIdsToRgba(ids, source.labelLut!)
+              }),
           }
-          throw err
-        }
-      })
-    },
+        : {}),
   }
 }
 
@@ -3229,16 +3536,18 @@ function createOmezarrRenderCropVolume(
     stats.requested.add(key)
     renderHud()
     try {
-      const bytes = await fetchOmezarrRegion(
-        level,
-        {
-          levelIndex: level.level,
-          texOrigin,
-          texDims,
-          bytesPerVoxel: request.bytesPerVoxel,
-        },
-        signal,
-      )
+      const fetchRequest: ChunkedVolumeFetch = {
+        levelIndex: level.level,
+        texOrigin,
+        texDims,
+        bytesPerVoxel: request.bytesPerVoxel,
+      }
+      const bytes =
+        source.colorModel === 'rgb'
+          ? rgbPlanesToLuminance(
+              ...(await fetchOmezarrRgbPlanes(level, fetchRequest, signal)),
+            )
+          : await fetchOmezarrRegion(level, fetchRequest, signal)
       observeChunkForAutoWindow(source, bytes)
       stats.completed.add(key)
       stats.decodedBytes += bytes.byteLength
@@ -3275,6 +3584,26 @@ async function readOmezarrGeometry(
 ): Promise<Uint8Array> {
   const level = geometry.level
   if (!level) throw new Error('The OME-Zarr export level is unavailable')
+  if (source.colorModel === 'rgb') {
+    const [r, g, b] = await fetchOmezarrRgbPlanes(
+      level,
+      {
+        levelIndex: level.level,
+        texOrigin: geometry.origin,
+        texDims: geometry.shape,
+        bytesPerVoxel: 1,
+      },
+      signal,
+    )
+    const rgb24 = rgbPlanesToRgb24(r, g, b)
+    const expectedBytes = geometryByteLength(source, geometry)
+    if (rgb24.byteLength !== expectedBytes) {
+      throw new Error(
+        `OME-Zarr L${level.level} returned ${formatBytes(rgb24.byteLength)}, expected ${formatBytes(expectedBytes)}`,
+      )
+    }
+    return rgb24
+  }
   const selection: Array<number | zarr.Slice> = []
   for (let i = 0; i < level.array.shape.length - 3; i++) selection.push(0)
   const [originX, originY, originZ] = geometry.origin
@@ -3419,6 +3748,11 @@ function niftiHeader(
   geometry: ExportGeometry,
 ): Uint8Array {
   const win = parseWindow(source.defaultWindow)
+  const format = exportNiftiFormat(source)
+  const slope = source.intensityScale?.slope
+  const inter = source.intensityScale?.intercept ?? 0
+  const calMin = slope !== undefined ? win.min * slope + inter : win.min
+  const calMax = slope !== undefined ? win.max * slope + inter : win.max
   const affineOrigin = geometry.origin.map(
     (value, axis) =>
       geometry.worldOrigin[axis] + value * geometry.spacing[axis],
@@ -3427,10 +3761,12 @@ function niftiHeader(
     shape: geometry.shape,
     spacing: geometry.spacing,
     affineOrigin,
-    datatypeCode: source.datatypeCode,
-    numBitsPerVoxel: source.numBitsPerVoxel,
-    calMin: win.min,
-    calMax: win.max,
+    datatypeCode: format.datatypeCode,
+    numBitsPerVoxel: format.numBitsPerVoxel,
+    calMin,
+    calMax,
+    sclSlope: slope,
+    sclInter: slope !== undefined ? inter : undefined,
     description: `ZARRo ${activeStainLayer()?.name ?? source.name}`,
   })
 }
@@ -3441,6 +3777,12 @@ async function saveInMemoryNifti(
   imageBytes: Uint8Array,
   filename: string,
 ): Promise<void> {
+  const expectedBytes = geometryByteLength(source, geometry)
+  if (imageBytes.byteLength !== expectedBytes) {
+    throw new Error(
+      `NIfTI payload size mismatch: got ${formatBytes(imageBytes.byteLength)}, expected ${formatBytes(expectedBytes)}`,
+    )
+  }
   const header = niftiHeader(source, geometry)
   const nifti = new Uint8Array(header.byteLength + imageBytes.byteLength)
   nifti.set(header)
@@ -3482,7 +3824,7 @@ async function streamUniformOmezarr(
     showNiftiProgress('Preparing destination file…', 0)
     await writable.truncate(totalBytes)
     await writable.write({ type: 'write', position: 0, data: header })
-    const bytesPerVoxel = source.numBitsPerVoxel / 8
+    const bytesPerVoxel = exportNiftiFormat(source).numBitsPerVoxel / 8
     await streamNiftiTiles({
       shape: geometry.shape,
       bytesPerVoxel,
@@ -4104,10 +4446,7 @@ function applyLayout(): void {
   els.canvas.tabIndex = nvSlideActive ? -1 : 0
   els.showScaleBar.disabled = false
   els.showScaleBar.title = ''
-  els.colormap.disabled = nvSlideActive
-  els.colormap.title = nvSlideActive
-    ? 'NVSlide currently uses grayscale windowing.'
-    : ''
+  syncDisplayControlsForSource(activeSource)
   if (Number(els.layout.value) === LAYOUT_PRESET.EQUAL_SLICES_VERTICAL) {
     nv.pan2Dxyzmm = crosshairCenteredPan(viewerZoom())
   }
@@ -4139,12 +4478,16 @@ async function enterOmezarrRenderCrop(source: OmezarrSource): Promise<void> {
   stats = freshStats()
   suppressAdaptiveEvents = true
   try {
-    if (activeReadSession) activeReadSession.renew()
-    else activeReadSession = new ZarrReadSession()
     setActiveLodLoading(geometry.level?.level)
     await disposeChunkedVolume()
+    const cropReadSession = new ZarrReadSession()
+    activeReadSession = cropReadSession
+    els.viewer.classList.remove('nvslide-layout-active')
+    els.canvas.setAttribute('aria-hidden', 'false')
+    els.canvas.tabIndex = 0
     nv.sliceType = SLICE_TYPE.RENDER
-    await loadOmezarrRenderCrop(source, geometry, activeReadSession)
+    nv.resize()
+    await loadOmezarrRenderCrop(source, geometry, cropReadSession)
     const camera = nv as unknown as CameraView
     camera.crosshairPos = [0.5, 0.5, 0.5]
     nv.renderPivotMM = null
@@ -4423,6 +4766,7 @@ function syncNvSlideView(): void {
     source: activeChunkSource,
     sourceId: source.id,
     sourceName: source.name,
+    colorModel: source.colorModel,
     window: [win.min, win.max],
     crosshair: [
       crosshair[0] ?? 0.5,
@@ -5252,9 +5596,24 @@ interface ReloadOptions {
   preserveView?: boolean
   view?: ViewState | null
   signal?: AbortSignal
+  dispatchEpoch?: number
+  targetLayerId?: string | null
+  targetStoreUrls?: readonly string[]
+  targetLayerName?: string
 }
 
 function reloadVolume(options: ReloadOptions = {}): Promise<void> {
+  const dispatchEpoch = options.dispatchEpoch ?? sceneEpoch
+  const dispatchSceneSignal = sceneAbortController.signal
+  const targetLayerId =
+    options.targetLayerId !== undefined
+      ? options.targetLayerId
+      : activeStainLayerId
+  const targetStoreUrls =
+    options.targetStoreUrls !== undefined
+      ? [...options.targetStoreUrls]
+      : currentStoreUrls()
+  const targetLayerName = options.targetLayerName ?? activeStainLayer()?.name
   const requestState = {
     requestedBaseLevel,
     fixedZarrLevel,
@@ -5262,12 +5621,22 @@ function reloadVolume(options: ReloadOptions = {}): Promise<void> {
   }
   return reloadQueue
     .run(async (signal) => {
+      if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
       requestedBaseLevel = requestState.requestedBaseLevel
       fixedZarrLevel = requestState.fixedZarrLevel
       shouldInitializeCustomSource = requestState.shouldInitializeCustomSource
-      await performReloadVolume(options, options.signal
-        ? AbortSignal.any([signal, options.signal])
-        : signal)
+      const signals: AbortSignal[] = [signal, dispatchSceneSignal]
+      if (options.signal) signals.push(options.signal)
+      await performReloadVolume(
+        {
+          ...options,
+          dispatchEpoch,
+          targetLayerId,
+          targetStoreUrls,
+          targetLayerName,
+        },
+        AbortSignal.any(signals),
+      )
     })
     .then(() => undefined)
 }
@@ -5278,14 +5647,29 @@ async function performReloadVolume(
 ): Promise<void> {
   if (!nv) return
   const firstVolume = !activeSource
-  const targetLayerId = activeStainLayerId
+  const dispatchEpoch = options.dispatchEpoch ?? sceneEpoch
+  const targetLayerId =
+    options.targetLayerId !== undefined
+      ? options.targetLayerId
+      : activeStainLayerId
+  const targetStoreUrls =
+    options.targetStoreUrls !== undefined
+      ? [...options.targetStoreUrls]
+      : currentStoreUrls()
+  const isSuperseded = (): boolean =>
+    taskSignal.aborted ||
+    dispatchEpoch !== sceneEpoch ||
+    (targetLayerId !== null &&
+      !stainLayers.some((layer) => layer.id === targetLayerId))
+  if (isSuperseded()) return
   stats = freshStats()
   let view = options.view !== undefined ? options.view : null
   const cropGeometry = renderCropGeometry
   const nextReadSession = new ZarrReadSession(taskSignal)
+  let mountedVolume: NVChunkedVolume | null = null
   suppressAdaptiveEvents = true
   const reportsLoad = Boolean(options.reloadSource) || firstVolume
-  const layerName = activeStainLayer()?.name
+  const layerName = options.targetLayerName ?? activeStainLayer()?.name
   if (reportsLoad) {
     status(`Reading ${layerName ? `${layerName} ` : ''}OME-Zarr metadata…`, {
       progress: null,
@@ -5303,6 +5687,10 @@ async function performReloadVolume(
     if (options.reloadSource && targetLayerId) {
       await removeStainLayerRuntime(targetLayerId)
     }
+    if (isSuperseded()) {
+      nextReadSession.abort('OME-Zarr reload superseded')
+      return
+    }
     if (options.reloadSource || !activeSource) {
       activeSource = null
       chunkedVolume = null
@@ -5314,8 +5702,15 @@ async function performReloadVolume(
       els.autoContrast.disabled = true
       chunkPlan = null
       syncDownloadControl()
-      const source = await loadActiveSource(nextReadSession)
-      taskSignal.throwIfAborted()
+      const source = await loadActiveSource(
+        nextReadSession,
+        targetStoreUrls,
+        targetLayerId,
+      )
+      if (isSuperseded()) {
+        nextReadSession.abort('OME-Zarr reload superseded')
+        return
+      }
       activeReadSession = nextReadSession
       activeSource = source
       syncZarrLevelControl()
@@ -5350,6 +5745,10 @@ async function performReloadVolume(
     } else if (stainLayerRuntimes.size === 0 && nv.volumes.length > 0) {
       await nv.removeAllVolumes()
     }
+    if (isSuperseded()) {
+      nextReadSession.abort('OME-Zarr reload superseded')
+      return
+    }
     if (activeSource.kind === 'omezarr') {
       if (needsRenderCrop && renderCropGeometry) {
         await loadOmezarrRenderCrop(
@@ -5359,14 +5758,29 @@ async function performReloadVolume(
         )
       } else {
         await loadOmezarrVolume(activeSource, view, nextReadSession)
+        mountedVolume = chunkedVolume
       }
     } else if (activeSource.kind === 'omezarr-mosaic') {
       renderCropGeometry = null
       await loadMosaicVolume(activeSource, view, nextReadSession)
+      mountedVolume = chunkedVolume
     } else {
       chunkPlan = createChunkPlan(activeSource)
       await nv.loadVolumes([createStreamingVolume(activeSource)])
       syncActiveLodIndicator(chunkPlan)
+    }
+    if (isSuperseded()) {
+      nextReadSession.abort('OME-Zarr reload superseded')
+      if (mountedVolume) {
+        mountedVolume.dispose()
+        const idx = nv.volumes.indexOf(mountedVolume.volume)
+        if (idx >= 0) await nv.removeVolume(idx)
+        if (chunkedVolume === mountedVolume) {
+          chunkedVolume = null
+          activeChunkSource = null
+        }
+      }
+      return
     }
     restoreView(view)
     if (firstVolume) {
@@ -5404,9 +5818,19 @@ async function performReloadVolume(
       )
     }
   } catch (err) {
-    if (taskSignal.aborted) {
+    if (isSuperseded()) {
       nextReadSession.abort('OME-Zarr reload superseded')
-      throw taskSignal.reason
+      if (mountedVolume) {
+        mountedVolume.dispose()
+        const idx = nv.volumes.indexOf(mountedVolume.volume)
+        if (idx >= 0) await nv.removeVolume(idx)
+        if (chunkedVolume === mountedVolume) {
+          chunkedVolume = null
+          activeChunkSource = null
+        }
+      }
+      if (options.signal?.aborted) throw options.signal.reason
+      return
     }
     nextReadSession.abort('OME-Zarr reload failed')
     if (!activeSource) {
@@ -5426,7 +5850,7 @@ async function performReloadVolume(
     suppressAdaptiveEvents = false
     syncDownloadControl()
     syncZarrLevelControl()
-    if (taskSignal.aborted) {
+    if (isSuperseded()) {
       deferredAdaptiveLod = false
       deferredAdaptiveFocusMoved = false
     } else flushDeferredAdaptiveLod()
@@ -5571,9 +5995,18 @@ async function main(): Promise<void> {
     } else status(message, { error })
   })
   window.addEventListener('pagehide', () => exampleSelector.destroy(), { once: true })
-  for (const input of [els.source, els.zarrUrl, els.dandisetId, els.dandiVersion]) {
+  for (const input of [
+    els.source,
+    els.nextbrainSubject,
+    els.zarrUrl,
+    els.dandisetId,
+    els.dandiVersion,
+  ]) {
     input.addEventListener('input', () => exampleSelector.cancel())
   }
+  els.nextbrainSubject.addEventListener('change', () => {
+    exampleSelector.cancel()
+  })
 
   els.source.addEventListener('change', () => {
     exampleSelector.cancel()
@@ -5672,8 +6105,103 @@ async function main(): Promise<void> {
   els.clearDandiSelection.addEventListener('click', () => {
     clearSelectedDandiAssets().catch(reportViewerActionError)
   })
+  async function loadNextbrainSubject(subjectId: string): Promise<void> {
+    const resolvedLayers = nextbrainViewerLayers(subjectId)
+    const desiredUrls = new Set(resolvedLayers.map((layer) => layer.storeUrl))
+    // Always advance the epoch and abort any in-flight donor switch BEFORE
+    // checking whether this subject is already loaded, so A -> B -> A rapid
+    // clicks cancel B instead of letting B supersede the final A click.
+    sceneEpoch += 1
+    const dispatchEpoch = sceneEpoch
+    sceneAbortController.abort('NextBrain hemisphere switched')
+    sceneAbortController = new AbortController()
+    const dispatchSceneSignal = sceneAbortController.signal
+
+    await reloadQueue.run(async (queueSignal) => {
+      if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
+      const alreadyLoadedForSubject =
+        stainLayers.length === resolvedLayers.length &&
+        stainLayers.every(
+          (layer) =>
+            layer.source === 'nextbrain' &&
+            layer.storeUrls.length === 1 &&
+            desiredUrls.has(layer.storeUrls[0]!),
+        )
+      if (alreadyLoadedForSubject && activeStainLayerId) {
+        committedNextbrainSubject = subjectId
+        updateUrlFromControls()
+        const targetLayer = activeStainLayer()
+        if (!targetLayer) return
+        await performReloadVolume(
+          {
+            reloadSource: true,
+            dispatchEpoch,
+            targetLayerId: targetLayer.id,
+            targetStoreUrls: targetLayer.storeUrls,
+            targetLayerName: targetLayer.name,
+          },
+          AbortSignal.any([queueSignal, dispatchSceneSignal]),
+        )
+        return
+      }
+      const replacingOtherLayers = stainLayers.some(
+        (layer) => layer.source !== 'nextbrain',
+      )
+      stainLayerSceneMutationDepth++
+      try {
+        await waitForAdaptiveLodIdle()
+        if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
+        resetRenderCropForSourceChange()
+        fixedZarrLevel = null
+        requestedBaseLevel = null
+        shouldInitializeCustomSource = true
+        committedNextbrainSubject = subjectId
+        await disposeChunkedVolume()
+        if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
+        stainLayerRuntimeLoads.clear()
+        stainLayers = []
+        activeStainLayerId = null
+        nv?.clearMeasurements()
+        els.measurementStatus.value = ''
+        els.clearMeasurements.disabled = true
+        for (const layer of resolvedLayers) {
+          addLayer(layer.name, 'nextbrain', [layer.storeUrl])
+        }
+        updateUrlFromControls()
+        const targetLayer = activeStainLayer()
+        if (!targetLayer) return
+        if (replacingOtherLayers) {
+          technicalLog.log(
+            `Replaced previous stain layers with NextBrain ${subjectId}`,
+            'info',
+          )
+        }
+        await performReloadVolume(
+          {
+            reloadSource: true,
+            preserveView: false,
+            dispatchEpoch,
+            targetLayerId: targetLayer.id,
+            targetStoreUrls: targetLayer.storeUrls,
+            targetLayerName: targetLayer.name,
+          },
+          AbortSignal.any([queueSignal, dispatchSceneSignal]),
+        )
+      } finally {
+        stainLayerSceneMutationDepth--
+        flushDeferredAdaptiveLod()
+      }
+    })
+  }
+
   els.reload.addEventListener('click', () => {
     exampleSelector.cancel()
+    if (els.source.value === 'nextbrain') {
+      loadNextbrainSubject(els.nextbrainSubject.value).catch(
+        reportViewerActionError,
+      )
+      return
+    }
     let customLayer: StainLayer | null = null
     if (els.source.value === 'custom') {
       try {
