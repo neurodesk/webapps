@@ -1505,7 +1505,35 @@ export function readBeadsFromRef(cwd, ref = DEFAULT_BEADS_REF) {
   return readBeadsTree(repoTop, ref);
 }
 
-function commitTree(repoTop, treeSha, parents, message, authorName, authorEmail) {
+const DEFAULT_GIT_AUTHOR_NAME = 'neurodesk-beads';
+const DEFAULT_GIT_AUTHOR_EMAIL = 'beads@neurodesk.local';
+
+function readGitConfigValue(repoTop, key) {
+  try {
+    const value = execFileSync('git', ['config', '--get', key], {
+      cwd: repoTop,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }).trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveGitIdentity(repoTop, explicitName = null, explicitEmail = null) {
+  const configuredName = explicitName || readGitConfigValue(repoTop, 'user.name') || DEFAULT_GIT_AUTHOR_NAME;
+  const configuredEmail = explicitEmail || readGitConfigValue(repoTop, 'user.email') || DEFAULT_GIT_AUTHOR_EMAIL;
+  return {
+    authorName: process.env.GIT_AUTHOR_NAME || configuredName,
+    authorEmail: process.env.GIT_AUTHOR_EMAIL || configuredEmail,
+    committerName: process.env.GIT_COMMITTER_NAME || configuredName,
+    committerEmail: process.env.GIT_COMMITTER_EMAIL || configuredEmail,
+  };
+}
+
+function commitTree(repoTop, treeSha, parents, message, authorName = null, authorEmail = null) {
+  const identity = resolveGitIdentity(repoTop, authorName, authorEmail);
   const args = ['commit-tree', treeSha, '-m', message];
   for (const parent of parents) {
     args.push('-p', parent);
@@ -1515,10 +1543,10 @@ function commitTree(repoTop, treeSha, parents, message, authorName, authorEmail)
     encoding: 'utf8',
     env: {
       ...process.env,
-      GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || authorName,
-      GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || authorEmail,
-      GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME || authorName,
-      GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL || authorEmail,
+      GIT_AUTHOR_NAME: identity.authorName,
+      GIT_AUTHOR_EMAIL: identity.authorEmail,
+      GIT_COMMITTER_NAME: identity.committerName,
+      GIT_COMMITTER_EMAIL: identity.committerEmail,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   }).trim();
@@ -1530,7 +1558,7 @@ function updateMemoryRefCas(repoTop, ref, newSha, oldSha) {
   git(['update-ref', '--no-deref', ref, newSha, oldSha], { cwd: repoTop });
 }
 
-export function commitBeadsToRef(cwd, beadsMap, { ref = DEFAULT_BEADS_REF, expectedParentSha = null, message = 'beads: update work graph', authorName = 'neurodesk-beads', authorEmail = 'beads@neurodesk.local' } = {}) {
+export function commitBeadsToRef(cwd, beadsMap, { ref = DEFAULT_BEADS_REF, expectedParentSha = null, message = 'beads: update work graph', authorName = null, authorEmail = null } = {}) {
   assertMemoryRef(ref);
   const repoTop = resolveGitRoot(cwd);
   assertNotSymbolicRef(repoTop, ref);
@@ -1719,8 +1747,6 @@ export function syncBeadsRef(cwd, { ref = DEFAULT_BEADS_REF, remote = 'origin', 
         treeSha,
         [localState.sha, remoteState.sha],
         `beads: sync with ${remote}/${shortBranch}`,
-        'neurodesk-beads',
-        'beads@neurodesk.local',
       );
       try {
         updateMemoryRefCas(repoTop, ref, commitSha, localState.sha);
@@ -1797,6 +1823,14 @@ function fetchRemoteBeadsTreeNoRef(repoTop, remote, ref, maxFetchAttempts = 3) {
     }
   }
   throw new BeadsConflictError(`Remote ${remote} ${ref} moved concurrently during fetch`);
+}
+
+export function readRemoteBeadsRef(cwd, { ref = DEFAULT_BEADS_REF, remote = 'origin' } = {}) {
+  assertMemoryRef(ref);
+  const repoTop = resolveGitRoot(cwd);
+  assertNotSymbolicRef(repoTop, ref);
+  assertConfiguredRemote(repoTop, remote);
+  return fetchRemoteBeadsTreeNoRef(repoTop, remote, ref);
 }
 
 export function filterClosedUpsertOperations(beadsMap, operations, { singleAppOnly = false } = {}) {

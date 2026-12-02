@@ -159,6 +159,7 @@ export const WORKFLOWS = Object.freeze({
   'upstream sync': 'deliver',
   'CALMaR knowledge-base sync': 'deliver',
   'beads-pr-worker': 'deliver',
+  'beads-reconcile': 'deliver',
   'Apple notarization alert': 'report',
   'CI approval report': 'report',
   'ci-usage': 'report',
