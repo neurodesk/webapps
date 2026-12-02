@@ -182,3 +182,28 @@ Unavailable browser persistence does not prevent verified model downloads or
 in-memory theme selection. GPU error scopes always drain after an operation;
 cleanup errors cannot replace its original failure. A NeSVoR scope failure also
 poisons the engine so later calls cannot use invalid GPU state.
+
+## Strict equality and focused-test guards
+
+- `eqeqeq: ['error', 'smart']` is enforced across all owned source with an empty
+  baseline. `smart` allows the intentional `== null` / `!= null` idiom, `typeof`
+  comparisons, and comparisons between two literals of the same type. Because
+  `noInlineConfig: true` forbids inline suppressions, any loose equality
+  introduced through an upstream sync (`qsmbly`, `seedseg`, `dicompare`) must
+  either be fixed or explicitly recorded in `scripts/quality/lint-baseline.json`.
+- Focused test calls (`.only`, `['only']`, `{ only: true }` in test registration
+  calls, and Jest's `fit`/`fdescribe` in `apps/qsmbly/js/**/*.test.js`) are
+  rejected by `lint:correctness` so a stray focus guard cannot silently skip an
+  app's suite in CI. Keep `no-restricted-syntax` owned by the root all-files
+  block in `eslint.config.js`; flat config replaces rule options if a later
+  block sets the same rule.
+
+## Weekly maintainability triage
+
+The report-only `maintainability` job in `.github/workflows/quality.yml` runs
+`pnpm quality:maintainability` on the weekly schedule and manual dispatch with
+`fetch-depth: 0`. `scripts/report-maintainability.mjs` checks
+`git rev-parse --is-shallow-repository` and fails rather than reporting silent
+`0`/`1` commit counts on shallow clones (pass `--allow-shallow` locally to omit
+commit counts as `n/a`). Maintainability metrics remain separate from
+`lint:correctness`.

@@ -66,6 +66,13 @@ export const DEPLOY_WORKFLOW = Object.freeze({ name: 'deploy-github-pages', file
 // code-quality, dependency-quality, mutation-quality, unused-code (now quality)
 // and the two workflow_run reporters (now workflow failure reports).
 const TEST = 'test';
+const QUALITY_JOBS = Object.freeze({
+  correctness: TEST,
+  'unused-code': TEST,
+  dependencies: TEST,
+  mutation: TEST,
+  maintainability: 'report',
+});
 export const WORKFLOWS = Object.freeze({
   ci: CI_JOBS,
   'ants-native': TEST,
@@ -125,7 +132,7 @@ export const WORKFLOWS = Object.freeze({
   'node-drivers': TEST,
   'omezarr-convert-native': TEST,
   'qsmbly-native': TEST,
-  quality: TEST,
+  quality: QUALITY_JOBS,
   'samsrf-native': TEST,
   'sct-full-tests': TEST,
   'sdc-native': TEST,

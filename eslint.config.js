@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import tsParser from '@neurodesk/code-quality';
 import tsPlugin from '@neurodesk/code-quality/plugin';
 import globals from 'globals';
+import { focusedTestSelectors, jestFocusGlobalObjects, jestFocusGlobals } from './scripts/quality/lint-inventory.mjs';
 import { typedPromiseProjects, typedSourceGlobs } from './scripts/quality/typed-projects.mjs';
 
 // Correctness only. Existing findings are reviewed in scripts/quality/lint-baseline.json.
@@ -20,12 +21,41 @@ export default [
       ...js.configs.recommended.rules,
       // Unused bindings are maintenance work, not a correctness gate.
       'no-unused-vars': 'off',
+      eqeqeq: ['error', 'smart'],
+      // Flat config replaces rule options when a later block sets the same rule;
+      // keep no-restricted-syntax owned here so no file block drops the focused-test guard.
+      'no-restricted-syntax': ['error', ...focusedTestSelectors],
     },
   },
   {
     // QSMbly's Jest config enables globals for js/**/*.test.js.
     files: ['apps/qsmbly/js/**/*.test.js'],
     languageOptions: { globals: globals.jest },
+    rules: {
+      'no-restricted-globals': ['error', ...jestFocusGlobals],
+      'no-restricted-properties': [
+        'error',
+        ...jestFocusGlobalObjects.flatMap((object) =>
+          jestFocusGlobals.map((property) => ({
+            object,
+            property,
+            message: `Focused Jest tests (${object}.${property}) must not be committed.`,
+          })),
+        ),
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@jest/globals',
+              importNames: jestFocusGlobals,
+              message: 'Focused Jest tests (fit/fdescribe) must not be committed.',
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // Shared automation is installed on window before page.evaluate callbacks.

@@ -4,8 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import {
+  commitCounts,
   isProductionSource,
+  isShallowRepository,
   runMaintainabilityReport,
   upstreamApps,
   workspaceReach,
@@ -88,9 +91,9 @@ test('production filter excludes test, e2e, validation and template sources', ()
   assert.equal(isProductionSource('templates/app-template/src/main.js'), false);
 });
 
-test('optional rule audit counts eqeqeq and no-shadow without failing', async (t) => {
+test('optional rule audit counts no-shadow without failing', async (t) => {
   const cwd = fixture(t);
-  writeFileSync(join(cwd, 'apps/firstparty/src/audit.ts'), 'export function f(x: number) { if (x == 1) { const x = 2; return x; } return x == null ? 0 : x; }\n');
+  writeFileSync(join(cwd, 'apps/firstparty/src/audit.ts'), 'export function f(x: number) { if (x === 1) { const x = 2; return x; } return x == null ? 0 : x; }\n');
   const { ruleAudit, markdown } = await runMaintainabilityReport({
     cwd,
     threshold: 15,
@@ -98,11 +101,62 @@ test('optional rule audit counts eqeqeq and no-shadow without failing', async (t
     auditRules: true,
     files: ['apps/firstparty/src/audit.ts'],
   });
-  assert.equal(ruleAudit.counts.eqeqeq, 1);
   assert.equal(ruleAudit.counts['no-shadow'], 1);
   assert.equal(ruleAudit.filesAnalyzed, 1);
   assert.deepEqual(ruleAudit.parseErrors, []);
   assert.match(markdown, /Optional ESLint rule audit/);
+  assert.doesNotMatch(markdown, /eqeqeq/);
+});
+
+test('shallow clones fail by default and omit commit counts with allowShallow', async (t) => {
+  const origin = fixture(t);
+  writeFileSync(join(origin, 'apps/firstparty/src/clean.ts'), 'export function clean(x: number): number { return x + 2; }\n');
+  execFileSync('git', ['add', 'apps/firstparty/src/clean.ts'], { cwd: origin, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'second commit'], { cwd: origin, stdio: 'ignore' });
+
+  const shallow = mkdtempSync(join(tmpdir(), 'maintainability-shallow-'));
+  t.after(() => rmSync(shallow, { recursive: true, force: true }));
+  // Use a file:// URL because plain local-path clones ignore --depth.
+  execFileSync('git', ['clone', '--depth', '1', pathToFileURL(origin).href, shallow], { stdio: 'ignore' });
+  assert.equal(isShallowRepository(shallow), true);
+
+  await assert.rejects(
+    runMaintainabilityReport({ cwd: shallow, threshold: 5, output: 'out-shallow' }),
+    /Shallow git clone detected/,
+  );
+
+  const { report, markdown } = await runMaintainabilityReport({
+    cwd: shallow,
+    threshold: 5,
+    output: 'out-shallow',
+    allowShallow: true,
+  });
+  assert.equal(report.shallow, true);
+  assert.equal(report.firstParty[0].commits, null);
+  assert.match(markdown, /Git history is shallow/);
+  assert.match(markdown, /\| packages\/core\/src\/complex\.js \| 7 \| 1 \| n\/a \| 2 \|/);
+});
+
+test('git history errors propagate instead of silently reporting zero commits', (t) => {
+  const notGit = mkdtempSync(join(tmpdir(), 'maintainability-nogit-'));
+  t.after(() => rmSync(notGit, { recursive: true, force: true }));
+  assert.throws(() => commitCounts(notGit));
+
+  // An empty git repository passes rev-parse --is-shallow-repository and fails specifically in git log.
+  const emptyRepo = mkdtempSync(join(tmpdir(), 'maintainability-emptygit-'));
+  t.after(() => rmSync(emptyRepo, { recursive: true, force: true }));
+  execFileSync('git', ['init'], { cwd: emptyRepo, stdio: 'ignore' });
+  assert.equal(isShallowRepository(emptyRepo), false);
+  assert.throws(() => commitCounts(emptyRepo), /does not have any commits|Command failed/);
+});
+
+test('commitCounts reads non-ASCII filenames without git quoting', (t) => {
+  const cwd = fixture(t);
+  writeFileSync(join(cwd, 'apps/firstparty/src/café.js'), 'export const x = 1;\n');
+  execFileSync('git', ['add', 'apps/firstparty/src/café.js'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'add non-ascii'], { cwd, stdio: 'ignore' });
+  const { counts } = commitCounts(cwd, 90);
+  assert.equal(counts.get('apps/firstparty/src/café.js'), 1);
 });
 
 test('fatal parse errors are reported explicitly instead of counted as analyzed', async (t) => {
