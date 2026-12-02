@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import YAML from 'yaml';
 import {
   BEAD_KINDS,
   BEAD_STATUSES,
@@ -1082,4 +1083,132 @@ test('beads tooling and docs never trigger app selection or site builds in app-p
   assert.deepEqual(plan.selected, []);
   assert.equal(plan.site, false);
   assert.equal(plan.reasons.fallback, null);
+});
+
+test('local git identity is used for memory/beads commits when configured and falls back cleanly when unset', () => {
+  const runGit = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const root = makeTempDir('beads-identity-');
+  const prevEnv = {
+    GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME,
+    GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL,
+    GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME,
+    GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL,
+  };
+  delete process.env.GIT_AUTHOR_NAME;
+  delete process.env.GIT_AUTHOR_EMAIL;
+  delete process.env.GIT_COMMITTER_NAME;
+  delete process.env.GIT_COMMITTER_EMAIL;
+
+  try {
+    const bare = join(root, 'origin.git');
+    const cloneA = join(root, 'clone-a');
+    const cloneB = join(root, 'clone-b');
+    mkdirSync(bare, { recursive: true });
+    runGit(['init', '--bare'], bare);
+
+    runGit(['clone', bare, cloneA], root);
+    runGit(['config', 'user.name', 'Alice Researcher'], cloneA);
+    runGit(['config', 'user.email', 'alice@example.org'], cloneA);
+    const created = mutateBeadsRef(cloneA, [{
+      op: 'create',
+      title: 'Identity test A',
+      scope: { type: 'app', targets: ['zarro'] },
+    }], { actor: 'alice', message: 'create a' });
+    const authorA = runGit(['log', '-1', '--format=%an <%ae>', created.commitSha], cloneA);
+    assert.equal(authorA, 'Alice Researcher <alice@example.org>');
+    syncBeadsRef(cloneA, { remote: 'origin', push: true });
+
+    runGit(['clone', bare, cloneB], root);
+    runGit(['config', 'user.name', 'Bob Maintainer'], cloneB);
+    runGit(['config', 'user.email', 'bob@example.org'], cloneB);
+    syncBeadsRef(cloneB, { remote: 'origin', push: false });
+
+    // Diverge A and B so syncBeadsRef creates a 2-parent merge commit with Bob's identity
+    mutateBeadsRef(cloneA, [{
+      op: 'create',
+      title: 'Diverge A',
+      scope: { type: 'app', targets: ['zarro'] },
+    }], { actor: 'alice', message: 'diverge a' });
+    syncBeadsRef(cloneA, { remote: 'origin', push: true });
+
+    mutateBeadsRef(cloneB, [{
+      op: 'create',
+      title: 'Diverge B',
+      scope: { type: 'app', targets: ['calmar'] },
+    }], { actor: 'bob', message: 'diverge b' });
+    const merged = syncBeadsRef(cloneB, { remote: 'origin', push: true });
+    const mergeAuthor = runGit(['log', '-1', '--format=%an <%ae>', merged.sha], cloneB);
+    assert.equal(mergeAuthor, 'Bob Maintainer <bob@example.org>');
+
+    // Fallback when git config user.name / user.email are unset
+    const unsetRepo = join(root, 'unset');
+    mkdirSync(unsetRepo, { recursive: true });
+    runGit(['init'], unsetRepo);
+    const fallback = mutateBeadsRef(unsetRepo, [{
+      op: 'create',
+      title: 'Fallback identity',
+      scope: { type: 'repo', targets: [] },
+    }], { actor: 'test', message: 'fallback' });
+    const fallbackAuthor = runGit(['log', '-1', '--format=%an <%ae>', fallback.commitSha], unsetRepo);
+    assert.equal(fallbackAuthor, 'neurodesk-beads <beads@neurodesk.local>');
+  } finally {
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('only dedicated Beads maintenance workflows reference memory/beads and no push trigger matches memory/beads', () => {
+  const workflowsDir = join(repoRoot, '.github', 'workflows');
+  const allowedBeadsWorkflows = new Set([
+    'unused-code-triage.md',
+    'unused-code-triage.lock.yml',
+    'beads-pr-worker.md',
+    'beads-pr-worker.lock.yml',
+    'beads-reconcile.yml',
+  ]);
+  const beadsRefPattern = /(?:memory\/beads|scripts\/(?:lib\/)?beads(?:-[a-z-]+)?\.mjs|scripts\/(?:apply-beads-safe-outputs|select-bead-for-pr|verify-bead-pr-diff|record-bead-pr|reconcile-beads)\.mjs)/;
+
+  const entries = readdirSync(workflowsDir).filter((name) => /\.(?:ya?ml|md)$/.test(name)).sort();
+  assert.ok(entries.length > 0, 'expected workflow files under .github/workflows');
+
+  for (const name of ['ci.yml', 'pr-gate.yml', 'quality.yml', 'native.yml', 'deploy-pages.yml', 'release.yml']) {
+    assert.ok(entries.includes(name), `expected gating/delivery workflow ${name} to exist`);
+  }
+
+  for (const file of entries) {
+    const text = readFileSync(join(workflowsDir, file), 'utf8');
+    if (!allowedBeadsWorkflows.has(file)) {
+      assert.doesNotMatch(
+        text,
+        beadsRefPattern,
+        `workflow ${file} must not reference memory/beads or Beads scripts (only dedicated Beads maintenance workflows may)`,
+      );
+    }
+
+    if (/\.ya?ml$/.test(file)) {
+      const parsed = YAML.parse(text);
+      const pushTrigger = parsed?.on?.push;
+      if (pushTrigger && typeof pushTrigger === 'object') {
+        const branches = Array.isArray(pushTrigger.branches) ? pushTrigger.branches : [];
+        const hasTagsOnly = Array.isArray(pushTrigger.tags) && pushTrigger.tags.length > 0 && branches.length === 0;
+        if (!hasTagsOnly) {
+          assert.ok(
+            branches.length > 0,
+            `workflow ${file} has an unfiltered on.push trigger that would fire on memory/beads pushes`,
+          );
+          for (const branch of branches) {
+            assert.ok(
+              !String(branch).includes('memory') && branch !== '*' && branch !== '**',
+              `workflow ${file} on.push branch "${branch}" must not match memory/beads`,
+            );
+          }
+        }
+      } else if (pushTrigger !== undefined && pushTrigger !== null) {
+        assert.fail(`workflow ${file} uses an unfiltered on.push trigger that would fire on memory/beads`);
+      }
+    }
+  }
 });

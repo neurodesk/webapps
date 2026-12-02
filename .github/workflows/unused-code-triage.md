@@ -11,6 +11,8 @@ on:
         type: boolean
         default: false
 concurrency:
+  group: unused-code-triage
+  cancel-in-progress: false
   job-discriminator: "${{ github.run_id }}"
 permissions:
   contents: read
@@ -30,6 +32,8 @@ strict: true
 checkout: false
 timeout-minutes: 15
 max-turns: 25
+max-ai-credits: 100
+max-daily-ai-credits: 200
 network: defaults
 jobs:
   agent:

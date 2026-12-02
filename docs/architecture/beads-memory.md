@@ -7,7 +7,7 @@ This repository separates permanent engineering rules from transient execution s
 3. **Point-in-time evidence & ADRs:** `docs/adr/`, `docs/architecture/`, and `docs/quality/`.
 4. **Dynamic execution state (Beads):** Dependency-aware work items, multi-app rollout queues, upstream/hardware blockers, `discovered-from` follow-ups, and cross-worktree claim leases stored on a CI-silent orphan Git branch (`refs/heads/memory/beads`).
 
-> **Hard invariant:** No CI job, build, test, or `scripts/lib/app-plan.mjs` rule may ever read `memory/beads` or require Beads to exist. Ordinary fork checkouts and contributor PRs remain 100% independent of Beads.
+> **Hard invariant:** No gating CI job, build, test, or `scripts/lib/app-plan.mjs` rule may ever read `memory/beads` or require Beads to exist (only the dedicated Beads maintenance workflows read/write `memory/beads`). Ordinary fork checkouts and contributor PRs remain 100% independent of Beads.
 
 ## Storage layout
 
@@ -22,8 +22,8 @@ memory/beads
 ```
 
 - **Zero working-tree pollution:** [scripts/beads.mjs](../../scripts/beads.mjs) and [scripts/lib/beads.mjs](../../scripts/lib/beads.mjs) read and commit directly through Git plumbing (`ls-tree`, `cat-file`, `hash-object`, `mktree`, `commit-tree`, and compare-and-swap `update-ref`). Every parallel T3/git worktree shares `refs/heads/memory/beads` automatically through `--git-common-dir` without dirtying any checkout or touching `main`.
-- **Zero CI blast radius:** Every `on: push` workflow trigger in `.github/workflows/` filters to `branches: [main]` (or tags), so `memory/beads` pushes are CI-silent and never appear in `main` diffs or `app-plan.mjs`.
-- **Conflict-free sync:** `sync` merges per-item by `(stateRevision, stateUpdatedAt)` with explicit lifecycle and per-claim lease reconciliation, unions `journal` entries and `evidence` links, and pushes with `--force-with-lease`.
+- **Zero CI blast radius:** Every `on: push` workflow trigger in `.github/workflows/` filters to `branches: [main]` (or tags), so `memory/beads` pushes are CI-silent and never appear in `main` diffs or `app-plan.mjs`. A repository ruleset on `refs/heads/memory/**` blocks deletion and non-fast-forward pushes.
+- **Conflict-free sync & provenance:** `sync` merges per-item by `(stateRevision, stateUpdatedAt)` with explicit lifecycle and per-claim lease reconciliation, unions `journal` entries and `evidence` links, and pushes with `--force-with-lease`. Local commits use your configured `git config user.name` / `user.email` (falling back to `neurodesk-beads <beads@neurodesk.local>` only when unset); CI workflows set `github-actions[bot]`.
 - **Public-repo safety:** Treat `memory/beads` as world-readable if pushed to `origin`. Never store credentials, private review notes, raw non-collaborator issue text, or unpublished data in beads.
 
 ## Everyday CLI usage
@@ -105,3 +105,12 @@ The weekly worker ([beads-pr-worker.md](../../.github/workflows/beads-pr-worker.
 ```bash
 gh aw compile --strict --approve beads-pr-worker
 ```
+
+## Deterministic reconciler (Phase 5 `beads-reconcile`)
+
+The daily deterministic workflow ([beads-reconcile.yml](../../.github/workflows/beads-reconcile.yml)) runs [scripts/reconcile-beads.mjs](../../scripts/reconcile-beads.mjs) (backed by [scripts/lib/beads-reconcile.mjs](../../scripts/lib/beads-reconcile.mjs)) with **no LLM** and **no `pnpm install`** (pure Node built-ins, `contents: write`, `pull-requests: read`):
+
+1. **Auto-close merged PRs:** For any non-closed bead with `links.pr`, if that PR is merged on GitHub, closes the bead deterministically (`Auto-closed: linked PR #<n> merged`).
+2. **Unlink closed unmerged PRs:** If a linked PR was closed without merging and the bead has no active lease, clears `links.pr` and appends a journal note (the worker's 30-day branch cooldown still prevents immediate duplicate PRs).
+3. **Release expired leases:** Releases any expired claim lease (`expiresAt <= now`), returning `in_progress` beads to `open` and recording the tombstone in `releasedLeases`.
+4. **Idempotent & conflict-safe:** Emits zero commits and zero pushes when nothing needs reconciliation, retries on concurrent `memory/beads` pushes with cached PR lookups, and supports `workflow_dispatch` `dry_run: true`.

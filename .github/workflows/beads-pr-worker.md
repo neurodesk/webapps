@@ -28,6 +28,8 @@ strict: true
 checkout: false
 timeout-minutes: 20
 max-turns: 30
+max-ai-credits: 100
+max-daily-ai-credits: 200
 network:
   allowed:
     - defaults
