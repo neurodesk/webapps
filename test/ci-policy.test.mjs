@@ -247,6 +247,7 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     'unused-code': ['pull_request', 'push', 'workflow_dispatch'],
     dependencies: ['pull_request', 'push', 'workflow_dispatch'],
     mutation: ['pull_request', 'schedule', 'workflow_dispatch'],
+    maintainability: ['schedule', 'workflow_dispatch'],
   };
   const triggers = Object.keys(quality.on).sort();
   assert.deepEqual(triggers, ['pull_request', 'push', 'schedule', 'workflow_dispatch']);
@@ -276,6 +277,7 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     'unused-code': { group: 'unused-code-${{ github.ref }}', 'cancel-in-progress': true },
     dependencies: { group: 'dependency-quality-${{ github.ref }}', 'cancel-in-progress': true },
     mutation: { group: 'mutation-quality-${{ github.event_name }}-${{ github.ref }}', 'cancel-in-progress': "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}" },
+    maintainability: { group: 'maintainability-${{ github.event_name }}-${{ github.ref }}', 'cancel-in-progress': false },
   };
   for (const [name, concurrency] of Object.entries(formerConcurrency)) assert.deepEqual(quality.jobs[name].concurrency, concurrency, name);
   for (const name of ['correctness', 'unused-code', 'dependencies']) {

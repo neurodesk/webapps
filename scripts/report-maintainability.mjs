@@ -3,7 +3,7 @@ import { ESLint } from 'eslint';
 import tsParser from '@neurodesk/code-quality';
 import tsPlugin from '@neurodesk/code-quality/plugin';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -79,24 +79,35 @@ export function reachForFile(file, reach) {
   return 0;
 }
 
-export function commitCounts(cwd, days = 90) {
-  const counts = new Map();
-  try {
-    const out = execFileSync('git', ['log', `--since=${days} days ago`, '--name-only', '--pretty=format:'], {
-      cwd,
-      encoding: 'utf8',
-      maxBuffer: 32 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    for (const line of out.split(/\r?\n/)) {
-      const file = line.trim();
-      if (!file) continue;
-      counts.set(file, (counts.get(file) ?? 0) + 1);
+export function isShallowRepository(cwd) {
+  const out = execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  return out === 'true';
+}
+
+export function commitCounts(cwd, days = 90, { allowShallow = false } = {}) {
+  if (isShallowRepository(cwd)) {
+    if (!allowShallow) {
+      throw new Error('Shallow git clone detected; commit counts require full history (fetch-depth: 0) or --allow-shallow.');
     }
-  } catch {
-    return counts;
+    return { shallow: true, counts: null };
   }
-  return counts;
+  const counts = new Map();
+  const out = execFileSync('git', ['log', `--since=${days} days ago`, '--name-only', '-z', '--format='], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  for (const entry of out.split('\0')) {
+    const file = entry.replace(/^\n+/, '');
+    if (!file) continue;
+    counts.set(file, (counts.get(file) ?? 0) + 1);
+  }
+  return { shallow: false, counts };
 }
 
 function complexityEslint(cwd, threshold) {
@@ -142,7 +153,6 @@ function ruleAuditEslint(cwd) {
           parserOptions: { ecmaFeatures: { jsx: true } },
         },
         rules: {
-          eqeqeq: ['warn', 'smart'],
           'no-shadow': 'warn',
         },
       },
@@ -163,12 +173,12 @@ function ruleAuditEslint(cwd) {
   });
 }
 
-export async function analyzeComplexity(cwd, files, { threshold = 15, days = 90 } = {}) {
+export async function analyzeComplexity(cwd, files, { threshold = 15, days = 90, allowShallow = false } = {}) {
   const realCwd = realpathSync(cwd);
   const normalizedRoot = realCwd + sep;
   const upstream = upstreamApps(realCwd);
   const reach = workspaceReach(realCwd);
-  const commits = commitCounts(realCwd, days);
+  const { shallow, counts: commits } = commitCounts(realCwd, days, { allowShallow });
   const eslint = complexityEslint(realCwd, threshold);
   const results = await eslint.lintFiles(files);
   const firstParty = [];
@@ -195,7 +205,7 @@ export async function analyzeComplexity(cwd, files, { threshold = 15, days = 90 
       file,
       maxComplexity: functions[0].complexity,
       overThreshold: functions.length,
-      commits: commits.get(file) ?? 0,
+      commits: commits ? (commits.get(file) ?? 0) : null,
       manifestReach: reachForFile(file, reach),
       functions,
     };
@@ -204,12 +214,13 @@ export async function analyzeComplexity(cwd, files, { threshold = 15, days = 90 
     else firstParty.push(entry);
   }
 
-  const bySeverity = (a, b) => b.maxComplexity - a.maxComplexity || b.commits - a.commits || a.file.localeCompare(b.file);
+  const bySeverity = (a, b) => b.maxComplexity - a.maxComplexity || (b.commits ?? -1) - (a.commits ?? -1) || a.file.localeCompare(b.file);
   firstParty.sort(bySeverity);
   upstreamTracked.sort(bySeverity);
   return {
     threshold,
     days,
+    shallow,
     filesChecked: files.length,
     filesAnalyzed: files.length - parseErrors.length,
     parseErrors,
@@ -223,8 +234,8 @@ export async function auditOptionalRules(cwd, files) {
   const normalizedRoot = realCwd + sep;
   const eslint = ruleAuditEslint(realCwd);
   const results = await eslint.lintFiles(files);
-  const counts = { eqeqeq: 0, 'no-shadow': 0 };
-  const samples = { eqeqeq: [], 'no-shadow': [] };
+  const counts = { 'no-shadow': 0 };
+  const samples = { 'no-shadow': [] };
   const parseErrors = [];
   for (const result of results) {
     const file = relative(normalizedRoot, realpathSync(result.filePath)).replaceAll('\\', '/');
@@ -234,15 +245,10 @@ export async function auditOptionalRules(cwd, files) {
       continue;
     }
     for (const message of result.messages) {
-      const bucket = message.ruleId === 'eqeqeq'
-        ? 'eqeqeq'
-        : message.ruleId === 'no-shadow' || message.ruleId === '@typescript-eslint/no-shadow'
-          ? 'no-shadow'
-          : null;
-      if (!bucket) continue;
-      counts[bucket]++;
-      if (samples[bucket].length < 15) {
-        samples[bucket].push(`${file}:${message.line}:${message.column} ${message.message}`);
+      if (message.ruleId !== 'no-shadow' && message.ruleId !== '@typescript-eslint/no-shadow') continue;
+      counts['no-shadow']++;
+      if (samples['no-shadow'].length < 15) {
+        samples['no-shadow'].push(`${file}:${message.line}:${message.column} ${message.message}`);
       }
     }
   }
@@ -254,7 +260,7 @@ export function summarizeMaintainability(report, ruleAudit = null) {
     if (entries.length === 0) return '_No functions above threshold._';
     const header = `| File | Max complexity | Functions > ${report.threshold} | Commits (${report.days}d) | Manifest reach |\n| --- | ---: | ---: | ---: | ---: |`;
     const rows = entries.slice(0, limit).map((entry) =>
-      `| ${entry.file} | ${entry.maxComplexity} | ${entry.overThreshold} | ${entry.commits} | ${entry.manifestReach} |`,
+      `| ${entry.file} | ${entry.maxComplexity} | ${entry.overThreshold} | ${entry.commits === null ? 'n/a' : entry.commits} | ${entry.manifestReach} |`,
     );
     return `${header}\n${rows.join('\n')}`;
   };
@@ -264,6 +270,7 @@ export function summarizeMaintainability(report, ruleAudit = null) {
     '',
     `Analyzed **${report.filesAnalyzed}** of **${report.filesChecked}** owned production JS/TS files with ESLint's built-in \`complexity\` rule (threshold: **${report.threshold}**, report-only).`,
     'Columns are kept separate rather than multiplied into a single score. `Manifest reach` counts transitive workspace `package.json` dependency edges only (excluding runtime-staged assets and build scripts).',
+    ...(report.shallow ? ['', 'Git history is shallow (`--allow-shallow`); commit counts are omitted (`n/a`).'] : []),
     '',
     `### First-party production (${report.firstParty.length} files with functions > ${report.threshold})`,
     '',
@@ -289,7 +296,6 @@ export function summarizeMaintainability(report, ruleAudit = null) {
       '### Optional ESLint rule audit (read-only trial)',
       '',
       `- Files analyzed: **${ruleAudit.filesAnalyzed}** (${ruleAudit.parseErrors.length} parse errors)`,
-      `- \`eqeqeq\` (\`smart\`, allows \`== null\`): **${ruleAudit.counts.eqeqeq}** findings`,
       `- \`no-shadow\` (TS-aware on TypeScript): **${ruleAudit.counts['no-shadow']}** findings`,
     );
   }
@@ -303,10 +309,11 @@ export async function runMaintainabilityReport({
   days = 90,
   output = 'quality-artifacts/maintainability',
   auditRules = false,
+  allowShallow = false,
   files = null,
 } = {}) {
   const targetFiles = files ?? sourceInventory(cwd).filter(isProductionSource);
-  const report = await analyzeComplexity(cwd, targetFiles, { threshold, days });
+  const report = await analyzeComplexity(cwd, targetFiles, { threshold, days, allowShallow });
   const ruleAudit = auditRules ? await auditOptionalRules(cwd, targetFiles) : null;
   const markdown = summarizeMaintainability(report, ruleAudit);
   const outDir = resolve(cwd, output);
@@ -323,6 +330,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
       days: { type: 'string', default: '90' },
       output: { type: 'string', default: 'quality-artifacts/maintainability' },
       'audit-rules': { type: 'boolean', default: false },
+      'allow-shallow': { type: 'boolean', default: false },
     },
   });
   const threshold = Number(values.threshold);
@@ -335,6 +343,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     days,
     output: values.output,
     auditRules: values['audit-rules'],
+    allowShallow: values['allow-shallow'],
   });
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
   console.log(markdown);
 }

@@ -6,7 +6,7 @@ import test, { before } from 'node:test';
 import { ESLint } from 'eslint';
 import { canaryDirectory as createCanaryDirectory, cleanupCanaries } from '../test-utils/lint-canaries.mjs';
 import config from '../eslint.config.js';
-import { assertCoverage, sourceInventory } from '../scripts/quality/lint-inventory.mjs';
+import { assertCoverage, focusedTestSelectors, sourceInventory } from '../scripts/quality/lint-inventory.mjs';
 import { fingerprint, inspect, root } from '../scripts/lint.mjs';
 import { typedProjectFor, typedPromiseProjects } from '../scripts/quality/typed-projects.mjs';
 
@@ -62,8 +62,20 @@ test('an ignore or empty configuration cannot silently remove owned source', asy
   const empty = new ESLint({ cwd: root, overrideConfigFile: true, overrideConfig: [{ files: ['**/*.js'], rules: {} }] });
   await assert.rejects(assertCoverage(empty, ['packages/components/src/index.js']), /No effective correctness rules/);
   const coreOnly = { async calculateConfigForFile() {
-    return { rules: { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2] } };
+    return { rules: { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], eqeqeq: [2, 'smart'], 'no-restricted-syntax': [2, ...focusedTestSelectors] } };
   } };
+  const wrongEqeqeq = { async calculateConfigForFile() {
+    return { rules: { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], 'no-undef': [2], eqeqeq: [2, 'allow-null'], 'no-restricted-syntax': [2, ...focusedTestSelectors] } };
+  } };
+  await assert.rejects(assertCoverage(wrongEqeqeq, ['packages/components/src/index.js']), /smart/);
+  const replacedSyntax = { async calculateConfigForFile() {
+    return { rules: { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], 'no-undef': [2], eqeqeq: [2, 'smart'], 'no-restricted-syntax': [2, 'EmptyStatement'] } };
+  } };
+  await assert.rejects(assertCoverage(replacedSyntax, ['packages/components/src/index.js']), /focused-test/);
+  const missingJestFocus = { async calculateConfigForFile() {
+    return { rules: { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], 'no-undef': [2], eqeqeq: [2, 'smart'], 'no-restricted-syntax': [2, ...focusedTestSelectors] } };
+  } };
+  await assert.rejects(assertCoverage(missingJestFocus, ['apps/qsmbly/js/canary.test.js']), /Jest focused test/);
   for (const project of typedPromiseProjects) {
     const { tsconfig, includeJs } = project;
     const ext = includeJs ? 'js' : 'ts';
@@ -71,7 +83,7 @@ test('an ignore or empty configuration cannot silently remove owned source', asy
     const otherProject = typedPromiseProjects.find((other) => other !== project).tsconfig;
     await assert.rejects(assertCoverage(coreOnly, [file]), /No effective correctness rules/);
     const typedConfig = (floating, project) => ({ async calculateConfigForFile() {
-      const rules = { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], ...(includeJs ? { 'no-undef': [2] } : {}), '@typescript-eslint/no-misused-promises': [2] };
+      const rules = { 'no-unreachable': [2], 'no-dupe-keys': [2], 'no-constant-condition': [2], eqeqeq: [2, 'smart'], 'no-restricted-syntax': [2, ...focusedTestSelectors], ...(includeJs ? { 'no-undef': [2] } : {}), '@typescript-eslint/no-misused-promises': [2] };
       return { rules: { ...rules, '@typescript-eslint/no-floating-promises': [2, floating] }, languageOptions: { parserOptions: { project } } };
     } });
     await assertCoverage(typedConfig({ ignoreVoid: false }, [`./${tsconfig}`]), [file]);
@@ -89,9 +101,35 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['packages/components/src/canary-worker.mts', 'document.querySelector("canvas");', 'no-restricted-globals'],
     ['packages/components/src/canaryWorker.cts', 'window.location.reload();', 'no-restricted-globals'],
     ['packages/components/src/canary.js', '/* eslint-disable */\nmissingBinding();', 'no-undef'],
+    ['packages/components/src/canary.js', 'export const same = (a, b) => a == b;', 'eqeqeq'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe.parallel.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test.describe["parallel"].only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test["only"]("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (test: any) => test.concurrent.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.sequential.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.shuffle.only("focused", () => {});', 'no-restricted-syntax'],
+    ['apps/deface/test/worker.test.js', 'export const run = (describe) => describe.only("focused", () => {});', 'no-restricted-syntax'],
+    ['packages/components/test/canary.test.js', 'export const run = (test) => test("focused", { only: true }, () => {});', 'no-restricted-syntax'],
+    ['packages/components/test/canary.test.js', 'export const run = (test) => test("focused", { "only": true }, () => {});', 'no-restricted-syntax'],
+    ['packages/components/test/canary.test.js', 'export const run = (t) => t.test("focused", { only: true }, () => {});', 'no-restricted-syntax'],
+    ['packages/components/test/canary.test.js', 'export const run = (t) => t["test"]("focused", { "only": true }, () => {});', 'no-restricted-syntax'],
+    ['apps/qsmbly/js/canary.test.js', 'fit("focused", () => {});', 'no-restricted-globals'],
+    ['apps/qsmbly/js/canary.test.js', 'fdescribe("focused", () => {});', 'no-restricted-globals'],
+    ['apps/qsmbly/js/canary.test.js', 'globalThis.fit("focused", () => {});', 'no-restricted-properties'],
+    ['apps/qsmbly/js/canary.test.js', 'import { fit } from "@jest/globals"; fit("focused", () => {});', 'no-restricted-imports'],
   ]) {
     const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
     assert.ok(result.messages.some((message) => message.ruleId === rule && message.severity === 2), filePath);
+  }
+  for (const [filePath, code] of [
+    ['packages/components/src/canary.js', 'export const ok = (a) => a == null || typeof a == "string" || "a" == "b";'],
+    ['packages/components/src/canary.js', 'export const ok = (values, data, test, only, run) => [values.only, data.test.only, test[only], run({ only: true })];'],
+    ['apps/deface/e2e/canary.spec.js', 'export const ok = (test) => test.describe.configure({ mode: "parallel" });'],
+  ]) {
+    const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
+    assert.deepEqual(result.messages, [], filePath);
   }
 });
 
