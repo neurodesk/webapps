@@ -68,7 +68,7 @@ test('automation characterize operation produces verified summary and CSV artifa
 
 for (const example of examples) {
   test(`example ${example.id} loads hosted bytes, runs characterisation, opens Report and downloads CSV`, async ({ page }) => {
-    test.setTimeout(120000);
+    test.setTimeout(180000);
     await page.goto('/');
     const responsePromise = page.waitForResponse((response) => {
       let request = response.request();
@@ -77,13 +77,13 @@ for (const example of examples) {
     });
     await page.locator('select[data-neurodesk-example]').selectOption(example.id);
     await expect(page.locator('#fileInfo')).toContainText(example.files[0].name, { timeout: 120000 });
-    await expect(page.locator('#runButton')).toBeEnabled();
+    await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
     const inputBytes = await (await responsePromise).body();
     expect(inputBytes.length).toBe(example.files[0].bytes);
 
     await page.locator('#runButton').click();
-    await expect(page.locator('#outputSection')).toHaveJSProperty('open', true, { timeout: 60000 });
-    await expect(page.locator('#statusText')).toContainText('segments');
+    await expect(page.locator('#outputSection')).toHaveJSProperty('open', true, { timeout: 90000 });
+    await expect(page.locator('#statusText')).toContainText('segments', { timeout: 60000 });
 
     // Colour scale legend and colormap selector appear for the 3D Vessel Tree.
     const legend = page.locator('#colorLegend');
@@ -110,7 +110,7 @@ for (const example of examples) {
       .filter({ hasText: 'Diameter Map (NIfTI)' })
       .getByRole('button', { name: 'View', exact: true })
       .click();
-    await expect(page.locator('#imageLabel')).toContainText('Diameter map', { timeout: 30000 });
+    await expect(page.locator('#imageLabel')).toContainText('Diameter map', { timeout: 60000 });
     await expect(legend).toBeVisible();
     await expect(legend).toHaveAttribute('data-kind', 'diameter');
     const colormapSelect = page.locator('select[aria-label="Diameter colormap"]');
@@ -136,7 +136,7 @@ for (const example of examples) {
             calMaxOk: Math.abs(volumes[0].calMax - 2.5) < 0.05,
           };
         },
-        { timeout: 15000 },
+        { timeout: 30000 },
       )
       .toEqual({ colormap: 'viridis', calMaxOk: true });
 

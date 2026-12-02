@@ -352,11 +352,17 @@ function cross3(a, b) {
   ];
 }
 
+const DEFAULT_TUBE_SIDES = 8;
+const DEFAULT_MIN_TUBE_RADIUS_MM = 0.025;
+
 /**
- * Builds a compact 6-sided tubular 3D mesh (.mz3 with per-vertex RGBA diameter colors)
+ * Builds a compact tubular 3D mesh (.mz3 with per-vertex RGBA diameter colors)
  * along all smoothed vessel centerlines for direct NiiVue 3D rendering.
  */
-export function buildVesselTreeMz3(segments, { sides = 6, displayRange = null } = {}) {
+export function buildVesselTreeMz3(
+  segments,
+  { sides = DEFAULT_TUBE_SIDES, displayRange = null, minRadiusMm = DEFAULT_MIN_TUBE_RADIUS_MM } = {},
+) {
   const validSegments = segments.filter((s) => s.worldPointsMm && s.worldPointsMm.length >= 2);
   if (validSegments.length === 0) {
     return null;
@@ -422,7 +428,7 @@ export function buildVesselTreeMz3(segments, { sides = 6, displayRange = null } 
       const v = normalize3(cross3(tang, u));
 
       const rawRadius = radii[Math.min(i, radii.length - 1)] ?? seg.medianDiameterMm * 0.5;
-      const tubeRadius = Math.max(0.12, rawRadius);
+      const tubeRadius = Math.max(minRadiusMm, rawRadius);
       const rgba = diameterColorRgba(rawRadius * 2, minD, maxD);
 
       for (let k = 0; k < sides; k += 1) {
@@ -467,7 +473,7 @@ export function buildVesselTreeMz3(segments, { sides = 6, displayRange = null } 
  * Returns per-vertex local vessel diameter (mm) in the exact vertex order of
  * `buildVesselTreeMz3`, for interactive colormap and range updates in NiiVue.
  */
-export function buildVesselTreeScalars(segments, { sides = 6 } = {}) {
+export function buildVesselTreeScalars(segments, { sides = DEFAULT_TUBE_SIDES } = {}) {
   const validSegments = segments.filter((s) => s.worldPointsMm && s.worldPointsMm.length >= 2);
   if (validSegments.length === 0) {
     return null;

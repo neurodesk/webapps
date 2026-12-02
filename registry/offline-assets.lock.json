@@ -6618,13 +6618,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b9ec01a73ad07fe6f169786f1466672947f7dc1/examples/vesselcharter/bollmann-elife-7t/bollmann-elife-7t-pial-arteries-sub02-crop-256x256x140.nii.gz": {
-      "sha256": "ccf68861e3337f31fc4aaa21702b3cc5386744ed9b8a3a37a0192dd48328482c",
-      "bytes": 49167,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/4ddce56a93ea1e69e9852099934836ad4827159c/brkraw/examples/UNC_PV6.0.1_FLASH_TurboRARE_EPI.zip": {
       "sha256": "f889c7618d7afd5a42ab5302746f17d0bd2fcf44ae77eee1946f18ff9036523d",
       "bytes": 7344749,
@@ -6741,6 +6734,13 @@
       "sha256": "91e13184896c35ccf6edcc2f2763a082941035b3eddd220ae02a9faa594534ee",
       "bytes": 134030,
       "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f79277e8b0016f2186446fc8840909ae2e562edf/examples/vesselcharter/bollmann-elife-7t/bollmann-elife-7t-pial-arteries-sub02-crop-512x512x140.nii.gz": {
+      "sha256": "a3c00fb8fe6e2ae82fdaa1f994515d7edc3099c621d225fd570318fb367a5dcc",
+      "bytes": 144252,
+      "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
     }
@@ -8215,7 +8215,7 @@
     ],
     "vesselcharter": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/30e002f01b4f3d74dcd6c1cbcbe339036fa21730/examples/vesselcharter/lausanne-tof/lausanne-tof-crop-192x192x64_vesselboost-manual_0429.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b9ec01a73ad07fe6f169786f1466672947f7dc1/examples/vesselcharter/bollmann-elife-7t/bollmann-elife-7t-pial-arteries-sub02-crop-256x256x140.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f79277e8b0016f2186446fc8840909ae2e562edf/examples/vesselcharter/bollmann-elife-7t/bollmann-elife-7t-pial-arteries-sub02-crop-512x512x140.nii.gz"
     ],
     "laynii": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d2449b9ed41ae4d1e7fd8caa4142a5a64186b1bc/laynii/examples/Ding2016_occip_rim.nii.gz",

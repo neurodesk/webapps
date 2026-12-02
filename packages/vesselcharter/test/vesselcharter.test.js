@@ -12,6 +12,7 @@ import { writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-vol
 import {
   TURBO_COLORMAP,
   buildOutputArtifacts,
+  buildVesselTreeMz3,
   buildVesselTreeScalars,
   characterizeVesselMask,
   characterizeVesselNifti,
@@ -527,6 +528,37 @@ test('computeDiameterDisplayRange handles outlier trunks, uniform vessels and mi
   const micro = computeDiameterDisplayRange([{ sampleRadiiMm: [0.01, 0.02, 0.03, 0.04, 0.05] }]);
   assert.ok(micro.minMm > 0 && micro.minMm <= micro.dataMinMm);
   assert.ok(micro.maxMm > 0.08 && micro.maxMm <= 0.101);
+});
+
+test('buildVesselTreeMz3 preserves true sub-millimetre 140 um vessel tube radii', () => {
+  const segs = [
+    {
+      medianDiameterMm: 0.14,
+      worldPointsMm: [
+        [0, 0, 0],
+        [0, 0, 1],
+        [0, 0, 2],
+      ],
+      sampleRadiiMm: [0.07, 0.07, 0.07],
+    },
+  ];
+  const meshBytes = buildVesselTreeMz3(segs);
+  const scalars = buildVesselTreeScalars(segs);
+  const view = new DataView(meshBytes.buffer, meshBytes.byteOffset, meshBytes.byteLength);
+  const faceCount = view.getUint32(4, true);
+  const vertexCount = view.getUint32(8, true);
+  const skip = view.getUint32(12, true);
+  assert.equal(scalars.length, vertexCount);
+
+  const vertOffset = 16 + skip + faceCount * 12;
+  const radii = [];
+  for (let i = 0; i < vertexCount; i += 1) {
+    const vx = view.getFloat32(vertOffset + i * 12, true);
+    const vy = view.getFloat32(vertOffset + i * 12 + 4, true);
+    radii.push(Math.hypot(vx, vy));
+  }
+  const maxErr = Math.max(...radii.map((r) => Math.abs(r - 0.07)));
+  assert.ok(maxErr < 1e-4, `Expected 0.07 mm tube radius for 140 um vessel, max error was ${maxErr}`);
 });
 
 test('NIfTI spatial units (mm, um, m) convert cleanly without double scaling', async () => {
