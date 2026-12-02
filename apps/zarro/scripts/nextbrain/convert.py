@@ -437,8 +437,7 @@ def convert_pd_mri_native(
     target_affine[:3, 3] = min_ras
 
     # Confirm every positive source voxel center lies inside the full-extent bounding box.
-    pos_idx = np.argwhere(mri_xyz > 0)
-    if len(pos_idx) > 0:
+    if np.any(mri_xyz > 0):
         lo_ras = corners_ras.min(axis=0)
         hi_ras = corners_ras.max(axis=0)
         box_max = min_ras + np.array(target_shape_xyz, dtype=np.float64) * spacing

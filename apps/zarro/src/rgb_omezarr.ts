@@ -102,10 +102,8 @@ export function parseImageLabelLut(
     const r = clampByte(rgba[0])
     const g = clampByte(rgba[1])
     const b = clampByte(rgba[2])
-    const a = rgba.length >= 4 ? clampByte(rgba[3]) : id === 0 ? 0 : 255
     entries.push([id, r, g, b])
     if (id > maxId) maxId = id
-    void a
   }
   if (entries.length === 0) return null
 

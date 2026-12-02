@@ -9,12 +9,13 @@ complete dataset.
 
 - The source menu offers **DANDI Archive** search, curated **NextBrain human
   hemisphere** OME-Zarr v3 volumes (all five hemispheres with aligned true-colour
-  3D H&E, LFB histology, and ex vivo PD MRI hosted on Hugging Face), and direct
-  OME-Zarr URLs.
-- True-colour 3-channel `uint8` RGB OME-Zarr v3 stores (`omero.channels` R/G/B)
-  render in native colour in the NVSlide axial-focus layout, fall back to
-  luminance in 3D/NiiVue layouts, and export as RGB24 (`datatype 128`) NIfTI
-  volumes.
+  3D H&E, LFB histology, ex vivo PD MRI, and NGFF 0.5 anatomical labels hosted
+  on Hugging Face), and direct OME-Zarr URLs.
+- True-colour 3-channel `uint8` RGB OME-Zarr v3 stores (`omero.channels` R/G/B,
+  `rdefs.model: "color"`) and NGFF 0.5 `image-label` volumes render in colour
+  (RGB or LUT colours) in the NVSlide axial-focus layout, fall back to luminance
+  or raw label IDs in 3D/NiiVue layouts, and export as RGB24 (`datatype 128`) or
+  exact integer label NIfTI volumes.
 - Public OME-Zarr assets can be searched by path directly from any Dandiset and
   selected without copying S3 identifiers by hand. The browser defaults to
   dandiset `000108`, version `draft`.

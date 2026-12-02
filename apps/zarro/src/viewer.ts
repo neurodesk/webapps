@@ -2511,12 +2511,9 @@ function initControlsFromUrl(params: URLSearchParams): void {
     activeStainLayerId = stainLayers[0]?.id ?? null
   }
   if (!explicitSource && stainLayers.length === 0 && storeUrls.length > 0) {
-    // Legacy URL-only links (without ?source=) should open as Custom URL rather
+    // Legacy URL-only links (without ?source=) always open as Custom URL rather
     // than being classified as the catalogue's default curated source.
-    const allNextbrain = storeUrls.every(
-      (url) => nextbrainSubjectForStoreUrl(url) !== null,
-    )
-    els.source.value = allNextbrain ? 'nextbrain' : 'custom'
+    els.source.value = 'custom'
   } else {
     els.source.value = initialSource(explicitSource, hostingCatalog(document))
   }
@@ -5777,7 +5774,7 @@ async function performReloadVolume(
       if (mountedVolume) {
         mountedVolume.dispose()
         const idx = nv.volumes.indexOf(mountedVolume.volume)
-        if (idx >= 0) nv.removeVolume(idx)
+        if (idx >= 0) await nv.removeVolume(idx)
         if (chunkedVolume === mountedVolume) {
           chunkedVolume = null
           activeChunkSource = null
@@ -5826,7 +5823,11 @@ async function performReloadVolume(
       if (mountedVolume) {
         mountedVolume.dispose()
         const idx = nv.volumes.indexOf(mountedVolume.volume)
-        if (idx >= 0) nv.removeVolume(idx)
+        if (idx >= 0) await nv.removeVolume(idx)
+        if (chunkedVolume === mountedVolume) {
+          chunkedVolume = null
+          activeChunkSource = null
+        }
       }
       if (options.signal?.aborted) throw options.signal.reason
       return
@@ -6107,20 +6108,9 @@ async function main(): Promise<void> {
   async function loadNextbrainSubject(subjectId: string): Promise<void> {
     const resolvedLayers = nextbrainViewerLayers(subjectId)
     const desiredUrls = new Set(resolvedLayers.map((layer) => layer.storeUrl))
-    const alreadyLoadedForSubject =
-      stainLayers.length === resolvedLayers.length &&
-      stainLayers.every(
-        (layer) =>
-          layer.source === 'nextbrain' &&
-          layer.storeUrls.length === 1 &&
-          desiredUrls.has(layer.storeUrls[0]!),
-      )
-    if (alreadyLoadedForSubject && activeStainLayerId) {
-      committedNextbrainSubject = subjectId
-      updateUrlFromControls()
-      await reloadVolume({ reloadSource: true })
-      return
-    }
+    // Always advance the epoch and abort any in-flight donor switch BEFORE
+    // checking whether this subject is already loaded, so A -> B -> A rapid
+    // clicks cancel B instead of letting B supersede the final A click.
     sceneEpoch += 1
     const dispatchEpoch = sceneEpoch
     sceneAbortController.abort('NextBrain hemisphere switched')
@@ -6129,6 +6119,31 @@ async function main(): Promise<void> {
 
     await reloadQueue.run(async (queueSignal) => {
       if (dispatchEpoch !== sceneEpoch || dispatchSceneSignal.aborted) return
+      const alreadyLoadedForSubject =
+        stainLayers.length === resolvedLayers.length &&
+        stainLayers.every(
+          (layer) =>
+            layer.source === 'nextbrain' &&
+            layer.storeUrls.length === 1 &&
+            desiredUrls.has(layer.storeUrls[0]!),
+        )
+      if (alreadyLoadedForSubject && activeStainLayerId) {
+        committedNextbrainSubject = subjectId
+        updateUrlFromControls()
+        const targetLayer = activeStainLayer()
+        if (!targetLayer) return
+        await performReloadVolume(
+          {
+            reloadSource: true,
+            dispatchEpoch,
+            targetLayerId: targetLayer.id,
+            targetStoreUrls: targetLayer.storeUrls,
+            targetLayerName: targetLayer.name,
+          },
+          AbortSignal.any([queueSignal, dispatchSceneSignal]),
+        )
+        return
+      }
       const replacingOtherLayers = stainLayers.some(
         (layer) => layer.source !== 'nextbrain',
       )
