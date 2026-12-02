@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runAbortable } from '../src/automation/abort.js';
 
-test('abort releases the owned worker and rejects a pending operation without exposing its late output', async () => {
+test('abort releases the owned worker and rejects a pending operation without exposing its late output', { timeout: 1000 }, async () => {
   const controller = new AbortController();
   let finish;
   let releaseCancel;
@@ -19,12 +19,13 @@ test('abort releases the owned worker and rejects a pending operation without ex
   controller.abort(new DOMException('Cancelled', 'AbortError'));
   finish('stale output');
   await Promise.resolve();
+  assert.equal(typeof releaseCancel, 'function');
   releaseCancel();
   await assert.rejects(operation, { name: 'AbortError' });
   assert.equal(cancelled, 1);
 });
 
-test('already aborted requests never launch work and completed tasks are not cancelled later', async () => {
+test('already aborted requests never launch work and completed tasks are not cancelled later', { timeout: 1000 }, async () => {
   const controller = new AbortController();
   let cancelled = 0;
   assert.equal(await runAbortable(controller.signal, async () => 42, () => { cancelled++; }), 42);
@@ -33,13 +34,13 @@ test('already aborted requests never launch work and completed tasks are not can
   assert.equal(cancelled, 0);
 });
 
-test('missing signal runs the task directly without invoking cancel', async () => {
+test('missing signal runs the task directly without invoking cancel', { timeout: 1000 }, async () => {
   let cancelled = 0;
   assert.equal(await runAbortable(undefined, async () => 'result', () => { cancelled++; }), 'result');
   assert.equal(cancelled, 0);
 });
 
-test('abort still rejects with signal.reason when cancel throws or rejects', async () => {
+test('abort still rejects with signal.reason when cancel throws or rejects', { timeout: 1000 }, async () => {
   for (const cancel of [() => { throw new Error('sync cleanup failed'); }, () => Promise.reject(new Error('async cleanup failed'))]) {
     const controller = new AbortController();
     const reason = new DOMException('Cancelled', 'AbortError');
@@ -50,7 +51,7 @@ test('abort still rejects with signal.reason when cancel throws or rejects', asy
   }
 });
 
-test('task rejection surfaces its own error and detaches the abort listener', async () => {
+test('task rejection surfaces its own error and detaches the abort listener', { timeout: 1000 }, async () => {
   const controller = new AbortController();
   let cancelled = 0;
   await assert.rejects(

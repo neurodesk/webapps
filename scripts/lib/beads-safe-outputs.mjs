@@ -10,7 +10,7 @@ import {
   mutateBeadsRef,
   readBeadsFromRef,
 } from './beads.mjs';
-import { upstreamAppPrefixes } from '../report-unused-code.mjs';
+import { upstreamAppPrefixes } from './upstream-apps.mjs';
 
 export const UNUSED_CODE_ITEM_TYPE = 'upsert_unused_code_bead';
 export const DEFAULT_TRIAGE_ACTOR = 'gh-aw/unused-code-triage';

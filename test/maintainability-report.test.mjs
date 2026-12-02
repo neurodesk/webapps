@@ -25,10 +25,12 @@ function fixture(t) {
   mkdirSync(join(cwd, 'packages/core/test'), { recursive: true });
   mkdirSync(join(cwd, 'apps/firstparty/src'), { recursive: true });
   mkdirSync(join(cwd, 'apps/upstreamapp/src'), { recursive: true });
+  mkdirSync(join(cwd, 'site/easter-eggs/demo'), { recursive: true });
 
   writeFileSync(join(cwd, 'packages/core/package.json'), JSON.stringify({ name: '@test/core', type: 'module' }));
   writeFileSync(join(cwd, 'apps/firstparty/package.json'), JSON.stringify({ name: 'firstparty', dependencies: { '@test/core': 'workspace:*' } }));
   writeFileSync(join(cwd, 'apps/upstreamapp/package.json'), JSON.stringify({ name: 'upstreamapp', dependencies: { '@test/core': 'workspace:*' } }));
+  writeFileSync(join(cwd, 'site/easter-eggs/demo/package.json'), JSON.stringify({ name: 'demo-egg', dependencies: { '@test/core': 'workspace:*' } }));
   writeFileSync(join(cwd, 'apps/upstreamapp/upstream.json'), JSON.stringify({ repository: 'https://example.test/upstream' }));
 
   const complexFn = [
@@ -50,7 +52,7 @@ function fixture(t) {
   writeFileSync(join(cwd, 'apps/upstreamapp/src/ported.js'), `${complexFn}\n`);
 
   execFileSync('git', ['add', '.'], { cwd, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'init'], { cwd, stdio: 'ignore' });
   return cwd;
 }
 
@@ -58,7 +60,7 @@ test('maintainability report separates first-party and upstream apps with separa
   const cwd = fixture(t);
   assert.deepEqual([...upstreamApps(cwd)], ['apps/upstreamapp/']);
   const reach = workspaceReach(cwd);
-  assert.equal(reach.get('packages/core'), 2);
+  assert.equal(reach.get('packages/core'), 3);
   assert.equal(reach.get('apps/firstparty'), 0);
 
   const { report, markdown, outDir } = await runMaintainabilityReport({
@@ -74,7 +76,7 @@ test('maintainability report separates first-party and upstream apps with separa
   assert.deepEqual(report.firstParty.map((e) => e.file), ['packages/core/src/complex.js']);
   assert.equal(report.firstParty[0].maxComplexity, 7);
   assert.equal(report.firstParty[0].commits, 1);
-  assert.equal(report.firstParty[0].manifestReach, 2);
+  assert.equal(report.firstParty[0].manifestReach, 3);
   assert.deepEqual(report.upstreamTracked.map((e) => e.file), ['apps/upstreamapp/src/ported.js']);
   assert.match(markdown, /\| File \| Max complexity \| Functions > 5 \| Commits \(90d\) \| Manifest reach \|/);
   assert.doesNotMatch(markdown, /complex\.test\.js/);
@@ -84,11 +86,13 @@ test('maintainability report separates first-party and upstream apps with separa
   assert.equal(saved.firstParty[0].file, 'packages/core/src/complex.js');
 });
 
-test('production filter excludes test, e2e, validation and template sources', () => {
+test('production filter excludes test, e2e, validation, docs, workflow and template sources', () => {
   assert.equal(isProductionSource('packages/components/src/automation/abort.js'), true);
   assert.equal(isProductionSource('packages/components/test/automation-abort.test.js'), false);
   assert.equal(isProductionSource('apps/zarro/e2e/smoke.spec.js'), false);
   assert.equal(isProductionSource('templates/app-template/src/main.js'), false);
+  assert.equal(isProductionSource('docs/architecture/dwi-synb0-disco/ort_web_check.mjs'), false);
+  assert.equal(isProductionSource('.github/actions/check/index.mjs'), false);
 });
 
 test('optional rule audit counts no-shadow without failing', async (t) => {
@@ -112,7 +116,7 @@ test('shallow clones fail by default and omit commit counts with allowShallow', 
   const origin = fixture(t);
   writeFileSync(join(origin, 'apps/firstparty/src/clean.ts'), 'export function clean(x: number): number { return x + 2; }\n');
   execFileSync('git', ['add', 'apps/firstparty/src/clean.ts'], { cwd: origin, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'second commit'], { cwd: origin, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'second commit'], { cwd: origin, stdio: 'ignore' });
 
   const shallow = mkdtempSync(join(tmpdir(), 'maintainability-shallow-'));
   t.after(() => rmSync(shallow, { recursive: true, force: true }));
@@ -134,7 +138,7 @@ test('shallow clones fail by default and omit commit counts with allowShallow', 
   assert.equal(report.shallow, true);
   assert.equal(report.firstParty[0].commits, null);
   assert.match(markdown, /Git history is shallow/);
-  assert.match(markdown, /\| packages\/core\/src\/complex\.js \| 7 \| 1 \| n\/a \| 2 \|/);
+  assert.match(markdown, /\| packages\/core\/src\/complex\.js \| 7 \| 1 \| n\/a \| 3 \|/);
 });
 
 test('git history errors propagate instead of silently reporting zero commits', (t) => {
@@ -154,7 +158,7 @@ test('commitCounts reads non-ASCII filenames without git quoting', (t) => {
   const cwd = fixture(t);
   writeFileSync(join(cwd, 'apps/firstparty/src/café.js'), 'export const x = 1;\n');
   execFileSync('git', ['add', 'apps/firstparty/src/café.js'], { cwd, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'add non-ascii'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'add non-ascii'], { cwd, stdio: 'ignore' });
   const { counts } = commitCounts(cwd, 90);
   assert.equal(counts.get('apps/firstparty/src/café.js'), 1);
 });
