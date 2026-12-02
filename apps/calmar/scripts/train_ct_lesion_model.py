@@ -36,6 +36,13 @@ from another imaging method that the CT itself does not show.
   ... --data ~/data/aisd/training --data ~/data/cpaisd/training --weights 2,1 --val-count 45,10 \
       --continue-from ~/data/aisd/ct-model/epoch100/best.safetensors --lr 1e-4 --epochs 60 --out ~/data/ct-model-joint
 
+Two experiments, each to be judged on the same validation scans as the run it is compared with:
+  --base synth-plus   start from SynthStroke's SynthPlus weights (trained on synthetic contrasts; six classes),
+                      whose output layers do not fit two classes and start fresh
+  --mirror            give the network a second channel: the head mirrored across its own midplane, so that
+                      each voxel comes with the opposite side to compare with. The midplane of every scan is
+                      found once (midplanes.json). The app cannot run such a model, so none is exported.
+
 Output in --out: best.safetensors, last.pt (to resume), log.jsonl, split.json,
 validation.json, and ct-lesion.onnx with ct-lesion.json, the pair that
 `calmar prepare --modality ct --model ct-lesion.onnx` and benchmark_ct.mjs read.
@@ -66,11 +73,15 @@ NOT_ASSESSED_LABEL = 6      # CPAISD: slices nobody outlined
 IGNORE = 255
 THRESHOLDS = [round(0.1 + 0.05 * i, 2) for i in range(17)]
 
-# The weights CALMaR's own lesion model was exported from (model.manifest.json).
-BASE = {
-    "repo": "liamchalcroft/synthstroke-baseline",
-    "revision": "b693a650026359705688fbce409219c4dbb5d6be",
-    "sha256": "d56c089e8c4bcc0ad2281f1e80b7c0e265f3b7138dee17fb2d160487604eee66",
+# Weights to start from, each pinned to a revision and checked by hash. "baseline" is what CALMaR's own lesion
+# model was exported from (model.manifest.json). "synth-plus" has the same network with six output classes.
+BASES = {
+    "baseline": {"repo": "liamchalcroft/synthstroke-baseline",
+                 "revision": "b693a650026359705688fbce409219c4dbb5d6be",
+                 "sha256": "d56c089e8c4bcc0ad2281f1e80b7c0e265f3b7138dee17fb2d160487604eee66"},
+    "synth-plus": {"repo": "liamchalcroft/synthstroke-synth-plus",
+                   "revision": "e9774354fe78eac705d0b98b56e758d47b363ad3",
+                   "sha256": "d53d6577c064c86dc466d0144362875c90a1adedc71375cb09711e271432b552"},
 }
 # What travels with every exported model. AISD is "made freely available to academic and non-academic
 # entities for non-commercial purposes" (its README; no licence file), so weights trained on it carry that
@@ -86,8 +97,9 @@ DATASET_CITATIONS = {
                "doi": "10.5281/zenodo.10892316"},
 }
 BASE_CITATION = {"title": "SynthStroke (starting weights)",
-                 "reference": "Chalcroft L, Crinion J, Price CJ, Ashburner J. Synthetic data for robust stroke segmentation. "
-                              "Machine Learning for Biomedical Imaging. 2025.",
+                 "reference": "Chalcroft L, Pappas I, Price CJ, Ashburner J. Synthetic Data for Robust Stroke Segmentation. "
+                              "Machine Learning for Biomedical Imaging. 2025;3:317-346.",
+                 "doi": "10.59275/j.melba.2025-f3g6",
                  "url": "https://github.com/liamchalcroft/SynthStroke"}
 
 
@@ -143,10 +155,12 @@ def zscore(volume):
     return ((volume - mean) / std).astype(np.float32)
 
 
-def load_case(root, case_id, masked, lesion_ignored=False):
-    """Model input [x, y, z] and target (0 background, 1 lesion, 255 ignored) for one prepared case.
+def load_case(root, case_id, masked, lesion_ignored=False, plane=None, window=None):
+    """Model input [channel, x, y, z] and target (0 background, 1 lesion, 255 ignored) for one prepared case.
 
-    `lesion_ignored`: the outline is not something the CT shows, so it is neither lesion nor background."""
+    `lesion_ignored`: the outline is not something the CT shows, so it is neither lesion nor background.
+    `plane`: the head's midplane; the input then has a second channel, the head mirrored across it.
+    `window`: with a plane, (start, size) of the only part the mirror image is needed for (zero elsewhere)."""
     folder = Path(root) / case_id
     ct = read_nifti(folder / "ct.nii.gz").astype(np.float32)
     labels = read_nifti(folder / "labels.nii.gz")
@@ -157,14 +171,17 @@ def load_case(root, case_id, masked, lesion_ignored=False):
         brain = read_nifti(folder / "brain.nii.gz") > 0
         ct = np.where(brain, ct, 0).astype(np.float32)
         target[(target == 1) & ~brain] = IGNORE     # lesion the model cannot see is not counted against it
-    return zscore(ct), target
+    image = zscore(ct)
+    if plane is None:
+        return image[None], target
+    return np.stack([image, mirror_volume(image, plane, window)]), target
 
 
-def fetch_base_weights(path):
-    """SynthStroke baseline weights at the revision the app uses, checked by hash."""
+def fetch_base_weights(path, base):
+    """SynthStroke weights at a pinned revision, checked by hash."""
     path = Path(path).expanduser()
     if not path.exists():
-        url = f"https://huggingface.co/{BASE['repo']}/resolve/{BASE['revision']}/model.safetensors"
+        url = f"https://huggingface.co/{base['repo']}/resolve/{base['revision']}/model.safetensors"
         print(f"Downloading {url}")
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_suffix(".partial")
@@ -173,10 +190,147 @@ def fetch_base_weights(path):
                 handle.write(chunk)
         partial.rename(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != BASE["sha256"]:
-        raise SystemExit(f"{path} is not the SynthStroke baseline the app uses (sha256 {digest}).\n"
+    if digest != base["sha256"]:
+        raise SystemExit(f"{path} is not {base['repo']} at the pinned revision (sha256 {digest}).\n"
                          f"Delete it to download again, or pass --init with the right file.")
     return path
+
+
+def adapt_weights(torch, source, model):
+    """`source` made to fit `model` where the two differ in ways that are meant. Returns (weights, widened, fresh).
+
+    widened: first-layer weights given a second input channel that starts at zero, so the network begins by
+             behaving exactly as it did with one channel.
+    fresh:   output layers made for another number of classes; they keep the new network's starting values."""
+    own = model.state_dict()
+    if set(source) != set(own):
+        raise SystemExit(f"The weights do not fit the network: {len(set(own) - set(source))} missing, "
+                         f"{len(set(source) - set(own))} unexpected keys.")
+    fitted, widened, fresh = {}, [], []
+    for name, value in own.items():
+        given = source[name]
+        if given.shape == value.shape:
+            fitted[name] = given
+        elif (name.startswith("model.0.") and given.dim() == 5 and given.shape[1] == 1
+              and given.shape[0] == value.shape[0] and given.shape[2:] == value.shape[2:]):
+            fitted[name] = torch.zeros_like(value)
+            fitted[name][:, :1] = given
+            widened.append(name)
+        elif name.startswith("model.2."):
+            fitted[name] = value.clone()
+            fresh.append(name)
+        else:
+            raise SystemExit(f"The weights do not fit the network at {name}: {tuple(given.shape)} for {tuple(value.shape)}.")
+    return fitted, widened, fresh
+
+
+# ---------------------------------------------------------------- the head's own mirror image
+
+def reflected_points(shape, plane, voxel=1.0, window=None):
+    """Where each voxel of a volume [x, y, z] comes from when the volume is mirrored across `plane`, in voxel indices.
+
+    plane = (yaw, roll, offset): the plane's normal is the x axis turned by `yaw` about z and tilted by `roll`
+    towards z (radians); the plane lies `offset` mm from the centre of the volume along that normal."""
+    yaw, roll, offset = plane
+    normal = np.array([math.cos(yaw) * math.cos(roll), math.sin(yaw) * math.cos(roll), math.sin(roll)], np.float32)
+    centre = (np.array(shape, np.float32) - 1) / 2
+    start, size = window or ((0, 0, 0), shape)
+    axes = [np.arange(start[a], start[a] + size[a], dtype=np.float32) for a in range(3)]
+    points = (np.stack(np.meshgrid(*axes, indexing="ij"), -1) - centre) * np.float32(voxel)
+    points -= (2 * (points @ normal - np.float32(offset)))[..., None] * normal
+    return points / np.float32(voxel) + centre
+
+
+def sample_volume(volume, points, fill):
+    """Values of `volume` [x, y, z] at `points` [..., 3] (voxel indices), between voxels by weighting the eight
+    around; `fill` outside. Plain numpy: used on small volumes, and written to be carried over to the app."""
+    padded = np.pad(volume, 1, constant_values=fill)
+    low = np.floor(points)
+    part = points - low
+    index = low.astype(np.int64) + 1
+    limit = np.array(volume.shape)
+    inside = np.all((index >= 0) & (index <= limit), -1)
+    index = np.clip(index, 0, limit)
+    values = np.zeros(points.shape[:-1], np.float32)
+    for corner in range(8):
+        step = [(corner >> a) & 1 for a in range(3)]
+        weight = np.ones(points.shape[:-1], np.float32)
+        for a in range(3):
+            weight = weight * (part[..., a] if step[a] else 1 - part[..., a])
+        values += weight * padded[index[..., 0] + step[0], index[..., 1] + step[1], index[..., 2] + step[2]]
+    return np.where(inside, values, np.float32(fill)).astype(np.float32)
+
+
+def find_midplane(volume):
+    """The plane across which a head [x, y, z] is most like its own mirror image.
+
+    Every plane on a coarse grid is tried on the volume at 8 mm, then smaller and smaller steps around the best at 4 mm.
+    Returns {"plane": [yaw, roll, offset], "plain": likeness when simply flipped left-right, "found": at the plane},
+    likeness being the correlation between the head and its mirror image."""
+    def likeness_at(factor):
+        trimmed = volume[:volume.shape[0] // factor * factor, :volume.shape[1] // factor * factor, :volume.shape[2] // factor * factor]
+        small = trimmed.reshape(trimmed.shape[0] // factor, factor, trimmed.shape[1] // factor, factor,
+                                trimmed.shape[2] // factor, factor).mean((1, 3, 5)).astype(np.float32)
+        fill = float(small.min())
+        centred = small - small.mean()
+        scale = float(np.sqrt((centred ** 2).sum())) or 1.0
+
+        def likeness(plane):
+            other = sample_volume(small, reflected_points(small.shape, plane, factor), fill)
+            other = other - other.mean()
+            return float((centred * other).sum() / (scale * (float(np.sqrt((other ** 2).sum())) or 1.0)))
+        return likeness
+
+    coarse, likeness = likeness_at(8), likeness_at(4)
+    best, reached = (0.0, 0.0, 0.0), coarse((0.0, 0.0, 0.0))
+    for yaw in range(-42, 43, 6):
+        for roll in range(-18, 19, 6):
+            for offset in range(-16, 17, 4):
+                plane = (math.radians(yaw), math.radians(roll), float(offset))
+                value = coarse(plane)
+                if value > reached:
+                    best, reached = plane, value
+    plain = likeness((0.0, 0.0, 0.0))
+    found = likeness(best)
+    if plain >= found:
+        best, found = (0.0, 0.0, 0.0), plain
+    steps = [math.radians(3), math.radians(3), 2.0]
+    for _ in range(5):
+        moved = True
+        while moved:
+            moved = False
+            for a in range(3):
+                for sign in (-1, 1):
+                    plane = tuple(best[b] + (sign * steps[a] if b == a else 0) for b in range(3))
+                    value = likeness(plane)
+                    if value > found + 1e-6:
+                        best, found, moved = plane, value, True
+        steps = [step / 2 for step in steps]
+    return {"plane": [round(best[0], 5), round(best[1], 5), round(best[2], 3)], "plain": round(plain, 4), "found": round(found, 4)}
+
+
+def mirror_volume(volume, plane, window=None):
+    """`volume` [x, y, z] mirrored across `plane`; outside the volume it takes the volume's lowest value.
+
+    With `window` = (start, size) only that part is worked out and the rest is left at the lowest value."""
+    import torch
+    points = reflected_points(volume.shape, plane, 1.0, window)
+    grid = torch.from_numpy(np.stack([(2 * points[..., a] + 1) / volume.shape[a] - 1 for a in (2, 1, 0)], -1))[None]
+    low = float(volume.min())
+    part = torch.nn.functional.grid_sample(torch.from_numpy(volume - low)[None, None], grid, mode="bilinear",
+                                           padding_mode="zeros", align_corners=False)[0, 0].numpy() + low
+    if window is None:
+        return part.astype(np.float32)
+    whole = np.full(volume.shape, low, np.float32)
+    start, size = window
+    whole[start[0]:start[0] + size[0], start[1]:start[1] + size[1], start[2]:start[2] + size[2]] = part
+    return whole
+
+
+def midplane_of(job):
+    """For a pool of workers: (key, find_midplane of that case's model input)."""
+    key, root, case_id, masked = job
+    return key, find_midplane(load_case(root, case_id, masked)[0][0])
 
 
 # ---------------------------------------------------------------- training samples
@@ -196,7 +350,7 @@ def crop_start(target, patch, lesion_chance, torch):
 def augment(image, target, torch):
     """Mirrorings, a small rotation and scaling, and scanner-like changes of contrast, noise and sharpness."""
     F = torch.nn.functional
-    image = image[None, None]
+    image = image[:, None]                      # [channel, 1, x, y, z]: every channel is moved the same way
     target = target[None, None].float()
     if float(torch.rand(1)) < 0.6:
         angles = (torch.rand(3) * 2 - 1) * math.radians(15)
@@ -207,8 +361,9 @@ def augment(image, target, torch):
         ry = torch.tensor([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
         rz = torch.tensor([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
         theta = torch.cat([(rz @ ry @ rx) * scale, torch.zeros(3, 1)], 1)[None]
-        grid = F.affine_grid(theta, image.shape, align_corners=False)
-        image = F.grid_sample(image, grid, mode="bilinear", padding_mode="border", align_corners=False)
+        grid = F.affine_grid(theta, target.shape, align_corners=False)
+        image = F.grid_sample(image, grid.expand(image.shape[0], -1, -1, -1, -1), mode="bilinear", padding_mode="border",
+                              align_corners=False)
         # Voxels pulled in from outside the patch have no label: they are ignored, not called background.
         target = F.grid_sample(target + 1, grid, mode="nearest", padding_mode="zeros", align_corners=False)
         target = torch.where(target == 0, torch.full_like(target, IGNORE), target - 1)
@@ -231,13 +386,14 @@ def augment(image, target, torch):
         image = image * (0.9 + float(torch.rand(1)) * 0.2) + (float(torch.rand(1)) * 0.2 - 0.1)
     if float(torch.rand(1)) < 0.3:
         image = image + torch.randn_like(image) * float(torch.rand(1)) * 0.1
-    return image[0], target[0, 0].long()
+    return image[:, 0], target[0, 0].long()
 
 
 class Patches:
     """Random training patches. A plain top-level class, so data-loading workers can be started on any system.
 
-    `groups` is one list per dataset of (folder, case, lesion_ignored); `weights` says how often each dataset is drawn."""
+    `groups` is one list per dataset of (folder, case, lesion_ignored, midplane or None); `weights` says how often
+    each dataset is drawn."""
 
     def __init__(self, groups, weights, patch, samples, masked, lesion_chance):
         self.groups, self.weights, self.patch, self.samples = groups, list(weights), patch, samples
@@ -249,13 +405,15 @@ class Patches:
     def __getitem__(self, _):
         import torch
         group = self.groups[int(torch.multinomial(torch.tensor(self.weights, dtype=torch.float32), 1))]
-        root, case_id, lesion_ignored = group[int(torch.randint(len(group), (1,)))]
+        root, case_id, lesion_ignored, plane = group[int(torch.randint(len(group), (1,)))]
         image, target = load_case(root, case_id, self.masked, lesion_ignored)
-        if min(image.shape) < self.patch:
-            raise ValueError(f"{case_id}: volume {image.shape} is smaller than the patch")
+        if min(target.shape) < self.patch:
+            raise ValueError(f"{case_id}: volume {target.shape} is smaller than the patch")
         x, y, z = crop_start(target, self.patch, self.lesion_chance, torch)
         window = (slice(x, x + self.patch), slice(y, y + self.patch), slice(z, z + self.patch))
-        return augment(torch.from_numpy(np.ascontiguousarray(image[window])),
+        if plane is not None:                   # the mirror image, for this patch only
+            image = np.stack([image[0], mirror_volume(image[0], plane, ((x, y, z), (self.patch,) * 3))])
+        return augment(torch.from_numpy(np.ascontiguousarray(image[(slice(None), *window)])),
                        torch.from_numpy(np.ascontiguousarray(target[window])), torch)
 
 
@@ -285,17 +443,19 @@ def window_positions(dims, patch, overlap):
 
 
 def predict(torch, model, volume, patch, device, overlap=0.25, tta=False, amp=False):
-    """Lesion probability for a whole normalised volume: overlapping windows, Gaussian blending, optional mirrorings."""
+    """Lesion probability for a whole normalised volume [channel, x, y, z]: overlapping windows, Gaussian blending,
+    optional mirrorings."""
     image = torch.from_numpy(np.ascontiguousarray(volume)).to(device)
+    dims = image.shape[1:]
     axis = torch.arange(patch, dtype=torch.float32, device=device) - (patch - 1) / 2
     bell = torch.exp(-axis ** 2 / (2 * (patch / 8) ** 2))
     weight = bell[:, None, None] * bell[None, :, None] * bell[None, None, :]
-    total = torch.zeros(image.shape, device=device)
-    weights = torch.zeros(image.shape, device=device)
+    total = torch.zeros(dims, device=device)
+    weights = torch.zeros(dims, device=device)
     mirrorings = [[a + 2 for a in range(3) if bits >> a & 1] for bits in range(8)] if tta else [[]]
     with torch.no_grad():
-        for x, y, z in window_positions(image.shape, patch, overlap):
-            piece = image[x:x + patch, y:y + patch, z:z + patch][None, None]
+        for x, y, z in window_positions(dims, patch, overlap):
+            piece = image[:, x:x + patch, y:y + patch, z:z + patch][None]
             probability = torch.zeros((patch, patch, patch), device=device)
             for flips in mirrorings:
                 with torch.autocast(device_type=device.type, enabled=amp):
@@ -307,14 +467,14 @@ def predict(torch, model, volume, patch, device, overlap=0.25, tta=False, amp=Fa
     return (total / weights.clamp_min(1e-30)).cpu().numpy()
 
 
-def validate(torch, model, cases, patch, device, masked, tta, amp):
+def validate(torch, model, cases, patch, device, masked, tta, amp, planes=None):
     """Per validation scan: lesion volume and, at each threshold, overlap with the reference in the aligned grid.
 
-    `cases` maps a key to (folder, case)."""
+    `cases` maps a key to (folder, case); `planes` maps the same keys to midplanes when the model takes a mirror image."""
     model.eval()
     records = {}
     for case_id, (root, name) in cases.items():
-        volume, target = load_case(root, name, masked)
+        volume, target = load_case(root, name, masked, plane=planes[case_id] if planes else None)
         probability = predict(torch, model, volume, patch, device, tta=tta, amp=amp)
         valid = target != IGNORE
         truth = (target == 1) & valid
@@ -419,7 +579,8 @@ def self_checks(torch):
     blob = torch.zeros(64, 64, 64)
     blob[20:40, 14:30, 30:50] = 1
     for _ in range(12):
-        image, target = augment(blob.clone() * 10, blob.clone().to(torch.uint8), torch)
+        image, target = augment(torch.stack([blob * 10, blob * 10]), blob.clone().to(torch.uint8), torch)
+        assert image.shape == (2, 64, 64, 64) and float((image[0] - image[1]).abs().mean()) < 0.2, "channels were moved differently"
         seen, kept = image[0] > 5, target != IGNORE
         overlap = 2 * float((seen & (target == 1)).sum()) / max(1.0, float((seen & kept).sum() + (target == 1).sum()))
         assert overlap > 0.9, f"augmentation moved the labels off the image (overlap {overlap:.2f})"
@@ -430,10 +591,56 @@ def self_checks(torch):
             return torch.cat([torch.zeros_like(x), x], 1)
     volume = np.random.default_rng(0).normal(size=(80, 72, 96)).astype(np.float32)
     for tta in (False, True):
-        probability = predict(torch, Pointwise(), volume, 64, torch.device("cpu"), tta=tta)
+        probability = predict(torch, Pointwise(), volume[None], 64, torch.device("cpu"), tta=tta)
         assert np.abs(probability - 1 / (1 + np.exp(-volume))).max() < 1e-4, "windows or mirrorings are not put back where they came from"
     raw = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
     assert abs(float(zscore(raw).std()) - 1) < 1e-5 and float(zscore(np.ones((2, 2, 2), np.float32)).max()) == 0
+
+    # The mirror image. A head that is symmetric about a plane we choose, with a one-sided "lesion".
+    truth = (math.radians(11), math.radians(-5), 6.0)
+    shape = (96, 96, 112)
+    normal = np.array([math.cos(truth[0]) * math.cos(truth[1]), math.sin(truth[0]) * math.cos(truth[1]), math.sin(truth[1])])
+    position = np.stack(np.meshgrid(*[np.arange(n) - (n - 1) / 2 for n in shape], indexing="ij"), -1)
+    across = position @ normal - truth[2]
+    along = position - across[..., None] * normal
+    front = np.cross(normal, [0, 0, 1.0])
+    front /= np.linalg.norm(front)
+    up = np.cross(normal, front)
+    radius = np.sqrt((across / 30) ** 2 + ((along @ front) / 38) ** 2 + ((along @ up) / 46) ** 2)
+    head = np.where(radius < 0.85, 32, np.where(radius < 1.0, 100, 0)).astype(np.float32)
+    head += 6 * np.cos((along @ front) / 9) * np.cos(across / 7) * np.cos((along @ up) / 11) * (radius < 0.85)   # folds, the same on both sides
+    lesion = (np.sqrt(((position - (14 * normal + 8 * front + truth[2] * normal)) ** 2).sum(-1)) < 9) & (radius < 0.85)
+    head[lesion] -= 8
+    head = head.astype(np.float32)
+    found = find_midplane(head)
+    assert found["found"] > 0.97 > found["plain"], found
+    assert abs(found["plane"][0] - truth[0]) < math.radians(2) and abs(found["plane"][1] - truth[1]) < math.radians(2) \
+        and abs(found["plane"][2] - truth[2]) < 1.5, (found, truth)
+    whole = mirror_volume(head, found["plane"])
+    slow = sample_volume(head, reflected_points(shape, found["plane"]), float(head.min()))
+    assert np.abs(whole - slow).max() < 1e-2, "the two ways of mirroring disagree"
+    window = ((10, 20, 30), (48, 48, 48))
+    part = mirror_volume(head, found["plane"], window)
+    assert np.array_equal(part[10:58, 20:68, 30:78], whole[10:58, 20:68, 30:78]) and part[0, 0, 0] == head.min()
+    twice = mirror_volume(whole, found["plane"])
+    inner = radius < 0.7
+    assert np.abs(twice - head)[inner].mean() < 1.5, "mirroring twice does not give the head back"
+    # The mirror image holds normal tissue where the lesion is, so the difference marks the lesion.
+    assert (head - whole)[lesion & inner].mean() < -5 and abs(float((head - whole)[inner & ~lesion].mean())) < 2.5
+
+    # Weights that are made to fit: a second input channel that starts silent, and output layers for other classes.
+    from monai.networks.nets import UNet
+    small = dict(ARCHITECTURE, channels=(4, 8, 8), strides=(2, 2))
+    one = UNet(**small)
+    two = UNet(**dict(small, in_channels=2))
+    fitted, widened, fresh = adapt_weights(torch, one.state_dict(), two)
+    two.load_state_dict(fitted)
+    sample = torch.randn(1, 2, 32, 32, 32)
+    assert widened and not fresh and torch.allclose(one.eval()(sample[:, :1]), two.eval()(sample), atol=1e-5), widened
+    six = UNet(**dict(small, out_channels=6))
+    fitted, widened, fresh = adapt_weights(torch, six.state_dict(), one)
+    assert not widened and fresh and all(name.startswith("model.2.") for name in fresh), fresh
+    assert all(torch.equal(fitted[name], six.state_dict()[name]) for name in fitted if name not in fresh)
 
 
 # ---------------------------------------------------------------- main
@@ -453,8 +660,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--data", action="append", help="folder written by prepare_ct_training.mjs; repeat for a second dataset")
     parser.add_argument("--out", help="where the model and logs go (outside the repository)")
-    parser.add_argument("--init", default="~/.cache/neurodesk/calmar-training/synthstroke-baseline.safetensors",
-                        help="SynthStroke baseline weights; downloaded here when missing. 'none' starts from random weights")
+    parser.add_argument("--base", choices=sorted(BASES), default="baseline",
+                        help="SynthStroke weights to start from: baseline (T1, what the app's own model is) or synth-plus")
+    parser.add_argument("--init", help="file of the --base weights; downloaded when missing (default: "
+                        "~/.cache/neurodesk/calmar-training/synthstroke-<base>.safetensors). 'none' starts from random weights")
+    parser.add_argument("--mirror", action="store_true",
+                        help="second input channel: the head mirrored across its midplane (an experiment; nothing is exported)")
     parser.add_argument("--continue-from", help="best.safetensors of an earlier CT model to start from, in place of --init")
     parser.add_argument("--input", choices=["head", "brain"],
                         help="head: the windowed CT as it is (default). brain: everything outside the brain mask set to 0")
@@ -487,6 +698,9 @@ def main():
         args.val_count, args.weights, args.val_every, args.workers, args.warmup = "2,1", "2,1", 1, 1, 2
     if not args.data or not args.out:
         parser.error("--data and --out are required (or --smoke)")
+    base = BASES[args.base]
+    if not args.init:
+        args.init = f"~/.cache/neurodesk/calmar-training/synthstroke-{args.base}.safetensors"
 
     import torch
     from monai.networks.nets import UNet
@@ -535,6 +749,8 @@ def main():
             raise SystemExit(f"{split_path} names {len(missing)} cases that are not in --data (first: {missing[0]}).")
         if args.input and args.input != split["input"]:
             raise SystemExit(f"This run was started with --input {split['input']}. Use a new --out for --input {args.input}.")
+        if args.mirror and not split.get("mirror"):
+            raise SystemExit("This run was started without --mirror. Use a new --out for --mirror.")
         if not (args.resume or args.export_only):
             raise SystemExit(f"{out} already holds a run. Add --resume to continue it, or choose a new --out.")
     else:
@@ -553,40 +769,75 @@ def main():
         if args.continue_from:
             source = Path(args.continue_from).expanduser()
             digest = hashlib.sha256(source.read_bytes()).hexdigest()
-            started_from = f"an earlier CALMaR CT model ({source.parent.name}/{source.name}, sha256 {digest[:16]}), itself from {BASE['repo']}@{BASE['revision']} (MIT)"
+            record = source.parent / "split.json"
+            earlier = json.loads(record.read_text()).get("startedFrom") if record.exists() else None
+            started_from = (f"an earlier CALMaR CT model ({source.parent.name}/{source.name}, sha256 {digest[:16]}), "
+                            f"itself from {earlier or 'weights that were not recorded'}")
         else:
-            started_from = "random weights" if args.init == "none" else f"{BASE['repo']}@{BASE['revision']} (MIT)"
-        split = {"seed": args.seed, "input": args.input or "head", "startedFrom": started_from,
+            started_from = "random weights" if args.init == "none" else f"{base['repo']}@{base['revision']} (MIT)"
+        split = {"seed": args.seed, "input": args.input or "head", "mirror": bool(args.mirror), "startedFrom": started_from,
                  "datasets": names, "folders": [str(root) for root in roots], "weights": weights,
                  "validation": validation, "train": [key for group in available for key in group if key not in validation]}
     names = split.get("datasets", names)
     masked = split["input"] == "brain"
-    groups = [[(str(place(key)[0]), place(key)[1], key in hidden) for key in split["train"] if key.startswith(f"{position}:")]
-              for position in range(len(roots))]
+    mirror = bool(split.get("mirror"))
+    planes = None
+    if mirror:
+        # Each scan's midplane, found once and kept: the mirror image must be the same every time a scan is seen.
+        planes_path = out / "midplanes.json"
+        found = json.loads(planes_path.read_text()) if planes_path.exists() else {}
+        todo = [(key, str(place(key)[0]), place(key)[1], masked) for key in split["train"] + split["validation"] if key not in found]
+        if todo:
+            print(f"Finding the midplane of {len(todo)} scans ...")
+            began = time.time()
+            if args.workers > 1 and len(todo) > 4:
+                import multiprocessing
+                with multiprocessing.get_context("spawn").Pool(args.workers) as pool:
+                    for done, (key, result) in enumerate(pool.imap_unordered(midplane_of, todo), 1):
+                        found[key] = result
+                        if done % 50 == 0:
+                            print(f"  {done}/{len(todo)} [{(time.time() - began) / 60:.0f} min]")
+            else:
+                found.update(midplane_of(job) for job in todo)
+            planes_path.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n")
+        used = [found[key] for key in split["train"] + split["validation"]]
+        middle = lambda values: sorted(values)[len(values) // 2]
+        print(f"Midplanes: likeness of a head to its mirror image, median {middle([m['plain'] for m in used]):.2f} when simply "
+              f"flipped, {middle([m['found'] for m in used]):.2f} across the plane found (lowest {min(m['found'] for m in used):.2f}); "
+              f"median turn {math.degrees(middle([abs(m['plane'][0]) for m in used])):.0f} degrees, shift {middle([abs(m['plane'][2]) for m in used]):.0f} mm.")
+        planes = {key: tuple(found[key]["plane"]) for key in split["train"] + split["validation"]}
+    groups = [[(str(place(key)[0]), place(key)[1], key in hidden, planes[key] if planes else None)
+               for key in split["train"] if key.startswith(f"{position}:")] for position in range(len(roots))]
     validation_cases = {key: (str(place(key)[0]), place(key)[1]) for key in split["validation"]}
     print("; ".join(f"{names[position]}: {len(group)} training and {sum(1 for key in split['validation'] if key.startswith(f'{position}:'))} validation scans"
                     + (f" ({sum(1 for case in group if case[2])} with the outline left out)" if any(case[2] for case in group) else "")
                     for position, group in enumerate(groups))
           + (f"; {held_back} held-out scans in --data are not read" if held_back else "") + f". Device: {device}"
-          + (" with mixed precision" if amp else "") + f". Input: {split['input']}.")
+          + (" with mixed precision" if amp else "") + f". Input: {split['input']}" + (" and its mirror image" if mirror else "") + ".")
 
-    model = UNet(**ARCHITECTURE)
+    model = UNet(**dict(ARCHITECTURE, in_channels=2 if mirror else 1))
     fresh = not split_path.exists()
     if fresh and args.export_only:
         raise SystemExit(f"{out} holds no run to export.")
 
     def starting_weights():
+        """Weights to begin with, fitted to the network, and a note on what had to be fitted."""
         if args.continue_from:
-            return load_file(str(Path(args.continue_from).expanduser()))
-        return load_file(str(fetch_base_weights(args.init))) if args.init != "none" else None
+            source = load_file(str(Path(args.continue_from).expanduser()))
+        elif args.init != "none":
+            source = load_file(str(fetch_base_weights(args.init, base)))
+        else:
+            return None, ""
+        fitted, widened, fresh_layers = adapt_weights(torch, source, model)
+        note = (" The second input channel starts at zero." if widened else "") + \
+               (f" {len(fresh_layers)} output-layer tensors made for other classes start fresh." if fresh_layers else "")
+        return fitted, note
 
     if fresh:
-        state_dict = starting_weights()
+        state_dict, note = starting_weights()
         if state_dict is not None:
-            missing, unexpected = model.load_state_dict(state_dict, strict=False)
-            if missing or unexpected:
-                raise SystemExit(f"The weights do not fit the network: {len(missing)} missing, {len(unexpected)} unexpected keys.")
-        print(f"Starting from {split['startedFrom']}.")
+            model.load_state_dict(state_dict)
+        print(f"Starting from {split['startedFrom']}.{note}")
         split_path.write_text(json.dumps(split, indent=1) + "\n")
     model.to(device)
 
@@ -604,7 +855,7 @@ def main():
         scaler.load_state_dict(saved["scaler"])
         state = saved["state"]
     elif not fresh and not args.export_only:
-        state_dict = starting_weights()                # stopped before the first epoch ended
+        state_dict, _ = starting_weights()             # stopped before the first epoch ended
         if state_dict is not None:
             model.load_state_dict(state_dict)
     if not fresh and not args.export_only:
@@ -627,7 +878,7 @@ def main():
         first_epoch = state["epoch"] + 1
         if not state["epoch"] and args.continue_from:
             # Where the earlier model stands on these validation scans, before any step: the number to beat.
-            start = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp), names, 0.5)
+            start = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp, planes=planes), names, 0.5)
             log.write(json.dumps({"epoch": 0, "validation": start}) + "\n")
             log.flush()
             # The earlier model is the first "best": if training never beats it, it is what gets exported.
@@ -658,7 +909,7 @@ def main():
                      "secondsPerStep": round((time.time() - started) / max(1, steps), 3)}
             state["epoch"] = epoch
             if epoch % args.val_every == 0 or epoch == args.epochs:
-                entry["validation"] = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp), names, 0.5)
+                entry["validation"] = by_dataset(validate(torch, model, validation_cases, args.patch, device, masked, tta=False, amp=amp, planes=planes), names, 0.5)
                 if entry["validation"]["score"] > state["best"]:
                     state["best"], state["bestEpoch"] = entry["validation"]["score"], epoch
                     save_file({k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}, str(out / "best.safetensors"))
@@ -678,18 +929,26 @@ def main():
         raise SystemExit(f"{best_path} is missing: nothing was validated yet.")
     model.load_state_dict(load_file(str(best_path)))
     model.to(device)
-    records = validate(torch, model, validation_cases, args.patch, device, masked, tta=True, amp=amp)
+    records = validate(torch, model, validation_cases, args.patch, device, masked, tta=True, amp=amp, planes=planes)
     table = [by_dataset(records, names, threshold) for threshold in THRESHOLDS]
     chosen = max(table, key=lambda row: (row["score"], -abs(row["threshold"] - 0.5)))
     (out / "validation.json").write_text(json.dumps({
         "note": "Held-out training scans, aligned grid, 8 mirrorings, before small components are removed. "
                 "score = the average over datasets of their mean Dice.",
+        "input": split["input"], "mirror": mirror, "startedFrom": split["startedFrom"],
         "chosen": chosen, "byThreshold": table,
         "scans": {key: {"dataset": names[int(key.split(":", 1)[0])], "referenceMl": r["referenceMl"],
                         "dice": round(dice_of(r["counts"][chosen["threshold"]]), 4)} for key, r in records.items()},
     }, indent=1) + "\n")
     print(f"Validation with mirrorings at threshold {chosen['threshold']}: {validation_line(chosen)}.")
 
+    if mirror:
+        print("A model that takes the mirror image as well is not exported: the app does not make that input yet.")
+        if args.smoke:
+            assert json.loads((out / "validation.json").read_text())["mirror"] is True and (out / "midplanes.json").exists()
+            print("Self-test passed.")
+            scratch.cleanup()
+        return
     used = list(dict.fromkeys(names))
     export_onnx(torch, model, out, args.patch, {
         "id": "calmar-ct-lesion-" + "-".join(name.lower() for name in used),
