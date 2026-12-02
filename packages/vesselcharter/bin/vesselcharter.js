@@ -34,7 +34,7 @@ Writes the web app's downloads, named after VESSELS:
   <name>_vesselcharter_diameter_bins.csv
   <name>_vesselcharter_diameter.nii.gz
   <name>_vesselcharter_skeleton.nii.gz
-  <name>_vesselcharter_tree.mz3
+  <name>_vesselcharter_tree.mz3         (omitted when no segments are extracted)
 
 OUTPUT_DIR must be new or empty. NIfTI input only.
 

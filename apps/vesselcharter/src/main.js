@@ -690,8 +690,8 @@ async function loadVesselMaskFiles(filesPromise, signal) {
     if (!candidate.size) {
       throw new Error('The selected vessel mask file is empty.');
     }
-    // Validate buffer readability before committing state.
-    await candidate.arrayBuffer();
+    // Validate file readability with a small slice before committing state.
+    await candidate.slice(0, 4).arrayBuffer();
     controller.signal.throwIfAborted();
 
     activeRunCancel?.('Vessel mask changed', false, { resetProgress: false });

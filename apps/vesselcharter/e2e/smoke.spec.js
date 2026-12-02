@@ -242,13 +242,13 @@ test('cancelling during image reading prevents a late commit and permits retry',
   await page.context().route(example.files[0].url, (route) => route.fulfill({ body: validBytes }));
   await page.goto('/');
   await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      const blob = this;
       return new Promise((resolve, reject) => {
         window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
+          Blob.prototype.arrayBuffer = read;
+          read.call(blob).then(resolve, reject);
         };
       });
     };

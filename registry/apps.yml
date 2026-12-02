@@ -2160,7 +2160,7 @@ apps:
     inputs: [nifti]
     hardware: cpu
     legacy_domain: null
-    runtime: vite-webgpu
+    runtime: vite-wasm
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local

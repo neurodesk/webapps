@@ -125,10 +125,14 @@ export function inspectAffine(affine, xyztUnits, { alreadyInMm = false } = {}) {
   if (!Number.isFinite(det) || Math.abs(det) <= 1e-12) {
     throw new Error('NIfTI affine matrix is singular; physical vessel measurements require a valid 3D transform.');
   }
+  let maxShearCos = 0;
   for (let a = 0; a < 3; a += 1) {
     for (let b = a + 1; b < 3; b += 1) {
       const dot = cols[a][0] * cols[b][0] + cols[a][1] * cols[b][1] + cols[a][2] * cols[b][2];
       const cos = Math.abs(dot) / (spacing[a] * spacing[b]);
+      if (cos > maxShearCos) {
+        maxShearCos = cos;
+      }
       if (cos > MAX_AFFINE_SHEAR_COS) {
         throw new Error(
           `NIfTI affine has material shear (cos=${cos.toFixed(3)} between axes ${a} and ${b}); resample onto an orthogonal grid first.`,
@@ -144,6 +148,7 @@ export function inspectAffine(affine, xyztUnits, { alreadyInMm = false } = {}) {
     spacing,
     voxelVolumeMm3: Math.abs(det),
     anisotropyRatio: maxSpacing / minSpacing,
+    maxShearCos,
     unitName,
     unitScaleToMm: scale,
     assumedMm,
@@ -385,23 +390,251 @@ export function cropMaskWithPad(mask, dims, bbox, pad = 1) {
   };
 }
 
+const AXIS_PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+];
+
 /**
- * Fills 6-connected interior background cavities using a typed-array BFS queue.
- * Expects a zero-padded border (or floods from all 6 outer faces).
+ * Reorients a cropped binary mask into the closest canonical RAS+ voxel axis order
+ * so directional algorithms (Lee94 thinning, graph tracing) are exactly invariant
+ * to input storage permutations and axis flips while output volumes map cleanly back
+ * onto the original input grid.
+ */
+export function reorientCropToCanonicalRas(mask, cropDims, cropOffset, originalDims, spatial) {
+  const { affine, spacing } = spatial;
+
+  // Choose the signed axis permutation closest to RAS+. When two permutations tie
+  // (e.g. an exact 45° rotation in XY), break ties using the signed world-space unit
+  // vectors of the candidate canonical axes (purely physical, independent of storage order).
+  const candidateSign = (srcAxis, worldRow) => {
+    const primary = affine[worldRow][srcAxis];
+    if (Math.abs(primary) > 1e-12) {
+      return primary > 0 ? 1 : -1;
+    }
+    for (let r = 0; r < 3; r += 1) {
+      if (Math.abs(affine[r][srcAxis]) > 1e-12) {
+        return affine[r][srcAxis] > 0 ? 1 : -1;
+      }
+    }
+    return 1;
+  };
+
+  const ORIENT_TIE_TOL = 1e-6;
+  const candidates = [];
+  let maxScore = -Infinity;
+
+  for (let p = 0; p < AXIS_PERMUTATIONS.length; p += 1) {
+    const perm = AXIS_PERMUTATIONS[p];
+    const signCand = [
+      candidateSign(perm[0], 0),
+      candidateSign(perm[1], 1),
+      candidateSign(perm[2], 2),
+    ];
+    const score =
+      Math.abs(affine[0][perm[0]]) / spacing[perm[0]] +
+      Math.abs(affine[1][perm[1]]) / spacing[perm[1]] +
+      Math.abs(affine[2][perm[2]]) / spacing[perm[2]];
+    const key = [];
+    for (let w = 0; w < 3; w += 1) {
+      const src = perm[w];
+      const invS = signCand[w] / spacing[src];
+      key.push(affine[0][src] * invS, affine[1][src] * invS, affine[2][src] * invS);
+    }
+    if (score > maxScore) {
+      maxScore = score;
+    }
+    candidates.push({ perm, signCand, score, key });
+  }
+
+  let best = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const cand = candidates[i];
+    if (cand.score < maxScore - ORIENT_TIE_TOL) {
+      continue;
+    }
+    if (!best) {
+      best = cand;
+      continue;
+    }
+    for (let k = 0; k < cand.key.length; k += 1) {
+      if (Math.abs(cand.key[k] - best.key[k]) > ORIENT_TIE_TOL) {
+        if (cand.key[k] > best.key[k]) {
+          best = cand;
+        }
+        break;
+      }
+    }
+  }
+
+  const bestPerm = best.perm;
+  const sign = best.signCand;
+  const isIdentity =
+    bestPerm[0] === 0 &&
+    bestPerm[1] === 1 &&
+    bestPerm[2] === 2 &&
+    sign[0] === 1 &&
+    sign[1] === 1 &&
+    sign[2] === 1;
+
+  const canonDims = [cropDims[bestPerm[0]], cropDims[bestPerm[1]], cropDims[bestPerm[2]]];
+  const canonOrigDims = [
+    originalDims[bestPerm[0]],
+    originalDims[bestPerm[1]],
+    originalDims[bestPerm[2]],
+  ];
+  const canonSpacing = [spacing[bestPerm[0]], spacing[bestPerm[1]], spacing[bestPerm[2]]];
+  const canonCropOffset = [0, 1, 2].map((w) => {
+    const src = bestPerm[w];
+    return sign[w] === 1
+      ? cropOffset[src]
+      : originalDims[src] - cropOffset[src] - cropDims[src];
+  });
+
+  const canonAffine = [
+    [0, 0, 0, affine[0][3]],
+    [0, 0, 0, affine[1][3]],
+    [0, 0, 0, affine[2][3]],
+    [0, 0, 0, 1],
+  ];
+  for (let w = 0; w < 3; w += 1) {
+    const src = bestPerm[w];
+    const s = sign[w];
+    for (let r = 0; r < 3; r += 1) {
+      canonAffine[r][w] = s * affine[r][src];
+      if (s === -1) {
+        canonAffine[r][3] += (originalDims[src] - 1) * affine[r][src];
+      }
+    }
+  }
+
+  const canonSpatial = {
+    ...spatial,
+    affine: canonAffine,
+    spacing: canonSpacing,
+  };
+
+  const toOrigGrid = (cx, cy, cz) => {
+    const c = [cx, cy, cz];
+    const out = [0, 0, 0];
+    for (let w = 0; w < 3; w += 1) {
+      const src = bestPerm[w];
+      out[src] =
+        sign[w] === 1
+          ? cropOffset[src] + c[w]
+          : cropOffset[src] + cropDims[src] - 1 - c[w];
+    }
+    return out;
+  };
+
+  if (isIdentity) {
+    return {
+      mask,
+      dims: canonDims,
+      cropOffset: canonCropOffset,
+      originalDims: canonOrigDims,
+      spatial: canonSpatial,
+      perm: bestPerm,
+      sign,
+      isIdentity: true,
+      toOrigGrid,
+    };
+  }
+
+  const [sxN, syN] = cropDims;
+  const srcSlice = sxN * syN;
+  const [dxN, dyN, dzN] = canonDims;
+  const dstSlice = dxN * dyN;
+  const reoriented = new Uint8Array(dxN * dyN * dzN);
+  const srcStrides = [1, sxN, srcSlice];
+  const step0 = sign[0] * srcStrides[bestPerm[0]];
+  const step1 = sign[1] * srcStrides[bestPerm[1]];
+  const step2 = sign[2] * srcStrides[bestPerm[2]];
+  const baseOffset =
+    (sign[0] === -1 ? (cropDims[bestPerm[0]] - 1) * srcStrides[bestPerm[0]] : 0) +
+    (sign[1] === -1 ? (cropDims[bestPerm[1]] - 1) * srcStrides[bestPerm[1]] : 0) +
+    (sign[2] === -1 ? (cropDims[bestPerm[2]] - 1) * srcStrides[bestPerm[2]] : 0);
+
+  for (let z = 0; z < dzN; z += 1) {
+    const dstZ = z * dstSlice;
+    const srcZ = baseOffset + z * step2;
+    for (let y = 0; y < dyN; y += 1) {
+      const dstRow = dstZ + y * dxN;
+      let srcIdx = srcZ + y * step1;
+      for (let x = 0; x < dxN; x += 1) {
+        reoriented[dstRow + x] = mask[srcIdx];
+        srcIdx += step0;
+      }
+    }
+  }
+
+  return {
+    mask: reoriented,
+    dims: canonDims,
+    cropOffset: canonCropOffset,
+    originalDims: canonOrigDims,
+    spatial: canonSpatial,
+    perm: bestPerm,
+    sign,
+    isIdentity: false,
+    toOrigGrid,
+  };
+}
+
+/**
+ * Fills 6-connected interior background cavities using an in-place state byte array
+ * and a dynamically growing power-of-2 ring buffer (avoiding a full-volume Int32Array
+ * queue allocation on large whole-brain masks).
  */
 export function fillInteriorHoles3D(mask, dims) {
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
   const total = slice * nz;
-  const outside = new Uint8Array(total);
-  const queue = new Int32Array(total);
+  // state: 0 = unvisited background, 1 = foreground, 2 = outside-reachable background.
+  const state = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) {
+    if (mask[i]) {
+      state[i] = 1;
+    }
+  }
+
+  let cap = 1024;
+  const initialTarget = Math.min(total, 65536);
+  while (cap < initialTarget) {
+    cap <<= 1;
+  }
+  let queue = new Int32Array(cap);
+  let maskBit = cap - 1;
+  let head = 0;
   let tail = 0;
+  let count = 0;
+
+  const grow = () => {
+    const nextCap = cap << 1;
+    const next = new Int32Array(nextCap);
+    for (let i = 0; i < count; i += 1) {
+      next[i] = queue[(head + i) & maskBit];
+    }
+    queue = next;
+    cap = nextCap;
+    maskBit = cap - 1;
+    head = 0;
+    tail = count;
+  };
 
   const enqueue = (idx) => {
-    if (!mask[idx] && !outside[idx]) {
-      outside[idx] = 1;
+    if (state[idx] === 0) {
+      state[idx] = 2;
+      if (count === cap) {
+        grow();
+      }
       queue[tail] = idx;
-      tail += 1;
+      tail = (tail + 1) & maskBit;
+      count += 1;
     }
   };
 
@@ -424,10 +657,10 @@ export function fillInteriorHoles3D(mask, dims) {
     }
   }
 
-  let head = 0;
-  while (head < tail) {
+  while (count > 0) {
     const idx = queue[head];
-    head += 1;
+    head = (head + 1) & maskBit;
+    count -= 1;
     const z = Math.floor(idx / slice);
     const rem = idx - z * slice;
     const y = Math.floor(rem / nx);
@@ -440,17 +673,16 @@ export function fillInteriorHoles3D(mask, dims) {
     if (z < nz - 1) enqueue(idx + slice);
   }
 
-  const out = new Uint8Array(total);
   let filledVoxels = 0;
   for (let i = 0; i < total; i += 1) {
-    if (mask[i]) {
-      out[i] = 1;
-    } else if (!outside[i]) {
-      out[i] = 1;
+    if (state[i] === 0) {
+      state[i] = 1;
       filledVoxels += 1;
+    } else if (state[i] === 2) {
+      state[i] = 0;
     }
   }
-  return { mask: out, filledVoxels };
+  return { mask: state, filledVoxels };
 }
 
 /**
