@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "bd-cee384d5",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "Unused dependency clipper-lib in stardist",
   "summary": "clipper-lib 6.4.2 is listed in apps/stardist dependencies but no source imports it; matches are only in NOTICE, README and a vite comment. Docs say the bundled clipper-lib is shipped, so confirm the notice staging doesn't need the package before removing it (or move it to a devDependency).",
   "kind": "maintenance",
@@ -21,6 +21,7 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 997,
     "evidence": [
       "apps/stardist/NOTICE",
       "apps/stardist/README.md",
@@ -36,11 +37,16 @@
       "at": "2026-11-27T05:28:29.937Z",
       "actor": "gh-aw/unused-code-triage",
       "note": "Search complete:true; only docs/notice/package mentions. Check whether the notice staging script reads node_modules/clipper-lib before removal."
+    },
+    {
+      "at": "2026-12-02T02:44:14.907Z",
+      "actor": "gh-aw/beads-pr-worker",
+      "note": "Draft PR #997 opened (beads/bd-cee384d5-stardist-ca54733270d8c8fe, 2 file(s)): https://github.com/neurodesk/webapps/pull/997"
     }
   ],
   "createdAt": "2026-11-27T05:28:29.937Z",
-  "updatedAt": "2026-11-27T05:28:29.937Z",
-  "stateUpdatedAt": "2026-11-27T05:28:29.937Z",
+  "updatedAt": "2026-12-02T02:44:14.907Z",
+  "stateUpdatedAt": "2026-12-02T02:44:14.907Z",
   "lastSeenAt": "2026-11-27T05:28:29.937Z",
   "closedAt": null,
   "reopenedAt": null,
