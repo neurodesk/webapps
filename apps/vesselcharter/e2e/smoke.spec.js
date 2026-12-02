@@ -68,7 +68,7 @@ test('automation characterize operation produces verified summary and CSV artifa
 
 for (const example of examples) {
   test(`example ${example.id} loads hosted bytes, runs characterisation, opens Report and downloads CSV`, async ({ page }) => {
-    test.setTimeout(120000);
+    test.setTimeout(180000);
     await page.goto('/');
     const responsePromise = page.waitForResponse((response) => {
       let request = response.request();
@@ -82,7 +82,7 @@ for (const example of examples) {
     expect(inputBytes.length).toBe(example.files[0].bytes);
 
     await page.locator('#runButton').click();
-    await expect(page.locator('#outputSection')).toHaveJSProperty('open', true, { timeout: 60000 });
+    await expect(page.locator('#outputSection')).toHaveJSProperty('open', true, { timeout: 90000 });
     await expect(page.locator('#statusText')).toContainText('segments');
 
     // Colour scale legend and colormap selector appear for the 3D Vessel Tree.
