@@ -297,15 +297,48 @@ test('stain layer serialization round-trips nextbrain layers', () => {
   assert.equal(parsed[0]?.source, 'nextbrain')
 })
 
+test('VolumeRgbPlaneSource computes anisotropic downsample on 2D-in-plane pyramids for sagittal/coronal panes', () => {
+  const source = new VolumeRgbPlaneSource(
+    {
+      datatypeCode: 2,
+      levels: [
+        { level: 0, shape: [2048, 2048, 36], spacing: [0.0079375, 0.0079375, 0.25] },
+        { level: 1, shape: [1024, 1024, 36], spacing: [0.015875, 0.015875, 0.25] },
+        { level: 2, shape: [512, 512, 36], spacing: [0.03175, 0.03175, 0.25] },
+        { level: 3, shape: [256, 256, 36], spacing: [0.0635, 0.0635, 0.25] },
+      ],
+      fetchChunk: async () => new Uint8Array(0),
+      fetchRgbaChunk: async () => new Uint8Array(0),
+    },
+    {
+      id: 'nextbrain-hr-sagittal',
+      name: 'Block 33',
+      plane: 'sagittal',
+      index: 1024,
+      window: [0, 255],
+    },
+  )
+  assert.deepEqual(
+    source.manifest.levels.map((level) => level.downsample),
+    [1, 2, 4, 8],
+  )
+})
+
 test('nextbrain catalog builds pinned URLs, 4 viewer layers, and matches index.html options', () => {
   const subjects = nextbrainSubjects()
-  assert.equal(subjects.length, 5)
+  assert.equal(subjects.length, 6)
+  assert.equal(subjects[0]?.id, 'sub-01-block-33')
+  const blockLayers = nextbrainViewerLayers('sub-01-block-33')
+  assert.deepEqual(blockLayers.map((layer) => layer.id), ['aparc', 'PD', 'LFB', 'HE'])
+  assert.match(blockLayers[0].storeUrl, /sub-01-block-33_stain-HE\.ome\.zarr\/labels\/aparc\/$/)
+  assert.equal(nextbrainSubjectForStoreUrl(blockLayers[3].storeUrl), 'sub-01-block-33')
+
   const layers = nextbrainViewerLayers('sub-01')
   assert.deepEqual(layers.map((layer) => layer.id), ['aparc', 'PD', 'LFB', 'HE'])
   assert.match(layers[0].storeUrl, /sub-01_stain-HE\.ome\.zarr\/labels\/aparc\/$/)
   assert.equal(nextbrainSubjectForStoreUrl(layers[0].storeUrl), 'sub-01')
   assert.equal(nextbrainSubjectForStoreUrl(layers[3].storeUrl), 'sub-01')
-  assert.equal(allNextbrainStoreUrls().length, 20)
+  assert.equal(allNextbrainStoreUrls().length, 24)
   assert.throws(() => nextbrainStoreUrl('neurodeskorg/nextbrain-omezarr', 'main', 'sub-01/a.zarr'))
 
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
