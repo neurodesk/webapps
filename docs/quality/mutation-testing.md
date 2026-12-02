@@ -339,9 +339,10 @@ no new survivor remains from the metadata validation:
 The 2026-11-26 `automation-abort` pilot assessed 20 mutants in
 `packages/components/src/automation/abort.js`: the initial 2-test suite left 6
 survivors (missing signal, failing `cancel()` callback, and late task resolution
-racing an async `cancel()`). Adding behavioral tests for those contracts raised
-detection to 18 of 20 mutants (7 killed, 11 timed out, 2 equivalent survivors,
-no compile or runtime errors). Rerun with
+racing an async `cancel()`). Adding behavioral tests for those contracts and
+explicit 1 s per-test timeouts (turning unsettled-promise hangs into explicit
+kills) raised detection to 18 of 20 mutants (18 killed, 0 timed out, 2
+equivalent survivors, no compile or runtime errors). Rerun with
 `MUTATION_MODULE=automation-abort pnpm exec stryker run stryker.config.mjs`.
 
 Equivalent mutants in `automation-abort`:

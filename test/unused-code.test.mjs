@@ -207,6 +207,8 @@ test('unused-file baseline ratchet catches equal-count replacements, ignores lin
   assert.equal(resolved.stale.length, 1);
   // Missing reason fails.
   assert.throws(() => compareUnusedBaseline([], [{ file: 'apps/a/old.js', kind: 'files', name: 'apps/a/old.js', reason: '   ' }]), /specific reason/);
+  // Out-of-scope baseline entries fail up front rather than as confusing stale findings.
+  assert.throws(() => compareUnusedBaseline([], [{ file: 'apps/a/old.js', kind: 'exports', name: 'unusedFn', reason: 'Out of scope' }]), /only ratchets kind "files"/);
 });
 
 test('unused-file ratchet excludes exports, dependencies and upstream-tracked apps while gating first-party dead files', (t) => {
@@ -220,6 +222,12 @@ test('unused-file ratchet excludes exports, dependencies and upstream-tracked ap
     { file: 'apps\\upstream-app\\win-orphan.js', kind: 'files', name: 'apps\\upstream-app\\win-orphan.js' },
   ], { cwd: options.cwd });
   assert.deepEqual(scoped, [{ file: 'dead.js', kind: 'files', name: 'dead.js' }]);
+
+  // Upstream-tracked app paths cannot be entered in the unused-file baseline.
+  assert.throws(
+    () => compareUnusedBaseline([], [{ file: 'apps/upstream-app/orphan.js', kind: 'files', name: 'apps/upstream-app/orphan.js', reason: 'Upstream file' }], { cwd: options.cwd }),
+    /Upstream-tracked app paths are outside/,
+  );
 
   const baselineFile = join(options.cwd, 'baseline.json');
   writeFileSync(baselineFile, JSON.stringify([{ file: 'dead.js', kind: 'files', name: 'dead.js', reason: 'Tracked dead canary' }]));

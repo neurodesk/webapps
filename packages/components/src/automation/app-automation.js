@@ -102,6 +102,30 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
   // Loading is lazy from the caller's perspective; dispatch and .ready preserve the error.
   ready.catch(() => {});
 
+  function failureFrom(error) {
+    const detail = error && typeof error === 'object' ? error : null;
+    let message = 'Operation failed';
+    try {
+      const text = detail?.message ? String(detail.message) : String(error);
+      if (text) message = text;
+    } catch {
+      message = 'Operation failed';
+    }
+    let candidates;
+    if (detail?.candidates) {
+      try {
+        candidates = copy(detail.candidates);
+      } catch {
+        candidates = undefined;
+      }
+    }
+    return {
+      message,
+      ...(detail?.code && { code: detail.code }),
+      ...(candidates !== undefined && { candidates }),
+    };
+  }
+
   async function execute(run, request, operation, sourceFiles) {
     const { signal } = run.controller;
     const inputs = {};
@@ -166,10 +190,7 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
     } catch (error) {
       if (active !== run || signal.aborted) return;
       artifacts.clear();
-      const detail = error && typeof error === 'object' ? error : null;
-      snapshot = { ...snapshot, state: 'failed', error: { message: detail?.message ? String(detail.message) : String(error),
-        ...(detail?.code && { code: detail.code }), ...(detail?.candidates && { candidates: copy(detail.candidates) }),
-      } };
+      snapshot = { ...snapshot, state: 'failed', error: failureFrom(error) };
       run.controller.abort(error);
     }
   }
@@ -245,7 +266,7 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
       execute(run, copy(request), operation, files).catch(error => {
         if (active !== run || run.controller.signal.aborted) return;
         artifacts.clear();
-        snapshot = { ...snapshot, state: 'failed', error: { message: error instanceof Error ? error.message : String(error) } };
+        snapshot = { ...snapshot, state: 'failed', error: failureFrom(error) };
         run.controller.abort(error);
       });
       return { runId: run.id, state: 'running' };

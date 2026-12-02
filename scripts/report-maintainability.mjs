@@ -8,44 +8,40 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { sourceInventory } from './quality/lint-inventory.mjs';
+import { upstreamAppPrefixes } from './lib/upstream-apps.mjs';
 
 export const root = realpathSync(fileURLToPath(new URL('../', import.meta.url))) + sep;
 
 const TEST_OR_FIXTURE = /(?:^|\/)(?:test|tests|test-utils|e2e|validation|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 export function isProductionSource(file) {
-  return !TEST_OR_FIXTURE.test(file) && !file.startsWith('templates/');
+  return !TEST_OR_FIXTURE.test(file)
+    && !file.startsWith('templates/')
+    && !file.startsWith('docs/')
+    && !file.startsWith('.github/');
 }
 
-export function upstreamApps(cwd) {
-  const appsDir = join(cwd, 'apps');
-  const upstream = new Set();
-  if (!existsSync(appsDir)) return upstream;
-  for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    if (existsSync(join(appsDir, entry.name, 'upstream.json'))) {
-      upstream.add(`apps/${entry.name}/`);
-    }
-  }
-  return upstream;
-}
+export const upstreamApps = upstreamAppPrefixes;
 
 export function workspaceReach(cwd) {
   const manifests = new Map();
   const byName = new Map();
-  for (const parent of ['apps', 'packages']) {
+  const register = (dir) => {
+    const pkgFile = join(cwd, dir, 'package.json');
+    if (!existsSync(pkgFile)) return;
+    const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
+    manifests.set(dir, pkg);
+    if (pkg.name) byName.set(pkg.name, dir);
+  };
+  for (const parent of ['apps', 'packages', 'site/easter-eggs']) {
     const base = join(cwd, parent);
     if (!existsSync(base)) continue;
     for (const entry of readdirSync(base, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const pkgFile = join(base, entry.name, 'package.json');
-      if (!existsSync(pkgFile)) continue;
-      const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
-      const dir = `${parent}/${entry.name}`;
-      manifests.set(dir, pkg);
-      if (pkg.name) byName.set(pkg.name, dir);
+      register(`${parent}/${entry.name}`);
     }
   }
+  register('scripts/quality');
   const reverse = new Map([...manifests.keys()].map((dir) => [dir, new Set()]));
   for (const [dir, pkg] of manifests) {
     const deps = { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies };
@@ -75,6 +71,12 @@ export function reachForFile(file, reach) {
   const parts = file.split('/');
   if ((parts[0] === 'apps' || parts[0] === 'packages') && parts.length >= 2) {
     return reach.get(`${parts[0]}/${parts[1]}`) ?? 0;
+  }
+  if (parts[0] === 'site' && parts[1] === 'easter-eggs' && parts.length >= 3) {
+    return reach.get(`site/easter-eggs/${parts[2]}`) ?? 0;
+  }
+  if (parts[0] === 'scripts' && parts[1] === 'quality') {
+    return reach.get('scripts/quality') ?? 0;
   }
   return 0;
 }

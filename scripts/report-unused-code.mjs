@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { upstreamAppPrefixes } from './lib/upstream-apps.mjs';
+
+export { upstreamAppPrefixes };
 
 const KINDS = ['files', 'exports', 'types', 'duplicates', 'dependencies', 'devDependencies'];
 const normalizePath = (value) => String(value).replaceAll('\\', '/');
@@ -34,19 +37,6 @@ export function extractFindings(report) {
   return findings;
 }
 
-export function upstreamAppPrefixes(cwd) {
-  const appsDir = join(cwd, 'apps');
-  const prefixes = new Set();
-  if (!existsSync(appsDir)) return prefixes;
-  for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    if (existsSync(join(appsDir, entry.name, 'upstream.json'))) {
-      prefixes.add(`apps/${entry.name}/`);
-    }
-  }
-  return prefixes;
-}
-
 // High-confidence ratchet scope: unused files in owned first-party code only.
 // Exports, types, duplicates, dependencies and upstream-tracked apps remain report-only.
 export function ratchetedFindings(findings, { cwd = process.cwd() } = {}) {
@@ -70,11 +60,19 @@ export function findingKey({ file, kind, name }) {
   ]);
 }
 
-export function compareUnusedBaseline(findings, baseline) {
+export function compareUnusedBaseline(findings, baseline, { cwd = null } = {}) {
   if (!Array.isArray(baseline)) throw new Error('Unused-code baseline must be a JSON array.');
+  const upstream = cwd ? upstreamAppPrefixes(cwd) : new Set();
   for (const entry of baseline) {
     if (!entry || typeof entry.file !== 'string' || typeof entry.kind !== 'string' || typeof entry.name !== 'string') {
       throw new Error('Every unused-code baseline entry must specify file, kind and name.');
+    }
+    if (entry.kind !== 'files') {
+      throw new Error(`Unused-code baseline only ratchets kind "files", not "${entry.kind}" (${entry.file}).`);
+    }
+    const normalizedFile = normalizePath(entry.file);
+    if ([...upstream].some((prefix) => normalizedFile.startsWith(prefix))) {
+      throw new Error(`Upstream-tracked app paths are outside the unused-file baseline (${entry.file}).`);
     }
     if (!entry.reason?.trim()) {
       throw new Error(`Every unused-code baseline entry needs a specific reason (${entry.file}).`);
@@ -129,7 +127,7 @@ export function runReport({
     const baselinePath = resolve(cwd, baseline);
     const baselineEntries = JSON.parse(readFileSync(baselinePath, 'utf8'));
     const scoped = ratchetedFindings(findings, { cwd });
-    const { added, stale } = compareUnusedBaseline(scoped, baselineEntries);
+    const { added, stale } = compareUnusedBaseline(scoped, baselineEntries, { cwd });
     ratchet = { baseline: baselinePath, checked: scoped.length, added, stale };
   }
   const markdown = summarize(parsed, result.stderr, ratchet);
