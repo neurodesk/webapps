@@ -3338,6 +3338,10 @@ apps:
         title: Bullitt et al. (2003) Cerebral MRA Tortuosity (SOAM)
         reference: "Bullitt E, Gerig G, Pizer SM, Lin W, Aylward SR. Measuring Tortuosity of the Intracerebral Vasculature From MRA Images. IEEE Transactions on Medical Imaging. 2003;22(9):1163-1171."
         doi: 10.1109/TMI.2003.816964
+      - group: Skeletonisation & morphometry
+        title: Murray (1926) Bifurcation Cube Law
+        reference: "Murray CD. The Physiological Principle of Minimum Work. I. The Vascular System and the Cost of Blood Volume. Proceedings of the National Academy of Sciences. 1926;12(3):207-214."
+        doi: 10.1073/pnas.12.3.207
       - group: Validation & upstream data
         title: VesselBoost
         reference: "Xu M, Ribeiro FL, Barth M, Bernier M, Bollmann S, Chatterjee S, et al. VesselBoost: A Python Toolbox for Small Blood Vessel Segmentation in Human Magnetic Resonance Angiography Data. Aperture Neuro. 2024;4."

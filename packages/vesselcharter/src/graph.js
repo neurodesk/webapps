@@ -369,13 +369,60 @@ export function extractVesselGraph(
       break;
     }
 
-      // A 1- or 2-voxel detour that immediately re-enters the same junction cluster
-      // is a 26-connected discretization triangle, not an anatomical vascular loop.
-      if (startNodeId === endNodeId && chainIndices.length < 5) {
-        return;
+    // A 1- or 2-voxel detour that immediately re-enters the same junction cluster
+    // is a 26-connected discretization triangle, not an anatomical vascular loop.
+    // Absorb its interior voxels into the junction cluster so they are not lost
+    // from skeleton topology labels or Voronoi seeding, keeping touchesFov and centroid current.
+    if (startNodeId === endNodeId && chainIndices.length < 5) {
+      let absorbedAny = false;
+      for (let k = 1; k < chainIndices.length - 1; k += 1) {
+        const vIdx = chainIndices[k];
+        if (voxelNodeId[vIdx] !== startNodeId) {
+          voxelNodeId[vIdx] = startNodeId;
+          startNode.voxelIndices.push(vIdx);
+          const [vx, vy, vz] = coordsFromIndex(vIdx, nx, slice);
+          if (isFovVoxel(vx, vy, vz, originalDims, cropOffset)) {
+            startNode.touchesFov = true;
+          }
+          if (edtMm && edtMm[vIdx] > startNode.maxEdtMm) {
+            startNode.maxEdtMm = edtMm[vIdx];
+          }
+          absorbedAny = true;
+        }
       }
+      if (absorbedAny) {
+        let wxSum = 0;
+        let wySum = 0;
+        let wzSum = 0;
+        let wSum = 0;
+        for (let k = 0; k < startNode.voxelIndices.length; k += 1) {
+          const mIdx = startNode.voxelIndices[k];
+          const [mx, my, mz] = coordsFromIndex(mIdx, nx, slice);
+          const r = edtMm ? edtMm[mIdx] : 1;
+          const w = r * r + 1e-6;
+          wxSum += mx * w;
+          wySum += my * w;
+          wzSum += mz * w;
+          wSum += w;
+        }
+        startNode.vox = [wxSum / wSum, wySum / wSum, wzSum / wSum];
+        for (let s = 0; s < segments.length; s += 1) {
+          const prevSeg = segments[s];
+          if (prevSeg.nodeA === startNodeId) {
+            prevSeg.pointsVox[0] = startNode.vox;
+          }
+          if (prevSeg.nodeB === startNodeId) {
+            prevSeg.pointsVox[prevSeg.pointsVox.length - 1] = startNode.vox;
+          }
+          if (prevSeg.nodeA === startNodeId || prevSeg.nodeB === startNodeId) {
+            prevSeg.rawLengthMm = polylineLengthMm(prevSeg.pointsVox, spacing);
+          }
+        }
+      }
+      return;
+    }
 
-      segments.push({
+    segments.push({
       id: segments.length + 1,
       nodeA: startNodeId,
       nodeB: endNodeId,

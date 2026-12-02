@@ -75,6 +75,11 @@ export function renderVesselReport(container, reportData, { onJumpWorld } = {}) 
       }),
     );
   }
+  if (Array.isArray(summary.warnings)) {
+    for (const warningText of summary.warnings) {
+      container.append(el('p', { className: 'nd-message warning', text: warningText }));
+    }
+  }
 
   // 2. Network summary table
   container.append(el('h3', { className: 'nd-report-heading', text: 'Network summary' }));
@@ -85,7 +90,7 @@ export function renderVesselReport(container, reportData, { onJumpWorld } = {}) 
     ['Junctions', `${net.junctionCount} (${net.bifurcationCount} bifurcations, ${net.multifurcationCount} degree ≥ 4)`],
     ['Endpoints', `${net.endpointCount} (${net.interiorEndpointCount} interior, ${net.fovEndpointCount} FOV-truncated)`],
     ['Connected components & loops', `${net.connectedComponentCount} components · ${net.cycleRankBetti1} closed loops (β₁)`],
-    ['Median diameter (inscribed)', `${fmt(net.medianDiameterMm, 2, ' mm')} (IQR ${fmt(net.p25DiameterMm, 2)}–${fmt(net.p75DiameterMm, 2)} mm)`],
+    ['Median diameter (cross-section)', `${fmt(net.medianDiameterMm, 2, ' mm')} (IQR ${fmt(net.p25DiameterMm, 2)}–${fmt(net.p75DiameterMm, 2)} mm)`],
     ['Volume-equivalent diameter (D_eq)', `${fmt(net.medianEquivDiameterMm, 2, ' mm')} (mean ${fmt(net.meanEquivDiameterMm, 2, ' mm')})`],
     ['Tortuosity (DM / SOAM)', `DM ${fmt(net.medianDmTortuosity, 3)} (mean ${fmt(net.meanDmTortuosity, 3)}) · SOAM ${fmt(net.meanSoamRadPerMm, 3, ' rad/mm')}`],
     ['Mean bifurcation angle (daughter)', fmt(net.meanBifurcationAngleDeg, 1, '°')],
@@ -173,19 +178,29 @@ export function renderVesselReport(container, reportData, { onJumpWorld } = {}) 
             ...(flags.length ? { dataset: { flag: flags[0] } } : {}),
             ...(onJumpWorld
               ? {
-                  tabindex: '0',
                   onClick: () => onJumpWorld(s.midpointWorldMm, `Segment #${s.id}`),
-                  onKeydown: (ev) => {
-                    if (ev.key === 'Enter' || ev.key === ' ') {
-                      ev.preventDefault();
-                      onJumpWorld(s.midpointWorldMm, `Segment #${s.id}`);
-                    }
-                  },
                 }
               : {}),
           },
           [
-            el('td', { text: String(s.id) }),
+            el(
+              'td',
+              {},
+              onJumpWorld
+                ? [
+                    el('button', {
+                      type: 'button',
+                      className: 'nd-btn nd-btn-secondary nd-btn-sm',
+                      'aria-label': `Centre viewer on segment #${s.id}`,
+                      text: String(s.id),
+                      onClick: (ev) => {
+                        ev.stopPropagation();
+                        onJumpWorld(s.midpointWorldMm, `Segment #${s.id}`);
+                      },
+                    }),
+                  ]
+                : [String(s.id)],
+            ),
             el('td', { text: s.kind }),
             el('td', { text: fmt(s.lengthMm, 2) }),
             el('td', { text: fmt(s.medianDiameterMm, 2) }),
@@ -219,19 +234,29 @@ export function renderVesselReport(container, reportData, { onJumpWorld } = {}) 
               ...(j.touchesFovBoundary ? { dataset: { flag: 'FOV-edge' } } : {}),
               ...(onJumpWorld
                 ? {
-                    tabindex: '0',
                     onClick: () => onJumpWorld(j.worldMm, `Junction #${j.id}`),
-                    onKeydown: (ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
-                        onJumpWorld(j.worldMm, `Junction #${j.id}`);
-                      }
-                    },
                   }
                 : {}),
             },
             [
-              el('td', { text: String(j.id) }),
+              el(
+                'td',
+                {},
+                onJumpWorld
+                  ? [
+                      el('button', {
+                        type: 'button',
+                        className: 'nd-btn nd-btn-secondary nd-btn-sm',
+                        'aria-label': `Centre viewer on junction #${j.id}`,
+                        text: String(j.id),
+                        onClick: (ev) => {
+                          ev.stopPropagation();
+                          onJumpWorld(j.worldMm, `Junction #${j.id}`);
+                        },
+                      }),
+                    ]
+                  : [String(j.id)],
+              ),
               el('td', { text: String(j.degree) }),
               el('td', { text: fmt(j.radiusMm, 2) }),
               el('td', { text: fmt(j.minAngleDeg, 1, '°') }),

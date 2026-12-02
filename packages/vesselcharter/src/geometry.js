@@ -1,8 +1,8 @@
 // Physical centerline smoothing (pinned Taubin lambda/mu with foreground clamp),
-// tortuosity (Distance Metric & Bullitt SOAM), subvoxel inscribed-sphere diameters,
-// sparse foreground Voronoi partition (segment volumes & D_eq), pairwise junction
-// angles, diameter-stratified bins, and optional brain/ROI mask density.
-import { subvoxelInscribedRadius } from './edt.js';
+// tortuosity (Distance Metric & Bullitt SOAM), normal-plane cross-sectional diameters,
+// sparse foreground Voronoi partition (segment volumes & guard-zone D_eq), pairwise
+// junction angles, diameter-stratified bins, and optional brain/ROI mask density.
+import { crossSectionDiameter, subvoxelInscribedRadius } from './edt.js';
 import { OFFSETS_26 } from './graph.js';
 import { voxelToWorld } from './volume.js';
 
@@ -304,22 +304,186 @@ class MinHeap {
   }
 }
 
+const VORONOI_TIE_EPS_REL = 1e-6;
+
+/**
+ * Typed-array min-heap for exact bounded-slack candidate propagation in Pass 2
+ * of Voronoi partitioning (avoids per-push object allocations).
+ */
+class CandidateMinHeap {
+  constructor(initialCapacity = 1024) {
+    const cap = Math.max(16, initialCapacity);
+    this.cap = cap;
+    this.length = 0;
+    this.keys = new Float64Array(cap);
+    this.fIdx = new Int32Array(cap);
+    this.seg = new Int32Array(cap);
+    this.guard = new Uint8Array(cap);
+    this.diam = new Float32Array(cap);
+  }
+
+  _grow() {
+    const nextCap = this.cap * 2;
+    const keys = new Float64Array(nextCap);
+    const fIdx = new Int32Array(nextCap);
+    const seg = new Int32Array(nextCap);
+    const guard = new Uint8Array(nextCap);
+    const diam = new Float32Array(nextCap);
+    keys.set(this.keys);
+    fIdx.set(this.fIdx);
+    seg.set(this.seg);
+    guard.set(this.guard);
+    diam.set(this.diam);
+    this.keys = keys;
+    this.fIdx = fIdx;
+    this.seg = seg;
+    this.guard = guard;
+    this.diam = diam;
+    this.cap = nextCap;
+  }
+
+  push(key, f, segId, guardVal, diamVal) {
+    if (this.length >= this.cap) {
+      this._grow();
+    }
+    const keys = this.keys;
+    const fIdx = this.fIdx;
+    const seg = this.seg;
+    const guard = this.guard;
+    const diam = this.diam;
+    let i = this.length;
+    this.length = i + 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (keys[parent] <= key) {
+        break;
+      }
+      keys[i] = keys[parent];
+      fIdx[i] = fIdx[parent];
+      seg[i] = seg[parent];
+      guard[i] = guard[parent];
+      diam[i] = diam[parent];
+      i = parent;
+    }
+    keys[i] = key;
+    fIdx[i] = f;
+    seg[i] = segId;
+    guard[i] = guardVal;
+    diam[i] = diamVal;
+  }
+
+  popInto(out) {
+    const keys = this.keys;
+    const fIdx = this.fIdx;
+    const seg = this.seg;
+    const guard = this.guard;
+    const diam = this.diam;
+    out.dist = keys[0];
+    out.f = fIdx[0];
+    out.seg = seg[0];
+    out.guard = guard[0];
+    out.diam = diam[0];
+    const len = this.length - 1;
+    this.length = len;
+    if (len > 0) {
+      const lastKey = keys[len];
+      const lastF = fIdx[len];
+      const lastSeg = seg[len];
+      const lastGuard = guard[len];
+      const lastDiam = diam[len];
+      let i = 0;
+      while (true) {
+        const left = (i << 1) + 1;
+        const right = left + 1;
+        let smallest = i;
+        if (left < len && keys[left] < lastKey) {
+          smallest = left;
+        }
+        if (right < len && keys[right] < (smallest === i ? lastKey : keys[smallest])) {
+          smallest = right;
+        }
+        if (smallest === i) {
+          break;
+        }
+        keys[i] = keys[smallest];
+        fIdx[i] = fIdx[smallest];
+        seg[i] = seg[smallest];
+        guard[i] = guard[smallest];
+        diam[i] = diam[smallest];
+        i = smallest;
+      }
+      keys[i] = lastKey;
+      fIdx[i] = lastF;
+      seg[i] = lastSeg;
+      guard[i] = lastGuard;
+      diam[i] = lastDiam;
+    }
+  }
+}
+
 /**
  * Multi-source anisotropic Dijkstra over foreground voxels only, partitioning
- * every foreground vessel voxel to its nearest pruned segment (or junction).
- * Returns per-voxel segmentId (Int32Array over crop grid) and local diameter
- * map (Float32Array over crop grid).
+ * every foreground vessel voxel symmetrically to its nearest junction core (-1),
+ * pruned segment (> 0), equidistant cross-segment tie (-2), or isolated voxel (0).
+ *
+ * Uses an exact two-pass algorithm:
+ *   1. Exact multi-source Dijkstra computes the seed-order-invariant global minimum
+ *      distance `bestDist[f]` in Float64 for every reachable foreground voxel.
+ *   2. Bounded-slack candidate Dijkstra propagates each seed state `(seg, guard, diam)`
+ *      with its own exact accumulated path distance `d`, pruning any path with
+ *      `d > bestDist[f] + tol` (grid-constant `tol = max(1e-12, 1e-6 * maxSpacing)`)
+ *      and any strictly dominated state at `f`. Every voxel therefore resolves ownership,
+ *      guard weight, and diameter from the exact set `{ s : dist(s, f) <= bestDist[f] + tol }`
+ *      with zero upstream tie drops, zero downstream slack chaining, and complete
+ *      seed-order invariance.
+ *
+ * Uses dense foreground-only typed arrays (4*total + 22*fg bytes plus bounded heap,
+ * vs 16*total full-grid arrays, saving >650 MB at 64M voxels for typical sparse
+ * vascular masks with <5% foreground occupancy).
+ *
+ * `ownerGuard` tracks whether each foreground voxel's closest same-segment sample
+ * lies strictly inside the segment's D_eq guard zone (1), outside (0), or ties
+ * symmetrically between a guard and non-guard sample (2, counted as 0.5 voxel).
  */
-function partitionForegroundVoronoi(mask, dims, spacing, segments, segSampleDiameters, isolatedSeeds = []) {
+export function partitionForegroundVoronoi(
+  mask,
+  dims,
+  spacing,
+  segments,
+  segSampleDiameters,
+  segGuardMasks,
+  junctionSeeds = [],
+  isolatedSeeds = [],
+) {
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
   const total = slice * nz;
-  const ownerSeg = new Int32Array(total);
-  const localDiam = new Float32Array(total);
-  const bestDist = new Float64Array(total);
+
+  const fgIndex = new Int32Array(total);
+  fgIndex.fill(-1);
+  let fgCount = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (mask[i]) {
+      fgIndex[i] = fgCount;
+      fgCount += 1;
+    }
+  }
+  const fgVoxelIdx = new Int32Array(fgCount);
+  for (let i = 0; i < total; i += 1) {
+    const f = fgIndex[i];
+    if (f >= 0) {
+      fgVoxelIdx[f] = i;
+    }
+  }
+
+  const ownerSeg = new Int32Array(fgCount);
+  const ownerGuard = new Uint8Array(fgCount);
+  const localDiam = new Float32Array(fgCount);
+  const bestDist = new Float64Array(fgCount);
   bestDist.fill(Infinity);
 
-  const heap = new MinHeap();
+  const distHeap = new MinHeap();
+  const candHeap = new CandidateMinHeap(Math.min(Math.max(1024, fgCount >> 2), 65536));
 
   // Precompute 26-neighbor physical step distances.
   const stepDists = new Float64Array(26);
@@ -328,52 +492,64 @@ function partitionForegroundVoronoi(mask, dims, spacing, segments, segSampleDiam
     stepDists[k] = Math.hypot(dx * spacing[0], dy * spacing[1], dz * spacing[2]);
   }
 
-  // Seed every active segment's skeleton voxels.
+  const enqueueSeed = (f, segId, guardVal, diamVal) => {
+    if (bestDist[f] > 0) {
+      bestDist[f] = 0;
+      distHeap.push(0, f);
+    }
+    candHeap.push(0, f, segId, segId > 0 ? guardVal : 0, Math.fround(diamVal));
+  };
+
+  // 1. Seed all junction cluster voxels with dedicated junction owner (-1).
+  for (let i = 0; i < junctionSeeds.length; i += 1) {
+    const { idx, diamMm } = junctionSeeds[i];
+    const f = fgIndex[idx];
+    if (f >= 0) {
+      enqueueSeed(f, -1, 0, diamMm);
+    }
+  }
+
+  // 2. Seed every active segment's skeleton voxels.
   for (let s = 0; s < segments.length; s += 1) {
     const seg = segments[s];
     const diams = segSampleDiameters[s];
+    const guardMask = segGuardMasks[s];
     const voxList = seg.voxelIndices;
     for (let i = 0; i < voxList.length; i += 1) {
-      const idx = voxList[i];
-      if (!mask[idx]) {
+      const f = fgIndex[voxList[i]];
+      if (f < 0) {
         continue;
       }
       const dVal = diams[Math.min(i, diams.length - 1)] ?? seg.medianDiameterMm ?? 0;
-      if (bestDist[idx] > 0) {
-        bestDist[idx] = 0;
-        ownerSeg[idx] = seg.id;
-        localDiam[idx] = dVal;
-        heap.push(0, idx);
-      } else if (dVal > localDiam[idx]) {
-        localDiam[idx] = dVal;
-      }
+      const gVal = guardMask?.[Math.min(i, guardMask.length - 1)] ? 1 : 0;
+      enqueueSeed(f, seg.id, gVal, dVal);
     }
   }
 
-  // Also seed isolated 1-voxel skeleton points so every retained vessel component
-  // receives a valid diameter in the Voronoi-filled diameter NIfTI map.
+  // 3. Seed isolated 1-voxel skeleton points so every retained vessel component
+  //    receives a valid diameter in the Voronoi-filled diameter NIfTI map.
   for (let i = 0; i < isolatedSeeds.length; i += 1) {
     const { idx, diamMm } = isolatedSeeds[i];
-    if (!mask[idx] || bestDist[idx] === 0) {
-      continue;
+    const f = fgIndex[idx];
+    if (f >= 0) {
+      enqueueSeed(f, 0, 0, diamMm);
     }
-    bestDist[idx] = 0;
-    ownerSeg[idx] = 0;
-    localDiam[idx] = diamMm;
-    heap.push(0, idx);
   }
 
-  while (heap.size > 0) {
-    const [dist, idx] = heap.pop();
-    if (dist > bestDist[idx]) {
+  // Pass 1: Exact multi-source Dijkstra for seed-order-invariant shortest distances.
+  const settled = new Uint8Array(fgCount);
+  while (distHeap.size > 0) {
+    const [dist, f] = distHeap.pop();
+    if (settled[f]) {
       continue;
     }
+    settled[f] = 1;
+
+    const idx = fgVoxelIdx[f];
     const z = Math.floor(idx / slice);
     const rem = idx - z * slice;
     const y = Math.floor(rem / nx);
     const x = rem - y * nx;
-    const segId = ownerSeg[idx];
-    const dVal = localDiam[idx];
 
     for (let k = 0; k < 26; k += 1) {
       const [dx, dy, dz] = OFFSETS_26[k];
@@ -383,21 +559,155 @@ function partitionForegroundVoronoi(mask, dims, spacing, segments, segSampleDiam
       if (nx2 < 0 || nx2 >= nx || ny2 < 0 || ny2 >= ny || nz2 < 0 || nz2 >= nz) {
         continue;
       }
-      const nIdx = nz2 * slice + ny2 * nx + nx2;
-      if (!mask[nIdx]) {
+      const nf = fgIndex[nz2 * slice + ny2 * nx + nx2];
+      if (nf < 0 || settled[nf]) {
         continue;
       }
       const nd = dist + stepDists[k];
-      if (nd < bestDist[nIdx]) {
-        bestDist[nIdx] = nd;
-        ownerSeg[nIdx] = segId;
-        localDiam[nIdx] = dVal;
-        heap.push(nd, nIdx);
+      if (nd < bestDist[nf]) {
+        bestDist[nf] = nd;
+        distHeap.push(nd, nf);
       }
     }
   }
 
-  return { ownerSeg, localDiam };
+  // Pass 2: Exact bounded-slack candidate Dijkstra carrying each candidate's true
+  // accumulated path distance `d`. Final voxel classification uses the exact cutoff
+  // `bestDist[f] + tol`, while propagation adds a global constant Float64-rounding
+  // cushion (`propTol`) scaled to the maximum finite `bestDist` across the graph so
+  // even extreme anisotropy or long paths can never prune a candidate at an upstream
+  // fork whose rounded downstream distance falls inside `bestDist[target] + tol`.
+  const maxSpacing = Math.max(spacing[0], spacing[1], spacing[2]);
+  const tol = Math.max(1e-12, VORONOI_TIE_EPS_REL * maxSpacing);
+  let maxBestDist = maxSpacing;
+  for (let f = 0; f < fgCount; f += 1) {
+    const bd = bestDist[f];
+    if (bd < Infinity && bd > maxBestDist) {
+      maxBestDist = bd;
+    }
+  }
+  const propTol = tol + Math.max(1e-12, Math.max(1e-11, fgCount * 1e-15) * maxBestDist);
+  const seen = new Uint8Array(fgCount);
+  const cushionState = new Map();
+  const pop = { dist: 0, f: 0, seg: 0, guard: 0, diam: 0 };
+
+  while (candHeap.length > 0) {
+    candHeap.popInto(pop);
+    const d = pop.dist;
+    const f = pop.f;
+    const dMin = bestDist[f];
+    if (d > dMin + propTol) {
+      continue;
+    }
+    const segId = pop.seg;
+    const guardVal = pop.guard;
+    const diamVal = pop.diam;
+
+    let changed = false;
+    if (d <= dMin + tol) {
+      if (seen[f] === 0) {
+        seen[f] = 1;
+        ownerSeg[f] = segId;
+        ownerGuard[f] = segId > 0 ? guardVal : 0;
+        localDiam[f] = diamVal;
+        changed = true;
+      } else {
+        const curSeg = ownerSeg[f];
+        if (curSeg !== -1) {
+          if (segId === -1) {
+            ownerSeg[f] = -1;
+            ownerGuard[f] = 0;
+            changed = true;
+          } else if (curSeg !== -2) {
+            if (curSeg !== segId) {
+              ownerSeg[f] = -2;
+              ownerGuard[f] = 0;
+              changed = true;
+            } else if (segId > 0 && ownerGuard[f] !== 2 && ownerGuard[f] !== guardVal) {
+              ownerGuard[f] = 2;
+              changed = true;
+            }
+          }
+        }
+        if (diamVal > localDiam[f]) {
+          localDiam[f] = diamVal;
+          changed = true;
+        }
+      }
+    } else {
+      // Cushion-only candidate (within Float64 ULP drift of cutoff): do not alter f's
+      // final classification, but track dominance separately so it can still reach
+      // downstream voxels where rounded distance falls <= bestDist[nf] + tol.
+      let cs = cushionState.get(f);
+      if (!cs) {
+        cs = {
+          seen: seen[f],
+          seg: ownerSeg[f],
+          guard: ownerGuard[f],
+          diam: localDiam[f],
+        };
+        cushionState.set(f, cs);
+      }
+      if (cs.seen === 0) {
+        cs.seen = 1;
+        cs.seg = segId;
+        cs.guard = segId > 0 ? guardVal : 0;
+        cs.diam = diamVal;
+        changed = true;
+      } else {
+        if (cs.seg !== -1) {
+          if (segId === -1) {
+            cs.seg = -1;
+            cs.guard = 0;
+            changed = true;
+          } else if (cs.seg !== -2) {
+            if (cs.seg !== segId) {
+              cs.seg = -2;
+              cs.guard = 0;
+              changed = true;
+            } else if (segId > 0 && cs.guard !== 2 && cs.guard !== guardVal) {
+              cs.guard = 2;
+              changed = true;
+            }
+          }
+        }
+        if (diamVal > cs.diam) {
+          cs.diam = diamVal;
+          changed = true;
+        }
+      }
+    }
+
+    if (!changed) {
+      continue;
+    }
+
+    const idx = fgVoxelIdx[f];
+    const z = Math.floor(idx / slice);
+    const rem = idx - z * slice;
+    const y = Math.floor(rem / nx);
+    const x = rem - y * nx;
+
+    for (let k = 0; k < 26; k += 1) {
+      const [dx, dy, dz] = OFFSETS_26[k];
+      const nx2 = x + dx;
+      const ny2 = y + dy;
+      const nz2 = z + dz;
+      if (nx2 < 0 || nx2 >= nx || ny2 < 0 || ny2 >= ny || nz2 < 0 || nz2 >= nz) {
+        continue;
+      }
+      const nf = fgIndex[nz2 * slice + ny2 * nx + nx2];
+      if (nf < 0) {
+        continue;
+      }
+      const nd = d + stepDists[k];
+      if (nd <= bestDist[nf] + propTol) {
+        candHeap.push(nd, nf, segId, guardVal, diamVal);
+      }
+    }
+  }
+
+  return { fgCount, fgVoxelIdx, ownerSeg, ownerGuard, localDiam };
 }
 
 /**
@@ -461,6 +771,9 @@ export function measureVesselNetwork(
   {
     originalDims,
     cropOffset,
+    inputDims = null,
+    inputSpatial = null,
+    canonToOrigGrid = null,
     smoothIterations = 6,
     brainMask = null,
     inputVesselVoxels = 0,
@@ -471,11 +784,23 @@ export function measureVesselNetwork(
   },
 ) {
   const { affine, spacing, voxelVolumeMm3 } = spatial;
+  const outputDims = inputDims ?? originalDims;
+  const outputSpatial = inputSpatial ?? spatial;
   const maxSpacing = Math.max(spacing[0], spacing[1], spacing[2]);
   const resolutionLimitMm = 2 * maxSpacing;
   const [ox, oy, oz] = cropOffset;
+  const [cnx, cny] = dims;
+  const cSlice = cnx * cny;
 
   const cropVoxToWorld = (v) => voxelToWorld(affine, v[0] + ox, v[1] + oy, v[2] + oz);
+  const toOrigGrid = canonToOrigGrid ?? ((cx, cy, cz) => [cx + ox, cy + oy, cz + oz]);
+  const indexToCropVox = (cIdx) => {
+    const cz = Math.floor(cIdx / cSlice);
+    const rem = cIdx - cz * cSlice;
+    const cy = Math.floor(rem / cnx);
+    const cx = rem - cy * cnx;
+    return [cx, cy, cz];
+  };
 
   // Build lookup of node objects by 1-based id.
   const nodeById = new Map();
@@ -485,10 +810,55 @@ export function measureVesselNetwork(
     nodeById.set(node.id, node);
   }
 
+  // Detect thick FOV-truncated endpoints even if thinning receded 1+ voxels inward from the face.
+  // Used consistently for both D_eq guard zones and reported endpoint/segment FOV-truncation flags.
+  const isEndpointFovCut = (node, endRadiusMm) => {
+    if (node.touchesFov) {
+      return true;
+    }
+    if (!originalDims || !node.voxelIndices?.length) {
+      return false;
+    }
+    const [onx, ony, onz] = originalDims;
+    const [ex, ey, ez] = indexToCropVox(node.voxelIndices[0]);
+    const reachMm = Math.max(endRadiusMm, maxSpacing);
+    const dirs = [
+      [-1, 0, 0, Math.ceil(reachMm / spacing[0]) + 1],
+      [1, 0, 0, Math.ceil(reachMm / spacing[0]) + 1],
+      [0, -1, 0, Math.ceil(reachMm / spacing[1]) + 1],
+      [0, 1, 0, Math.ceil(reachMm / spacing[1]) + 1],
+      [0, 0, -1, Math.ceil(reachMm / spacing[2]) + 1],
+      [0, 0, 1, Math.ceil(reachMm / spacing[2]) + 1],
+    ];
+    for (let d = 0; d < dirs.length; d += 1) {
+      const [dx, dy, dz, maxSteps] = dirs[d];
+      for (let step = 1; step <= maxSteps; step += 1) {
+        const cx = ex + dx * step;
+        const cy = ey + dy * step;
+        const cz = ez + dz * step;
+        if (cx < 0 || cx >= cnx || cy < 0 || cy >= cny || cz < 0 || cz >= dims[2]) {
+          break;
+        }
+        if (!mask[cz * cSlice + cy * cnx + cx]) {
+          break;
+        }
+        const gx = cx + ox;
+        const gy = cy + oy;
+        const gz = cz + oz;
+        if (gx <= 0 || gx >= onx - 1 || gy <= 0 || gy >= ony - 1 || gz <= 0 || gz >= onz - 1) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   // Step 1: Smooth centerlines and measure segment length, chord, tortuosity, and diameters.
   const measuredSegments = [];
   const segSampleDiameters = [];
   const segWorldPolylines = [];
+  const segGuardMasks = [];
+  const segGuardLengthsMm = [];
 
   for (let s = 0; s < graph.segments.length; s += 1) {
     const seg = graph.segments[s];
@@ -512,8 +882,8 @@ export function measureVesselNetwork(
     const dmTortuosity = !seg.isClosedLoop && chordMm > 1e-6 ? lengthMm / chordMm : null;
     const soamRadPerMm = computeSoamRadPerMm(worldPts, lengthMm, maxSpacing);
 
-    // Local tangent in the spacing-scaled voxel frame (invariant to affine
-    // rotations, permutations and axis flips) & subvoxel inscribed radius.
+    // Local tangent in the spacing-scaled canonical voxel frame & normal-plane
+    // cross-sectional diameter evaluated at the smoothed continuous centerline.
     const nPts = worldPts.length;
     const sampleDiams = new Float64Array(nPts);
     const sampleWeights = new Float64Array(nPts);
@@ -527,18 +897,19 @@ export function measureVesselNetwork(
         (smoothVox[iNext][1] - smoothVox[iPrev][1]) * spacing[1],
         (smoothVox[iNext][2] - smoothVox[iPrev][2]) * spacing[2],
       ];
-      const rawV = seg.pointsVox[Math.min(i, seg.pointsVox.length - 1)];
-      const ix = Math.round(rawV[0]);
-      const iy = Math.round(rawV[1]);
-      const iz = Math.round(rawV[2]);
+      let samplePt = smoothVox[i];
+      if (!isInsideForeground(mask, dims, samplePt[0], samplePt[1], samplePt[2])) {
+        const fallbackIdx = seg.voxelIndices[Math.min(i, seg.voxelIndices.length - 1)];
+        samplePt = indexToCropVox(fallbackIdx);
+      }
 
-      const res = subvoxelInscribedRadius(
+      const res = crossSectionDiameter(
         mask,
         dims,
         spacing,
-        ix,
-        iy,
-        iz,
+        samplePt[0],
+        samplePt[1],
+        samplePt[2],
         tangVoxPhys,
         originalDims,
         cropOffset,
@@ -553,18 +924,22 @@ export function measureVesselNetwork(
     segSampleDiameters.push(sampleDiams);
 
     // Exclude junction/cap guard zones where possible to prevent junction swelling bias.
+    // Note: junction-attached self-loops (nodeA.kind === 'junction') still receive the
+    // junction guard zone at both ends; only isolated ring loops ('loop') use guard 0.
     const nodeA = nodeById.get(seg.nodeA);
     const nodeB = nodeById.get(seg.nodeB);
-    const guardA = seg.isClosedLoop
-      ? 0
-      : nodeA.kind === 'junction'
+    const guardA =
+      nodeA.kind === 'junction'
         ? Math.max(nodeA.maxEdtMm, maxSpacing)
-        : 0.5 * maxSpacing;
-    const guardB = seg.isClosedLoop
-      ? 0
-      : nodeB.kind === 'junction'
+        : seg.isClosedLoop
+          ? 0
+          : 0.5 * maxSpacing;
+    const guardB =
+      nodeB.kind === 'junction'
         ? Math.max(nodeB.maxEdtMm, maxSpacing)
-        : 0.5 * maxSpacing;
+        : seg.isClosedLoop
+          ? 0
+          : 0.5 * maxSpacing;
 
     const validVals = [];
     const validW = [];
@@ -613,6 +988,54 @@ export function measureVesselNetwork(
     const p25D = weightedQuantile(validVals, validW, 0.25) ?? meanD;
     const p75D = weightedQuantile(validVals, validW, 0.75) ?? meanD;
 
+    const endFovA =
+      nodeA.kind === 'endpoint' && !seg.isClosedLoop
+        ? isEndpointFovCut(nodeA, 0.5 * medianD)
+        : nodeA.touchesFov;
+    const endFovB =
+      nodeB.kind === 'endpoint' && !seg.isClosedLoop
+        ? isEndpointFovCut(nodeB, 0.5 * medianD)
+        : nodeB.touchesFov;
+    if (endFovA) {
+      nodeA.touchesFov = true;
+    }
+    if (endFovB) {
+      nodeB.touchesFov = true;
+    }
+    const touchesFovBoundary = Boolean(seg.touchesFovBoundary || endFovA || endFovB);
+    seg.touchesFovBoundary = touchesFovBoundary;
+
+    // Volume guard zone for D_eq: exclude junction cores AND non-FOV hemispherical
+    // end caps (radius ~0.5 * medianD) so D_eq measures pure tubular cross-section.
+    const endCapGuard = Math.max(0.5 * medianD, maxSpacing);
+    const volGuardA =
+      nodeA.kind === 'junction'
+        ? Math.max(nodeA.maxEdtMm, maxSpacing)
+        : seg.isClosedLoop
+          ? 0
+          : endFovA
+            ? 0.5 * maxSpacing
+            : endCapGuard;
+    const volGuardB =
+      nodeB.kind === 'junction'
+        ? Math.max(nodeB.maxEdtMm, maxSpacing)
+        : seg.isClosedLoop
+          ? 0
+          : endFovB
+            ? 0.5 * maxSpacing
+            : endCapGuard;
+
+    const guardMask = new Uint8Array(nPts);
+    let guardLenMm = 0;
+    for (let i = 0; i < nPts; i += 1) {
+      if (cumLen[i] >= volGuardA && lengthMm - cumLen[i] >= volGuardB) {
+        guardMask[i] = 1;
+        guardLenMm += sampleWeights[i];
+      }
+    }
+    segGuardMasks.push(guardMask);
+    segGuardLengthsMm.push(guardLenMm);
+
     const midIdx = Math.floor(nPts / 2);
     measuredSegments.push({
       id: seg.id,
@@ -621,7 +1044,7 @@ export function measureVesselNetwork(
       nodeA: seg.nodeA,
       nodeB: seg.nodeB,
       isClosedLoop: seg.isClosedLoop,
-      touchesFovBoundary: seg.touchesFovBoundary,
+      touchesFovBoundary,
       lengthMm,
       rawLengthMm: seg.rawLengthMm,
       chordMm,
@@ -634,6 +1057,7 @@ export function measureVesselNetwork(
       maxDiameterMm: maxD,
       sdDiameterMm: sdD,
       equivDiameterMm: 0,
+      equivDiameterFallback: false,
       volumeMm3: 0,
       voxelCount: 0,
       sampledLengthMm: validLen,
@@ -648,8 +1072,32 @@ export function measureVesselNetwork(
     });
   }
 
-  // Step 2: Sparse foreground Voronoi partition for segment volumes, D_eq, and NIfTI diameter map.
+  // Step 2: Sparse foreground Voronoi partition for segment volumes, guard-zone D_eq,
+  //         and NIfTI diameter map (with dedicated junction-core ownership).
   const minSpacing = Math.min(spacing[0], spacing[1], spacing[2]);
+  const junctionSeeds = [];
+  for (let i = 0; i < graph.nodes.length; i += 1) {
+    const node = graph.nodes[i];
+    if (node.kind !== 'junction') {
+      continue;
+    }
+    for (let k = 0; k < node.voxelIndices.length; k += 1) {
+      const idx = node.voxelIndices[k];
+      const [jx, jy, jz] = indexToCropVox(idx);
+      const res = subvoxelInscribedRadius(
+        mask,
+        dims,
+        spacing,
+        jx,
+        jy,
+        jz,
+        null,
+        originalDims,
+        cropOffset,
+      );
+      junctionSeeds.push({ idx, diamMm: Math.max(res.diameterMm, minSpacing) });
+    }
+  }
   const isolatedSeeds = graph.isolatedVoxels.map((iso) => {
     const res = subvoxelInscribedRadius(
       mask,
@@ -664,35 +1112,50 @@ export function measureVesselNetwork(
     );
     return { idx: iso.idx, diamMm: Math.max(res.diameterMm, minSpacing) };
   });
-  const { ownerSeg, localDiam } = partitionForegroundVoronoi(
+  const { fgCount, fgVoxelIdx, ownerSeg, ownerGuard, localDiam } = partitionForegroundVoronoi(
     mask,
     dims,
     spacing,
     graph.segments,
     segSampleDiameters,
+    segGuardMasks,
+    junctionSeeds,
     isolatedSeeds,
   );
 
   // Fallback: if any retained foreground voxel was not reached (e.g. a small blob
   // whose skeleton collapsed to a zero-arm junction clique or pruned isolated speck),
   // assign its EDT-based diameter so no retained vessel voxel is left zero.
-  for (let i = 0; i < ownerSeg.length; i += 1) {
-    if (mask[i] && localDiam[i] <= 0) {
-      localDiam[i] = Math.max(minSpacing, 2 * edtMm[i] - minSpacing);
+  for (let f = 0; f < fgCount; f += 1) {
+    if (localDiam[f] <= 0) {
+      localDiam[f] = Math.max(minSpacing, 2 * edtMm[fgVoxelIdx[f]] - minSpacing);
     }
   }
 
   const segVoxelCounts = new Int32Array(measuredSegments.length + 1);
+  const segGuardVoxelCounts = new Float64Array(measuredSegments.length + 1);
   const binVoxelCounts = new Int32Array(DIAMETER_BINS.length);
-  for (let i = 0; i < ownerSeg.length; i += 1) {
-    if (!mask[i]) {
-      continue;
-    }
-    const sid = ownerSeg[i];
+  let junctionVoxelCount = 0;
+  let tieVoxelCount = 0;
+  let unassignedVoxelCount = 0;
+  for (let f = 0; f < fgCount; f += 1) {
+    const sid = ownerSeg[f];
     if (sid > 0 && sid <= measuredSegments.length) {
       segVoxelCounts[sid] += 1;
+      const g = ownerGuard[f];
+      if (g === 1) {
+        segGuardVoxelCounts[sid] += 1;
+      } else if (g === 2) {
+        segGuardVoxelCounts[sid] += 0.5;
+      }
+    } else if (sid === -1) {
+      junctionVoxelCount += 1;
+    } else if (sid === -2) {
+      tieVoxelCount += 1;
+    } else {
+      unassignedVoxelCount += 1;
     }
-    const d = localDiam[i];
+    const d = localDiam[f];
     for (let b = 0; b < DIAMETER_BINS.length; b += 1) {
       if (d >= DIAMETER_BINS[b].minMm && d < DIAMETER_BINS[b].maxMm) {
         binVoxelCounts[b] += 1;
@@ -706,10 +1169,13 @@ export function measureVesselNetwork(
     const vCount = segVoxelCounts[seg.id];
     seg.voxelCount = vCount;
     seg.volumeMm3 = vCount * voxelVolumeMm3;
-    seg.equivDiameterMm =
-      seg.lengthMm > 1e-6 && seg.volumeMm3 > 0
-        ? 2 * Math.sqrt(seg.volumeMm3 / (Math.PI * seg.lengthMm))
-        : seg.meanDiameterMm;
+    const guardVolMm3 = segGuardVoxelCounts[seg.id] * voxelVolumeMm3;
+    const guardLenMm = segGuardLengthsMm[i];
+    const usedFallback = !(guardVolMm3 > 0 && guardLenMm >= maxSpacing);
+    seg.equivDiameterFallback = usedFallback;
+    seg.equivDiameterMm = usedFallback
+      ? seg.medianDiameterMm
+      : 2 * Math.sqrt(guardVolMm3 / (Math.PI * guardLenMm));
   }
 
   // Step 3: Junction & bifurcation angle geometry.
@@ -852,7 +1318,7 @@ export function measureVesselNetwork(
   // Step 5: Optional Brain / ROI mask vascular density metrics (strictly inside ROI).
   let roiMetrics = null;
   if (brainMask) {
-    const [onx, ony, onz] = originalDims;
+    const [onx, ony, onz] = outputDims;
     const oSlice = onx * ony;
     const totalOrig = oSlice * onz;
     let roiVoxels = 0;
@@ -861,32 +1327,28 @@ export function measureVesselNetwork(
         roiVoxels += 1;
       }
     }
-    // Count retained vessel voxels inside brainMask.
-    const [cnx, cny, cnz] = dims;
-    const cSlice = cnx * cny;
+    // Count retained vessel voxels inside brainMask (mapped back to input NIfTI grid).
     let roiVesselVoxels = 0;
-    for (let cz = 0; cz < cnz; cz += 1) {
-      const gz = cz + oz;
-      if (gz < 0 || gz >= onz) continue;
-      for (let cy = 0; cy < cny; cy += 1) {
-        const gy = cy + oy;
-        if (gy < 0 || gy >= ony) continue;
-        const cRow = cz * cSlice + cy * cnx;
-        const gRow = gz * oSlice + gy * onx;
-        for (let cx = 0; cx < cnx; cx += 1) {
-          if (!mask[cRow + cx]) continue;
-          const gx = cx + ox;
-          if (gx >= 0 && gx < onx && brainMask[gRow + gx]) {
-            roiVesselVoxels += 1;
-          }
-        }
+    for (let f = 0; f < fgCount; f += 1) {
+      const [cx, cy, cz] = indexToCropVox(fgVoxelIdx[f]);
+      const [gx, gy, gz] = toOrigGrid(cx, cy, cz);
+      if (
+        gx >= 0 &&
+        gx < onx &&
+        gy >= 0 &&
+        gy < ony &&
+        gz >= 0 &&
+        gz < onz &&
+        brainMask[gz * oSlice + gy * onx + gx]
+      ) {
+        roiVesselVoxels += 1;
       }
     }
 
+    // Round fractional canonical coordinates BEFORE mapping to the native input grid so
+    // exact half-voxel midpoints always select the same physical voxel under axis flips.
     const voxInsideBrain = (v) => {
-      const gx = Math.round(v[0] + ox);
-      const gy = Math.round(v[1] + oy);
-      const gz = Math.round(v[2] + oz);
+      const [gx, gy, gz] = toOrigGrid(Math.round(v[0]), Math.round(v[1]), Math.round(v[2]));
       if (gx < 0 || gx >= onx || gy < 0 || gy >= ony || gz < 0 || gz >= onz) {
         return false;
       }
@@ -996,43 +1458,29 @@ export function measureVesselNetwork(
     0,
   );
 
-  // Build full-grid output volumes (diameter map & skeleton topology labels) from crop grid.
-  const [onx, ony, onz] = originalDims;
+  // Build full-grid output volumes (diameter map & skeleton topology labels) mapped
+  // back onto the original input NIfTI voxel grid.
+  const [onx, ony, onz] = outputDims;
   const oSlice = onx * ony;
   const totalOrig = oSlice * onz;
   const fullDiameterMap = new Float32Array(totalOrig);
   const fullSkeletonLabels = new Uint8Array(totalOrig);
 
-  const [cnx, cny, cnz] = dims;
-  const cSlice = cnx * cny;
-  for (let cz = 0; cz < cnz; cz += 1) {
-    const gz = cz + oz;
-    if (gz < 0 || gz >= onz) continue;
-    for (let cy = 0; cy < cny; cy += 1) {
-      const gy = cy + oy;
-      if (gy < 0 || gy >= ony) continue;
-      const cRow = cz * cSlice + cy * cnx;
-      const gRow = gz * oSlice + gy * onx;
-      for (let cx = 0; cx < cnx; cx += 1) {
-        const dVal = localDiam[cRow + cx];
-        if (dVal > 0) {
-          const gx = cx + ox;
-          if (gx >= 0 && gx < onx) {
-            fullDiameterMap[gRow + gx] = dVal;
-          }
-        }
-      }
+  for (let f = 0; f < fgCount; f += 1) {
+    const dVal = localDiam[f];
+    if (dVal <= 0) {
+      continue;
+    }
+    const [cx, cy, cz] = indexToCropVox(fgVoxelIdx[f]);
+    const [gx, gy, gz] = toOrigGrid(cx, cy, cz);
+    if (gx >= 0 && gx < onx && gy >= 0 && gy < ony && gz >= 0 && gz < onz) {
+      fullDiameterMap[gz * oSlice + gy * onx + gx] = dVal;
     }
   }
 
   const paintCropIndex = (cIdx, labelVal) => {
-    const cz = Math.floor(cIdx / cSlice);
-    const rem = cIdx - cz * cSlice;
-    const cy = Math.floor(rem / cnx);
-    const cx = rem - cy * cnx;
-    const gx = cx + ox;
-    const gy = cy + oy;
-    const gz = cz + oz;
+    const [cx, cy, cz] = indexToCropVox(cIdx);
+    const [gx, gy, gz] = toOrigGrid(cx, cy, cz);
     if (gx >= 0 && gx < onx && gy >= 0 && gy < ony && gz >= 0 && gz < onz) {
       fullSkeletonLabels[gz * oSlice + gy * onx + gx] = labelVal;
     }
@@ -1056,15 +1504,26 @@ export function measureVesselNetwork(
     }
   }
 
+  const maxShearCos = outputSpatial.maxShearCos ?? 0;
+  const warnings = [];
+  if (maxShearCos > 1e-4) {
+    const shearDeg = (Math.asin(Math.min(1, maxShearCos)) * 180) / Math.PI;
+    warnings.push(
+      `Input NIfTI affine has mild shear (cos=${maxShearCos.toFixed(4)}, ~${shearDeg.toFixed(2)}°); distance transform and skeleton graph assume orthogonal voxel axes.`,
+    );
+  }
+
   const summary = {
     schemaVersion: 1,
+    warnings,
     input: {
-      dimensions: originalDims,
-      voxelSpacingMm: spacing,
+      dimensions: outputDims,
+      voxelSpacingMm: outputSpatial.spacing,
       voxelVolumeMm3,
-      anisotropyRatio: spatial.anisotropyRatio,
-      spatialUnit: spatial.unitName,
-      assumedUnitsMm: spatial.assumedMm,
+      anisotropyRatio: outputSpatial.anisotropyRatio,
+      affineShearCos: Number(maxShearCos.toFixed(6)),
+      spatialUnit: outputSpatial.unitName,
+      assumedUnitsMm: outputSpatial.assumedMm,
       inputVesselVoxels,
       inputVesselVolumeMm3: inputVesselVoxels * voxelVolumeMm3,
       holesFilledVoxels,
@@ -1077,6 +1536,9 @@ export function measureVesselNetwork(
     network: {
       vesselVoxelCount: retainedVesselVoxels,
       vesselVolumeMm3: totalVolumeMm3,
+      junctionVolumeMm3: junctionVoxelCount * voxelVolumeMm3,
+      tieVolumeMm3: tieVoxelCount * voxelVolumeMm3,
+      unassignedVolumeMm3: unassignedVoxelCount * voxelVolumeMm3,
       skeletonVoxelCount: graph.stats.skeletonVoxelCount,
       totalLengthMm,
       totalRawLengthMm: measuredSegments.reduce((acc, s) => acc + s.rawLengthMm, 0),

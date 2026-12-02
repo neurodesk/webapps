@@ -16,6 +16,7 @@ import {
   characterizeVesselMask,
   characterizeVesselNifti,
   computeDiameterDisplayRange,
+  crossSectionDiameter,
   euclideanDistanceTransform3D,
   inspectAffine,
   isEulerInvariant,
@@ -24,6 +25,8 @@ import {
   readBinaryMaskNifti,
   sampleColormapRgba,
 } from '../src/index.js';
+import { castMaskIsoRay } from '../src/edt.js';
+import { partitionForegroundVoronoi } from '../src/geometry.js';
 import { characterize, checkInstallation } from '../src/node.js';
 import {
   cylinderPhantom,
@@ -100,7 +103,7 @@ test('point-to-background-box distance matches exhaustive box check and handles 
   );
   assert.equal(res1.segments[0].resolutionLimited, true, '1-voxel tube must be flagged resolution_limited');
 
-  // 2-voxel tube: subvoxel centering recovers exact 2 * 0.46875 = 0.9375 mm!
+  // 2-voxel square tube at 0.46875 mm: box width 0.9375 mm, area-equivalent 1.058 mm.
   const tube2 = thinTubePhantom({ widthVox: 2, lengthVox: 24, spacing: [0.46875, 0.46875, 0.7] });
   const res2 = characterizeVesselMask({
     mask: tube2.mask,
@@ -110,10 +113,41 @@ test('point-to-background-box distance matches exhaustive box check and handles 
   });
   assert.equal(res2.summary.network.segmentCount, 1);
   assert.ok(
-    Math.abs(res2.segments[0].medianDiameterMm - 0.9375) < 1e-6,
-    `2-voxel tube diameter expected 0.9375 mm, got ${res2.segments[0].medianDiameterMm}`,
+    res2.segments[0].medianDiameterMm >= 0.9375 - 1e-6 && res2.segments[0].medianDiameterMm <= 1.06,
+    `2-voxel tube diameter expected in [0.9375, 1.06] mm, got ${res2.segments[0].medianDiameterMm}`,
+  );
+  assert.ok(
+    Math.abs(res2.segments[0].equivDiameterMm - 2 * Math.sqrt((4 * 0.46875 * 0.46875) / Math.PI)) < 0.02,
+    `2-voxel tube D_eq expected exact square area-eq ~1.058 mm, got ${res2.segments[0].equivDiameterMm}`,
   );
   assert.equal(res2.segments[0].resolutionLimited, true, '2-voxel tube (< 2*0.7=1.4mm) is flagged resolution_limited');
+
+  // Direct point-to-background metric consistency: axis-ray bound + 3D scan must match
+  // exhaustive brute-force ellipsoid distance identically even at off-center subvoxel coordinates.
+  const cyl = cylinderPhantom({ dims: [20, 20, 20], spacing: [0.5, 0.5, 0.8], radiusMm: 2.0, startMm: [5, 5, 2], endMm: [5, 5, 14] });
+  const [nx, ny, nz] = cyl.dims;
+  const [sx, sy, sz] = cyl.spatial.spacing;
+  for (const [cx, cy, cz] of [[10, 10, 10], [10.5, 10, 10], [10.5, 10.5, 10], [9.7, 10.3, 10.2]]) {
+    const fast = pointToBackgroundBoxDistance(cyl.mask, cyl.dims, cyl.spatial.spacing, cx, cy, cz);
+    let brute = Infinity;
+    for (let z = 0; z < nz; z += 1) {
+      for (let y = 0; y < ny; y += 1) {
+        for (let x = 0; x < nx; x += 1) {
+          if (cyl.mask[z * nx * ny + y * nx + x]) continue;
+          const vx = cx - x;
+          const vy = cy - y;
+          const vz = cz - z;
+          const vn = Math.hypot(vx, vy, vz);
+          const r = vn <= 0.5 ? 0 : Math.hypot(vx * sx, vy * sy, vz * sz) * (1 - 0.5 / vn);
+          if (r < brute) brute = r;
+        }
+      }
+    }
+    assert.ok(
+      Math.abs(fast.radiusMm - brute) < 1e-12,
+      `Metric mismatch at (${cx},${cy},${cz}): fast=${fast.radiusMm} vs brute=${brute}`,
+    );
+  }
 
   // Direct point-to-box sanity check on a single voxel at center.
   const single = new Uint8Array(27);
@@ -205,12 +239,12 @@ test('analytical straight and oblique anisotropic cylinders recover length, diam
 
   const seg = out.segments[0];
   assert.ok(
-    Math.abs(seg.medianDiameterMm - 4.0) <= 0.6,
-    `Oblique anisotropic cylinder diameter expected ~4.0 mm, got ${seg.medianDiameterMm}`,
+    Math.abs(seg.medianDiameterMm - 4.0) <= 0.25,
+    `Oblique anisotropic cylinder diameter expected ~4.0 mm (±0.25), got ${seg.medianDiameterMm}`,
   );
   assert.ok(
-    Math.abs(seg.equivDiameterMm - 4.0) <= 0.6,
-    `Oblique anisotropic cylinder D_eq expected ~4.0 mm, got ${seg.equivDiameterMm}`,
+    Math.abs(seg.equivDiameterMm - 4.0) <= 0.25,
+    `Oblique anisotropic cylinder guard-zone D_eq expected ~4.0 mm (±0.25), got ${seg.equivDiameterMm}`,
   );
   assert.ok(
     Math.abs(seg.lengthMm - cyl.groundTruth.lengthMm) / cyl.groundTruth.lengthMm < 0.08,
@@ -218,6 +252,27 @@ test('analytical straight and oblique anisotropic cylinders recover length, diam
   );
   assert.ok(seg.dmTortuosity >= 1.0 && seg.dmTortuosity < 1.05, `Straight cylinder DM expected ~1.0, got ${seg.dmTortuosity}`);
   assert.equal(seg.resolutionLimited, false);
+
+  // Additional oblique isotropic & anisotropic cylinder calibration checks (tight ±8% / ±0.2 mm).
+  for (const [sp, rad, tol] of [
+    [[0.5, 0.5, 0.5], 2.0, 0.2],
+    [[0.5, 0.5, 0.5], 1.0, 0.2],
+    [[0.3, 0.3, 0.6], 1.0, 0.15],
+    [[0.4, 0.4, 1.2], 1.5, 0.25],
+  ]) {
+    const dims = [Math.ceil(24 / sp[0]), Math.ceil(24 / sp[1]), Math.ceil(24 / sp[2])];
+    const c = cylinderPhantom({ dims, spacing: sp, radiusMm: rad, startMm: [12, 5, 7], endMm: [12, 19, 17] });
+    const r = characterizeVesselMask({ mask: c.mask, dims: c.dims, spatial: c.spatial });
+    const s = r.segments[0];
+    assert.ok(
+      Math.abs(s.medianDiameterMm - 2 * rad) <= tol,
+      `Cylinder D=${2 * rad} @ ${sp.join('x')}: medianDiameterMm=${s.medianDiameterMm.toFixed(3)} exceeded ±${tol}`,
+    );
+    assert.ok(
+      Math.abs(s.equivDiameterMm - 2 * rad) <= tol,
+      `Cylinder D=${2 * rad} @ ${sp.join('x')}: equivDiameterMm=${s.equivDiameterMm.toFixed(3)} exceeded ±${tol}`,
+    );
+  }
 });
 
 test('analytical Y-bifurcations recover topology, daughter angles and caliber ratios', () => {
@@ -534,7 +589,137 @@ test('NIfTI spatial units (mm, um, m) convert cleanly without double scaling', a
   }
 });
 
-test('diameters and morphometry are invariant to affine flips, permutations and rotations', async () => {
+function reorientVolumeStorage(vol, perm, signs) {
+  const [nx, ny, nz] = vol.dims;
+  const srcDims = [nx, ny, nz];
+  const dstDims = [srcDims[perm[0]], srcDims[perm[1]], srcDims[perm[2]]];
+  const srcSlice = nx * ny;
+  const dstSlice = dstDims[0] * dstDims[1];
+  const outMask = new Uint8Array(vol.mask.length);
+
+  for (let dz = 0; dz < dstDims[2]; dz += 1) {
+    for (let dy = 0; dy < dstDims[1]; dy += 1) {
+      for (let dx = 0; dx < dstDims[0]; dx += 1) {
+        const d = [dx, dy, dz];
+        const s = [0, 0, 0];
+        for (let w = 0; w < 3; w += 1) {
+          const srcAxis = perm[w];
+          s[srcAxis] = signs[w] === 1 ? d[w] : srcDims[srcAxis] - 1 - d[w];
+        }
+        outMask[dz * dstSlice + dy * dstDims[0] + dx] = vol.mask[s[2] * srcSlice + s[1] * nx + s[0]];
+      }
+    }
+  }
+
+  const A = vol.spatial.affine;
+  const B = [
+    [0, 0, 0, A[0][3]],
+    [0, 0, 0, A[1][3]],
+    [0, 0, 0, A[2][3]],
+    [0, 0, 0, 1],
+  ];
+  for (let w = 0; w < 3; w += 1) {
+    const srcAxis = perm[w];
+    const sg = signs[w];
+    for (let r = 0; r < 3; r += 1) {
+      B[r][w] = sg * A[r][srcAxis];
+      if (sg === -1) {
+        B[r][3] += (srcDims[srcAxis] - 1) * A[r][srcAxis];
+      }
+    }
+  }
+
+  return {
+    mask: outMask,
+    dims: dstDims,
+    spatial: inspectAffine(B, 2, { alreadyInMm: true }),
+  };
+}
+
+test('topology, Murray ratio, D_eq and diameters are invariant to voxel-array mirroring, axis permutations and affine rotations', async () => {
+  // 1) Symmetric 90° Y-bifurcation: flipping voxel storage in X, Y or Z must preserve
+  //    parent/daughter D_eq and Murray ratio identically, and fine grid converges within ±5%.
+  const y90 = yBifurcationPhantom({ daughterAngleDeg: 90 });
+  const baseY = characterizeVesselMask({ mask: y90.mask, dims: y90.dims, spatial: y90.spatial });
+  for (const [label, perm, signs] of [
+    ['flip-X', [0, 1, 2], [-1, 1, 1]],
+    ['flip-Y', [0, 1, 2], [1, -1, 1]],
+    ['flip-Z', [0, 1, 2], [1, 1, -1]],
+    ['LPS', [0, 1, 2], [-1, -1, 1]],
+    ['PIR', [1, 2, 0], [-1, -1, 1]],
+  ]) {
+    const alt = reorientVolumeStorage(y90, perm, signs);
+    const out = characterizeVesselMask({ mask: alt.mask, dims: alt.dims, spatial: alt.spatial });
+    assert.equal(out.summary.network.segmentCount, baseY.summary.network.segmentCount, `Y90 ${label} segs`);
+    assert.equal(out.summary.network.junctionCount, baseY.summary.network.junctionCount, `Y90 ${label} juncs`);
+    assert.ok(
+      Math.abs(out.junctions[0].murrayRatioCubed - baseY.junctions[0].murrayRatioCubed) < 1e-9,
+      `Y90 ${label} Murray drifted: ${out.junctions[0].murrayRatioCubed} vs ${baseY.junctions[0].murrayRatioCubed}`,
+    );
+    assert.ok(
+      Math.abs(out.segments[0].equivDiameterMm - baseY.segments[0].equivDiameterMm) < 1e-9,
+      `Y90 ${label} parent D_eq drifted`,
+    );
+  }
+
+  // Fine-grid Y90 and short-arm Y converge to analytical Murray ratios within ±6%.
+  const y90Fine = yBifurcationPhantom({ dims: [128, 128, 128], spacing: [0.25, 0.25, 0.25], daughterAngleDeg: 90 });
+  const r90Fine = characterizeVesselMask({ mask: y90Fine.mask, dims: y90Fine.dims, spatial: y90Fine.spatial });
+  const expMurray90 = (2 * 1.5 ** 3) / 2 ** 3;
+  assert.ok(
+    Math.abs(r90Fine.junctions[0].murrayRatioCubed - expMurray90) / expMurray90 < 0.05,
+    `Fine Y90 Murray expected ${expMurray90.toFixed(4)} (±5%), got ${r90Fine.junctions[0].murrayRatioCubed.toFixed(4)}`,
+  );
+
+  const shortFine = yBifurcationPhantom({
+    dims: [128, 128, 128],
+    spacing: [0.25, 0.25, 0.25],
+    daughterAngleDeg: 80,
+    parentRadiusMm: 1.6,
+    daughter1RadiusMm: 1.4,
+    daughter2RadiusMm: 1.4,
+    armLengthMm: 6,
+  });
+  const rShortFine = characterizeVesselMask({ mask: shortFine.mask, dims: shortFine.dims, spatial: shortFine.spatial });
+  const expMurrayShort = (2 * 1.4 ** 3) / 1.6 ** 3;
+  assert.ok(
+    Math.abs(rShortFine.junctions[0].murrayRatioCubed - expMurrayShort) / expMurrayShort < 0.06,
+    `Fine short-arm Y Murray expected ${expMurrayShort.toFixed(4)} (±6%), got ${rShortFine.junctions[0].murrayRatioCubed.toFixed(4)}`,
+  );
+
+  // Exact 45° XY rotation: transposing X and Y storage axes must break the canonical
+  // RAS+ tie purely by physical world direction and keep Murray ratio & length identical.
+  const c45 = Math.SQRT1_2;
+  const s45 = Math.SQRT1_2;
+  const spY = y90.spatial.spacing;
+  const rot45Y = {
+    mask: y90.mask,
+    dims: y90.dims,
+    spatial: inspectAffine(
+      [
+        [c45 * spY[0], -s45 * spY[1], 0, 0],
+        [s45 * spY[0], c45 * spY[1], 0, 0],
+        [0, 0, spY[2], 0],
+        [0, 0, 0, 1],
+      ],
+      2,
+      { alreadyInMm: true },
+    ),
+  };
+  const rot45Transposed = reorientVolumeStorage(rot45Y, [1, 0, 2], [1, 1, 1]);
+  const r45a = characterizeVesselMask(rot45Y);
+  const r45b = characterizeVesselMask(rot45Transposed);
+  assert.ok(
+    Math.abs(r45a.junctions[0].murrayRatioCubed - r45b.junctions[0].murrayRatioCubed) < 1e-9,
+    `45° transposed XY Murray drifted: ${r45a.junctions[0].murrayRatioCubed} vs ${r45b.junctions[0].murrayRatioCubed}`,
+  );
+  assert.ok(
+    Math.abs(r45a.summary.network.totalLengthMm - r45b.summary.network.totalLengthMm) < 1e-9,
+    `45° transposed XY total length drifted: ${r45a.summary.network.totalLengthMm} vs ${r45b.summary.network.totalLengthMm}`,
+  );
+
+  // 2) Real Lausanne TOF mask: storing the same physical mask mirrored (X/Y/Z) or permuted (LPS/PIR)
+  //    must produce identical topology, length, diameters, D_eq, and mapped-back output volumes.
   const bytes = await readFile(LAUSANNE_FIXTURE);
   const vol = await readBinaryMaskNifti(bytes);
   const [sx, sy, sz] = vol.spatial.spacing;
@@ -545,30 +730,14 @@ test('diameters and morphometry are invariant to affine flips, permutations and 
     spatial: vol.spatial,
   });
 
-  // 1) LAS header (negated X column).
-  const lasSpatial = inspectAffine(
-    [
-      [-sx, 0, 0, 90],
-      [0, sy, 0, -40],
-      [0, 0, sz, 10],
-      [0, 0, 0, 1],
-    ],
-    2,
-  );
-  const las = characterizeVesselMask({
-    mask: vol.mask,
-    dims: vol.dims,
-    spatial: lasSpatial,
-  });
-
-  // 2) Oblique rotated + permuted orthogonal affine (30 deg rotation around Z + axis permutation).
-  const c30 = Math.cos(Math.PI / 6);
-  const s30 = Math.sin(Math.PI / 6);
+  // Also check pure 3D rigid rotation (15° around Z, staying RAS-dominant without mirroring).
+  const c15 = Math.cos(Math.PI / 12);
+  const s15 = Math.sin(Math.PI / 12);
   const rotSpatial = inspectAffine(
     [
-      [0, c30 * sy, -s30 * sz, 12],
-      [0, s30 * sy, c30 * sz, -8],
-      [-sx, 0, 0, 5],
+      [c15 * sx, -s15 * sy, 0, 12],
+      [s15 * sx, c15 * sy, 0, -8],
+      [0, 0, sz, 5],
       [0, 0, 0, 1],
     ],
     2,
@@ -579,11 +748,22 @@ test('diameters and morphometry are invariant to affine flips, permutations and 
     spatial: rotSpatial,
   });
 
+  const flippedX = reorientVolumeStorage(vol, [0, 1, 2], [-1, 1, 1]);
+  const flippedY = reorientVolumeStorage(vol, [0, 1, 2], [1, -1, 1]);
+  const pir = reorientVolumeStorage(vol, [1, 2, 0], [-1, -1, 1]);
+
   for (const [label, variant] of [
-    ['LAS', las],
-    ['rotated+permuted', rot],
+    ['Lausanne flip-X', characterizeVesselMask({ mask: flippedX.mask, dims: flippedX.dims, spatial: flippedX.spatial })],
+    ['Lausanne flip-Y', characterizeVesselMask({ mask: flippedY.mask, dims: flippedY.dims, spatial: flippedY.spatial })],
+    ['Lausanne PIR', characterizeVesselMask({ mask: pir.mask, dims: pir.dims, spatial: pir.spatial })],
+    ['Lausanne rigid-rot', rot],
   ]) {
     assert.equal(variant.segments.length, base.segments.length, `${label} segment count`);
+    assert.equal(variant.junctions.length, base.junctions.length, `${label} junction count`);
+    assert.ok(
+      Math.abs(variant.summary.network.totalLengthMm - base.summary.network.totalLengthMm) < 1e-6,
+      `${label} totalLengthMm drifted`,
+    );
     assert.ok(
       Math.abs(variant.summary.network.medianDiameterMm - base.summary.network.medianDiameterMm) < 1e-9,
       `${label} network median diameter drifted`,
@@ -591,6 +771,10 @@ test('diameters and morphometry are invariant to affine flips, permutations and 
     assert.ok(
       Math.abs(variant.summary.network.meanDiameterMm - base.summary.network.meanDiameterMm) < 1e-9,
       `${label} network mean diameter drifted`,
+    );
+    assert.ok(
+      Math.abs(variant.summary.network.medianEquivDiameterMm - base.summary.network.medianEquivDiameterMm) < 1e-9,
+      `${label} network median D_eq drifted`,
     );
     for (let i = 0; i < base.segments.length; i += 1) {
       assert.ok(
@@ -607,10 +791,414 @@ test('diameters and morphometry are invariant to affine flips, permutations and 
       );
     }
   }
+
+  // Verify output diameterMap and skeletonLabels map back onto the flipped input grid accurately.
+  const outFlipX = characterizeVesselMask({ mask: flippedX.mask, dims: flippedX.dims, spatial: flippedX.spatial });
+  const [nx, ny, nz] = vol.dims;
+  const slice = nx * ny;
+  for (let z = 0; z < nz; z += 4) {
+    for (let y = 0; y < ny; y += 4) {
+      for (let x = 0; x < nx; x += 4) {
+        const origIdx = z * slice + y * nx + x;
+        const flipIdx = z * slice + y * nx + (nx - 1 - x);
+        assert.equal(outFlipX.skeletonLabels[flipIdx], base.skeletonLabels[origIdx]);
+        assert.ok(Math.abs(outFlipX.diameterMap[flipIdx] - base.diameterMap[origIdx]) < 1e-5);
+      }
+    }
+  }
+  // Volume conservation: segments + junctions + ties + unassigned === total vesselVolumeMm3.
+  for (const [label, out] of [
+    ['Y90', baseY],
+    ['Lausanne', base],
+  ]) {
+    const net = out.summary.network;
+    const segVol = out.segments.reduce((acc, s) => acc + s.volumeMm3, 0);
+    const totalAccounted = segVol + net.junctionVolumeMm3 + net.tieVolumeMm3 + net.unassignedVolumeMm3;
+    assert.ok(
+      Math.abs(totalAccounted - net.vesselVolumeMm3) < 1e-6,
+      `${label} volume conservation failed: accounted=${totalAccounted} vs total=${net.vesselVolumeMm3}`,
+    );
+    for (const s of out.segments) {
+      assert.equal(typeof s.equivDiameterFallback, 'boolean');
+    }
+  }
 });
 
-test('Voronoi Dijkstra assigns all foreground voxels consistently with exact Float64 distances', () => {
-  // Anisotropic oblique cylinder where Float32 rounding previously dropped ~10% of heap pops.
+test('3D DDA cross-section ray traversal detects narrow gaps between diagonally touching vessels', () => {
+  // Two diagonally touching 1x1 columns along z at (1,1) and (2,2) in a 5x5x5 grid.
+  const dims = [5, 5, 5];
+  const mask = new Uint8Array(125);
+  for (let z = 1; z <= 3; z += 1) {
+    mask[z * 25 + 1 * 5 + 1] = 1;
+    mask[z * 25 + 2 * 5 + 2] = 1;
+  }
+  // Along 45° from (1.10, 1.15, 2), the trilinear value dips below 0.5 at r ≈ 0.4950 mm
+  // and re-enters foreground at r ≈ 0.5657 mm. Splitting each cell's cubic at its extrema
+  // must catch the first crossing (~0.495 mm) rather than skipping into the second column (~1.651 mm).
+  const invSqrt2 = Math.SQRT1_2;
+  const hit = castMaskIsoRay(mask, dims, [1, 1, 1], 1.1, 1.15, 2.0, invSqrt2, invSqrt2, 0);
+  assert.ok(
+    Math.abs(hit.rMm - 0.494975) < 0.002,
+    `Expected first surface crossing at ~0.495 mm, got ${hit.rMm.toFixed(4)} mm`,
+  );
+  // A ray grazing the exact 0.5 saddle along the diagonal from (1.02, 1.02, 2) must not
+  // trigger a spurious roundoff crossing at ~0.679 mm; its real exit is at ~1.800 mm.
+  const saddleHit = castMaskIsoRay(mask, dims, [1, 1, 1], 1.02, 1.02, 2.0, invSqrt2, invSqrt2, 0);
+  assert.ok(
+    saddleHit.rMm > 1.7,
+    `Exact 0.5 saddle ray should exit past second column (>1.7 mm), got ${saddleHit.rMm.toFixed(4)} mm`,
+  );
+  // A ray hitting a fully foreground FOV boundary face (trilinear value 0.5 at x = onx - 0.5)
+  // must report fovHit=true despite floating-point roundoff.
+  const fovMask = new Uint8Array(27).fill(1);
+  const fovHit = castMaskIsoRay(
+    fovMask,
+    [3, 3, 3],
+    [0.7, 0.7, 0.7],
+    1.02,
+    1.02,
+    1.0,
+    Math.cos(0.3),
+    Math.sin(0.3),
+    0,
+    [3, 3, 3],
+    [0, 0, 0],
+  );
+  assert.equal(fovHit.fovHit, true, 'Ray terminating on a fully foreground FOV face must be flagged fovHit=true');
+  const res = crossSectionDiameter(mask, dims, [1, 1, 1], 1.0, 1.1, 2.0, [0, 0, 1]);
+  assert.ok(
+    res.diameterMm <= 1.25,
+    `DDA cross-section should stay on the first column (<= 1.25 mm), got ${res.diameterMm.toFixed(3)} mm`,
+  );
+});
+
+test('two-pass Voronoi ownership and guard weight are invariant to seed insertion order on chained near-ties', () => {
+  // Target voxel at (1,1,1) with 3 neighbor seeds at 1.0, 1.00000075, and 1.0000015 mm.
+  // The two closest seeds (along X and Y) are within tol=1e-6 of min=1.0, while the third
+  // (along Z at 1.0000015 mm) lies strictly outside min + tol and must never contaminate ties.
+  const dims = [3, 3, 3];
+  const spacing = [1.0, 1.00000075, 1.0000015];
+  const mask = new Uint8Array(27);
+  const idxOf = (x, y, z) => z * 9 + y * 3 + x;
+  const targetIdx = idxOf(1, 1, 1);
+  const seedX = idxOf(0, 1, 1);
+  const seedY = idxOf(1, 0, 1);
+  const seedZ = idxOf(1, 1, 0);
+  mask[targetIdx] = 1;
+  mask[seedX] = 1;
+  mask[seedY] = 1;
+  mask[seedZ] = 1;
+
+  const perms = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ];
+
+  // Case A: Closest two seeds belong to segment 1, third seed belongs to segment 2.
+  const crossEntries = [
+    { id: 1, vox: seedX, d: 2.0, g: 1 },
+    { id: 1, vox: seedY, d: 2.0, g: 1 },
+    { id: 2, vox: seedZ, d: 4.0, g: 0 },
+  ];
+  for (const perm of perms) {
+    const segs = perm.map((k) => ({ id: crossEntries[k].id, voxelIndices: [crossEntries[k].vox], medianDiameterMm: crossEntries[k].d }));
+    const diams = perm.map((k) => new Float64Array([crossEntries[k].d]));
+    const guards = perm.map((k) => new Uint8Array([crossEntries[k].g]));
+    const v = partitionForegroundVoronoi(mask, dims, spacing, segs, diams, guards);
+    const fTarget = v.fgVoxelIdx.indexOf(targetIdx);
+    assert.equal(v.ownerSeg[fTarget], 1, `Perm ${perm.join(',')} should assign target to seg 1`);
+    assert.equal(v.ownerGuard[fTarget], 1, `Perm ${perm.join(',')} should keep guard=1`);
+    assert.ok(Math.abs(v.localDiam[fTarget] - 2.0) < 1e-6);
+  }
+
+  // Case B: All three seeds belong to segment 1; closest two are guard=1, third is guard=0.
+  const guardEntries = [
+    { id: 1, vox: seedX, d: 2.0, g: 1 },
+    { id: 1, vox: seedY, d: 2.0, g: 1 },
+    { id: 1, vox: seedZ, d: 5.0, g: 0 },
+  ];
+  for (const perm of perms) {
+    const segs = [
+      {
+        id: 1,
+        voxelIndices: perm.map((k) => guardEntries[k].vox),
+        medianDiameterMm: 2.0,
+      },
+    ];
+    const diams = [Float64Array.from(perm, (k) => guardEntries[k].d)];
+    const guards = [Uint8Array.from(perm, (k) => guardEntries[k].g)];
+    const v = partitionForegroundVoronoi(mask, dims, spacing, segs, diams, guards);
+    const fTarget = v.fgVoxelIdx.indexOf(targetIdx);
+    assert.equal(v.ownerSeg[fTarget], 1);
+    assert.equal(v.ownerGuard[fTarget], 1, `Perm ${perm.join(',')} should keep guard=1 (not 0.5 tie)`);
+    assert.ok(Math.abs(v.localDiam[fTarget] - 2.0) < 1e-6);
+  }
+
+  // Case C: Downstream propagation with grid-constant tolerance never drops a valid tie at an upstream fork.
+  // Two seeds reach fork (1,1,1) at ~1.41421356 mm and ~1.41421427 mm (diff = 7.1e-7 <= tol),
+  // then propagate through the fork to downstream (2,1,1) at ~2.41421356 mm. Both fork and downstream
+  // must consistently report the tie (-2, diam=4.0) and same-segment guard=2.
+  const dDims = [3, 3, 3];
+  const dSpacing = [1.0, 1.0, 1.0 + 1e-6];
+  const dMask = new Uint8Array(27);
+  const s1 = idxOf(0, 0, 1); // diagonal to fork (1,1,1): hypot(1, 1) = 1.41421356
+  const s2 = idxOf(0, 1, 0); // diagonal to fork (1,1,1): hypot(1, 1+1e-6) = 1.41421427 (diff = 7.07e-7 <= 1e-6)
+  const fork = idxOf(1, 1, 1);
+  const downstream = idxOf(2, 1, 1);
+  dMask[s1] = 1;
+  dMask[s2] = 1;
+  dMask[fork] = 1;
+  dMask[downstream] = 1;
+
+  const vCross = partitionForegroundVoronoi(
+    dMask,
+    dDims,
+    dSpacing,
+    [
+      { id: 1, voxelIndices: [s1], medianDiameterMm: 2.0 },
+      { id: 2, voxelIndices: [s2], medianDiameterMm: 4.0 },
+    ],
+    [new Float64Array([2.0]), new Float64Array([4.0])],
+    [new Uint8Array([1]), new Uint8Array([0])],
+  );
+  const fFork = vCross.fgVoxelIdx.indexOf(fork);
+  const fDown = vCross.fgVoxelIdx.indexOf(downstream);
+  assert.equal(vCross.ownerSeg[fFork], -2);
+  assert.equal(vCross.ownerSeg[fDown], -2);
+  assert.ok(Math.abs(vCross.localDiam[fDown] - 4.0) < 1e-6);
+
+  const vSame = partitionForegroundVoronoi(
+    dMask,
+    dDims,
+    dSpacing,
+    [{ id: 1, voxelIndices: [s1, s2], medianDiameterMm: 2.0 }],
+    [new Float64Array([2.0, 4.0])],
+    [new Uint8Array([1, 0])],
+  );
+  const fDownSame = vSame.fgVoxelIdx.indexOf(downstream);
+  assert.equal(vSame.ownerSeg[fDownSame], 1);
+  assert.equal(vSame.ownerGuard[fDownSame], 2);
+  assert.ok(Math.abs(vSame.localDiam[fDownSame] - 4.0) < 1e-6);
+
+  // Case D: Multi-hop slack chaining must not admit a seed whose true accumulated path
+  // distance exceeds bestDist[target] + tol (even when each single hop is within tol).
+  // 6-voxel fixture with spacing [1, 1.0000008, 1.0000016] (tol = 1.0000016e-6):
+  //   s1(4,4,2) -> V(3,3,2) -> T(2,2,2): 2*dXY (excess 0)
+  //   s2(0,1,1) -> U(1,2,1) -> T(2,2,2): dXY + dXZ (excess 0.5657e-6 <= tol)
+  //   s3(0,2,0) -> U(1,2,1) -> T(2,2,2): 2*dXZ (excess 1.1314e-6 > tol -> excluded at T)
+  const cDims = [5, 5, 5];
+  const cSpacing = [1.0, 1.0000008, 1.0000016];
+  const cIdx = (x, y, z) => z * 25 + y * 5 + x;
+  const cMask = new Uint8Array(125);
+  const cs1 = cIdx(4, 4, 2);
+  const cV = cIdx(3, 3, 2);
+  const cT = cIdx(2, 2, 2);
+  const cU = cIdx(1, 2, 1);
+  const cs2 = cIdx(0, 1, 1);
+  const cs3 = cIdx(0, 2, 0);
+  for (const idx of [cs1, cV, cT, cU, cs2, cs3]) {
+    cMask[idx] = 1;
+  }
+
+  const chainCross = partitionForegroundVoronoi(
+    cMask,
+    cDims,
+    cSpacing,
+    [
+      { id: 1, voxelIndices: [cs1, cs2], medianDiameterMm: 2.0 },
+      { id: 2, voxelIndices: [cs3], medianDiameterMm: 4.0 },
+    ],
+    [new Float64Array([2.0, 2.0]), new Float64Array([4.0])],
+    [new Uint8Array([1, 1]), new Uint8Array([0])],
+  );
+  const fTU = chainCross.fgVoxelIdx.indexOf(cU);
+  const fTT = chainCross.fgVoxelIdx.indexOf(cT);
+  assert.equal(chainCross.ownerSeg[fTU], -2, 's3 is within tol at fork U');
+  assert.equal(chainCross.ownerSeg[fTT], 1, 's3 exceeds tol at target T and must not create a tie');
+  assert.equal(chainCross.ownerGuard[fTT], 1);
+  assert.ok(Math.abs(chainCross.localDiam[fTT] - 2.0) < 1e-6);
+
+  const chainSame = partitionForegroundVoronoi(
+    cMask,
+    cDims,
+    cSpacing,
+    [{ id: 1, voxelIndices: [cs1, cs2, cs3], medianDiameterMm: 2.0 }],
+    [new Float64Array([2.0, 2.0, 4.0])],
+    [new Uint8Array([1, 1, 0])],
+  );
+  const fTTSame = chainSame.fgVoxelIdx.indexOf(cT);
+  assert.equal(chainSame.ownerSeg[fTTSame], 1);
+  assert.equal(chainSame.ownerGuard[fTTSame], 1, 's3 exceeds tol at T and must not change guard to 2');
+  assert.ok(Math.abs(chainSame.localDiam[fTTSame] - 2.0) < 1e-6);
+
+  // Case E: Float64 ULP cutoff boundary at an intermediate fork must not prune a candidate
+  // whose rounded downstream distance falls <= bestDist[target] + tol.
+  const eDims = [3, 3, 1];
+  const eSpacing = [1.2, 1.2000012000012001, 1.2];
+  const eMask = new Uint8Array(9);
+  for (const idx of [1, 3, 4, 8]) {
+    eMask[idx] = 1;
+  }
+  for (const [sA, sB] of [
+    [3, 1],
+    [1, 3],
+  ]) {
+    const eCross = partitionForegroundVoronoi(
+      eMask,
+      eDims,
+      eSpacing,
+      [
+        { id: 1, voxelIndices: [sA], medianDiameterMm: sA === 3 ? 2.0 : 4.0 },
+        { id: 2, voxelIndices: [sB], medianDiameterMm: sB === 3 ? 2.0 : 4.0 },
+      ],
+      [new Float64Array([sA === 3 ? 2.0 : 4.0]), new Float64Array([sB === 3 ? 2.0 : 4.0])],
+      [new Uint8Array([sA === 3 ? 1 : 0]), new Uint8Array([sB === 3 ? 1 : 0])],
+    );
+    const f4 = eCross.fgVoxelIdx.indexOf(4);
+    const f8 = eCross.fgVoxelIdx.indexOf(8);
+    assert.equal(eCross.ownerSeg[f4], sA === 3 ? 1 : 2, 'fork 4 retains exact cutoff classification');
+    assert.equal(eCross.ownerSeg[f8], -2, 'target 8 must capture downstream tie across 1-ULP fork rounding');
+    assert.equal(eCross.ownerGuard[f8], 0);
+    assert.ok(Math.abs(eCross.localDiam[f8] - 4.0) < 1e-6);
+
+    const eSame = partitionForegroundVoronoi(
+      eMask,
+      eDims,
+      eSpacing,
+      [{ id: 1, voxelIndices: [sA, sB], medianDiameterMm: 2.0 }],
+      [new Float64Array([sA === 3 ? 2.0 : 4.0, sB === 3 ? 2.0 : 4.0])],
+      [new Uint8Array([sA === 3 ? 1 : 0, sB === 3 ? 1 : 0])],
+    );
+    const f8Same = eSame.fgVoxelIdx.indexOf(8);
+    assert.equal(eSame.ownerSeg[f8Same], 1);
+    assert.equal(eSame.ownerGuard[f8Same], 2);
+    assert.ok(Math.abs(eSame.localDiam[f8Same] - 4.0) < 1e-6);
+  }
+
+  // Case F: Extreme anisotropy where downstream step rounding exceeds local dMin ULP scale.
+  // [3, 2, 1] grid with foreground [0, 1, 5], seeds at 1 and 0, spacing [0.01000000000101, 10000, 1].
+  const fDims = [3, 2, 1];
+  const fSpacing = [0.01000000000101, 10000, 1];
+  const fMask = new Uint8Array(6);
+  for (const idx of [0, 1, 5]) {
+    fMask[idx] = 1;
+  }
+  const fCross = partitionForegroundVoronoi(
+    fMask,
+    fDims,
+    fSpacing,
+    [
+      { id: 1, voxelIndices: [1], medianDiameterMm: 2.0 },
+      { id: 2, voxelIndices: [0], medianDiameterMm: 4.0 },
+    ],
+    [new Float64Array([2.0]), new Float64Array([4.0])],
+    [new Uint8Array([1]), new Uint8Array([0])],
+  );
+  const f5Cross = fCross.fgVoxelIdx.indexOf(5);
+  assert.equal(fCross.ownerSeg[f5Cross], -2);
+  assert.equal(fCross.ownerGuard[f5Cross], 0);
+  assert.ok(Math.abs(fCross.localDiam[f5Cross] - 4.0) < 1e-6);
+
+  const fSame = partitionForegroundVoronoi(
+    fMask,
+    fDims,
+    fSpacing,
+    [{ id: 1, voxelIndices: [1, 0], medianDiameterMm: 2.0 }],
+    [new Float64Array([2.0, 4.0])],
+    [new Uint8Array([1, 0])],
+  );
+  const f5Same = fSame.fgVoxelIdx.indexOf(5);
+  assert.equal(fSame.ownerSeg[f5Same], 1);
+  assert.equal(fSame.ownerGuard[f5Same], 2);
+  assert.ok(Math.abs(fSame.localDiam[f5Same] - 4.0) < 1e-6);
+});
+
+test('ROI length and density are invariant when both vessel and brain masks are mirrored together', () => {
+  // 4-voxel horizontal line along X with ROI covering only its first physical voxel.
+  const dims = [8, 5, 5];
+  const mask = new Uint8Array(8 * 5 * 5);
+  const roi = new Uint8Array(8 * 5 * 5);
+  for (let x = 2; x <= 5; x += 1) {
+    mask[2 * 40 + 2 * 8 + x] = 1;
+  }
+  roi[2 * 40 + 2 * 8 + 2] = 1;
+  const spatial = inspectAffine(
+    [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ],
+    2,
+    { alreadyInMm: true },
+  );
+  const baseOut = characterizeVesselMask({
+    mask,
+    dims,
+    spatial,
+    brainMask: roi,
+    parameters: { minComponentVoxels: 1, minSpurLengthMm: 0, smoothIterations: 0, fillHoles: false },
+  });
+  const flipV = reorientVolumeStorage({ mask, dims, spatial }, [0, 1, 2], [-1, 1, 1]);
+  const flipR = reorientVolumeStorage({ mask: roi, dims, spatial }, [0, 1, 2], [-1, 1, 1]);
+  const flipOut = characterizeVesselMask({
+    mask: flipV.mask,
+    dims: flipV.dims,
+    spatial: flipV.spatial,
+    brainMask: flipR.mask,
+    parameters: { minComponentVoxels: 1, minSpurLengthMm: 0, smoothIterations: 0, fillHoles: false },
+  });
+  assert.equal(flipOut.summary.roi.roiVesselVoxelCount, baseOut.summary.roi.roiVesselVoxelCount);
+  assert.ok(
+    Math.abs(flipOut.summary.roi.roiTotalLengthMm - baseOut.summary.roi.roiTotalLengthMm) < 1e-9,
+    `ROI length drifted under mirror: ${flipOut.summary.roi.roiTotalLengthMm} vs ${baseOut.summary.roi.roiTotalLengthMm}`,
+  );
+});
+
+test('thick FOV-truncated cylinder excludes hemispherical cap guard and reports FOV truncation consistently', () => {
+  // 3.0 mm radius cylinder sliced flat at z=0 so thinning can recede inward from the FOV face,
+  // with an interior hemispherical end cap at z=13 mm (within the 17.5 mm volume).
+  const cyl = cylinderPhantom({
+    dims: [36, 36, 36],
+    spacing: [0.5, 0.5, 0.5],
+    radiusMm: 3.0,
+    startMm: [9, 9, -2],
+    endMm: [9, 9, 13],
+  });
+  const out = characterizeVesselMask({ mask: cyl.mask, dims: cyl.dims, spatial: cyl.spatial });
+  assert.equal(out.segments.length, 1);
+  assert.equal(out.segments[0].equivDiameterFallback, false);
+  assert.equal(out.segments[0].touchesFovBoundary, true);
+  assert.equal(out.summary.network.fovEndpointCount, 1);
+  assert.equal(out.summary.network.interiorEndpointCount, 1);
+  assert.ok(
+    Math.abs(out.segments[0].equivDiameterMm - 6.0) <= 0.3,
+    `Thick FOV-cut cylinder D_eq expected ~6.0 mm, got ${out.segments[0].equivDiameterMm.toFixed(3)}`,
+  );
+});
+
+test('mild affine shear within tolerance emits an explicit warning in summary', () => {
+  const cyl = cylinderPhantom({ dims: [32, 32, 32], spacing: [0.5, 0.5, 0.5], radiusMm: 1.5, startMm: [8, 8, 4], endMm: [8, 8, 12] });
+  const shearedSpatial = inspectAffine(
+    [
+      [0.5, 0.01, 0, 0],
+      [0, 0.5, 0, 0],
+      [0, 0, 0.5, 0],
+      [0, 0, 0, 1],
+    ],
+    2,
+  );
+  const out = characterizeVesselMask({ mask: cyl.mask, dims: cyl.dims, spatial: shearedSpatial });
+  assert.ok(out.summary.input.affineShearCos > 0.015);
+  assert.ok(out.summary.warnings.some((w) => /mild shear/i.test(w)));
+});
+
+test('sparse foreground Voronoi Dijkstra assigns all foreground voxels consistently and conserves volume', () => {
+  // Anisotropic oblique cylinder where Float32 rounding without tie tolerance previously dropped heap pops.
   const cyl = cylinderPhantom({
     dims: [40, 40, 48],
     spacing: [0.46875, 0.46875, 0.7],

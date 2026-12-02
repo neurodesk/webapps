@@ -74,7 +74,8 @@ async function writeAtomically(path, bytes) {
 
 /**
  * Runs full VesselCharter characterisation on a NIfTI vessel mask (and optional
- * same-grid brain/ROI mask) and writes all web app artifacts byte-for-byte.
+ * same-grid brain/ROI mask) and writes all web app artifacts (identical JSON,
+ * CSV, MZ3, and decompressed NIfTI payloads).
  */
 export async function characterize({
   input,

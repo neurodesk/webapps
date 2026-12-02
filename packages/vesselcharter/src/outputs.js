@@ -45,6 +45,7 @@ export function formatSegmentsCsv(segments) {
     'max_diameter_mm',
     'sd_diameter_mm',
     'equiv_diameter_mm',
+    'equiv_diameter_fallback',
     'volume_mm3',
     'voxel_count',
     'sampled_length_mm',
@@ -74,6 +75,7 @@ export function formatSegmentsCsv(segments) {
     max_diameter_mm: s.maxDiameterMm,
     sd_diameter_mm: s.sdDiameterMm,
     equiv_diameter_mm: s.equivDiameterMm,
+    equiv_diameter_fallback: Boolean(s.equivDiameterFallback),
     volume_mm3: s.volumeMm3,
     voxel_count: s.voxelCount,
     sampled_length_mm: s.sampledLengthMm,
@@ -500,7 +502,9 @@ export function stemFromFilename(name = 'vessels.nii.gz') {
 }
 
 /**
- * Serializes all VesselCharter artifacts (byte-identical between browser and CLI).
+ * Serializes all VesselCharter artifacts (deterministic JSON, CSV, MZ3, and
+ * uncompressed NIfTI payloads across browser and CLI; gzip wrappers from
+ * CompressionStream may vary in OS/header bytes while decoding identically).
  */
 export async function buildOutputArtifacts(result, { baseName = 'vessels' } = {}) {
   const stem = stemFromFilename(baseName);
