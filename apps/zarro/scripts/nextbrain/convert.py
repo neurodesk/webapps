@@ -603,42 +603,43 @@ def convert_labels(
     return info
 
 
+ROI_Z_BOUNDS = (132, 228)
+ROI_Y_BOUNDS = (330, 522)
+ROI_X_BOUNDS = (90, 282)
+
+
 def write_offline_example(
-    l3_rgb: np.ndarray,
+    he_l0_store_path: Path,
     origin_xyz: np.ndarray,
     example_dir: Path,
 ) -> dict[str, Any]:
-    """Write a compact unsharded 2-level (1.6 mm & 3.2 mm) Zarr v3 RGB example."""
-    # Pad l3 to even dims so 3.2 mm downsample is exact
-    c, z, y, x = l3_rgb.shape
-    pz = ceil_multiple(z, 2)
-    py = ceil_multiple(y, 2)
-    px = ceil_multiple(x, 2)
-    if (pz, py, px) != (z, y, x):
-        e0 = np.zeros((c, pz, py, px), dtype=np.uint8)
-        e0[:, :z, :y, :x] = l3_rgb
-    else:
-        e0 = l3_rgb
+    """Write a crisp unsharded 3-level (0.2, 0.4, 0.8 mm) Zarr v3 RGB ROI example."""
+    z0, z1 = ROI_Z_BOUNDS
+    y0, y1 = ROI_Y_BOUNDS
+    x0, x1 = ROI_X_BOUNDS
+    l0_arr = zarr.open_array(str(he_l0_store_path / "0"), mode="r")
+    e0 = np.ascontiguousarray(l0_arr[:, z0:z1, y0:y1, x0:x1], dtype=np.uint8)
     e1 = downsample_box2_rgb(e0)
+    e2 = downsample_box2_rgb(e1)
 
-    # Origin for 1.6 mm level (factor 8 relative to 0.2 mm)
-    origin_16 = origin_xyz + (8.0 - 1.0) * 0.2 * 0.5
+    roi_origin = origin_xyz + np.array([x0 * 0.2, y0 * 0.2, z0 * 0.2], dtype=np.float64)
     provenance = {
-        "dataset": "NextBrain (BUNGEE-TOOLS) — Case 1 H&E overview",
+        "dataset": "NextBrain (BUNGEE-TOOLS) — Case 1 H&E 0.2 mm medial temporal lobe ROI",
         "subject": "sub-01",
-        "modality": "histology-HE-overview",
+        "modality": "histology-HE-roi-02mm",
         "openneuro_doi": OPENNEURO_DOI,
         "openneuro_commit": OPENNEURO_COMMIT,
         "paper_doi": PAPER_DOI,
         "orientation": "RAS+",
+        "crop_voxel_bounds_zyx": [[z0, z1], [y0, y1], [x0, x1]],
     }
     info = write_multiscale_store(
         out_path=example_dir,
-        name="NextBrain Case 1 H&E overview",
-        levels_data=[e0, e1],
-        spacings_mm=[1.6, 3.2],
-        origin_xyz_mm=origin_16,
-        base_spacing_mm=1.6,
+        name="NextBrain Case 1 H&E ROI (0.2 mm)",
+        levels_data=[e0, e1, e2],
+        spacings_mm=[0.2, 0.4, 0.8],
+        origin_xyz_mm=roi_origin,
+        base_spacing_mm=0.2,
         is_rgb=True,
         provenance=provenance,
         use_sharding=False,
@@ -727,10 +728,8 @@ def convert_subject(
 
     example_info = None
     if subject == "sub-01" and example_dir is not None:
-        if he_l3 is None and not (skip_existing and existing_store_info(example_dir) is not None):
-            he_l3 = np.asarray(zarr.open_array(str(he_out / "3"), mode="r")[:], dtype=np.uint8)
-        if he_l3 is not None:
-            example_info = write_offline_example(he_l3, ref_affine[:3, 3], example_dir)
+        if not (skip_existing and existing_store_info(example_dir) is not None):
+            example_info = write_offline_example(he_out, ref_affine[:3, 3], example_dir)
     del he_l3
 
     lfb_out = sub_out / f"{subject}_stain-LFB.ome.zarr"

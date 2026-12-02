@@ -1966,13 +1966,13 @@ async function readAxialRgbPixelStats(page) {
   });
 }
 
-test('NextBrain H&E OME-Zarr v3 example renders true RGB in NVSlide, enters 3D render, and exports RGB24 NIfTI', async ({ page }) => {
+test('NextBrain ~8 um hippocampus and 0.2 mm H&E ROI examples render true RGB in NVSlide, enter 3D render, and export RGB24 NIfTI', async ({ page }) => {
   test.setTimeout(180_000);
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   await page.goto('./');
-  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-overview');
+  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-hippocampus-8um');
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
   await expect(page.locator('#nvslideView')).toBeVisible();
   const axialPane = page.locator('[data-plane="axial"]');
@@ -1982,7 +1982,7 @@ test('NextBrain H&E OME-Zarr v3 example renders true RGB in NVSlide, enters 3D r
   await expect(page.locator('#windowLevel')).toBeDisabled();
   await expect(page.locator('#windowWidth')).toBeDisabled();
 
-  // Sample rendered pixels from the axial NVSlide WebGL canvas and verify true colour (R != G)
+  // Sample rendered pixels from the axial NVSlide WebGL canvas and verify true colour (R != G or R != B)
   await expect.poll(async () => {
     const s = await readAxialRgbPixelStats(page);
     return s.colored > 20 && s.nonZero > 20;
@@ -2002,12 +2002,22 @@ test('NextBrain H&E OME-Zarr v3 example renders true RGB in NVSlide, enters 3D r
   expect(bytes.byteLength - header.voxelOffset).toBe(voxelCount * 3);
   let hasColoredVoxel = false;
   for (let i = header.voxelOffset; i + 2 < bytes.byteLength; i += 3) {
-    if (Math.abs(bytes[i] - bytes[i + 1]) > 20) {
+    if (Math.abs(bytes[i] - bytes[i + 1]) > 20 || Math.abs(bytes[i] - bytes[i + 2]) > 20) {
       hasColoredVoxel = true;
       break;
     }
   }
   expect(hasColoredVoxel).toBe(true);
+
+  // Verify the crisp 0.2 mm H&E 3D ROI example also loads cleanly in true RGB with 3 levels
+  await page.locator('[data-neurodesk-example]').selectOption('nextbrain-he-roi-02mm');
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb');
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
+  await expect.poll(async () => {
+    const s = await readAxialRgbPixelStats(page);
+    return s.colored > 20 && s.nonZero > 20;
+  }, { timeout: 30_000 }).toBe(true);
 
   // Switch loaded RGB volume to 3D Render and verify crop bricks stream with a live read session
   if (!await page.locator('#navigationPanel').evaluate((panel) => panel.open)) {
@@ -2023,11 +2033,13 @@ test('NextBrain H&E OME-Zarr v3 example renders true RGB in NVSlide, enters 3D r
   expect(pageErrors).toEqual([]);
 });
 
-test('NextBrain source loads live sharded Zarr v3 H&E, LUT labels, and aligned PD MRI with calibrated export and share link', async ({ page }) => {
+test('NextBrain source loads live ~8 um Block 33 and 0.2 mm hemisphere with LUT labels, calibrated PD export, and share link', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('./?source=nextbrain');
   await expect(page.locator('#nextbrainControl')).toBeVisible();
-  await expect(page.locator('#nextbrainSubject option')).toHaveCount(5);
+  await expect(page.locator('#nextbrainSubject option')).toHaveCount(6);
+  // Default selection is Case 1 Block 33 (~8 um microscopic Hippocampus & Thalamus)
+  await expect(page.locator('#nextbrainSubject')).toHaveValue('sub-01-block-33');
   await page.getByRole('button', { name: 'Load volume' }).click();
 
   await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(4, { timeout: 60_000 });
@@ -2036,8 +2048,8 @@ test('NextBrain source loads live sharded Zarr v3 H&E, LUT labels, and aligned P
   await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
   await expect(page.locator('#colormap')).toBeDisabled();
 
-  // Switch to Anatomical labels (NGFF 0.5 labels/aparc) and verify LUT colour rendering
-  await page.getByRole('button', { name: /Show Case 1 — Anatomical labels stain layer/ }).click();
+  // Switch to Block 33 Anatomical labels (NGFF 0.5 labels/aparc) and verify LUT colour rendering
+  await page.getByRole('button', { name: /Show Block 33 \(~8 µm\) — Anatomical labels stain layer/ }).click();
   await expect(axialPane).toHaveAttribute('data-color-model', 'label', { timeout: 60_000 });
   await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
   await expect(page.locator('#windowLevel')).toBeDisabled();
@@ -2046,7 +2058,12 @@ test('NextBrain source loads live sharded Zarr v3 H&E, LUT labels, and aligned P
     return s.colored > 20 && s.nonZero > 20;
   }, { timeout: 30_000 }).toBe(true);
 
-  // Switch to the registered Ex vivo PD MRI layer and verify grayscale GPU windowing returns
+  // Switch to Case 1 whole hemisphere (0.2 mm) and verify PD MRI calibrated export + share link
+  await page.locator('#nextbrainSubject').selectOption('sub-01');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#stainLayers')).toContainText('Case 1 — H&E histology', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb', { timeout: 60_000 });
+
   await page.getByRole('button', { name: /Show Case 1 — Ex vivo PD MRI stain layer/ }).click();
   await expect(axialPane).toHaveAttribute('data-color-model', 'gray', { timeout: 60_000 });
   await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
@@ -2128,8 +2145,8 @@ test('NextBrain rapid donor switch disposes superseded donor and RGB mosaics are
 
   // Verify two translated RGB stores in one custom layer are rejected cleanly rather than downloading broken NIfTI
   await page.context().unroute(sub01MetaMatcher);
-  const rgbUrlA = 'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/';
-  const rgbUrlB = 'https://huggingface.co/datasets/neurodeskorg/nextbrain-omezarr/resolve/209cb398541cbbedc5e3004c1728acc69c765bbd/sub-01/sub-01_stain-HE.ome.zarr/';
+  const rgbUrlA = 'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/';
+  const rgbUrlB = 'https://huggingface.co/datasets/neurodeskorg/nextbrain-omezarr/resolve/d215c7a613efa333516f432de5ebffe4d2bffafd/sub-01/sub-01_stain-HE.ome.zarr/';
   await page.locator('#source').selectOption('custom');
   await page.locator('#zarrUrl').fill(rgbUrlA);
   await page.locator('#addZarrUrl').click();

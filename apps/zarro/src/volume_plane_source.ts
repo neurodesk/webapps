@@ -295,7 +295,7 @@ export class VolumePlaneSource implements SlideTileSource {
         index: levelIndex,
         width,
         height,
-        downsample: Math.min(
+        downsample: Math.max(
           base.shape[this.definition.uAxis] / width,
           base.shape[this.definition.vAxis] / height,
         ),
@@ -462,7 +462,7 @@ export class VolumeRgbPlaneSource implements SlideTileSource {
         index: levelIndex,
         width,
         height,
-        downsample: Math.min(
+        downsample: Math.max(
           base.shape[this.definition.uAxis] / width,
           base.shape[this.definition.vAxis] / height,
         ),

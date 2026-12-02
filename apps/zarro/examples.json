@@ -92,51 +92,151 @@
     }
   },
   {
-    "id": "nextbrain-he-overview",
-    "label": "NextBrain Case 1 H&E histology (overview)",
-    "description": "True-colour 3D H&E human hemisphere overview from NextBrain (OpenNeuro ds007677), 1.6 mm and 3.2 mm OME-Zarr v3.",
-    "expectedResult": "Inspect the hemisphere in true-colour RGB across orthogonal planes and export the field of view as an RGB24 NIfTI.",
-    "sourceUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/",
+    "id": "nextbrain-hippocampus-8um",
+    "label": "NextBrain Hippocampus LFB (~8 µm)",
+    "description": "Microscopic ~7.94 µm Luxol Fast Blue histology of the human hippocampus (CA1–CA3 & dentate gyrus, Case 1 Block 33), 2048 × 2048 × 3 across four OME-Zarr v3 levels.",
+    "expectedResult": "Deep-zoom into the dentate gyrus and pyramidal layers down to ~8 µm and export the field of view as an RGB24 NIfTI.",
+    "sourceUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/",
     "files": [
       {
         "role": "zarr",
         "name": "zarr.json",
         "path": "zarr.json",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/zarr.json",
-        "sha256": "66031ad41ef9a47fb71b8855df3e5b16b137cbfe377b6234a861bad9e29b4c59",
-        "bytes": 5296
-      },
-      {
-        "role": "zarr",
-        "name": "0-zarr.json",
-        "path": "0/zarr.json",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/0/zarr.json",
-        "sha256": "388a0d4f05d7c67cc8df41f8ea6e5d96440a4bd0b256374a5c1c96ec209a71c2",
-        "bytes": 650
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/zarr.json",
+        "sha256": "def33ee76e5879f27cc3e851f15092ed9a5287f3c24308ceaca3f1d27ee18312",
+        "bytes": 8797
       },
       {
         "role": "zarr",
         "name": "0-c-0-0-0-0",
         "path": "0/c/0/0/0/0",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/0/c/0/0/0/0",
-        "sha256": "7f9a5288334ad633adcddfc66246c0bf44e9e3eb83276906787bc54a0c6dab4a",
-        "bytes": 448822
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/0/c/0/0/0/0",
+        "sha256": "0e448eaba2a290f010cc94fcfab3ed09952e8845195f3fcd4407c54f4fa61862",
+        "bytes": 14167891
       },
       {
         "role": "zarr",
-        "name": "1-zarr.json",
-        "path": "1/zarr.json",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/1/zarr.json",
-        "sha256": "6bb07a214266c08559092175e540d54159c4ed32b029cfb774b62322271fe634",
-        "bytes": 648
+        "name": "0-zarr.json",
+        "path": "0/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/0/zarr.json",
+        "sha256": "12f800f6a74ba32936efd99a654af47fcc058f3b1e40d1bdf9f29c8a480223c9",
+        "bytes": 654
       },
       {
         "role": "zarr",
         "name": "1-c-0-0-0-0",
         "path": "1/c/0/0/0/0",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/06c01ba276c362378459fc83dc9a9e44209e15bf/examples/zarro/nextbrain-he-overview/1/c/0/0/0/0",
-        "sha256": "5a4583d52d19781b9569abcd0404d971510289388a9408a33bf17f97fa66e67c",
-        "bytes": 66151
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/1/c/0/0/0/0",
+        "sha256": "132b04994676e0faed3e3efeb0644a50cbf165228ced76adbc81b79b3339203b",
+        "bytes": 4431727
+      },
+      {
+        "role": "zarr",
+        "name": "1-zarr.json",
+        "path": "1/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/1/zarr.json",
+        "sha256": "75d80d7d2b207aab4b318bd68df0443ec3f6404f1a0e3dafb5f8525a1913fe8e",
+        "bytes": 654
+      },
+      {
+        "role": "zarr",
+        "name": "2-c-0-0-0-0",
+        "path": "2/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/2/c/0/0/0/0",
+        "sha256": "879854897151fc582b07074500e0bf953514797f1c0e7547038eef4d04b636c5",
+        "bytes": 1256909
+      },
+      {
+        "role": "zarr",
+        "name": "2-zarr.json",
+        "path": "2/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/2/zarr.json",
+        "sha256": "e0c9b8a228b9af5406b8b0a09e8d7c19b8606cf65fd08687c549acc025814804",
+        "bytes": 650
+      },
+      {
+        "role": "zarr",
+        "name": "3-c-0-0-0-0",
+        "path": "3/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/3/c/0/0/0/0",
+        "sha256": "f6c0a76049962214f6d87ec265e7d6001b37d8da45f895c1c1579040133db213",
+        "bytes": 338715
+      },
+      {
+        "role": "zarr",
+        "name": "3-zarr.json",
+        "path": "3/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-hippocampus-8um/3/zarr.json",
+        "sha256": "43321eea3640c83e8a2ceddb1eb322a46dd2d8afe51a8c19c6708e032b03719e",
+        "bytes": 650
+      }
+    ],
+    "automation": {
+      "unavailable": "Its files are the chunks of an OME-Zarr store that the page assembles itself; the tools fill file inputs and open-url needs the address of a whole store."
+    }
+  },
+  {
+    "id": "nextbrain-he-roi-02mm",
+    "label": "NextBrain Case 1 H&E ROI (0.2 mm)",
+    "description": "Full-resolution 0.2 mm isotropic 3D H&E medial temporal lobe ROI from NextBrain (OpenNeuro ds007677), 192 × 192 × 96 across three OME-Zarr v3 levels.",
+    "expectedResult": "Inspect the 0.2 mm 3D H&E ROI across orthogonal planes and export the field of view as an RGB24 NIfTI.",
+    "sourceUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/",
+    "files": [
+      {
+        "role": "zarr",
+        "name": "zarr.json",
+        "path": "zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/zarr.json",
+        "sha256": "335a51dfe5968e200206c6c632cf3380f7c6fe245624a8a92dd932a643f44924",
+        "bytes": 7303
+      },
+      {
+        "role": "zarr",
+        "name": "0-c-0-0-0-0",
+        "path": "0/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/0/c/0/0/0/0",
+        "sha256": "6bf2eab1cd58b0f0796c15736f9215912f1d98373b4915c22a0dd9906156fcb7",
+        "bytes": 7786299
+      },
+      {
+        "role": "zarr",
+        "name": "0-zarr.json",
+        "path": "0/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/0/zarr.json",
+        "sha256": "e239ee0352f3fb4c8be3db6d763e378bc85db79af7d44ba718d043bf95845eae",
+        "bytes": 714
+      },
+      {
+        "role": "zarr",
+        "name": "1-c-0-0-0-0",
+        "path": "1/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/1/c/0/0/0/0",
+        "sha256": "0283728149bd425258e91ea41c6987cd230508141f435d081c34e56d3039a11a",
+        "bytes": 1004245
+      },
+      {
+        "role": "zarr",
+        "name": "1-zarr.json",
+        "path": "1/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/1/zarr.json",
+        "sha256": "a1c126b5ffd8f755eea9683dbb06e47777b0c26d11925c8445ad167e76ab7174",
+        "bytes": 710
+      },
+      {
+        "role": "zarr",
+        "name": "2-c-0-0-0-0",
+        "path": "2/c/0/0/0/0",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/2/c/0/0/0/0",
+        "sha256": "91e13184896c35ccf6edcc2f2763a082941035b3eddd220ae02a9faa594534ee",
+        "bytes": 134030
+      },
+      {
+        "role": "zarr",
+        "name": "2-zarr.json",
+        "path": "2/zarr.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/2/zarr.json",
+        "sha256": "9649019a8839e65ff596d1c4e4fbd7f0f6eb74c2e13ba1eb35edb2ec0cc6b77f",
+        "bytes": 710
       }
     ],
     "automation": {
