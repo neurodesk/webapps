@@ -786,6 +786,7 @@ export function measureVesselNetwork(
   const { affine, spacing, voxelVolumeMm3 } = spatial;
   const outputDims = inputDims ?? originalDims;
   const outputSpatial = inputSpatial ?? spatial;
+  const minSpacing = Math.min(spacing[0], spacing[1], spacing[2]);
   const maxSpacing = Math.max(spacing[0], spacing[1], spacing[2]);
   const resolutionLimitMm = 2 * maxSpacing;
   const [ox, oy, oz] = cropOffset;
@@ -897,16 +898,18 @@ export function measureVesselNetwork(
         (smoothVox[iNext][1] - smoothVox[iPrev][1]) * spacing[1],
         (smoothVox[iNext][2] - smoothVox[iPrev][2]) * spacing[2],
       ];
+      const fallbackIdx = seg.voxelIndices[Math.min(i, seg.voxelIndices.length - 1)];
       let samplePt = smoothVox[i];
+      let usedFallback = false;
       if (
         !isInsideForeground(mask, dims, samplePt[0], samplePt[1], samplePt[2]) ||
         sampleMaskTrilinear(mask, dims, samplePt[0], samplePt[1], samplePt[2]) < ISO_THRESHOLD
       ) {
-        const fallbackIdx = seg.voxelIndices[Math.min(i, seg.voxelIndices.length - 1)];
         samplePt = indexToCropVox(fallbackIdx);
+        usedFallback = true;
       }
 
-      const res = crossSectionDiameter(
+      let res = crossSectionDiameter(
         mask,
         dims,
         spacing,
@@ -917,6 +920,23 @@ export function measureVesselNetwork(
         originalDims,
         cropOffset,
       );
+      if (!usedFallback && res.diameterMm < minSpacing) {
+        const rawPt = indexToCropVox(fallbackIdx);
+        const rawRes = crossSectionDiameter(
+          mask,
+          dims,
+          spacing,
+          rawPt[0],
+          rawPt[1],
+          rawPt[2],
+          tangVoxPhys,
+          originalDims,
+          cropOffset,
+        );
+        if (rawRes.diameterMm > res.diameterMm) {
+          res = rawRes;
+        }
+      }
       sampleDiams[i] = res.diameterMm;
       sampleCensored[i] = res.cropCensored ? 1 : 0;
 
@@ -1077,7 +1097,6 @@ export function measureVesselNetwork(
 
   // Step 2: Sparse foreground Voronoi partition for segment volumes, guard-zone D_eq,
   //         and NIfTI diameter map (with dedicated junction-core ownership).
-  const minSpacing = Math.min(spacing[0], spacing[1], spacing[2]);
   const junctionSeeds = [];
   for (let i = 0; i < graph.nodes.length; i += 1) {
     const node = graph.nodes[i];

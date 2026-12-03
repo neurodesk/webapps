@@ -119,8 +119,14 @@ for (const example of examples) {
     await expect(legend).toContainText('Viridis');
 
     await page.locator('#diameterScaleSection summary').click();
+    // Scientific auto minimum should stay near the voxel resolution floor (never collapse to ~0.004 mm).
+    const autoMin = Number(await page.locator('#diameterMin').inputValue());
+    expect(autoMin).toBeGreaterThanOrEqual(0.05);
+    expect(await page.locator('#diameterMin').evaluate((el) => el.validity.valid)).toBe(true);
+
     await page.locator('#diameterMax').fill('2.5');
     await page.locator('#diameterMax').dispatchEvent('change');
+    expect(await page.locator('#diameterMax').evaluate((el) => el.validity.valid)).toBe(true);
     await expect(legend).toContainText('2.50 mm');
 
     // Verify NiiVue's actual volume display state reflects the chosen colormap and calMax.

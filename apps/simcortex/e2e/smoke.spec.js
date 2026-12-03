@@ -188,3 +188,94 @@ test("the production worker rejects synthetic demo requests before computation",
   }, pipeline);
   expect(response).toMatchObject({ type: "error", message: "This build only supports full reconstruction." });
 });
+
+test("cancelling or pressing Undo during preview rendering preserves the prior MRI", async ({ page }) => {
+  const second = { name: "second.nii", mimeType: "application/octet-stream", buffer: synthetic.buffer };
+  await page.goto("./");
+  const file = page.locator("#fileInfo");
+  const empty = page.locator("#emptyState");
+  const status = page.locator("#statusText");
+  const run = page.locator("#runButton");
+  const cancel = page.locator("#cancelButton");
+
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(file).toHaveText(synthetic.name);
+  await expect(empty).toBeHidden();
+  await expect(status).toHaveText("MRI loaded");
+
+  // Hold the next native_preview.nii stream inside NiiVue so we can cancel / Undo mid-render.
+  await page.evaluate(() => {
+    const origStream = Blob.prototype.stream;
+    window.__holdNextPreview = () => {
+      window.__previewHeld = false;
+      window.__releasePreview = null;
+      Blob.prototype.stream = function () {
+        if (this instanceof File && this.name === "native_preview.nii") {
+          Blob.prototype.stream = origStream;
+          window.__previewHeld = true;
+          const self = this;
+          let release;
+          const gate = new Promise(resolve => { release = resolve; });
+          window.__releasePreview = release;
+          return new ReadableStream({
+            async start(controller) {
+              await gate;
+              const reader = origStream.call(self).getReader();
+              for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                controller.enqueue(value);
+              }
+              controller.close();
+            },
+          });
+        }
+        return origStream.call(this);
+      };
+    };
+  });
+
+  // 1. Cancel a new MRI load via footer × while its NiiVue preview is rendering.
+  await page.evaluate(() => window.__holdNextPreview());
+  await page.locator("#imageInput").setInputFiles(second);
+  await page.waitForFunction(() => window.__previewHeld === true);
+  await expect(file).toHaveText(synthetic.name);
+  await cancel.click();
+  await page.evaluate(() => window.__releasePreview?.());
+  await expect(status).toHaveText("Cancelled");
+  await expect(file).toHaveText(synthetic.name);
+  await expect(empty).toBeHidden();
+  await expect(run).toBeEnabled();
+
+  // 2. Drop B over A and click Undo while B's preview is still rendering.
+  await page.evaluate(() => window.__holdNextPreview());
+  await page.evaluate(bytes => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], "dropped.nii", { type: "application/octet-stream" }));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, Array.from(synthetic.buffer));
+  await page.waitForFunction(() => window.__previewHeld === true);
+  const undo = page.locator("#status button", { hasText: "Undo" });
+  await expect(undo).toBeVisible();
+  await undo.click();
+  await page.evaluate(() => window.__releasePreview?.());
+  await expect(status).toHaveText("MRI loaded");
+  await expect(file).toHaveText(synthetic.name);
+  await expect(empty).toBeHidden();
+  await expect(run).toBeEnabled();
+});
+
+test("preview display errors are surfaced instead of silently reporting MRI loaded", async ({ page }) => {
+  await page.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type === "webgl2" || type === "webgl") return null;
+      return orig.call(this, type, ...args);
+    };
+  });
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(page.locator("#fileInfo")).toHaveText(synthetic.name);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#statusText")).toContainText("could not display");
+});

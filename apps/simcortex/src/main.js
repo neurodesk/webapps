@@ -45,8 +45,13 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 let source;
 let active;
+let activeKind;
+let activeDone = Promise.resolve();
+let pendingFiles;
+let drainingFiles = false;
 let viewer;
 let viewerReady;
+let committedViewer;
 let viewRequest = 0;
 let hasOutputs = false;
 let viewQueue = Promise.resolve();
@@ -93,8 +98,8 @@ function clearResults() {
   $("outputSection").open = false;
 }
 
-function makeViewer(entries, buffer) {
-  const current = new CortexViewer($("gl1"), entries, buffer, false, source.dims);
+function makeViewer(entries, buffer, dims = source.dims) {
+  const current = new CortexViewer($("gl1"), entries, buffer, false, dims);
   viewer = current;
   current.onLocation = location => {
     if (viewer === current) $("location").textContent = formatLocation(location);
@@ -107,40 +112,59 @@ function makeViewer(entries, buffer) {
 function show(space, view, key) {
   const current = viewer;
   const request = ++viewRequest;
-  if (!current) return Promise.resolve();
+  if (!current) return Promise.resolve({ ok: true, superseded: false });
   const stillCurrent = () => viewer === current && request === viewRequest;
   const ready = viewerReady;
-  viewQueue = viewQueue.then(async () => {
+  const run = viewQueue.then(async () => {
     try {
       await ready;
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return { ok: true, superseded: true };
       const switchedSpace = current.space !== space;
       if (switchedSpace) {
         await current.showSpace(space);
-        if (!stillCurrent()) return;
+        if (!stillCurrent()) return { ok: true, superseded: true };
       }
       if (current.layersAvailable(space).includes("t1")) {
         await current.setVolume("t1", { visible: true });
-        if (!stillCurrent()) return;
+        if (!stillCurrent()) return { ok: true, superseded: true };
       }
       for (const sid of SURFACES) {
         current.setSurface(sid, { visible: view === "surfaces" && (!key || key.startsWith(sid)) });
       }
       await current.setVolume("seg9", { visible: key === "seg9" });
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return { ok: true, superseded: true };
       await current.setVolume("ribbon", { visible: key === "ribbon_prob" });
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return { ok: true, superseded: true };
       current.setView(view);
       toolbar.setActive(view);
       if (!switchedSpace || view === "surfaces") current.fit();
       $("emptyState").hidden = true;
+      if (committedViewer?.viewer === current) {
+        committedViewer.space = space;
+        committedViewer.view = view;
+        committedViewer.key = key;
+      }
+      return { ok: true, superseded: false };
     } catch (error) {
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return { ok: true, superseded: true };
       log.log(error.message, "error");
       if (!active) progress.setError("Could not display the image or surface.");
+      return { ok: false, superseded: false, error };
     }
   });
-  return viewQueue;
+  viewQueue = run.then(() => {});
+  return run;
+}
+
+function restoreCommittedView() {
+  if (!committedViewer) {
+    detachViewer();
+    return Promise.resolve({ ok: true, superseded: false });
+  }
+  const { entries, buffer, dims, space, view, key } = committedViewer;
+  detachViewer();
+  committedViewer.viewer = makeViewer(entries, buffer, dims);
+  return show(space, view, key);
 }
 
 const toolbar = createViewerToolbar({
@@ -168,24 +192,49 @@ function syncInputFiles(files) {
   }));
 }
 
+function finishLoad(displayed) {
+  progress.end("MRI loaded", { success: false });
+  if (!displayed) {
+    progress.setError("MRI loaded, but could not display the image preview.");
+  }
+}
+
 async function selectInput(files, signal, assertCurrent) {
   const selected = await runAbortable(signal, () => files, () => {});
   const input = await loadImage(selected, signal);
   signal.throwIfAborted();
   assertCurrent?.();
+  const entries = [{ key: "t1w_native", filename: "native_preview.nii" }];
+  const buffer = () => Promise.resolve(input.preview.slice(0));
+  let stagedViewer;
+  let outcome;
+  try {
+    detachViewer();
+    stagedViewer = makeViewer(entries, buffer, input.dims);
+    outcome = await runAbortable(signal, () => show("native", "slices"), () => {});
+    signal.throwIfAborted();
+    assertCurrent?.();
+  } catch (error) {
+    if (pendingFiles) detachViewer();
+    else void restoreCommittedView();
+    throw error;
+  }
   clearResults();
   source = input;
-  await showInput();
+  committedViewer = { viewer: stagedViewer, entries, buffer, dims: input.dims, space: "native", view: "slices", key: undefined };
   $("fileInfo").textContent = input.file.name;
   $("fileInfo").hidden = false;
   imageField.setHasFiles(true);
   syncInputFiles([input.file]);
+  return { displayed: outcome.ok };
 }
 
 function showInput() {
   detachViewer();
-  const { preview } = source;
-  makeViewer([{ key: "t1w_native", filename: "native_preview.nii" }], () => Promise.resolve(preview.slice(0)));
+  const entries = [{ key: "t1w_native", filename: "native_preview.nii" }];
+  const buffer = () => Promise.resolve(source.preview.slice(0));
+  const current = makeViewer(entries, buffer, source.dims);
+  committedViewer = { viewer: current, entries, buffer, dims: source.dims, space: "native", view: "slices", key: undefined };
   return show("native", "slices");
 }
 
@@ -199,25 +248,28 @@ const exampleControl = createExampleSelector({
   onLoad: async (_example, { fetchFiles, signal, setMessage, assertCurrent }) => {
     try {
       await task("Loading example…", signal, async signal => {
-        await selectInput(fetchFiles(), signal, assertCurrent);
-        progress.end("MRI loaded", { success: false });
-        setMessage("MRI loaded", { inline: false });
-      });
+        const { displayed } = await selectInput(fetchFiles(), signal, assertCurrent);
+        setMessage(displayed ? "MRI loaded" : "MRI loaded (preview unavailable)", { inline: false });
+        finishLoad(displayed);
+      }, "load");
     } catch (error) {
-      if (source) syncInputFiles([source.file]);
+      if (source && !pendingFiles) syncInputFiles([source.file]);
       throw error;
     }
   },
 });
 $("exampleControl").append(exampleControl);
 
-async function task(message, parentSignal, execute) {
+async function task(message, parentSignal, execute, kind = "run") {
   if (active) throw new Error("Cancel the current operation before starting another.");
   parentSignal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort(parentSignal.reason);
   parentSignal?.addEventListener("abort", abort, { once: true });
+  let settleDone;
+  activeDone = new Promise(resolve => { settleDone = resolve; });
   active = controller;
+  activeKind = kind;
   setBusy(true);
   progress.begin(message);
   try {
@@ -229,19 +281,62 @@ async function task(message, parentSignal, execute) {
   } finally {
     parentSignal?.removeEventListener("abort", abort);
     active = undefined;
+    activeKind = undefined;
     setBusy(false);
+    settleDone();
   }
 }
 
+async function drainPendingFiles() {
+  if (drainingFiles) return;
+  drainingFiles = true;
+  try {
+    while (pendingFiles) {
+      if (active && activeKind === "load") {
+        active.abort();
+        exampleControl.cancel();
+        await activeDone;
+        continue;
+      }
+      const files = pendingFiles;
+      pendingFiles = undefined;
+      await task("Loading MRI…", null, async signal => {
+        const { displayed } = await selectInput(files, signal);
+        finishLoad(displayed);
+      }, "load").catch(() => {
+        if (!pendingFiles) syncInputFiles(source ? [source.file] : []);
+      });
+    }
+  } finally {
+    drainingFiles = false;
+  }
+}
+
+function queueInputFiles(files) {
+  pendingFiles = files;
+  if (active && activeKind === "load") {
+    active.abort();
+    exampleControl.cancel();
+  }
+  void drainPendingFiles();
+}
+
+let replacingDuringLoad = false;
+imageField.input.addEventListener("nd-replace", () => {
+  replacingDuringLoad = imageField.disabled && activeKind === "load";
+});
+imageField.input.addEventListener("change", () => {
+  if (!replacingDuringLoad) return;
+  replacingDuringLoad = false;
+  const files = Array.from(imageField.input.files || []);
+  imageField.input.value = "";
+  if (files.length) queueInputFiles(Promise.resolve(files));
+});
 imageField.onFiles(files => {
-  void task("Loading MRI…", null, async signal => {
-    await selectInput(files, signal);
-    progress.end("MRI loaded", { success: false });
-  }).catch(() => {
-    syncInputFiles(source ? [source.file] : []);
-  });
+  queueInputFiles(files);
 });
 $("cancelButton").onclick = () => {
+  pendingFiles = undefined;
   active?.abort();
   exampleControl.cancel();
 };
@@ -305,10 +400,12 @@ async function reconstruct(signal, forceCpu, publish) {
     const viewerOutputs = outputs.map(entry => (
       entry.key === "t1w_native" ? { ...entry, filename: "native_preview.nii" } : entry
     ));
-    detachViewer();
-    makeViewer(viewerOutputs, key => (
+    const outputBuffer = key => (
       key === "t1w_native" ? Promise.resolve(source.preview.slice(0)) : byKey[key].arrayBuffer()
-    ));
+    );
+    detachViewer();
+    const outputViewer = makeViewer(viewerOutputs, outputBuffer, source.dims);
+    committedViewer = { viewer: outputViewer, entries: viewerOutputs, buffer: outputBuffer, dims: source.dims, space: "MNI152", view: "surfaces", key: undefined };
     hasOutputs = true;
     const compute = computeProvenance(jobDetail(id));
     results.render(rows);
@@ -343,9 +440,11 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", event => {
+  pendingFiles = undefined;
   active?.abort();
   if (event.persisted) return;
   exampleControl.destroy();
+  committedViewer = undefined;
   clearResults();
   detachViewer();
 });
