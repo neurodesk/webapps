@@ -304,14 +304,9 @@ async function task(message, parentSignal, execute, kind = "run") {
 }
 
 function isCommittedFile(files) {
-  if (files.length !== 1 || !source) return false;
-  const [candidate] = files;
-  const current = source.file;
-  return candidate === current || (
-    candidate.name === current.name &&
-    candidate.size === current.size &&
-    candidate.lastModified === current.lastModified
-  );
+  // Strict File identity guarantees the Undo replay is the exact committed object;
+  // any distinct or cloned File falls back to normal loading rather than risking a metadata collision.
+  return Boolean(files.length === 1 && source && files[0] === source.file);
 }
 
 async function drainPendingFiles() {
@@ -328,9 +323,11 @@ async function drainPendingFiles() {
       }
       if (pendingRestore) {
         pendingRestore = false;
-        const outcome = committedViewer && viewer !== committedViewer.viewer
-          ? await restoreCommittedView()
-          : { ok: true, superseded: false };
+        let outcome = { ok: true, superseded: false };
+        if (committedViewer && viewer !== committedViewer.viewer) {
+          progress.setText("Restoring MRI…");
+          outcome = await restoreCommittedView();
+        }
         if (pendingFiles || pendingRestore || active) continue;
         if (source) syncInputFiles([source.file]);
         finishLoad(outcome.ok);
