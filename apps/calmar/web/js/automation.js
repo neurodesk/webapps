@@ -10,7 +10,9 @@ import { VERSION } from './app/config.js';
 
 // `adopt` loads the inputs a run is about: replacing the structural image stops
 // whatever ran on the previous one, so it happens before this run's status begins.
-async function runOperation(app, context, work, adopt) {
+// `read` prepares those inputs first (a head CT is read through its window), while
+// the previous subject is still untouched; what it returns is handed to `adopt`.
+async function runOperation(app, context, work, adopt, read) {
   const { signal, progress } = context;
   if (app._pipelineRunning || app.executor.isRunning()) throw new Error('CALMaR is already processing an analysis.');
   let owner;
@@ -26,9 +28,11 @@ async function runOperation(app, context, work, adopt) {
   // else takes it; before that it has written nothing that could be stale.
   try {
     signal.throwIfAborted();
+    const prepared = read ? await read(context) : undefined;
+    signal.throwIfAborted();
     app.clearResults({ full: true });
     owner = app.owner('pipeline', 'mask');
-    const adopting = adopt?.(context);
+    const adopting = adopt?.(context, prepared);
     owner.renew();
     await adopting;
     owner();
@@ -134,11 +138,13 @@ export function registerCalmarAutomation(app) {
           measurements: summarizeLabels(yield readNifti(yield candidate.arrayBuffer()), { I: [0, 1], labels: ['Background', 'Unconfirmed lesion candidate'] }),
           provenance: {
             appVersion: VERSION, executionProvider: 'wasm',
-            models: manifest.modelAssets.filter(asset => ['lnm-synthstrip', 'lnm-stroke-lesion'].includes(asset.id)).map(asset => ({ id: asset.id, sourceVersion: asset.sourceVersion, declaredSha256: asset.checksum })),
+            // The lesion model is the one this image was read with; a model under terms of its own says so.
+            modality: app.structuralCt ? 'CT' : 'T1',
+            models: manifest.modelAssets.filter(asset => ['lnm-synthstrip', app.structuralCt ? 'calmar-ct-lesion-aisd' : 'lnm-stroke-lesion'].includes(asset.id)).map(asset => ({ id: asset.id, sourceVersion: asset.sourceVersion, declaredSha256: asset.checksum, ...(asset.licence ? { licence: asset.licence, citations: asset.citations } : {}) })),
             spatial: getSpatialMetadata(candidate),
           },
         };
-      }, ({ inputs }) => app.setStructural(inputs.structural[0])),
+      }, (context, structural) => app.setStructural(structural), ({ inputs }) => app.headCtStandIn(inputs.structural[0])),
     },
   });
   automation.registerViewer('main', createNiivueAdapter(app.nv));

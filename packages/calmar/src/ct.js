@@ -33,19 +33,23 @@ export const CT_BRAIN_RANGE = Object.freeze({ lo: -30, hi: 100 });
 export function hounsfieldEvidence(data, { maxSamples = 200000 } = {}) {
   const step = Math.max(1, Math.floor(data.length / maxSamples));
   const count = (shift) => {
-    let n = 0, air = 0, soft = 0, bone = 0, min = Infinity, max = -Infinity;
+    let n = 0, air = 0, soft = 0, bone = 0, wild = 0, min = Infinity, max = -Infinity;
     for (let i = 0; i < data.length; i += step) {
       const v = data[i] - shift;
       n++;
       if (v < min) min = v;
       if (v > max) max = v;
+      if (v < -4096 || v > 32767) wild++;
       if (v <= -900) air++;
       else if (v >= -20 && v <= 100) soft++;
       else if (v >= 300) bone++;
     }
-    return { air: air / n, softTissue: soft / n, bone: bone / n, min, max };
+    return { air: air / n, softTissue: soft / n, bone: bone / n, outOfScale: wild / n, min, max };
   };
-  const plausible = (f) => f.softTissue >= 0.05 && f.min >= -4096 && f.max <= 32767
+  // No tissue lies outside -4096 to 32767, but real scans carry a few such
+  // voxels (padding codes, reconstruction artefacts at the couch): one stray
+  // value in a thousand does not make a CT something else.
+  const plausible = (f) => f.softTissue >= 0.05 && f.outOfScale <= 0.001
     && (f.bone >= 0.002 || f.air >= 0.02) && f.max >= 100;
   const direct = count(0);
   // Unshifted HU reach below zero (air, fat, noise around CSF). A scan that
@@ -76,6 +80,37 @@ export function toHounsfield(data) {
   return { hu, evidence };
 }
 
+/**
+ * A head CT for an input that takes any structural image, or null.
+ *
+ * `toHounsfield` trusts the caller's word that the file is a CT. Here nobody
+ * said so, and an MRI windowed as CT is a flat image, so only the unambiguous
+ * case is taken: values already in Hounsfield units, with both air around the
+ * head and bone in it. A CT stored as HU + 1024 is not taken (an MRI whose
+ * tissue happens to sit near 1060 looks the same); `evidence.kind` tells the
+ * caller, who can say so.
+ *
+ * Returns the volume cut to the model window and, per voxel, whether the
+ * density can be brain (`CT_BRAIN_RANGE`), which is what trimming a brain
+ * mask needs once the original values are gone.
+ */
+export function readHeadCt(data, { slope = 1, intercept = 0 } = {}) {
+  const scale = Number.isFinite(slope) && slope !== 0 ? slope : 1;
+  const shift = Number.isFinite(intercept) ? intercept : 0;
+  const scaled = scale === 1 && shift === 0;
+  const values = scaled ? data : Float32Array.from(data, (value) => value * scale + shift);
+  const evidence = hounsfieldEvidence(values);
+  if (evidence.kind !== 'hounsfield' || evidence.air < 0.02 || evidence.bone < 0.002) {
+    return { ct: false, evidence };
+  }
+  const windowed = windowHounsfield(values, CT_MODEL_WINDOW);
+  const brainRange = new Uint8Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    brainRange[i] = values[i] >= CT_BRAIN_RANGE.lo && values[i] <= CT_BRAIN_RANGE.hi ? 1 : 0;
+  }
+  return { ct: true, evidence, windowed, brainRange };
+}
+
 /** A copy of `hu` clipped to [lo, hi]. The default is the window the models see. */
 export function windowHounsfield(hu, { lo = CT_MODEL_WINDOW.lo, hi = CT_MODEL_WINDOW.hi } = {}) {
   if (!(hi > lo)) throw new Error('The window needs hi above lo.');
@@ -99,14 +134,26 @@ export function windowHounsfield(hu, { lo = CT_MODEL_WINDOW.lo, hi = CT_MODEL_WI
  * Returns the trimmed mask and how many voxels it removed.
  */
 export function trimBrainMaskByHounsfield(mask, hu, dims, { lo = CT_BRAIN_RANGE.lo, hi = CT_BRAIN_RANGE.hi } = {}) {
+  if (hu.length !== mask.length) throw new Error('The mask and the CT must be on the same grid.');
+  const inRange = new Uint8Array(hu.length);
+  for (let i = 0; i < hu.length; i++) inRange[i] = hu[i] >= lo && hu[i] <= hi ? 1 : 0;
+  return trimBrainMaskByRange(mask, inRange, dims);
+}
+
+/**
+ * The same trim from a per-voxel answer to "can this density be brain?"
+ * (non-zero = yes), for callers that kept that answer and not the Hounsfield
+ * values, as `readHeadCt` gives it.
+ */
+export function trimBrainMaskByRange(mask, inRange, dims) {
   const n = dims[0] * dims[1] * dims[2];
-  if (mask.length !== n || hu.length !== n) throw new Error('The mask and the CT must be on the same grid.');
+  if (mask.length !== n || inRange.length !== n) throw new Error('The mask and the CT must be on the same grid.');
   const kept = new Uint8Array(n);
   let before = 0;
   for (let i = 0; i < n; i++) {
     if (!mask[i]) continue;
     before++;
-    if (hu[i] >= lo && hu[i] <= hi) kept[i] = 1;
+    if (inRange[i]) kept[i] = 1;
   }
   const { labels, numComponents } = connectedComponents3D(kept, dims);
   let largest = 0;

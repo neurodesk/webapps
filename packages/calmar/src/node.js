@@ -131,7 +131,7 @@ const writeVolume = (volume, description) =>
 export async function loadCtLesionModel(path) {
   if (!path)
     throw new Error(
-      'CT needs --model FILE.onnx. CALMaR does not ship a CT lesion model yet, and its T1 model does not read CT.'
+      'CT needs --model FILE.onnx (for example calmar-ct-lesion-aisd.onnx with its .json, non-commercial research use): no CT model comes with the command line, and its T1 model does not read CT.'
     );
   const sidecarPath = path.replace(/\.onnx$/i, '') + '.json';
   let sidecar;

@@ -786,6 +786,137 @@ for (const kind of ['structural', 'lesion']) {
     'Yeo-grid lesion overlays must render with the blue lesion colormap');
 }
 
+// ---- A head CT in the structural input: recognised, windowed, and read by the CT model ----
+{
+  globalThis.nifti = niftiModule.default || niftiModule;
+  const app = makeApp();
+  const N = 24;
+  const dims = [N, N, N];
+  const affine = Float64Array.from([1, 0, 0, -12, 0, 1, 0, -12, 0, 0, 2, -24]);
+  const grid = { dims, spacing: [1, 1, 2], affine };
+  // Air, a skull shell and brain, in Hounsfield units.
+  const hu = new Float32Array(N ** 3).fill(-1000);
+  for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot(x - 11.5, y - 11.5, z - 11.5);
+    if (r <= 8) hu[x + N * (y + N * z)] = 34;
+    else if (r <= 10) hu[x + N * (y + N * z)] = 900;
+  }
+  const ctFile = new File([writeNifti1(hu, grid)], 'head.nii.gz');
+  const t1File = new File([writeNifti1(Float32Array.from(hu, value => (value === 34 ? 600 : value === 900 ? 60 : 0)), grid)], 't1.nii');
+  const read = async file => {
+    const buffer = await file.arrayBuffer();
+    const header = globalThis.nifti.readHeader(buffer);
+    const ctor = { 2: Uint8Array, 16: Float32Array }[header.datatypeCode];
+    return { header, data: new ctor(globalThis.nifti.readImage(header, buffer)) };
+  };
+
+  assert.equal(await app.headCtStandIn(t1File), t1File, 'a T1 stays the file it is');
+  const unreadable = new File(['not an image'], 'notes.txt');
+  assert.equal(await app.headCtStandIn(unreadable), unreadable, 'a file that is no image is left for the structural input to report');
+  const offset = new File([writeNifti1(Float32Array.from(hu, value => value + 1024), grid)], 'offset.nii');
+  assert.equal(await app.headCtStandIn(offset), offset, 'a CT stored 1024 above Hounsfield units is not guessed at');
+  assert.match(app._messages.at(-1), /offset\.nii looks like a CT stored 1024 above Hounsfield units\. It is read as a T1/);
+
+  const standIn = await app.headCtStandIn(ctFile);
+  assert.notEqual(standIn, ctFile);
+  assert.equal(standIn.name, 'head_ct-window.nii');
+  const windowed = await read(standIn);
+  assert.deepEqual([...new Set(windowed.data)].sort((a, b) => a - b), [0, 34, 100], 'air and bone are cut to the 0 to 100 HU window, brain is kept');
+  assert.deepEqual([windowed.header.dims[1], windowed.header.dims[2], windowed.header.dims[3]], dims);
+  assert.deepEqual(Array.from(windowed.header.pixDims.slice(1, 4)), [1, 1, 2]);
+  assert.deepEqual(windowed.header.affine.slice(0, 3).flat(), Array.from(affine), 'the stand-in is on the grid of the CT');
+  assert.deepEqual([windowed.header.cal_min, windowed.header.cal_max], [0, 80], 'the viewer opens it on the brain window');
+
+  app.loadViewerBaseVolume = async () => {};
+  await app.setStructural(standIn);
+  assert.equal(app.structuralCt.source, ctFile, 'the structural image remembers the CT it stands in for');
+  assert.match(app._messages.at(-1), /^Head CT ready: head\.nii\.gz\. It is in Hounsfield units, so it is shown and analysed through the 0 to 100 HU soft-tissue window, and lesion candidates come from the CT model\.$/);
+
+  app.manifest = {
+    modelAssets: [
+      { id: 'lnm-synthstrip', sourceUrl: 'https://example.test/models/synthstrip.onnx', supportStatus: 'supported' },
+      { id: 'lnm-stroke-lesion', sourceUrl: 'https://example.test/models/lnm-stroke-lesion.onnx', supportStatus: 'supported', probabilityThreshold: 0.4, sourceVersion: 'SynthStroke-test' },
+      { id: 'calmar-ct-lesion-aisd', sourceUrl: 'https://example.test/models/calmar-ct-lesion-aisd.onnx', supportStatus: 'supported', probabilityThreshold: 0.45,
+        licence: 'Non-commercial research use, trained on AISD', sourceVersion: 'CT-test', preprocessing: { paddingMode: 'minimum' } }
+    ]
+  };
+  app.viewerController = { clearVolumes() {}, removeVolumeForStage: () => false, loadOverlay: async () => {}, setStageVisible() {} };
+  app.nv.opts = { multiplanarShowRender: globalThis.niivue.SHOW_RENDER.AUTO, sliceType: app.nv.sliceTypeMultiplanar };
+  app.nv.drawScene = () => {};
+  let strip = null;
+  let inference = null;
+  app.executor = {
+    loadVolume: async () => {},
+    runSynthStrip: async settings => { strip = settings; },
+    runInference: async settings => { inference = settings; }
+  };
+
+  // Brain extraction on the CT's own grid hands the worker the density map that trims skull and air.
+  const extraction = app.runBrainExtraction();
+  await waitForMicrotaskCondition(() => strip, 'brain extraction must reach the worker');
+  const header = globalThis.nifti.readHeader(strip.brainRangeBuffer);
+  const range = new Uint8Array(globalThis.nifti.readImage(header, strip.brainRangeBuffer));
+  assert.equal(range.length, hu.length);
+  assert.ok(range.every((value, index) => value === (hu[index] === 34 ? 1 : 0)), 'only what can be brain by its density');
+  app.handleStageData({ stage: 'brainmask', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('brainmask');
+  await extraction;
+
+  // The lesion seed comes from the CT model, with its own threshold and its terms in the log.
+  const segmentation = app.runLesionSegmentation();
+  await waitForMicrotaskCondition(() => inference, 'lesion segmentation must reach the worker');
+  assert.deepEqual([inference.modelAssetId, inference.modelName, inference.modelBaseUrl, inference.threshold],
+    ['calmar-ct-lesion-aisd', 'calmar-ct-lesion-aisd.onnx', 'https://example.test/models', 0.45]);
+  assert.deepEqual(inference.preprocessing, { paddingMode: 'minimum' });
+  assert.ok(app._messages.includes('Starting lesion segmentation with the CT model (Non-commercial research use, trained on AISD).'));
+  app.handleStageData({ stage: 'segmentation', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('inference');
+  await segmentation;
+  assert.equal(app.maskOrigin, 'calmar-ct');
+  app.overlapResult = null;
+  const method = app.describeMethod();
+  assert.match(method, /brain extraction of the head CT \(0 to 100 HU window; skull and air taken out of the mask by their density\) with SynthStrip/);
+  assert.match(method, /an automatic lesion seed from the CALMaR CT model \(CT-test, 8-axis test-time augmentation\) on the head CT read through a 0 to 100 HU window, reviewed and confirmed by the user/);
+  assert.doesNotMatch(method, /SynthStroke \(/, 'the T1 model is not named for a CT');
+
+  // Once the CT is aligned, the mask is no longer on the CT's grid: nothing is trimmed a second time.
+  app.structuralFile = { name: 'lnm-prealign-t1.nii', arrayBuffer: async () => new ArrayBuffer(8) };
+  strip = null;
+  const again = app.runBrainExtraction();
+  await waitForMicrotaskCondition(() => strip, 'brain extraction must reach the worker again');
+  assert.equal(strip.brainRangeBuffer, null);
+  app.handleStageData({ stage: 'brainmask', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('brainmask');
+  await again;
+
+  // A T1 loaded afterwards goes back to the T1 model.
+  await app.setStructural(t1File);
+  assert.equal(app.structuralCt, null);
+  assert.equal(app._messages.at(-1), 'Structural image ready: t1.nii');
+  inference = null;
+  const t1Segmentation = app.runLesionSegmentation();
+  await waitForMicrotaskCondition(() => inference, 'lesion segmentation must reach the worker for the T1');
+  assert.deepEqual([inference.modelAssetId, inference.modelName, inference.threshold], ['lnm-stroke-lesion', 'lnm-stroke-lesion.onnx', 0.4]);
+  assert.ok(app._messages.includes('Starting lesion segmentation...'));
+  app.handleStageData({ stage: 'segmentation', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('inference');
+  await t1Segmentation;
+  assert.equal(app.maskOrigin, 'synthstroke');
+
+  // The file input reads a CT before it keeps it; a newer file in the input wins.
+  const kept = [];
+  app.readScanInput = async () => ctFile;
+  await app.importInput('structural', [ctFile], file => { kept.push(file.name); });
+  assert.deepEqual(kept, ['head_ct-window.nii']);
+  app.readScanInput = async () => { app.beginImport('structural'); return ctFile; };
+  await assert.rejects(app.importInput('structural', [ctFile], () => assert.fail('a replaced import keeps nothing')), { name: 'AbortError' });
+  // Other inputs are not looked at: a lesion mask or a DWI is never turned into a CT stand-in.
+  app.readScanInput = async () => ctFile;
+  app.headCtStandIn = async () => assert.fail('only the structural input is read as CT');
+  await app.importInput('dwi', [ctFile], file => { kept.push(file.name); });
+  assert.deepEqual(kept, ['head_ct-window.nii', 'head.nii.gz']);
+}
+
 // ---- Test 8: worker-backed stages resolve only after their output arrives ----
 {
   const app = makeApp();

@@ -67,8 +67,8 @@ for (const [name, size] of topLevel) {
 // documents the full pack but is not part of cold-load because the
 // browser fetches only shards containing lesion-hit parcels.
 // Lesion-seed models with an inputModality are alternatives chosen by the
-// inputs (SynthStroke for T1, SEALS for DWI/ADC); a run fetches one, so the
-// largest counts.
+// inputs (SynthStroke for T1, the CT model for a head CT, SEALS for DWI/ADC);
+// a run fetches one, so the largest counts.
 const manifest = JSON.parse(fs.readFileSync(path.join(WEB, 'models/manifest.json'), 'utf8'));
 let runtimeTotal = 0;
 const runtimeBreakdown = [];
@@ -85,7 +85,7 @@ for (const key of ['modelAssets', 'atlasAssets', 'connectomeAssets', 'annotation
     runtimeBreakdown.push({ id: asset.id, sizeBytes: asset.sizeBytes });
   }
 }
-assert.deepEqual(seedModels.map(asset => asset.inputModality).sort(), ['DWI_ADC', 'T1'],
+assert.deepEqual(seedModels.map(asset => asset.inputModality).sort(), ['CT', 'DWI_ADC', 'T1'],
   'one lesion-seed model per input modality');
 const largestSeed = seedModels.reduce((a, b) => (a.sizeBytes >= b.sizeBytes ? a : b));
 runtimeTotal += largestSeed.sizeBytes;

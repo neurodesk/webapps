@@ -19,6 +19,8 @@ async function loadAdapter() {
     async setDeepIslesInput(kind, file) { loaded.push({ kind, file }); },
     patientBehavior: { loadExampleContext(context) { contexts.push(context); } },
     async setStructural(file) { loaded.push(file); },
+    // A T1 passes through unchanged; the CT case has its own test below.
+    async headCtStandIn(file) { return file; },
     async startUploadedLesionMaskReview() {
       assert.fail('The example must compute its lesion mask');
     },
@@ -112,7 +114,7 @@ for (const id of ['stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']) {
 // Examples carry only what their dataset publishes for that case.
 test('the two chronic examples are different ARC participants with their own published context', async () => {
   const { options, loaded, contexts } = await loadAdapter();
-  const chronic = examples.filter(item => item.files.length === 1 && item.files[0].role === 'structural');
+  const chronic = examples.filter(item => item.files.length === 1 && item.files[0].role === 'structural' && !item.id.startsWith('stroke-ct-'));
   assert.deepEqual(chronic.map(item => item.id), ['stroke-lesion', 'stroke-lesion-m2001']);
   assert.equal(new Set(chronic.map(item => item.label)).size, 2, 'the menu tells the two scans apart');
   for (const example of chronic) {
@@ -128,6 +130,49 @@ test('the two chronic examples are different ARC participants with their own pub
   assert.equal(context.source.imagingTpoDays, 1076);
   assert.equal(context.source.url, chronic[0].patientContext.source.url, 'both rows come from the same pinned participants.tsv');
   assert.match(chronic[1].files[0].name, /^sub-M2001_ses-1076_/);
+});
+
+test('a head CT example becomes the structural image as its windowed stand-in, before the previous subject is cleared', async () => {
+  const { app, options, loaded, contexts } = await loadAdapter();
+  const order = [];
+  const standIn = new File(['windowed'], 'uclh-p26-ct_ct-window.nii');
+  app.headCtStandIn = async file => { order.push(`read:${file.name}`); return standIn; };
+  app.clearResults = () => { order.push('clear'); };
+  app.setStructural = async file => { order.push(`structural:${file.name}`); loaded.push(file); };
+  const example = examples.find(item => item.id === 'stroke-ct-uclh-p26');
+  await options.onLoad(example, { fetchFiles: async () => example.files.map(file => new File(['scan'], file.name)), assertCurrent() {} });
+  assert.deepEqual(order, ['read:uclh-p26-ct.nii.gz', 'clear', 'structural:uclh-p26-ct_ct-window.nii']);
+  assert.deepEqual(loaded, [standIn]);
+  assert.deepEqual(contexts, [example.patientContext]);
+
+  // Cancelled while the CT is being read: nothing of the previous subject is touched.
+  const second = await loadAdapter();
+  second.app.clearResults = () => assert.fail('must preserve the previous subject');
+  let checks = 0;
+  await assert.rejects(second.options.onLoad(example, {
+    fetchFiles: async () => [new File(['scan'], 'uclh-p26-ct.nii.gz')],
+    assertCurrent() { if (++checks === 2) throw new DOMException('Cancelled', 'AbortError'); },
+  }), { name: 'AbortError' });
+  assert.deepEqual(second.loaded, []);
+});
+
+test('the two CT examples are UCLH patients 26 and 9 with what the dataset publishes and nothing more', () => {
+  const ct = examples.filter(item => item.id.startsWith('stroke-ct-'));
+  assert.deepEqual(ct.map(item => item.id), ['stroke-ct-uclh-p26', 'stroke-ct-uclh-p09']);
+  assert.equal(new Set(ct.map(item => item.label)).size, 2, 'the menu tells the two scans apart');
+  for (const example of ct) {
+    assert.deepEqual(example.files.map(file => file.role), ['structural'], 'a CT enters through the structural input');
+    assert.match(example.files[0].url, /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\/examples\/calmar\/ct\/uclh\/uclh-p(26|09)-ct\.nii\.gz$/);
+    assert.match(example.description, /CC BY 4\.0.*face removed.*non-commercial research use \(trained on AISD\)/s, 'licence of the scan, the change made to it, and the terms of the model that reads it');
+    const context = example.patientContext;
+    // Age and sex are "-" in the dataset's participants.tsv, and the stroke-to-CT time is a range (Table 2).
+    assert.deepEqual([context.ageAtStroke, context.sex, context.tpo, context.tpoUnit, context.assessments], [undefined, undefined, undefined, 'days', undefined]);
+    assert.match(context.notes, /Age and sex are not published.*TPO is left blank.*No language or other behavioural assessment is published/s);
+    assert.doesNotMatch(JSON.stringify(example), /20\d\d-\d\d|\d\d\/\d\d\/20\d\d/, 'no examination date');
+    assert.match(context.source.url, /\/blob\/[a-f0-9]{40}\/examples\/calmar\/ct\/uclh\/provenance\.json$/, 'the pinned file the values were read from');
+  }
+  assert.match(ct[0].patientContext.notes, /1 to 3 days after the stroke/);
+  assert.match(ct[1].patientContext.notes, /more than 2 days after the stroke/);
 });
 
 test('SOOP sub-2 carries its participants.tsv row and no time since onset', () => {
@@ -160,7 +205,7 @@ test('ISLES case 0001 carries the age and sex of its sidecars and no time since 
 });
 
 test('every menu entry names the scan it loads and carries that case\'s context', () => {
-  assert.deepEqual(examples.map(item => item.id), ['stroke-lesion', 'stroke-lesion-m2001', 'stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']);
+  assert.deepEqual(examples.map(item => item.id), ['stroke-lesion', 'stroke-lesion-m2001', 'stroke-ct-uclh-p26', 'stroke-ct-uclh-p09', 'stroke-dwi-adc-soop', 'stroke-dwi-adc-isles2022']);
   assert.equal(examples.some(item => item.rotation), false, 'no entry alternates between cases');
   for (const example of examples) assert.ok(example.patientContext?.source?.url, `${example.id} links the source of its context`);
 });

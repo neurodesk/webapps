@@ -81,7 +81,7 @@
   <aside class="app-sidebar">
     <div class="sidebar-scroll">
 
-      <!-- 1. INPUT — choose a structural T1 or an atlas-aligned lesion mask. -->
+      <!-- 1. INPUT — choose a structural T1, a head CT or an atlas-aligned lesion mask. -->
       <section class="sidebar-section" id="stepLoadSection" data-disclosure>
         <h2 class="section-title nd-heading-inline"><button type="button" class="section-toggle" data-disclosure-toggle>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -90,10 +90,10 @@
         <div class="section-content" data-disclosure-panel>
           <div class="param-group">
             <div class="param-label-row nd-heading-inline">
-              <label class="param-label" for="structuralFileInput">Structural T1 (NIfTI / DICOM)</label>
-              <span class="nd-info-icon" aria-label="Structural T1 help" tabindex="0">i
+              <label class="param-label" for="structuralFileInput">Structural T1 or head CT (NIfTI / DICOM)</label>
+              <span class="nd-info-icon" aria-label="Structural image help" tabindex="0">i
                 <span class="nd-info-tooltip" role="tooltip">
-                  Choose a structural T1. Loading the image only displays it; processing starts when you click Run lesion segmentation.
+                  Choose a structural T1 or a non-contrast head CT. A CT is recognised by its Hounsfield units and read with the CT lesion model, which is for non-commercial research use (trained on AISD). Loading the image only displays it; processing starts when you click Run lesion segmentation.
                 </span>
               </span>
             </div>
@@ -694,8 +694,9 @@
           <p>Co-designed Automated Lesion Mapping and Reporting.</p>
         </div>
       </div>
-      <p>This app loads a structural T1 (or a manual MNI-aligned lesion mask) locally, runs the CALMaR lesion mapping chain in the browser, and never uploads patient data.</p>
+      <p>This app loads a structural T1 or a head CT (or a manual MNI-aligned lesion mask) locally, runs the CALMaR lesion mapping chain in the browser, and never uploads patient data.</p>
       <p>The pipeline: SynthStrip brain extraction &rarr; SynthStroke baseline lesion segmentation &rarr; SynthMorph deformable registration to MNI152 (160<sup>3</sup> 1mm) &rarr; affine-aware resample to the selected atlas grid &rarr; atlas overlap &rarr; group-FC weighted-sum &rarr; threshold + cluster cleanup. All stages are exposed as individual buttons under Advanced controls; Run analysis chains them in one click.</p>
+      <p id="aboutCtModel">A non-contrast head CT is recognised by its Hounsfield units, read through a 0 to 100 HU window, and segmented by a CT lesion model: the SynthStroke baseline fine-tuned on the AISD dataset (Liang et al., MICCAI 2021; Chalcroft et al., Machine Learning for Biomedical Imaging 2025). <strong>The CT model is for non-commercial research use only</strong>, because AISD is released for non-commercial purposes. It marks infarcts the CT shows; an early infarct that has not changed the image yet is missed.</p>
       <p>Background execution is possible if this site is added under "Always keep these sites active" in your browser settings.</p>
       <h4>Version</h4>
       <div class="about-version-table">

@@ -27,11 +27,14 @@ with the same overlap, threshold and component cleanup settings. Preparation
 never approves a candidate or continues into mapping.
 
 For a head CT in Hounsfield units there is an experimental route. No CT lesion
-model is bundled, so you supply one, an ONNX file with a `.json` description of
-the same name beside it:
+model is bundled with the command line, so you supply one, an ONNX file with a
+`.json` description of the same name beside it. The model the web app uses is
+`calmar/models/calmar-ct-lesion-aisd.onnx` (with its `.json`) in the
+`neurodeskorg/webapps` dataset on Hugging Face; it was trained on AISD and is
+for non-commercial research use only:
 
 ```bash
-calmar prepare CT.nii.gz candidate-results --modality ct --model ct-lesion.onnx
+calmar prepare CT.nii.gz candidate-results --modality ct --model calmar-ct-lesion-aisd.onnx
 ```
 
 The CT is checked for Hounsfield units, cut to a 0 to 100 HU window, brain

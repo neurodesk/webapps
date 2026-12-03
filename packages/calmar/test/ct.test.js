@@ -5,8 +5,10 @@ import {
   CT_MODEL_WINDOW,
   ctModelInput,
   hounsfieldEvidence,
+  readHeadCt,
   toHounsfield,
   trimBrainMaskByHounsfield,
+  trimBrainMaskByRange,
   windowHounsfield
 } from '../src/ct.js';
 
@@ -127,4 +129,53 @@ test('a CT is turned into Hounsfield units and masked to the brain for the lesio
   assert.equal(outside, CT_MODEL_WINDOW.lo, 'skull and scalp are gone from the model input');
   assert.equal(input[at(31, 19, 31)], 75, 'the clot keeps its units');
   assert.throws(() => ctModelInput(windowed, new Uint8Array(8)), /same grid/);
+});
+
+test('an input that takes any structural image reads a head CT and nothing else as CT', () => {
+  const { hu, brain, skull } = phantom();
+  const read = readHeadCt(hu);
+  assert.equal(read.ct, true);
+  assert.deepEqual(Array.from(read.windowed), Array.from(windowHounsfield(hu)));
+  // What can be brain by its density: brain, CSF, scalp and clot, not air, bone or the calcification.
+  for (let i = 0; i < hu.length; i++) assert.equal(read.brainRange[i], hu[i] >= CT_BRAIN_RANGE.lo && hu[i] <= CT_BRAIN_RANGE.hi ? 1 : 0);
+
+  // Stored as integers with the DICOM rescale left in the header: the same answer once it is applied.
+  const stored = Int16Array.from(hu, (value) => value + 1024);
+  const rescaled = readHeadCt(stored, { slope: 1, intercept: -1024 });
+  assert.equal(rescaled.ct, true);
+  assert.deepEqual(Array.from(rescaled.windowed), Array.from(read.windowed));
+  assert.equal(readHeadCt(Int16Array.from(hu), { slope: 0, intercept: Number.NaN }).ct, true, 'an unset rescale means none');
+
+  // A few stray values outside any tissue scale, as real scans carry, do not change the answer; many do.
+  const stray = Float32Array.from(hu, (value, i) => (i % 5000 === 0 ? -6347 : i % 7001 === 0 ? 40000 : value));
+  assert.equal(readHeadCt(stray).ct, true);
+  assert.equal(readHeadCt(Float32Array.from(hu, (value, i) => (i % 50 === 0 ? -6347 : value))).ct, false);
+
+  // HU + 1024 with nothing in the header to say so: an MRI can look the same, so it is not taken, and the caller is told why.
+  const offset = readHeadCt(stored);
+  assert.equal(offset.ct, false);
+  assert.equal(offset.evidence.kind, 'offset-1024');
+  assert.equal(offset.windowed, undefined);
+
+  // An MRI: tissue from 0 upwards, no air below -900.
+  const mri = Float32Array.from(hu, (value) => (value < -900 ? 0 : value <= 100 ? 400 + value * 3 : 900));
+  assert.equal(readHeadCt(mri).ct, false);
+  // An MRI with negative values from resampling: soft-tissue numbers and "bone", still no air.
+  const ringing = Float32Array.from(mri, (value, i) => (i % 97 === 0 ? -60 : value / 4));
+  assert.equal(readHeadCt(ringing).ct, false);
+  // A skull-stripped CT has no air and no bone left: its numbers alone do not say CT.
+  const stripped = Float32Array.from(hu, (value, i) => (brain[i] ? value : 0));
+  assert.equal(readHeadCt(stripped).ct, false);
+  assert.ok(skull.some(Boolean));
+});
+
+test('a brain mask is trimmed the same from the Hounsfield values and from the kept range answer', () => {
+  const { hu, brain, skull } = phantom();
+  const leaky = Uint8Array.from(brain, (value, i) => (value || skull[i] ? 1 : 0));
+  const fromValues = trimBrainMaskByHounsfield(leaky, hu, dims);
+  const fromRange = trimBrainMaskByRange(leaky, readHeadCt(hu).brainRange, dims);
+  assert.deepEqual(Array.from(fromRange.mask), Array.from(fromValues.mask));
+  assert.deepEqual([fromRange.before, fromRange.after, fromRange.removed], [fromValues.before, fromValues.after, fromValues.removed]);
+  assert.deepEqual(Array.from(fromRange.mask), Array.from(brain));
+  assert.throws(() => trimBrainMaskByRange(leaky, new Uint8Array(3), dims), /same grid/);
 });

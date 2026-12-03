@@ -81,7 +81,7 @@
     },
     "prepare-lesion": {
       "title": "Prepare lesion candidate for review",
-      "description": "Run brain extraction, prealignment and lesion segmentation; leave the native-space candidate unconfirmed.",
+      "description": "Run brain extraction, prealignment and lesion segmentation; leave the native-space candidate unconfirmed. A head CT in Hounsfield units is recognised and read with the CT lesion model (non-commercial research use, trained on AISD).",
       "mode": "batch",
       "inputs": {
         "structural": {
@@ -92,7 +92,7 @@
             "dicom"
           ],
           "space": "native",
-          "description": "Structural T1 MRI for candidate lesion segmentation",
+          "description": "Structural T1 MRI, or a non-contrast head CT in Hounsfield units, for candidate lesion segmentation",
           "minimum": 1,
           "maximum": 1
         }

@@ -175,6 +175,28 @@ assert.deepEqual(deepIsles.preprocessing?.channelOrder, ['TRACE', 'ADC'],
   'SEALS channel 0 is DWI/TRACE and channel 1 is ADC');
 assert.deepEqual(deepIsles.patchSize, [128, 128, 128], "SEALS' nnU-Net patch");
 assert.equal(deepIsles.upstream?.license, 'Apache-2.0');
+
+// The CT lesion seed: its own entry, its own terms. AISD is released for
+// non-commercial purposes, so the weights do not inherit SynthStroke's MIT
+// licence, and the manifest is where the app reads what to show.
+const ctLesion = manifest.modelAssets.find(a => a.id === 'calmar-ct-lesion-aisd');
+assert.ok(ctLesion, "manifest must register 'calmar-ct-lesion-aisd' as the head-CT lesion seed");
+assert.equal(ctLesion.inputModality, 'CT');
+assert.equal(ctLesion.supportStatus, 'supported');
+assert.equal(ctLesion.licence, 'Non-commercial research use, trained on AISD');
+assert.deepEqual(ctLesion.citations.map(citation => citation.title), ['AISD (training data)', 'SynthStroke (starting weights)']);
+assert.match(ctLesion.citations[1].reference, /^Chalcroft L, Pappas I, Price CJ, Ashburner J\./);
+assert.match(ctLesion.sourceUrl, /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\/calmar\/models\/calmar-ct-lesion-aisd\.onnx$/);
+assert.doesNotMatch(ctLesion.sourceUrl, /\/0{40}\//, 'calmar-ct-lesion-aisd must be pinned to the commit that published it');
+assert.match(ctLesion.checksum, /^sha256:[a-f0-9]{64}$/);
+assert.equal(ctLesion.sizeBytes, stroke.sizeBytes, 'the same network as the T1 model: the same download and browser cost');
+assert.deepEqual(ctLesion.patchSize, stroke.patchSize);
+assert.ok(ctLesion.probabilityThreshold > 0 && ctLesion.probabilityThreshold < 1);
+assert.deepEqual(ctLesion.preprocessing.windowHu, [0, 100], 'the window the model was trained on is the window the app cuts a CT to');
+assert.equal(ctLesion.preprocessing.brainMasked, false, 'the model reads the head: the CT brain mask can miss lesion at the skull base');
+assert.equal(ctLesion.preprocessing.paddingMode, stroke.preprocessing.paddingMode);
+assert.deepEqual(manifest.modelAssets.filter(a => a.inputModality).map(a => a.inputModality).sort(), ['CT', 'DWI_ADC', 'T1'],
+  'one lesion-seed model per kind of input');
 assert.equal(deepIsles.upstream?.archiveMd5, 'be5b6dfcd66b55c2e6dc6db9a5880f7f',
   'the DeepISLES weights archive is pinned');
 

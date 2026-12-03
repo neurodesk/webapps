@@ -45,6 +45,7 @@ import {
   shouldUseZYXModelAxisOrder
 } from './modules/inference-numerics.js';
 import { adcFromB0, segmentSeals } from './modules/seals.js';
+import { trimBrainMaskByRange } from './modules/ct.js';
 
 // nifti-reader-js is a UMD bundle that installs `self.nifti` as a side-
 // effect. We do NOT await its import at module top level: Chromium drops
@@ -574,7 +575,9 @@ async function stepSynthStrip(params = {}) {
     modelBaseUrl,
     cacheKey,
     fast = false,
-    dilate = false
+    dilate = false,
+    // Head CT only: a volume on the loaded grid, non-zero where the density can be brain.
+    brainRangeBuffer = null
   } = params;
 
   if (!modelBaseUrl) {
@@ -598,10 +601,27 @@ async function stepSynthStrip(params = {}) {
     onLog: (msg) => postLog(msg)
   });
 
+  // On a head CT, SynthStrip keeps inner skull and sometimes sinus. Bone and
+  // air are unambiguous in Hounsfield units, so the mask is cut back to what
+  // can be brain by its density, as the command line does (ctWorkingVolume).
+  let brainMask = mask;
+  let brainVoxels = voxelCount;
+  if (brainRangeBuffer) {
+    const range = prepareRasWorkerInput(parseNiftiInput(brainRangeBuffer));
+    if (range.rasDims.some((value, axis) => value !== workerState.rasDims[axis])) {
+      throw new Error('The CT density map is not on the grid of the loaded image.');
+    }
+    const trim = trimBrainMaskByRange(mask, range.rasData, workerState.rasDims);
+    if (!trim.after) throw new Error('No brain was found in this CT.');
+    brainMask = trim.mask;
+    brainVoxels = trim.after;
+    postLog(`CT brain mask: ${trim.removed} of ${trim.before} voxels outside the density of brain removed (skull, air).`);
+  }
+
   // The mask comes back in RAS at workerState.rasDims; apply the inverse
   // RAS->native orientation so the saved NIfTI is in the input image's
   // original orientation (matches the segmentation stage).
-  let outputMask = mask;
+  let outputMask = brainMask;
   if (!workerState.isIdentity) {
     outputMask = inverseOrient(
       outputMask,
@@ -618,7 +638,7 @@ async function stepSynthStrip(params = {}) {
   );
   postStageData('brainmask', outputNifti, 'SynthStrip brain mask');
 
-  postLog(`SynthStrip brain mask: ${voxelCount} voxels (${coveragePct.toFixed(1)}% coverage)`);
+  postLog(`SynthStrip brain mask: ${brainVoxels} voxels (${(coveragePct * brainVoxels / Math.max(1, voxelCount)).toFixed(1)}% coverage)`);
   postProgress(1.0, 'Brain extraction complete');
   postStepComplete('brainmask');
 }

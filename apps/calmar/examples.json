@@ -72,6 +72,56 @@
     }
   },
   {
+    "id": "stroke-ct-uclh-p26",
+    "label": "Stroke head CT — UCLH patient 26 (large infarct, 1 to 3 days)",
+    "description": "Non-contrast head CT from the UCLH Stroke EIT Dataset (CC BY 4.0), patient 26: a large, established right middle cerebral artery infarct, 1 to 3 days after the stroke. Resampled in plane, face removed. Review the computed lesion candidate before confirming. The CT lesion model is for non-commercial research use (trained on AISD).",
+    "expectedResult": "A computed, editable lesion candidate and downloadable native-space mask, then lesion-network mapping results once the mask is confirmed.",
+    "files": [
+      {
+        "role": "structural",
+        "name": "uclh-p26-ct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.nii.gz",
+        "sha256": "e3a56197a80911612d29ea9172788e82231f159a67a80cbb9c815630d4420e94",
+        "bytes": 1746254
+      }
+    ],
+    "patientContext": {
+      "tpoUnit": "days",
+      "notes": "Age and sex are not published for this patient. The CT was taken 1 to 3 days after the stroke (Table 2 of the data descriptor), a range and not a single value, so TPO is left blank.\nClinical history on the radiology report: left-sided weakness. Report: a large, recent but well established right middle cerebral artery territory infarct with moderate mass effect and 3 mm of midline shift, dense material in the right M1 segment, and background small vessel disease.\nThe dataset's authors group it as a large ischaemic stroke, right temporal. No language or other behavioural assessment is published.",
+      "source": {
+        "label": "UCLH Stroke EIT Dataset (Zenodo 1215676) · patient 26 · published rows and radiology report",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/blob/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/provenance.json",
+        "datasetUrl": "https://doi.org/10.5281/zenodo.1215676",
+        "paperUrl": "https://doi.org/10.1038/sdata.2018.112"
+      }
+    }
+  },
+  {
+    "id": "stroke-ct-uclh-p09",
+    "label": "Stroke head CT — UCLH patient 9 (early infarct, MRI-confirmed)",
+    "description": "Non-contrast head CT from the UCLH Stroke EIT Dataset (CC BY 4.0), patient 9: an acute right middle cerebral artery infarct with early change in the anterior temporal lobe and insula, confirmed on MRI the next day. Resampled in plane, face removed. Review the computed lesion candidate before confirming. The CT lesion model is for non-commercial research use (trained on AISD).",
+    "expectedResult": "A computed, editable lesion candidate and downloadable native-space mask, then lesion-network mapping results once the mask is confirmed.",
+    "files": [
+      {
+        "role": "structural",
+        "name": "uclh-p09-ct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p09-ct.nii.gz",
+        "sha256": "cddd2bd263fab9552d8e57560f8054eea689ef705f9b7f4262a3bf18f8654365",
+        "bytes": 1804848
+      }
+    ],
+    "patientContext": {
+      "tpoUnit": "days",
+      "notes": "Age and sex are not published for this patient. The CT was taken more than 2 days after the stroke (Table 2 of the data descriptor), not a single value, so TPO is left blank.\nClinical history on the radiology report: fall with left-sided weakness; left-sided neglect on the MRI request. CT report: dense distal right M1, M2 and insular branches; loss of grey-white differentiation in the right anterior temporal lobe and insula; mild mass effect; no haemorrhage. MRI the next day: restricted diffusion in the right superior and middle temporal gyri, insula, supramarginal gyrus and corona radiata.\nThe dataset's authors group it as a large ischaemic stroke, right temporal-occipital. No language or other behavioural assessment is published.",
+      "source": {
+        "label": "UCLH Stroke EIT Dataset (Zenodo 1215676) · patient 9 · published rows and radiology report",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/blob/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/provenance.json",
+        "datasetUrl": "https://doi.org/10.5281/zenodo.1215676",
+        "paperUrl": "https://doi.org/10.1038/sdata.2018.112"
+      }
+    }
+  },
+  {
     "id": "stroke-dwi-adc-soop",
     "label": "Acute DWI + ADC — SOOP sub-2",
     "description": "Acute-stroke TRACE/DWI and ADC from SOOP ds004889 v1.1.2, sub-2 (CC0). Includes the published age, sex and NIHSS; time since onset is not published. Review the computed lesion candidate before confirming.",

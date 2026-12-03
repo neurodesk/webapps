@@ -5715,6 +5715,78 @@
       "kind": "model",
       "license": "MIT",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/calmar/models/calmar-ct-lesion-aisd.onnx": {
+      "sha256": "4928774a227406f6fcf02492bbd1f0bd08e5067f87a397237b81f08b5a6d552a",
+      "bytes": 74518462,
+      "kind": "model",
+      "license": "Non-commercial research use, trained on AISD (terms of the AISD dataset)",
+      "contentType": "application/octet-stream",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/NOTICE.txt": {
+      "sha256": "48e02fd312c29308eb8e90aa8a303c68faff4d003e60f1de324db5659594c251",
+      "bytes": 1485,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/README.md": {
+      "sha256": "61f5f950ef04e5798fc54ce6c2fea2d984d21b1ad8df6f79c6106110a48c9cf9",
+      "bytes": 1358,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/dataset_description.json": {
+      "sha256": "178c43c45b25e69c0235bebf632f475a6a68ff1a5d2bb3b5954de47f928762e0",
+      "bytes": 1150,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/provenance.json": {
+      "sha256": "381cbb138369bf41f33762852105836b54d908bbfb18db9a4b1759337751b134",
+      "bytes": 5351,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.json": {
+      "sha256": "b68c37bd5cb3d700a5c7e591c2611aadf8d2ba8e08b508303f4d7f16abb06749",
+      "bytes": 1624,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.nii.gz": {
+      "sha256": "e3a56197a80911612d29ea9172788e82231f159a67a80cbb9c815630d4420e94",
+      "bytes": 1746254,
+      "kind": "example",
+      "license": "CC-BY-4.0",
+      "contentType": "application/gzip",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p09-ct.json": {
+      "sha256": "493883748871bba23bff66c9dc3dccbedd24e439505dc79c51b6b8231affce14",
+      "bytes": 1582,
+      "kind": "attribution",
+      "license": "CC-BY-4.0",
+      "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p09-ct.nii.gz": {
+      "sha256": "cddd2bd263fab9552d8e57560f8054eea689ef705f9b7f4262a3bf18f8654365",
+      "bytes": 1804848,
+      "kind": "example",
+      "license": "CC-BY-4.0",
+      "contentType": "application/gzip",
+      "dependencies": []
     }
   },
   "apps": {
@@ -5814,7 +5886,16 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e6e810074a620d84b5a2538d4658fa7fee3fd41f/examples/calmar/acute/isles2022/sub-strokecase0001_ses-0001_adc.json",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e6e810074a620d84b5a2538d4658fa7fee3fd41f/examples/calmar/acute/isles2022/sub-strokecase0001_ses-0001_adc.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e6e810074a620d84b5a2538d4658fa7fee3fd41f/examples/calmar/acute/isles2022/sub-strokecase0001_ses-0001_dwi.json",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e6e810074a620d84b5a2538d4658fa7fee3fd41f/examples/calmar/acute/isles2022/sub-strokecase0001_ses-0001_dwi.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e6e810074a620d84b5a2538d4658fa7fee3fd41f/examples/calmar/acute/isles2022/sub-strokecase0001_ses-0001_dwi.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/calmar/models/calmar-ct-lesion-aisd.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/NOTICE.txt",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/dataset_description.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/provenance.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p26-ct.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p09-ct.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/examples/calmar/ct/uclh/uclh-p09-ct.nii.gz"
     ],
     "qsmbly": [
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/attrs-23.2.0-py3-none-any.whl",

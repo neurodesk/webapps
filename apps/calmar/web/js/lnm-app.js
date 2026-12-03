@@ -1,5 +1,6 @@
 import { runCurrent } from './modules/current-task.js';
 import { prealignVolumes } from '@neurodesk/calmar/alignment';
+import { readHeadCt, CT_DISPLAY_WINDOW, CT_MODEL_WINDOW } from '@neurodesk/calmar/ct';
 import { atlasOverlap, map as mapReviewedLesion, filterSummaryByMinCluster } from '@neurodesk/calmar/pipeline';
 import { createExampleSelector, bindSectionDisclosures, bindInfoTooltips } from '@neurodesk/webapp-components/ui';
 bindSectionDisclosures(document);
@@ -71,6 +72,20 @@ const NETWORK_TOP_PERCENT_STEP = 0.1;
 const MASK_DOWNLOAD_CACHE = 'lnm-mask-downloads-v1';
 const MASK_DOWNLOAD_PATH = '__lnm_downloads';
 const REVIEW_KEEPS_VIEW = 'Confirm the lesion mask or start over before changing the view.';
+// The lesion model each kind of structural image is read with.
+const T1_LESION_MODEL = 'lnm-stroke-lesion';
+const CT_LESION_MODEL = 'calmar-ct-lesion-aisd';
+// What a head CT was read from, kept by the image that stands in for it (see headCtStandIn).
+const HEAD_CT = new WeakMap();
+
+// NIfTI bytes of a windowed head CT, opened by the viewer on the brain display window.
+function writeCtWindowNifti(data, grid, description) {
+  const nifti = writeNifti1(data, { ...grid, description });
+  const view = new DataView(nifti);
+  view.setFloat32(124, CT_DISPLAY_WINDOW.hi, true); // cal_max
+  view.setFloat32(128, CT_DISPLAY_WINDOW.lo, true); // cal_min
+  return nifti;
+}
 
 function splitModelUrl(url) {
   const i = url.lastIndexOf('/');
@@ -229,6 +244,8 @@ export class LesionNetworkMappingApp {
     this.deepIslesAdcFile = null;
     this.deepIslesB0File = null;
     this.structuralFromDiffusion = null;
+    // Set while the structural image is a head CT: { source, brainRangeFile, evidence }.
+    this.structuralCt = null;
     // Where the current lesion came from: 'diffusion' (DeepISLES) or 'other'.
     // Prealign and confirmation replace its files, so files cannot tell.
     this.lesionSource = null;
@@ -280,7 +297,7 @@ export class LesionNetworkMappingApp {
     this.kbEvidence = 'approved';   // 'approved' | 'drafts' (the #kbEvidenceSelect choice)
     this.disconnectomeClient = null;
     // Where the confirmed lesion mask came from, for the method summary:
-    // 'synthstroke' | 'deepisles' | 'uploaded' | 'blank' | 'atlas-grid' | null.
+    // 'synthstroke' | 'calmar-ct' | 'deepisles' | 'uploaded' | 'blank' | 'atlas-grid' | null.
     this.maskOrigin = null;
     this._thresholdPreviewTimer = null;
     this._thresholdPreviewRenderPromise = Promise.resolve();
@@ -381,10 +398,11 @@ export class LesionNetworkMappingApp {
         const files = await fetchFiles();
         assertCurrent();
         const input = role => files[example.files.findIndex(file => file.role === role)];
-        const structural = input('structural');
+        const structural = input('structural') && await this.headCtStandIn(input('structural'));
+        assertCurrent();
         const dwi = input('dwi');
         if (!structural && !(dwi && (input('adc') || input('b0')))) {
-          throw new Error('The example needs a T1, or DWI/TRACE with ADC or b0.');
+          throw new Error('The example needs a T1 or a head CT, or DWI/TRACE with ADC or b0.');
         }
         this.clearDiffusionInputs();
         this.clearResults({ full: true });
@@ -1259,10 +1277,12 @@ export class LesionNetworkMappingApp {
       return id;
     };
     const steps = [];
-    const structural = this.structuralFromDiffusion ? `a ${this.structuralFromDiffusion} image standing in for the structural scan` : 'the structural image';
+    const structural = this.structuralFromDiffusion ? `a ${this.structuralFromDiffusion} image standing in for the structural scan`
+      : (this.structuralCt ? 'the head CT (0 to 100 HU window; skull and air taken out of the mask by their density)' : 'the structural image');
     if (this.brainmaskFile || this.nativeBrainmaskFile) steps.push(`brain extraction of ${structural} with SynthStrip (${version('lnm-synthstrip')})`);
     const origin = {
       synthstroke: `an automatic lesion seed from SynthStroke (${version('lnm-stroke-lesion')}, 8-axis test-time augmentation) on the T1, reviewed and confirmed by the user`,
+      'calmar-ct': `an automatic lesion seed from the CALMaR CT model (${version(CT_LESION_MODEL)}, 8-axis test-time augmentation) on the head CT read through a 0 to 100 HU window, reviewed and confirmed by the user`,
       deepisles: `an automatic lesion seed from DeepISLES SEALS (${version('lnm-deepisles-seals-fold0')}) on the diffusion images, reviewed and confirmed by the user`,
       uploaded: 'an uploaded lesion mask, reviewed and confirmed by the user on the structural image',
       blank: 'a lesion mask drawn by the user on the structural image',
@@ -1763,6 +1783,7 @@ export class LesionNetworkMappingApp {
     this.resetViewerQueue();
     // Recorded before any await, so a T1 loaded meanwhile is never marked.
     this.structuralFromDiffusion = fromDiffusion;
+    this.structuralCt = HEAD_CT.get(file) || null;
     this.tagFileSpace(file, {
       space: VOLUME_SPACES.NATIVE_T1,
       role: 'structural',
@@ -1816,7 +1837,9 @@ export class LesionNetworkMappingApp {
     if (this.nativeStructuralFile !== file) throw new DOMException('The structural image was replaced.', 'AbortError');
     this.refreshViewerLayerControls();
     this.refreshMaskDrawingControls();
-    this.updateOutput(`Structural image ready: ${file.name}`);
+    this.updateOutput(this.structuralCt
+      ? `Head CT ready: ${this.structuralCt.source.name}. It is in Hounsfield units, so it is shown and analysed through the ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU soft-tissue window, and lesion candidates come from the CT model.`
+      : `Structural image ready: ${file.name}`);
     // Phase 31: auto-promote the pipeline selection. A structural T1
     // means the explicit Run analysis action should use the full auto chain.
     this._autoPromotePipeline('lnm-yeo-auto');
@@ -1936,6 +1959,7 @@ export class LesionNetworkMappingApp {
     this.nativeStructuralFile = null;
     this.nativeStructuralInfo = null;
     this.structuralFromDiffusion = null;
+    this.structuralCt = null;
     this.maskReviewActive = false;
     this.setMaskReview3DRenderEnabled(true);
     this.clearViewer();
@@ -2018,9 +2042,50 @@ export class LesionNetworkMappingApp {
   // A file the user chose: read (DICOM is converted), then kept only if still current.
   async importInput(kind, files, keep) {
     const assertCurrent = this.beginImport(kind);
-    const file = await this.readScanInput(files);
+    let file = await this.readScanInput(files);
     assertCurrent();
+    if (file && kind === 'structural') {
+      file = await this.headCtStandIn(file);
+      assertCurrent();
+    }
     return file ? keep(file, assertCurrent) : null;
+  }
+
+  // The structural input takes a T1 or a head CT. A CT is recognised by its
+  // Hounsfield units (air around the head, bone in it) and replaced, before it
+  // becomes the structural image, by the same volume cut to the soft-tissue
+  // window: brain extraction, alignment and registration were built for images
+  // whose brain fills the intensity range, and on raw CT the skull and the air
+  // set that range. The stand-in remembers the CT it came from. Anything that
+  // is not clearly a CT is returned as it is.
+  async headCtStandIn(file) {
+    let decoded;
+    try {
+      decoded = await decodeNiftiBuffer(await file.arrayBuffer());
+    } catch {
+      return file; // not an image this can read: the structural input reports it
+    }
+    const read = readHeadCt(decoded.data, { slope: decoded.header?.scl_slope, intercept: decoded.header?.scl_inter });
+    if (!read.ct) {
+      if (read.evidence.kind === 'offset-1024') {
+        this.updateOutput(`${file.name} looks like a CT stored 1024 above Hounsfield units. It is read as a T1; convert it from DICOM again to use the CT route.`);
+      }
+      return file;
+    }
+    const grid = {
+      dims: decoded.dims,
+      spacing: spacingFromHeader(decoded.header),
+      affine: flattenAffine3Rows(affineFromHeader(decoded.header))
+    };
+    const name = file.name.replace(/(\.nii)?(\.gz)?$/i, '');
+    const standIn = arrayBufferToFile(writeCtWindowNifti(read.windowed, grid, `Head CT, ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU window`), `${name}_ct-window.nii`);
+    HEAD_CT.set(standIn, {
+      source: file,
+      evidence: read.evidence,
+      // Which voxels can be brain by their density: trims the brain mask once the Hounsfield values are gone.
+      brainRangeFile: arrayBufferToFile(writeNifti1(read.brainRange, { ...grid, description: 'Head CT, density within brain range' }), `${name}_ct-brain-range.nii`)
+    });
+    return standIn;
   }
 
   // `assertCurrent` comes from `beginImport`; it is called after every
@@ -2661,12 +2726,17 @@ export class LesionNetworkMappingApp {
       const brainmaskReady = this._waitForStageData('brainmask', assertRun);
       const brainmaskStepDone = this._waitForStepComplete('brainmask', assertRun);
       const inputBuffer = yield this.structuralFile.arrayBuffer();
+      // On a CT still on its own grid, skull and air are taken out of the mask by their density.
+      const brainRangeBuffer = this.structuralCt && this.structuralFile === this.nativeStructuralFile
+        ? yield this.structuralCt.brainRangeFile.arrayBuffer()
+        : null;
       yield this.sendToWorker(assertRun, () => this.executor.loadVolume(inputBuffer, {}, { assertCurrent: assertRun }));
       yield this.sendToWorker(assertRun, () => this.executor.runSynthStrip({
         modelAssetId: entry.id,
         modelName: name || 'synthstrip.onnx',
         modelBaseUrl: base,
         cacheKey: entry.cacheKey,
+        brainRangeBuffer,
         // SynthStrip 'fast' mode caps the resample target at 2mm (instead of
         // 1mm). For 1-2mm inputs this is a no-op resample and brings the
         // conformed inference volume down to ~7-8M voxels — within the WASM
@@ -2867,7 +2937,7 @@ export class LesionNetworkMappingApp {
       });
       if (isDeepIslesSeed) this.deepIslesSeedFile = file;
       this.lesionSource = isDeepIslesSeed ? 'diffusion' : 'other';
-      this.maskOrigin = isDeepIslesSeed ? 'deepisles' : 'synthstroke';
+      this.maskOrigin = isDeepIslesSeed ? 'deepisles' : (this.structuralCt ? 'calmar-ct' : 'synthstroke');
       this.autoLesionSeedFile = file;
       this.lesionMaskFile = null;
       this.lesionMaskConfirmed = false;
@@ -2959,6 +3029,7 @@ export class LesionNetworkMappingApp {
   // run-inference op (see web/js/inference-worker.js stepInference). The
   // worker fetches + runs the SynthStroke baseline ONNX, applies the
   // sliding-window pipeline, and emits a 'segmentation' stageData NIfTI.
+  // A head CT goes to the CT model instead: the T1 model finds nothing on CT.
   runLesionSegmentation(assertRun = this.pipelineTurn()) {
     return runCurrent(assertRun, function* () {
       if (!this.structuralFile) {
@@ -2966,14 +3037,17 @@ export class LesionNetworkMappingApp {
         return;
       }
       const manifest = yield this.ensureManifest();
-      const entry = manifest.modelAssets?.find(a => a.id === 'lnm-stroke-lesion');
-      if (!entry) throw new Error("Manifest is missing the 'lnm-stroke-lesion' model asset.");
+      const modelId = this.structuralCt ? CT_LESION_MODEL : T1_LESION_MODEL;
+      const entry = manifest.modelAssets?.find(a => a.id === modelId);
+      if (!entry) throw new Error(`Manifest is missing the '${modelId}' model asset.`);
       if (entry.supportStatus !== 'supported') {
-        throw new Error(`'lnm-stroke-lesion' is ${entry.supportStatus}; cannot run lesion segmentation.`);
+        throw new Error(`'${modelId}' is ${entry.supportStatus}; cannot run lesion segmentation.`);
       }
       const { base, name } = splitModelUrl(entry.sourceUrl);
 
-      this.updateOutput('Starting lesion segmentation...');
+      this.updateOutput(this.structuralCt
+        ? `Starting lesion segmentation with the CT model (${entry.licence}).`
+        : 'Starting lesion segmentation...');
       yield this.prepareViewerForLesionSegmentation(assertRun);
       const segmentationReady = this._waitForStageData('segmentation', assertRun);
       const segmentationStepDone = this._waitForStepComplete('inference', assertRun);
@@ -2982,7 +3056,7 @@ export class LesionNetworkMappingApp {
       yield this.sendToWorker(assertRun, () => this.executor.runInference({
         taskId: 'lnm-segment-only',
         modelAssetId: entry.id,
-        modelName: name || 'lnm-stroke-lesion.onnx',
+        modelName: name || `${modelId}.onnx`,
         modelBaseUrl: base,
         cacheKey: entry.cacheKey,
         supportStatus: entry.supportStatus,
@@ -4658,10 +4732,9 @@ export class LesionNetworkMappingApp {
       const maskBin = aligned.brainMask;
 
       const flatAff = flattenAffine3Rows(mni160Affine);
-      const t1Nifti = writeNifti1(t1Resampled, {
-        dims: mniDims, spacing: [1, 1, 1], affine: flatAff,
-        description: 'LNM prealign: resampled to fixed lnm-mni160 1mm'
-      });
+      // A CT keeps its display window through the alignment.
+      const t1Nifti = (this.structuralCt ? writeCtWindowNifti : (data, grid, description) => writeNifti1(data, { ...grid, description }))(
+        t1Resampled, { dims: mniDims, spacing: [1, 1, 1], affine: flatAff }, 'LNM prealign: resampled to fixed lnm-mni160 1mm');
       const maskNifti = writeNifti1(maskBin, {
         dims: mniDims, spacing: [1, 1, 1], affine: flatAff,
         description: 'LNM prealign brainmask resampled to fixed lnm-mni160 1mm'
@@ -5147,6 +5220,7 @@ export class LesionNetworkMappingApp {
     if (full) {
       this.patientBehavior?.reset();
       this.structuralFile = null;
+      this.structuralCt = null;
       this.viewerBaseFile = null;
       this.nativeStructuralFile = null;
       this.nativeStructuralInfo = null;
