@@ -300,7 +300,9 @@ test("cancelling or pressing Undo during preview rendering preserves the prior M
   await expect(empty).toBeHidden();
   await expect(run).toBeEnabled();
   expect(await page.evaluate(() => window.__workerStarts)).toBe(workersBeforeUndo);
-  await page.evaluate(() => { globalThis.Worker = window.__origWorker; });
+  await page.evaluate(() => {
+    globalThis.Worker = window.__origWorker;
+  });
 });
 
 test("preview display errors are surfaced instead of silently reporting MRI loaded", async ({ page }) => {

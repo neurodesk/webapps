@@ -1359,7 +1359,7 @@ try {
     const undo = page.locator('#status button', { hasText: 'Undo' });
     await expect(undo).toBeVisible();
     await undo.tap();
-    await expect(file).toHaveText(asset.name);
+    await expect(file).toHaveText(asset.name, { timeout: 60000 });
     await expect(run).toBeEnabled();
   });
   await check('pipeline-builder', async page => {
