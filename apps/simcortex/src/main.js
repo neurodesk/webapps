@@ -66,7 +66,8 @@ function reportError(error) {
   }
 }
 
-function setBusy(busy) {
+function syncBusy() {
+  const busy = Boolean(active || pendingFiles || pendingRestore || drainingFiles);
   imageField.disabled = busy;
   $("runButton").disabled = busy || !source;
   $("retryCpu").hidden = busy || !canRetry;
@@ -285,7 +286,7 @@ async function task(message, parentSignal, execute, kind = "run") {
   activeDone = new Promise(resolve => { settleDone = resolve; });
   active = controller;
   activeKind = kind;
-  setBusy(true);
+  syncBusy();
   progress.begin(message);
   try {
     return await execute(controller.signal);
@@ -297,14 +298,26 @@ async function task(message, parentSignal, execute, kind = "run") {
     parentSignal?.removeEventListener("abort", abort);
     active = undefined;
     activeKind = undefined;
-    setBusy(false);
+    syncBusy();
     settleDone();
   }
+}
+
+function isCommittedFile(files) {
+  if (files.length !== 1 || !source) return false;
+  const [candidate] = files;
+  const current = source.file;
+  return candidate === current || (
+    candidate.name === current.name &&
+    candidate.size === current.size &&
+    candidate.lastModified === current.lastModified
+  );
 }
 
 async function drainPendingFiles() {
   if (drainingFiles) return;
   drainingFiles = true;
+  syncBusy();
   try {
     while (pendingFiles || pendingRestore) {
       if (active && activeKind === "load") {
@@ -318,9 +331,9 @@ async function drainPendingFiles() {
         const outcome = committedViewer && viewer !== committedViewer.viewer
           ? await restoreCommittedView()
           : { ok: true, superseded: false };
-        if (pendingFiles || pendingRestore || outcome.superseded || active) continue;
+        if (pendingFiles || pendingRestore || active) continue;
         if (source) syncInputFiles([source.file]);
-        finishLoad(outcome.ok && !outcome.superseded);
+        finishLoad(outcome.ok);
         continue;
       }
       const files = pendingFiles;
@@ -339,12 +352,14 @@ async function drainPendingFiles() {
     }
   } finally {
     drainingFiles = false;
+    syncBusy();
   }
 }
 
 function queueInputFiles(files) {
   pendingRestore = false;
   pendingFiles = files;
+  syncBusy();
   if (active && activeKind === "load") {
     active.abort();
     exampleControl.cancel();
@@ -354,7 +369,7 @@ function queueInputFiles(files) {
 
 let replacingDuringLoad = false;
 imageField.input.addEventListener("nd-replace", () => {
-  replacingDuringLoad = imageField.disabled && activeKind === "load";
+  replacingDuringLoad = imageField.disabled && (activeKind === "load" || drainingFiles);
 });
 imageField.input.addEventListener("change", () => {
   if (!replacingDuringLoad) return;
@@ -362,9 +377,10 @@ imageField.input.addEventListener("change", () => {
   const files = Array.from(imageField.input.files || []);
   imageField.input.value = "";
   if (!files.length) return;
-  if (files.length === 1 && source && files[0] === source.file) {
+  if (isCommittedFile(files)) {
     pendingFiles = undefined;
     pendingRestore = true;
+    syncBusy();
     active?.abort();
     exampleControl.cancel();
     void drainPendingFiles();
@@ -380,6 +396,7 @@ $("cancelButton").onclick = () => {
   pendingRestore = false;
   active?.abort();
   exampleControl.cancel();
+  syncBusy();
 };
 
 function awaitJob(id, signal, publish) {
