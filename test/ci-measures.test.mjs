@@ -46,6 +46,9 @@ test('every workflow and every ci job has a role under the name the API lists it
   const ci = workflows.find((workflow) => workflow.file === 'ci.yml');
   const ciNames = Object.keys(ci.jobs).flatMap((id) => apiJobNames(ci, id));
   assert.deepEqual(ciNames.filter((name) => jobRole('ci', name) === 'unclassified'), [], 'ci.yml jobs missing from CI_JOBS');
+  const quality = workflows.find((workflow) => workflow.file === 'quality.yml');
+  const qualityNames = Object.keys(quality.jobs).flatMap((id) => apiJobNames(quality, id));
+  assert.deepEqual(qualityNames.filter((name) => jobRole('quality', name) === 'unclassified'), [], 'quality.yml jobs missing from QUALITY_JOBS');
   for (const job of READY_ONLY_CI_JOBS) assert.ok(ciNames.includes(job), `${job} is the name of a ci.yml job`);
   assert.equal(workflows.find((workflow) => workflow.file === DEPLOY_WORKFLOW.file).name, DEPLOY_WORKFLOW.name);
   assert.equal(WORKFLOWS[DEPLOY_WORKFLOW.name], 'deliver');
@@ -241,6 +244,7 @@ test('a workflow removed from the tree keeps its role while its runs are in the 
   for (const name of ['code-quality', 'dependency-quality', 'mutation-quality', 'unused-code']) assert.equal(jobRole(name, 'report'), 'test', name);
   for (const name of ['Apple notarization alert', 'scheduled workflow failure reports']) assert.equal(jobRole(name, 'report'), 'report', name);
   for (const name of ['correctness', 'unused-code', 'dependencies', 'mutation']) assert.equal(jobRole('quality', name), 'test', name);
+  assert.equal(jobRole('quality', 'maintainability'), 'report');
   assert.equal(jobRole('workflow failure reports', 'report'), 'report');
 });
 
@@ -473,7 +477,7 @@ test('a refused job listing makes the measures that read jobs unavailable, after
   const result = await reportWith(t, { mode: ['fail-jobs'] });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /### Inside every budget/);
-  assert.match(result.stdout, /- #864: aaaaaaaaa \(120 jobs, 40 min, success\)/);
+  assert.match(result.stdout, /- #864: run 1 aaaaaaaaa \(120 jobs, 40 min, success\)/);
   assert.match(result.stdout, /\| Ready to green, median and 90th percentile \| unavailable: gh: You have exceeded a secondary rate limit \(HTTP 403\) \| - \|/);
   assert.match(result.stdout, /\| Job minutes per merged pull request, median \| unavailable: gh: You have exceeded/);
   assert.match(result.stdout, /Job minutes by role unavailable: gh: You have exceeded/);

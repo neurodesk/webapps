@@ -11,34 +11,76 @@ const cache = process.env.NEURODESK_ASSET_CACHE || join(root, '.offline-cache');
 const lockPath = join(root, 'registry/offline-assets.lock.json');
 const refresh = process.argv.includes('--refresh');
 const sources = JSON.parse(await readFile(join(root, 'registry/offline-assets.sources.json')));
+const appOption = process.argv.indexOf('--app');
+const selectedApp = appOption === -1 ? null : process.argv[appOption + 1];
+if (appOption !== -1 && !Object.hasOwn(sources.apps, selectedApp)) {
+  throw new Error('--app requires an app ID in offline-assets.sources.json');
+}
+const selected = selectedApp ? [[selectedApp, sources.apps[selectedApp]]] : Object.entries(sources.apps);
+const KIND_PRIORITY = { model: 6, template: 5, example: 4, attribution: 3, 'runtime-cdn': 2, runtime: 1, dependency: 0 };
+const sharedMeta = new Map();
+for (const entries of Object.values(sources.apps)) {
+  for (const entry of entries) {
+    if (entry.path || !entry.url) continue;
+    const url = canonicalUrl(entry.url);
+    const meta = sharedMeta.get(url) || {};
+    if (entry.license && !meta.license) meta.license = entry.license;
+    if (entry.kind && (!meta.kind || (KIND_PRIORITY[entry.kind] ?? 0) > (KIND_PRIORITY[meta.kind] ?? 0))) {
+      meta.kind = entry.kind;
+    }
+    sharedMeta.set(url, meta);
+  }
+}
 let previous = { schemaVersion: 1, assets: {}, apps: {} };
 try { previous = JSON.parse(await readFile(lockPath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-const assets = refresh ? {} : previous.assets;
-const apps = {};
+const assets = refresh && !selectedApp ? {} : { ...previous.assets };
+const apps = selectedApp ? { ...previous.apps } : {};
 const tasks = new Map();
 const failures = [];
 await mkdir(cache, { recursive: true });
+
+function checkSize(source, bytes) {
+  if (source.bytes !== undefined && source.bytes !== bytes) {
+    throw new Error(`Expected ${source.bytes} bytes, received ${bytes}`);
+  }
+}
 
 async function acquire(source) {
   const url = canonicalUrl(source.url);
   // Assembled from this checkout, never fetched.
   if (source.path) return url;
-  if (tasks.has(url)) return tasks.get(url);
+  if (!refresh && source.sha256 && previous.assets[url]?.sha256 !== source.sha256) {
+    throw new Error(`Locked checksum differs from the source pin: ${url}`);
+  }
+  // Share downloads and dependency discovery while checking each declaration.
+  const existing = tasks.get(url);
+  if (existing) {
+    await existing;
+    const { sha256, bytes } = assets[url];
+    if (source.sha256 && source.sha256 !== sha256) {
+      throw new Error(`Checksum mismatch, expected ${source.sha256}, received ${sha256}`);
+    }
+    checkSize(source, bytes);
+    return url;
+  }
   const task = (async () => {
-    const expected = previous.assets[url]?.sha256 || source.sha256;
+    const expected = source.sha256 || previous.assets[url]?.sha256;
     if (!refresh && !expected) throw new Error(`Asset is not locked: ${url}`);
     let path = expected && join(cache, expected);
     let valid = false;
     if (path) {
       try { valid = await fileHash(path) === expected; } catch { valid = false; }
     }
-    let contentType = previous.assets[url]?.contentType;
+    let contentType = previous.assets[url]?.contentType ?? null;
     if (!valid) {
       console.log(`Fetching ${url}`);
       let lastError;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(300000) });
+          const response = await fetch(url, {
+            headers: { 'Accept-Encoding': 'identity' },
+            signal: AbortSignal.timeout(300000),
+          });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           contentType = response.headers.get('content-type');
           const temporary = join(cache, `${createHash('sha256').update(url).digest('hex')}.partial`);
@@ -55,7 +97,11 @@ async function acquire(source) {
     }
     const sha256 = basename(path);
     const bytes = (await stat(path)).size;
-    assets[url] = { sha256, bytes, contentType, kind: source.kind || 'dependency', ...(source.license ? { license: source.license } : {}) };
+    checkSize(source, bytes);
+    const merged = sharedMeta.get(url);
+    const kind = merged?.kind || source.kind || previous.assets[url]?.kind || 'dependency';
+    const license = merged?.license || source.license || previous.assets[url]?.license;
+    assets[url] = { sha256, bytes, contentType, kind, ...(license ? { license } : {}) };
     const children = [];
     if (bytes < 8_000_000 && (url.endsWith('.js') || url.endsWith('.mjs') || url.endsWith('/+esm'))) {
       const text = await readFile(path, 'utf8');
@@ -91,7 +137,7 @@ async function acquire(source) {
 }
 
 // Limit concurrent large model fetches while retaining completed downloads.
-for (const [id, entries] of Object.entries(sources.apps)) {
+for (const [id, entries] of selected) {
   apps[id] = [];
   for (let offset = 0; offset < entries.length; offset += 4) {
     await Promise.all(entries.slice(offset, offset + 4).map(async source => {
@@ -107,9 +153,9 @@ for (const [id, entries] of Object.entries(sources.apps)) {
   console.log(`${id}: ${apps[id].length}/${entries.length} source assets`);
 }
 const lock = { schemaVersion: 1, assets: Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b))), apps };
-if (refresh) await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+if (refresh && !failures.length) await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
 await writeFile(join(cache, 'failures.json'), `${JSON.stringify(failures, null, 2)}\n`);
 if (failures.length) {
   console.error(JSON.stringify(failures, null, 2));
   process.exitCode = 1;
-} else console.log(`Verified ${Object.keys(assets).length} offline assets.`);
+} else console.log(selectedApp ? `Verified offline assets for ${selectedApp}.` : `Verified ${Object.keys(assets).length} offline assets.`);

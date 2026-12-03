@@ -141,6 +141,7 @@
             <select id="atlasSelect" class="select-input">
               <option value="schaefer400" selected>Schaefer 400 parcels</option>
               <option value="harvardoxford">Harvard–Oxford cortical + subcortical (direct overlap)</option>
+              <option value="arterial">Arterial territories (Liu et al., 2023; direct overlap)</option>
               <option value="yeo7">Yeo 7 networks</option>
             </select>
           </div>
@@ -151,6 +152,7 @@
               <option value="approved" selected>Approved findings only</option>
               <option value="drafts">Approved + unreviewed drafts</option>
             </select>
+            <p class="nd-hint" id="kbVersionNote" hidden></p>
           </div>
 
           <div class="step-buttons">
@@ -704,6 +706,14 @@
         <div class="about-version-row">
           <span class="about-version-label">Application</span>
           <span class="about-version-value" id="aboutAppVersion"></span>
+        </div>
+        <div class="about-version-row">
+          <span class="about-version-label">Approved KB export</span>
+          <span class="about-version-value" id="aboutKbVersion">not available</span>
+        </div>
+        <div class="about-version-row">
+          <span class="about-version-label">Approved KB source</span>
+          <span class="about-version-value" id="aboutKbSource">not available</span>
         </div>
       </div>
     </div>

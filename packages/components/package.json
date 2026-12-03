@@ -112,6 +112,14 @@
       "types": "./src/elements/mask-editor.d.ts",
       "default": "./src/elements/mask-editor.js"
     },
+    "./elements/contrast-control": {
+      "types": "./src/elements/contrast-control.d.ts",
+      "default": "./src/elements/contrast-control.js"
+    },
+    "./viewer/contrast": {
+      "types": "./src/viewer/contrast.d.ts",
+      "default": "./src/viewer/contrast.js"
+    },
     "./elements/example-selector": {
       "types": "./src/elements/example-selector.d.ts",
       "default": "./src/elements/example-selector.js"

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SimCortex — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <!-- 1. Input: open, one compact scan picker, working example. -->
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">T1-weighted MRI</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div id="imageField"></div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <!-- 2. The task: its fields, advanced settings collapsed, one primary action. -->
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <p class="nd-hint">Hardware WebGPU recommended. CPU processing can be slow.</p>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run reconstruction</button>
+          <button id="retryCpu" class="nd-btn nd-btn-secondary" type="button" hidden>Retry on CPU</button>
+        </div>
+      </details>
+
+      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <!-- About and Privacy content is app-owned; the shared app bar shows the buttons and
+           appends the packages, builder and ecosystem block. Cite is rendered by the shared shell. -->
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>SimCortex v2.0.0 reconstructs white and pial cortical surfaces jointly from a T1-weighted MRI. It produces MNI152 and native-space surfaces for research use.</p></template>
+    <template id="privacyContent">
+      <p>Medical images and results stay in this browser. Requests for static application files and public assets may reach their hosts.</p>
+      <p>The result ZIP includes the native input MRI. Provenance records its archive filename and SHA-256 hash. Renaming files does not anonymize the data.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

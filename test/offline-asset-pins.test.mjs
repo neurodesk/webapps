@@ -115,4 +115,13 @@ test('model manifests and examples that apps fetch use immutable URLs', async ()
   collect(calmar);
   assert.ok(calmarUrls.length > 0);
   assert.deepEqual(unpinned(calmarUrls), [], 'apps/calmar/web/models/manifest.json: pin these asset URLs');
+  const nextbrain = await readJson('apps/zarro/nextbrain.json');
+  assert.match(nextbrain.revision ?? '', /^[0-9a-f]{40}$/, 'apps/zarro/nextbrain.json: revision must be a 40-hex commit SHA');
+  const nextbrainUrls = (nextbrain.subjects || []).flatMap(subject =>
+    (subject.layers || []).map(layer =>
+      `https://huggingface.co/datasets/${nextbrain.repo}/resolve/${nextbrain.revision}/${layer.path.replace(/^\/+|\/+$/g, '')}/zarr.json`,
+    ),
+  );
+  assert.ok(nextbrainUrls.length > 0, 'apps/zarro/nextbrain.json: expected at least one store');
+  assert.deepEqual(unpinned(nextbrainUrls), [], 'apps/zarro/nextbrain.json: pin these dataset URLs');
 });

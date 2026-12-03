@@ -3,6 +3,7 @@
   "version": "0.2.20261124",
   "private": true,
   "type": "module",
+  "license": "Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later",
   "scripts": {
     "dev": "pnpm --filter @neurodesk/shoreline build:wasm && node scripts/copy-runtime.mjs && vite --force",
     "build": "pnpm --filter @neurodesk/shoreline build:wasm && node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app dwicorrect",

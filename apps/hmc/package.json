@@ -3,6 +3,7 @@
   "version": "0.5.20261124",
   "private": true,
   "type": "module",
+  "license": "Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT",
   "scripts": {
     "dev": "node scripts/clean-runtime.mjs && vite",
     "build": "node scripts/clean-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app hmc",

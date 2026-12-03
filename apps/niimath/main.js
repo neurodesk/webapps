@@ -42,7 +42,7 @@ const layouts = {
 }
 let currentLayout = 'multiplanar'
 const toolbar = createViewerToolbar({
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: nv, overlay: false, colormap: false, download: false, screenshot: false,
   views: [
     { id: 'multiplanar', label: '3-Plane', active: true },
     { id: 'axial', label: 'Axial' },

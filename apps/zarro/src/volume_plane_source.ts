@@ -45,6 +45,10 @@ export const PLANE_DEFINITIONS = {
   },
 } as const satisfies Record<VolumePlane, PlaneDefinition>
 
+export interface RgbaPlaneChunkSource extends ChunkedVolumeSource {
+  fetchRgbaChunk?(request: ChunkedVolumeFetch): Promise<Uint8Array>
+}
+
 export interface VolumePlaneSourceOptions {
   id: string
   name: string
@@ -291,7 +295,7 @@ export class VolumePlaneSource implements SlideTileSource {
         index: levelIndex,
         width,
         height,
-        downsample: Math.min(
+        downsample: Math.max(
           base.shape[this.definition.uAxis] / width,
           base.shape[this.definition.vAxis] / height,
         ),
@@ -388,6 +392,157 @@ export class VolumePlaneSource implements SlideTileSource {
       tile.width,
       tile.height,
     )
+  }
+
+  dispose(): void {
+    this.host = null
+  }
+}
+
+/**
+ * True-colour RGB plane source for NVSlide. Intentionally omits
+ * `fetchTileSamples` so NVSlide invokes `fetchTileBytes` and decodes `raw-rgba`
+ * tiles directly as sRGB ImageBitmaps without scalar windowing.
+ */
+export class VolumeRgbPlaneSource implements SlideTileSource {
+  readonly manifest: NVSlideManifest
+
+  private readonly definition: PlaneDefinition
+  private readonly planeForLevel: number[] = []
+  private readonly volume: RgbaPlaneChunkSource
+  private host: SlideSourceHost | null = null
+
+  constructor(
+    volume: RgbaPlaneChunkSource,
+    options: VolumePlaneSourceOptions,
+  ) {
+    if (!volume.fetchRgbaChunk) {
+      throw new Error('VolumeRgbPlaneSource requires fetchRgbaChunk')
+    }
+    this.volume = volume
+    const base = volume.levels[0]
+    if (!base) throw new Error('The volume source has no pyramid levels')
+    this.definition = PLANE_DEFINITIONS[options.plane]
+    const baseCount = base.shape[this.definition.normalAxis]
+    if (options.index < 0 || options.index >= baseCount) {
+      throw new Error(
+        `${this.definition.label} plane ${options.index} is outside the volume`,
+      )
+    }
+
+    const tileSize = options.tileSize ?? 256
+    const inPlaneSpacing = [
+      base.spacing[this.definition.uAxis],
+      base.spacing[this.definition.vAxis],
+    ].map((value) => (Number.isFinite(value) && value > 0 ? value : 1))
+    const spacingUnit = Math.min(...inPlaneSpacing)
+    const manifestWidth =
+      (base.shape[this.definition.uAxis] * inPlaneSpacing[0]) / spacingUnit
+    const manifestHeight =
+      (base.shape[this.definition.vAxis] * inPlaneSpacing[1]) / spacingUnit
+
+    const levels: NVSlideLevelManifest[] = []
+    for (const [levelIndex, level] of volume.levels.entries()) {
+      const width = level.shape[this.definition.uAxis]
+      const height = level.shape[this.definition.vAxis]
+      const columns = Math.ceil(width / tileSize)
+      const rows = Math.ceil(height / tileSize)
+      const tiles: NVSlideTileManifest[] = []
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < columns; x++) {
+          tiles.push({
+            x,
+            y,
+            width: Math.min(tileSize, width - x * tileSize),
+            height: Math.min(tileSize, height - y * tileSize),
+          })
+        }
+      }
+      levels.push({
+        index: levelIndex,
+        width,
+        height,
+        downsample: Math.max(
+          base.shape[this.definition.uAxis] / width,
+          base.shape[this.definition.vAxis] / height,
+        ),
+        tileWidth: tileSize,
+        tileHeight: tileSize,
+        columns,
+        rows,
+        codec: 'raw-rgba',
+        bitsStored: 8,
+        tiles,
+      })
+      this.planeForLevel.push(
+        planeSliceIndex(
+          options.index,
+          baseCount,
+          level.shape[this.definition.normalAxis],
+        ),
+      )
+      if (columns <= 1 && rows <= 1) break
+    }
+
+    this.manifest = {
+      id: options.id,
+      name: options.name,
+      format: 'zarro-volume-plane',
+      width: manifestWidth,
+      height: manifestHeight,
+      tileSize,
+      dtype: 'uint8',
+      channels: 'rgb',
+      displayYAxis: 'up',
+      levels,
+    }
+  }
+
+  bind(host: SlideSourceHost): void {
+    this.host = host
+  }
+
+  async fetchTileBytes(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    const normalIndex = this.planeForLevel[level.index]
+    if (normalIndex === undefined) {
+      throw new Error(`Missing pyramid level ${level.index}`)
+    }
+    const request = planeChunkRequest(
+      this.definition,
+      level,
+      tile,
+      normalIndex,
+      1,
+    )
+    request.signal = signal
+    const eventLabel = label || `L${level.index}/${tile.x}/${tile.y}`
+    this.host?.pushRangeEvent({ label: eventLabel, status: 'pending' })
+    let rgba: Uint8Array
+    try {
+      rgba = await this.volume.fetchRgbaChunk!(request)
+      signal?.throwIfAborted()
+    } catch (error) {
+      this.host?.updateRangeEvent(
+        eventLabel,
+        signal?.aborted ? 'aborted' : 'failed',
+      )
+      throw error
+    }
+    const expectedBytes = tile.width * tile.height * 4
+    if (rgba.byteLength !== expectedBytes) {
+      this.host?.updateRangeEvent(eventLabel, 'failed')
+      throw new Error(
+        `RGB plane tile returned ${rgba.byteLength} bytes; expected ${expectedBytes}`,
+      )
+    }
+    this.host?.addWireBytes(rgba.byteLength)
+    this.host?.updateRangeEvent(eventLabel, 'hit')
+    return rgba
   }
 
   dispose(): void {

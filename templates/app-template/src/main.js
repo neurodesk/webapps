@@ -30,7 +30,8 @@ const workspace = mountImagingWorkspace({
 });
 
 // 2. Viewer chrome: layout tabs above the canvas, technical log below it.
-const toolbar = createViewerToolbar({ window: false, overlay: false, colormap: false, download: false, screenshot: false });
+// Pass `contrast: viewer` (or `contrast: true`, then `toolbar.contrast.attach(viewer)`) once a viewer is added.
+const toolbar = createViewerToolbar({ contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);

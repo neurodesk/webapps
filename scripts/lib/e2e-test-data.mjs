@@ -85,6 +85,9 @@ export const provisioners = {
   },
   // The browser reference registers the 1 mm example once, about 3 min on a 4-core runner.
   ants: { env: ['ANTS_LIVE_DATA', 'ANTS_BROWSER_REFERENCE'], provision: async () => ({ ANTS_LIVE_DATA: '1', ANTS_BROWSER_REFERENCE: 'check' }) },
+  // The browser verifies the public manifest pins during delivery and fetches the
+  // released inputs itself. The shared @heavy tier controls full reconstruction.
+  simcortex: flag('SIMCORTEX_RELEASED_ASSETS'),
   'brain-extraction': flag('BRAIN_EXTRACTION_REAL_MODELS'),
   // The browser reference runs quality control of the pinned example with each of the four models
   // on the CPU backend, about 12 min on eight cores.
@@ -138,6 +141,9 @@ export const provisioners = {
   greedy: flag('GREEDY_LIVE_DATA'),
   // The browser reference fits all 14 cases of packages/lcmodel/validation/reference.mjs, about 5 min.
   lcmodel: { env: ['LCMODEL_E2E_LARGE', 'LCMODEL_BROWSER_REFERENCE'], provision: async () => ({ LCMODEL_E2E_LARGE: '1', LCMODEL_BROWSER_REFERENCE: 'check' }) },
+  // MedSAM2 e2e tests fetch and verify their own pinned example and ONNX models in apps/medsam2/e2e/fixtures.mjs;
+  // the macOS hardware-GPU job runs the PyTorch parity suite on Metal WebGPU (NEURODESK_HARDWARE_GPU=1).
+  medsam2: { env: [], provision: async () => ({}) },
   nesvor: {
     env: ['NESVOR_MASK_FIXTURE_DIR'],
     provision: async (cache) => {

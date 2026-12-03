@@ -73,13 +73,24 @@ test('cancel during callback or artifact hashing cannot publish a stale report',
 });
 
 test('failed callbacks, missing artifacts and duplicate filenames fail explicitly', async t => {
-  for (const callback of [async () => { throw new Error('worker failed'); }, async () => ({ artifacts: [] }), async () => ({ artifacts: [{ role: 'labels', file: new File([], 'labels.nii') }] })]) {
+  const cases = [
+    [async () => { throw new Error('worker failed'); }, { message: 'worker failed' }],
+    [async () => { throw null; }, { message: 'null' }],
+    [async () => { throw Object.create(null); }, { message: 'Operation failed' }],
+    [async () => { throw { message: 'bad candidate', code: 'AMBIGUOUS', candidates: () => {} }; }, { message: 'bad candidate', code: 'AMBIGUOUS', noCandidates: true }],
+    [async () => ({ artifacts: [] }), {}],
+    [async () => ({ artifacts: [{ role: 'labels', file: new File([], 'labels.nii') }] }), {}],
+  ];
+  for (const [callback, expected] of cases) {
     const f = fixture(t, callback);
     await f.upload();
     await f.dispatch('start');
     const state = await completed(f.dispatch);
     assert.equal(state.state, 'failed');
-    assert.ok(state.error.message);
+    if (expected.message !== undefined) assert.equal(state.error.message, expected.message);
+    else assert.ok(state.error.message);
+    if (expected.code !== undefined) assert.equal(state.error.code, expected.code);
+    if (expected.noCandidates) assert.equal(state.error.candidates, undefined);
     assert.equal(state.report, undefined);
   }
 });

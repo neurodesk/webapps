@@ -17,7 +17,7 @@ test('automation rejects a lesion outside the atlas grid and publishes no artifa
   await start(page, { name: 'wrong-grid.nii.gz', mimeType: 'application/gzip', buffer });
   await expect.poll(async () => (await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot'))).state, { timeout: 300_000 }).toBe('failed');
   const result = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot'));
-  expect(result.error.message).toContain('SYNcro');
+  expect(result.error.message).toContain('MNI152NLin6Asym');
   expect(result.report).toBeUndefined();
 });
 

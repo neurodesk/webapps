@@ -17,6 +17,7 @@ export const exclusions = {
   'packages/easy-mp2rage/wasm/mp2rage_wasm.js': 'Generated wasm-bindgen glue, rebuilt by WASM parity CI.',
   'packages/nii2tvx/wasm/nii2tvx.mjs': 'Generated Emscripten glue, rebuilt by make.',
   'packages/ants-denoise/wasm/ants-denoise.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',
+  'packages/laynii/wasm/laynii.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',
   'packages/n4/wasm/n4-bias.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',
   'packages/hmc-registration/wasm/hmc-registration.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',
   'packages/registration/wasm/syncro-registration.mjs': 'Generated Emscripten glue.',
@@ -38,15 +39,59 @@ export function sourceInventory(cwd) {
     .sort();
 }
 
+export const focusedTestSelectors = [
+  {
+    selector: 'MemberExpression:matches([computed=false][property.name="only"], [computed=true][property.type="Literal"][property.value="only"]):matches([object.type="Identifier"][object.name=/^(test|it|describe|suite|context)$/], [object.type="MemberExpression"][object.computed=false][object.property.name=/^(describe|suite|parallel|serial|concurrent|sequential|shuffle)$/], [object.type="MemberExpression"][object.computed=true][object.property.type="Literal"][object.property.value=/^(describe|suite|parallel|serial|concurrent|sequential|shuffle)$/])',
+    message: 'Focused tests (.only) must not be committed.',
+  },
+  {
+    selector: 'CallExpression:matches([callee.type="Identifier"][callee.name=/^(test|it|describe|suite)$/], [callee.type="MemberExpression"][callee.computed=false][callee.property.name="test"], [callee.type="MemberExpression"][callee.computed=true][callee.property.type="Literal"][callee.property.value="test"]) > ObjectExpression > Property:matches([computed=false][key.name="only"], [key.type="Literal"][key.value="only"])[value.value=true]',
+    message: 'Focused tests ({ only: true }) must not be committed.',
+  },
+];
+
+export const jestFocusGlobals = ['fit', 'fdescribe'];
+export const jestFocusGlobalObjects = ['globalThis', 'window', 'global'];
+
+const qsmblyJestTest = /^apps\/qsmbly\/js\/.*\.test\.js$/;
+
+function restrictedSyntaxSelectors(ruleEntry) {
+  return (ruleEntry ?? []).slice(1).map((item) => typeof item === 'string' ? item : item?.selector);
+}
+
 export async function assertCoverage(eslint, files) {
   for (const file of files) {
     const config = await eslint.calculateConfigForFile(file);
-    const required = ['no-unreachable', 'no-dupe-keys', 'no-constant-condition'];
+    const required = ['no-unreachable', 'no-dupe-keys', 'no-constant-condition', 'eqeqeq', 'no-restricted-syntax'];
     if (!/\.[cm]?tsx?$/.test(file)) required.push('no-undef');
     const typed = typedProjectFor(file);
     if (typed) required.push(...promiseRules);
     if (!config || required.some((rule) => config.rules?.[rule]?.[0] !== 2)) {
       throw new Error(`No effective correctness rules for ${file}`);
+    }
+    if (config.rules.eqeqeq[1] !== 'smart') {
+      throw new Error(`${file} must enforce eqeqeq in "smart" mode`);
+    }
+    const selectors = restrictedSyntaxSelectors(config.rules['no-restricted-syntax']);
+    if (focusedTestSelectors.some(({ selector }) => !selectors.includes(selector))) {
+      throw new Error(`${file} must retain all focused-test restrictions`);
+    }
+    if (qsmblyJestTest.test(file)) {
+      const globalsRule = config.rules['no-restricted-globals'];
+      const propsRule = config.rules['no-restricted-properties'];
+      const importsRule = config.rules['no-restricted-imports'];
+      const bannedGlobals = (globalsRule ?? []).slice(1).map((item) => typeof item === 'string' ? item : item?.name);
+      const bannedProps = (propsRule ?? []).slice(1);
+      const bannedPaths = (importsRule?.[1]?.paths ?? []);
+      if (globalsRule?.[0] !== 2 || jestFocusGlobals.some((name) => !bannedGlobals.includes(name))) {
+        throw new Error(`${file} must forbid Jest focused test globals`);
+      }
+      if (propsRule?.[0] !== 2 || jestFocusGlobals.some((property) => !bannedProps.some((entry) => entry?.object === 'globalThis' && entry?.property === property))) {
+        throw new Error(`${file} must forbid Jest focused test global properties`);
+      }
+      if (importsRule?.[0] !== 2 || !bannedPaths.some((entry) => entry?.name === '@jest/globals' && jestFocusGlobals.every((name) => entry?.importNames?.includes(name)))) {
+        throw new Error(`${file} must forbid Jest focused test imports`);
+      }
     }
     if (typed && config.rules['@typescript-eslint/no-floating-promises'][1]?.ignoreVoid !== false) {
       throw new Error(`${file} must not accept \`void promise\` as handled`);

@@ -3,6 +3,7 @@
   "version": "0.9.20261124",
   "private": true,
   "type": "module",
+  "license": "BSD-3-Clause",
   "scripts": {
     "dev": "node scripts/copy-brainchop.mjs && vite",
     "build": "node scripts/copy-brainchop.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app lcmodel",

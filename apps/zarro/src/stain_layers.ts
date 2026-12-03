@@ -1,4 +1,4 @@
-export type StainLayerSource = 'dandi' | 'custom'
+export type StainLayerSource = 'dandi' | 'nextbrain' | 'custom'
 
 export interface StainLayer {
   id: string
@@ -116,7 +116,9 @@ export function parseStainLayers(value: string | null): StainLayer[] {
       !('name' in candidate) ||
       typeof candidate.name !== 'string' ||
       !('source' in candidate) ||
-      (candidate.source !== 'dandi' && candidate.source !== 'custom') ||
+      (candidate.source !== 'dandi' &&
+        candidate.source !== 'nextbrain' &&
+        candidate.source !== 'custom') ||
       !('storeUrls' in candidate) ||
       !Array.isArray(candidate.storeUrls) ||
       !candidate.storeUrls.every((url: unknown) => typeof url === 'string')

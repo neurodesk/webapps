@@ -3,7 +3,7 @@
   "version": "0.9.20261124",
   "description": "Spinal Cord Toolbox web app segmentation for browsers and the portable sct-webapp command line",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

@@ -2,7 +2,7 @@
   "name": "@neurodesk/calmar",
   "version": "0.12.20261124",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

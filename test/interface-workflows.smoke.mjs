@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
+import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { bidsTree, dropFolder } from '../test-utils/bids-folder-drop.mjs';
 import { imagejDescription, writeTiffStack } from '../packages/components/src/file-io/tiff.js';
 import { syntheticImage } from '../apps/spot-detection/src/synthetic.js';
@@ -109,7 +112,14 @@ async function check(id, workflow) {
   if (!app) throw new Error(`Unknown app ${id}`);
   if (!selection.apps.includes(app)) return;
   checked += 1;
-  const page = await browser.newPage({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    // SimCortex's cancellation test intercepts the example download.
+    // Prevent service workers from bypassing Playwright request routing.
+    ...(id === 'simcortex' ? { serviceWorkers: 'block' } : {}),
+  });
   page.setDefaultTimeout(20000);
   try {
     await page.goto(`${site.origin}/${app.path}/`, { waitUntil:'domcontentloaded' });
@@ -1255,6 +1265,103 @@ try {
     await expect(page.locator('#iterations')).toHaveValue('3');
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   });
+  await check('simcortex', async page => {
+    const [example] = JSON.parse(await readFile(join(repoRoot, 'apps/simcortex/examples.json'), 'utf8'));
+    const [asset] = example.files;
+    const cache = process.env.EXAMPLE_ASSET_CACHE;
+    const cachedAsset = cache && exampleCachePath(cache, asset.url);
+    if (cachedAsset && existsSync(cachedAsset)) {
+      await page.route(asset.url, route => route.fulfill({
+        path: cachedAsset,
+        headers: { 'access-control-allow-origin': '*' },
+      }));
+    }
+
+    const input = page.locator('#imageInput');
+    const file = page.locator('#fileInfo');
+    const empty = page.locator('#emptyState');
+    const run = page.locator('#runButton');
+    const status = page.locator('#statusText');
+    const progress = page.locator('#status progress');
+    const cancel = page.locator('#cancelButton');
+    const picker = page.locator('select[data-neurodesk-example]');
+    const selector = page.locator('[data-neurodesk-examples]');
+
+    await expect(status).toHaveText('Drag and drop files');
+    await expect(empty).toBeVisible();
+    await expect(file).toBeHidden();
+    await expect(run).toBeDisabled();
+    await expect(cancel).toBeHidden();
+    await expect(picker).toBeEnabled();
+
+    await input.setInputFiles({
+      name: 'interface-t1.nii.gz',
+      mimeType: 'application/gzip',
+      buffer: syntheticNifti({ dims: [16, 16, 16], spacing: [1, 1, 1] }),
+    });
+    await expect(file).toHaveText('interface-t1.nii.gz');
+    await expect(status).toHaveText('MRI loaded');
+    await expect(run).toBeEnabled();
+    const disclosure = page.locator('#inputSection > summary');
+    await disclosure.tap();
+    await expect(file).toBeHidden();
+    await disclosure.tap();
+    await expect(file).toBeVisible();
+    await expect(file).toHaveText('interface-t1.nii.gz');
+
+    // Hold only the first request so the busy state is observable before cancellation.
+    let pendingExample;
+    await page.route(asset.url, route => { pendingExample = route; }, { times: 1 });
+    try {
+      await picker.selectOption(example.id);
+      await expect.poll(() => pendingExample?.request().url()).toBe(asset.url);
+      await expect(selector).toHaveAttribute('data-example-state', 'loading');
+      await expect(status).toHaveText('Loading example…');
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveJSProperty('position', -1);
+      await expect(input).toBeDisabled();
+      await expect(picker).toBeDisabled();
+      await expect(run).toBeDisabled();
+      await expect(file).toBeVisible();
+      await expect(file).toHaveText('interface-t1.nii.gz');
+      await cancel.tap();
+      await expect(selector).toHaveAttribute('data-example-state', 'cancelled');
+      await expect(status).toHaveText('Cancelled');
+      await expect(cancel).toBeHidden();
+      await expect(file).toBeVisible();
+      await expect(file).toHaveText('interface-t1.nii.gz');
+      await expect(empty).toBeHidden();
+      await expect(run).toBeEnabled();
+      await expect(input).toBeEnabled();
+      await expect(picker).toBeEnabled();
+      await expect(picker).toHaveValue('');
+    } finally {
+      await pendingExample?.abort().catch(() => {});
+    }
+
+    await picker.selectOption(example.id);
+    await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+    await expect(file).toBeVisible();
+    await expect(file).toHaveText(asset.name);
+    await expect(status).toHaveText('MRI loaded');
+    await expect(run).toBeEnabled();
+    await expect(cancel).toBeHidden();
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+
+    // Dropping a new file after loading an example offers Undo back to the example.
+    const dropBytes = Array.from(syntheticNifti({ dims: [12, 12, 12], spacing: [1, 1, 1] }));
+    await page.evaluate(bytes => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(bytes)], 'dropped-t1.nii.gz', { type: 'application/gzip' }));
+      document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, dropBytes);
+    await expect(file).toHaveText('dropped-t1.nii.gz');
+    const undo = page.locator('#status button', { hasText: 'Undo' });
+    await expect(undo).toBeVisible();
+    await undo.tap();
+    await expect(file).toHaveText(asset.name, { timeout: 60000 });
+    await expect(run).toBeEnabled();
+  });
   await check('pipeline-builder', async page => {
     await expect(page.locator('#statusText')).toContainText('operations from the Neurodesk catalog', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
@@ -1291,6 +1398,126 @@ try {
     await page.locator('#optionsSection > summary').tap();
     await expect(page.locator('#subject')).toHaveValue('01');
     await expect(page.locator('#shiftDates')).toBeChecked();
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+  });
+  await check('laynii', async page => {
+    const rimBuf = (() => {
+      const dims = [16, 16, 16];
+      const nvox = dims[0] * dims[1] * dims[2];
+      const buf = Buffer.alloc(352 + nvox * 2);
+      buf.writeInt32LE(348, 0);
+      buf.writeInt16LE(3, 40);
+      buf.writeInt16LE(dims[0], 42);
+      buf.writeInt16LE(dims[1], 44);
+      buf.writeInt16LE(dims[2], 46);
+      buf.writeInt16LE(1, 48);
+      buf.writeInt16LE(4, 70);
+      buf.writeInt16LE(16, 72);
+      buf.writeFloatLE(0.5, 80);
+      buf.writeFloatLE(0.5, 84);
+      buf.writeFloatLE(0.5, 88);
+      buf.writeFloatLE(352, 108);
+      buf.writeFloatLE(1, 112);
+      buf.write('n+1\0', 344, 'ascii');
+      for (let z = 2; z < 14; z++) for (let y = 2; y < 14; y++) for (let x = 3; x <= 12; x++) {
+        const v = x === 3 ? 2 : x === 12 ? 1 : 3;
+        buf.writeInt16LE(v, 352 + (x + y * 16 + z * 256) * 2);
+      }
+      return buf;
+    })();
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await page.locator('#imageInput').setInputFiles({ name: 'interface_rim.nii', mimeType: 'application/octet-stream', buffer: rimBuf });
+    await expect(page.locator('#fileInfo')).toContainText('interface_rim.nii · 16 × 16 × 16');
+    await page.locator('#nrLayers').fill('4');
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#iterSmooth')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#iterSmooth').fill('25');
+    await page.locator('#thickness').check();
+    await advanced.tap();
+    await expect(page.locator('#iterSmooth')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#iterSmooth')).toHaveValue('25');
+    await expect(page.locator('#thickness')).toBeChecked();
+    await page.locator('#runButton').tap();
+    await expect(page.locator('#statusText')).toHaveText('Cortical layers ready', { timeout: 60000 });
+    await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+    await expect(page.locator('#resultList')).toContainText('Equidistant layers (4)');
+    await expect(page.locator('#resultList')).toContainText('Cortical thickness (mm)');
+  });
+  await check('aurora', async page => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#threshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#threshold')).toHaveValue('0.5');
+    await page.locator('#threshold').fill('0.6');
+    await page.locator('#backend').selectOption('wasm');
+    await advanced.tap();
+    await expect(page.locator('#threshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#threshold')).toHaveValue('0.6');
+    await expect(page.locator('#backend')).toHaveValue('wasm');
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+  });
+  await check('instanseg', async page => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#seedThreshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#seedThreshold')).toHaveValue('0.7');
+    await page.locator('#pixelSize').fill('0.5');
+    await page.locator('#seedThreshold').fill('0.6');
+    await page.locator('#tileSize').selectOption('384');
+    await page.locator('#backend').selectOption('wasm');
+    await advanced.tap();
+    await expect(page.locator('#seedThreshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#pixelSize')).toHaveValue('0.5');
+    await expect(page.locator('#seedThreshold')).toHaveValue('0.6');
+    await expect(page.locator('#tileSize')).toHaveValue('384');
+    await expect(page.locator('#backend')).toHaveValue('wasm');
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+  });
+  await check('blastct', async page => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#backend')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#backend')).toHaveValue('auto');
+    await page.locator('#backend').selectOption('wasm');
+    await advanced.tap();
+    await expect(page.locator('#backend')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#backend')).toHaveValue('wasm');
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+  });
+  await check('brkraw', async page => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#space')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#space')).toHaveValue('subject_ras');
+    await page.locator('#space').selectOption('scanner');
+    await expect(page.locator('#subjectType')).toBeDisabled();
+    await page.locator('#space').selectOption('subject_ras');
+    await page.locator('#subjectType').selectOption('Quadruped');
+    await page.locator('#subjectPose').selectOption('Head_Prone');
+    await advanced.tap();
+    await expect(page.locator('#space')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#space')).toHaveValue('subject_ras');
+    await expect(page.locator('#subjectType')).toHaveValue('Quadruped');
+    await expect(page.locator('#subjectPose')).toHaveValue('Head_Prone');
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   });
 } finally { await browser.close(); await site.close(); }

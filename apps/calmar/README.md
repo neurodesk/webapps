@@ -832,7 +832,7 @@ on `sub-M2051 ses-284`: 0.5325.
 
 ## License
 
-TBD; intended to be open-source. Third-party assets retain their own licenses.
+MIT License — see [LICENSE](LICENSE). Third-party models, atlases, and example datasets retain their own licenses.
 
 ## Command line
 

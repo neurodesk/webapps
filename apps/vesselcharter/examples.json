@@ -1,0 +1,32 @@
+[
+  {
+    "id": "lausanne-tof-vessels",
+    "label": "Lausanne 3T TOF-MRA vessels (VesselBoost)",
+    "description": "Binary cerebral vessel segmentation produced by VesselBoost (manual_0429) on a 192 x 192 x 64 crop of the CC0 Lausanne 3T TOF-MRA scan (0.47 x 0.47 x 0.70 mm, 14 KB).",
+    "expectedResult": "Interactive 3D diameter-coloured vessel tree, per-segment and per-junction CSV tables, diameter map NIfTI, and global morphometry report (~965 mm total length, ~111 segments).",
+    "files": [
+      {
+        "role": "vessels",
+        "name": "lausanne-tof-crop-192x192x64_vesselboost-manual_0429.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/30e002f01b4f3d74dcd6c1cbcbe339036fa21730/examples/vesselcharter/lausanne-tof/lausanne-tof-crop-192x192x64_vesselboost-manual_0429.nii.gz",
+        "sha256": "6502ec4c92e57bc98fda8d2c33f6cbd305d147a6d12b9982cf0932a2e37a3a1d",
+        "bytes": 13930
+      }
+    ]
+  },
+  {
+    "id": "bollmann-elife-7t-pial-arteries",
+    "label": "Bollmann et al. 7T 140 µm pial arteries (eLife)",
+    "description": "Native 140 µm isotropic 7T TOF-MRA human pial artery segmentation crop (512 x 512 x 140, 72 x 72 x 20 mm, Subject 02, 144 KB) from Bollmann et al. (2022, eLife).",
+    "expectedResult": "High-resolution 3D diameter-coloured pial arterial tree, per-segment and per-junction CSV tables, diameter map NIfTI, and global morphometry report (~2427 mm total length, ~1143 segments, ~0.28 mm median diameter).",
+    "files": [
+      {
+        "role": "vessels",
+        "name": "bollmann-elife-7t-pial-arteries-sub02-crop-512x512x140.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f79277e8b0016f2186446fc8840909ae2e562edf/examples/vesselcharter/bollmann-elife-7t/bollmann-elife-7t-pial-arteries-sub02-crop-512x512x140.nii.gz",
+        "sha256": "a3c00fb8fe6e2ae82fdaa1f994515d7edc3099c621d225fd570318fb367a5dcc",
+        "bytes": 144252
+      }
+    ]
+  }
+]

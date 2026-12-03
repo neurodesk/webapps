@@ -156,7 +156,8 @@ may report as checked.
 | `space: fixed` or `moving` on an artifact | `inputs.input_fixed` / `inputs.input_moving` |
 | `space: fixed`, `moving` or `input` on an input | none: the input defines that frame |
 | `space` on a transform (`moving-to-fixed`, warps) | none: RFC 0010 excludes `space` from `neuro:transform` |
-| SYNcro/disconnectome `MNI152-1mm` | `MNI152NLin6Asym`, `resolution: 1`, tied to their identical pinned FSL template |
+| SYNcro `MNI152-1mm` | `MNI152NLin2009cAsym`, `resolution: 1`, tied to its pinned open MNI152NLin2009cAsym template |
+| Disconnectome `MNI152-1mm` | `MNI152NLin6Asym`, `resolution: 1`, tied to its pinned 182×218×182 atlas template |
 | TopoFit `scanner-RAS-mm`, dwi2trx `RAS-mm`, VesselBoost `analysis` outputs | `inputs.input_image`; a frame relationship, not a grid-equivalence claim |
 | SYNcro native-synthetic output | `inputs.input_primary` |
 | `atlas`, `lesion-reference`, `registration-sphere`, unverified labels | extension only; a vendor prefix would not establish a shared frame |

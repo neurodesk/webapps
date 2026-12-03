@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { catalogApps, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, cpuWorkflowApps, hardwareWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
@@ -79,6 +80,45 @@ test('every app has an executable offline workflow test', async () => {
   assert.deepEqual([...workflowApps].sort(), registry.apps.map(app => app.id).sort(), 'Implement an offline computation or interactive workflow test before adding an app');
 });
 
+// Guards against the broad selector literals that trigger Playwright strict-mode errors when #resultList renders multiple rows.
+const UNSCOPED_RESULT_DOWNLOAD = /(['"`])#resultList(?:\s*>\s*|\s+)(?:\.nd-volume-toggle(?:\s*>\s*|\s+))?(?:\.nd-download-btn|button(?::has-text\([^)]*\))?)\s*\1/;
+
+test('offline workflow tests do not use broad unscoped #resultList download selector literals', async () => {
+  for (const bad of [
+    "'#resultList .nd-download-btn'",
+    "'#resultList>.nd-download-btn'",
+    '"#resultList .nd-volume-toggle .nd-download-btn"',
+    '`#resultList button:has-text("Download")`',
+  ]) {
+    assert.match(bad, UNSCOPED_RESULT_DOWNLOAD, `contract regex must catch ${bad}`);
+  }
+  for (const good of [
+    '\'#resultList .nd-volume-toggle[data-stage="output"] .nd-download-btn\'',
+    '\'#resultList .nd-volume-toggle:has-text("Mask") .nd-download-btn\'',
+    '\'#resultList button:has-text("Download") >> nth=0\'',
+  ]) {
+    assert.doesNotMatch(good, UNSCOPED_RESULT_DOWNLOAD, `contract regex must allow ${good}`);
+  }
+  const appDirs = (await readdir(join(repoRoot, 'apps'), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .map(entry => join('apps', entry.name, 'test/offline.mjs'))
+    .filter(rel => existsSync(join(repoRoot, rel)));
+  const files = [...appDirs.sort(), 'templates/app-template/test/offline.mjs', 'scripts/desktop/workflows.mjs'];
+  const matcher = new RegExp(UNSCOPED_RESULT_DOWNLOAD.source, 'g');
+  const violations = [];
+  for (const rel of files) {
+    const source = await readFile(join(repoRoot, rel), 'utf8');
+    for (const match of source.matchAll(matcher)) {
+      violations.push(`${rel}: ${match[0]}`);
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Scope #resultList download selectors to one element (prefer `#resultList .nd-volume-toggle[data-stage="…"] .nd-download-btn`) so Playwright strict mode does not fail when multiple outputs render',
+  );
+});
+
 test('standalone choices are ordered, omit technical clutter and never offer the all-apps suite', async () => {
   const dom = new JSDOM('<html><body></body></html>');
   const download = { kind: 'cli', platform: 'macos-arm64', version: '0.1.20260915', url: 'https://example.test/demo.zip', command: "echo 'hash' | shasum -a 256 -c -\nunzip app.zip" };
@@ -89,7 +129,7 @@ test('standalone choices are ordered, omit technical clutter and never offer the
   assert.ok(links.every(href => !/\/webapps-v\d/.test(href)), 'an app links only its own releases, never the desktop suite');
   assert.doesNotMatch(dialog.root.textContent, /sha256|sha-256|shasum|Prepare this upstream|Model pack/i);
   assert.match(dialog.root.textContent, /docker pull demo:1/);
-  assert.match(dialog.root.textContent, /curl -X GET https:\/\/neurocontainers.neurodesk.workers.dev\/demo_1_20260915.simg -O/);
+  assert.match(dialog.root.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/demo_1_20260915\.simg/);
   assert.equal(dialog.root.querySelector('details').open, false);
   assert.match(dialog.root.textContent, /unzip app.zip/);
   dom.window.close();
@@ -137,7 +177,7 @@ test('each hosted offline workflow runs once, in its home catalogue suite, and e
   const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
   const runs = registry.site.catalogs.flatMap(catalog => catalogWorkflowApps(registry, catalog));
   assert.deepEqual([...runs].sort(), ciWorkflowApps(registry).sort());
-  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp'], 'preclinical runs its home app workflow');
+  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw'], 'preclinical runs its home app workflows');
   for (const catalog of registry.site.catalogs) {
     const tested = modelWorkflowApps(registry, catalog, sources);
     assert.ok(tested.length, `${catalog.id}: no hosted workflow reads its model pack`);

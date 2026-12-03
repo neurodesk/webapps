@@ -313,6 +313,10 @@ apps:
         title: JHU white-matter tractography atlas
         reference: "Hua K, Zhang J, Wakana S, et al. Tract probability maps in stereotaxic spaces: analyses of white matter anatomy and tract-specific quantification. NeuroImage. 2008;39(1):336–347."
         doi: 10.1016/j.neuroimage.2007.07.053
+      - group: Overlap atlases
+        title: Digital 3D brain MRI arterial territories atlas
+        reference: "Liu CF, Hsu J, Xu X, et al. Digital 3D brain MRI arterial territories atlas. Scientific Data. 2023;10:74."
+        doi: 10.1038/s41597-022-01923-0
       - group: Knowledge-base report atlases
         title: XTRACT tract atlases
         reference: "Warrington S, Bryant KL, Khrapitchev AA, et al. XTRACT: standardised protocols for automated tractography in the human and macaque brain. NeuroImage. 2020;217:116923."
@@ -774,7 +778,7 @@ apps:
 
   zarro:
     about:
-      - ZARRo streams multiscale OME-Zarr volumes from public archives such as DANDI and renders them at the resolution the view needs, without downloading whole datasets.
+      - ZARRo streams multiscale OME-Zarr volumes from public archives such as DANDI and Hugging Face, including the five NextBrain human hemispheres (3D H&E and LFB histology with registered ex vivo MRI), rendering them at the resolution the view needs without downloading whole datasets.
     packages:
       - { name: zarrita, url: https://github.com/manzt/zarrita.js, role: Zarr v2 and v3 store access }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: volume rendering }
@@ -791,6 +795,18 @@ apps:
         title: DANDI Archive
         reference: "DANDI Archive. Distributed Archives for Neurophysiology Data Integration [Data repository]."
         url: https://dandiarchive.org
+      - group: Data
+        title: NextBrain histological atlas
+        reference: "Casamitjana A, Mancini M, Robinson E, Peter L, Annunziata R, Althonayan J, Crampsie S, Blackburn E, Billot B, Atzeni A, Puonti O, Balbastre Y, Schmidt P, Hughes J, Augustinack JC, Zöllei L, Thomas DL, Strand C, Holton JL, Jaunmuktane Z, Iglesias JE. A probabilistic histological atlas of the human brain for MRI segmentation. Nature. 2025."
+        doi: 10.1038/s41586-025-09708-2
+      - group: Data
+        title: NextBrain 3D histology and ex vivo MRI (OpenNeuro ds007677)
+        reference: "Casamitjana A, Iglesias JE, Edlow BL, et al. NextBrain: A probabilistic histological atlas of the human brain for MRI segmentation (OpenNeuro ds007677, CC0; ERC Starting Grant 677697 BUNGEE-TOOLS)."
+        doi: 10.18112/openneuro.ds007677.v1.0.0
+      - group: Data
+        title: BUNGEE-TOOLS raw dataset (UCL Research Data Repository)
+        reference: "Iglesias Gonzalez JE, Casamitjana A, Atzeni A, Billot B, Thomas D, Blackburn E, Hughes J, Althonayan J, Peter L, Mancini M, Robinson N, Schmidt P, Crampsie S. Registered histology, MRI, and manual annotations of over 300 brain regions in 5 human hemispheres (data from ERC Starting Grant 677697 BUNGEE-TOOLS). University College London."
+        doi: 10.5522/04/24243835.v1
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
@@ -865,9 +881,9 @@ apps:
         reference: "Avants BB, Tustison NJ, Song G, Cook PA, Klein A, Gee JC. A reproducible evaluation of ANTs similarity metric performance in brain image registration. NeuroImage. 2011;54(3):2033–2044."
         doi: 10.1016/j.neuroimage.2010.09.025
       - group: Templates
-        title: MNI152 nonlinear 6th generation template
-        reference: "Grabner G, Janke AL, Budge MM, Smith D, Pruessner J, Collins DL. Symmetric atlasing and model based segmentation: an application to the hippocampus in older adults. Medical Image Computing and Computer-Assisted Intervention. 2006;9(Pt 2):58–66."
-        doi: 10.1007/11866763_8
+        title: MNI152NLin2009cAsym
+        reference: "Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL. Unbiased average age-appropriate atlases for pediatric studies. NeuroImage. 2011;54(1):313–327."
+        doi: 10.1016/j.neuroimage.2010.07.033
       - group: Image processing
         title: niimath
         reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance testing and improve tool quality. Aperture Neuro. 2024;4."
@@ -3300,3 +3316,284 @@ apps:
         title: ISIC Archive (CC-0)
         reference: "International Skin Imaging Collaboration (ISIC). ISIC Archive public domain (CC-0) dermoscopic images (ISIC_0000000, ISIC_0000013, ISIC_0001115)."
         url: https://www.isic-archive.com/
+
+  vesselcharter:
+    packages:
+      - { name: "@neurodesk/vesselcharter", url: https://github.com/neurodesk/webapps/tree/main/packages/vesselcharter, role: 3D vessel skeletonisation, morphometry and graph metrics }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D mesh and slice viewer }
+    citations:
+      - group: Skeletonisation & morphometry
+        title: Lee, Kashyap & Chu (1994) 3D Thinning
+        reference: "Lee TC, Kashyap RL, Chu CN. Building Skeleton Models via 3-D Medial Surface/Axis Thinning Algorithms. CVGIP: Graphical Models and Image Processing. 1994;56(6):462-478."
+        doi: 10.1006/cgip.1994.1042
+      - group: Skeletonisation & morphometry
+        title: Felzenszwalb & Huttenlocher (2012) Exact Distance Transform
+        reference: "Felzenszwalb PF, Huttenlocher DP. Distance Transforms of Sampled Functions. Theory of Computing. 2012;8:415-428."
+        doi: 10.4086/toc.2012.v008a019
+      - group: Skeletonisation & morphometry
+        title: Taubin (1995) Non-Shrinking Curve Smoothing
+        reference: "Taubin G. A Signal Processing Approach to Fair Surface Design. Proceedings of ACM SIGGRAPH. 1995:351-358."
+        doi: 10.1145/218380.218473
+      - group: Skeletonisation & morphometry
+        title: Bullitt et al. (2003) Cerebral MRA Tortuosity (SOAM)
+        reference: "Bullitt E, Gerig G, Pizer SM, Lin W, Aylward SR. Measuring Tortuosity of the Intracerebral Vasculature From MRA Images. IEEE Transactions on Medical Imaging. 2003;22(9):1163-1171."
+        doi: 10.1109/TMI.2003.816964
+      - group: Skeletonisation & morphometry
+        title: Murray (1926) Bifurcation Cube Law
+        reference: "Murray CD. The Physiological Principle of Minimum Work. I. The Vascular System and the Cost of Blood Volume. Proceedings of the National Academy of Sciences. 1926;12(3):207-214."
+        doi: 10.1073/pnas.12.3.207
+      - group: Validation & upstream data
+        title: VesselBoost
+        reference: "Xu M, Ribeiro FL, Barth M, Bernier M, Bollmann S, Chatterjee S, et al. VesselBoost: A Python Toolbox for Small Blood Vessel Segmentation in Human Magnetic Resonance Angiography Data. Aperture Neuro. 2024;4."
+        doi: 10.52294/001c.123217
+      - group: Validation & upstream data
+        title: Bollmann et al. (2022) 7T Human Pial Arterial Vasculature
+        reference: "Bollmann S, Mattern H, Bernier M, Robinson SD, Park D, Speck O, Polimeni JR. Imaging of the pial arterial vasculature of the human brain in vivo using high-resolution 7T time-of-flight angiography. eLife. 2022;11:e71186."
+        doi: 10.7554/eLife.71186
+      - group: Validation & upstream data
+        title: VesselVio (external validation reference)
+        reference: "Bumgarner JR, Nelson RJ. Open-source analysis and visualization of segmented vasculature datasets with VesselVio. Cell Reports Methods. 2022;2(4):100189."
+        doi: 10.1016/j.crmeth.2022.100189
+      - group: Validation & upstream data
+        title: Skan (external validation reference)
+        reference: "Nunez-Iglesias J, Blanch AJ, Looker O, Dixon MW, Tilley L. A new Python library to analyse skeleton images confirms malaria parasite remodelling of the red blood cell membrane skeleton. PeerJ. 2018;6:e4312."
+        doi: 10.7717/peerj.4312
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  laynii:
+    about:
+      - "LayNii computes equidistant and equivolume cortical gray-matter layers (LN2_LAYERS) and layer-wise signal profiles (LN2_PROFILE) from a 3D rim segmentation in the browser. The WebAssembly build compiles unmodified LayNii v2.10.0 C++ sources on one thread without SharedArrayBuffer, reproducing native LN2_LAYERS and LN2_PROFILE voxels bit for bit."
+      - "Supply a 3D rim NIfTI volume with integer labels 1 (outer gray-matter/CSF border), 2 (inner gray-matter/white-matter border), and 3 (pure gray matter). Enable Equivolume layers (-equivol) for Bok-principle volume-preserving layers on sub-millimetre rims (recommended at or below 0.3 mm resolution). Optional outputs include cortical thickness, curvature, equal-count layers and mid-GM surfaces."
+      - "Optionally load a matched 3D functional or quantitative signal volume on the exact rim grid (such as BOLD, VASO, or T2*) to run LN2_PROFILE automatically and inspect the resulting mean ± SD laminar profile plot and CSV table in the Profile tab."
+      - "To protect browser memory in WebAssembly, volumes above 8 million voxels are refused before allocation. For whole-brain ultra-high-resolution datasets or batch processing, run the native LayNii 2.10.0 container listed under Standalone; the technical log prints the matching native CLI command for every run."
+    packages:
+      - { name: LayNii (WebAssembly), url: https://github.com/layerfMRI/LAYNII, role: "LN2_LAYERS and LN2_PROFILE v2.10.0 compiled to WebAssembly (@neurodesk/laynii)" }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Cortical layering
+        title: LayNii
+        reference: "Huber L, Poser BA, Bandettini PA, Arora K, Wagstyl K, Cho S, Goense J, Nothnagel N, Morgan AT, van den Hurk J, Mueller AK, Reynolds RC, Glen DR, Goebel RW, Gulban OF. LayNii: A software suite for layer-fMRI. NeuroImage. 2021;237:118091."
+        doi: 10.1016/j.neuroimage.2021.118091
+        code: https://github.com/layerfMRI/LAYNII
+      - group: Cortical layering
+        title: Equivolume cortical layering
+        reference: "Waehnert MD, Dinse J, Weiss M, Streicher MN, Waehnert P, Geyer S, Turner R, Bazin PL. Anatomically motivated modeling of cortical laminae. NeuroImage. 2014;93(Pt 2):210–220."
+        doi: 10.1016/j.neuroimage.2013.03.078
+      - group: Example data
+        title: Human occipital cortex reference atlas
+        reference: "Ding SL, Royall JJ, Sunkin SM, et al. Comprehensive cellular-resolution atlas of the adult human brain. Journal of Comparative Neurology. 2016;524(16):3127–3481."
+        doi: 10.1002/cne.24080
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  aurora:
+    about:
+      - "AURORA segments brain metastases from a skull-stripped, contrast-enhanced T1 (T1c) MRI in the browser using the BrainLesion AURORA v0.2.7 MONAI 3D BasicUNet (t1c-o_best, deterministic baseline without test-time augmentation). Inference runs locally on WebGPU when a hardware GPU is available, or on threaded WebAssembly CPU."
+      - "Inputs must be skull-stripped and registered to the 240 × 240 × 155, 1 mm isotropic BraTS/SRI24 atlas grid; off-grid volumes are refused before inference. Output preserves upstream AURORA's two independent sigmoid channels as a combined label map (label 1 = peritumoral oedema, label 2 = metastasis enhancing + necrosis overwriting label 1), separate binary channel masks, per-region volumes (mL), and 26-connected metastasis lesion counts (minimum 5 voxels)."
+      - "For multi-modality combinations (T1, FLAIR, T2) or 13-pass test-time augmentation, use the Neurodesk brainles-aurora 0.2.7 container listed under Standalone."
+    packages:
+      - { name: BrainLes AURORA, url: https://github.com/BrainLesion/AURORA, role: "brain metastasis segmentation network and weights (v0.2.7, t1c-o_best)" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: browser WebGPU and WebAssembly inference }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Brain metastasis segmentation
+        title: Identifying core MRI sequences for reliable automatic brain metastasis segmentation
+        reference: "Buchner JA, Peeken JC, Etzel L, Ezhov I, Mayinger M, Christ SM, Brunner TB, Wittig A, Menze BH, Zimmer C, Wiestler B, Kofler F. Identifying core MRI sequences for reliable automatic brain metastasis segmentation. Radiotherapy and Oncology. 2023;188:109901."
+        doi: 10.1016/j.radonc.2023.109901
+        code: https://github.com/BrainLesion/AURORA
+      - group: Brain metastasis segmentation
+        title: AURORA multicenter study
+        reference: "Buchner JA, Kofler F, Etzel L, Mayinger M, Christ SM, Brunner TB, Wittig A, Menze B, Zimmer C, Meyer B, Wiestler B, Peeken JC. Development and external validation of an MRI-based neural network for brain metastasis segmentation in the AURORA multicenter study. Radiotherapy and Oncology. 2022;178:109425."
+        doi: 10.1016/j.radonc.2022.11.014
+      - group: Example data
+        title: BraTS-METS 2023 challenge dataset
+        reference: "Moawad AW, Janas A, Baid U, Ramakrishnan D, Jekel L, Krantchev K, et al. The Brain Tumor Segmentation (BraTS-METS) Challenge 2023: Brain Metastasis Segmentation on Pre-treatment MRI. arXiv:2306.00838. 2023 (CC BY 4.0)."
+        url: https://arxiv.org/abs/2306.00838
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+  openads:
+    builders: "Developed from OpenADS (ADSWeb) and StrokeView by Andreia V. Faria, Chin-Fu Liu, and the Faria Lab (Johns Hopkins University School of Medicine, https://strokefair.org), ported to Neurodesk Webapps in collaboration with the Neurodesk team. © The Johns Hopkins University — JHU Non-Profit Research Software License."
+    about:
+      - "OpenADS (created by the Faria Lab at Johns Hopkins University) segments acute ischemic stroke core lesions on DWI/ADC and hypoperfusion deficits on 4D PWI/TTP, maps segmentations to MNI152 1 mm space, computes core-penumbra mismatch, and generates structured radiological reports with JHU-ICBM arterial territory, lobar, MCA-ASPECTS and hydrocephalus scoring, plus posterior-circulation (pcASPECTS) overlap and TreeSHAP attributions."
+      - "Raw native-space DWI + b0/ADC scans (including multi-volume 4D DWI with optional .bval sidecars) run end-to-end in the browser: automatic ADC calculation, SynthStrip brain extraction, ANTs MNI152 registration (fast affine by default, or optional SyN nonlinear warp for affsyn reporting), 16-pass DAGMNet ONNX segmentation (using ADSWeb's lightweight browser variant with zero-filled Prob_IS prior and percentile+z-score DWI normalization), and inverse-transform native mask restoration. Adding 4D PWI runs BIDS SliceTiming correction (when supplied), Gd concentration TTP mapping, coregistration and DAGMNet PWI hypoperfusion segmentation."
+      - "Every run also includes exact TreeSHAP per-region feature attributions (and logistic log-odds attributions for pcASPECTS Thalamus/Midbrain) and the Faria Lab's StrokeView cohort explorer, projecting the patient's Quantitative Feature Vector onto the 1,861-subject StrokeFAIR acute stroke UMAP reference to summarize clinical phenotypes of the nearest cases. Licensed under the JHU Non-Profit Research Software License Agreement (non-commercial academic/non-profit research use only; not a clinical diagnostic tool)."
+    packages:
+      - { name: "Faria Lab — OpenADS (ADSWeb & DAGMNet)", url: https://github.com/farialab/OpenADS, role: "acute stroke DWI/PWI segmentation, JHU-ICBM atlases and automated radiological reporting (JHU Non-Profit Research License)" }
+      - { name: "Faria Lab — StrokeView & StrokeFAIR", url: https://strokeview.strokefair.org/, role: "1,861-patient StrokeFAIR UMAP cohort projection and clinical phenotype matching" }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: "skull stripping on native DWI and PWI scans" }
+      - { name: "ANTs (WebAssembly)", url: https://github.com/ANTsX/ANTs, role: "MNI152 affine/SyN registration and native-space mask restoration" }
+      - { name: "ONNX Runtime Web", url: https://onnxruntime.ai/, role: "client-side DAGMNet and Random Forest classifier inference" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local DICOM to NIfTI conversion" }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "image viewer and mask editor" }
+    citations:
+      - group: Acute stroke segmentation (Faria Lab, JHU)
+        title: OpenADS / DAGMNet
+        reference: "Liu C-F, Hsu J, Xu X, Ramachandran S, Wang V, Miller MI, Hillis AE, Faria AV. Deep learning-based detection and segmentation of diffusion abnormalities in acute ischemic stroke. Communications Medicine. 2021;1:61."
+        doi: 10.1038/s43856-021-00062-8
+        code: https://github.com/farialab/OpenADS
+      - group: Radiological reporting and StrokeView (Faria Lab, JHU)
+        title: Automatic comprehensive ASPECTS reports in clinical acute stroke MRIs
+        reference: "Liu C-F, Li J, Kim G, Miller MI, Hillis AE, Faria AV. Automatic comprehensive ASPECTS reports in clinical acute stroke MRIs. Scientific Reports. 2023;13:3784."
+        doi: 10.1038/s41598-023-30242-6
+      - group: Radiological reporting and StrokeView (Faria Lab, JHU)
+        title: Automatic comprehensive radiological reports for acute stroke MRIs
+        reference: "Liu C-F, Zhao Y, Yedavalli V, Leigh R, Falcao V, Miller MI, Hillis AE, Faria AV. Automatic comprehensive radiological reports for clinical acute stroke MRIs. Communications Medicine. 2023;3:95."
+        doi: 10.1038/s43856-023-00327-4
+      - group: Atlases and cohort data (Faria Lab, JHU)
+        title: Digital 3D Brain MRI Arterial Territories Atlas
+        reference: "Liu C-F, Hsu J, Xu X, et al. Digital 3D Brain MRI Arterial Territories Atlas. Scientific Data. 2023;10:74."
+        doi: 10.1038/s41597-022-01923-0
+      - group: Atlases and cohort data (Faria Lab, JHU)
+        title: StrokeFAIR Acute Stroke MRI Dataset & StrokeView Cohort
+        reference: "Liu C-F, Leigh R, Johnson B, Urrutia V, Hsu J, Xu X, Li X, Mori S, Hillis AE, Faria AV. A large public dataset of annotated clinical MRIs and metadata of patients with acute stroke. Scientific Data. 2023;10:548. (ICPSR 38464: doi:10.3886/ICPSR38464.v5)"
+        doi: 10.1038/s41597-023-02457-9
+        url: https://strokefair.org/
+      - group: Brain extraction
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+      - group: Registration
+        title: ANTs (SyN)
+        reference: "Avants BB, Tustison NJ, Song G, et al. A reproducible evaluation of ANTs similarity metric performance in brain image registration. NeuroImage. 2011;54(3):2033–2044."
+        doi: 10.1016/j.neuroimage.2010.09.025
+      - group: Explainability
+        title: TreeSHAP
+        reference: "Lundberg SM, Erion G, Chen H, et al. From local explanations to global understanding with explainable AI for trees. Nature Machine Intelligence. 2020;2:56–67."
+        doi: 10.1038/s42256-019-0138-9
+      - group: Conversion and inference
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Conversion and inference
+        title: ONNX Runtime
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai/
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  instanseg:
+    about:
+      - "InstanSeg segments cell nuclei in 2D RGB brightfield histology images (such as H&E tissue sections) in the browser using the pinned InstanSeg brightfield_nuclei model (instanseg_models_v0.1.1 / v0.1.2, Apache-2.0). Inference runs locally on WebGPU when a hardware GPU is available, or on threaded WebAssembly CPU."
+      - "Images are normalised per channel with the 0.1–99.9 percentile window, optionally resampled to the model's native 0.5 µm/px resolution when pixel size (up to 2 µm/px) is provided or read from OME-TIFF/TIFF metadata, and tiled automatically with 80 px overlap and dual-IoU seam stitching for images larger than the tile size."
+      - "Post-processing runs the exact 61-parameter ProbabilityNet pixel classifier, connected-component flood-fill with hole filling, winner-takes-all coordinate assignment, and sparse intersection-over-minimum-area merging (IoMA > 0.3), exporting a calibrated 16-bit (or 32-bit above 65,535 nuclei) label TIFF and a per-nucleus morphometry CSV. For fluorescence microscopy, whole-slide images, or whole-cell segmentation, use the Neurodesk instanseg 0.1.2 container listed under Standalone."
+    packages:
+      - { name: InstanSeg, url: https://github.com/instanseg/instanseg, role: "brightfield_nuclei U-Net backbone and post-processing algorithm (v0.1.2 / instanseg_models_v0.1.1)" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: browser WebGPU and WebAssembly inference }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Nucleus segmentation
+        title: "InstanSeg: an embedding-based instance segmentation algorithm optimized for accurate, efficient and portable cell segmentation"
+        reference: "Goldsborough T, Philps B, O'Callaghan A, Inglis F, Leplat L, Filby A, Bilen H, Bankhead P. InstanSeg: an embedding-based instance segmentation algorithm optimized for accurate, efficient and portable cell segmentation. arXiv:2408.15954. 2024."
+        doi: 10.48550/arXiv.2408.15954
+        code: https://github.com/instanseg/instanseg
+      - group: Browser runtime
+        title: ONNX Runtime
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai/
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  blastct:
+    about:
+      - "BLAST-CT segments traumatic brain injury (TBI) lesions on 3D non-contrast head CT scans in the browser using the pinned BLAST-CT v2 multi-centre DeepMedic model (blast-ct v2.1.0, checkpoint 1, Apache-2.0). Inference runs locally on WebGPU when a hardware GPU is available, or on threaded WebAssembly CPU."
+      - "Input NIfTI or DICOM scans are automatically reoriented and linearly resampled to 1 mm isotropic resolution, clamped to the [-15, 100] Hounsfield Unit brain window and linearly scaled to [-1, 1], and evaluated with non-overlapping 3D multi-scale DeepMedic patches before nearest-neighbour resampling back to native geometry."
+      - "Outputs include a native-space 4-class lesion label map — intraparenchymal haemorrhage (IPH, label 1), extra-axial haemorrhage (EAH, label 2), perilesional oedema (label 3), and intraventricular haemorrhage (IVH, label 4) — together with a native-space per-class volume table (CSV). For the 12-model ensemble or headless batch processing, use the Neurodesk blastct 2.0.0 container listed under Standalone."
+    packages:
+      - { name: BLAST-CT, url: https://github.com/biomedia-mira/blast-ct, role: "DeepMedic v2 multi-centre model (blast-ct v2.1.0, checkpoint 1) for head CT TBI lesion segmentation" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: browser WebGPU and WebAssembly inference }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D medical image viewer }
+    citations:
+      - group: Lesion segmentation
+        title: "Multiclass semantic segmentation and quantification of traumatic brain injury lesions on head CT using deep learning: an algorithm development and multicentre validation study"
+        reference: "Monteiro M, Newcombe VFJ, Mathieu F, Adatia K, Kamnitsas K, Ferrante E, Das T, Whitehouse D, Rueckert D, Menon DK, Glocker B. Multiclass semantic segmentation and quantification of traumatic brain injury lesions on head CT using deep learning: an algorithm development and multicentre validation study. The Lancet Digital Health. 2020;2(6):e314–e322."
+        doi: 10.1016/S2589-7500(20)30085-6
+        code: https://github.com/biomedia-mira/blast-ct
+      - group: Network architecture
+        title: "Efficient multi-scale 3D CNN with fully connected CRF for accurate brain lesion segmentation"
+        reference: "Kamnitsas K, Ledig C, Newcombe VFJ, Simpson JP, Kane AD, Menon DK, Rueckert D, Glocker B. Efficient multi-scale 3D CNN with fully connected CRF for accurate brain lesion segmentation. Medical Image Analysis. 2017;36:61–78."
+        doi: 10.1016/j.media.2016.10.004
+      - group: Conversion and inference
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Conversion and inference
+        title: ONNX Runtime
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai/
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  brkraw:
+    about:
+      - "BrkRaw converts Bruker BioSpin ParaVision (5.1 and 6.0.1) reconstructed 2dseq scans into NIfTI-1 volumes (.nii.gz) with privacy-scrubbed BIDS-style JSON sidecars directly in your browser, porting the JCAMP-DX, 2dseq, and coordinate-space affine engine of BrkRaw v0.5.7 (distributed under GPL-3.0-only)."
+      - "Drop a Bruker study folder or ZIP archive to inspect all available scans and reconstructions without decompressing large 2dseq binaries up front. Select a scan, reconstruction, optional slice pack, and coordinate space (Subject RAS, Scanner XYZ, or Raw Bruker) with optional subject type and position overrides."
+      - "Exported JSON sidecars automatically omit subject name, subject ID, date of birth, operator, study/acquisition dates, and UIDs. For batch BIDS conversion, DWI gradient tables (.bval/.bvec), or ParaVision 7 / 360 studies, use the Neurodesk brkraw 0.5.7 container listed under Standalone."
+    packages:
+      - { name: BrkRaw, url: https://github.com/BrkRaw/brkraw, role: "Bruker ParaVision JCAMP-DX, 2dseq, and affine conversion (v0.5.7 port, GPL-3.0-only)" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: selective in-browser ZIP archive extraction }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D medical image viewer }
+    citations:
+      - group: Bruker conversion
+        title: "BrkRaw: A modular toolkit for Bruker MRI raw-data handling"
+        reference: "Lee S-H, Devenyi GA, Ban W, Shih Y-YI. BrkRaw: A modular toolkit for Bruker MRI raw-data handling (v0.5.7). Zenodo."
+        doi: 10.5281/zenodo.3818614
+        code: https://github.com/BrkRaw/brkraw
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  simcortex:
+    packages:
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    builders: Kaveh Moradkhani developed the original SimCortex browser implementation.
+    citations:
+      - group: Cortical reconstruction
+        title: SimCortex v2
+        reference: "Moradkhani K, Bouix S. (2026). SimCortex v2: Joint Cortical Surface Reconstruction with Near-Zero Collisions and Self-Intersections. arXiv:2610.07378."
+        url: https://arxiv.org/abs/2610.07378
+      - group: Preprocessing
+        title: N4 bias field correction
+        reference: "Tustison NJ, Avants BB, Cook PA, et al. N4ITK: improved N3 bias correction. IEEE Transactions on Medical Imaging. 2010;29(6):1310–1320."
+        doi: 10.1109/TMI.2010.2046908
+      - group: Registration
+        title: ANTs
+        reference: "Avants BB, Tustison NJ, Song G, Cook PA, Klein A, Gee JC. A reproducible evaluation of ANTs similarity metric performance in brain image registration. NeuroImage. 2011;54(3):2033–2044."
+        doi: 10.1016/j.neuroimage.2010.09.025
+      - group: Template
+        title: MNI152 average template
+        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
+        doi: 10.1098/rstb.2001.0915
+      - group: Surface extraction
+        title: Marching Cubes
+        reference: "Lorensen WE, Cline HE. Marching cubes: A high resolution 3D surface construction algorithm. ACM SIGGRAPH Computer Graphics. 1987;21(4):163–169."
+        doi: 10.1145/37401.37422
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

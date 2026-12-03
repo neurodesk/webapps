@@ -236,7 +236,7 @@ apps:
     model_manifest: models/vesselboost.manifest.json
     asset_manifest_schema: scientific-assets-v1
     source: neurodesk/vesselboost-webapp@6ba7d073941744343399a039ea2609b385e5a9ff
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -263,7 +263,7 @@ apps:
     model_manifest: models/spinalcordtoolbox.manifest.json
     asset_manifest_schema: scientific-assets-v1
     source: neurodesk/spinalcordtoolbox-webapp@5135c2d95814c2fa4c90f52aa74ba91f2651c920
-    license: NOASSERTION
+    license: MIT AND LGPL-3.0-only
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -290,7 +290,7 @@ apps:
     model_manifest: apps/calmar/web/models/manifest.json
     asset_manifest_schema: pipeline-assets-v1
     source: neurodesk/calmar-webapp@646b2d9b412fd57af3ba8942cd3f83e2fced5653
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: static-html
@@ -342,7 +342,7 @@ apps:
     runtime: static-esm
     model_manifest: models/seedseg.manifest.json
     asset_manifest_schema: scientific-assets-v1
-    source: astewartau/prostate@5629326d6ae5d2a98aefe6e1946234fc212ee94c
+    source: astewartau/prostate@c60b3e4ba1b944815dbfc2cf79a71b3490aad37c
     license: MIT
     maintainers: [astewartau]
     support_status: active
@@ -370,8 +370,8 @@ apps:
     runtime: react-vite
     model_manifest: null
     asset_manifest_schema: null
-    source: astewartau/dicompare-web@753039d38213f8474e7519d0e5fab4f70380b941
-    license: NOASSERTION
+    source: astewartau/dicompare-web@a1125277d3b4af86daa18435e395d6d53d15ad60
+    license: MIT
     maintainers: [astewartau]
     support_status: active
     handoff: dicom
@@ -541,11 +541,11 @@ apps:
   - id: zarro
     path: zarro
     catalog: microscopy
-    also_in: [preclinical]
+    also_in: [neuro, preclinical]
     title: ZARRo
     description: Stream, view and measure large OME-Zarr images.
     categories: [visualization]
-    keywords: [OME-Zarr, Zarr, microscopy, DANDI, multiscale, streaming, measurement, large volumes]
+    keywords: [OME-Zarr, Zarr, microscopy, DANDI, histology, NextBrain, multiscale, streaming, measurement, large volumes]
     anatomy: [any]
     modalities: [microscopy]
     inputs: [ome-zarr]
@@ -663,7 +663,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@7b2754ae1958356ea688015d4514958e450144b3
-    license: NOASSERTION
+    license: BSD-2-Clause AND BSD-3-Clause
     maintainers: [neurodesk]
     support_status: active
     handoff: dicom
@@ -792,7 +792,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@7b2754ae1958356ea688015d4514958e450144b3
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: active
     shell: imaging-workspace
@@ -896,7 +896,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     handoff: dicom
@@ -975,7 +975,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
@@ -1028,7 +1028,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
@@ -1053,7 +1053,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: Apache-2.0
+    license: GPL-3.0-or-later
     maintainers: [neurodesk]
     support_status: experimental
     handoff: none
@@ -1081,7 +1081,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: Apache-2.0 AND BSD-3-Clause
+    license: Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0
     maintainers: [neurodesk]
     support_status: experimental
     handoff: dicom
@@ -1294,7 +1294,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     handoff: none
@@ -1426,7 +1426,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: NOASSERTION
+    license: MIT
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
@@ -1990,6 +1990,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
+      hardware_gpu: true
       release: false
   - id: brainchomp
     path: brainchomp
@@ -2147,3 +2148,211 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: vesselcharter
+    path: vesselcharter
+    catalog: neuro
+    title: VesselCharter
+    description: Measure vessel diameter, branching and tortuosity in 3D.
+    categories: [quantitative-mri]
+    keywords: [blood vessels, vasculature, angiography, diameter, branching, tortuosity, skeleton, centerline, VesselBoost, VesselCharter]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: laynii
+    path: laynii
+    catalog: neuro
+    title: LayNii
+    description: Compute cortical layers and laminar profiles with LayNii.
+    categories: [functional-imaging]
+    keywords: [layer-fMRI, laminar, cortical layers, equivolume, equidistant, cortical depth, thickness, profile, 7T, LayNii]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [nifti, dicom]
+    hardware: cpu
+    handoff: none
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: BSD-3-Clause
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: aurora
+    path: aurora
+    catalog: neuro
+    title: AURORA
+    description: Segment brain metastases on T1c MRI with AURORA.
+    categories: [segmentation, lesion-mapping]
+    keywords: [brain metastasis, metastases, lesion, oncology, segmentation, BraTS-MET, AURORA, BrainLesion, T1c, MONAI]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [nifti]
+    hardware: webgpu-optional
+    handoff: none
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/aurora.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: openads
+    path: openads
+    catalog: neuro
+    title: OpenADS
+    description: Segment acute stroke on DWI/PWI with radiological reports.
+    categories: [segmentation, lesion-mapping]
+    keywords: [stroke, acute stroke, ischemic stroke, DWI, ADC, PWI, TTP, hypoperfusion, penumbra, ASPECTS, arterial territory, OpenADS, DAGMNet, StrokeView, StrokeFAIR]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/openads.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: JHU-Non-Profit-Research
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: instanseg
+    path: instanseg
+    catalog: microscopy
+    title: InstanSeg
+    description: Segment nuclei in brightfield histology with InstanSeg.
+    categories: [segmentation]
+    keywords: [InstanSeg, nucleus segmentation, nuclei, instance segmentation, histology, brightfield, H&E, pathology, microscopy, OME-TIFF, deep learning]
+    anatomy: [any]
+    modalities: [microscopy]
+    inputs: [tiff]
+    hardware: webgpu-optional
+    handoff: none
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/instanseg.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: blastct
+    path: blastct
+    catalog: neuro
+    title: BLAST-CT
+    description: Segment TBI lesions on head CT with BLAST-CT.
+    categories: [segmentation, lesion-mapping]
+    keywords: [head CT, traumatic brain injury, TBI, haemorrhage, hemorrhage, IPH, EAH, IVH, oedema, edema, lesion, DeepMedic, BLAST-CT]
+    anatomy: [brain]
+    modalities: [ct]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/blastct.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: brkraw
+    path: brkraw
+    catalog: preclinical
+    title: BrkRaw
+    description: Convert Bruker ParaVision MRI studies to NIfTI.
+    categories: [conversion]
+    keywords: [Bruker, BioSpin, ParaVision, 2dseq, JCAMP-DX, preclinical, rodent, NIfTI, conversion, BIDS, BrkRaw]
+    anatomy: [any]
+    modalities: [mri]
+    inputs: [paravision]
+    hardware: cpu
+    handoff: none
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: GPL-3.0-only
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: simcortex
+    path: simcortex
+    catalog: neuro
+    title: SimCortex
+    description: Joint cortical surface reconstruction from T1-weighted MRI.
+    categories: [surfaces]
+    keywords: [cortex, cortical surfaces, white matter, pial, MRI, reconstruction, deep learning]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti, mgz]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/simcortex.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: Kaveh-Moradkhani/SimCortex-WebApp@f2bf33d1fe616e1b1dace67078ee15048e51c9f0
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

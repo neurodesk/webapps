@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "consumers": {
-    "ants": {},
+    "ants": { "ids": ["mni152-fsl-t1-1mm-brain", "mni152-fsl-t1-1mm", "icbm152-avg152-t1-2mm"] },
     "browserqc": { "ids": ["icbm152-avg152-t1-2mm"] },
     "deface": { "ids": ["icbm152-avg152-t1-2mm"] },
-    "edgereg": {},
-    "elastix": { "dimensionality": 3 },
-    "fireants": {},
-    "greedy": {},
-    "syncro": { "ids": ["mni152-fsl-t1-1mm-brain"] }
+    "edgereg": { "ids": ["mni152-fsl-t1-1mm-brain", "mni152-fsl-t1-1mm", "icbm152-avg152-t1-2mm"] },
+    "elastix": { "ids": ["mni152-fsl-t1-1mm-brain", "mni152-fsl-t1-1mm", "icbm152-avg152-t1-2mm"], "dimensionality": 3 },
+    "fireants": { "ids": ["mni152-fsl-t1-1mm-brain", "mni152-fsl-t1-1mm", "icbm152-avg152-t1-2mm"] },
+    "greedy": { "ids": ["mni152-fsl-t1-1mm-brain", "mni152-fsl-t1-1mm", "icbm152-avg152-t1-2mm"] },
+    "syncro": { "ids": ["mni152-2009c-t1-1mm-brain"] }
   },
   "templates": [
     {
@@ -72,6 +72,27 @@
         "title": "ICBM152 linear average template",
         "reference": "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322.",
         "doi": "10.1098/rstb.2001.0915"
+      }
+    },
+    {
+      "id": "mni152-2009c-t1-1mm-brain",
+      "label": "MNI152NLin2009cAsym T1 1 mm brain (MNI)",
+      "space": "MNI152NLin2009cAsym",
+      "modality": "T1w",
+      "brainExtracted": true,
+      "dimensionality": 3,
+      "dims": [193, 229, 193],
+      "spacingMm": [1, 1, 1],
+      "filename": "tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+      "bytes": 3388655,
+      "sha256": "0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309",
+      "license": "McConnell Brain Imaging Centre permissive notice",
+      "licenseUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/LICENSE",
+      "citation": {
+        "title": "MNI152NLin2009cAsym",
+        "reference": "Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL. Unbiased average age-appropriate atlases for pediatric studies. NeuroImage. 2011;54(1):313–327.",
+        "doi": "10.1016/j.neuroimage.2010.07.033"
       }
     }
   ]

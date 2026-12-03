@@ -55,7 +55,7 @@ test('a lesion off the atlas grid is refused with advice, not answered', async (
   await page.locator('#imageInput').setInputFiles({ name: 'wrong_grid.nii.gz', mimeType: 'application/gzip', buffer: wrong });
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
   await page.locator('#runButton').click();
-  await expect(page.locator('#statusText')).toContainText('SYNcro', { timeout: 300_000 });
+  await expect(page.locator('#statusText')).toContainText('MNI152NLin6Asym', { timeout: 300_000 });
   await expect(page.locator('#statusText')).toHaveClass(/error/);
   await expect(page.locator('#saveButton')).toBeDisabled();
 });

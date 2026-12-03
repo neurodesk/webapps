@@ -138,8 +138,8 @@
       "version": "0.1.2",
       "target": "syncro-registration/0.1.2",
       "deduplicate": true,
-      "consumers": ["ants", "syncro"],
-      "reason": "Share the ANTs SyN registration binary of packages/registration used by ANTs and SYNcro while each app keeps the pthread module inside its service-worker scope; the module finds the binary through its static new URL(\"syncro-registration.wasm\").",
+      "consumers": ["ants", "openads", "syncro"],
+      "reason": "Share the ANTs SyN registration binary of packages/registration used by ANTs, OpenADS and SYNcro while each app keeps the pthread module inside its service-worker scope; the module finds the binary through its static new URL(\"syncro-registration.wasm\").",
       "files": [
         {
           "name": "syncro-registration.wasm",
@@ -154,9 +154,9 @@
       "version": "1.4.20260909",
       "target": "niimath/1.4.20260909",
       "deduplicate": true,
-      "consumers": ["brain2print", "edgereg", "synthseg", "topofit"],
+      "consumers": ["brain2print", "edgereg", "synthseg"],
       "match_by": "sha256",
-      "reason": "Share the @niivue/niimath 1.4.20260909 binary used by brain2print, EdgeReg, SynthSeg and TopoFit; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
+      "reason": "Share the @niivue/niimath 1.4.20260909 binary used by brain2print, EdgeReg and SynthSeg; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
       "files": [
         {
           "name": "niimath.wasm",
@@ -188,9 +188,9 @@
       "version": "1.4.20261114",
       "target": "niimath/1.4.20261114",
       "deduplicate": true,
-      "consumers": ["dwi2trx", "noddi"],
+      "consumers": ["dwi2trx", "noddi", "topofit"],
       "match_by": "sha256",
-      "reason": "Share the @niivue/niimath 1.4.20261114 binary used by DWI2TRX and NODDI; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
+      "reason": "Share the @niivue/niimath 1.4.20261114 binary used by DWI2TRX, NODDI and TopoFit; each app keeps the single-threaded niimath module in its own worker bundle, which names the binary in a static new URL.",
       "files": [
         {
           "name": "niimath.wasm",
@@ -399,7 +399,7 @@
       "version": "0.38.0",
       "target": "ngff-codecs/0.38.0",
       "deduplicate": true,
-      "consumers": ["elastix", "lightsheet-atlas", "omezarr-convert", "stitching", "surfannotate"],
+      "consumers": ["elastix", "lightsheet-atlas", "omezarr-convert", "simcortex", "stitching", "surfannotate"],
       "match_by": "sha256",
       "reason": "Identical Blosc and Zstd codec chunks shared by microscopy apps; embedded WASM stays with its loader.",
       "files": [

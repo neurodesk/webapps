@@ -92,5 +92,6 @@ option.
 
 ## Licensing
 
-Imported application source and converted SCT model weights keep their
-NOASSERTION status; this package is UNLICENSED, not newly licensed. See `NOTICE`.
+The application and package source are MIT licensed (`LICENSE`). Converted
+upstream SCT model weights keep their manifest provenance and upstream release
+licenses; see `NOTICE` and `model.manifest.json`.

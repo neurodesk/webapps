@@ -1,10 +1,11 @@
 name: quality
 
-# Correctness lint, unused code, dependency boundaries and mutation testing,
-# one run per event. Each job keeps the events its former workflow ran on
-# (test/ci-policy.test.mjs): the first three on pull requests and main pushes,
-# mutation testing on pull requests (smoke) and weekly (every module), and
-# the concurrency group and cancellation rule its former workflow had.
+# Correctness lint, unused code, dependency boundaries, mutation testing and
+# weekly maintainability triage, one run per event. Each job keeps the events
+# its former workflow ran on (test/ci-policy.test.mjs): the first three on pull
+# requests and main pushes, mutation testing on pull requests (smoke) and weekly
+# (every module), maintainability report-only on weekly schedule and dispatch,
+# and the concurrency group and cancellation rule each job requires.
 
 on:
   pull_request:
@@ -44,7 +45,7 @@ jobs:
     concurrency:
       group: unused-code-${{ github.ref }}
       cancel-in-progress: true
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: github.event_name != 'schedule' && github.event.action != 'converted_to_draft'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -112,4 +113,30 @@ jobs:
           name: mutation-quality
           path: quality-artifacts/mutations/
           if-no-files-found: error
+          retention-days: 14
+
+  maintainability:
+    concurrency:
+      group: maintainability-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm quality:maintainability
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: maintainability
+          path: quality-artifacts/maintainability/
+          if-no-files-found: warn
           retention-days: 14

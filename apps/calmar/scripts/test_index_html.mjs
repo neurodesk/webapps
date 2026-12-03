@@ -137,7 +137,12 @@ assert.deepEqual(
   const options = Array.from($('#atlasSelect').options);
   assert.deepEqual(
     options.map(option => [option.value, option.textContent, option.selected]),
-    [['schaefer400', 'Schaefer 400 parcels', true], ['harvardoxford', 'Harvard–Oxford cortical + subcortical (direct overlap)', false], ['yeo7', 'Yeo 7 networks', false]]
+    [
+      ['schaefer400', 'Schaefer 400 parcels', true],
+      ['harvardoxford', 'Harvard–Oxford cortical + subcortical (direct overlap)', false],
+      ['arterial', 'Arterial territories (Liu et al., 2023; direct overlap)', false],
+      ['yeo7', 'Yeo 7 networks', false]
+    ]
   );
 }
 
@@ -508,6 +513,9 @@ globalThis.fetch = async url => {
   if (target === 'build-info.json') {
     return { ok: true, json: async () => ({ sha: 'abc1234', branch: 'feature/x', dirty: false }) };
   }
+  if (target === './models/manifest.json') {
+    return { ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, 'web/models/manifest.json'), 'utf8')) };
+  }
   return { ok: false, status: 404, json: async () => ({}) };
 };
 globalThis.Worker = class {
@@ -531,10 +539,29 @@ const fire = (id, type) => document.getElementById(id).dispatchEvent(new dom.win
   assert.match(text($('#technicalConsoleOutput')), /Ready\.$/, 'the technical log reports readiness');
   assert.equal(text($('#appVersion')), `v${VERSION} (abc1234, feature/x)`, 'header version label');
   assert.equal(text($('#aboutAppVersion')), `v${VERSION} (abc1234, feature/x)`, 'About version label');
+  const kbEntry = app.manifest.annotationAssets.find(asset => asset.id === 'aphasia-kb');
+  const draftsEntry = app.manifest.annotationAssets.find(asset => asset.id === 'aphasia-kb-drafts');
+  const expectedNote = entry => `Knowledge base ${entry.kbSourceCommit.slice(0, 7)} · digest ${entry.kbContentDigest} · exported ${entry.kbExportedOn}`;
+  assert.equal(text($('#kbVersionNote')), expectedNote(kbEntry));
+  assert.equal($('#kbVersionNote').hidden, false);
+  assert.equal($('#kbVersionNote').previousElementSibling.id, 'kbEvidenceSelect');
+  assert.equal(text($('#aboutKbVersion')), `${kbEntry.kbCommit}, exported ${kbEntry.kbExportedOn}`);
+  assert.equal(text($('#aboutKbSource')), `commit ${kbEntry.kbSourceCommit.slice(0, 7)} · digest ${kbEntry.kbContentDigest}`);
+  assert.equal($('#aboutKbSource a').href, `${kbEntry.kbRepository}/commit/${kbEntry.kbSourceCommit}`);
+  assert.equal($('#aboutKbSource a').rel, 'noopener noreferrer');
+  for (const [evidence, entry] of [['drafts', draftsEntry], ['off', null], ['approved', kbEntry]]) {
+    $('#kbEvidenceSelect').value = evidence;
+    fire('kbEvidenceSelect', 'change');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(text($('#kbVersionNote')), entry ? expectedNote(entry) : '');
+    assert.equal($('#kbVersionNote').hidden, !entry);
+    assert.equal($('#aboutKbSource').querySelectorAll('a').length, 1);
+  }
+  assert.equal(fetched.filter(url => url === './models/manifest.json').length, 1);
   const selector = $('#stepLoadSection .section-content').firstElementChild;
   assert.equal(selector.tagName.toLowerCase(), 'nd-example-selector', 'the example selector leads the input section');
   assert.equal($('#atlasSelect').value, 'schaefer400');
-  assert.equal($('#atlasSelect').options.length, 3, 'atlas options are not duplicated at boot');
+  assert.equal($('#atlasSelect').options.length, 4, 'atlas options are not duplicated at boot');
   assert.equal(app.registrationQcMode, 'mni', 'QC view starts from the selected option');
   assert.equal(text($('#registrationBlendLabel')), '50% patient');
   const slider = $('#networkThresholdValue');

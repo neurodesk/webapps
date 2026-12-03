@@ -3,6 +3,7 @@
   "version": "0.7.20261124",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "Browser-based prostate fiducial marker segmentation.",
   "scripts": {
     "vendor": "node ../../scripts/vendor-components.mjs && node scripts/stage-pipeline.mjs",

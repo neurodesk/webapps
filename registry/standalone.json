@@ -2793,7 +2793,7 @@
           "label": "relion 5.1.1 (20261107)",
           "url": "https://hub.docker.com/r/vnmd/relion_5.1.1",
           "dockerImage": "vnmd/relion_5.1.1:20261107",
-          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/relion_5.1.1_20261107.simg",
+          "apptainerUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f43c3cdab8ba43352f7774879016da5fdce65ae3/cryo-em/relion-image/relion_5.1.1.sif",
           "apptainerName": "relion_5.1.1_20261107"
         }
       ],
@@ -3366,6 +3366,118 @@
         }
       ],
       "containers": []
+    },
+    "vesselcharter": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "laynii": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "laynii",
+          "label": "laynii 2.10.0 (20261012)",
+          "url": "https://hub.docker.com/r/vnmd/laynii_2.10.0",
+          "dockerImage": "vnmd/laynii_2.10.0:20261012",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/laynii_2.10.0_20261012.simg",
+          "apptainerName": "laynii_2.10.0_20261012"
+        }
+      ]
+    },
+    "aurora": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "brainles-aurora",
+          "label": "brainles-aurora 0.2.7 (20261024)",
+          "url": "https://hub.docker.com/r/vnmd/brainles-aurora_0.2.7",
+          "dockerImage": "vnmd/brainles-aurora_0.2.7:20261024",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/brainles-aurora_0.2.7_20261024.simg",
+          "apptainerName": "brainles-aurora_0.2.7_20261024"
+        }
+      ]
+    },
+    "openads": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "instanseg": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "instanseg",
+          "label": "instanseg 0.1.2 (20261125)",
+          "url": "https://hub.docker.com/r/vnmd/instanseg_0.1.2",
+          "dockerImage": "vnmd/instanseg_0.1.2:20261125",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/instanseg_0.1.2_20261125.simg",
+          "apptainerName": "instanseg_0.1.2_20261125"
+        }
+      ]
+    },
+    "blastct": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "blastct",
+          "label": "blastct 2.0.0 (20260512)",
+          "url": "https://hub.docker.com/r/vnmd/blastct_2.0.0",
+          "dockerImage": "vnmd/blastct_2.0.0:20260512",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/blastct_2.0.0_20260512.simg",
+          "apptainerName": "blastct_2.0.0_20260512"
+        }
+      ]
+    },
+    "brkraw": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "brkraw",
+          "label": "brkraw 0.5.7 (20261012)",
+          "url": "https://hub.docker.com/r/vnmd/brkraw_0.5.7",
+          "dockerImage": "vnmd/brkraw_0.5.7:20261012",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/brkraw_0.5.7_20261012.simg",
+          "apptainerName": "brkraw_0.5.7_20261012"
+        }
+      ]
+    },
+    "simcortex": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "simcortex",
+          "label": "SimCortex 2.0.0 Python/CUDA reference (20261127)",
+          "url": "https://github.com/neurodesk/neurocontainers/pull/3982",
+          "dockerImage": "ghcr.io/neurodesk/simcortex:2.0.0_20261127",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/simcortex_2.0.0_20261127.simg",
+          "apptainerName": "simcortex_2.0.0_20261127",
+          "digest": "sha256:09da086a8ecd545fd1b6b5678239ef152ff0ed2b9a66268339418b734633811b",
+          "dockerLabel": "Neurocontainers release"
+        }
+      ]
     }
   }
 }

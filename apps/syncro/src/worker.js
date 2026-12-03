@@ -89,12 +89,14 @@ self.onmessage = async ({ data: job }) => {
     // returns the decompressed NIfTI. Both representations are independently pinned.
     const templateHash = await sha(template);
     const templateRepresentations = {
-      '32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212': 3219212,
-      '18576c0190c0f6496f3d4a6bf40cfd6e9cddb4b6eaa8517bb0af2b88ff67c0c5': 14442416,
+      '0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309': 3388655,
+      '252adebe8d17287d9d87ec7fe1f46ff2f4ae4d829558729595105d157d5b755a': 17060394,
     };
     if (templateRepresentations[templateHash] !== template.byteLength) throw new Error('MNI template checksum mismatch.');
     const files = new Files();
-    const templatePath = template[0] === 0x1f && template[1] === 0x8b ? 'template/MNI152_T1_1mm_brain.nii.gz' : 'template/MNI152_T1_1mm_brain.nii';
+    const templatePath = template[0] === 0x1f && template[1] === 0x8b
+      ? 'template/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz'
+      : 'template/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii';
     files.put(templatePath, template);
     const place = (file) => {
       if (!file) return undefined;

@@ -102,6 +102,6 @@ test('a lesion off the atlas grid is refused with the app advice and the core re
   assert.ok(refusal, 'the wrong grid was answered');
   const [advice, reason] = refusal.message.split('\n');
   assert.equal(advice, gridAdvice({ dim: [182, 218, 182] }));
-  assert.equal(advice, 'Not on the 182 × 218 × 182 MNI152 grid; normalize it with SYNcro first.');
+  assert.equal(advice, 'Not on the 182 × 218 × 182 MNI152NLin6Asym grid; register it to the MNI152NLin6Asym 1 mm template first.');
   assert.match(reason, /grid|dim|sto_xyz/i);
 });

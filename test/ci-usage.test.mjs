@@ -49,9 +49,54 @@ test('a run still going when the report is made counts up to then', () => {
   const runs = [run({ status: 'completed' }), run({ status: 'completed' }), running];
   const usage = summarizeUsage(runs, new Map(largeRunCandidates(runs, until).map((each) => [each.id, LARGE_RUN_JOBS])), until);
   assert.match(budgetFindings(usage)[0], /^feature started 3 whole-catalogue ci runs/);
-  assert.deepEqual(usage.largeRuns[0].runs.at(-1), { id: running.id, sha: running.head_sha.slice(0, 9), conclusion: 'in_progress', jobs: LARGE_RUN_JOBS, wallMinutes: 120 });
+  assert.deepEqual(usage.largeRuns[0].runs.at(-1), { id: running.id, sha: running.head_sha.slice(0, 9), conclusion: 'in_progress', jobs: LARGE_RUN_JOBS, wallMinutes: 120, withoutPriorPassingRun: true });
   // One that only just started has done no work yet.
   assert.deepEqual(largeRunCandidates([run({ status: 'queued', conclusion: null, run_started_at: '2026-11-10T11:59:00Z' })], until), []);
+});
+
+test('over-budget findings report whole-catalogue runs started without a prior passing draft ci run on that head', () => {
+  const shaA = 'a'.repeat(40);
+  const shaB = 'b'.repeat(40);
+  const shaC = 'c'.repeat(40);
+  const draftPass = run({ head_sha: shaA, head_repository: 'neurodesk/webapps', pull_requests: [996], created_at: '2026-11-10T09:00:00Z', run_started_at: '2026-11-10T09:00:00Z', updated_at: '2026-11-10T09:08:00Z', conclusion: 'success' });
+  const draftCancelled = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T10:00:00Z', run_started_at: '2026-11-10T10:00:00Z', updated_at: '2026-11-10T10:00:30Z', conclusion: 'cancelled' });
+  const draftFailed = run({ head_sha: shaC, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T11:00:00Z', run_started_at: '2026-11-10T11:00:00Z', updated_at: '2026-11-10T11:06:00Z', conclusion: 'failure' });
+  // Empty pull_requests on the ready run still matches the draft pass via head_repository + head_branch.
+  const readyA = run({ head_sha: shaA, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T09:10:00Z', run_started_at: '2026-11-10T09:10:00Z', updated_at: '2026-11-10T10:40:00Z', conclusion: 'success' });
+  const readyB = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T10:00:20Z', run_started_at: '2026-11-10T10:00:20Z', updated_at: '2026-11-10T11:30:00Z', conclusion: 'success' });
+  const readyC = run({ head_sha: shaC, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T11:10:00Z', run_started_at: '2026-11-10T11:10:00Z', updated_at: '2026-11-10T12:40:00Z', conclusion: 'success' });
+  const counts = new Map([
+    [draftPass.id, 10],
+    [draftCancelled.id, 1],
+    [draftFailed.id, 10],
+    [readyA.id, LARGE_RUN_JOBS],
+    [readyB.id, LARGE_RUN_JOBS],
+    [readyC.id, LARGE_RUN_JOBS],
+  ]);
+  const usage = summarizeUsage([draftPass, draftCancelled, draftFailed, readyA, readyB, readyC], counts);
+  assert.deepEqual(usage.largeRuns[0].runs.map((each) => each.withoutPriorPassingRun), [false, true, true]);
+  const [finding] = budgetFindings(usage);
+  assert.match(finding, /^neurodesk\/webapps:feature started 3 whole-catalogue ci runs \(budget 2\): 2 of 3 started without a prior passing draft ci run visible on that head in this window;/);
+
+  // Re-readying the same head after a passing whole-catalogue run does not count as draft validation.
+  const secondReadyB = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T12:00:00Z', run_started_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T13:30:00Z', conclusion: 'success' });
+  const sameHead = summarizeUsage([readyB, secondReadyB], new Map([[readyB.id, LARGE_RUN_JOBS], [secondReadyB.id, LARGE_RUN_JOBS]]));
+  assert.deepEqual(sameHead.largeRuns[0].runs.map((each) => each.withoutPriorPassingRun), [true, true]);
+
+  // Distinct known PR numbers on the same branch/SHA do not satisfy each other.
+  const otherPrDraft = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [995], created_at: '2026-11-10T09:00:00Z', run_started_at: '2026-11-10T09:00:00Z', updated_at: '2026-11-10T09:08:00Z', conclusion: 'success' });
+  const thisPrReady = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [996], created_at: '2026-11-10T09:10:00Z', run_started_at: '2026-11-10T09:10:00Z', updated_at: '2026-11-10T10:40:00Z', conclusion: 'success' });
+  const distinctPrs = summarizeUsage([otherPrDraft, thisPrReady], new Map([[otherPrDraft.id, 10], [thisPrReady.id, LARGE_RUN_JOBS]]));
+  assert.deepEqual(distinctPrs.largeRuns[0].runs.map((each) => each.withoutPriorPassingRun), [true]);
+
+  // When every whole-catalogue run followed a passing draft run on its head, omit the missing-draft clause.
+  const passB = run({ head_sha: shaB, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T09:50:00Z', run_started_at: '2026-11-10T09:50:00Z', updated_at: '2026-11-10T09:58:00Z', conclusion: 'success' });
+  const passC = run({ head_sha: shaC, head_repository: 'neurodesk/webapps', pull_requests: [], created_at: '2026-11-10T11:00:00Z', run_started_at: '2026-11-10T11:00:00Z', updated_at: '2026-11-10T11:08:00Z', conclusion: 'success' });
+  const allValidated = summarizeUsage([draftPass, passB, passC, readyA, readyB, readyC], new Map([[draftPass.id, 10], [passB.id, 10], [passC.id, 10], [readyA.id, LARGE_RUN_JOBS], [readyB.id, LARGE_RUN_JOBS], [readyC.id, LARGE_RUN_JOBS]]));
+  assert.deepEqual(allValidated.largeRuns[0].runs.map((each) => each.withoutPriorPassingRun), [false, false, false]);
+  const [validatedFinding] = budgetFindings(allValidated);
+  assert.doesNotMatch(validatedFinding, /without a prior passing draft ci run/);
+  assert.match(validatedFinding, /^neurodesk\/webapps:feature started 3 whole-catalogue ci runs \(budget 2\): wait for draft ci and quality checks to pass/);
 });
 
 test('pull requests are told apart by number, and forks by repository', () => {
@@ -76,7 +121,7 @@ test('the report lists the runs behind each finding', () => {
   const usage = usageOf(runs);
   const text = usageMarkdown(usage, budgetFindings(usage), { since: 'a', until: 'b' });
   assert.match(text, /### Over budget\n\n- feature started 3/);
-  assert.match(text, /- feature: .*\(100 jobs, 30 min, cancelled\)/);
+  assert.match(text, new RegExp(`- feature: .*run ${runs[2].id} ${runs[2].head_sha.slice(0, 9)} \\(100 jobs, 30 min, cancelled\\)`));
   assert.match(text, /\| ci \| pull_request \| 3 \| 3 \| 1 \| 90 \|/);
   assert.match(usageMarkdown(usageOf([]), [], { since: 'a', until: 'b' }), /### Inside every budget/);
 });

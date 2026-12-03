@@ -8,6 +8,7 @@ export const WORKFLOW_STARTUP_HEADROOM_MS = 2 * 60 * 1000;
 // Standalone dialog checks so long multi-stage CPU pipelines are not killed early.
 export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({
   ants: 22 * 60 * 1000,
+  aurora: 34 * 60 * 1000,
   brain2print: 22 * 60 * 1000,
   brainqcnet: 19 * 60 * 1000,
   degibbs: 16 * 60 * 1000,
@@ -28,6 +29,7 @@ export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({
   samsrf: 36 * 60 * 1000,
   sdc: 16 * 60 * 1000,
   seedseg: 14 * 60 * 1000,
+  simcortex: 45 * 60 * 1000,
   spinalcordtoolbox: 14 * 60 * 1000,
   syncro: 32 * 60 * 1000,
   topofit: 17 * 60 * 1000,

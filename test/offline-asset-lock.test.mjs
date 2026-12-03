@@ -41,3 +41,19 @@ test('every locked URL a bundle needs has a lock entry, except ones built from t
   }
   assert.deepEqual(missing, []);
 });
+
+test('each remote source integrity constraint matches the shared lock record', () => {
+  const drift = [];
+  for (const [id, entries] of Object.entries(sources.apps)) {
+    for (const source of entries) {
+      if (source.path) continue;
+      const url = canonicalUrl(source.url);
+      for (const field of ['sha256', 'bytes']) {
+        if (source[field] !== undefined && source[field] !== lock.assets[url]?.[field]) {
+          drift.push({ app: id, url, field, source: source[field], locked: lock.assets[url]?.[field] });
+        }
+      }
+    }
+  }
+  assert.deepEqual(drift, []);
+});
