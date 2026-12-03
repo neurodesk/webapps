@@ -13,31 +13,31 @@ export function assertDims(dims) {
   }
 }
 
+const AXIS_ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+
+/**
+ * Which voxel axis runs along each of right, anterior and superior, and whether it
+ * runs backwards. The axes are matched by their direction, not by how far one voxel
+ * moves: with 5 mm slices tilted 19 degrees, one step along the slice axis moves
+ * further front-to-back than one step along the in-plane axis, yet the slice axis is
+ * the up-down one.
+ */
 export function getOrientationTransform(affine) {
-  const mat = [
-    [affine[0][0], affine[0][1], affine[0][2]],
-    [affine[1][0], affine[1][1], affine[1][2]],
-    [affine[2][0], affine[2][1], affine[2][2]]
-  ];
-  const perm = [0, 0, 0];
-  const flip = [false, false, false];
-  const used = [false, false, false];
-  for (let outAxis = 0; outAxis < 3; outAxis++) {
-    let bestAxis = -1;
-    let bestValue = -1;
-    for (let inAxis = 0; inAxis < 3; inAxis++) {
-      if (used[inAxis]) continue;
-      const value = Math.abs(mat[outAxis][inAxis]);
-      if (value > bestValue) {
-        bestValue = value;
-        bestAxis = inAxis;
-      }
+  const directions = [0, 1, 2].map((axis) => {
+    const column = [affine[0][axis], affine[1][axis], affine[2][axis]];
+    const length = Math.hypot(column[0], column[1], column[2]);
+    return length > 0 ? column.map(value => value / length) : column;
+  });
+  let perm = AXIS_ORDERS[0];
+  let best = -1;
+  for (const order of AXIS_ORDERS) {
+    const agreement = Math.abs(directions[order[0]][0]) + Math.abs(directions[order[1]][1]) + Math.abs(directions[order[2]][2]);
+    if (agreement > best + 1e-9) {
+      best = agreement;
+      perm = order;
     }
-    perm[outAxis] = bestAxis;
-    flip[outAxis] = mat[outAxis][bestAxis] < 0;
-    used[bestAxis] = true;
   }
-  return { perm, flip };
+  return { perm: [...perm], flip: perm.map((axis, world) => directions[axis][world] < 0) };
 }
 
 export function orientToRAS(data, dims, perm, flip, OutputCtor = data.constructor) {

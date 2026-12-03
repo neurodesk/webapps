@@ -855,6 +855,43 @@ for (const script of $$('script')) {
 }
 assert.equal($('[data-cf-beacon]'), null, 'no Cloudflare beacon attribute');
 
+// Policy: every package the page's own scripts import by name is in the page's import map.
+// Node resolves these names through the workspace, so only a browser fails without the entry.
+{
+  const imports = JSON.parse($('script[type="importmap"]').textContent).imports;
+  const scripts = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (/\.m?js$/.test(entry.name)) scripts.push(file);
+    }
+  };
+  walk(path.join(ROOT, 'web/js'));
+  const named = new Map();
+  for (const file of scripts) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](@[^'"]+)['"]/g)) {
+      if (!named.has(match[1])) named.set(match[1], path.relative(ROOT, file));
+    }
+  }
+  assert.ok(named.has('@neurodesk/calmar/ct'), 'the scan finds the imports it is there to check');
+  assert.deepEqual(
+    [...named].filter(([name]) => !(name in imports)).map(([name, file]) => `${name} (${file})`),
+    [],
+    'a package imported by name must be in the import map of index.html'
+  );
+  for (const [name, target] of Object.entries(imports)) {
+    const module = name.match(/^@neurodesk\/calmar\/(.+)$/)?.[1];
+    if (!module) continue;
+    assert.equal(target, `./vendor/calmar/src/${module}.js`, `${name} maps to its staged file`);
+    assert.ok(
+      fs.existsSync(path.join(ROOT, '../../packages/calmar/src', `${module}.js`)),
+      `${name} names a module of the package`
+    );
+  }
+}
+
 // Policy: the app hardcodes no colour scheme and draws no dialog element.
 assert.equal($('dialog'), null, 'dialogs come from the shared shell, not <dialog> markup');
 
