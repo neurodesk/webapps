@@ -354,19 +354,21 @@ export class CortexViewer {
     }
     if (this.state.view === "slices") this.attachVolumes();
 
-    await this.nv.loadMeshes(
-      meshes.map(([sid, key], i) => ({
-        url: this.entries.get(key)!.filename,
-        buffer: meshBufs[i]!.slice(0),
-        rgba255: hexToRgba255(this.state.surfaces[sid].color),
-        opacity: this.state.surfaceOpacity,
-        visible: this.state.surfaces[sid].visible,
-      })),
-    );
-    meshes.forEach(([sid], i) => {
-      const m = this.nv.meshes[i];
-      if (m) this.meshIds.set(sid, m.id);
-    });
+    if (meshes.length > 0) {
+      await this.nv.loadMeshes(
+        meshes.map(([sid, key], i) => ({
+          url: this.entries.get(key)!.filename,
+          buffer: meshBufs[i]!.slice(0),
+          rgba255: hexToRgba255(this.state.surfaces[sid].color),
+          opacity: this.state.surfaceOpacity,
+          visible: this.state.surfaces[sid].visible,
+        })),
+      );
+      meshes.forEach(([sid], i) => {
+        const m = this.nv.meshes[i];
+        if (m) this.meshIds.set(sid, m.id);
+      });
+    }
     if (seq !== this.loadSeq) return;
     this.loadedSpace = space;
     this.applyAll();
@@ -391,12 +393,13 @@ export class CortexViewer {
     if (!key) throw new Error(`no ${layer} volume in ${space}`);
     const buf = await this.buffer(key);
     const name = this.entries.get(key)!.filename;
+    const v = this.state.volumes[layer];
     // Niivue.loadVolumes (0.69) ignores the `buffer` option; load through a File instead.
     return NVImage.loadFromFile({
       file: new File([buf], name),
       name,
       colormap: layer === "ribbon" ? "warm" : "gray",
-      opacity: 0,
+      opacity: v.visible ? v.opacity : 0,
       ...(layer === "ribbon" ? { cal_min: 0.5, cal_max: 1 } : {}),
     });
   }
@@ -423,7 +426,6 @@ export class CortexViewer {
   }
 
   private applyAll(): void {
-    for (const layer of this.images.keys()) this.applyVolume(layer);
     this.nv.setAtlasOutline(this.state.segOutline ? 1 : 0);
     for (const sid of SURFACES) this.applySurface(sid);
     this.applyView();
@@ -436,7 +438,8 @@ export class CortexViewer {
     const idx = this.nv.volumes.indexOf(img);
     if (idx < 0) return;
     const v = this.state.volumes[layer];
-    this.nv.setOpacity(idx, v.visible ? v.opacity : 0);
+    const nextOpacity = v.visible ? v.opacity : 0;
+    if (img.opacity !== nextOpacity) this.nv.setOpacity(idx, nextOpacity);
     this.updateColorbar();
   }
 
@@ -467,19 +470,27 @@ export class CortexViewer {
 
   /** Show/hide a volume layer; loads it the first time it is shown. */
   async setVolume(layer: VolumeLayer, patch: Partial<{ visible: boolean; opacity: number }>): Promise<void> {
-    Object.assign(this.state.volumes[layer], patch);
+    const prev = this.state.volumes[layer];
+    const nextVisible = patch.visible ?? prev.visible;
+    const nextOpacity = patch.opacity ?? prev.opacity;
+    const unchanged = prev.visible === nextVisible && prev.opacity === nextOpacity;
+    Object.assign(prev, patch);
     const space = this.state.space;
-    if (this.state.volumes[layer].visible && !this.images.has(layer) && this.keyFor(layer, space) && this.fitsTexture(space, layer)) {
+    let loaded = false;
+    if (prev.visible && !this.images.has(layer) && this.keyFor(layer, space) && this.fitsTexture(space, layer)) {
       this.onProgress("Loading volume…");
       try {
         const img = await this.loadImage(layer, space);
         if (this.state.space !== space || this.images.has(layer) || this.loadedSpace !== space) return;
         this.addImage(layer, img);
         if (this.state.view === "slices") this.attachVolumes();
+        loaded = true;
       } finally {
         this.onProgress(null);
       }
     }
+    if (!this.images.has(layer)) return;
+    if (unchanged && !loaded) return;
     this.applyVolume(layer);
     this.nv.updateGLVolume();
   }
@@ -495,7 +506,12 @@ export class CortexViewer {
   }
 
   setSurface(sid: SurfaceId, patch: Partial<{ visible: boolean; color: string }>): void {
-    Object.assign(this.state.surfaces[sid], patch);
+    const prev = this.state.surfaces[sid];
+    const unchanged =
+      (patch.visible === undefined || patch.visible === prev.visible) &&
+      (patch.color === undefined || patch.color === prev.color);
+    Object.assign(prev, patch);
+    if (!this.meshIds.has(sid) || unchanged) return;
     this.applySurface(sid);
     this.nv.drawScene();
   }

@@ -141,10 +141,15 @@ for (const example of examples) {
       .toEqual({ colormap: 'viridis', calMaxOk: true });
 
     // Invalid scale (max <= min) flags validation without overwriting the active range.
-    await page.locator('#diameterMax').fill('0.005');
+    const currentMin = Number(await page.locator('#diameterMin').inputValue());
+    const invalidMax = Math.min(0.005, currentMin);
+    await page.locator('#diameterMax').fill(String(invalidMax));
     await page.locator('#diameterMax').dispatchEvent('change');
-    const maxValid = await page.locator('#diameterMax').evaluate((el) => el.validity.valid);
-    expect(maxValid).toBe(false);
+    const maxValidity = await page.locator('#diameterMax').evaluate((el) => ({
+      valid: el.validity.valid,
+      customError: el.validity.customError,
+    }));
+    expect(maxValidity).toEqual({ valid: false, customError: true });
     await expect(legend).toContainText('2.50 mm');
 
     // Raising min above dataMin notes hidden thin voxels on the Diameter Map legend.

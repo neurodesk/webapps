@@ -2,7 +2,7 @@
 // tortuosity (Distance Metric & Bullitt SOAM), normal-plane cross-sectional diameters,
 // sparse foreground Voronoi partition (segment volumes & guard-zone D_eq), pairwise
 // junction angles, diameter-stratified bins, and optional brain/ROI mask density.
-import { crossSectionDiameter, subvoxelInscribedRadius } from './edt.js';
+import { ISO_THRESHOLD, crossSectionDiameter, sampleMaskTrilinear, subvoxelInscribedRadius } from './edt.js';
 import { OFFSETS_26 } from './graph.js';
 import { voxelToWorld } from './volume.js';
 
@@ -898,7 +898,10 @@ export function measureVesselNetwork(
         (smoothVox[iNext][2] - smoothVox[iPrev][2]) * spacing[2],
       ];
       let samplePt = smoothVox[i];
-      if (!isInsideForeground(mask, dims, samplePt[0], samplePt[1], samplePt[2])) {
+      if (
+        !isInsideForeground(mask, dims, samplePt[0], samplePt[1], samplePt[2]) ||
+        sampleMaskTrilinear(mask, dims, samplePt[0], samplePt[1], samplePt[2]) < ISO_THRESHOLD
+      ) {
         const fallbackIdx = seg.voxelIndices[Math.min(i, seg.voxelIndices.length - 1)];
         samplePt = indexToCropVox(fallbackIdx);
       }

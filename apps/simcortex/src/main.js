@@ -107,14 +107,15 @@ function makeViewer(entries, buffer) {
 function show(space, view, key) {
   const current = viewer;
   const request = ++viewRequest;
-  if (!current) return;
+  if (!current) return Promise.resolve();
   const stillCurrent = () => viewer === current && request === viewRequest;
   const ready = viewerReady;
   viewQueue = viewQueue.then(async () => {
     try {
       await ready;
       if (!stillCurrent()) return;
-      if (current.space !== space) {
+      const switchedSpace = current.space !== space;
+      if (switchedSpace) {
         await current.showSpace(space);
         if (!stillCurrent()) return;
       }
@@ -131,7 +132,7 @@ function show(space, view, key) {
       if (!stillCurrent()) return;
       current.setView(view);
       toolbar.setActive(view);
-      current.fit();
+      if (!switchedSpace || view === "surfaces") current.fit();
       $("emptyState").hidden = true;
     } catch (error) {
       if (!stillCurrent()) return;
@@ -139,6 +140,7 @@ function show(space, view, key) {
       if (!active) progress.setError("Could not display the image or surface.");
     }
   });
+  return viewQueue;
 }
 
 const toolbar = createViewerToolbar({
@@ -173,18 +175,18 @@ async function selectInput(files, signal, assertCurrent) {
   assertCurrent?.();
   clearResults();
   source = input;
+  await showInput();
   $("fileInfo").textContent = input.file.name;
   $("fileInfo").hidden = false;
   imageField.setHasFiles(true);
   syncInputFiles([input.file]);
-  showInput();
 }
 
 function showInput() {
   detachViewer();
   const { preview } = source;
   makeViewer([{ key: "t1w_native", filename: "native_preview.nii" }], () => Promise.resolve(preview.slice(0)));
-  show("native", "slices");
+  return show("native", "slices");
 }
 
 const exampleControl = createExampleSelector({
