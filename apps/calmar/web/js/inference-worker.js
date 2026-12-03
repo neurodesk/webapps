@@ -14,7 +14,7 @@
  */
 
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
-import { cacheStorageCache, createWorkerEmitter, fetchModel as fetchModelAsset, getOptimalWasmThreads, installWorkerRouter, prepareRasWorkerInput } from '../vendor/webapp-components/src/worker/index.js';
+import { cacheStorageCache, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter, prepareRasWorkerInput, resolveWasmThreads } from '../vendor/webapp-components/src/worker/index.js';
 import { createNiftiFromData, extractAffine, extractNiftiHeader, parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import {
   inverseOrient,
@@ -999,9 +999,14 @@ installWorkerRouter({
     case 'init':
       try {
         self._appVersion = message.version || '';
-        ort.env.wasm.numThreads = getOptimalWasmThreads();
+        // Threaded WASM waits forever for threads that cannot start, so check first.
+        const { threads, nestedWorkers } = await resolveWasmThreads();
+        ort.env.wasm.numThreads = threads;
         ort.env.wasm.wasmPaths = '../wasm/';
-        postLog(`ORT WASM backend ready (${ort.env.wasm.numThreads} threads)`);
+        if (nestedWorkers === false) {
+          postLog('This browser does not start worker threads inside a worker, so ONNX Runtime runs on one thread (slower).');
+        }
+        postLog(`ORT WASM backend ready (${threads} ${threads === 1 ? 'thread' : 'threads'})`);
         workerMessages.initialized();
       } catch (error) {
         postError(`Initialization failed: ${error.message}`);

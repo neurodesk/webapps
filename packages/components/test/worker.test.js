@@ -3,9 +3,11 @@ import test from 'node:test';
 import {
   createWorkerEmitter,
   fetchModel,
+  canStartNestedWorkers,
   getOptimalWasmThreads,
   installWorkerRouter,
   prepareRasWorkerInput,
+  resolveWasmThreads,
   WorkerSession,
 } from '../src/worker/index.js';
 
@@ -105,6 +107,55 @@ test('WASM threads are enabled only in a cross-origin-isolated worker', () => {
   assert.equal(getOptimalWasmThreads({ hardwareConcurrency: 12, crossOriginIsolated: false }), 1);
   assert.equal(getOptimalWasmThreads({ hardwareConcurrency: 12, crossOriginIsolated: true }), 12);
   assert.equal(getOptimalWasmThreads({ hardwareConcurrency: Number.NaN, crossOriginIsolated: true }), 1);
+});
+
+// A stand-in Worker that does one thing after construction: reply, fail, stay quiet or throw.
+function probeWorker(behaviour, seen = []) {
+  return class {
+    constructor(url, options) {
+      seen.push({ url: String(url), options });
+      if (behaviour === 'throw') throw new Error('refused');
+      this.terminated = false;
+      setTimeout(() => {
+        if (behaviour === 'reply') this.onmessage?.({ data: 'nested-worker-probe:ok' });
+        if (behaviour === 'wrong-reply') this.onmessage?.({ data: 'something else' });
+        if (behaviour === 'error') this.onerror?.({ message: '' });
+      }, 1);
+    }
+    terminate() { this.terminated = true; }
+  };
+}
+
+test('nested-worker probe: a reply means threads can start, anything else means they cannot', async () => {
+  const seen = [];
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('reply', seen), url: 'probe.js' }), true);
+  assert.deepEqual(seen, [{ url: 'probe.js', options: { type: 'module', name: 'nested-worker-probe' } }]);
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('error'), url: 'probe.js' }), false);
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('wrong-reply'), url: 'probe.js' }), false);
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('throw'), url: 'probe.js' }), false);
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('quiet'), url: 'probe.js', timeoutMs: 20 }), false);
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: undefined, url: 'probe.js' }), false);
+});
+
+test('nested-worker probe: the default script is next to runtime.js and replies as the probe expects', async () => {
+  const fs = await import('node:fs');
+  const source = fs.readFileSync(new URL('../src/worker/nested-worker-probe.js', import.meta.url), 'utf8');
+  assert.match(source, /self\.postMessage\('nested-worker-probe:ok'\)/);
+  const seen = [];
+  await canStartNestedWorkers({ WorkerCtor: probeWorker('reply', seen) });
+  assert.ok(seen[0].url.endsWith('/src/worker/nested-worker-probe.js'), seen[0].url);
+});
+
+test('WASM threads fall back to one when nested workers cannot start, and the probe runs only when it matters', async () => {
+  let probes = 0;
+  const probe = (answer) => async () => { probes += 1; return answer; };
+  const isolated = { hardwareConcurrency: 18, crossOriginIsolated: true };
+  assert.deepEqual(await resolveWasmThreads(isolated, probe(true)), { threads: 18, nestedWorkers: true });
+  assert.deepEqual(await resolveWasmThreads(isolated, probe(false)), { threads: 1, nestedWorkers: false });
+  assert.equal(probes, 2);
+  assert.deepEqual(await resolveWasmThreads({ hardwareConcurrency: 18, crossOriginIsolated: false }, probe(false)), { threads: 1, nestedWorkers: null });
+  assert.deepEqual(await resolveWasmThreads({ hardwareConcurrency: 1, crossOriginIsolated: true }, probe(false)), { threads: 1, nestedWorkers: null });
+  assert.equal(probes, 2, 'one thread needs no probe');
 });
 
 test('RAS input preparation preserves the native header and rewrites an owned copy', () => {
