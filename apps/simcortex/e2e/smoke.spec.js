@@ -188,3 +188,134 @@ test("the production worker rejects synthetic demo requests before computation",
   }, pipeline);
   expect(response).toMatchObject({ type: "error", message: "This build only supports full reconstruction." });
 });
+
+test("cancelling or pressing Undo during preview rendering preserves the prior MRI", async ({ page }) => {
+  const second = { name: "second.nii", mimeType: "application/octet-stream", buffer: synthetic.buffer };
+  await page.goto("./");
+  const file = page.locator("#fileInfo");
+  const empty = page.locator("#emptyState");
+  const status = page.locator("#statusText");
+  const run = page.locator("#runButton");
+  const cancel = page.locator("#cancelButton");
+
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(file).toHaveText(synthetic.name);
+  await expect(empty).toBeHidden();
+  await expect(status).toHaveText("MRI loaded");
+
+  // Hold the next native_preview.nii stream inside NiiVue so we can cancel / Undo mid-render.
+  await page.evaluate(() => {
+    const origStream = Blob.prototype.stream;
+    window.__holdNextPreview = () => {
+      window.__previewHeld = false;
+      window.__releasePreview = null;
+      Blob.prototype.stream = function () {
+        if (this instanceof File && this.name === "native_preview.nii") {
+          Blob.prototype.stream = origStream;
+          window.__previewHeld = true;
+          const self = this;
+          let release;
+          const gate = new Promise(resolve => { release = resolve; });
+          window.__releasePreview = release;
+          return new ReadableStream({
+            async start(controller) {
+              await gate;
+              const reader = origStream.call(self).getReader();
+              for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                controller.enqueue(value);
+              }
+              controller.close();
+            },
+          });
+        }
+        return origStream.call(this);
+      };
+    };
+  });
+
+  // 1. Clicking viewer toolbar controls while a new MRI is staging must not supersede
+  // its preview; releasing the render lets the new MRI commit cleanly with no error.
+  await page.evaluate(() => window.__holdNextPreview());
+  await page.locator("#imageInput").setInputFiles(second);
+  await page.waitForFunction(() => window.__previewHeld === true);
+  await page.getByRole("button", { name: "MRI", exact: true }).click();
+  await expect(file).toHaveText(synthetic.name);
+  await page.evaluate(() => window.__releasePreview?.());
+  await expect(file).toHaveText(second.name);
+  await expect(status).toHaveText("MRI loaded");
+  await expect(empty).toBeHidden();
+  await expect(run).toBeEnabled();
+
+  // 2. Cancel a new MRI load via footer × while its NiiVue preview is rendering.
+  await page.evaluate(() => window.__holdNextPreview());
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await page.waitForFunction(() => window.__previewHeld === true);
+  await expect(file).toHaveText(second.name);
+  await cancel.click();
+  await page.evaluate(() => window.__releasePreview?.());
+  await expect(status).toHaveText("Cancelled");
+  await expect(file).toHaveText(second.name);
+  await expect(empty).toBeHidden();
+  await expect(run).toBeEnabled();
+
+  // 3. Drop C over B and click Undo while C's preview is still rendering:
+  // B must be restored directly without re-running input validation, and Run must
+  // stay disabled while B's viewer is restoring.
+  await page.evaluate(() => {
+    window.__workerStarts = 0;
+    const NativeWorker = globalThis.Worker;
+    window.__origWorker = NativeWorker;
+    globalThis.Worker = class CountingWorker extends NativeWorker {
+      constructor(url, options) {
+        super(url, options);
+        window.__workerStarts += 1;
+      }
+    };
+    window.__holdNextPreview();
+  });
+  await page.evaluate(bytes => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], "dropped.nii", { type: "application/octet-stream" }));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, Array.from(synthetic.buffer));
+  await page.waitForFunction(() => window.__previewHeld === true);
+  const workersBeforeUndo = await page.evaluate(() => window.__workerStarts);
+  expect(workersBeforeUndo).toBe(1);
+  // Hold B's restore preview too so we can assert Run stays disabled throughout restoration.
+  await page.evaluate(() => {
+    window.__releaseC = window.__releasePreview;
+    window.__holdNextPreview();
+  });
+  const undo = page.locator("#status button", { hasText: "Undo" });
+  await expect(undo).toBeVisible();
+  await undo.click();
+  await page.evaluate(() => window.__releaseC?.());
+  await page.waitForFunction(() => window.__previewHeld === true);
+  await expect(run).toBeDisabled();
+  await page.evaluate(() => window.__releasePreview?.());
+  await expect(status).toHaveText("MRI loaded");
+  await expect(file).toHaveText(second.name);
+  await expect(empty).toBeHidden();
+  await expect(run).toBeEnabled();
+  expect(await page.evaluate(() => window.__workerStarts)).toBe(workersBeforeUndo);
+  await page.evaluate(() => {
+    globalThis.Worker = window.__origWorker;
+  });
+});
+
+test("preview display errors are surfaced instead of silently reporting MRI loaded", async ({ page }) => {
+  await page.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type === "webgl2" || type === "webgl") return null;
+      return orig.call(this, type, ...args);
+    };
+  });
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(synthetic);
+  await expect(page.locator("#fileInfo")).toHaveText(synthetic.name);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#statusText")).toContainText("could not display");
+});

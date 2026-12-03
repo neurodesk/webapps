@@ -428,7 +428,7 @@ export function subvoxelInscribedRadius(
   };
 }
 
-function sampleMaskTrilinear(mask, dims, x, y, z) {
+export function sampleMaskTrilinear(mask, dims, x, y, z) {
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
   const x0 = Math.floor(x);
@@ -459,7 +459,7 @@ for (let k = 0; k < CROSS_SECTION_RAYS; k += 1) {
   RAY_SIN[k] = Math.sin(ang);
 }
 
-const ISO_THRESHOLD = 0.5 - 1e-12;
+export const ISO_THRESHOLD = 0.5 - 1e-12;
 
 /**
  * Casts a single ray from continuous voxel point (px, py, pz) along a unit physical

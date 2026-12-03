@@ -119,8 +119,14 @@ for (const example of examples) {
     await expect(legend).toContainText('Viridis');
 
     await page.locator('#diameterScaleSection summary').click();
+    // Scientific auto minimum should stay near the voxel resolution floor (never collapse to ~0.004 mm).
+    const autoMin = Number(await page.locator('#diameterMin').inputValue());
+    expect(autoMin).toBeGreaterThanOrEqual(0.05);
+    expect(await page.locator('#diameterMin').evaluate((el) => el.validity.valid)).toBe(true);
+
     await page.locator('#diameterMax').fill('2.5');
     await page.locator('#diameterMax').dispatchEvent('change');
+    expect(await page.locator('#diameterMax').evaluate((el) => el.validity.valid)).toBe(true);
     await expect(legend).toContainText('2.50 mm');
 
     // Verify NiiVue's actual volume display state reflects the chosen colormap and calMax.
@@ -141,10 +147,15 @@ for (const example of examples) {
       .toEqual({ colormap: 'viridis', calMaxOk: true });
 
     // Invalid scale (max <= min) flags validation without overwriting the active range.
-    await page.locator('#diameterMax').fill('0.005');
+    const currentMin = Number(await page.locator('#diameterMin').inputValue());
+    const invalidMax = Math.min(0.005, currentMin);
+    await page.locator('#diameterMax').fill(String(invalidMax));
     await page.locator('#diameterMax').dispatchEvent('change');
-    const maxValid = await page.locator('#diameterMax').evaluate((el) => el.validity.valid);
-    expect(maxValid).toBe(false);
+    const maxValidity = await page.locator('#diameterMax').evaluate((el) => ({
+      valid: el.validity.valid,
+      customError: el.validity.customError,
+    }));
+    expect(maxValidity).toEqual({ valid: false, customError: true });
     await expect(legend).toContainText('2.50 mm');
 
     // Raising min above dataMin notes hidden thin voxels on the Diameter Map legend.

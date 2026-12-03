@@ -1296,3 +1296,52 @@ test('standalone CLI self-check and end-to-end file outputs match programmatic A
     assert.equal(Buffer.compare(a, b), 0, `CLI and API output ${name} must be byte-identical`);
   }
 });
+
+test('sharp thin vessel bends fall back from grazed smoothed points outside the 0.5-isosurface', () => {
+  // 1-voxel-wide 3D diagonal kink at 0.14 mm isotropic spacing (matching 7T pial arteries):
+  // Taubin smoothing pulls the apex (7, 7, 7) toward (7, 6, 6) so nearest-voxel rounding
+  // still hits foreground while trilinear interpolation drops below 0.5, producing ~0.064 mm
+  // without the isosurface fallback (fails on origin/main, recovers >= 0.13 mm with the fix).
+  const dims = [16, 16, 16];
+  const spacing = [0.14, 0.14, 0.14];
+  const mask = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  const set = (x, y, z) => {
+    mask[z * dims[0] * dims[1] + y * dims[0] + x] = 1;
+  };
+  for (const [x, y, z] of [
+    [4, 6, 6],
+    [5, 6, 6],
+    [6, 6, 6],
+    [7, 7, 7],
+    [8, 6, 6],
+    [9, 6, 6],
+    [10, 6, 6],
+  ]) {
+    set(x, y, z);
+  }
+
+  const spatial = inspectAffine(
+    [
+      [spacing[0], 0, 0, 0],
+      [0, spacing[1], 0, 0],
+      [0, 0, spacing[2], 0],
+      [0, 0, 0, 1],
+    ],
+    2,
+  );
+  const out = characterizeVesselMask({
+    mask,
+    dims,
+    spatial,
+    parameters: { minComponentVoxels: 5, fillHoles: false },
+  });
+  assert.equal(out.segments.length, 1, 'Expected one segment on 3D diagonal kink');
+  for (const seg of out.segments) {
+    assert.ok(seg.minDiameterMm >= 0.1, `Expected minDiameterMm >= 0.10 mm, got ${seg.minDiameterMm}`);
+    for (const r of seg.sampleRadiiMm) {
+      assert.ok(r * 2 >= 0.1, `Expected every sample diameter >= 0.10 mm, got ${r * 2}`);
+    }
+  }
+  const range = computeDiameterDisplayRange(out.segments, out.diameterMap);
+  assert.ok(range.minMm >= 0.06, `Display range minMm should not collapse near zero, got ${range.minMm}`);
+});
