@@ -48,6 +48,7 @@ let active;
 let activeKind;
 let activeDone = Promise.resolve();
 let pendingFiles;
+let pendingRestore = false;
 let drainingFiles = false;
 let viewer;
 let viewerReady;
@@ -169,8 +170,21 @@ function restoreCommittedView() {
 
 const toolbar = createViewerToolbar({
   views: [
-    { id: "slices", label: "MRI", active: true, onClick: () => void show(hasOutputs ? "MNI152" : "native", "slices") },
-    { id: "surfaces", label: "Surfaces", onClick: () => { if (hasOutputs) void show("MNI152", "surfaces"); } },
+    {
+      id: "slices",
+      label: "MRI",
+      active: true,
+      onClick: () => {
+        if (viewer && viewer === committedViewer?.viewer) void show(hasOutputs ? "MNI152" : "native", "slices");
+      },
+    },
+    {
+      id: "surfaces",
+      label: "Surfaces",
+      onClick: () => {
+        if (hasOutputs && viewer && viewer === committedViewer?.viewer) void show("MNI152", "surfaces");
+      },
+    },
   ],
   window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
@@ -179,6 +193,7 @@ $("viewer").prepend(toolbar);
 const results = createResultList({
   element: $("resultList"),
   onView: (_key, result) => {
+    if (!viewer || viewer !== committedViewer?.viewer) return;
     const { entry } = result;
     void show(entry.space, entry.kind === "surface" ? "surfaces" : "slices", entry.key);
   },
@@ -215,7 +230,7 @@ async function selectInput(files, signal, assertCurrent) {
     signal.throwIfAborted();
     assertCurrent?.();
   } catch (error) {
-    if (pendingFiles) detachViewer();
+    if (pendingFiles || pendingRestore) detachViewer();
     else void restoreCommittedView();
     throw error;
   }
@@ -226,7 +241,7 @@ async function selectInput(files, signal, assertCurrent) {
   $("fileInfo").hidden = false;
   imageField.setHasFiles(true);
   syncInputFiles([input.file]);
-  return { displayed: outcome.ok };
+  return { displayed: outcome.ok && !outcome.superseded };
 }
 
 function showInput() {
@@ -253,7 +268,7 @@ const exampleControl = createExampleSelector({
         finishLoad(displayed);
       }, "load");
     } catch (error) {
-      if (source && !pendingFiles) syncInputFiles([source.file]);
+      if (source && !pendingFiles && !pendingRestore) syncInputFiles([source.file]);
       throw error;
     }
   },
@@ -291,11 +306,21 @@ async function drainPendingFiles() {
   if (drainingFiles) return;
   drainingFiles = true;
   try {
-    while (pendingFiles) {
+    while (pendingFiles || pendingRestore) {
       if (active && activeKind === "load") {
         active.abort();
         exampleControl.cancel();
         await activeDone;
+        continue;
+      }
+      if (pendingRestore) {
+        pendingRestore = false;
+        const outcome = committedViewer && viewer !== committedViewer.viewer
+          ? await restoreCommittedView()
+          : { ok: true, superseded: false };
+        if (pendingFiles || pendingRestore || outcome.superseded || active) continue;
+        if (source) syncInputFiles([source.file]);
+        finishLoad(outcome.ok && !outcome.superseded);
         continue;
       }
       const files = pendingFiles;
@@ -304,7 +329,12 @@ async function drainPendingFiles() {
         const { displayed } = await selectInput(files, signal);
         finishLoad(displayed);
       }, "load").catch(() => {
-        if (!pendingFiles) syncInputFiles(source ? [source.file] : []);
+        if (!pendingFiles && !pendingRestore) {
+          syncInputFiles(source ? [source.file] : []);
+          if (committedViewer && viewer !== committedViewer.viewer) {
+            void restoreCommittedView();
+          }
+        }
       });
     }
   } finally {
@@ -313,6 +343,7 @@ async function drainPendingFiles() {
 }
 
 function queueInputFiles(files) {
+  pendingRestore = false;
   pendingFiles = files;
   if (active && activeKind === "load") {
     active.abort();
@@ -330,13 +361,23 @@ imageField.input.addEventListener("change", () => {
   replacingDuringLoad = false;
   const files = Array.from(imageField.input.files || []);
   imageField.input.value = "";
-  if (files.length) queueInputFiles(Promise.resolve(files));
+  if (!files.length) return;
+  if (files.length === 1 && source && files[0] === source.file) {
+    pendingFiles = undefined;
+    pendingRestore = true;
+    active?.abort();
+    exampleControl.cancel();
+    void drainPendingFiles();
+    return;
+  }
+  queueInputFiles(Promise.resolve(files));
 });
 imageField.onFiles(files => {
   queueInputFiles(files);
 });
 $("cancelButton").onclick = () => {
   pendingFiles = undefined;
+  pendingRestore = false;
   active?.abort();
   exampleControl.cancel();
 };
@@ -441,6 +482,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", event => {
   pendingFiles = undefined;
+  pendingRestore = false;
   active?.abort();
   if (event.persisted) return;
   exampleControl.destroy();

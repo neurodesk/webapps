@@ -235,10 +235,12 @@ test("cancelling or pressing Undo during preview rendering preserves the prior M
     };
   });
 
-  // 1. Cancel a new MRI load via footer × while its NiiVue preview is rendering.
+  // 1. Cancel a new MRI load via footer × while its NiiVue preview is rendering;
+  // clicking viewer toolbar controls while staging must not supersede the staged preview.
   await page.evaluate(() => window.__holdNextPreview());
   await page.locator("#imageInput").setInputFiles(second);
   await page.waitForFunction(() => window.__previewHeld === true);
+  await page.getByRole("button", { name: "MRI", exact: true }).click();
   await expect(file).toHaveText(synthetic.name);
   await cancel.click();
   await page.evaluate(() => window.__releasePreview?.());
@@ -247,14 +249,27 @@ test("cancelling or pressing Undo during preview rendering preserves the prior M
   await expect(empty).toBeHidden();
   await expect(run).toBeEnabled();
 
-  // 2. Drop B over A and click Undo while B's preview is still rendering.
-  await page.evaluate(() => window.__holdNextPreview());
+  // 2. Drop B over A and click Undo while B's preview is still rendering:
+  // A must be restored directly without re-running input validation on A.
+  await page.evaluate(() => {
+    window.__workerStarts = 0;
+    const NativeWorker = globalThis.Worker;
+    globalThis.Worker = class CountingWorker extends NativeWorker {
+      constructor(url, options) {
+        super(url, options);
+        window.__workerStarts += 1;
+      }
+    };
+    window.__holdNextPreview();
+  });
   await page.evaluate(bytes => {
     const dt = new DataTransfer();
     dt.items.add(new File([new Uint8Array(bytes)], "dropped.nii", { type: "application/octet-stream" }));
     document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
   }, Array.from(synthetic.buffer));
   await page.waitForFunction(() => window.__previewHeld === true);
+  const workersBeforeUndo = await page.evaluate(() => window.__workerStarts);
+  expect(workersBeforeUndo).toBe(1);
   const undo = page.locator("#status button", { hasText: "Undo" });
   await expect(undo).toBeVisible();
   await undo.click();
@@ -263,6 +278,7 @@ test("cancelling or pressing Undo during preview rendering preserves the prior M
   await expect(file).toHaveText(synthetic.name);
   await expect(empty).toBeHidden();
   await expect(run).toBeEnabled();
+  expect(await page.evaluate(() => window.__workerStarts)).toBe(workersBeforeUndo);
 });
 
 test("preview display errors are surfaced instead of silently reporting MRI loaded", async ({ page }) => {
