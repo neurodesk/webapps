@@ -38,8 +38,7 @@
             "ct-brain",
             "full"
           ],
-          "default": "auto",
-          "description": "Intensity window preset (auto uses 0.5-99.5% percentile for MRI)"
+          "description": "Intensity window preset; omit to auto-detect ct-soft for Hounsfield-unit CT or 0.5-99.5% MRI percentile, or pass auto, ct-soft, ct-lung, ct-bone, ct-brain, or full explicitly"
         },
         "stopOnEmpty": {
           "type": "boolean",

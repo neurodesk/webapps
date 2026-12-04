@@ -94,13 +94,15 @@ export async function routeModels(page, { hold = null } = {}) {
 
 export async function routeExample(page) {
   const baseUrl = await getAssetServerUrl();
-  await ensurePinnedPath(exampleFile);
-  await page.route(exampleFile.url, (route) => route.fulfill({
-    status: 302,
-    headers: {
-      location: `${baseUrl}/${exampleFile.sha256}`,
-      "access-control-allow-origin": "*",
-      "cross-origin-resource-policy": "cross-origin",
-    },
-  }));
+  for (const file of examples.flatMap((item) => item.files)) {
+    await ensurePinnedPath(file);
+    await page.route(file.url, (route) => route.fulfill({
+      status: 302,
+      headers: {
+        location: `${baseUrl}/${file.sha256}`,
+        "access-control-allow-origin": "*",
+        "cross-origin-resource-policy": "cross-origin",
+      },
+    }));
+  }
 }

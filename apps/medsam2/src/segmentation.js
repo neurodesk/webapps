@@ -1,12 +1,13 @@
 // SAM 2 / MedSAM2 prompt encoding, dynamic-stability mask selection, 3D label commitment and
 // volumetric measurements. DOM-free so Node tests verify every rule.
 import { index3D } from "@neurodesk/webapp-components/volume";
-import { AXES } from "./config.js";
+import { AXES, WINDOW_PRESETS } from "./config.js";
 import { IMAGE_SIZE, LOW_RES_SIZE, sliceGeometry, sliceToRas } from "./volume.js";
 
 const STABILITY_DELTA = 0.05;
 const STABILITY_THRESH = 0.98;
 const BOX_LABELS = [2, 3];
+export const MASK_INPUT_CLAMP = 32.0;
 
 export function boxFromCorners([ax, ay], [bx, by], width, height) {
   const x0 = Math.round(Math.max(0, Math.min(ax, bx)));
@@ -107,6 +108,181 @@ export function thresholdMask(logits) {
   const mask = new Uint8Array(logits.length);
   for (let i = 0; i < logits.length; i++) mask[i] = logits[i] > 0 ? 1 : 0;
   return mask;
+}
+
+/**
+ * Clamps prior low-resolution mask logits to [-32, 32] before feeding them back to mask_input,
+ * matching PyTorch SAM2VideoPredictor.add_new_points_or_box (`torch.clamp(pred_masks, -32.0, 32.0)`)
+ * and preventing NO_OBJ_SCORE (-1024) from over-suppressing follow-up refinement clicks.
+ */
+export function clampMaskInput(logits, limit = MASK_INPUT_CLAMP) {
+  const out = new Float32Array(logits.length);
+  for (let i = 0; i < logits.length; i++) {
+    const v = logits[i];
+    if (!Number.isFinite(v)) out[i] = 0;
+    else if (v < -limit) out[i] = -limit;
+    else if (v > limit) out[i] = limit;
+    else out[i] = v;
+  }
+  return out;
+}
+
+/** Exact structural comparison of two MedSAM2 prompt objects `{ box, points }`. */
+export function promptsEqual(a, b) {
+  if (!a || !b) return false;
+  if (Boolean(a.box) !== Boolean(b.box)) return false;
+  if (a.box && b.box) {
+    for (let i = 0; i < 4; i++) if (a.box[i] !== b.box[i]) return false;
+  }
+  if (a.points.length !== b.points.length) return false;
+  for (let i = 0; i < a.points.length; i++) {
+    const pa = a.points[i];
+    const pb = b.points[i];
+    if (pa[0] !== pb[0] || pa[1] !== pb[1] || pa[2] !== pb[2]) return false;
+  }
+  return true;
+}
+
+/**
+ * Returns true when `nextPrompt` strictly extends `pending.prompt` by appending one or more
+ * clicks on the exact same slice and unchanged box, so `pending.lowResLogits` is a valid prior.
+ */
+export function canRefineFromPending(pending, sliceKey, nextPrompt) {
+  if (!pending || pending.sliceKey !== sliceKey || !pending.lowResLogits || !pending.prompt || !nextPrompt) {
+    return false;
+  }
+  const prev = pending.prompt;
+  if (Boolean(prev.box) !== Boolean(nextPrompt.box)) return false;
+  if (prev.box && nextPrompt.box) {
+    for (let i = 0; i < 4; i++) if (prev.box[i] !== nextPrompt.box[i]) return false;
+  }
+  if (nextPrompt.points.length <= prev.points.length) return false;
+  for (let i = 0; i < prev.points.length; i++) {
+    const pa = prev.points[i];
+    const pb = nextPrompt.points[i];
+    if (pa[0] !== pb[0] || pa[1] !== pb[1] || pa[2] !== pb[2]) return false;
+  }
+  return true;
+}
+
+/**
+ * Selects the `mask_input` prior for 3D propagation's conditioning slice so propagation reproduces
+ * the refined 2D preview when `pending` matches `snapshot`, extends `pending.lowResLogits` when
+ * `snapshot` strictly adds points on top of `pending`, and starts fresh otherwise.
+ */
+export function resolvePropagationMaskInput(pending, pinKey, snapshot) {
+  if (!pending || pending.sliceKey !== pinKey) return null;
+  if (promptsEqual(pending.prompt, snapshot)) return pending.maskInputUsed ?? null;
+  if (canRefineFromPending(pending, pinKey, snapshot)) return pending.lowResLogits;
+  return null;
+}
+
+/** Extracts default window preset and featured axis/slice from an example's automation block. */
+export function exampleViewOptions(example) {
+  const params = example?.automation?.parameters;
+  if (!params) return {};
+  const windowPreset = typeof params.window === "string" && WINDOW_PRESETS.some((p) => p.id === params.window)
+    ? params.window
+    : null;
+  let initialAxis = "axial";
+  let initialSlice = null;
+  if (typeof params.prompts === "string") {
+    try {
+      const list = JSON.parse(params.prompts);
+      const first = Array.isArray(list) ? list[0] : null;
+      if (first && typeof first === "object") {
+        if (AXES.includes(first.axis)) initialAxis = first.axis;
+        if (Number.isInteger(first.slice)) initialSlice = first.slice;
+      }
+    } catch {
+      // Ignore malformed example prompts; activateSeries falls back to the middle axial slice.
+    }
+  }
+  return { windowPreset, initialAxis, initialSlice };
+}
+
+/** Formats the footer status message for a decoded 2D preview mask and its quality assessment. */
+export function previewStatusMessage(sliceIndex, score, assessment, usedPrompt) {
+  const n = sliceIndex + 1;
+  if (!assessment.warning) {
+    return `Slice ${n} preview ready (IoU ${score.toFixed(2)}) · click Propagate in 3D or Accept`;
+  }
+  if (assessment.warning === "empty") {
+    const hint = usedPrompt?.box
+      ? "adjust the box or add a positive click inside the target"
+      : "drag a tight box around the target";
+    return `Slice ${n} preview is empty · ${hint}`;
+  }
+  const reason = assessment.warning === "low-confidence"
+    ? "low confidence"
+    : assessment.warning === "tiny"
+      ? "very small mask"
+      : "fragmented mask";
+  const hint = usedPrompt?.box
+    ? "try a tighter box or add refinement clicks"
+    : "drag a tight box around the target";
+  return `Slice ${n} preview (${reason}, IoU ${score.toFixed(2)}) · ${hint}`;
+}
+
+const LOW_CONFIDENCE_IOU = 0.5;
+const TINY_MASK_PIXELS = 20;
+const FRAGMENTED_COMPONENTS = 4;
+const FRAGMENTED_LARGEST_FRAC = 0.75;
+
+/**
+ * Summarises a 2D preview mask's foreground area, 4-connected component count and largest-component
+ * fraction, flagging empty, low-confidence, tiny or fragmented previews so the status bar can guide
+ * the user toward a tight bounding box or refinement clicks.
+ */
+export function assessPreviewMask(mask, width, height, score) {
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const stack = new Int32Array(total);
+  let pixels = 0;
+  let components = 0;
+  let largest = 0;
+
+  for (let i = 0; i < total; i++) {
+    if (!mask[i] || visited[i]) continue;
+    components++;
+    let sp = 0;
+    let size = 0;
+    visited[i] = 1;
+    stack[sp++] = i;
+    while (sp > 0) {
+      const idx = stack[--sp];
+      size++;
+      const col = idx % width;
+      const row = (idx - col) / width;
+      if (col > 0 && mask[idx - 1] && !visited[idx - 1]) {
+        visited[idx - 1] = 1;
+        stack[sp++] = idx - 1;
+      }
+      if (col + 1 < width && mask[idx + 1] && !visited[idx + 1]) {
+        visited[idx + 1] = 1;
+        stack[sp++] = idx + 1;
+      }
+      if (row > 0 && mask[idx - width] && !visited[idx - width]) {
+        visited[idx - width] = 1;
+        stack[sp++] = idx - width;
+      }
+      if (row + 1 < height && mask[idx + width] && !visited[idx + width]) {
+        visited[idx + width] = 1;
+        stack[sp++] = idx + width;
+      }
+    }
+    pixels += size;
+    if (size > largest) largest = size;
+  }
+
+  const largestFraction = pixels > 0 ? largest / pixels : 0;
+  let warning = null;
+  if (pixels === 0) warning = "empty";
+  else if (Number.isFinite(score) && score < LOW_CONFIDENCE_IOU) warning = "low-confidence";
+  else if (pixels < TINY_MASK_PIXELS) warning = "tiny";
+  else if (components >= FRAGMENTED_COMPONENTS && largestFraction < FRAGMENTED_LARGEST_FRAC) warning = "fragmented";
+
+  return { pixels, components, largestFraction, warning };
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   bilinearResize2D,
   computeVoxelVolumeMm3,
   computeWindow,
+  detectDefaultWindowPreset,
   exportLabelsNifti,
   extractLabelSlice,
   extractSliceUint8,
@@ -23,6 +24,20 @@ test("computeWindow handles exact numpy-style auto MRI percentile, CT presets an
   assert.ok(Math.abs(autoWin.hi - 995.005) < 1e-4, `hi=${autoWin.hi}`);
   assert.deepEqual(computeWindow(data, "ct-soft"), { lo: -160, hi: 240 });
   assert.deepEqual(computeWindow(data, "full"), { lo: 0, hi: 1000 });
+});
+
+test("detectDefaultWindowPreset selects ct-soft for Hounsfield-unit CT and auto for MRI", () => {
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-1024, -100, 40, 850)), "ct-soft");
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-1100, 0, 1207)), "ct-soft");
+  // CT padded with -32768 sentinel values still detects as CT soft tissue
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-32768, -32768, -1024, -1000, 40, 500)), "ct-soft");
+  // MRI magnitudes, small signed noise, and Siemens phase MRI [-4096, 4095] stay auto
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(0, 115, 944, 1980)), "auto");
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-3.14, 0, 3.14)), "auto");
+  assert.equal(detectDefaultWindowPreset(Float32Array.from({ length: 100 }, (_, i) => -4096 + i * 82)), "auto");
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-1000, -500, -10)), "auto");
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(-32768, 0, 32767)), "auto");
+  assert.equal(detectDefaultWindowPreset(Float32Array.of(NaN, Infinity, -Infinity)), "auto");
 });
 
 test("sliceGeometry and sliceToRas map all three anatomical axes consistently", () => {
