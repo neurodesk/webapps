@@ -70,6 +70,9 @@ export function inspectNiftiHeader(bytes) {
   }
   const sizeLE = view.getInt32(0, true);
   const sizeBE = view.getInt32(0, false);
+  if (sizeLE === 540 || sizeBE === 540) {
+    throw new Error('NIfTI-2 files are not supported by LayNii v2.10.0; convert to NIfTI-1 first.');
+  }
   let littleEndian;
   if (sizeLE === 348) littleEndian = true;
   else if (sizeBE === 348) littleEndian = false;
@@ -78,7 +81,7 @@ export function inspectNiftiHeader(bytes) {
   const ndim = view.getInt16(40, littleEndian);
   const nx = view.getInt16(42, littleEndian);
   const ny = view.getInt16(44, littleEndian);
-  const nz = view.getInt16(46, littleEndian);
+  const nz = ndim >= 3 ? view.getInt16(46, littleEndian) : 1;
   const dims = [nx, ny, nz];
   if (ndim < 2 || ndim > 7 || nx < 1 || ny < 1 || nz < 1) {
     throw new Error(`Invalid NIfTI dimensions (${dims.join(' × ')}).`);
@@ -136,6 +139,8 @@ const DATATYPE_INFO = new Map([
   [256, { bytes: 1, read: (v, o) => v.getInt8(o) }],
   [512, { bytes: 2, read: (v, o, le) => v.getUint16(o, le) }],
   [768, { bytes: 4, read: (v, o, le) => v.getUint32(o, le) }],
+  [1024, { bytes: 8, read: (v, o, le) => Number(v.getBigInt64(o, le)) }],
+  [1280, { bytes: 8, read: (v, o, le) => Number(v.getBigUint64(o, le)) }],
 ]);
 
 /** Read raw stored scalar voxels WITHOUT applying scl_slope/scl_inter (matching LayNii's copy_nifti_as_int16). */
@@ -245,23 +250,30 @@ export function inspectRimValues(values) {
   return { valid: true, csfBorder, wmBorder, gm, total: csfBorder + wmBorder + gm };
 }
 
-/** Detect upstream LN2_PROFILE caveats on a signal volume (non-zero scl_inter or NaN/Inf voxels). */
+/** Detect upstream LN2_PROFILE caveats on a signal volume (non-zero scl_inter, NaN, or ±Inf voxels). */
 export function inspectSignalCaveats(header, rawValues) {
   const warnings = [];
   const hasIntercept = Number.isFinite(header.sclInter) && header.sclInter !== 0;
   if (hasIntercept) {
     warnings.push(`Signal has scl_inter=${header.sclInter}; upstream LN2_PROFILE applies scl_slope only and ignores scl_inter.`);
   }
-  let nonFiniteCount = 0;
+  let nanCount = 0;
+  let infCount = 0;
   if (rawValues) {
     for (let i = 0; i < rawValues.length; i++) {
-      if (!Number.isFinite(rawValues[i])) nonFiniteCount++;
+      const v = rawValues[i];
+      if (Number.isNaN(v)) nanCount++;
+      else if (!Number.isFinite(v)) infCount++;
     }
   }
-  if (nonFiniteCount > 0) {
-    warnings.push(`Signal contains ${nonFiniteCount.toLocaleString()} NaN/Inf voxels; upstream LN2_PROFILE treats them as 0.`);
+  const nonFiniteCount = nanCount + infCount;
+  if (nanCount > 0) {
+    warnings.push(`Signal contains ${nanCount.toLocaleString()} NaN voxels; upstream LN2_PROFILE treats NaN voxels as 0.`);
   }
-  return { sclInter: header.sclInter, nonFiniteCount, warnings };
+  if (infCount > 0) {
+    warnings.push(`Signal contains ${infCount.toLocaleString()} ±Inf voxels; upstream LN2_PROFILE leaves ±Inf intact, making any affected layer's mean ±Inf.`);
+  }
+  return { sclInter: header.sclInter, nanCount, infCount, nonFiniteCount, warnings };
 }
 
 function integerInRange(value, min, max, name) {
@@ -311,7 +323,16 @@ export function profileArguments({ input, layers, output, mask = null }) {
   return args;
 }
 
-/** Parse LN2_PROFILE's whitespace-delimited output text into structured rows (handles scientific notation counts). */
+function parseCppFloat(token) {
+  const lower = String(token ?? '').trim().toLowerCase();
+  if (lower === 'inf' || lower === '+inf' || lower === 'infinity' || lower === '+infinity') return Infinity;
+  if (lower === '-inf' || lower === '-infinity') return -Infinity;
+  if (lower === 'nan' || lower === '+nan' || lower === '-nan') return Number.NaN;
+  const num = Number(lower);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+/** Parse LN2_PROFILE's whitespace-delimited output text into structured rows (handles scientific notation and ±inf/nan). */
 export function parseProfileText(text) {
   const rows = [];
   for (const raw of String(text ?? '').split(/\r?\n/)) {
@@ -320,14 +341,15 @@ export function parseProfileText(text) {
     const parts = line.split(/\s+/);
     if (parts.length < 4) continue;
     const layer = Number.parseInt(parts[0], 10);
-    const mean = Number.parseFloat(parts[1]);
-    const std = Number.parseFloat(parts[2]);
+    const mean = parseCppFloat(parts[1]);
+    const std = parseCppFloat(parts[2]);
     const countNum = Number(parts[3]);
     const voxels = Math.round(countNum);
     if (
-      Number.isFinite(layer)
-      && Number.isFinite(mean)
-      && Number.isFinite(std)
+      Number.isSafeInteger(layer)
+      && layer >= 1
+      && mean !== undefined
+      && std !== undefined
       && Number.isFinite(countNum)
       && voxels >= 0
     ) {
@@ -337,14 +359,23 @@ export function parseProfileText(text) {
   return rows;
 }
 
-/** Compute exact integer voxel counts per layer label from the NIfTI layer volume (avoiding 6-sig-fig stream rounding). */
+/** Compute exact integer voxel counts per layer label matching upstream copy_nifti_as_int16 truncation and mask scaling. */
 export function exactLayerCounts(layersBytes, maskBytes = null) {
-  const layerVoxels = readRawNiftiVoxels(layersBytes);
-  const maskVoxels = maskBytes ? readRawNiftiVoxels(maskBytes) : null;
+  const layerHeader = inspectNiftiHeader(layersBytes);
+  const layerVoxels = readRawNiftiVoxels(layersBytes, layerHeader);
+  let maskVoxels = null;
+  let maskSlope = 1;
+  if (maskBytes) {
+    const maskHeader = inspectNiftiHeader(maskBytes);
+    maskVoxels = readRawNiftiVoxels(maskBytes, maskHeader);
+    if (Number.isFinite(maskHeader.sclSlope) && maskHeader.sclSlope !== 0) {
+      maskSlope = maskHeader.sclSlope;
+    }
+  }
   const counts = new Map();
   for (let i = 0; i < layerVoxels.length; i++) {
-    if (maskVoxels && maskVoxels[i] === 0) continue;
-    const label = Math.round(layerVoxels[i]);
+    if (maskVoxels && Math.trunc(maskVoxels[i] * maskSlope) === 0) continue;
+    const label = Math.trunc(layerVoxels[i]);
     if (label > 0) {
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
@@ -379,36 +410,54 @@ function cleanupDir(FS, dir) {
   }
 }
 
+/**
+ * Create a LayNii WASM runner. Instantiates a fresh WASM module per run so upstream C++
+ * allocations that are not freed between CLI invocations never leak across repeated calls.
+ */
 export async function createLayniiRunner({ createModule, wasmBinary, onLog = () => {} }) {
-  const module = await createModule({
-    noInitialRun: true,
-    wasmBinary,
-    print: (line) => onLog(String(line)),
-    printErr: (line) => onLog(String(line)),
-  });
   let next = 0;
-  let aborted = null;
+  let lastHeapBytes = null;
 
-  function invoke(command, args) {
-    if (aborted) {
-      throw new Error(`LayNii module aborted earlier (${aborted}). Create a new runner.`);
-    }
-    const exitCode = globalThis.process?.exitCode;
-    const stack = module.stackSave();
-    let code;
-    try {
-      code = module.callMain([command, ...args]);
-    } catch (error) {
-      if (globalThis.process) {
-        globalThis.process.exitCode = exitCode;
+  async function withFreshModule(fn) {
+    const module = await createModule({
+      noInitialRun: true,
+      wasmBinary,
+      print: (line) => onLog(String(line)),
+      printErr: (line) => onLog(String(line)),
+    });
+    let aborted = null;
+
+    function invoke(command, args) {
+      if (aborted) {
+        throw new Error(`LayNii module aborted earlier (${aborted}).`);
       }
-      aborted = error instanceof Error ? error.message : `exception ${error}`;
-      throw new Error(`LayNii ${command} aborted (${aborted}). See technical log.`, { cause: error });
-    } finally {
-      if (!aborted) module.stackRestore(stack);
+      const exitCode = globalThis.process?.exitCode;
+      const stack = module.stackSave();
+      let code;
+      try {
+        code = module.callMain([command, ...args]);
+      } catch (error) {
+        if (globalThis.process) {
+          globalThis.process.exitCode = exitCode;
+        }
+        aborted = error instanceof Error ? error.message : `exception ${error}`;
+        throw new Error(`LayNii ${command} aborted (${aborted}). See technical log.`, { cause: error });
+      } finally {
+        lastHeapBytes = module.HEAPU8?.byteLength ?? lastHeapBytes;
+        if (!aborted) module.stackRestore(stack);
+      }
+      if (code !== 0) {
+        throw new Error(`LayNii ${command} failed (exit ${code}). See technical log.`);
+      }
     }
-    if (code !== 0) {
-      throw new Error(`LayNii ${command} failed (exit ${code}). See technical log.`);
+
+    const dir = `/laynii-${next++}`;
+    module.FS.mkdir(dir);
+    try {
+      return fn(module, invoke, dir);
+    } finally {
+      lastHeapBytes = module.HEAPU8?.byteLength ?? lastHeapBytes;
+      if (!aborted) cleanupDir(module.FS, dir);
     }
   }
 
@@ -441,7 +490,7 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
       if (!rimCheck.valid) throw new Error(rimCheck.reason);
 
       let signalBytes = null;
-      let signalCaveats = { sclInter: 0, nonFiniteCount: 0, warnings: [] };
+      let signalCaveats = { sclInter: 0, nanCount: 0, infCount: 0, nonFiniteCount: 0, warnings: [] };
       if (signal) {
         signalBytes = await inflateNifti(signal);
         const signalHeader = inspectNiftiHeader(signalBytes);
@@ -458,24 +507,22 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
         if (maskRefusal) throw new Error(maskRefusal);
       }
 
-      const dir = `/laynii-${next++}`;
-      const rimPath = `${dir}/rim.nii`;
-      const outBase = `${dir}/out.nii`;
-      const args = layersArguments({
-        rim: rimPath,
-        output: outBase,
-        nrLayers,
-        equivol,
-        iterSmooth,
-        thickness,
-        curvature,
-        inclBorders,
-        equalCounts,
-        noSmooth,
-      });
+      return withFreshModule((module, invoke, dir) => {
+        const rimPath = `${dir}/rim.nii`;
+        const outBase = `${dir}/out.nii`;
+        const args = layersArguments({
+          rim: rimPath,
+          output: outBase,
+          nrLayers,
+          equivol,
+          iterSmooth,
+          thickness,
+          curvature,
+          inclBorders,
+          equalCounts,
+          noSmooth,
+        });
 
-      module.FS.mkdir(dir);
-      try {
         module.FS.writeFile(rimPath, rimBytes);
         invoke('LN2_LAYERS', args);
 
@@ -551,9 +598,7 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
           curvature: curvatureMap,
           profile,
         };
-      } finally {
-        if (!aborted) cleanupDir(module.FS, dir);
-      }
+      });
     },
 
     /** Run LN2_PROFILE directly on a signal volume and an existing integer layers volume. */
@@ -576,13 +621,11 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
         if (maskMismatch) throw new Error(maskMismatch);
       }
 
-      const dir = `/laynii-${next++}`;
-      const signalPath = `${dir}/signal.nii`;
-      const layersPath = `${dir}/layers.nii`;
-      const maskPath = maskBytes ? `${dir}/mask.nii` : null;
-      const profilePath = `${dir}/profile.txt`;
-      module.FS.mkdir(dir);
-      try {
+      return withFreshModule((module, invoke, dir) => {
+        const signalPath = `${dir}/signal.nii`;
+        const layersPath = `${dir}/layers.nii`;
+        const maskPath = maskBytes ? `${dir}/mask.nii` : null;
+        const profilePath = `${dir}/profile.txt`;
         module.FS.writeFile(signalPath, signalBytes);
         module.FS.writeFile(layersPath, layersBytes);
         if (maskBytes) module.FS.writeFile(maskPath, maskBytes);
@@ -603,11 +646,9 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
           voxels: exactCounts.get(row.layer) ?? row.voxels,
         }));
         return { rows, text, csv: formatProfileCsv(rows), warnings: signalCaveats.warnings };
-      } finally {
-        if (!aborted) cleanupDir(module.FS, dir);
-      }
+      });
     },
 
-    memoryBytes: () => module.HEAPU8?.byteLength ?? null,
+    memoryBytes: () => lastHeapBytes,
   };
 }

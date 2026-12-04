@@ -148,12 +148,78 @@ test('inspectRimValues and inspectRimHeader enforce raw integer labels and ident
   assert.equal(inspectRimHeader(inspectNiftiHeader(zeroSlopeRim)).valid, true);
 });
 
-test('inspectNiftiHeader is rank-aware and gridMismatchRefusal checks dims, pixdim and effective affine', () => {
+test('inspectNiftiHeader handles rank-aware dims, NIfTI-2, big-endian, rotated qform (qfac=-1), int64/uint64, and gridMismatchRefusal', () => {
   // 3D header with stale dim[4]=5 must still be treated as 1 frame when ndim=3.
   const stale3d = makeCorticalSlabRim([16, 16, 16], { staleDim4: 5 });
   const staleHdr = inspectNiftiHeader(stale3d);
   assert.equal(staleHdr.frames, 1);
   assert.equal(volumeBudgetRefusal(staleHdr, 'Rim image'), null);
+
+  // 2D header with stale dim[3]=99 must resolve nz=1.
+  const twoD = new Uint8Array(352);
+  const twoDv = new DataView(twoD.buffer);
+  twoDv.setInt32(0, 348, true);
+  twoDv.setInt16(40, 2, true);
+  twoDv.setInt16(42, 8, true);
+  twoDv.setInt16(44, 6, true);
+  twoDv.setInt16(46, 99, true);
+  twoDv.setInt16(70, 4, true);
+  twoDv.setFloat32(108, 352, true);
+  assert.deepEqual(inspectNiftiHeader(twoD).dims, [8, 6, 1]);
+
+  // NIfTI-2 header gets an explicit unsupported error.
+  const nii2 = new Uint8Array(544);
+  new DataView(nii2.buffer).setInt32(0, 540, true);
+  assert.throws(() => inspectNiftiHeader(nii2), /NIfTI-2 files are not supported/);
+
+  // Big-endian header + rotated qform with qfac=-1.
+  const be = new Uint8Array(352);
+  const beDv = new DataView(be.buffer);
+  beDv.setInt32(0, 348, false);
+  beDv.setInt16(40, 3, false);
+  beDv.setInt16(42, 4, false);
+  beDv.setInt16(44, 5, false);
+  beDv.setInt16(46, 6, false);
+  beDv.setInt16(70, 4, false);
+  beDv.setFloat32(76, -1.0, false); // qfac = -1
+  beDv.setFloat32(80, 1.0, false);
+  beDv.setFloat32(84, 2.0, false);
+  beDv.setFloat32(88, 3.0, false);
+  beDv.setFloat32(108, 352, false);
+  beDv.setInt16(252, 1, false); // qform only
+  beDv.setFloat32(256, 0.0, false);
+  beDv.setFloat32(260, 0.0, false);
+  beDv.setFloat32(264, Math.SQRT1_2, false); // 90 deg rotation around Z
+  beDv.setFloat32(268, 10.0, false);
+  const beHdr = inspectNiftiHeader(be);
+  assert.equal(beHdr.littleEndian, false);
+  assert.deepEqual(beHdr.dims, [4, 5, 6]);
+  assert.ok(Math.abs(beHdr.affine[1] - (-2.0)) < 1e-5);
+  assert.ok(Math.abs(beHdr.affine[4] - 1.0) < 1e-5);
+  assert.ok(Math.abs(beHdr.affine[10] - (-3.0)) < 1e-5); // dz * qfac
+
+  // int64 (1024) and uint64 (1280) scalar voxels are readable.
+  for (const dtype of [1024, 1280]) {
+    const b64 = new Uint8Array(352 + 16);
+    const dv64 = new DataView(b64.buffer);
+    dv64.setInt32(0, 348, true);
+    dv64.setInt16(40, 3, true);
+    dv64.setInt16(42, 2, true);
+    dv64.setInt16(44, 1, true);
+    dv64.setInt16(46, 1, true);
+    dv64.setInt16(70, dtype, true);
+    dv64.setInt16(72, 64, true);
+    dv64.setFloat32(108, 352, true);
+    if (dtype === 1024) {
+      dv64.setBigInt64(352, -7n, true);
+      dv64.setBigInt64(360, 42n, true);
+    } else {
+      dv64.setBigUint64(352, 7n, true);
+      dv64.setBigUint64(360, 42n, true);
+    }
+    const vals = readRawNiftiVoxels(b64);
+    assert.deepEqual(Array.from(vals), [dtype === 1024 ? -7 : 7, 42]);
+  }
 
   // Oversized volume rejected pre-allocation.
   const big = { dims: [300, 300, 100], frames: 1, voxels: 9_000_000 };
@@ -181,34 +247,77 @@ test('inspectNiftiHeader is rank-aware and gridMismatchRefusal checks dims, pixd
   );
 });
 
-test('parseProfileText handles scientific-notation voxel counts (>= 1e6) and formatProfileCsv round-trips', () => {
+test('parseProfileText handles scientific-notation counts and ±inf/nan rows, and formatProfileCsv round-trips', () => {
   const rows = parseProfileText(
-    '1   33.5 17.3181  1.45824e+06\n2   44.2 12.5000  999999\n3   51.0 10.1250  1.2e+06\n',
+    '1   33.5 17.3181  1.45824e+06\n2   -inf nan  999999\n3   inf 0  1.2e+06\n',
   );
-  assert.deepEqual(rows, [
-    { layer: 1, mean: 33.5, std: 17.3181, voxels: 1458240 },
-    { layer: 2, mean: 44.2, std: 12.5, voxels: 999999 },
-    { layer: 3, mean: 51.0, std: 10.125, voxels: 1200000 },
-  ]);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[0], { layer: 1, mean: 33.5, std: 17.3181, voxels: 1458240 });
+  assert.equal(rows[1].layer, 2);
+  assert.equal(rows[1].mean, -Infinity);
+  assert.ok(Number.isNaN(rows[1].std));
+  assert.equal(rows[1].voxels, 999999);
+  assert.deepEqual(rows[2], { layer: 3, mean: Infinity, std: 0, voxels: 1200000 });
   assert.equal(
-    formatProfileCsv(rows),
-    'layer,mean,std,voxels\n1,33.5,17.3181,1458240\n2,44.2,12.5,999999\n3,51,10.125,1200000\n',
+    formatProfileCsv([rows[0], rows[2]]),
+    'layer,mean,std,voxels\n1,33.5,17.3181,1458240\n3,Infinity,0,1200000\n',
   );
 });
 
-test('inspectSignalCaveats flags non-zero scl_inter and NaN voxels', () => {
-  const nanSig = makeNifti3D({
-    dims: [8, 8, 8],
+test('inspectSignalCaveats distinguishes NaN from ±Inf and preserves affected layers in WASM LN2_PROFILE', async () => {
+  const sig = makeNifti3D({
+    dims: [16, 16, 16],
     datatype: 16,
     sclInter: 10.0,
-    fill: (x, y, z) => (x === 0 && y === 0 && z === 0 ? Number.NaN : 5.0),
+    fill: (x, y, z) => {
+      if (x === 4 && y === 5 && z === 5) return Number.NaN;
+      if (x === 11 && y === 5 && z === 5) return Number.POSITIVE_INFINITY;
+      return x * 10.0;
+    },
   });
-  const hdr = inspectNiftiHeader(nanSig);
-  const raw = readRawNiftiVoxels(nanSig, hdr);
+  const hdr = inspectNiftiHeader(sig);
+  const raw = readRawNiftiVoxels(sig, hdr);
   const caveats = inspectSignalCaveats(hdr, raw);
-  assert.equal(caveats.nonFiniteCount, 1);
+  assert.equal(caveats.nanCount, 1);
+  assert.equal(caveats.infCount, 1);
+  assert.equal(caveats.nonFiniteCount, 2);
   assert.equal(caveats.sclInter, 10.0);
-  assert.equal(caveats.warnings.length, 2);
+  assert.equal(caveats.warnings.length, 3);
+  assert.match(caveats.warnings[1], /NaN voxels as 0/);
+  assert.match(caveats.warnings[2], /±Inf/);
+
+  // Real WASM run: layer 3 contains +Inf and MUST NOT be dropped from rows!
+  const runner = await loadLaynii();
+  const res = await runner.runLayersAndProfile({
+    rim: makeCorticalSlabRim(),
+    signal: sig,
+    nrLayers: 3,
+    inclBorders: true,
+  });
+  assert.equal(res.profile.rows.length, 3);
+  assert.deepEqual(res.profile.rows.map((r) => r.layer), [1, 2, 3]);
+  assert.ok(Number.isFinite(res.profile.rows[0].mean));
+  assert.ok(Number.isFinite(res.profile.rows[1].mean));
+  assert.equal(res.profile.rows[2].mean, Infinity);
+
+  // Direct runProfile with a scaled ROI mask excludes voxels where trunc(mask * slope) === 0.
+  const mask = makeNifti3D({
+    dims: [16, 16, 16],
+    datatype: 16,
+    sclSlope: 0.5,
+    fill: (_x, y) => (y >= 4 && y <= 8 ? 2.0 : 1.0), // 1.0 * 0.5 = 0.5 -> trunc = 0 (excluded)
+  });
+  const masked = await runner.runProfile({
+    signal: makeDepthGradientSignal(),
+    layers: res.layersEquidist,
+    mask,
+  });
+  const exactMasked = exactLayerCounts(res.layersEquidist, mask);
+  assert.equal(masked.rows.length, 3);
+  for (const row of masked.rows) {
+    assert.equal(row.voxels, exactMasked.get(row.layer));
+    assert.ok(row.voxels > 0 && row.voxels < res.profile.rows[row.layer - 1].voxels);
+  }
 });
 
 test('pinned WASM binary matches SHA-256 and runs LN2_LAYERS + LN2_PROFILE on synthetic cortical slab', async () => {

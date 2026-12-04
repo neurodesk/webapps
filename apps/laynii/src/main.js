@@ -207,9 +207,10 @@ function renderProfileView(profile, signalName, csvFile) {
   $("profileChart").innerHTML = renderProfileSvg(profile.rows);
   const tbody = $("profileBody");
   tbody.innerHTML = "";
+  const formatStat = (val) => (Number.isFinite(val) ? val.toFixed(4) : String(val));
   for (const row of profile.rows) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${row.layer}</td><td>${row.mean.toFixed(4)}</td><td>${row.std.toFixed(4)}</td><td>${row.voxels.toLocaleString()}</td>`;
+    tr.innerHTML = `<td>${row.layer}</td><td>${formatStat(row.mean)}</td><td>${formatStat(row.std)}</td><td>${row.voxels.toLocaleString()}</td>`;
     tbody.append(tr);
   }
   setProfileTabEnabled(true);
@@ -433,10 +434,7 @@ function showSettings(settings) {
 
 async function computeLayers(abortSignal, settings = formSettings()) {
   if (!rim) throw new Error("Load a rim volume before running LayNii.");
-  const rimHeaderCheck = inspectRimHeader(rim.header);
-  if (!rimHeaderCheck.valid) throw new Error(rimHeaderCheck.reason);
-  const rimCheck = inspectRimValues(readRawNiftiVoxels(rim.buffer, rim.header));
-  if (!rimCheck.valid) throw new Error(rimCheck.reason);
+  if (!rim.counts?.valid) throw new Error(rim.counts?.reason || "Load a valid rim volume before running LayNii.");
   if (signal) {
     const mismatch = gridMismatchRefusal(rim.header, signal.header, "Signal image");
     if (mismatch) throw new Error(mismatch);
@@ -547,7 +545,13 @@ function report(error) {
 
 function importRim(files) {
   exampleControl.cancel();
-  return loadRimFiles(files).catch(report);
+  return loadRimFiles(files).catch((error) => {
+    if (error.name !== "AbortError" && rim) {
+      status(`${error.message} (keeping ${rim.file.name})`, true);
+      return;
+    }
+    report(error);
+  });
 }
 
 $("cancelButton").onclick = () => {

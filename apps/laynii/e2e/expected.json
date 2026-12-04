@@ -35,6 +35,15 @@
         { "layer": 2, "mean": 132.461, "std": 11.2824, "voxels": 321703 },
         { "layer": 3, "mean": 147.708, "std": 12.6376, "voxels": 247546 }
       ]
+    },
+    {
+      "id": "motor-7t-equidist-3",
+      "layersEquidistSha256": "bb206486fc7e815b55332c07f9abff40e220c8d2e077416454e68d548fd6514e",
+      "profile": [
+        { "layer": 1, "mean": 0.299376, "std": 1.66309, "voxels": 201597 },
+        { "layer": 2, "mean": 0.344258, "std": 2.13901, "voxels": 272670 },
+        { "layer": 3, "mean": 0.294765, "std": 2.66684, "voxels": 363777 }
+      ]
     }
   ]
 }
