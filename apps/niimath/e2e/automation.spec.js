@@ -69,15 +69,15 @@ test('cancelled work exposes no old artifact and a subsequent operation succeeds
 
 test('viewer contrast controls adjust display range on real NiiVue 0.62', async ({ page }) => {
   await page.goto('./');
-  const trigger = page.locator('#viewer [data-nd-control="contrastToggle"]');
-  await expect(trigger).toBeDisabled();
+  const toolbar = page.locator('#viewer nd-viewer-toolbar');
+  const row = page.locator('#viewer nd-contrast-control');
+  const resetBtn = row.getByRole('button', { name: 'Reset', exact: true });
+  await expect(toolbar).toHaveAttribute('data-contrast', 'inline');
+  await expect(row).toBeHidden();
   await expect(page.locator('#niftiInput')).toBeEnabled({ timeout: 30000 });
   await page.locator('#niftiInput').setInputFiles(fixture);
-  await expect(trigger).toBeEnabled({ timeout: 30000 });
-  const row = page.locator('#viewer nd-contrast-control');
-  await expect(row).toBeHidden();
-  await trigger.click();
-  await expect(row).toBeVisible();
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await expect(resetBtn).toBeDisabled();
 
   const first = row.locator('[data-role="first"]');
   const second = row.locator('[data-role="second"]');
@@ -88,20 +88,16 @@ test('viewer contrast controls adjust display range on real NiiVue 0.62', async 
   const mid = Number((initMin + (initMax - initMin) * 0.25).toPrecision(4));
   await first.fill(String(mid));
   await first.press('Enter');
-  await expect(trigger).toHaveClass(/nd-contrast-modified/);
+  await expect(resetBtn).toBeEnabled();
   await expect.poll(() => row.evaluate((el, expected) => {
     const t = el.adapter?.getTargets?.()[0];
     return t ? Math.abs(t.min - expected) < 1e-3 : false;
   }, mid)).toBe(true);
 
-  await row.getByRole('button', { name: 'Reset', exact: true }).click();
-  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
+  await resetBtn.click();
+  await expect(resetBtn).toBeDisabled();
   await expect.poll(() => row.evaluate((el, expected) => {
     const t = el.adapter?.getTargets?.()[0];
     return t ? Math.abs(t.min - expected) < 1e-3 : false;
   }, initMin)).toBe(true);
-  await first.focus();
-  await page.keyboard.press('Escape');
-  await expect(row).toBeHidden();
-  await expect(trigger).toBeFocused();
 });

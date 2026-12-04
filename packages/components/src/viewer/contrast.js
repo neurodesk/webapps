@@ -1,11 +1,12 @@
 // Pure contrast (window/level) math and renderer adapters for NiiVue 1.0, NiiVue 0.x,
 // multi-panel viewer grids, and custom scalar renderers. Kept DOM-free so it runs in Node
 // and stays clean of ui/, elements/, and webmcp/ boundaries.
-import { sampleOrderStats } from '../volume/autoWindow.js';
+import { sampleOrderStats, sampleOrderStatsAsync } from '../volume/autoWindow.js';
 
 const INTEGER_DATATYPES = new Set([2, 4, 8, 256, 512, 768, 1024, 1280]);
 const RGB_DATATYPES = new Set([128, 2304]);
 const NIFTI_INTENT_LABEL = 1002;
+const ASYNC_SAMPLE_THRESHOLD = 65536;
 
 function isFiniteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -197,19 +198,13 @@ function activeFrameSlice(volume) {
   return { frame, slice: img.subarray(start, end) };
 }
 
-/**
- * Compute calibrated 2nd-98th percentile voxel statistics for the active frame in a
- * single pass using deterministic reservoir order statistics.
- */
-function sampleVolumeStats(volume, slice) {
-  if (!slice || slice.length === 0) return null;
+function calibrateOrderStats(volume, stats) {
+  if (!stats || !stats.finiteCount) return null;
   const slopeRaw = volume.hdr?.scl_slope;
   const slope = isFiniteNumber(slopeRaw) && slopeRaw !== 0 ? slopeRaw : 1;
   const interceptRaw = volume.hdr?.scl_inter;
   const intercept = isFiniteNumber(interceptRaw) ? interceptRaw : 0;
 
-  const stats = sampleOrderStats(slice, { lowPct: 0.02, highPct: 0.98 });
-  if (!stats.finiteCount) return null;
   if (stats.constant) {
     const cal = stats.min * slope + intercept;
     return { robustMin: cal, robustMax: cal, fullMin: cal, fullMax: cal, constant: true };
@@ -226,6 +221,15 @@ function sampleVolumeStats(volume, slice) {
     fullMax: Math.max(fA, fB),
     constant: false,
   };
+}
+
+/**
+ * Compute calibrated 2nd-98th percentile voxel statistics for the active frame in a
+ * single pass using deterministic reservoir order statistics.
+ */
+function sampleVolumeStats(volume, slice) {
+  if (!slice || slice.length === 0) return null;
+  return calibrateOrderStats(volume, sampleOrderStats(slice, { lowPct: 0.02, highPct: 0.98 }));
 }
 
 function normalizePanels(source) {
@@ -258,6 +262,9 @@ export function createNiivueContrastAdapter(source, options = {}) {
   const initialWindows = new WeakMap();
   const volumeIds = new WeakMap();
   let sampledStatsCache = new WeakMap();
+  let inflightStats = new WeakMap();
+  const activeSampleControllers = new Set();
+  let cacheEpoch = 0;
   const lastFrames = new WeakMap();
   const pendingWrites = new WeakMap();
   let nextVolumeId = 1;
@@ -588,58 +595,177 @@ export function createNiivueContrastAdapter(source, options = {}) {
     }
   }
 
+  function buildTargetSnapshot(panel, volume, index, adjustableCount, { sample = true } = {}) {
+    const metrics = readVolumeMetrics(volume, { sample });
+    const initial = initialWindowFor(volume, metrics.min, metrics.max);
+    return {
+      id: `${panel.id}:${stableVolumeId(volume)}`,
+      panelId: panel.id,
+      label: buildLabel(panel, volume, index, adjustableCount),
+      min: metrics.min,
+      max: metrics.max,
+      initialMin: initial.min,
+      initialMax: initial.max,
+      robustMin: metrics.robustMin,
+      robustMax: metrics.robustMax,
+      fullMin: metrics.fullMin,
+      fullMax: metrics.fullMax,
+      integer: metrics.integer,
+      signed: metrics.signed,
+      constant: metrics.constant,
+    };
+  }
+
+  function computeAutoFromMetrics(found, metrics) {
+    if (metrics.constant) return null;
+    const initial = initialWindowFor(found.volume, metrics.min, metrics.max);
+    if (metrics.signed && initial.min >= 0) {
+      const peak = Math.max(Math.abs(metrics.robustMin), Math.abs(metrics.robustMax));
+      if (peak > 0) return { min: peak / 10, max: peak };
+    }
+    if (metrics.robustMax > metrics.robustMin) {
+      return { min: metrics.robustMin, max: metrics.robustMax };
+    }
+    if (metrics.fullMax > metrics.fullMin) {
+      return { min: metrics.fullMin, max: metrics.fullMax };
+    }
+    return null;
+  }
+
+  function clearStatsCache() {
+    cacheEpoch++;
+    sampledStatsCache = new WeakMap();
+    inflightStats = new WeakMap();
+    for (const controller of [...activeSampleControllers]) {
+      controller.abort();
+    }
+    activeSampleControllers.clear();
+  }
+
+  async function ensureTargetStats(targetId, { signal, budgetMs } = {}) {
+    if (signal?.aborted) return null;
+    const found = findTarget(targetId);
+    if (!found) return null;
+    const { volume } = found;
+    const { frame, slice } = activeFrameSlice(volume);
+    if (!slice) {
+      const current = panelEntries().find((entry) => entry.panel.id === found.panel.id);
+      return buildTargetSnapshot(found.panel, volume, found.index, current?.adjustable.length ?? 1, { sample: false });
+    }
+    const cachedByFrame = sampledStatsCache.get(volume);
+    if (cachedByFrame?.has(frame)) {
+      const current = panelEntries().find((entry) => entry.panel.id === found.panel.id);
+      return buildTargetSnapshot(found.panel, volume, found.index, current?.adjustable.length ?? 1, { sample: false });
+    }
+
+    let byFrame = inflightStats.get(volume);
+    if (!byFrame) {
+      byFrame = new Map();
+      inflightStats.set(volume, byFrame);
+    }
+    let entry = byFrame.get(frame);
+    if (!entry || entry.controller.signal.aborted) {
+      const controller = new AbortController();
+      activeSampleControllers.add(controller);
+      const epoch = cacheEpoch;
+      const promise = sampleOrderStatsAsync(slice, {
+        lowPct: 0.02,
+        highPct: 0.98,
+        budgetMs,
+        signal: controller.signal,
+      }).then((raw) => {
+        activeSampleControllers.delete(controller);
+        if (byFrame.get(frame) === entry) byFrame.delete(frame);
+        if (!raw || epoch !== cacheEpoch || controller.signal.aborted) return false;
+        let cacheMap = sampledStatsCache.get(volume);
+        if (!cacheMap) {
+          cacheMap = new Map();
+          sampledStatsCache.set(volume, cacheMap);
+        }
+        cacheMap.set(frame, calibrateOrderStats(volume, raw));
+        return true;
+      }, () => {
+        activeSampleControllers.delete(controller);
+        if (byFrame.get(frame) === entry) byFrame.delete(frame);
+        return false;
+      });
+      entry = { controller, waiters: 0, promise };
+      byFrame.set(frame, entry);
+    }
+
+    entry.waiters++;
+    let decremented = false;
+    const releaseWaiter = () => {
+      if (decremented) return;
+      decremented = true;
+      entry.waiters--;
+      if (entry.waiters <= 0) {
+        if (byFrame.get(frame) === entry) byFrame.delete(frame);
+        activeSampleControllers.delete(entry.controller);
+        entry.controller.abort();
+      }
+    };
+    const onAbort = () => releaseWaiter();
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const ok = await entry.promise;
+      if (!ok || signal?.aborted) return null;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      if (!decremented) {
+        decremented = true;
+        entry.waiters--;
+      }
+    }
+
+    const live = findTarget(targetId);
+    if (!live || live.volume !== volume) return null;
+    if (activeFrameSlice(live.volume).frame !== frame) return null;
+    const current = panelEntries().find((item) => item.panel.id === live.panel.id);
+    return buildTargetSnapshot(live.panel, live.volume, live.index, current?.adjustable.length ?? 1, { sample: false });
+  }
+
   const adapter = {
+    hasCustomAutoRange: typeof options.autoRange === 'function',
+
     getTargets({ sample = true } = {}) {
       syncPanelBindings();
       const targets = [];
       for (const { panel, adjustable } of panelEntries()) {
         for (const { volume, index } of adjustable) {
-          const metrics = readVolumeMetrics(volume, { sample });
-          const initial = initialWindowFor(volume, metrics.min, metrics.max);
-          targets.push({
-            id: `${panel.id}:${stableVolumeId(volume)}`,
-            panelId: panel.id,
-            label: buildLabel(panel, volume, index, adjustable.length),
-            min: metrics.min,
-            max: metrics.max,
-            initialMin: initial.min,
-            initialMax: initial.max,
-            robustMin: metrics.robustMin,
-            robustMax: metrics.robustMax,
-            fullMin: metrics.fullMin,
-            fullMax: metrics.fullMax,
-            integer: metrics.integer,
-            signed: metrics.signed,
-            constant: metrics.constant,
-          });
+          targets.push(buildTargetSnapshot(panel, volume, index, adjustable.length, { sample }));
         }
       }
       return targets;
     },
 
+    ensureTargetStats,
+
     autoRange(targetId) {
       const found = findTarget(targetId);
       if (!found) return null;
-      const metrics = readVolumeMetrics(found.volume, { sample: true });
-      if (metrics.constant) return null;
       if (typeof options.autoRange === 'function') {
         const custom = options.autoRange(found.volume, found.index, found.nv);
         if (Array.isArray(custom) && isFiniteNumber(custom[0]) && isFiniteNumber(custom[1]) && custom[1] > custom[0]) {
           return { min: custom[0], max: custom[1] };
         }
       }
-      const initial = initialWindowFor(found.volume, metrics.min, metrics.max);
-      if (metrics.signed && initial.min >= 0) {
-        const peak = Math.max(Math.abs(metrics.robustMin), Math.abs(metrics.robustMax));
-        if (peak > 0) return { min: peak / 10, max: peak };
+      const { frame, slice } = activeFrameSlice(found.volume);
+      const cached = sampledStatsCache.get(found.volume)?.has(frame);
+      const inflightEntry = inflightStats.get(found.volume)?.get(frame);
+      const inflight = Boolean(inflightEntry && !inflightEntry.controller.signal.aborted);
+      if (!cached && (inflight || (slice && slice.length > ASYNC_SAMPLE_THRESHOLD))) {
+        return ensureTargetStats(targetId).then((refined) => {
+          if (!refined) return null;
+          const live = findTarget(targetId);
+          if (!live || live.volume !== found.volume) return null;
+          if (activeFrameSlice(live.volume).frame !== frame) return null;
+          return computeAutoFromMetrics(live, readVolumeMetrics(live.volume, { sample: false }));
+        });
       }
-      if (metrics.robustMax > metrics.robustMin) {
-        return { min: metrics.robustMin, max: metrics.robustMax };
-      }
-      if (metrics.fullMax > metrics.fullMin) {
-        return { min: metrics.fullMin, max: metrics.fullMax };
-      }
-      return null;
+      const metrics = readVolumeMetrics(found.volume, { sample: true });
+      return computeAutoFromMetrics(found, metrics);
     },
 
     async setWindow(targetId, { min, max }) {
@@ -694,7 +820,7 @@ export function createNiivueContrastAdapter(source, options = {}) {
 
     notify(hint) {
       if (hint?.recalculateDomain) {
-        sampledStatsCache = new WeakMap();
+        clearStatsCache();
       }
       syncPanelBindings();
       emit(hint);
@@ -709,6 +835,10 @@ export function createNiivueContrastAdapter(source, options = {}) {
           for (const panel of [...panelBindings.keys()]) {
             disposePanelBinding(panel);
           }
+          for (const controller of [...activeSampleControllers]) {
+            controller.abort();
+          }
+          activeSampleControllers.clear();
         }
       };
     },

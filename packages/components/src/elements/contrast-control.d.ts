@@ -5,6 +5,7 @@ export type ContrastMode = 'minmax' | 'wl';
 
 export interface ContrastControlOptions {
   mode?: ContrastMode;
+  layout?: 'inline' | 'row';
   trigger?: HTMLButtonElement | null;
   source?: ContrastSource;
   adapterOptions?: NiivueContrastOptions;
@@ -12,9 +13,12 @@ export interface ContrastControlOptions {
 
 export interface ContrastControlElement extends HTMLElement {
   readonly isOpen: boolean;
+  readonly layout: 'inline' | 'row';
+  readonly targetCount: number;
   mode: ContrastMode;
   readonly adapter: ContrastAdapter | null;
   initialize(): void;
+  setLayout(layout: 'inline' | 'row'): void;
   bindTrigger(button: HTMLButtonElement | null): void;
   attach(source: ContrastSource | null, options?: NiivueContrastOptions): () => void;
   detach(): void;

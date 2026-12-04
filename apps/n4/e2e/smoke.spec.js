@@ -369,14 +369,22 @@ test("a dropped BIDS folder corrects the chosen run and keeps its sidecar", asyn
 
 test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto and Reset on real NiiVue 1.0", async ({ page }) => {
   await page.goto("/");
+  const toolbar = page.locator("#viewer nd-viewer-toolbar");
   const trigger = page.locator("#viewer [data-nd-control=\"contrastToggle\"]");
-  await expect(trigger).toBeDisabled();
-  await page.locator("#imageInput").setInputFiles(biasedSeries().files);
-  await expect(trigger).toBeEnabled({ timeout: 30000 });
   const row = page.locator("#viewer nd-contrast-control");
+  const resetBtn = row.getByRole("button", { name: "Reset", exact: true });
+  const wlBtn = row.getByRole("button", { name: "W/L", exact: true });
+
+  // On desktop, contrast is inline (trigger hidden) and stays hidden until a scalar volume loads
+  await expect(toolbar).toHaveAttribute("data-contrast", "inline");
+  await expect(trigger).toBeHidden();
   await expect(row).toBeHidden();
-  await trigger.click();
-  await expect(row).toBeVisible();
+
+  await page.locator("#imageInput").setInputFiles(biasedSeries().files);
+  await expect(row).toBeVisible({ timeout: 30000 });
+  const barBox = await toolbar.boundingBox();
+  expect(barBox && barBox.height <= 46).toBe(true);
+  await expect(resetBtn).toBeDisabled();
 
   const first = row.locator("[data-role=\"first\"]");
   const second = row.locator("[data-role=\"second\"]");
@@ -388,14 +396,15 @@ test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto a
   await first.press("Enter");
   await second.fill("80");
   await second.press("Enter");
-  await expect(trigger).toHaveClass(/nd-contrast-modified/);
+  await expect(resetBtn).toBeEnabled();
   // Verify the live NiiVue volume accepted and persisted the applied calibration bounds
   await expect.poll(() => row.evaluate((el) => {
     const t = el.adapter?.getTargets?.()[0];
     return t ? [t.min, t.max] : null;
   })).toEqual([20, 80]);
 
-  await row.getByRole("button", { name: "W/L", exact: true }).click();
+  await wlBtn.click();
+  await expect(wlBtn).toHaveAttribute("aria-pressed", "true");
   await expect(first).toHaveValue("50");
   await expect(second).toHaveValue("60");
 
@@ -413,7 +422,8 @@ test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto a
     return t ? [t.min > 20, Math.abs((t.max - t.min) - 60) <= 2] : null;
   })).toEqual([true, true]);
 
-  await row.getByRole("button", { name: "Min/Max", exact: true }).click();
+  await wlBtn.click();
+  await expect(wlBtn).toHaveAttribute("aria-pressed", "false");
   const expectedAuto = await row.evaluate((el) => {
     const t = el.adapter?.getTargets?.()[0];
     return t ? el.adapter.autoRange(t.id) : null;
@@ -424,13 +434,26 @@ test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto a
     const t = el.adapter?.getTargets?.()[0];
     return t ? [Math.abs(t.min - auto.min) < 1, Math.abs(t.max - auto.max) < 1] : null;
   }, expectedAuto)).toEqual([true, true]);
-  await row.getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
+  await resetBtn.click();
+  await expect(resetBtn).toBeDisabled();
   await expect.poll(() => row.evaluate((el, [iMin, iMax]) => {
     const t = el.adapter?.getTargets?.()[0];
     return t ? [Math.abs(t.min - iMin) < 1, Math.abs(t.max - iMax) < 1] : null;
   }, [initialMin, initialMax])).toEqual([true, true]);
 
+  // Narrow viewport falls back to Contrast trigger + collapsible row + modified dot + Escape focus restore
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(toolbar).toHaveAttribute("data-contrast", "collapsed");
+  await expect(row).toBeHidden();
+  await expect(trigger).toBeVisible();
+  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
+  await trigger.click();
+  await expect(row).toBeVisible();
+  await first.fill("20");
+  await first.press("Enter");
+  await expect(trigger).toHaveClass(/nd-contrast-modified/);
+  await resetBtn.click();
+  await expect(trigger).not.toHaveClass(/nd-contrast-modified/);
   await first.focus();
   await page.keyboard.press("Escape");
   await expect(row).toBeHidden();

@@ -34,8 +34,8 @@ from their own subpaths so `/ui` and `/elements` stay free of those domains.
 | `nd-console` | `createConsole` | `collapsed`, `label`, `max-lines`, `resizable`, `channels` attributes; `log(message, level, channel)`, `clear(channel)`, `getText(channel)`, `selectChannel`, `channel`, `open`, `close` methods | Native disclosure interaction; `nd-console-resize` (`detail.height`) and `nd-console-channel` (`detail.channel`) |
 | `nd-file-field` | `createFileField` | `text`, `label`, `kind`, `disabled`, `directory`, `input-id` attributes; `input`, `text` properties; `onFiles`, `setText`, `setHasFiles` methods | `nd-files`: `{ files: Promise<File[]> }` |
 | `nd-result-list` | `createResultList` | `stageLabels` property; `render(results, stageOrder)` method | `nd-view`, `nd-download`: `{ stage, result }`; `nd-visibility-change`: `{ stage, result, visible, input }` |
-| `nd-viewer-toolbar` | `createViewerToolbar` | `options` property before initialization (`contrast`, `contrastOptions`, `views`, `overlay`, `colormap`, `download`, `screenshot`, `actions`); `setActive`, `control`, `contrast` | `nd-view-change`, `nd-overlay-change`, `nd-colormap-change`: `{ value }`; `nd-window-change`: `{ control, value }`; `nd-window-reset`, `nd-download`, `nd-screenshot`; bubbles `nd-contrast-change` and `nd-contrast-toggle` |
-| `nd-contrast-control` | `createContrastControl` | `mode` (`'minmax' \| 'wl'`), `isOpen`, `adapter`; `attach`, `detach`, `bindTrigger`, `setAvailable`, `open`, `close`, `toggle`, `sync`, `destroy` methods | `nd-contrast-change`: `{ targetId, min, max, width, level, source }`; `nd-contrast-toggle`: `{ open }` |
+| `nd-viewer-toolbar` | `createViewerToolbar` | `options` property before initialization (`contrast`, `contrastOptions`, `views`, `overlay`, `colormap`, `download`, `screenshot`, `actions`); `setActive`, `control`, `contrast`, `updateContrastLayout` | `nd-view-change`, `nd-overlay-change`, `nd-colormap-change`: `{ value }`; `nd-window-change`: `{ control, value }`; `nd-window-reset`, `nd-download`, `nd-screenshot`; bubbles `nd-contrast-change`, `nd-contrast-toggle`, and `nd-contrast-targets` |
+| `nd-contrast-control` | `createContrastControl` | `mode` (`'minmax' \| 'wl'`), `layout` (`'inline' \| 'row'`), `isOpen`, `targetCount`, `adapter`; `attach`, `detach`, `bindTrigger`, `setLayout`, `setAvailable`, `open`, `close`, `toggle`, `sync`, `destroy` methods | `nd-contrast-change`: `{ targetId, min, max, width, level, source }`; `nd-contrast-toggle`: `{ open }`; `nd-contrast-targets`: `{ count }` |
 | `nd-example-selector` | `createExampleSelector` | `examples`, `onLoad`, `onStatus`, `scope` properties; `disabled` attribute; `cancel`, `reset`, `setDisabled`, `destroy` methods | `nd-example-status`: `{ state, message, error }` |
 | `nd-image-pair` | `createImagePair` | `examples`, `templates`, `lockedFixed`, `slotHelp` properties and the `read`, `open`, `clear`, `validatePair`, `perform`, `onChange`, `onStatus` hooks; `disabled` attribute; `fixed`, `moving`, `ready`, `error`, `exampleControl` getters; `load`, `use`, `loadWithin`, `useWithin`, `reset`, `swap` methods | `nd-image-pair-change`: `{ slot, fixed, moving, ready, error }` |
 
@@ -56,11 +56,16 @@ Toolbar controls have instance-specific IDs. Use `toolbar.control('windowMin')`
 instead of a document-wide ID lookup. `WindowControls` accepts the toolbar as its
 `root`; its volume callbacks still belong to the app. App-supplied action nodes
 and explicitly configured tab IDs retain their identity. When `contrast` is
-enabled, `nd-contrast-control`'s `Auto` computes calibrated 2nd–98th intensity
-percentiles over the active frame (including background zeros), while `Reset`
-restores the volume's initial display bounds. On NiiVue 0.x, attach contrast
-controls after setting custom `onImageLoaded`/`onIntensityChange`/`onFrameChange`
-callbacks so the adapter chains them.
+enabled, `nd-viewer-toolbar` renders `nd-contrast-control` inline on the default
+bar whenever a fine pointer and single-row space allow (hiding it while no scalar
+image is loaded), and automatically falls back to the `Contrast` button and
+collapsible row on touch devices or narrow/crowded bars. `nd-contrast-control`
+renders immediately from header bounds and refines the active frame's 2nd–98th
+intensity percentiles (including background zeros) in ~8 ms background chunks;
+`Auto` awaits the same calculation and `Reset` stays disabled until the window is
+modified. On NiiVue 0.x, attach contrast controls after setting custom
+`onImageLoaded`/`onIntensityChange`/`onFrameChange` callbacks so the adapter
+chains them.
 
 Example selectors keep the existing asynchronous `onLoad(example, context)`
 contract. The context supplies `signal`, `fetchFiles`, and `assertCurrent`.

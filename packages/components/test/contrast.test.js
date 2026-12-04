@@ -12,7 +12,7 @@ import {
   minMaxToWindowLevel,
   windowLevelToMinMax,
 } from '../src/viewer/contrast.js';
-import { computeAutoWindow } from '../src/volume/autoWindow.js';
+import { computeAutoWindow, sampleOrderStats, sampleOrderStatsAsync } from '../src/volume/autoWindow.js';
 
 function createFakeNiivue1(volumes = [], { delayWrite = false } = {}) {
   const listeners = new Map();
@@ -678,4 +678,280 @@ test('lazy viewer getter binds new viewers, disposes swapped viewers, and defers
 
   unsub();
   assert.equal(nvB.listenerCount('volumeLoaded'), 0);
+});
+
+test('sampleOrderStatsAsync yields in chunks, matches sampleOrderStats bit-for-bit, supports abort, and preserves complementary sign symmetry', async () => {
+  // Complementary sign symmetry for non-0.02/0.98 pairs too (e.g. 0.14 / 0.86)
+  const pos = Float32Array.from({ length: 51 }, (_, i) => i + 1);
+  const neg = Float32Array.from({ length: 51 }, (_, i) => -(i + 1));
+  const posStats = sampleOrderStats(pos, { lowPct: 0.14, highPct: 0.86 });
+  const negStats = sampleOrderStats(neg, { lowPct: 0.14, highPct: 0.86 });
+  assert.equal(negStats.low, -posStats.high);
+  assert.equal(negStats.high, -posStats.low);
+
+  // Large volume (> 65536) yields across chunks and matches sync bit-for-bit
+  const n = 200_000;
+  const big = new Uint16Array(n);
+  for (let i = 0; i < n; i++) big[i] = (i % 256 === 0) ? 0 : (100 + (i % 500));
+  big[n - 1] = 65535;
+  let yields = 0;
+  const syncRes = sampleOrderStats(big, { lowPct: 0.02, highPct: 0.98 });
+  const asyncRes = await sampleOrderStatsAsync(big, {
+    lowPct: 0.02,
+    highPct: 0.98,
+    budgetMs: 0.001,
+    yieldTask: async () => {
+      yields++;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  });
+  assert.ok(yields >= 2, `expected multi-chunk yielding, got ${yields}`);
+  assert.deepEqual(asyncRes, syncRes);
+
+  // AbortSignal stops mid-scan and returns null
+  const controller = new AbortController();
+  let abortedYields = 0;
+  const abortedRes = await sampleOrderStatsAsync(big, {
+    lowPct: 0.02,
+    highPct: 0.98,
+    budgetMs: 0.001,
+    signal: controller.signal,
+    yieldTask: async () => {
+      abortedYields++;
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  });
+  assert.equal(abortedRes, null);
+  assert.equal(abortedYields, 1);
+});
+
+test('adapter.ensureTargetStats shares in-flight scans with autoRange and survives background signal abort', async () => {
+  const n = 200_000;
+  const img = new Uint16Array(n);
+  for (let i = 0; i < n - 1; i++) img[i] = 100 + (i % 100);
+  img[n - 1] = 65535;
+  const vol = {
+    name: 'large-fluo.nii',
+    img,
+    calMin: 0,
+    calMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    globalMin: 0,
+    globalMax: 65535,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  const nv = createFakeNiivue1([vol]);
+  const adapter = createNiivueContrastAdapter(nv);
+  const [unsampled] = adapter.getTargets({ sample: false });
+  assert.equal(unsampled.robustMax, 65535);
+
+  // Start background refinement with an AbortController, immediately call autoRange (joins same scan),
+  // then abort background signal -> autoRange must STILL succeed without being aborted!
+  const bgController = new AbortController();
+  const bgPromise = adapter.ensureTargetStats(unsampled.id, { signal: bgController.signal, budgetMs: 0.001 });
+  const autoPromise = adapter.autoRange(unsampled.id);
+  assert.equal(typeof autoPromise?.then, 'function', 'large unsampled volume autoRange runs asynchronously');
+  bgController.abort();
+
+  const [bgResult, autoResult] = await Promise.all([bgPromise, autoPromise]);
+  assert.equal(bgResult, null, 'aborted background waiter resolves null');
+  assert.ok(autoResult && autoResult.max >= 190 && autoResult.max <= 200, `autoRange succeeded after bg abort: ${JSON.stringify(autoResult)}`);
+
+  // Subsequent autoRange is now cached and synchronous
+  const syncAuto = adapter.autoRange(unsampled.id);
+  assert.equal(typeof syncAuto?.then, 'undefined', 'cached autoRange returns synchronously');
+  assert.deepEqual(syncAuto, autoResult);
+});
+
+test('same-tick retry after aborting the last waiter starts a fresh scan instead of joining the aborted entry', async () => {
+  const n = 200_000;
+  const img = new Uint16Array(n);
+  for (let i = 0; i < n - 1; i++) img[i] = 100 + (i % 100);
+  img[n - 1] = 65535;
+  const vol = {
+    name: 'retry.nii',
+    img,
+    calMin: 0,
+    calMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    globalMin: 0,
+    globalMax: 65535,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  const adapter = createNiivueContrastAdapter(createFakeNiivue1([vol]));
+  const [target] = adapter.getTargets({ sample: false });
+
+  // Cancel the only waiter and immediately retry on the same tick (before the aborted scan settles)
+  const firstController = new AbortController();
+  const abortedPromise = adapter.ensureTargetStats(target.id, { signal: firstController.signal, budgetMs: 0.001 });
+  firstController.abort();
+
+  const retryStatsPromise = adapter.ensureTargetStats(target.id, { budgetMs: 0.001 });
+  const retryAutoPromise = adapter.autoRange(target.id);
+
+  const [abortedRes, retryStats, retryAuto] = await Promise.all([abortedPromise, retryStatsPromise, retryAutoPromise]);
+  assert.equal(abortedRes, null, 'aborted first waiter resolves null');
+  assert.ok(retryStats && retryStats.robustMax >= 190 && retryStats.robustMax <= 200, `immediate retry ensureTargetStats succeeded: ${JSON.stringify(retryStats)}`);
+  assert.ok(retryAuto && retryAuto.max >= 190 && retryAuto.max <= 200, `immediate retry autoRange succeeded: ${JSON.stringify(retryAuto)}`);
+
+  // Even when a single chunk finishes all voxels (large budgetMs), sampleOrderStatsAsync yields once before sorting
+  let singleChunkYields = 0;
+  const stats = await sampleOrderStatsAsync(img, {
+    lowPct: 0.02,
+    highPct: 0.98,
+    budgetMs: 60_000,
+    yieldTask: async () => {
+      singleChunkYields++;
+      await Promise.resolve();
+    },
+  });
+  assert.equal(singleChunkYields, 1, 'final scan chunk must yield before the 65536-sample sort');
+  assert.ok(stats && stats.high >= 190 && stats.high <= 200);
+});
+
+test('4D frame switch mid-scan rejects stale ensureTargetStats and autoRange instead of returning new frame header bounds', async () => {
+  const frameLen = 100_000;
+  const img = new Uint16Array(frameLen * 2);
+  for (let i = 0; i < frameLen - 1; i++) img[i] = 100 + (i % 100);
+  img[frameLen - 1] = 65535;
+  for (let i = 0; i < frameLen - 1; i++) img[frameLen + i] = 400 + (i % 100);
+  img[frameLen * 2 - 1] = 65535;
+  const vol4d = {
+    name: 'bold4d.nii',
+    img,
+    frame4D: 0,
+    calMin: 0,
+    calMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    globalMin: 0,
+    globalMax: 65535,
+    hdr: { datatypeCode: 512, dims: [4, 100, 100, 10, 2], scl_slope: 1, scl_inter: 0 },
+  };
+  const nv = createFakeNiivue1([vol4d]);
+  const adapter = createNiivueContrastAdapter(nv);
+  const [target] = adapter.getTargets({ sample: false });
+
+  // Kick off frame-0 scan and autoRange, then switch to frame 1 before the scan finishes
+  const statsP = adapter.ensureTargetStats(target.id, { budgetMs: 0.001 });
+  const autoP = adapter.autoRange(target.id);
+  vol4d.frame4D = 1;
+
+  const [staleStats, staleAuto] = await Promise.all([statsP, autoP]);
+  assert.equal(staleStats, null, 'stale frame-0 ensureTargetStats must resolve null after switching to frame 1');
+  assert.equal(staleAuto, null, 'stale frame-0 autoRange must resolve null instead of returning frame-1 header bounds');
+
+  // Calling autoRange on frame 1 now samples frame 1 cleanly
+  const frame1Auto = await adapter.autoRange(target.id);
+  assert.ok(frame1Auto && frame1Auto.max >= 490 && frame1Auto.max <= 500, `frame-1 autoRange ~497, got ${JSON.stringify(frame1Auto)}`);
+});
+
+test('custom options.autoRange short-circuits before async voxel scan, and falls back to async scan when returning null', async () => {
+  const n = 100_000;
+  const img = new Uint16Array(n);
+  for (let i = 0; i < n - 1; i++) img[i] = 100 + (i % 100);
+  img[n - 1] = 65535;
+  const vol = {
+    name: 'custom.nii',
+    img,
+    calMin: 0,
+    calMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    globalMin: 0,
+    globalMax: 65535,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  let customReturn = [25, 250];
+  let customCalls = 0;
+  const adapter = createNiivueContrastAdapter(createFakeNiivue1([vol]), {
+    autoRange: () => {
+      customCalls++;
+      return customReturn;
+    },
+  });
+  const [target] = adapter.getTargets({ sample: false });
+
+  // Custom range returns synchronously without waiting for an async scan
+  const direct = adapter.autoRange(target.id);
+  assert.deepEqual(direct, { min: 25, max: 250 });
+  assert.equal(customCalls, 1);
+
+  // Returning null falls through to the async scan without invoking options.autoRange a second time
+  customReturn = null;
+  const fallbackPromise = adapter.autoRange(target.id);
+  assert.equal(typeof fallbackPromise?.then, 'function');
+  const fallback = await fallbackPromise;
+  assert.ok(fallback && fallback.max >= 190 && fallback.max <= 200);
+  assert.equal(customCalls, 2);
+
+  // Cache-independence: custom autoRange gives the exact same result before and after stats caching
+  // even when header bounds disagree with voxel variance.
+  const equalHeaderVaryingVoxels = {
+    name: 'equal-hdr.nii',
+    img,
+    calMin: 0,
+    calMax: 0,
+    robustMin: 0,
+    robustMax: 0,
+    globalMin: 0,
+    globalMax: 0,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  const varyingHeaderConstVoxels = {
+    name: 'const-vox.nii',
+    img: new Uint16Array(n).fill(42),
+    calMin: 0,
+    calMax: 100,
+    robustMin: 0,
+    robustMax: 100,
+    globalMin: 0,
+    globalMax: 100,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  const overrideAdapter = createNiivueContrastAdapter(
+    createFakeNiivue1([equalHeaderVaryingVoxels, varyingHeaderConstVoxels]),
+    { autoRange: () => [11, 19] },
+  );
+  const [tEqualHdr, tConstVox] = overrideAdapter.getTargets({ sample: false });
+  assert.deepEqual(overrideAdapter.autoRange(tEqualHdr.id), { min: 11, max: 19 });
+  assert.deepEqual(overrideAdapter.autoRange(tConstVox.id), { min: 11, max: 19 });
+  await overrideAdapter.ensureTargetStats(tEqualHdr.id);
+  await overrideAdapter.ensureTargetStats(tConstVox.id);
+  assert.deepEqual(overrideAdapter.autoRange(tEqualHdr.id), { min: 11, max: 19 }, 'override stays identical after caching for equal-header volume');
+  assert.deepEqual(overrideAdapter.autoRange(tConstVox.id), { min: 11, max: 19 }, 'override stays identical after caching for constant-voxel volume');
+
+  // Exact 65,536 / 65,537 async yielding boundary
+  const atLimit = new Uint16Array(65_536);
+  const aboveLimit = new Uint16Array(65_537);
+  for (let i = 0; i < aboveLimit.length; i++) {
+    if (i < atLimit.length) atLimit[i] = i % 1000;
+    aboveLimit[i] = i % 1000;
+  }
+  let yieldsAtLimit = 0;
+  const resAtLimit = await sampleOrderStatsAsync(atLimit, {
+    lowPct: 0.02,
+    highPct: 0.98,
+    yieldTask: async () => { yieldsAtLimit++; },
+  });
+  assert.equal(yieldsAtLimit, 0, '65,536 voxels stays on synchronous fast path');
+  assert.ok(resAtLimit && resAtLimit.high > resAtLimit.low);
+
+  const abortAbove = new AbortController();
+  let yieldsAbove = 0;
+  const resAbove = await sampleOrderStatsAsync(aboveLimit, {
+    lowPct: 0.02,
+    highPct: 0.98,
+    budgetMs: 60_000,
+    signal: abortAbove.signal,
+    yieldTask: async () => {
+      yieldsAbove++;
+      abortAbove.abort();
+    },
+  });
+  assert.equal(yieldsAbove, 1, '65,537 voxels yields before finalization');
+  assert.equal(resAbove, null, 'aborting at the 65,537-voxel yield prevents finalization');
 });

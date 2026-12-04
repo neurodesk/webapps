@@ -115,18 +115,19 @@ test("contrast Auto ignores hot-pixel outliers on 16-bit microscopy while Reset 
   const png = Buffer.from(encodePng({ width: 32, height: 32, data, depth: 16, channels: 1 }));
 
   await page.goto("./");
-  const trigger = page.locator("#viewer [data-nd-control=\"contrastToggle\"]");
-  await expect(trigger).toBeDisabled();
-  await page.locator("#imageInput").setInputFiles({ name: "hotpixel.png", mimeType: "image/png", buffer: png });
-  await expect(trigger).toBeEnabled({ timeout: 30000 });
-
-  await trigger.click();
+  const toolbar = page.locator("#viewer nd-viewer-toolbar");
   const row = page.locator("#viewer nd-contrast-control");
+  await expect(toolbar).toHaveAttribute("data-contrast", "inline");
+  await expect(row).toBeHidden();
+  await page.locator("#imageInput").setInputFiles({ name: "hotpixel.png", mimeType: "image/png", buffer: png });
+  await expect(row).toBeVisible({ timeout: 30000 });
   const first = row.locator("[data-role=\"first\"]");
   const second = row.locator("[data-role=\"second\"]");
   const track = row.locator(".nd-contrast-track-area");
-  await expect(row).toBeVisible();
   expect(Number(await second.inputValue())).toBe(65535);
+
+  // Wait for background refinement to produce the outlier-safe robust range before clicking the slider
+  await expect.poll(() => row.evaluate((el) => el.adapter?.getTargets?.({ sample: false })?.[0]?.robustMax)).toBeLessThan(300);
 
   // On open, the slider domain must stay robust (not flattened to 65535): clicking 60% along track sets Max inside signal range
   const trackBox = await track.boundingBox();
