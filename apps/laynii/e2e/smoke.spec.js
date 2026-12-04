@@ -112,8 +112,9 @@ test("hosted occipital example reproduces native LayNii 2.10.0 equidistant and e
   await expect(page.locator("#resultList")).toContainText("Equivolume mid-GM");
 });
 
-test("second hosted example (7T motor cortex BOLD) computes layers and laminar profile", async ({ page }) => {
+test("second hosted example (7T motor cortex BOLD) reproduces pinned layers and laminar profile", async ({ page }) => {
   test.setTimeout(180000);
+  const motorRef = expected.cases.find((entry) => entry.id === "motor-7t-equidist-3");
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(motorExample.id);
@@ -121,12 +122,19 @@ test("second hosted example (7T motor cortex BOLD) computes layers and laminar p
   await expect(page.locator("#fileInfo")).toContainText("648 × 648 × 15");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Layers and profile ready", { timeout: 120000 });
+
+  const layers = await downloadRow(page, "Equidistant layers");
+  expect(sha256(inflate(layers.bytes))).toBe(motorRef.layersEquidistSha256);
+
   const profileCsv = await downloadRow(page, "Laminar profile");
   const rows = profileCsv.bytes.toString("utf8").trim().split("\n").slice(1).map((line) => line.split(",").map(Number));
-  expect(rows).toHaveLength(3);
-  for (const [, mean, , voxels] of rows) {
-    expect(Number.isFinite(mean)).toBe(true);
-    expect(voxels).toBeGreaterThan(10000);
+  expect(rows).toHaveLength(motorRef.profile.length);
+  for (let i = 0; i < motorRef.profile.length; i++) {
+    const [layer, mean, std, voxels] = rows[i];
+    expect(layer).toBe(motorRef.profile[i].layer);
+    expect(voxels).toBe(motorRef.profile[i].voxels);
+    expect(Math.abs(mean - motorRef.profile[i].mean)).toBeLessThan(1e-3);
+    expect(Math.abs(std - motorRef.profile[i].std)).toBeLessThan(1e-3);
   }
 });
 
@@ -238,6 +246,11 @@ test("malformed rim, scaled rim, affine-mismatched signal and oversized volume h
   await page.locator("#signalInput").setInputFiles(niftiFile("shifted_affine.nii", makeDepthGradientSignal([16, 16, 16], { offset: [0, 0, 5] })));
   await expect(page.locator("#statusText")).toContainText("orientation/affine does not match");
   await expect(page.locator("#clearSignal")).toBeHidden();
+
+  // 5. Rejected rim reload states which prior rim remains active
+  await page.locator("#imageInput").setInputFiles(niftiFile("bad_reload.nii", makeInvalidRim()));
+  await expect(page.locator("#statusText")).toContainText("keeping slab_rim.nii");
+  await expect(page.locator("#runButton")).toBeEnabled();
 });
 
 test("failed example download can retry cleanly", async ({ page }) => {

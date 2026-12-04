@@ -86,12 +86,14 @@ function shellArgument(value) {
 
 /** Reproducible provenance and native LayNii CLI commands matching this browser run. */
 export function provenance({ rimName, signalName = null, settings, profileSource = null }) {
-  const layersArgv = layersArguments({ rim: rimName, output: `${stemName(rimName)}.nii.gz`, ...settings });
+  // Upstream LayNii derives output filenames via find_first_of('.'), so keep the -output stem dot-free.
+  const outStem = stemName(rimName).replaceAll(".", "_");
+  const layersArgv = layersArguments({ rim: rimName, output: `${outStem}.nii.gz`, ...settings });
   const commands = [`LN2_LAYERS ${layersArgv.map(shellArgument).join(" ")}`];
   let profileArgv = null;
   if (signalName && profileSource) {
-    const layerFile = outputFileName(rimName, `layers_${profileSource}`);
-    const outTxt = `${stemName(signalName)}_profile.txt`;
+    const layerFile = `${outStem}_layers_${profileSource}.nii.gz`;
+    const outTxt = `${stemName(signalName).replaceAll(".", "_")}_profile.txt`;
     profileArgv = profileArguments({ input: signalName, layers: layerFile, output: outTxt });
     commands.push(`LN2_PROFILE ${profileArgv.map(shellArgument).join(" ")}`);
   }
@@ -107,12 +109,12 @@ export function provenance({ rimName, signalName = null, settings, profileSource
   };
 }
 
-/** Render an accessible token-styled SVG laminar profile plot (mean +/- SD from WM to CSF), leaving gaps where voxels === 0. */
+/** Render an accessible token-styled SVG laminar profile plot (mean +/- SD from WM to CSF), positioned by row.layer. */
 export function renderProfileSvg(rows) {
   if (!rows?.length) return "";
-  const populated = rows
-    .map((row, idx) => ({ row, idx }))
-    .filter(({ row }) => row.voxels > 0 && Number.isFinite(row.mean) && Number.isFinite(row.std));
+  const sorted = [...rows].sort((a, b) => a.layer - b.layer);
+  const maxLayer = sorted.reduce((acc, row) => Math.max(acc, row.layer), 1);
+  const populated = sorted.filter((row) => row.voxels > 0 && Number.isFinite(row.mean) && Number.isFinite(row.std));
   if (!populated.length) return "";
 
   const width = 560;
@@ -123,7 +125,7 @@ export function renderProfileSvg(rows) {
 
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const { row } of populated) {
+  for (const row of populated) {
     minY = Math.min(minY, row.mean - row.std, row.mean);
     maxY = Math.max(maxY, row.mean + row.std, row.mean);
   }
@@ -137,16 +139,19 @@ export function renderProfileSvg(rows) {
     maxY += margin;
   }
 
-  const xAt = (idx) => (rows.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / (rows.length - 1)) * plotW);
+  const xAt = (layer) => (maxLayer <= 1 ? pad.left + plotW / 2 : pad.left + ((layer - 1) / (maxLayer - 1)) * plotW);
   const yAt = (val) => pad.top + (1 - (val - minY) / (maxY - minY)) * plotH;
 
-  // Split into contiguous runs of non-empty layers so empty layers leave clean visual gaps.
+  // Split into contiguous runs of consecutive finite populated layer numbers so missing/empty/Inf layers leave clean gaps.
   const runs = [];
   let currentRun = [];
-  for (let idx = 0; idx < rows.length; idx++) {
-    const row = rows[idx];
+  for (const row of sorted) {
     if (row.voxels > 0 && Number.isFinite(row.mean) && Number.isFinite(row.std)) {
-      currentRun.push({ row, idx });
+      if (currentRun.length && row.layer !== currentRun[currentRun.length - 1].layer + 1) {
+        runs.push(currentRun);
+        currentRun = [];
+      }
+      currentRun.push(row);
     } else if (currentRun.length) {
       runs.push(currentRun);
       currentRun = [];
@@ -157,27 +162,27 @@ export function renderProfileSvg(rows) {
   const bands = runs
     .filter((run) => run.length >= 2)
     .map((run) => {
-      const upper = run.map(({ row, idx }) => `${xAt(idx).toFixed(1)},${yAt(row.mean + row.std).toFixed(1)}`);
-      const lower = run.map(({ row, idx }) => `${xAt(idx).toFixed(1)},${yAt(row.mean - row.std).toFixed(1)}`).reverse();
+      const upper = run.map((row) => `${xAt(row.layer).toFixed(1)},${yAt(row.mean + row.std).toFixed(1)}`);
+      const lower = run.map((row) => `${xAt(row.layer).toFixed(1)},${yAt(row.mean - row.std).toFixed(1)}`).reverse();
       return `<polygon class="laynii-band" points="${[...upper, ...lower].join(" ")}"/>`;
     })
     .join("");
 
   const pathSegments = runs
     .filter((run) => run.length >= 2)
-    .map((run) => run.map(({ row, idx }, j) => `${j === 0 ? "M" : "L"}${xAt(idx).toFixed(1)},${yAt(row.mean).toFixed(1)}`).join(" "))
+    .map((run) => run.map((row, j) => `${j === 0 ? "M" : "L"}${xAt(row.layer).toFixed(1)},${yAt(row.mean).toFixed(1)}`).join(" "))
     .join(" ");
   const lineEl = pathSegments ? `<path class="laynii-line" d="${pathSegments}"/>` : "";
 
   const points = populated
-    .map(({ row, idx }) => `<circle class="laynii-point" cx="${xAt(idx).toFixed(1)}" cy="${yAt(row.mean).toFixed(1)}" r="3.5"><title>Layer ${row.layer}: ${row.mean.toFixed(4)} ± ${row.std.toFixed(4)} (n=${row.voxels})</title></circle>`)
+    .map((row) => `<circle class="laynii-point" cx="${xAt(row.layer).toFixed(1)}" cy="${yAt(row.mean).toFixed(1)}" r="3.5"><title>Layer ${row.layer}: ${row.mean.toFixed(4)} ± ${row.std.toFixed(4)} (n=${row.voxels})</title></circle>`)
     .join("");
 
   const fmt = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3));
   const yMid = (minY + maxY) / 2;
 
   return [
-    `<svg class="laynii-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Laminar signal profile from inner WM layer 1 to outer CSF layer ${rows.length}">`,
+    `<svg class="laynii-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Laminar signal profile from inner WM layer 1 to outer CSF layer ${maxLayer}">`,
     `<line class="laynii-axis" x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + plotH}"/>`,
     `<line class="laynii-axis" x1="${pad.left}" y1="${pad.top + plotH}" x2="${pad.left + plotW}" y2="${pad.top + plotH}"/>`,
     bands,
@@ -187,7 +192,7 @@ export function renderProfileSvg(rows) {
     `<text class="laynii-label" x="${pad.left - 8}" y="${(pad.top + plotH / 2 + 4).toFixed(1)}" text-anchor="end">${fmt(yMid)}</text>`,
     `<text class="laynii-label" x="${pad.left - 8}" y="${pad.top + plotH + 4}" text-anchor="end">${fmt(minY)}</text>`,
     `<text class="laynii-label" x="${pad.left}" y="${height - 8}" text-anchor="start">Layer 1 (WM)</text>`,
-    `<text class="laynii-label" x="${pad.left + plotW}" y="${height - 8}" text-anchor="end">Layer ${rows.length} (CSF)</text>`,
+    `<text class="laynii-label" x="${pad.left + plotW}" y="${height - 8}" text-anchor="end">Layer ${maxLayer} (CSF)</text>`,
     `</svg>`,
   ].join("");
 }

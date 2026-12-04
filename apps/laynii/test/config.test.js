@@ -54,9 +54,18 @@ test("outputFileName, profileSourceLabel, and provenance match native LayNii com
     profileSource: "equivol",
   });
   assert.match(prov.nativeCommand, /^LN2_LAYERS -rim sc_rim\.nii\.gz -nr_layers 10 -equivol -iter_smooth 100 -thickness -output sc_rim\.nii\.gz && LN2_PROFILE -input sc_BOLD_act\.nii\.gz -layers sc_rim_layers_equivol\.nii\.gz -output sc_BOLD_act_profile\.txt$/);
+
+  // Dotted filenames use a dot-free -output stem so upstream find_first_of('.') matches LN2_PROFILE's -layers path.
+  const dotted = provenance({
+    rimName: "sub-01.rim.nii.gz",
+    signalName: "sub-01.bold.nii.gz",
+    settings: layniiSettings({ nrLayers: 3 }),
+    profileSource: "equidist",
+  });
+  assert.match(dotted.nativeCommand, /-output sub-01_rim\.nii\.gz && LN2_PROFILE -input sub-01\.bold\.nii\.gz -layers sub-01_rim_layers_equidist\.nii\.gz -output sub-01_bold_profile\.txt$/);
 });
 
-test("renderProfileSvg emits accessible token-styled SVG and leaves gaps for empty layers", () => {
+test("renderProfileSvg emits accessible token-styled SVG, positions by row.layer, and leaves gaps for empty or Inf layers", () => {
   const svg = renderProfileSvg([
     { layer: 1, mean: 10.2, std: 1.5, voxels: 100 },
     { layer: 2, mean: 20.4, std: 2.0, voxels: 120 },
@@ -78,4 +87,14 @@ test("renderProfileSvg emits accessible token-styled SVG and leaves gaps for emp
   assert.equal((gapped.match(/<circle /g) || []).length, 4);
   assert.equal((gapped.match(/<polygon /g) || []).length, 2);
   assert.doesNotMatch(gapped, /Layer 3:/);
+
+  // A non-finite outer layer (Inf) leaves a gap without mislabeling Layer 2 as (CSF).
+  const infOuter = renderProfileSvg([
+    { layer: 1, mean: 10, std: 1, voxels: 50 },
+    { layer: 2, mean: 15, std: 1, voxels: 50 },
+    { layer: 3, mean: Infinity, std: 0, voxels: 50 },
+  ]);
+  assert.match(infOuter, /Layer 3 \(CSF\)/);
+  assert.doesNotMatch(infOuter, /Layer 2 \(CSF\)/);
+  assert.equal((infOuter.match(/<circle /g) || []).length, 2);
 });
