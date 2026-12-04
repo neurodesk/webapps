@@ -8,10 +8,10 @@ import {
   createConsole,
   createExampleSelector,
   createInfoDialog,
-  createMaskEditor,
   createResultList,
   createViewerToolbar,
 } from '@neurodesk/webapp-components/ui';
+import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { createFloat32Nifti, downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { registerAppAutomation, createNiivueAdapter } from '@neurodesk/webapp-components/automation';

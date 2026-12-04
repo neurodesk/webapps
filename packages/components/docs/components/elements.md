@@ -22,8 +22,12 @@ working with another document. Importing the module alone does not access the
 DOM or register elements, so the package remains importable in Node.
 
 Factories register the element in the supplied document and return the element
-itself. All factories and registration functions are exported from `/elements`
-and `/ui`; individual `/elements/<name>` entries support selective imports.
+itself. Core workspace factories and registration functions are exported from
+`/elements` and `/ui`; individual `/elements/<name>` entries support selective
+imports. Specialized elements that pull in volume/drawing or remote-compute
+modules (`@neurodesk/webapp-components/elements/mask-editor`,
+`@neurodesk/webapp-components/elements/compute-connection`) are exported only
+from their own subpaths so `/ui` and `/elements` stay free of those domains.
 
 | Element | Factory | Inputs and commands | Events |
 | --- | --- | --- | --- |

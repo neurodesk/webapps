@@ -11,9 +11,9 @@ import {
   createInfoDialog,
   createConsole,
   createViewerToolbar,
-  createMaskEditor,
   ProgressManager,
 } from '@neurodesk/webapp-components/ui';
+import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { downloadBlob, downloadFile, readNifti } from '@neurodesk/webapp-components/file-io';
 import { fetchModel } from '@neurodesk/webapp-components/worker';
 import { readImageSeries, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';

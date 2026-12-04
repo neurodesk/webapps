@@ -1,4 +1,5 @@
-import { createComputeConnection, createFileField, createResultList, renderSidebarSection } from '@neurodesk/webapp-components/ui';
+import { createFileField, createResultList, renderSidebarSection } from '@neurodesk/webapp-components/ui';
+import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { createBrowserAnalysisRunner } from '../app/browser-analysis.js';
 import { SCT_IMAGE, SCT_VERSION, validateSctSpec } from '../app/analysis-spec.js';

@@ -5,11 +5,11 @@ import {
   createExampleSelector,
   createFileField,
   createInfoDialog,
-  createMaskEditor,
   createResultList,
   createViewerToolbar,
   ProgressManager,
 } from '@neurodesk/webapp-components/ui';
+import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
