@@ -28,7 +28,10 @@ export const SHARED_ROOT_FILES = [
   'fonts',
   'landing.css',
   'landing.js',
+  'LICENSE',
+  'LICENSES.md',
 ];
+export const SHARED_ROOT_DIRECTORIES = new Set(['shell-adapters', 'fonts']);
 // Served only by the primary catalogue: the Vessel Surfer game.
 const PRIMARY_ROOT_FILES = ['surf'];
 

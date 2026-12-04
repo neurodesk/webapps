@@ -1,0 +1,22 @@
+DWI Correct web application
+Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later
+
+Corresponding source and commit-pinned build instructions for this bundle are
+recorded in CORRESPONDING-SOURCE.txt. Source repository:
+https://github.com/neurodesk/webapps (apps/dwicorrect, packages/shoreline, packages/sdc, exes/dwi, exes/sdc)
+
+This web application combines components under multiple licenses. The full text
+of the GNU General Public License, version 3 or (at your option) any later
+version is in LICENSE. Component licenses and notices are staged under licenses/:
+
+- @neurodesk/shoreline (licenses/shoreline/LICENSE, licenses/shoreline/NOTICE):
+  Apache-2.0 for original JavaScript and Rust crates (shoreline, slice-outliers,
+  ec-distortion), and BSD-3-Clause for the QSIPrep 26.1.1 and DIPY 3dSHORE /
+  topup displacement ports.
+- @neurodesk/sdc (licenses/sdc/LICENSE, licenses/sdc/NOTICE,
+  licenses/sdc/LICENSE-SDCFLOW, licenses/sdc/LICENSE-OPENBLAS):
+  GPL-3.0-or-later for the PyHySCO 0.0.4 susceptibility field port, Apache-2.0
+  for sdcflows 2.17.1 field conversion and B-spline fit, and BSD-3-Clause for
+  OpenBLAS SkylakeX dot reduction.
+- MindGrab (brainchop, MIT) and dcm2niix (BSD, via @neurodesk/runtime-support)
+  are loaded from shared runtime modules under their respective licenses.

@@ -4,8 +4,10 @@ Original Neurodesk code, shared components, site shell, build tooling, and
 unmarked Neurodesk-authored files in this repository are released under the
 MIT License (`LICENSE`). Individual applications, packages, executables, and
 vendored third-party components that declare their own `LICENSE` or `NOTICE`
-files remain under their respective open-source licenses. The canonical source
-commit and declared licence for each app are recorded in `registry/apps.yml`.
+files remain under their respective licenses (most are open-source; exceptions
+such as `openads` carry non-commercial academic/non-profit research terms). The
+canonical source commit and declared licence for each app are recorded in
+`registry/apps.yml`.
 
 - `apps/calmar` and `packages/calmar`: MIT (`apps/calmar/LICENSE`,
   `packages/calmar/LICENSE`, `packages/calmar/NOTICE`); third-party models,
@@ -18,7 +20,8 @@ commit and declared licence for each app are recorded in `registry/apps.yml`.
   `apps/spinalcordtoolbox/NOTICE`) for the web
   application AND LGPL-3.0-only for the vendored upstream Spinal Cord Toolbox
   Python modules in `apps/spinalcordtoolbox/vendor/sct/`
-  (`apps/spinalcordtoolbox/vendor/sct/LICENSE`); `packages/spinalcordtoolbox`
+  (`apps/spinalcordtoolbox/vendor/sct/LICENSE`, accompanying GPL-3.0 text in
+  `apps/spinalcordtoolbox/vendor/sct/GPL-3.0-LICENSE`); `packages/spinalcordtoolbox`
   (extracted segmentation pipeline without `vendor/sct`) is MIT
   (`packages/spinalcordtoolbox/LICENSE`, `packages/spinalcordtoolbox/NOTICE`)
 - `apps/dicompare` and `packages/dicompare`: MIT (`apps/dicompare/LICENSE`,
@@ -43,7 +46,10 @@ commit and declared licence for each app are recorded in `registry/apps.yml`.
 - `packages/synthsr`: Apache-2.0 (`packages/synthsr/LICENSE`); shared browser/native SynthSR pipeline
 - `apps/seedseg` web application: MIT (`apps/seedseg/web/LICENSE`)
 - `apps/deface`: BSD-2-Clause (`apps/deface/LICENSE`)
-- `apps/easy-mp2rage`: GPL-3.0-or-later (`apps/easy-mp2rage/LICENSE`)
+- `apps/easy-mp2rage` and `packages/easy-mp2rage`: GPL-3.0-or-later
+  (`apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/LICENSE`,
+  `packages/easy-mp2rage/NOTICE`); Rust/WebAssembly port of José Marques's
+  `MP2RAGE-related-scripts` (GPL-3.0)
 - `apps/niimath`: BSD-2-Clause (`apps/niimath/LICENSE`)
 - `apps/microscope-qc`: MIT (`apps/microscope-qc/LICENSE`); its PSF and field-illumination code is written
   from the MetroloJ_QC paper, and its Gaussian blur is a port of ImageJ 1's public-domain `GaussianBlur`.
@@ -99,16 +105,18 @@ commit and declared licence for each app are recorded in `registry/apps.yml`.
 - `packages/shoreline`: Apache-2.0 AND BSD-3-Clause (`packages/shoreline/LICENSE`,
   `packages/shoreline/NOTICE`); the WebAssembly build of `exes/dwi/shoreline`, whose 3dSHORE
   and topup displacement crates port QSIPrep and DIPY code (BSD-3-Clause)
-- `apps/dwicorrect`: Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later: `@neurodesk/shoreline`,
-  and the GPL-3.0-or-later PyHySCO port in `@neurodesk/sdc` (`packages/sdc/LICENSE`) for the
-  susceptibility field
-- `packages/sdc`: GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause (`packages/sdc/LICENSE`,
+- `apps/dwicorrect`: Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later
+  (`apps/dwicorrect/LICENSE`, `apps/dwicorrect/NOTICE`): combines `@neurodesk/shoreline`
+  (Apache-2.0, QSIPrep and DIPY BSD-3-Clause) and the GPL-3.0-or-later PyHySCO port
+  in `@neurodesk/sdc` (`packages/sdc/LICENSE`) for the susceptibility field
+- `apps/sdc` and `packages/sdc`: `apps/sdc` is GPL-3.0-or-later and `packages/sdc` is
+  GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause (`packages/sdc/LICENSE`,
   `packages/sdc/NOTICE`): the PyHySCO port (GPL-3.0-or-later), the sdcflows SyN-SDC port and field fit
   (Apache-2.0, BSD-3-Clause) and the sdc command line. Its archives bundle the SyN-SDC prior with its
   notices: sdcflows' distortion atlas (CC-BY-4.0, Treiber et al. 2016) and affine (Apache-2.0), and the
   MNI152NLin2009cAsym template under its own licence
 - `packages/niimath`: BSD-2-Clause (`packages/niimath/LICENSE`); niimath attribution in `packages/niimath/NOTICE`
-- `apps/me-ica`: LGPL-2.1-only, as the `@niivue/meica` package it ships (LGPL-2.1-only, from
+- `apps/me-ica`: LGPL-2.1-only (`apps/me-ica/LICENSE`, `apps/me-ica/NOTICE`), as the `@niivue/meica` package it ships (LGPL-2.1-only, from
   https://github.com/niivue/meica-rs; a port of tedana, LGPL-2.1, and mapca and GIFT, GPL-2.0,
   whose developers permitted the LGPL-2.1)
 - `apps/mri2vid`: BSD-3-Clause (`apps/mri2vid/LICENSE`)
@@ -128,10 +136,11 @@ commit and declared licence for each app are recorded in `registry/apps.yml`.
 - `apps/dwi2trx`: BSD-2-Clause AND BSD-3-Clause (`packages/dwi2trx/LICENSE`,
   `apps/dwi2trx/NOTICE`, and vendored `@dipy/gpu-streamlines` under BSD-3-Clause
   in `apps/dwi2trx/vendor/gpu-streamlines/LICENSE`)
-- `apps/fastprep`: GPL-3.0-or-later (`apps/fastprep/package.json`), because it
-  bundles `@neurodesk/sdc` (GPL-3.0-or-later) and `@niivue/meica` (LGPL-2.1-only);
-  `packages/fastprep` orchestration source and `exes/fastprep` / `exes/glm` are
-  Apache-2.0 (`packages/fastprep/NOTICE`)
+- `apps/fastprep`: GPL-3.0-or-later (`apps/fastprep/LICENSE`,
+  `apps/fastprep/NOTICE`), because it bundles `@neurodesk/sdc`
+  (GPL-3.0-or-later) and `@niivue/meica` (LGPL-2.1-only); `packages/fastprep`
+  orchestration source and `exes/fastprep` / `exes/glm` are Apache-2.0
+  (`packages/fastprep/LICENSE`, `packages/fastprep/NOTICE`)
 - `apps/noddi` and `packages/noddi`: Apache-2.0 AND BSD-3-Clause AND MIT AND
   Artistic-2.0 (`packages/noddi/LICENSE`, `packages/noddi/LICENSE-NODDI-TOOLBOX`,
   `packages/noddi/NOTICE`)
@@ -149,3 +158,121 @@ licence must be clarified before redistribution beyond the existing project scop
 ## Homepage easter egg data
 
 The human pial artery segmentation used by the homepage game (Vessel Surfer) is Subject 02's 140 µm whole-brain 7T time-of-flight arterial segmentation from Bollmann S, Mattern H, Bernier M, Robinson SD, Park D, Speck O, Polimeni JR. *Imaging of the pial arterial vasculature of the human brain in vivo using high-resolution 7T time-of-flight angiography.* eLife 2022;11:e71186, https://doi.org/10.7554/eLife.71186, shared on OSF at https://doi.org/10.17605/OSF.IO/NR6GC. The OSF project does not declare a data license; the article itself is CC BY 4.0. Attribution, pinned source checksum and processing changes are in `site/easter-eggs/vessel-surfer/public/data/ATTRIBUTION.md`. Derived assets are downloaded from the pinned Hugging Face revision in `data-manifest.json` during build; this data is separate from the site source license.
+
+## Non-MIT inventory
+
+Complete inventory of every application in `registry/apps.yml` and every workspace package in `packages/*/package.json` whose declared license is not `MIT`. Verified by `test/licenses.test.mjs`.
+
+### Non-MIT applications
+
+| Directory | Declared license | License / notice files |
+| --- | --- | --- |
+| `apps/ants` | `Apache-2.0` | `packages/ants/LICENSE`, `packages/ants/NOTICE` |
+| `apps/ants-denoise` | `Apache-2.0` | `packages/ants-denoise/LICENSE`, `packages/ants-denoise/NOTICE` |
+| `apps/aurora` | `Apache-2.0` | `packages/aurora/LICENSE`, `packages/aurora/NOTICE` |
+| `apps/bison` | `Apache-2.0` | `packages/bison/LICENSE`, `packages/bison/NOTICE` |
+| `apps/blastct` | `Apache-2.0` | `packages/blastct/LICENSE`, `packages/blastct/NOTICE` |
+| `apps/brain-extraction` | `Apache-2.0` | `packages/brain-extraction/LICENSE`, `packages/brain-extraction/NOTICE` |
+| `apps/brainqcnet` | `Apache-2.0` | `packages/brainqcnet/LICENSE`, `packages/brainqcnet/NOTICE` |
+| `apps/brkraw` | `GPL-3.0-only` | `packages/brkraw/LICENSE`, `packages/brkraw/NOTICE` |
+| `apps/browserqc` | `BSD-2-Clause` | `apps/browserqc/LICENSE`, `packages/browserqc/NOTICE` |
+| `apps/cellpose` | `BSD-3-Clause` | `apps/cellpose/LICENSE`, `apps/cellpose/NOTICE` |
+| `apps/deface` | `BSD-2-Clause` | `apps/deface/LICENSE`, `packages/deface/NOTICE` |
+| `apps/degibbs` | `MPL-2.0` | `packages/degibbs/LICENSE`, `packages/degibbs/NOTICE` |
+| `apps/disconnectome` | `BSD-2-Clause` | `apps/disconnectome/LICENSE`, `apps/disconnectome/NOTICE` |
+| `apps/dwi2trx` | `BSD-2-Clause AND BSD-3-Clause` | `packages/dwi2trx/LICENSE`, `apps/dwi2trx/NOTICE` |
+| `apps/dwicorrect` | `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later` | `apps/dwicorrect/LICENSE`, `apps/dwicorrect/NOTICE` |
+| `apps/dwidenoise` | `BSD-3-Clause` | `packages/dwidenoise/LICENSE`, `packages/dwidenoise/NOTICE` |
+| `apps/easy-mp2rage` | `GPL-3.0-or-later` | `apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/NOTICE` |
+| `apps/edgereg` | `BSD-2-Clause` | `packages/edgereg/LICENSE`, `packages/edgereg/NOTICE` |
+| `apps/elastix` | `Apache-2.0` | `packages/elastix/LICENSE`, `packages/elastix/NOTICE` |
+| `apps/fastprep` | `GPL-3.0-or-later` | `apps/fastprep/LICENSE`, `apps/fastprep/NOTICE` |
+| `apps/fireants` | `Apache-2.0` | `packages/fireants/LICENSE`, `packages/fireants/NOTICE` |
+| `apps/gliomoda` | `Apache-2.0` | `packages/gliomoda/LICENSE`, `packages/gliomoda/NOTICE` |
+| `apps/greedy` | `Apache-2.0` | `packages/greedy/LICENSE`, `packages/greedy/NOTICE` |
+| `apps/hmc` | `Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT` | `packages/hmc/LICENSE`, `packages/hmc/NOTICE` |
+| `apps/instanseg` | `Apache-2.0` | `packages/instanseg/LICENSE`, `packages/instanseg/NOTICE` |
+| `apps/laynii` | `BSD-3-Clause` | `packages/laynii/LICENSE`, `packages/laynii/NOTICE` |
+| `apps/lcmodel` | `BSD-3-Clause` | `packages/lcmodel/LICENSE`, `packages/lcmodel/NOTICE` |
+| `apps/lightsheet-atlas` | `Apache-2.0 AND BSD-3-Clause` | `packages/lightsheet-atlas/LICENSE`, `apps/lightsheet-atlas/NOTICE` |
+| `apps/me-ica` | `LGPL-2.1-only` | `apps/me-ica/LICENSE`, `apps/me-ica/NOTICE` |
+| `apps/medsam2` | `Apache-2.0` | `apps/medsam2/LICENSE`, `apps/medsam2/NOTICE` |
+| `apps/mri2vid` | `BSD-3-Clause` | `apps/mri2vid/LICENSE`, `apps/mri2vid/NOTICE` |
+| `apps/n4` | `Apache-2.0 AND MPL-2.0` | `packages/n4/LICENSE`, `packages/n4/NOTICE` |
+| `apps/neuromorph` | `Apache-2.0` | `packages/neuromorph/LICENSE`, `packages/neuromorph/NOTICE` |
+| `apps/niimath` | `BSD-2-Clause` | `apps/niimath/LICENSE`, `packages/niimath/NOTICE` |
+| `apps/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
+| `apps/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
+| `apps/openads` | `JHU-Non-Profit-Research` | `apps/openads/LICENSE`, `apps/openads/NOTICE` |
+| `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
+| `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
+| `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |
+| `apps/spinalcordtoolbox` | `MIT AND LGPL-3.0-only` | `apps/spinalcordtoolbox/LICENSE`, `apps/spinalcordtoolbox/NOTICE` |
+| `apps/spot-detection` | `BSD-3-Clause` | `apps/spot-detection/LICENSE`, `apps/spot-detection/NOTICE` |
+| `apps/stardist` | `BSD-3-Clause` | `apps/stardist/LICENSE`, `apps/stardist/NOTICE` |
+| `apps/structure-tensor` | `Apache-2.0` | `packages/structure-tensor/LICENSE`, `packages/structure-tensor/NOTICE` |
+| `apps/syncro` | `Apache-2.0` | `packages/syncro/LICENSE`, `packages/syncro/NOTICE` |
+| `apps/synthseg` | `Apache-2.0` | `packages/synthseg/LICENSE`, `apps/synthseg/NOTICE` |
+| `apps/synthsr` | `Apache-2.0` | `apps/synthsr/LICENSE`, `apps/synthsr/NOTICE` |
+| `apps/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
+| `apps/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
+| `apps/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
+| `apps/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |
+| `apps/zarro` | `BSD-2-Clause` | `apps/zarro/LICENSE` |
+
+### Non-MIT workspace packages
+
+| Directory | Declared license | License / notice files |
+| --- | --- | --- |
+| `packages/ants` | `Apache-2.0` | `packages/ants/LICENSE`, `packages/ants/NOTICE` |
+| `packages/ants-denoise` | `Apache-2.0` | `packages/ants-denoise/LICENSE`, `packages/ants-denoise/NOTICE` |
+| `packages/aurora` | `Apache-2.0` | `packages/aurora/LICENSE`, `packages/aurora/NOTICE` |
+| `packages/bison` | `Apache-2.0` | `packages/bison/LICENSE`, `packages/bison/NOTICE` |
+| `packages/blastct` | `Apache-2.0` | `packages/blastct/LICENSE`, `packages/blastct/NOTICE` |
+| `packages/brain-extraction` | `Apache-2.0` | `packages/brain-extraction/LICENSE`, `packages/brain-extraction/NOTICE` |
+| `packages/brainqcnet` | `Apache-2.0` | `packages/brainqcnet/LICENSE`, `packages/brainqcnet/NOTICE` |
+| `packages/brkraw` | `GPL-3.0-only` | `packages/brkraw/LICENSE`, `packages/brkraw/NOTICE` |
+| `packages/browserqc` | `BSD-2-Clause` | `packages/browserqc/LICENSE`, `packages/browserqc/NOTICE` |
+| `packages/cellpose` | `BSD-3-Clause` | `packages/cellpose/LICENSE`, `packages/cellpose/NOTICE` |
+| `packages/deface` | `BSD-2-Clause` | `packages/deface/LICENSE`, `packages/deface/NOTICE` |
+| `packages/degibbs` | `MPL-2.0` | `packages/degibbs/LICENSE`, `packages/degibbs/NOTICE` |
+| `packages/dwi2trx` | `BSD-2-Clause` | `packages/dwi2trx/LICENSE`, `packages/dwi2trx/NOTICE` |
+| `packages/dwidenoise` | `BSD-3-Clause` | `packages/dwidenoise/LICENSE`, `packages/dwidenoise/NOTICE` |
+| `packages/easy-mp2rage` | `GPL-3.0-or-later` | `packages/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/NOTICE` |
+| `packages/edgereg` | `BSD-2-Clause` | `packages/edgereg/LICENSE`, `packages/edgereg/NOTICE` |
+| `packages/elastix` | `Apache-2.0` | `packages/elastix/LICENSE`, `packages/elastix/NOTICE` |
+| `packages/fastprep` | `Apache-2.0` | `packages/fastprep/LICENSE`, `packages/fastprep/NOTICE` |
+| `packages/fireants` | `Apache-2.0` | `packages/fireants/LICENSE`, `packages/fireants/NOTICE` |
+| `packages/gliomoda` | `Apache-2.0` | `packages/gliomoda/LICENSE`, `packages/gliomoda/NOTICE` |
+| `packages/greedy` | `Apache-2.0` | `packages/greedy/LICENSE`, `packages/greedy/NOTICE` |
+| `packages/hmc` | `Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT` | `packages/hmc/LICENSE`, `packages/hmc/NOTICE` |
+| `packages/hmc-registration` | `Apache-2.0` | `packages/hmc-registration/LICENSE`, `packages/hmc-registration/NOTICE` |
+| `packages/instanseg` | `Apache-2.0` | `packages/instanseg/LICENSE`, `packages/instanseg/NOTICE` |
+| `packages/laynii` | `BSD-3-Clause` | `packages/laynii/LICENSE`, `packages/laynii/NOTICE` |
+| `packages/lcmodel` | `BSD-3-Clause` | `packages/lcmodel/LICENSE`, `packages/lcmodel/NOTICE` |
+| `packages/lightsheet-atlas` | `Apache-2.0` | `packages/lightsheet-atlas/LICENSE`, `packages/lightsheet-atlas/NOTICE` |
+| `packages/mri2vid` | `BSD-3-Clause` | `packages/mri2vid/LICENSE`, `packages/mri2vid/NOTICE` |
+| `packages/n4` | `Apache-2.0 AND MPL-2.0` | `packages/n4/LICENSE`, `packages/n4/NOTICE` |
+| `packages/neuromorph` | `Apache-2.0` | `packages/neuromorph/LICENSE`, `packages/neuromorph/NOTICE` |
+| `packages/nii2tvx` | `BSD-2-Clause` | `packages/nii2tvx/LICENSE`, `packages/nii2tvx/NOTICE` |
+| `packages/niimath` | `BSD-2-Clause` | `packages/niimath/LICENSE`, `packages/niimath/NOTICE` |
+| `packages/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
+| `packages/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
+| `packages/openads` | `SEE LICENSE IN LICENSE` | `packages/openads/LICENSE`, `packages/openads/NOTICE` |
+| `packages/pipeline-drivers` | `Apache-2.0` | `packages/pipeline-drivers/LICENSE` |
+| `packages/qsmbly` | `GPL-3.0-only` | `packages/qsmbly/LICENSE`, `packages/qsmbly/NOTICE` |
+| `packages/registration` | `Apache-2.0` | `packages/registration/LICENSE`, `packages/registration/NOTICE` |
+| `packages/samsrf` | `SEE LICENSE IN LICENSE` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
+| `packages/sdc` | `GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
+| `packages/shoreline` | `Apache-2.0 AND BSD-3-Clause` | `packages/shoreline/LICENSE`, `packages/shoreline/NOTICE` |
+| `packages/spot-detection` | `BSD-3-Clause` | `packages/spot-detection/LICENSE`, `packages/spot-detection/NOTICE` |
+| `packages/stardist` | `BSD-3-Clause` | `packages/stardist/LICENSE`, `packages/stardist/NOTICE` |
+| `packages/structure-tensor` | `Apache-2.0` | `packages/structure-tensor/LICENSE`, `packages/structure-tensor/NOTICE` |
+| `packages/syncro` | `Apache-2.0` | `packages/syncro/LICENSE`, `packages/syncro/NOTICE` |
+| `packages/synthseg` | `Apache-2.0` | `packages/synthseg/LICENSE`, `packages/synthseg/NOTICE` |
+| `packages/synthsr` | `Apache-2.0` | `packages/synthsr/LICENSE`, `packages/synthsr/NOTICE` |
+| `packages/synthstrip` | `Apache-2.0` | `packages/synthstrip/LICENSE`, `packages/synthstrip/NOTICE` |
+| `packages/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
+| `packages/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
+| `packages/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
+| `packages/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |

@@ -194,3 +194,58 @@ test('each host\'s WebMCP origin trial token reaches only its own app pages', as
     await rm(destination, { recursive: true, force: true });
   }
 });
+
+test('every catalogue site and app directory ships its license and notice files', async () => {
+  const rootLicense = await readFile(join(repoRoot, 'LICENSE'), 'utf8');
+  const rootLicensesMd = await readFile(join(repoRoot, 'LICENSES.md'), 'utf8');
+  for (const catalog of registry.site.catalogs) {
+    const site = join(sites, catalog.id);
+    assert.equal(await readFile(join(site, 'LICENSE'), 'utf8'), rootLicense, `${catalog.host}/LICENSE`);
+    assert.equal(await readFile(join(site, 'LICENSES.md'), 'utf8'), rootLicensesMd, `${catalog.host}/LICENSES.md`);
+    for (const app of catalogApps(registry, catalog)) {
+      assert.ok((await stat(join(site, app.path, 'LICENSE'))).isFile(), `${catalog.host}/${app.path}/LICENSE`);
+    }
+  }
+  // Independent spot-checks for copyleft, multi-license, and non-commercial apps.
+  const neuroSite = join(sites, 'neuro');
+  for (const rel of [
+    'easy-mp2rage/LICENSE',
+    'easy-mp2rage/NOTICE',
+    'easy-mp2rage/CORRESPONDING-SOURCE.txt',
+    'fastprep/LICENSE',
+    'fastprep/NOTICE',
+    'fastprep/CORRESPONDING-SOURCE.txt',
+    'fastprep/licenses/fastprep-package/LICENSE',
+    'fastprep/licenses/sdc/LICENSE',
+    'fastprep/licenses/niivue-meica/LICENSE',
+    'fastprep/licenses/niivue-meica/NOTICE',
+    'fastprep/licenses/niivue-niimath/LICENSE',
+    'fastprep/licenses/onnxruntime-web/LICENSE',
+    'dwicorrect/LICENSE',
+    'dwicorrect/NOTICE',
+    'dwicorrect/CORRESPONDING-SOURCE.txt',
+    'dwicorrect/licenses/shoreline/LICENSE',
+    'dwicorrect/licenses/shoreline/NOTICE',
+    'dwicorrect/licenses/sdc/LICENSE',
+    'me-ica/LICENSE',
+    'me-ica/NOTICE',
+    'me-ica/CORRESPONDING-SOURCE.txt',
+    'me-ica/licenses/niivue-niivue/LICENSE',
+    'spinalcordtoolbox/LICENSE',
+    'spinalcordtoolbox/NOTICE',
+    'spinalcordtoolbox/CORRESPONDING-SOURCE.txt',
+    'spinalcordtoolbox/licenses/sct/LICENSE',
+    'spinalcordtoolbox/licenses/sct/GPL-3.0-LICENSE',
+    'dwi2trx/LICENSE',
+    'dwi2trx/NOTICE',
+    'dwi2trx/licenses/gpu-streamlines/LICENSE',
+    'niimath/LICENSE',
+    'niimath/licenses/niimath-package/LICENSE',
+    'syncro/licenses/greedy/NOTICE',
+    'syncro/licenses/synthsr/NOTICE',
+    'openads/LICENSE',
+    'openads/NOTICE',
+  ]) {
+    assert.ok((await stat(join(neuroSite, rel))).isFile(), `expected staged file in neuro site: ${rel}`);
+  }
+});

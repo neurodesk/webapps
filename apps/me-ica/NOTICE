@@ -1,0 +1,30 @@
+ME-ICA web application
+LGPL-2.1-only (see LICENSE)
+
+Source (see CORRESPONDING-SOURCE.txt for exact build commit, pinned @niivue/meica commit, and rebuild/replacement instructions):
+- Web application: https://github.com/neurodesk/webapps (apps/me-ica)
+- Rust/WebAssembly engine (@niivue/meica): https://github.com/niivue/meica-rs
+
+The @niivue/meica WebAssembly module is loaded as a separate runtime asset so
+recipients can rebuild or replace it independently from its source. Bundled
+third-party notices (including @niivue/niivue) are staged under licenses/.
+
+Upstream @niivue/meica notice (retained verbatim):
+
+meica is licensed under the GNU Lesser General Public License v2.1 only (LGPL-2.1-only;
+see LICENSE).
+
+meica is a Rust port of tedana (LGPL-2.1, the tedana developers, https://github.com/ME-ICA/tedana)
+and mapca (GPL-2.0 per its LICENSE file, the ME-ICA developers, https://github.com/ME-ICA/mapca;
+mapca follows GIFT, GPL-2.0, https://github.com/trendscenter/gift). On October 18, 2026 the
+developers of those works granted permission to share this Rust port under the LGPL-2.1.
+
+core/src/math.rs ports routines from FreeBSD msun, which carry this notice:
+
+  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+  Developed at SunSoft, a Sun Microsystems, Inc. business.
+  Permission to use, copy, modify, and distribute this software is freely
+  granted, provided that this notice is preserved.
+
+core/trees/*.json: tedana's decision trees (tedana_orig, meica, minimal, demo_external_*), copied
+verbatim, and motion_aroma/motion_f, derived from tedana's demo trees.
