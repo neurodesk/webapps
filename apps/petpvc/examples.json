@@ -1,0 +1,39 @@
+[
+  {
+    "id": "hrrt-brain-pet",
+    "label": "Human brain [11C]SB207145 HRRT PET",
+    "description": "Static 60–120 min human brain PET (78 × 94 × 85, 2.0 mm, Bq/mL, Siemens HRRT, OpenNeuro ds001421, CC0) with co-registered 8-region FreeSurfer parcellation; defaults use the 2.5 mm intrinsic HRRT PSF (excluding 2 mm resampling blur).",
+    "expectedResult": "Partial-volume-corrected PET volume and regional uptake table recovering striatal and cortical spill-out in under 1 s.",
+    "parameters": {
+      "fwhmX": 2.5,
+      "fwhmY": 2.5,
+      "fwhmZ": 2.5
+    },
+    "labelNames": {
+      "0": "Background / CSF",
+      "1": "Cerebral Cortex",
+      "2": "White Matter",
+      "3": "Striatum",
+      "4": "Thalamus",
+      "5": "Hippocampus & Amygdala",
+      "6": "Cerebellum",
+      "7": "Brainstem & Ventral DC"
+    },
+    "files": [
+      {
+        "role": "image",
+        "name": "ds001421_sub01_hrrt_pet.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0cd25742621e061cb9835154bbed8100512d034a/petpvc/examples/ds001421_sub01_hrrt_pet.nii.gz",
+        "sha256": "bebd4f4821def9161ebc4b0194f32470cb24360a4604746e7e47f2534823bfe5",
+        "bytes": 1962088
+      },
+      {
+        "role": "mask",
+        "name": "ds001421_sub01_hrrt_parc.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0cd25742621e061cb9835154bbed8100512d034a/petpvc/examples/ds001421_sub01_hrrt_parc.nii.gz",
+        "sha256": "04388976a0e51b6e2c950ed63ab0470e9dcd55e20fa7494c2ccbfb76ccf315ef",
+        "bytes": 67994
+      }
+    ]
+  }
+]

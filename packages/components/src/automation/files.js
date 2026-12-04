@@ -12,11 +12,33 @@ export const convertsDicom = input => imageTypes.has(input.type) && input.format
 const isNifti = file => /\.nii(?:\.gz)?$/i.test(file.name);
 const stem = name => name.replace(/\.nii(?:\.gz)?$|\.(?:json|bval|bvec)$/i, '');
 
+function parseNifti2Dims(bytes) {
+  if (bytes.byteLength < 540) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let littleEndian;
+  if (view.getInt32(0, true) === 540) littleEndian = true;
+  else if (view.getInt32(0, false) === 540) littleEndian = false;
+  else return null;
+  const magic = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  if (magic !== 'n+2\0' && magic !== 'ni2\0') return null;
+  const ndim = Number(view.getBigInt64(16, littleEndian));
+  if (!Number.isInteger(ndim) || ndim < 1 || ndim > 7) return null;
+  const dims = [];
+  for (let i = 1; i <= ndim; i++) dims.push(Number(view.getBigInt64(16 + i * 8, littleEndian)));
+  return dims;
+}
+
 async function candidate(file, sidecars, signal) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer());
   signal?.throwIfAborted();
-  if (!isValidNifti1(bytes)) throw new Error(`DICOM conversion produced an invalid NIfTI: ${file.name}`);
-  const header = parseNiftiHeader(bytes);
+  let dimensions;
+  if (isValidNifti1(bytes)) {
+    const header = parseNiftiHeader(bytes);
+    dimensions = header.dims.slice(1, header.dims[0] + 1);
+  } else {
+    dimensions = parseNifti2Dims(bytes);
+    if (!dimensions) throw new Error(`Invalid NIfTI-1/2 image: ${file.name}`);
+  }
   const metadata = {};
   for (const sidecar of sidecars.filter(file => /\.json$/i.test(file.name))) {
     const value = JSON.parse(await sidecar.text());
@@ -24,7 +46,7 @@ async function candidate(file, sidecars, signal) {
       if (Object.hasOwn(value, key)) metadata[key] = value[key];
     }
   }
-  return { filename: file.name, sha256: await sha256(bytes, signal), dimensions: header.dims.slice(1, header.dims[0] + 1), metadata };
+  return { filename: file.name, sha256: await sha256(bytes, signal), dimensions, metadata };
 }
 
 /**

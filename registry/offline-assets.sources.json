@@ -9059,6 +9059,22 @@
         "sha256": "9c255b63e668242b94621b446be0c9a04a1216bd25423b746a0c6f9443ea0fc0",
         "license": "FSL non-commercial licence"
       }
+    ],
+    "petpvc": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0cd25742621e061cb9835154bbed8100512d034a/petpvc/examples/ds001421_sub01_hrrt_pet.nii.gz",
+        "kind": "example",
+        "bytes": 1962088,
+        "sha256": "bebd4f4821def9161ebc4b0194f32470cb24360a4604746e7e47f2534823bfe5",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0cd25742621e061cb9835154bbed8100512d034a/petpvc/examples/ds001421_sub01_hrrt_parc.nii.gz",
+        "kind": "example",
+        "bytes": 67994,
+        "sha256": "04388976a0e51b6e2c950ed63ab0470e9dcd55e20fa7494c2ccbfb76ccf315ef",
+        "license": "CC0-1.0"
+      }
     ]
   },
   "exclusions": [],

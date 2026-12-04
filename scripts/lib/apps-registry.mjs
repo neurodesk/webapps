@@ -33,6 +33,7 @@ export const ANATOMY = new Map([
 export const MODALITIES = new Map([
   ['mri', 'MRI'],
   ['ct', 'CT'],
+  ['pet', 'PET'],
   ['mrs', 'MRS'],
   ['microscopy', 'Microscopy'],
   ['dermoscopy', 'Dermoscopy'],

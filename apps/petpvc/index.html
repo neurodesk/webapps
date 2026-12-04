@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PETPVC — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose a static 3D PET NIfTI or DICOM volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop 3D static PET NIfTI or DICOM</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field">
+            <label for="maskInput">Parcellation mask <small id="maskRequirement">required</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the parcellation mask">i<span class="nd-info-tooltip">A co-registered 3D integer label map (matching pvc_make4d) or 4D region probability mask in [0, 1] on the exact PET grid. Required for IY, RBV and GTM; optional for mask-free RL.</span></span>
+            </label>
+            <div id="maskField"></div>
+          </div>
+          <button id="clearMask" class="nd-btn nd-btn-secondary" type="button" hidden>Remove mask</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Partial volume correction</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="method">Method
+              <span class="nd-info-icon" tabindex="0" aria-label="About PETPVC methods">i<span class="nd-info-tooltip">IY (Iterative Yang): iterative voxel-wise PVC from a parcellation. RBV: GTM regional estimates refined voxel-wise. GTM: Rousset regional matrix inversion (CSV/TSV table only). RL: mask-free Richardson-Lucy deconvolution.</span></span>
+            </label>
+            <select id="method">
+              <option value="IY" selected>Iterative Yang (IY)</option>
+              <option value="RBV">Region-Based Voxel-wise (RBV)</option>
+              <option value="GTM">Geometric Transfer Matrix (GTM)</option>
+              <option value="RL">Richardson-Lucy (RL, mask-free)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <span class="nd-label">Scanner PSF FWHM <small>mm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About scanner PSF FWHM">i<span class="nd-info-tooltip">3D Gaussian point-spread-function full width at half maximum along X, Y and Z in millimetres. Typical clinical PET/CT is 4–6 mm; the Siemens HRRT example uses 2.5 mm.</span></span>
+            </span>
+            <div class="nd-row">
+              <div class="nd-field">
+                <label for="fwhmX">X</label>
+                <input id="fwhmX" type="number" min="0" max="40" step="0.1" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="fwhmY">Y</label>
+                <input id="fwhmY" type="number" min="0" max="40" step="0.1" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="fwhmZ">Z</label>
+                <input id="fwhmZ" type="number" min="0" max="40" step="0.1" value="5" />
+              </div>
+            </div>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field" id="iterationsField">
+                <label for="iterations">Iterations <small id="iterationsRange">1–50</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About iteration count">i<span class="nd-info-tooltip">Number of update steps for Iterative Yang (default 10, up to 50) or Richardson-Lucy (default 10, up to 100). Not used by direct GTM or RBV.</span></span>
+                </label>
+                <input id="iterations" type="number" min="1" max="50" step="1" value="10" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run partial volume correction</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D PET NIfTI or DICOM anywhere, or choose an example.</p>
+        <section id="regionsReport" class="nd-viewer-report" aria-label="Regional uptake table" hidden>
+          <div class="nd-report-controls">
+            <p id="regionsSummary" class="nd-report-notes"></p>
+            <button id="downloadCsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download CSV</button>
+            <button id="downloadTsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Download GTM TSV</button>
+          </div>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table" id="regionsTable">
+              <thead id="regionsHead"></thead>
+              <tbody id="regionsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>PETPVC performs partial volume correction for static 3D PET volumes in the browser, implementing the Iterative Yang (IY), Region-Based Voxel-wise (RBV), Geometric Transfer Matrix (GTM), and mask-free Richardson-Lucy (RL) methods from UCL/PETPVC v1.2.12 with ITK-faithful 3D discrete Gaussian PSF convolution. Supply a static 3D PET volume and, for IY/RBV/GTM, a co-registered 3D integer parcellation or 4D region probability mask; 4D dynamic PET frames must be averaged before correction.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All PET volumes and parcellation masks are processed locally in this browser and are never uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

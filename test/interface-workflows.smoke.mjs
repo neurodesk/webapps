@@ -1520,6 +1520,64 @@ try {
     await expect(page.locator('#subjectPose')).toHaveValue('Head_Prone');
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   });
+  await check('petpvc', async page => {
+    const dims = [12, 12, 12];
+    const nvox = dims[0] * dims[1] * dims[2];
+    const makeVol = (isMask) => {
+      const bpp = isMask ? 2 : 4;
+      const buf = Buffer.alloc(352 + nvox * bpp);
+      buf.writeInt32LE(348, 0);
+      buf.writeInt16LE(3, 40);
+      buf.writeInt16LE(dims[0], 42);
+      buf.writeInt16LE(dims[1], 44);
+      buf.writeInt16LE(dims[2], 46);
+      buf.writeInt16LE(1, 48);
+      buf.writeInt16LE(isMask ? 4 : 16, 70);
+      buf.writeInt16LE(bpp * 8, 72);
+      buf.writeFloatLE(2, 80);
+      buf.writeFloatLE(2, 84);
+      buf.writeFloatLE(2, 88);
+      buf.writeFloatLE(352, 108);
+      buf.writeFloatLE(1, 112);
+      buf.writeUInt8(2, 123);
+      buf.writeInt16LE(1, 254);
+      buf.writeFloatLE(2, 280);
+      buf.writeFloatLE(2, 300);
+      buf.writeFloatLE(2, 320);
+      buf.write('n+1\0', 344, 'ascii');
+      for (let z = 0; z < 12; z++) for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
+        const i = x + 12 * (y + 12 * z);
+        const inside = x >= 4 && x < 8 && y >= 4 && y < 8 && z >= 4 && z < 8;
+        if (isMask) buf.writeInt16LE(inside ? 1 : 0, 352 + i * 2);
+        else buf.writeFloatLE(inside ? 15 : 2, 352 + i * 4);
+      }
+      return buf;
+    };
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    await page.locator('#imageInput').setInputFiles({ name: 'interface_pet.nii', mimeType: 'application/octet-stream', buffer: makeVol(false) });
+    await expect(page.locator('#fileInfo')).toContainText('interface_pet.nii · 12 × 12 × 12');
+    await expect(page.locator('#runButton')).toBeDisabled();
+    await page.locator('#maskInput').setInputFiles({ name: 'interface_parc.nii', mimeType: 'application/octet-stream', buffer: makeVol(true) });
+    await expect(page.locator('#runButton')).toBeEnabled();
+    await page.locator('#fwhmX').fill('4');
+    await page.locator('#fwhmY').fill('4');
+    await page.locator('#fwhmZ').fill('4');
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#iterations')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#iterations').fill('6');
+    await advanced.tap();
+    await expect(page.locator('#iterations')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#iterations')).toHaveValue('6');
+    await page.locator('#runButton').tap();
+    await expect(page.locator('#statusText')).toHaveText('IY partial volume correction ready', { timeout: 60000 });
+    await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+    await expect(page.locator('#resultList')).toContainText('Corrected PET (IY)');
+    await expect(page.locator('#resultList')).toContainText('Regional uptake (CSV)');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
