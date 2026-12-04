@@ -12,7 +12,7 @@ import { VERSION } from './app/config.js';
 // whatever ran on the previous one, so it happens before this run's status begins.
 // `read` prepares those inputs first (a head CT is read through its window), while
 // the previous subject is still untouched; what it returns is handed to `adopt`.
-async function runOperation(app, context, work, adopt, read) {
+export async function runOperation(app, context, work, adopt, read) {
   const { signal, progress } = context;
   if (app._pipelineRunning || app.executor.isRunning()) throw new Error('CALMaR is already processing an analysis.');
   let owner;
@@ -26,10 +26,18 @@ async function runOperation(app, context, work, adopt, read) {
   app.automationProgress = progress;
   // Once the run has begun its status it owns the status bar until something
   // else takes it; before that it has written nothing that could be stale.
+  // Capture the current subject/pipeline/mask turns before awaiting `read` so
+  // a newer UI subject installed during preparation is never overwritten.
+  const preOwner = app.owner('structural', 'pipeline', 'mask');
+  const assertPreCurrent = () => {
+    signal.throwIfAborted();
+    preOwner();
+  };
   try {
-    signal.throwIfAborted();
-    const prepared = read ? await read(context) : undefined;
-    signal.throwIfAborted();
+    assertPreCurrent();
+    const prepared = read ? await read({ ...context, assertCurrent: assertPreCurrent }) : undefined;
+    assertPreCurrent();
+    if (app._pipelineRunning || app.executor.isRunning()) throw new Error('CALMaR is already processing an analysis.');
     app.clearResults({ full: true });
     owner = app.owner('pipeline', 'mask');
     const adopting = adopt?.(context, prepared);
@@ -44,7 +52,7 @@ async function runOperation(app, context, work, adopt, read) {
     app.endStatus(result.summary?.requiresReview ? 'Review and confirm the lesion mask' : 'Complete');
     return result;
   } catch (error) {
-    const owned = app.isCurrent(owner) && (status ? app.ownsStatus(status) : !app.superseded(error));
+    const owned = owner ? (app.isCurrent(owner) && (status ? app.ownsStatus(status) : !app.superseded(error))) : false;
     if (!signal.aborted && owned) app.failStatus(error.message);
     throw error;
   } finally {
@@ -144,7 +152,7 @@ export function registerCalmarAutomation(app) {
             spatial: getSpatialMetadata(candidate),
           },
         };
-      }, (context, structural) => app.setStructural(structural), ({ inputs, signal }) => app.headCtStandIn(inputs.structural[0], { assertCurrent: () => signal.throwIfAborted() })),
+      }, (context, structural) => app.setStructural(structural), ({ inputs, assertCurrent }) => app.headCtStandIn(inputs.structural[0], { assertCurrent })),
     },
   });
   automation.registerViewer('main', createNiivueAdapter(app.nv));

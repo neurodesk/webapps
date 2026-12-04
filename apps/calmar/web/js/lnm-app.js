@@ -6,7 +6,13 @@ import { createExampleSelector, bindSectionDisclosures, bindInfoTooltips } from 
 bindSectionDisclosures(document);
 bindInfoTooltips(document);
 
-import { readSingleImage } from '@neurodesk/webapp-components/file-io';
+import {
+  decodeNiftiBuffer as decompressNiftiBuffer,
+  isValidNifti1,
+  parseNiftiHeader,
+  readNiftiImageData,
+  readSingleImage
+} from '@neurodesk/webapp-components/file-io';
 import { ViewerController } from '@neurodesk/webapp-components';
 import { registerCalmarAutomation } from './automation.js';
 import { CalmarPipeline } from './controllers/CalmarPipeline.js';
@@ -1358,20 +1364,26 @@ export class LesionNetworkMappingApp {
 
   describeMethod() {
     const manifest = this.manifest || {};
-    const version = (id) => {
+    const assetEntry = (id) => {
       for (const key of ['modelAssets', 'atlasAssets', 'connectomeAssets', 'annotationAssets']) {
         const entry = (manifest[key] || []).find((a) => a.id === id);
-        if (entry) return entry.sourceVersion || entry.id;
+        if (entry) return entry;
       }
-      return id;
+      return null;
     };
+    const version = (id) => {
+      const entry = assetEntry(id);
+      return entry ? (entry.sourceVersion || entry.id) : id;
+    };
+    const ctEntry = assetEntry(CT_LESION_MODEL);
+    const ctTerms = ctEntry?.licence ? `, ${ctEntry.licence}` : '';
     const steps = [];
     const structural = this.structuralFromDiffusion ? `a ${this.structuralFromDiffusion} image standing in for the structural scan`
       : (this.structuralCt ? 'the head CT (0 to 100 HU window; skull and air taken out of the mask by their density)' : 'the structural image');
     if (this.brainmaskFile || this.nativeBrainmaskFile) steps.push(`brain extraction of ${structural} with SynthStrip (${version('lnm-synthstrip')})`);
     const origin = {
       synthstroke: `an automatic lesion seed from SynthStroke (${version('lnm-stroke-lesion')}, 8-axis test-time augmentation) on the T1, reviewed and confirmed by the user`,
-      'calmar-ct': `an automatic lesion seed from the CALMaR CT model (${version(CT_LESION_MODEL)}, 8-axis test-time augmentation) on the head CT read through a 0 to 100 HU window, reviewed and confirmed by the user`,
+      'calmar-ct': `an automatic lesion seed from the CALMaR CT model (${version(CT_LESION_MODEL)}${ctTerms}, 8-axis test-time augmentation) on the head CT read through a 0 to 100 HU window, reviewed and confirmed by the user`,
       deepisles: `an automatic lesion seed from DeepISLES SEALS (${version('lnm-deepisles-seals-fold0')}) on the diffusion images, reviewed and confirmed by the user`,
       uploaded: 'an uploaded lesion mask, reviewed and confirmed by the user on the structural image',
       blank: 'a lesion mask drawn by the user on the structural image',
@@ -2193,23 +2205,33 @@ export class LesionNetworkMappingApp {
   async headCtStandIn(file, { assertCurrent = () => {} } = {}) {
     let decoded;
     try {
-      decoded = await decodeNiftiBuffer(await file.arrayBuffer());
-    } catch {
+      const uncompressed = await decompressNiftiBuffer(await file.arrayBuffer());
+      assertCurrent();
+      if (!isValidNifti1(uncompressed)) return file;
+      const header = parseNiftiHeader(uncompressed);
+      const dimCount = header.dims[0];
+      if (dimCount !== 3 && !(dimCount === 4 && (header.dims[4] || 1) === 1)) return file;
+      const voxelCount = header.nx * header.ny * header.nz;
+      if (!Number.isSafeInteger(voxelCount) || voxelCount <= 0 || voxelCount > 150_000_000) return file;
+      decoded = readNiftiImageData(uncompressed);
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
       assertCurrent();
       return file; // not an image this can read: the structural input reports it
     }
     assertCurrent();
-    const read = readHeadCt(decoded.data, { slope: decoded.header?.scl_slope, intercept: decoded.header?.scl_inter });
+    // readNiftiImageData already applied endianness and NIfTI-1 scl_slope/scl_inter scaling.
+    const read = readHeadCt(decoded.data);
     if (!read.ct) {
       if (read.evidence.kind === 'offset-1024') {
-        this.updateOutput(`${file.name} looks like a CT stored 1024 above Hounsfield units. It is read as a T1; convert it from DICOM again to use the CT route.`);
+        this.updateOutput(`${file.name} looks like a CT stored 1024 above Hounsfield units. It is read as a T1; convert it from DICOM again to use the CT route.`, { level: 'warning' });
       }
       return file;
     }
     const grid = {
       dims: decoded.dims,
-      spacing: spacingFromHeader(decoded.header),
-      affine: flattenAffine3Rows(affineFromHeader(decoded.header))
+      spacing: decoded.header.voxelSize.map(value => Math.abs(value) || 1),
+      affine: flattenAffine3Rows(decoded.header.affine)
     };
     const name = file.name.replace(/(\.nii)?(\.gz)?$/i, '');
     const standIn = arrayBufferToFile(writeCtWindowNifti(read.windowed, grid, `Head CT, ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU window`), `${name}_ct-window.nii`);
@@ -3630,7 +3652,19 @@ export class LesionNetworkMappingApp {
 
   prepareLesionReview({ segment = false, diffusion = this.diffusionSeedReady() } = {}, owner = this.owner('pipeline', 'mask')) {
     return runCurrent(owner, function* () {
-      if (segment) yield diffusion ? this.runDeepIslesSegmentation(owner) : this.runLesionSegmentation(owner);
+      if (segment) {
+        if (diffusion) {
+          yield this.runDeepIslesSegmentation(owner);
+        } else {
+          // The CT lesion model expects the prealigned 1 mm MNI160 grid, so a
+          // direct Advanced -> Auto seed mask click on a native CT prepares it first.
+          if (this.structuralCt && !this.prealignSamplingAffine && this.structuralFile === this.nativeStructuralFile) {
+            if (!this.brainmaskFile) yield this.runBrainExtraction(owner);
+            yield this.prealignToMni160({ skipIfAligned: true, assertCurrent: owner });
+          }
+          yield this.runLesionSegmentation(owner);
+        }
+      }
       const review = this.startLesionMaskReview({ seedFile: this.autoLesionSeedFile });
       owner.renew();
       yield review;
@@ -5555,6 +5589,9 @@ export class LesionNetworkMappingApp {
       this.fixedMni160Info = null;
       this.prealignSamplingAffine = null;
       this.lesionFile = null;
+    } else if (this.nativeStructuralFile && this.structuralFile !== this.nativeStructuralFile) {
+      this.structuralFile = this.nativeStructuralFile;
+      this.prealignSamplingAffine = null;
     }
 
     // Re-disable every download / threshold-output button so the UI matches

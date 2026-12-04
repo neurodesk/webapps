@@ -85,6 +85,21 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
         return `${assignment}new URL(${JSON.stringify(path)}, self.location.href).href`;
       },
     );
+    for (const match of source.matchAll(/resolveWasmThreads\s*\(([^)]*)\)/g)) {
+      const argText = match[1].trim();
+      if (!argText || !/\bprobeUrl\b/.test(argText)) {
+        throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
+      }
+      const literal = argText.match(/\bprobeUrl\s*:\s*(['"])([^'"]+)\1/);
+      if (literal) {
+        const origin = 'https://composite.invalid/';
+        const serviceWorkerUrl = new URL(`${app.path}/coi-serviceworker.js`, origin);
+        const probeUrl = new URL(literal[2], new URL(relativePath, origin));
+        if (!isUrlWithinServiceWorkerScope(serviceWorkerUrl, probeUrl)) {
+          throw new Error(`${app.id} nested-worker probe escapes its service-worker scope: ${probeUrl.pathname}`);
+        }
+      }
+    }
   } else {
     source = source.replace(
       /(ort\.env\.wasm\.wasmPaths\s*=\s*)(['"])(?:\.\.?\/)*wasm\/\2/g,

@@ -104,6 +104,13 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
       vm.runInNewContext(assignment, context);
       assert.equal(context.ort.env.wasm.wasmPaths, expectedRuntimeUrl, app.id);
       assert.doesNotMatch(context.ort.env.wasm.wasmPaths, /_runtime\/_runtime/, app.id);
+      if (app.id === 'calmar') {
+        const probeDeclaration = worker.match(/const probeUrl\s*=\s*[^;]+;/)?.[0];
+        assert.ok(probeDeclaration, 'calmar worker must derive an app-scoped probeUrl');
+        vm.runInNewContext(`${probeDeclaration.replace(/import\.meta\.url/g, 'self.location.href')}\nthis.probeHref = probeUrl.href;`, context);
+        assert.equal(context.probeHref, `${expectedRuntimeUrl}nested-worker-probe.js`);
+        assert.doesNotMatch(context.probeHref, /\/_runtime\//);
+      }
     }
   }
 
@@ -113,6 +120,16 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
     siteDist,
     registry: { apps: apps.map(app => app.id === missingScope.id ? missingScope : app) },
   }), /threaded ONNX Runtime requires app_scoped_runtime_families/);
+
+  const calmarWorkerPath = join(siteDist, 'calmar', 'js', 'inference-worker.js');
+  const validCalmarWorker = await readFile(calmarWorkerPath, 'utf8');
+  await writeFile(calmarWorkerPath, validCalmarWorker.replace(/resolveWasmThreads\([^)]*\)/, 'resolveWasmThreads()'));
+  await assert.rejects(assembleRuntimeAssetStore({
+    repoRoot,
+    siteDist,
+    registry: { apps },
+  }), /resolveWasmThreads\(\) must pass an app-scoped probeUrl/);
+  await writeFile(calmarWorkerPath, validCalmarWorker);
 });
 
 test('composite rewrite preserves vendored component file suffixes before removing app copies', async (t) => {

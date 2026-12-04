@@ -41,19 +41,28 @@ export function canStartNestedWorkers({
       return;
     }
     worker.onmessage = (event) => finish(event?.data === NESTED_WORKER_PROBE_REPLY);
-    worker.onerror = () => finish(false);
-    worker.onmessageerror = () => finish(false);
+    worker.onerror = (event) => {
+      event?.preventDefault?.();
+      finish(false);
+    };
+    worker.onmessageerror = (event) => {
+      event?.preventDefault?.();
+      finish(false);
+    };
   });
 }
 
 /**
  * The number of ONNX Runtime WASM threads this worker can actually use:
  * getOptimalWasmThreads, or 1 when nested workers cannot start here.
+ * Pass `environment.probeUrl` to probe from an app-scoped script (e.g. beside
+ * the app's ORT worker files) so composite-site COEP/COI scoping matches ORT.
  */
 export async function resolveWasmThreads(environment = {}, probe = canStartNestedWorkers) {
   const threads = getOptimalWasmThreads(environment);
   if (threads <= 1) return { threads, nestedWorkers: null };
-  const nestedWorkers = await probe();
+  const probeUrl = typeof environment === 'object' && environment !== null ? environment.probeUrl : undefined;
+  const nestedWorkers = await (probeUrl !== undefined ? probe({ url: probeUrl }) : probe());
   return { threads: nestedWorkers ? threads : 1, nestedWorkers };
 }
 

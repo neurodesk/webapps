@@ -135,6 +135,17 @@ test('nested-worker probe: a reply means threads can start, anything else means 
   assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('throw'), url: 'probe.js' }), false);
   assert.equal(await canStartNestedWorkers({ WorkerCtor: probeWorker('quiet'), url: 'probe.js', timeoutMs: 20 }), false);
   assert.equal(await canStartNestedWorkers({ WorkerCtor: undefined, url: 'probe.js' }), false);
+  let prevented = false;
+  class ErrorPreventingWorker {
+    constructor() {
+      setTimeout(() => {
+        this.onerror?.({ preventDefault() { prevented = true; } });
+      }, 1);
+    }
+    terminate() {}
+  }
+  assert.equal(await canStartNestedWorkers({ WorkerCtor: ErrorPreventingWorker, url: 'probe.js' }), false);
+  assert.equal(prevented, true, 'handled probe errors must cancel default propagation to the outer worker');
 });
 
 test('nested-worker probe: the default script is next to runtime.js and replies as the probe expects', async () => {
@@ -148,14 +159,17 @@ test('nested-worker probe: the default script is next to runtime.js and replies 
 
 test('WASM threads fall back to one when nested workers cannot start, and the probe runs only when it matters', async () => {
   let probes = 0;
-  const probe = (answer) => async () => { probes += 1; return answer; };
+  const probeCalls = [];
+  const probe = (answer) => async (options) => { probes += 1; probeCalls.push(options); return answer; };
   const isolated = { hardwareConcurrency: 18, crossOriginIsolated: true };
   assert.deepEqual(await resolveWasmThreads(isolated, probe(true)), { threads: 18, nestedWorkers: true });
   assert.deepEqual(await resolveWasmThreads(isolated, probe(false)), { threads: 1, nestedWorkers: false });
   assert.equal(probes, 2);
+  assert.deepEqual(await resolveWasmThreads({ ...isolated, probeUrl: 'https://example.test/calmar/wasm/nested-worker-probe.js' }, probe(true)), { threads: 18, nestedWorkers: true });
+  assert.deepEqual(probeCalls.at(-1), { url: 'https://example.test/calmar/wasm/nested-worker-probe.js' });
   assert.deepEqual(await resolveWasmThreads({ hardwareConcurrency: 18, crossOriginIsolated: false }, probe(false)), { threads: 1, nestedWorkers: null });
   assert.deepEqual(await resolveWasmThreads({ hardwareConcurrency: 1, crossOriginIsolated: true }, probe(false)), { threads: 1, nestedWorkers: null });
-  assert.equal(probes, 2, 'one thread needs no probe');
+  assert.equal(probes, 3, 'one thread needs no probe');
 });
 
 test('RAS input preparation preserves the native header and rewrites an owned copy', () => {

@@ -176,6 +176,15 @@ if (results.dataset && results.dataset !== dataset) {
   console.error(`${resultsPath} holds ${results.dataset} results; choose another --out for ${dataset}.`);
   process.exit(2);
 }
+if (results.meta?.split && results.meta.split !== args.split) {
+  console.error(`${resultsPath} holds "${results.meta.split}" split results; choose another --out for --split ${args.split}.`);
+  process.exit(2);
+}
+const sameGrid = (candidate, labels) =>
+  candidate.dims.every((value, axis) => value === labels.dims[axis]) &&
+  candidate.affine.every((row, axis) =>
+    row.every((value, column) => Math.abs(value - labels.affine[axis][column]) <= 1e-3)
+  );
 results.dataset = dataset;
 const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
 results.meta = {
@@ -209,9 +218,9 @@ try {
         if (!existsSync(saved)) continue;
         const candidate = decodeVolume(await readFile(saved));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
-        if (candidate.data.length !== labels.data.length) throw new Error(`${id}: the saved candidate is not on the label grid`);
+        if (!sameGrid(candidate, labels)) throw new Error(`${id}: the saved candidate is not on the label grid`);
         const voxelMl = labels.spacing[0] * labels.spacing[1] * labels.spacing[2] / 1000;
-        const record = { seconds: results.runs[variant][id]?.seconds ?? null };
+        const record = { split: args.split, seconds: results.runs[variant][id]?.seconds ?? null };
         for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
         results.runs[variant][id] = record;
         done++;
@@ -241,8 +250,8 @@ try {
         await calmarPrepare(input, work, variant === args.label ? ['--modality', 'ct', '--model', home(args.model)] : []);
         const candidate = decodeVolume(await readFile(join(work, 'candidate-lesion.nii')));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
-        if (candidate.data.length !== labels.data.length) throw new Error('the candidate is not on the label grid');
-        record = { seconds: Math.round((Date.now() - started) / 1000) };
+        if (!sameGrid(candidate, labels)) throw new Error('the candidate is not on the label grid');
+        record = { split: args.split, seconds: Math.round((Date.now() - started) / 1000) };
         for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
         await mkdir(join(out, variant), { recursive: true });
         await writeFile(join(out, variant, `${id}_candidate.nii.gz`), gzipSync(await readFile(join(work, 'candidate-lesion.nii'))));

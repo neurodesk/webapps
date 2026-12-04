@@ -25,9 +25,9 @@
 // --aisd takes DIR/nifti of AISD or of CPAISD (convert_cpaisd.py).
 //
 // AISD is non-commercial: write --out outside this repository.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
@@ -49,8 +49,24 @@ if (!args.aisd || !args.models || !args.out) {
 }
 const aisd = home(args.aisd);
 const out = home(args.out);
-if (out === repo || out.startsWith(repo + '/')) {
+const canonical = async (path) => {
+  try {
+    return await realpath(path);
+  } catch {
+    return resolve(path);
+  }
+};
+const overlaps = (first, second) => {
+  const rel = relative(first, second);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+};
+const [realRepo, realAisd, realOut] = await Promise.all([canonical(repo), canonical(aisd), canonical(out)]);
+if (overlaps(realRepo, realOut)) {
   console.error('Choose --out outside the repository: AISD-derived files must not be committed.');
+  process.exit(2);
+}
+if (overlaps(realAisd, realOut) || overlaps(realOut, realAisd)) {
+  console.error('Choose --out separate from --aisd: the output directory must not overlap the input dataset.');
   process.exit(2);
 }
 
@@ -59,6 +75,10 @@ if (out === repo || out.startsWith(repo + '/')) {
 if (args.one) {
   const { prepareCtTrainingCase } = await import(join(repo, 'packages/calmar/src/node.js'));
   const target = join(out, args.one);
+  if (existsSync(target) && !existsSync(join(target, 'case.json'))) {
+    console.error(`${target} already exists and is not a prepared training case (missing case.json); refusing to overwrite it.`);
+    process.exit(2);
+  }
   const partial = `${target}.partial`;
   await rm(partial, { recursive: true, force: true });
   const record = await prepareCtTrainingCase({
@@ -67,7 +87,6 @@ if (args.one) {
     cacheDir: home(args.models), offline: true, threads: Number(args.threads),
   });
   await rm(target, { recursive: true, force: true });
-  const { rename } = await import('node:fs/promises');
   await rename(partial, target);
   console.log(JSON.stringify({ brainMl: record.brainMl, labelMl: record.labelMl }));
   process.exit(0);

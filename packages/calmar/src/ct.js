@@ -18,6 +18,15 @@ export const CT_DISPLAY_WINDOW = Object.freeze({ lo: 0, hi: 80 });
 /** A brain mask keeps voxels inside this range before holes are refilled, in HU. */
 export const CT_BRAIN_RANGE = Object.freeze({ lo: -30, hi: 100 });
 
+// Per the NIfTI-1 specification, scl_slope === 0 means no scaling is applied
+// (ignore both scl_slope and scl_inter), matching decodeVolume and NiftiUtils.
+function resolveScaling(slope, intercept) {
+  const hasScaling = Number.isFinite(slope) && slope !== 0;
+  const scale = hasScaling ? slope : 1;
+  const shift = hasScaling && Number.isFinite(intercept) ? intercept : 0;
+  return { scale, shift, needsScale: scale !== 1 || shift !== 0 };
+}
+
 /**
  * Does this volume hold Hounsfield units?
  *
@@ -30,12 +39,14 @@ export const CT_BRAIN_RANGE = Object.freeze({ lo: -30, hi: 100 });
  *
  * Fractions are of a regular sample of voxels.
  */
-export function hounsfieldEvidence(data, { maxSamples = 200000 } = {}) {
+export function hounsfieldEvidence(data, { maxSamples = 200000, slope = 1, intercept = 0 } = {}) {
+  const { scale, shift, needsScale } = resolveScaling(slope, intercept);
   const step = Math.max(1, Math.floor(data.length / maxSamples));
-  const count = (shift) => {
+  const count = (offset) => {
     let n = 0, air = 0, soft = 0, bone = 0, wild = 0, min = Infinity, max = -Infinity;
     for (let i = 0; i < data.length; i += step) {
-      const v = data[i] - shift;
+      const raw = data[i];
+      const v = (needsScale ? raw * scale + shift : raw) - offset;
       n++;
       if (v < min) min = v;
       if (v > max) max = v;
@@ -95,18 +106,20 @@ export function toHounsfield(data) {
  * mask needs once the original values are gone.
  */
 export function readHeadCt(data, { slope = 1, intercept = 0 } = {}) {
-  const scale = Number.isFinite(slope) && slope !== 0 ? slope : 1;
-  const shift = Number.isFinite(intercept) ? intercept : 0;
-  const scaled = scale === 1 && shift === 0;
-  const values = scaled ? data : Float32Array.from(data, (value) => value * scale + shift);
-  const evidence = hounsfieldEvidence(values);
+  const { scale, shift, needsScale } = resolveScaling(slope, intercept);
+  const evidence = hounsfieldEvidence(data, { slope, intercept });
   if (evidence.kind !== 'hounsfield' || evidence.air < 0.02 || evidence.bone < 0.002) {
     return { ct: false, evidence };
   }
-  const windowed = windowHounsfield(values, CT_MODEL_WINDOW);
-  const brainRange = new Uint8Array(values.length);
-  for (let i = 0; i < values.length; i++) {
-    brainRange[i] = values[i] >= CT_BRAIN_RANGE.lo && values[i] <= CT_BRAIN_RANGE.hi ? 1 : 0;
+  const n = data.length;
+  const windowed = new Float32Array(n);
+  const brainRange = new Uint8Array(n);
+  const { lo, hi } = CT_MODEL_WINDOW;
+  const { lo: brainLo, hi: brainHi } = CT_BRAIN_RANGE;
+  for (let i = 0; i < n; i++) {
+    const v = needsScale ? data[i] * scale + shift : data[i];
+    windowed[i] = v < lo ? lo : v > hi ? hi : v;
+    brainRange[i] = v >= brainLo && v <= brainHi ? 1 : 0;
   }
   return { ct: true, evidence, windowed, brainRange };
 }

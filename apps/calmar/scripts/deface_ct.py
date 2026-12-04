@@ -103,7 +103,22 @@ class NoBrowFound(ValueError):
     """The brow search found no face; nothing is written without an explicit --top."""
 
 
+def clean_header(header, note=b"face removed"):
+    """Return a clean 352-byte NIfTI-1 header preserving geometry and scaling while stripping free-text fields and extensions."""
+    out = bytearray(header[:348])
+    if len(out) < 348:
+        raise ValueError("Expected at least 348 bytes of NIfTI-1 header.")
+    out.extend(bytes(4))                               # zero 4-byte extender, dropping any header extensions
+    struct.pack_into("<f", out, 108, 352.0)            # vox_offset = 352
+    for start, end in ((4, 14), (14, 32), (148, 228), (228, 252), (328, 344)):
+        out[start:end] = bytes(end - start)
+    out[148:148 + len(note)] = note[:80]
+    return bytes(out)
+
+
 def deface(data, voxel, top, depth_mm):
+    if top is not None and (top < 0 or top >= data.shape[2]):
+        raise ValueError(f"--top must be between 0 and {data.shape[2] - 1} (got {top}).")
     head, skin, bone = front_profile(data, voxel)
     found, thick, centre = brow_slice(skin, bone, voxel)
     if top is None and found < 0:
@@ -170,6 +185,25 @@ def self_test():
     else:
         raise AssertionError("a failed brow search must not produce a defaced volume")
     assert deface(bald, voxel, 8, 25.0)[2]["topSliceDefaced"] == 8, "an explicit --top still works"
+    for bad_top in (-1, nz):
+        try:
+            deface(bald, voxel, bad_top, 25.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"out-of-range --top={bad_top} must be rejected")
+    # Output header drops free-text fields and extensions while keeping geometry and scaling.
+    dirty = bytearray(400)
+    struct.pack_into("<i", dirty, 0, 348)
+    struct.pack_into("<f", dirty, 108, 400.0)
+    dirty[14:21] = b"PATIENT"
+    dirty[228:234] = b"SECRET"
+    dirty[328:334] = b"INTENT"
+    dirty[348:400] = b"X" * 52
+    cleaned = clean_header(bytes(dirty))
+    assert len(cleaned) == 352 and struct.unpack("<f", cleaned[108:112])[0] == 352.0
+    assert cleaned[14:32] == bytes(18) and cleaned[228:252] == bytes(24) and cleaned[328:344] == bytes(16)
+    assert cleaned[348:352] == bytes(4) and cleaned[148:160] == b"face removed"
     print("deface_ct self-test OK")
 
 
@@ -189,13 +223,11 @@ def main():
         raise SystemExit("The volume is not stored back-to-front, feet-to-head: reorient it first.")
     try:
         out, erase, report = deface(data, voxel, args.top, args.depth)
-    except NoBrowFound as error:
+    except ValueError as error:
         raise SystemExit(str(error))
-    note = b"face removed"
-    header = bytearray(header)
-    header[148:228] = note + bytes(80 - len(note))
+    out_header = clean_header(header)
     with gzip.open(args.output, "wb", compresslevel=9) as handle:
-        handle.write(bytes(header) + out.astype("<i2").tobytes(order="F"))
+        handle.write(out_header + out.astype("<i2").tobytes(order="F"))
     print(json.dumps({k: v for k, v in report.items() if k != "tissueInFrontOfBoneMm"}))
     if args.report:
         open(args.report, "w").write(json.dumps(report, indent=1) + "\n")

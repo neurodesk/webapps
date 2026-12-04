@@ -145,9 +145,16 @@ export async function loadCtLesionModel(path) {
     throw new Error(`${basename(path)} is not described as a CT model.`);
   const base = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
   const bytes = await readFile(path);
+  const sha256 = hash(bytes);
+  if (sidecar.checksum) {
+    const expected = String(sidecar.checksum).replace(/^sha256:/i, '').toLowerCase();
+    if (expected !== sha256) {
+      throw new Error(`${basename(path)} checksum mismatch: expected ${expected}, got ${sha256} (does ${basename(sidecarPath)} describe a different weights file?)`);
+    }
+  }
   return {
     bytes,
-    sha256: hash(bytes),
+    sha256,
     sidecar,
     entry: {
       id: sidecar.id || basename(path).replace(/\.onnx$/i, ''),

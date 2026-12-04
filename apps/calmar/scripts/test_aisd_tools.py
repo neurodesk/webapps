@@ -361,6 +361,19 @@ if shutil.which('node'):
         results = json.loads((base / 'out' / 'results.json').read_text())
         assert 'not in Hounsfield units' in results['runs']['window']['x001']['failed'], results['runs']
         assert (scan / 'ct.nii.gz').exists(), 'a failed window run must not delete the dataset scan'
-    print('benchmark_ct failure keeps the source scan OK')
+        # Reusing the same output directory for another --split must be refused so train and test scores never mix.
+        split_mismatch = subprocess.run(
+            ['node', str(HERE / 'benchmark_ct.mjs'), '--aisd', str(base / 'nifti'), '--models', str(base / 'models'),
+             '--out', str(base / 'out'), '--split', 'train', '--variants', 'window'],
+            capture_output=True, text=True, timeout=120)
+        assert split_mismatch.returncode == 2 and 'split results' in split_mismatch.stderr, (split_mismatch.returncode, split_mismatch.stderr)
+        # prepare_ct_training.mjs must refuse overlapping --out and --aisd trees.
+        for bad_out in (base / 'nifti', base / 'nifti' / 'sub'):
+            overlap = subprocess.run(
+                ['node', str(HERE / 'prepare_ct_training.mjs'), '--aisd', str(base / 'nifti'),
+                 '--models', str(base / 'models'), '--out', str(bad_out)],
+                capture_output=True, text=True, timeout=120)
+            assert overlap.returncode == 2 and 'must not overlap' in overlap.stderr, (overlap.returncode, overlap.stderr)
+    print('benchmark_ct and prepare_ct_training safety checks OK')
 else:
     print('benchmark_ct check skipped: node not found')

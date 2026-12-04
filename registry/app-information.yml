@@ -233,7 +233,7 @@ apps:
 
   calmar:
     packages:
-      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: runs SynthStrip, SynthStroke, DeepISLES SEALS and SynthMorph in the browser }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: runs SynthStrip, SynthStroke, the AISD-trained CT lesion model (non-commercial research use), DeepISLES SEALS and SynthMorph in the browser }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     citations:
@@ -250,7 +250,7 @@ apps:
         reference: "Chalcroft L, Pappas I, Price CJ, Ashburner J. Synthetic data for robust stroke segmentation. Machine Learning for Biomedical Imaging. 2025;3:317–346."
         doi: 10.59275/j.melba.2025-f3g6
       - group: Lesion segmentation
-        title: AISD (training data of the CT lesion model)
+        title: AISD (training data of the CT lesion model; non-commercial research use)
         reference: "Liang K, Han K, Li X, Cheng X, Li Y, Wang Y, Yu Y. Symmetry-enhanced attention network for acute ischemic infarct segmentation with non-contrast CT images. Medical Image Computing and Computer Assisted Intervention – MICCAI 2021. Lecture Notes in Computer Science. 2021;12907:432–441."
         doi: 10.1007/978-3-030-87234-2_41
       - group: Lesion segmentation

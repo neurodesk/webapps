@@ -145,6 +145,10 @@ test('an input that takes any structural image reads a head CT and nothing else 
   assert.equal(rescaled.ct, true);
   assert.deepEqual(Array.from(rescaled.windowed), Array.from(read.windowed));
   assert.equal(readHeadCt(Int16Array.from(hu), { slope: 0, intercept: Number.NaN }).ct, true, 'an unset rescale means none');
+  // Per NIfTI-1, scl_slope === 0 disables scaling completely (ignore a finite scl_inter too).
+  const zeroSlopeStored = readHeadCt(stored, { slope: 0, intercept: -1024 });
+  assert.equal(zeroSlopeStored.ct, false, 'scl_slope === 0 must ignore scl_inter');
+  assert.equal(zeroSlopeStored.evidence.kind, 'offset-1024');
 
   // A few stray values outside any tissue scale, as real scans carry, do not change the answer; many do.
   const stray = Float32Array.from(hu, (value, i) => (i % 5000 === 0 ? -6347 : i % 7001 === 0 ? 40000 : value));
@@ -212,6 +216,29 @@ test('a protection volume must be on the CT grid, not only the same size', async
       prepareCtTrainingCase({ input, labels: offGridLabels, output: join(dir, 'out') }),
       /The labels are not on the CT grid/
     );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadCtLesionModel rejects weights whose SHA-256 does not match the sidecar checksum', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { createHash } = await import('node:crypto');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { loadCtLesionModel } = await import('../src/node.js');
+  const dir = await mkdtemp(join(tmpdir(), 'calmar-ct-model-'));
+  try {
+    const modelPath = join(dir, 'ct.onnx');
+    const sidecarPath = join(dir, 'ct.json');
+    const payload = Buffer.from('fake-onnx-weights');
+    const goodSha = createHash('sha256').update(payload).digest('hex');
+    await writeFile(modelPath, payload);
+    await writeFile(sidecarPath, JSON.stringify({ inputModality: 'CT', checksum: `sha256:${'0'.repeat(64)}` }));
+    await assert.rejects(loadCtLesionModel(modelPath), /checksum mismatch/);
+    await writeFile(sidecarPath, JSON.stringify({ inputModality: 'CT', checksum: `sha256:${goodSha}` }));
+    const loaded = await loadCtLesionModel(modelPath);
+    assert.equal(loaded.sha256, goodSha);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

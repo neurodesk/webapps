@@ -185,7 +185,7 @@ def fetch_base_weights(path, base):
         print(f"Downloading {url}")
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_suffix(".partial")
-        with urllib.request.urlopen(url) as response, open(partial, "wb") as handle:
+        with urllib.request.urlopen(url, timeout=120) as response, open(partial, "wb") as handle:
             while chunk := response.read(1 << 20):
                 handle.write(chunk)
         partial.rename(path)

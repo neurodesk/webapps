@@ -280,9 +280,9 @@ apps:
     title: CALMaR
     description: Map a stroke lesion to the brain networks it affects.
     categories: [lesion-mapping]
-    keywords: [stroke, lesion, lesion network mapping, connectivity, Schaefer, Yeo networks, SynthStroke, DeepISLES, SynthMorph, MNI]
+    keywords: [stroke, lesion, lesion network mapping, connectivity, Schaefer, Yeo networks, SynthStroke, DeepISLES, SynthMorph, MNI, CT, head CT]
     anatomy: [brain]
-    modalities: [mri]
+    modalities: [mri, ct]
     inputs: [dicom, nifti]
     hardware: webgpu-optional
     legacy_domain: calmar.neurodesk.org

@@ -999,12 +999,16 @@ installWorkerRouter({
     case 'init':
       try {
         self._appVersion = message.version || '';
-        // Threaded WASM waits forever for threads that cannot start, so check first.
-        const { threads, nestedWorkers } = await resolveWasmThreads();
-        ort.env.wasm.numThreads = threads;
         ort.env.wasm.wasmPaths = '../wasm/';
+        // Threaded WASM waits forever for threads that cannot start, so check first
+        // using a probe beside ORT's app-scoped worker files (inside coi-serviceworker scope).
+        const probeUrl = self.location?.href
+          ? new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location.href))
+          : new URL('../wasm/nested-worker-probe.js', import.meta.url);
+        const { threads, nestedWorkers } = await resolveWasmThreads({ probeUrl });
+        ort.env.wasm.numThreads = threads;
         if (nestedWorkers === false) {
-          postLog('This browser does not start worker threads inside a worker, so ONNX Runtime runs on one thread (slower).');
+          postLog(`Nested worker probe did not start (${probeUrl.pathname}), so ONNX Runtime runs on one thread (slower).`);
         }
         postLog(`ORT WASM backend ready (${threads} ${threads === 1 ? 'thread' : 'threads'})`);
         workerMessages.initialized();
