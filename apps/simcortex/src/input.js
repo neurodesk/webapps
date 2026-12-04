@@ -14,11 +14,11 @@ export async function loadImage(selection, signal) {
   if (images.length !== 1) throw new Error("Choose files from one T1-weighted DICOM series.");
   const [file] = images;
   assertInputSize([file]);
-  const { dims, format, preview } = await inspectImage(file, signal);
+  const { dims, format, preview, previewDims, obliqueDegrees, resampled, previewError } = await inspectImage(file, signal);
   if ((format === "mgh") !== /\.(mgh|mgz)$/i.test(file.name)) {
     throw new Error("The MRI file extension does not match its volume format.");
   }
-  return { file, dims, preview };
+  return { file, dims, preview, previewDims, obliqueDegrees, resampled, previewError };
 }
 
 async function convertDicom(files, signal) {

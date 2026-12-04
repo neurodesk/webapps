@@ -1,0 +1,37 @@
+/* Contour and crosshair overlay above the NiiVue canvas: drawing only, never a pointer target. */
+.simcortex-overlay {
+  pointer-events: none;
+}
+
+/* One row per surface: visibility and name on the left, colour swatch on the right. */
+.simcortex-surfaces {
+  display: grid;
+  gap: var(--nd-space-xs);
+}
+
+.simcortex-surface {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nd-space-sm);
+}
+
+/* The ID outranks the shared full-width field rule, which a swatch must not take. */
+#surfaceList .simcortex-surface input[type="color"] {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-surface);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  #surfaceList .simcortex-surface input[type="color"] {
+    width: 44px;
+    height: 44px;
+  }
+}

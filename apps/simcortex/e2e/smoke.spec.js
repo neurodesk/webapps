@@ -20,6 +20,7 @@ test("workspace starts isolated and opens Privacy dialog", async ({ page }) => {
   await page.goto("./");
   await expect(page.locator("#viewer")).toBeVisible();
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+  await expect(page.locator('[data-nd-control="screenshotViewer"]')).toHaveText("Screenshot");
   const bar = page.locator(".nd-app-bar:visible");
   await expect(bar).toHaveCount(1);
   await bar.getByRole("button", { name: "Privacy", exact: true }).click();
@@ -240,7 +241,7 @@ test("cancelling or pressing Undo during preview rendering preserves the prior M
   await page.evaluate(() => window.__holdNextPreview());
   await page.locator("#imageInput").setInputFiles(second);
   await page.waitForFunction(() => window.__previewHeld === true);
-  await page.getByRole("button", { name: "MRI", exact: true }).click();
+  await page.getByRole("button", { name: "Axial", exact: true }).click();
   await expect(file).toHaveText(synthetic.name);
   await page.evaluate(() => window.__releasePreview?.());
   await expect(file).toHaveText(second.name);

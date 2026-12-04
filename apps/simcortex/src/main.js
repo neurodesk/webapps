@@ -1,4 +1,5 @@
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import "./simcortex.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
@@ -8,6 +9,8 @@ import {
   createViewerToolbar,
   createExampleSelector,
   ProgressManager,
+  bindInfoTooltips,
+  renderInfoIcon,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
@@ -18,7 +21,9 @@ import {
   cancelJob, deleteJob, getJob, jobDetail, jobFiles, jobOutputs,
   computeProvenance, stageSeconds, startJob, subscribe,
 } from "./runs/localJobs";
-import { CortexViewer, SURFACES, formatLocation } from "./viewer/viewer";
+import { CAMERA_PRESETS, CortexViewer, formatLocation } from "./viewer/viewer";
+import { LAYOUTS, SPACE_LABELS, VIEW_HINTS, applyDisplay, bindDisplayControls, layoutOf, viewResult } from "./display.js";
+import { OUTPUT_GROUPS, OUTPUT_NOTES, isViewable, outputLabel } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = id => document.getElementById(id);
@@ -66,6 +71,17 @@ function reportError(error) {
   }
 }
 
+function syncDownloadAll() {
+  const button = $("downloadAll");
+  button.disabled = !archiveFile;
+  button.textContent = archiveFile ? `Download all results (ZIP, ${formatBytes(archiveFile.size)})` : "Download all results";
+  button.title = archiveFile ? `${archiveFile.name}: every output, the native input MRI and provenance` : "";
+}
+
+function formatBytes(bytes) {
+  return bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
 function syncBusy() {
   const busy = Boolean(active || pendingFiles || pendingRestore || drainingFiles);
   imageField.disabled = busy;
@@ -80,6 +96,8 @@ function detachViewer() {
   viewQueue = Promise.resolve();
   const previous = viewer;
   viewer = undefined;
+  previous?.cancelPendingLoads();
+  previous?.detachOverlay();
   if (previous) {
     // NiiVue can still be attaching or uploading textures on the detached canvas.
     void Promise.allSettled([viewerReady, pendingView]).then(() => previous.destroy());
@@ -90,116 +108,249 @@ function detachViewer() {
     canvas.replaceWith(canvas.cloneNode(false));
   }
   $("location").textContent = "";
+  $("viewHint").textContent = "";
+  $("emptyState").textContent = "Drop an image anywhere, or choose an example.";
   $("emptyState").hidden = false;
+  syncContrast();
 }
 
 function clearResults() {
   canRetry = false;
   hasOutputs = false;
-  results.render();
+  archiveFile = undefined;
+  renderResults({});
+  syncDownloadAll();
   $("outputSection").open = false;
+  display.setAvailability({ outputs: false });
+  syncLayoutTabs();
 }
 
-function makeViewer(entries, buffer, dims = source.dims) {
+function makeViewer(entries, buffer, dims = source.previewDims) {
   const current = new CortexViewer($("gl1"), entries, buffer, false, dims);
   viewer = current;
   current.onLocation = location => {
-    if (viewer === current) $("location").textContent = formatLocation(location);
+    if (viewer === current && current.state.view === "slices") $("location").textContent = formatLocation(location);
   };
   current.onNotice = message => log.log(message, "warn");
   viewerReady = current.attach();
   return current;
 }
 
-function show(space, view, key) {
+let pendingViews = 0;
+
+/**
+ * Bring the viewer to the current display state. Requests are serialized; a request that a
+ * newer one for the same viewer overtakes returns early, and the newer one does the work.
+ */
+function show() {
   const current = viewer;
   const request = ++viewRequest;
   if (!current) return Promise.resolve({ ok: true, superseded: false });
-  const stillCurrent = () => viewer === current && request === viewRequest;
+  // The viewer region is busy while display updates are queued (assistive technology and
+  // tests wait for it); a newer request keeps it busy until the queue drains.
+  pendingViews += 1;
+  $("viewer").setAttribute("aria-busy", "true");
+  const sameViewer = () => viewer === current;
+  const stillCurrent = () => sameViewer() && request === viewRequest;
   const ready = viewerReady;
   const run = viewQueue.then(async () => {
     try {
       await ready;
-      if (!stillCurrent()) return { ok: true, superseded: true };
-      const switchedSpace = current.space !== space;
-      if (switchedSpace) {
-        await current.showSpace(space);
-        if (!stillCurrent()) return { ok: true, superseded: true };
+      if (!sameViewer()) return { ok: true, superseded: true };
+      if (!stillCurrent()) return { ok: true, superseded: false };
+      if (!await applyDisplay(current, display.state, stillCurrent)) {
+        return { ok: true, superseded: !sameViewer() };
       }
-      if (current.layersAvailable(space).includes("t1")) {
-        await current.setVolume("t1", { visible: true });
-        if (!stillCurrent()) return { ok: true, superseded: true };
-      }
-      for (const sid of SURFACES) {
-        current.setSurface(sid, { visible: view === "surfaces" && (!key || key.startsWith(sid)) });
-      }
-      await current.setVolume("seg9", { visible: key === "seg9" });
-      if (!stillCurrent()) return { ok: true, superseded: true };
-      await current.setVolume("ribbon", { visible: key === "ribbon_prob" });
-      if (!stillCurrent()) return { ok: true, superseded: true };
-      current.setView(view);
-      toolbar.setActive(view);
-      if (!switchedSpace || view === "surfaces") current.fit();
-      $("emptyState").hidden = true;
-      if (committedViewer?.viewer === current) {
-        committedViewer.space = space;
-        committedViewer.view = view;
-        committedViewer.key = key;
-      }
+      syncViewerChrome(current);
+      if (current.space === "native" && display.state.view === "slices" && !current.t1Image) showPreviewUnavailable();
+      else $("emptyState").hidden = true;
       return { ok: true, superseded: false };
     } catch (error) {
-      if (!stillCurrent()) return { ok: true, superseded: true };
+      if (!sameViewer()) return { ok: true, superseded: true };
       log.log(error.message, "error");
       if (!active) progress.setError("Could not display the image or surface.");
       return { ok: false, superseded: false, error };
     }
   });
   viewQueue = run.then(() => {});
+  void run.finally(() => {
+    pendingViews -= 1;
+    if (!pendingViews) $("viewer").removeAttribute("aria-busy");
+  });
   return run;
+}
+
+/** Toolbar, info bar and contrast control for the view that is now displayed. */
+function syncViewerChrome(current) {
+  const state = display.state;
+  const slices = state.view === "slices";
+  toolbar.setActive(layoutOf(state));
+  $("viewHint").textContent = VIEW_HINTS[state.view];
+  const location = current.currentLocation();
+  $("location").textContent = location ? formatLocation(location) : "";
+  cameraSelect.hidden = slices;
+  fitButton.title = slices ? "Fit the slices to the view" : "Fit the surfaces to the view";
+  fitButton.setAttribute("aria-label", fitButton.title);
+  syncContrast(current);
+}
+
+function syncContrast(current = viewer) {
+  const available = Boolean(current?.t1Image && display.state.view === "slices");
+  toolbar.contrast?.setAvailable(available);
+  if (available) toolbar.contrast?.sync({ recalculateDomain: true });
+}
+
+function syncLayoutTabs() {
+  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
+    tab.disabled = tab.dataset.view === "render" && !hasOutputs;
+  }
+  toolbar.setActive(layoutOf(display.state));
+}
+
+function committedShow() {
+  if (viewer && viewer === committedViewer?.viewer) void show();
 }
 
 function restoreCommittedView() {
   if (!committedViewer) {
     detachViewer();
+    if (source) showPreviewUnavailable();
     return Promise.resolve({ ok: true, superseded: false });
   }
-  const { entries, buffer, dims, space, view, key } = committedViewer;
+  const { entries, buffer, dims } = committedViewer;
   detachViewer();
   committedViewer.viewer = makeViewer(entries, buffer, dims);
-  return show(space, view, key);
+  return show();
 }
 
+// The coordinate space is a viewer-wide choice, so it sits in the viewer toolbar (after reconstruction).
+const spaceSelect = document.createElement("select");
+spaceSelect.id = "spaceSelect";
+spaceSelect.setAttribute("aria-label", "Coordinate space");
+spaceSelect.title = "Native: your MRI with native surfaces. MNI152: template space, with the segmentation.";
+spaceSelect.hidden = true;
+for (const [value, label] of Object.entries(SPACE_LABELS)) spaceSelect.append(new Option(`${label} space`, value));
+const display = bindDisplayControls($("controls"), { onChange: committedShow, spaceSelect });
+bindInfoTooltips($("controls"));
+
+const cameraSelect = document.createElement("select");
+cameraSelect.id = "cameraPreset";
+cameraSelect.setAttribute("aria-label", "Look at the surfaces from");
+cameraSelect.title = "Look at the surfaces from a standard direction";
+cameraSelect.hidden = true;
+cameraSelect.append(new Option("View from…", ""));
+for (const preset of Object.keys(CAMERA_PRESETS)) {
+  cameraSelect.append(new Option(preset[0].toUpperCase() + preset.slice(1), preset));
+}
+cameraSelect.addEventListener("change", () => {
+  if (cameraSelect.value && viewer && display.state.view === "surfaces") viewer.setCamera(cameraSelect.value);
+  cameraSelect.value = "";
+});
+const fitButton = document.createElement("button");
+fitButton.id = "fitView";
+fitButton.type = "button";
+fitButton.className = "nd-btn nd-btn-secondary nd-btn-sm";
+fitButton.textContent = "Fit";
+fitButton.title = "Fit the slices to the view";
+fitButton.setAttribute("aria-label", fitButton.title);
+fitButton.addEventListener("click", () => viewer?.resetView());
+
 const toolbar = createViewerToolbar({
-  views: [
-    {
-      id: "slices",
-      label: "MRI",
-      active: true,
-      onClick: () => {
-        if (viewer && viewer === committedViewer?.viewer) void show(hasOutputs ? "MNI152" : "native", "slices");
-      },
+  views: LAYOUTS.map(layout => ({
+    id: layout.id,
+    label: layout.label,
+    active: layout.id === "all",
+    disabled: layout.id === "render",
+    onClick: () => {
+      const surfaces = layout.id === "render";
+      if (surfaces && !hasOutputs) return;
+      // A staged (not yet committed) viewer ignores layout changes; with no viewer the
+      // chosen 2-D layout is kept for the next MRI.
+      if (viewer && viewer !== committedViewer?.viewer) return;
+      display.set({ ...display.state, view: surfaces ? "surfaces" : "slices", plane: surfaces ? display.state.plane : layout.id });
+      if (viewer) void show();
+      else syncLayoutTabs();
     },
-    {
-      id: "surfaces",
-      label: "Surfaces",
-      onClick: () => {
-        if (hasOutputs && viewer && viewer === committedViewer?.viewer) void show("MNI152", "surfaces");
-      },
-    },
-  ],
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  })),
+  viewsLabel: "Layout",
+  contrast: () => viewer?.niivue ?? null,
+  contrastOptions: {
+    filter: volume => Boolean(viewer?.isT1Image(volume)),
+    label: () => "T1-weighted MRI",
+  },
+  overlay: false,
+  colormap: false,
+  download: false,
+  actions: [spaceSelect, cameraSelect, fitButton],
+});
+toolbar.addEventListener("nd-screenshot", () => {
+  if (!viewer || !hasViewerImage()) return;
+  const { space, view, plane } = display.state;
+  void viewer.screenshot(`simcortex-${space}-${view === "surfaces" ? "3d" : plane}.png`).catch(error => log.log(error.message, "error"));
 });
 $("viewer").prepend(toolbar);
+// The shared toolbar labels its screenshot button "Shot"; spell it out here (its element ids are prefixed, so ask the toolbar).
+const screenshotButton = toolbar.control("screenshotViewer");
+if (screenshotButton) {
+  screenshotButton.textContent = "Screenshot";
+  screenshotButton.setAttribute("aria-label", "Save a screenshot of the viewer as PNG");
+}
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: (_key, result) => {
-    if (!viewer || viewer !== committedViewer?.viewer) return;
-    const { entry } = result;
-    void show(entry.space, entry.kind === "surface" ? "surfaces" : "slices", entry.key);
-  },
-  onDownload: (_key, result) => downloadFile(result.file),
+function hasViewerImage() {
+  return $("emptyState").hidden;
+}
+
+let archiveFile;
+$("downloadAll").addEventListener("click", () => {
+  if (archiveFile) downloadFile(archiveFile);
 });
+
+function onViewResult(_key, result) {
+  if (!viewer || viewer !== committedViewer?.viewer) return;
+  display.set(viewResult(display.state, result.entry));
+  void show();
+}
+
+/** Individual outputs, grouped by space; the archive is the Download all button. */
+function renderResults(rows) {
+  const container = $("resultList");
+  container.replaceChildren();
+  const present = OUTPUT_GROUPS.map(group => ({ ...group, keys: group.keys.filter(key => rows[key]) }))
+    .filter(group => group.keys.length);
+  if (!present.length) {
+    const empty = document.createElement("p");
+    empty.className = "nd-empty-state";
+    empty.textContent = "No results yet";
+    container.append(empty);
+    return;
+  }
+  for (const group of present) {
+    const section = document.createElement("div");
+    section.setAttribute("role", "group");
+    section.setAttribute("aria-label", group.title);
+    const title = document.createElement("p");
+    title.className = "nd-hint";
+    title.textContent = group.title;
+    const list = createResultList({ element: document.createElement("div"), onView: onViewResult, onDownload: (_key, result) => downloadFile(result.file) });
+    section.append(title, list);
+    container.append(section);
+    list.render(Object.fromEntries(group.keys.map(key => [key, rows[key]])), group.keys);
+    for (const row of list.querySelectorAll(".nd-volume-toggle")) {
+      const { entry, file } = rows[row.dataset.stage];
+      const name = outputLabel(entry);
+      const explanation = OUTPUT_NOTES[entry.key];
+      row.title = file.name;
+      row.querySelector(".nd-download-btn")?.setAttribute("aria-label", `Download ${name}`);
+      row.querySelector(".nd-view-btn")?.setAttribute("aria-label", `View ${name}`);
+      if (explanation) {
+        const info = renderInfoIcon(explanation, { label: `About the ${name.toLowerCase()}` });
+        info.addEventListener("click", () => info.focus());
+        row.querySelector(".nd-stage-label").after(info);
+      }
+    }
+    bindInfoTooltips(section);
+  }
+}
 
 function syncInputFiles(files) {
   imageField.input.dispatchEvent(new CustomEvent("nd-files", {
@@ -220,38 +371,62 @@ async function selectInput(files, signal, assertCurrent) {
   const input = await loadImage(selected, signal);
   signal.throwIfAborted();
   assertCurrent?.();
-  const entries = [{ key: "t1w_native", filename: "native_preview.nii" }];
-  const buffer = () => Promise.resolve(input.preview.slice(0));
+  const entries = input.preview ? [{ key: "t1w_native", filename: "native_preview.nii" }] : [];
+  const buffer = () => Promise.resolve(input.preview);
+  const previousDisplay = display.state;
   let stagedViewer;
   let outcome;
   try {
     detachViewer();
-    stagedViewer = makeViewer(entries, buffer, input.dims);
-    outcome = await runAbortable(signal, () => show("native", "slices"), () => {});
+    display.set({ ...previousDisplay, space: "native", view: "slices" });
+    if (input.preview) {
+      stagedViewer = makeViewer(entries, buffer, input.previewDims);
+      outcome = await runAbortable(signal, () => show(), () => {});
+    }
     signal.throwIfAborted();
     assertCurrent?.();
   } catch (error) {
+    display.set(previousDisplay);
     if (pendingFiles || pendingRestore) detachViewer();
     else void restoreCommittedView();
     throw error;
   }
-  clearResults();
   source = input;
-  committedViewer = { viewer: stagedViewer, entries, buffer, dims: input.dims, space: "native", view: "slices", key: undefined };
+  clearResults();
+  display.setAvailability({ input: true });
+  committedViewer = stagedViewer ? { viewer: stagedViewer, entries, buffer, dims: input.previewDims } : undefined;
+  if (input.previewError) log.log(input.previewError, "warn");
+  const displayed = Boolean(outcome?.ok && !outcome.superseded && stagedViewer?.t1Image);
+  if (!displayed) showPreviewUnavailable();
+  if (input.resampled) {
+    log.log("The preview uses a bounded axis-aligned grid in scanner space. Processing and downloads use the original file.");
+  }
   $("fileInfo").textContent = input.file.name;
   $("fileInfo").hidden = false;
   imageField.setHasFiles(true);
   syncInputFiles([input.file]);
-  return { displayed: outcome.ok && !outcome.superseded };
+  return { displayed };
+}
+
+function showPreviewUnavailable() {
+  $("emptyState").textContent = hasOutputs
+    ? "Native MRI preview unavailable. View MNI152 slices or the 3D surfaces."
+    : "MRI preview unavailable. The selected MRI can still be reconstructed.";
+  $("emptyState").hidden = false;
 }
 
 function showInput() {
   detachViewer();
+  if (!source.preview) {
+    committedViewer = undefined;
+    showPreviewUnavailable();
+    return Promise.resolve({ ok: false, superseded: false });
+  }
   const entries = [{ key: "t1w_native", filename: "native_preview.nii" }];
-  const buffer = () => Promise.resolve(source.preview.slice(0));
-  const current = makeViewer(entries, buffer, source.dims);
-  committedViewer = { viewer: current, entries, buffer, dims: source.dims, space: "native", view: "slices", key: undefined };
-  return show("native", "slices");
+  const buffer = () => Promise.resolve(source.preview);
+  const current = makeViewer(entries, buffer, source.previewDims);
+  committedViewer = { viewer: current, entries, buffer, dims: source.previewDims };
+  return show();
 }
 
 const exampleControl = createExampleSelector({
@@ -330,7 +505,9 @@ async function drainPendingFiles() {
         }
         if (pendingFiles || pendingRestore || active) continue;
         if (source) syncInputFiles([source.file]);
-        finishLoad(outcome.ok);
+        const displayed = outcome.ok && Boolean(viewer?.t1Image);
+        if (!displayed) showPreviewUnavailable();
+        finishLoad(displayed);
         continue;
       }
       const files = pendingFiles;
@@ -449,25 +626,39 @@ async function reconstruct(signal, forceCpu, publish) {
       file: new File([entry.data], entry.filename, { type: mediaType(entry) }),
     }));
     const byKey = Object.fromEntries(artifacts.map(({ entry, file }) => [entry.key, file]));
+    const { preview, previewDims } = source;
+    const canPreviewNative = Boolean(preview && (!viewer || viewer.fitsTexture("native", "t1")));
     const rows = Object.fromEntries(artifacts.map(({ entry, file }) => [entry.key, {
-      entry, file, description: entry.label, viewable: entry.kind === "volume" || (entry.kind === "surface" && !entry.postprocessed),
+      entry, file, description: outputLabel(entry), viewable: isViewable(entry) && (entry.key !== "t1w_native" || canPreviewNative),
     }]));
-    const viewerOutputs = outputs.map(entry => (
+    const viewerOutputs = outputs.filter(entry => canPreviewNative || entry.key !== "t1w_native").map(entry => (
       entry.key === "t1w_native" ? { ...entry, filename: "native_preview.nii" } : entry
     ));
     const outputBuffer = key => (
-      key === "t1w_native" ? Promise.resolve(source.preview.slice(0)) : byKey[key].arrayBuffer()
+      key === "t1w_native" ? Promise.resolve(preview) : byKey[key].arrayBuffer()
     );
     detachViewer();
-    const outputViewer = makeViewer(viewerOutputs, outputBuffer, source.dims);
-    committedViewer = { viewer: outputViewer, entries: viewerOutputs, buffer: outputBuffer, dims: source.dims, space: "MNI152", view: "surfaces", key: undefined };
+    const outputViewer = makeViewer(viewerOutputs, outputBuffer, previewDims);
+    committedViewer = { viewer: outputViewer, entries: viewerOutputs, buffer: outputBuffer, dims: previewDims };
     hasOutputs = true;
     const compute = computeProvenance(jobDetail(id));
-    results.render(rows);
+    archiveFile = byKey.archive;
+    renderResults(rows);
+    syncDownloadAll();
+    display.setAvailability({ outputs: true });
+    // Open on the scientific check: the input MRI with its native-space contours.
+    display.set({ ...display.state, space: canPreviewNative ? "native" : "MNI152", view: "slices" });
+    syncLayoutTabs();
+    // Beside the viewer, show the display controls; on a stacked (phone) layout keep them
+    // collapsed so the viewer is not pushed further down.
+    const stacked = window.matchMedia("(max-width: 780px)").matches;
+    $("displaySection").open = !stacked;
+    // The input is done with; collapsing it brings Display and Output up (a drop still loads a new MRI).
+    if (!stacked) $("inputSection").open = false;
     $("outputSection").open = true;
     progress.end("Reconstruction ready");
     log.log(`Backend: ${compute?.backend ?? "unknown"}`);
-    void show("MNI152", "surfaces");
+    void show();
     return {
       artifacts: artifacts.map(({ entry, file }) => ({ role: entry.key, file })),
       provenance: { method: "SimCortex", scientificVersion: "2.0.0", compute, stageSeconds: stageSeconds(job) },

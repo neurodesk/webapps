@@ -27,11 +27,125 @@
         </div>
       </details>
 
-      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
+      <!-- 3. Display: what the viewer shows. Sections that do not apply to the current view are hidden. -->
+      <details class="nd-sidebar-section" id="displaySection">
+        <summary class="nd-section-title">Display</summary>
+        <div class="nd-section-content">
+          <p id="displayHint" class="nd-hint">Surfaces and segmentation appear after reconstruction.</p>
+
+          <details class="nd-sidebar-section" id="surfaceSettings" open>
+            <summary class="nd-section-title">Cortical surfaces</summary>
+            <div class="nd-section-content">
+              <label class="nd-check" id="contoursRow">
+                <input id="contoursToggle" type="checkbox" checked />
+                Contours on MRI slices
+                <span class="nd-info-icon" tabindex="0" aria-label="About surface contours">i<span class="nd-info-tooltip">Lines show triangle crossings with the slice. Coplanar faces are omitted, and rasterization can affect apparent gaps.</span></span>
+              </label>
+              <div id="surfaceList" class="simcortex-surfaces" role="group" aria-label="Surfaces"></div>
+              <div id="opacity3D" class="nd-row">
+                <div class="nd-field">
+                  <label for="whiteOpacity">White opacity <small id="whiteOpacityValue">100%</small></label>
+                  <input id="whiteOpacity" type="range" min="0" max="100" step="5" value="100" />
+                </div>
+                <div class="nd-field">
+                  <label for="pialOpacity">Pial opacity <small id="pialOpacityValue">100%</small></label>
+                  <input id="pialOpacity" type="range" min="0" max="100" step="5" value="100" />
+                </div>
+              </div>
+              <details class="nd-sidebar-section" id="contourStyle">
+                <summary class="nd-section-title">Line style</summary>
+                <div class="nd-section-content">
+                  <div class="nd-row">
+                    <div class="nd-field">
+                      <label for="contourWidth">Width <small id="contourWidthValue">2.5 px</small> <span class="nd-info-icon" tabindex="0" aria-label="About the line width">i<span class="nd-info-tooltip">The coloured line is capped at 1.5 mm of the image with a 1 CSS pixel minimum. The dark edge adds 1 CSS pixel on each side.</span></span></label>
+                      <input id="contourWidth" type="range" min="1" max="4" step="0.5" value="2.5" />
+                    </div>
+                    <div class="nd-field">
+                      <label for="contourOpacity">Opacity <small id="contourOpacityValue">100%</small></label>
+                      <input id="contourOpacity" type="range" min="20" max="100" step="5" value="100" />
+                    </div>
+                  </div>
+                  <label class="nd-check">
+                    <input id="contourHalo" type="checkbox" checked />
+                    Dark edge
+                    <span class="nd-info-icon" tabindex="0" aria-label="About the dark edge">i<span class="nd-info-tooltip">A one-pixel black border on both sides of each line. It keeps lines sharp on bright white matter; the line itself does not move.</span></span>
+                  </label>
+                </div>
+              </details>
+              <button id="resetSurfaces" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset surfaces</button>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="segSettings">
+            <summary class="nd-section-title">Segmentation (MNI152)</summary>
+            <div class="nd-section-content">
+              <div id="segNative">
+                <p class="nd-hint">The segmentation is in MNI152 space.</p>
+                <button id="segSwitchSpace" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Switch to MNI152</button>
+              </div>
+              <div id="segControls">
+                <label class="nd-check"><input id="segToggle" type="checkbox" /> Nine-class segmentation</label>
+                <div class="nd-row">
+                  <div class="nd-field">
+                    <label for="segOpacity">Opacity <small id="segOpacityValue">35%</small></label>
+                    <input id="segOpacity" type="range" min="5" max="100" step="5" value="35" />
+                  </div>
+                  <div class="nd-field">
+                    <label for="segStyle">Style</label>
+                    <select id="segStyle">
+                      <option value="filled">Filled</option>
+                      <option value="outline">Outline</option>
+                    </select>
+                  </div>
+                </div>
+                <details class="nd-sidebar-section" id="segClasses">
+                  <summary class="nd-section-title">Classes and colours</summary>
+                  <div class="nd-section-content">
+                    <div id="segLegend" class="nd-legend-list" role="group" aria-label="Segmentation classes"></div>
+                    <div class="nd-row">
+                      <button id="segShowAll" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Show all</button>
+                      <button id="segHideAll" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Hide all</button>
+                    </div>
+                  </div>
+                </details>
+                <button id="resetSeg" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset segmentation</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="mriSettings">
+            <summary class="nd-section-title">View options</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="conventionSelect">Left–right display</label>
+                <select id="conventionSelect">
+                  <option value="neurological">Neurological (left on left)</option>
+                  <option value="radiological">Radiological (left on right)</option>
+                </select>
+              </div>
+              <div class="nd-row">
+                <label class="nd-check"><input id="crosshairToggle" type="checkbox" checked /> Crosshair</label>
+                <div class="nd-field">
+                  <label for="crosshairOpacity">Opacity <small id="crosshairOpacityValue">50%</small></label>
+                  <input id="crosshairOpacity" type="range" min="10" max="100" step="5" value="50" />
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <!-- 4. Output: collapsed until results exist; one archive download, individual files collapsed. -->
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
-          <div id="resultList"></div>
+          <button id="downloadAll" class="nd-btn nd-btn-secondary" type="button" disabled>Download all results</button>
+          <details class="nd-sidebar-section" id="outputFiles">
+            <summary class="nd-section-title">Individual files</summary>
+            <div class="nd-section-content">
+              <div id="resultList"></div>
+            </div>
+          </details>
         </div>
       </details>
 
@@ -47,7 +161,10 @@
         <canvas id="gl1" aria-label="Image viewer"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
       </div>
-      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+        <span id="viewHint" class="nd-viewer-info-label"></span>
+      </div>
     </main>
 
     <footer id="status">
