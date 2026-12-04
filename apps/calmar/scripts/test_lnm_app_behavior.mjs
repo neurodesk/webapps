@@ -1073,7 +1073,7 @@ for (const kind of ['structural', 'lesion']) {
     const run = runOperation(
       autoApp,
       { inputs: { structural: [delayedOffset] }, signal: controller.signal, progress() {} },
-      function* () { assert.fail('superseded automation run must not execute work'); },
+      () => { assert.fail('superseded automation run must not execute work'); },
       () => { adopted += 1; },
       ({ inputs, assertCurrent }) => autoApp.headCtStandIn(inputs.structural[0], { assertCurrent })
     );

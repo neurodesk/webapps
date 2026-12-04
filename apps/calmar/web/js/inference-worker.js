@@ -1002,9 +1002,7 @@ installWorkerRouter({
         ort.env.wasm.wasmPaths = '../wasm/';
         // Threaded WASM waits forever for threads that cannot start, so check first
         // using a probe beside ORT's app-scoped worker files (inside coi-serviceworker scope).
-        const probeUrl = self.location?.href
-          ? new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location.href))
-          : new URL('../wasm/nested-worker-probe.js', import.meta.url);
+        const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || import.meta.url));
         const { threads, nestedWorkers } = await resolveWasmThreads({ probeUrl });
         ort.env.wasm.numThreads = threads;
         if (nestedWorkers === false) {
