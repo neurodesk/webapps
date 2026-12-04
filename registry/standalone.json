@@ -3478,6 +3478,23 @@
           "dockerLabel": "Neurocontainers release"
         }
       ]
+    },
+    "petpvc": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "petpvc",
+          "label": "petpvc 1.2.12 (20261124)",
+          "url": "https://hub.docker.com/r/vnmd/petpvc_1.2.12",
+          "dockerImage": "vnmd/petpvc_1.2.12:20261124",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/petpvc_1.2.12_20261124.simg",
+          "apptainerName": "petpvc_1.2.12_20261124",
+          "digest": "sha256:e114030fa493d9fa14b10919bbc3f6fed9fe664510b7bf59439faa59fcf3131c"
+        }
+      ]
     }
   }
 }

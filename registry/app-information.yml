@@ -3614,3 +3614,44 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  petpvc:
+    packages:
+      - { name: PETPVC (v1.2.12 pure-JS port), url: https://github.com/UCL/PETPVC, role: "Iterative Yang, RBV, GTM and Richardson-Lucy partial volume correction" }
+      - { name: ITK GaussianOperator (v5.4.8 port), url: https://github.com/InsightSoftwareConsortium/ITK, role: 3D separable discrete Gaussian PSF convolution }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Method
+        title: PETPVC toolbox
+        reference: "Thomas, B. A., Cuplov, V., Bousse, A., Mendes, A., Thielemans, K., Hutton, B. F., & Erlandsson, K. (2016). PETPVC: a toolbox for performing partial volume correction techniques in positron emission tomography. Physics in Medicine & Biology, 61(22), 7975–7993."
+        doi: 10.1088/0031-9155/61/22/7975
+        code: https://github.com/UCL/PETPVC
+      - group: Method
+        title: Geometric Transfer Matrix (GTM)
+        reference: "Rousset, O. G., Ma, Y., & Evans, A. C. (1998). Correction for partial volume effects in PET: principle and validation. Journal of Nuclear Medicine, 39(5), 904–911."
+        url: https://jnm.snmjournals.org/content/39/5/904
+      - group: Method
+        title: Region-Based Voxel-wise (RBV) PVC
+        reference: "Thomas, B. A., Erlandsson, K., Modat, M., Thurfjell, L., Vandenberghe, R., Ourselin, S., & Hutton, B. F. (2011). The importance of appropriate partial volume correction for PET quantification in Alzheimer's disease. European Journal of Nuclear Medicine and Molecular Imaging, 38(6), 1104–1119."
+        doi: 10.1007/s00259-011-1745-9
+      - group: Method
+        title: Iterative Yang (IY) PVC
+        reference: "Erlandsson, K., Buvat, I., Pretorius, P. H., Thomas, B. A., & Hutton, B. F. (2012). A review of partial volume correction techniques for emission tomography and their applications in neurology, cardiology and oncology. Physics in Medicine & Biology, 57(21), R119–R159."
+        doi: 10.1088/0031-9155/57/21/R119
+      - group: Method
+        title: Richardson-Lucy deconvolution
+        reference: "Richardson, W. H. (1972). Bayesian-based iterative method of image restoration. Journal of the Optical Society of America, 62(1), 55–59; Lucy, L. B. (1974). An iterative technique for the rectification of observed distributions. Astronomical Journal, 79, 745–754."
+        doi: 10.1364/JOSA.62.000055
+      - group: Example data
+        title: OpenNeuro ds001421 ([11C]SB207145 HRRT brain PET)
+        reference: "Norgaard, M., Ganz, M., Svarer, C., Fisher, P. M., Churchill, N. W., Beliveau, V., Grady, C., Strother, S. C., & Knudsen, G. M. (2019). Optimization of preprocessing strategies in Positron Emission Tomography (PET) neuroimaging: A [11C]DASB and [11C]SB207145 study. OpenNeuro ds001421 v1.4.1 (CC0); HRRT PSF ~2.5 mm FWHM per de Jong et al. (2007), Phys Med Biol 52(5):1505–1526."
+        doi: 10.18112/openneuro.ds001421.v1.4.1
+      - group: Visualization
+        title: dcm2niix
+        reference: "Li, X., Morgan, P. S., Ashburner, J., Smith, J., & Rorden, C. (2016). The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods, 264, 47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "app": "petpvc",
+  "title": "PETPVC",
+  "description": "Partial volume correction for static 3D PET volumes using Iterative Yang (IY), Region-Based Voxel-wise (RBV), Geometric Transfer Matrix (GTM), or mask-free Richardson-Lucy (RL) deconvolution.",
+  "defaultOperation": "correct",
+  "operations": {
+    "correct": {
+      "title": "Run partial volume correction",
+      "description": "Apply UCL/PETPVC partial volume correction (IY, RBV, GTM, or RL) to a static 3D PET NIfTI or DICOM volume with an anisotropic Gaussian PSF FWHM in millimetres and an anatomical 3D integer or 4D region probability mask (optional for RL).",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Static 3D PET volume (NIfTI or DICOM series; 4D dynamic PET must be averaged first)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Co-registered 3D signed-int16 label map or 4D region probability mask in [0, 1] (required for IY, RBV, GTM; optional for RL)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "IY",
+            "RBV",
+            "GTM",
+            "RL"
+          ],
+          "default": "IY",
+          "description": "Partial volume correction algorithm: IY (Iterative Yang), RBV (Region-Based Voxel-wise), GTM (Geometric Transfer Matrix regional table), or RL (mask-free Richardson-Lucy)"
+        },
+        "fwhmX": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 5,
+          "description": "Scanner point-spread-function FWHM along the X voxel axis (mm)"
+        },
+        "fwhmY": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 5,
+          "description": "Scanner point-spread-function FWHM along the Y voxel axis (mm)"
+        },
+        "fwhmZ": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 5,
+          "description": "Scanner point-spread-function FWHM along the Z voxel axis (mm)"
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10,
+          "description": "Number of iterations for IY (1–50) or RL (1–100); ignored by RBV and GTM"
+        }
+      },
+      "artifacts": {
+        "corrected_pet": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "input",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "regional_means": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "gtm_tsv": {
+          "type": "file:tsv",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "gtm_matrix": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

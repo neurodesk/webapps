@@ -2356,3 +2356,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: petpvc
+    path: petpvc
+    catalog: neuro
+    title: PETPVC
+    description: PET partial volume correction (IY, RBV, GTM, RL)
+    categories: [preprocessing]
+    keywords: [pet, pvc, partial-volume, gtm, rbv, iterative-yang, richardson-lucy, psf]
+    anatomy: [brain]
+    modalities: [pet]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

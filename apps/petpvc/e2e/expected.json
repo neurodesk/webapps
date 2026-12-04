@@ -1,0 +1,58 @@
+{
+  "nativeParityVerification": {
+    "harness": "packages/petpvc/validation/verify_native.mjs (Suite 6)",
+    "oracleImage": "vnmd/petpvc_1.2.12@sha256:e114030fa493d9fa14b10919bbc3f6fed9fe664510b7bf59439faa59fcf3131c",
+    "itkVersion": "5.4.8",
+    "threads": 1,
+    "maxRelativeErrorVsNative": {
+      "GTM": 3.97e-6,
+      "RBV": 2.78e-7,
+      "IY": 1.48e-7,
+      "RL": 1.79e-7
+    }
+  },
+  "example": {
+    "id": "hrrt-brain-pet",
+    "petSha256": "bebd4f4821def9161ebc4b0194f32470cb24360a4604746e7e47f2534823bfe5",
+    "maskSha256": "04388976a0e51b6e2c950ed63ab0470e9dcd55e20fa7494c2ccbfb76ccf315ef",
+    "fwhmMm": [2.5, 2.5, 2.5]
+  },
+  "regressionPins": {
+    "IY": {
+      "correctedNiftiSha256": "1870774a0bba73fbbd2c106a422bafbe7e35fac0a0617b06bd654ede155e58a6",
+      "conditionNumber": 1,
+      "striatumRawMean": 32907.91306842564,
+      "striatumCorrectedMean": 35818.44913765902,
+      "cortexRawMean": 13531.007535319024,
+      "cortexCorrectedMean": 15055.980050192633,
+      "regionCount": 8
+    },
+    "RBV": {
+      "correctedNiftiSha256": "a11c7fac0c6dfe49bfd64910347ad0e832a253b4b6a674252b76b5ce8f4e45fa",
+      "conditionNumber": 1.4493423391588638,
+      "striatumRawMean": 32907.91306842564,
+      "striatumCorrectedMean": 35818.45263876969,
+      "cortexRawMean": 13531.007535319024,
+      "cortexCorrectedMean": 15031.576095011436,
+      "regionCount": 8
+    },
+    "GTM": {
+      "correctedNiftiSha256": null,
+      "conditionNumber": 1.4493423391588638,
+      "striatumRawMean": 32907.91306842564,
+      "striatumCorrectedMean": 36182.17422911649,
+      "cortexRawMean": 13531.007535319024,
+      "cortexCorrectedMean": 15046.734502009509,
+      "regionCount": 8
+    },
+    "RL": {
+      "correctedNiftiSha256": "8a189a19b4925c35179045c38d20d2e5e1eb7083749e83c8ab30ef189a2791c3",
+      "conditionNumber": null,
+      "striatumRawMean": null,
+      "striatumCorrectedMean": null,
+      "cortexRawMean": null,
+      "cortexCorrectedMean": null,
+      "regionCount": 0
+    }
+  }
+}

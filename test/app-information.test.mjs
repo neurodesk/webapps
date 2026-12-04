@@ -101,6 +101,16 @@ const REQUIRED_METHODS = {
   instanseg: ['10.48550/arXiv.2408.15954', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   blastct: ['10.1016/S2589-7500(20)30085-6', '10.1016/j.media.2016.10.004', '10.1016/j.jneumeth.2016.03.001', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   brkraw: ['10.5281/zenodo.3818614', 'github.com/niivue/niivue'],
+  petpvc: [
+    '10.1088/0031-9155/61/22/7975',
+    'jnm.snmjournals.org/content/39/5/904',
+    '10.1007/s00259-011-1745-9',
+    '10.1088/0031-9155/57/21/R119',
+    '10.1364/JOSA.62.000055',
+    '10.18112/openneuro.ds001421.v1.4.1',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

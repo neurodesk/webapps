@@ -1,0 +1,23 @@
+@neurodesk/petpvc — Third-party attributions
+
+1. PET Partial Volume Correction (PVC) toolbox (UCL/PETPVC v1.2.12, commit 8a62640dacc91cc4438829f897b5fa6c5b5e9aaa)
+   License: Apache License, Version 2.0 (see LICENSE)
+
+   PET Partial Volume Correction (PVC) toolbox
+   Copyright 2013-2021 Institute of Nuclear Medicine, University College London.
+   Copyright 2014-2015 Clinical Imaging Research Centre, A*STAR-NUS.
+
+   This product includes software developed at the Institute of Nuclear
+   Medicine (http://www.ucl.ac.uk/medicine/nuclear-medicine).
+
+   When using this toolbox, please include a reference to the paper below:
+
+     PETPVC: a toolbox for performing partial volume correction techniques in positron emission tomography
+     BA Thomas, V Cuplov, A Bousse, A Mendes, K Thielemans, BF Hutton, K Erlandsson
+     Physics in Medicine and Biology 61 (22), 7975
+     DOI: 10.1088/0031-9155/61/22/7975
+
+2. Insight Segmentation and Registration Toolkit (ITK v5.4.8) — GaussianOperator & DiscreteGaussianImageFilter
+   Copyright NumFOCUS
+   License: Apache License, Version 2.0 (https://github.com/InsightSoftwareConsortium/ITK)
+   Ported in src/gaussian.js (modified Bessel functions I0/I1/I, kernel truncation rules, Z->Y->X separable convolution).

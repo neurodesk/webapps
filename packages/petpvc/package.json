@@ -1,0 +1,22 @@
+{
+  "name": "@neurodesk/petpvc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.js",
+    "./gaussian": "./src/gaussian.js",
+    "./linalg": "./src/linalg.js",
+    "./methods": "./src/methods.js",
+    "./nifti": "./src/nifti.js",
+    "./worker": "./src/worker.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js test/*.test.js"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*"
+  }
+}
