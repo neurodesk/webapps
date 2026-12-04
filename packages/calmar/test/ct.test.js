@@ -179,3 +179,40 @@ test('a brain mask is trimmed the same from the Hounsfield values and from the k
   assert.deepEqual(Array.from(fromRange.mask), Array.from(brain));
   assert.throws(() => trimBrainMaskByRange(leaky, new Uint8Array(3), dims), /same grid/);
 });
+
+test('a protection volume must be on the CT grid, not only the same size', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { writeNifti1 } = await import('../src/nifti-writer.js');
+  const { prepareCtTrainingCase } = await import('../src/node.js');
+  const dir = await mkdtemp(join(tmpdir(), 'calmar-protect-'));
+  try {
+    const size = [6, 5, 4];
+    const grid = { dims: size, spacing: [1, 1, 2], affine: [1, 0, 0, -3, 0, 1, 0, -2, 0, 0, 2, -4] };
+    const file = async (name, data, affine = grid.affine) => {
+      const path = join(dir, name);
+      await writeFile(path, Buffer.from(writeNifti1(data, { ...grid, affine })));
+      return path;
+    };
+    const voxels = size[0] * size[1] * size[2];
+    const input = await file('ct.nii', new Float32Array(voxels).fill(30));
+    const labels = await file('labels.nii', new Uint8Array(voxels));
+    // Same size, x axis flipped: copying it voxel by voxel would protect the other hemisphere.
+    const flipped = await file('flipped.nii', new Uint8Array(voxels).fill(1), [-1, 0, 0, 2, 0, 1, 0, -2, 0, 0, 2, -4]);
+    const shifted = await file('shifted.nii', new Uint8Array(voxels).fill(1), [1, 0, 0, 7, 0, 1, 0, -2, 0, 0, 2, -4]);
+    const offGridLabels = await file('labels-shifted.nii', new Uint8Array(voxels), [1, 0, 0, 7, 0, 1, 0, -2, 0, 0, 2, -4]);
+    for (const protect of [flipped, shifted]) {
+      await assert.rejects(
+        prepareCtTrainingCase({ input, labels, protect, output: join(dir, 'out') }),
+        /The protection volume is not on the CT grid/
+      );
+    }
+    await assert.rejects(
+      prepareCtTrainingCase({ input, labels: offGridLabels, output: join(dir, 'out') }),
+      /The labels are not on the CT grid/
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

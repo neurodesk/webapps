@@ -211,18 +211,18 @@ export async function prepareCtTrainingCase({ input, labels, output, protect, ..
     throw new Error('A CT, its label volume and an output directory are required.');
   const volume = decodeVolume(await readFile(input));
   const labelVolume = decodeVolume(await readFile(labels));
-  if (
-    labelVolume.dims.some((value, axis) => value !== volume.dims[axis]) ||
-    labelVolume.affine.some((row, axis) =>
-      row.some((value, column) => Math.abs(value - volume.affine[axis][column]) > 1e-3)
-    )
-  )
-    throw new Error('The labels are not on the CT grid.');
+  // Voxels are copied across by index, so the same dimensions are not enough:
+  // a flipped axis or a shifted origin would put them on other tissue.
+  const onCtGrid = (other) =>
+    other.dims.every((value, axis) => value === volume.dims[axis]) &&
+    other.affine.every((row, axis) =>
+      row.every((value, column) => Math.abs(value - volume.affine[axis][column]) <= 1e-3)
+    );
+  if (!onCtGrid(labelVolume)) throw new Error('The labels are not on the CT grid.');
   let protectedVoxels = 0;
   if (protect) {
     const guard = decodeVolume(await readFile(protect));
-    if (guard.dims.some((value, axis) => value !== volume.dims[axis]))
-      throw new Error('The protection volume is not on the CT grid.');
+    if (!onCtGrid(guard)) throw new Error('The protection volume is not on the CT grid.');
     labelVolume.data = Uint8Array.from(labelVolume.data);
     for (let i = 0; i < guard.data.length; i++) {
       if (guard.data[i] > 0 && labelVolume.data[i] === 0) {
