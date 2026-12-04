@@ -12,8 +12,8 @@ import {
   createConsole,
   createViewerToolbar,
   createExampleSelector,
-  createComputeConnection,
 } from '@neurodesk/webapp-components/ui';
+import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { ComputeError } from '@neurodesk/webapp-components/compute';
 import { registerAppAutomation, createNiivueAdapter } from '@neurodesk/webapp-components/automation';

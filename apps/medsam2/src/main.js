@@ -12,10 +12,10 @@ import {
   createConsole,
   createViewerToolbar,
   createExampleSelector,
-  createMaskEditor,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
 import { downloadFile, decodeNiftiBuffer, readNiftiImageData } from "@neurodesk/webapp-components/file-io";
 import { orientToRAS } from "@neurodesk/webapp-components/volume";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";

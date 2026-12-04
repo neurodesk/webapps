@@ -18,7 +18,7 @@
  * - Before the active image changes, a drawing with strokes is applied to its
  *   own image and an untouched one is closed.
  */
-import { createMaskEditor } from '@neurodesk/webapp-components/ui';
+import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { decodeNiftiBuffer, readNiftiImageData } from '@neurodesk/webapp-components/file-io';
 import { generateLabelColormap } from './labels.js';
 import { getTaskLabels } from './sct-tasks.js';

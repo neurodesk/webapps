@@ -37,6 +37,7 @@ again. `render` replaces the rows rather than retaining checkbox state.
 
 ### `createMaskEditor`
 
+Imported from `@neurodesk/webapp-components/elements/mask-editor`.
 Creates `nd-mask-editor` for editing a mask on the viewer's voxel grid.
 `onApply` and `onCancel` may return promises. The editor retains ownership
 and keeps `session` busy until the callback and drawing cleanup finish.

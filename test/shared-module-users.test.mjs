@@ -149,7 +149,21 @@ test('a change to one component module selects the apps that load it', () => {
   for (const app of ['stitching', 'deconvolution', 'omezarr-convert', 'calmar']) assert.ok(tiff.includes(app), app);
   for (const app of ['dcm2niix', 'niimath', 'lcmodel', 'synthsr']) assert.ok(!tiff.includes(app), app);
   assert.ok(tiff.length < registry.apps.length / 2, `${tiff.length} apps`);
-  // Zarro type-checks compute/index.d.ts through /ui's declarations and never loads compute/index.js.
+  // Specialized elements stay on their own /elements/* subpaths so /ui does not
+  // pull volume geometry, drawing or remote compute into every app.
+  const geometry = selected(`${SHARED_MODULE_PACKAGE}/src/volume/geometry.js`);
+  for (const app of ['calmar', 'musclemap', 'brain-extraction', 'synthseg']) assert.ok(geometry.includes(app), app);
+  for (const app of ['dicompare', 'dermoscope', 'niimath', 'brkraw', 'simcortex', 'dcm2niix']) assert.ok(!geometry.includes(app), app);
+  const drawing = selected(`${SHARED_MODULE_PACKAGE}/src/viewer/drawing.js`);
+  for (const app of ['brain-extraction', 'synthseg', 'musclemap', 'seedseg', 'vesselboost', 'spinalcordtoolbox']) assert.ok(drawing.includes(app), app);
+  for (const app of ['dicompare', 'dermoscope', 'niimath', 'dcm2niix']) assert.ok(!drawing.includes(app), app);
+  const maskEditor = selected(`${SHARED_MODULE_PACKAGE}/src/elements/mask-editor.js`);
+  for (const app of ['brain-extraction', 'synthseg', 'musclemap', 'seedseg', 'vesselboost', 'spinalcordtoolbox']) assert.ok(maskEditor.includes(app), app);
+  for (const app of ['dicompare', 'dermoscope', 'niimath', 'dcm2niix']) assert.ok(!maskEditor.includes(app), app);
+  const computeClient = selected(`${SHARED_MODULE_PACKAGE}/src/compute/client.js`);
+  for (const app of ['cryo-em', 'nesvor', 'spinalcordtoolbox']) assert.ok(computeClient.includes(app), app);
+  for (const app of ['zarro', 'dicompare', 'dermoscope', 'niimath', 'dcm2niix']) assert.ok(!computeClient.includes(app), app);
+  // Zarro does not load compute/index.js; declaration files stay with the whole package.
   assert.ok(!selected(`${SHARED_MODULE_PACKAGE}/src/compute/index.js`).includes('zarro'));
   for (const path of ['src/compute/index.d.ts', 'src/file-io/tiff.d.ts']) assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
   // What the shell and every sidebar load still selects the catalogue.

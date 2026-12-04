@@ -10,8 +10,8 @@ import {
   createExampleSelector,
   bindInfoTooltips,
   ProgressManager,
-  createMaskEditor,
 } from "@neurodesk/webapp-components/ui";
+import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
 import { createElement } from "@neurodesk/webapp-components/core";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { readNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";

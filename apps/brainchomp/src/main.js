@@ -6,11 +6,11 @@ import {
   createExampleSelector,
   createFileField,
   createInfoDialog,
-  createMaskEditor,
   createResultList,
   createViewerToolbar,
   ProgressManager,
 } from '@neurodesk/webapp-components/ui';
+import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readNiftiVolumeAsync, writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
