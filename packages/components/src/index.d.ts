@@ -78,7 +78,7 @@ export function createInfoDialog(config?: { id?: string; titleId?: string; bodyI
 export function renderCommand(config: { id?: string; command: string; label?: string; onCopy?(copied: boolean, command: string): void }, doc?: Document): { root: HTMLDivElement; code: HTMLElement; button: HTMLButtonElement };
 
 export function bindInfoTooltips(root?: ParentNode): void;
-export function renderInfoIcon(text: string, config?: { label?: string; id?: string }, doc?: Document): HTMLSpanElement;
+export function renderInfoIcon(text: string, config?: { label?: string; id?: string; button?: boolean }, doc?: Document): HTMLSpanElement;
 /** The Connect an agent toolbar row for an `automation.agentConnection()`; `onStatus` receives where the connection stands, for the app's status bar. */
 export function createAgentControl(connection: import('./automation/index.js').AgentConnection, options?: { document?: Document; onStatus?: (message: string, error?: boolean) => void }): HTMLDivElement;
 export function bindSectionDisclosure(section: Element, root?: ParentNode): MutationObserver;

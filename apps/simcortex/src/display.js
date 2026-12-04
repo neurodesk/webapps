@@ -295,6 +295,7 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     $("segControls").hidden = !mni;
     $("segToggle").checked = state.seg.visible;
     $("segOpacity").value = String(Math.round(state.seg.opacity * 100));
+    $("segOpacity").setAttribute("aria-valuetext", percent(state.seg.opacity));
     $("segOpacityValue").textContent = percent(state.seg.opacity);
     $("segStyle").value = state.seg.outline ? "outline" : "filled";
     classInputs.forEach((box, label) => {

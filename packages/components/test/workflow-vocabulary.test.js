@@ -129,6 +129,29 @@ test('bindInfoTooltips shows tooltips on focus and hides them on blur', () => {
   assert.equal(tooltip.hidden, true);
 });
 
+test('button info icons reopen on activation and stay open when the touch pointer leaves', () => {
+  const document = dom();
+  const root = renderInfoIcon('The deformation input', { button: true, label: 'About the map' }, document);
+  document.body.append(root);
+  bindInfoTooltips(document);
+  const button = root.querySelector('button');
+  const tooltip = root.querySelector('[role="tooltip"]');
+  assert.equal(button.getAttribute('aria-describedby'), tooltip.id);
+  button.dispatchEvent(new document.defaultView.MouseEvent('mouseenter'));
+  assert.equal(tooltip.hidden, false);
+  button.dispatchEvent(new document.defaultView.MouseEvent('mouseleave'));
+  assert.equal(tooltip.hidden, true);
+
+  button.focus();
+  button.dispatchEvent(new document.defaultView.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(tooltip.hidden, true);
+  button.click();
+  button.dispatchEvent(new document.defaultView.MouseEvent('mouseleave'));
+  assert.equal(tooltip.hidden, false);
+  button.blur();
+  assert.equal(tooltip.hidden, true);
+});
+
 test('an info icon inside a label does not join the control name', () => {
   const document = dom();
   document.body.innerHTML = `<label for="zoom">Zoom level <small>L0–L3</small>

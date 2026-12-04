@@ -8,14 +8,18 @@ import { createElement } from '../core/dom.js';
  *     <span class="nd-info-tooltip" role="tooltip">…</span></span>
  *
  * `bindInfoTooltips(root)` shows the tooltip on hover and keyboard focus and
- * keeps it inside the viewport. Icons already bound are skipped.
+ * keeps it inside the viewport. Button icons also open on activation.
+ * Icons already bound are skipped.
  */
 const bound = new WeakSet();
 
 export function bindInfoTooltips(root = globalThis.document) {
   for (const icon of root.querySelectorAll('.nd-info-icon')) {
     if (bound.has(icon)) continue;
-    const tooltip = icon.querySelector('.nd-info-tooltip');
+    const isButton = icon.tagName === 'BUTTON';
+    const tooltip = isButton
+      ? icon.nextElementSibling?.matches('.nd-info-tooltip') && icon.nextElementSibling
+      : icon.querySelector('.nd-info-tooltip');
     if (!tooltip) continue;
     bound.add(icon);
     keepControlName(icon);
@@ -36,7 +40,16 @@ export function bindInfoTooltips(root = globalThis.document) {
     };
     const hide = () => { tooltip.hidden = true; };
     icon.addEventListener('mouseenter', show);
-    icon.addEventListener('mouseleave', hide);
+    icon.addEventListener('mouseleave', () => {
+      if (!isButton || icon.ownerDocument.activeElement !== icon) hide();
+    });
+    if (isButton) {
+      icon.addEventListener('click', () => {
+        // A tap can activate the button without delivering a new focus event.
+        icon.focus();
+        show();
+      });
+    }
     icon.addEventListener('focus', show);
     icon.addEventListener('blur', hide);
     icon.addEventListener('keydown', (event) => { if (event.key === 'Escape') hide(); });
@@ -60,11 +73,16 @@ function keepControlName(icon) {
 }
 
 export function renderInfoIcon(text, config = {}, doc = globalThis.document) {
-  return createElement('span', {
+  const tooltip = createElement('span', { className: 'nd-info-tooltip', text, ownerDocument: doc });
+  const props = {
     className: 'nd-info-icon',
-    tabindex: '0',
     'aria-label': config.label || 'More information',
     id: config.id,
     ownerDocument: doc,
-  }, ['i', createElement('span', { className: 'nd-info-tooltip', text, ownerDocument: doc })]);
+  };
+  if (config.button) {
+    const button = createElement('button', { ...props, type: 'button' }, ['i']);
+    return createElement('span', { ownerDocument: doc }, [button, tooltip]);
+  }
+  return createElement('span', { ...props, tabindex: '0' }, ['i', tooltip]);
 }

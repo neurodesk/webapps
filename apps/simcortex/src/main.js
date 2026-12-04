@@ -343,8 +343,7 @@ function renderResults(rows) {
       row.querySelector(".nd-download-btn")?.setAttribute("aria-label", `Download ${name}`);
       row.querySelector(".nd-view-btn")?.setAttribute("aria-label", `View ${name}`);
       if (explanation) {
-        const info = renderInfoIcon(explanation, { label: `About the ${name.toLowerCase()}` });
-        info.addEventListener("click", () => info.focus());
+        const info = renderInfoIcon(explanation, { label: `About the ${name.toLowerCase()}`, button: true });
         row.querySelector(".nd-stage-label").after(info);
       }
     }

@@ -156,7 +156,7 @@ const encode = typed => Buffer.from(typed.buffer, typed.byteOffset, typed.byteLe
  * Source of a module worker that answers a run request with `result`, reporting the
  * same lifecycle as the real pipeline worker (a CPU back end, every phase, one result).
  */
-export function substitutePipelineWorker(result, { delayMs = 0, fail = null } = {}) {
+export function substitutePipelineWorker(result, { delayMs = 0, fail = null, expectedInput } = {}) {
   const arrays = [];
   const pack = value => {
     if (ArrayBuffer.isView(value)) {
@@ -178,6 +178,12 @@ const unpack = v => v && typeof v === "object"
   : v;
 self.onmessage = async ({ data }) => {
   if (data?.type !== "run") return;
+  ${expectedInput ? `const expected = atob(${JSON.stringify(encode(expectedInput))});
+  const actual = new Uint8Array(data.input);
+  if (actual.length !== expected.length || actual.some((value, i) => value !== expected.charCodeAt(i))) {
+    self.postMessage({ type: "error", code: "pipeline_failed", message: "Original input bytes did not reach the pipeline worker." });
+    return;
+  }` : ""}
   self.postMessage({ type: "backend", kind: "cpu", detail: "cpu (synthetic test worker)", fallbackReason: null, gpuFallback: null, cpuFallback: null,
     featureLevel: null, selfCheck: null, adapter: null, limits: null, cpuThreads: 1, crossOriginIsolated: true, selectionSeconds: 0 });
   for (const phase of ["prepare", "load", "preproc", "segmentation", "initsurf", "deform", "export"]) {

@@ -539,6 +539,7 @@ nd-imaging-brand {
   line-height: 1;
   cursor: help;
 }
+button.nd-info-icon { padding: 0; background: transparent; }
 .nd-info-icon:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 2px; }
 .nd-info-tooltip {
   position: fixed;

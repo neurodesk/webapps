@@ -18,16 +18,17 @@ const PIAL = [255, 79, 216];
 const GREEN = [0, 255, 0];
 const BLUE = [0, 64, 255];
 
-async function reconstruct(page, { workers, previewUnavailable = false } = {}) {
+async function reconstruct(page, { workers, selected = input, previewUnavailable = false } = {}) {
   await page.route("**/pipeline.worker-*.js", async route => {
     if (workers) workers.count += 1;
-    await route.fulfill({ response: await route.fetch(), body: substitutePipelineWorker(result) });
+    await route.fulfill({ response: await route.fetch(), body: substitutePipelineWorker(result, { expectedInput: previewUnavailable ? selected.buffer : undefined }) });
   });
   await page.goto("./");
-  await page.locator("#imageInput").setInputFiles(input);
+  await page.locator("#imageInput").setInputFiles(selected);
   await expect(page.locator("#statusText")).toHaveText(previewUnavailable
     ? "MRI loaded, but could not display the image preview."
     : "MRI loaded");
+  if (previewUnavailable) await expect(page.locator("#emptyState")).toContainText("MRI preview unavailable");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Reconstruction ready", { timeout: 60000 });
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
@@ -312,9 +313,9 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await expect(ribbonRow.getByRole("button", { name: "Download Soft ribbon map (deformation input)" })).toBeEnabled();
     const explanation = ribbonRow.locator(".nd-info-icon");
     await explanation.focus();
-    await expect(explanation.getByRole("tooltip")).toContainText(/neither a calibrated probability/);
+    await expect(ribbonRow.getByRole("tooltip")).toContainText(/neither a calibrated probability/);
     await explanation.press("Escape");
-    await expect(explanation.getByRole("tooltip")).toBeHidden();
+    await expect(ribbonRow.getByRole("tooltip")).toBeHidden();
     await expect(page.locator('#resultList [data-stage="seg9"] .nd-view-btn')).toBeEnabled();
 
     // Segmentation exists in MNI152 only: in native space the section offers the switch.
@@ -337,6 +338,8 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     const filled = await canvas(page);
     expect(changed(plain, filled)).toBeGreaterThan(200);
     await page.locator("#segOpacity").fill("0");
+    await expect(page.locator("#segOpacity")).toHaveAccessibleName("Opacity");
+    await expect(page.locator("#segOpacity")).toHaveAttribute("aria-valuetext", "0%");
     expect(changed(plain, await canvas(page))).toBeLessThan(50);
     await page.locator("#segOpacity").fill("10");
     const lowFill = await canvas(page);
@@ -417,17 +420,19 @@ test.describe("SimCortex viewer (synthetic result)", () => {
   });
 
   test("an unavailable preview retains the original input for reconstruction and download", async ({ page }) => {
-    await page.route("**/input.worker-*.js", route => route.fulfill({
-      contentType: "text/javascript",
-      body: 'self.onmessage = () => self.postMessage({ dims: [12, 13, 14], format: "nifti1", previewError: "Preview geometry" });',
-    }));
-    await reconstruct(page, { previewUnavailable: true });
+    // The source has a finite scanner origin in metres. Converting it to
+    // millimetres exceeds the float32 range of the normalized NIfTI-1 preview.
+    const bytes = Buffer.from(nifti);
+    bytes[123] = 9; // metres and seconds
+    bytes.writeFloatLE(1e38, 292); // sform x translation
+    const selected = { ...input, name: "synthetic-wide-origin.nii", buffer: bytes };
+    await reconstruct(page, { selected, previewUnavailable: true });
     await expect(page.locator("#spaceSelect")).toHaveValue("MNI152");
     await page.locator("#outputFiles > summary").click();
     const native = page.locator('#resultList [data-stage="t1w_native"]');
     await expect(native.locator(".nd-view-btn")).toBeDisabled();
     expect(await download(page, '#resultList [data-stage="t1w_native"] .nd-download-btn'))
-      .toBe(createHash("sha256").update(nifti).digest("hex"));
+      .toBe(createHash("sha256").update(bytes).digest("hex"));
   });
 
   test("3D surfaces: opacity, cameras and hemisphere placement; slice contours survive", async ({ page }) => {
@@ -696,9 +701,12 @@ test.describe("Soft ribbon explanation on touch", () => {
     await reconstruct(page);
     await page.locator("#outputFiles > summary").click();
     const row = page.locator('#resultList [data-stage="ribbon_prob"]');
-    await row.locator(".nd-info-icon").tap();
+    const icon = row.getByRole("button", { name: "About the soft ribbon map (deformation input)" });
+    await icon.tap();
     await expect(row.getByRole("tooltip")).toBeVisible();
     await expect(row.getByRole("tooltip")).toContainText("deformation-network input");
     await expect(row.locator(".nd-view-btn")).toBeDisabled();
+    await page.locator("#outputFiles > summary").tap();
+    await expect(row.getByRole("tooltip")).toBeHidden();
   });
 });
