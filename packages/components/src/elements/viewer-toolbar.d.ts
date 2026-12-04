@@ -37,6 +37,7 @@ export interface ViewerToolbarElement extends HTMLElement {
   readonly contrast: ContrastControlElement | null;
   control<K extends keyof ToolbarControls>(name: K): ToolbarControls[K] | null;
   setActive(id: string): void;
+  updateContrastLayout(): void;
 }
 
 export function defineViewerToolbar(view?: Window): CustomElementConstructor;

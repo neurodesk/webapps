@@ -45,6 +45,7 @@ function createContrastControlClass(view) {
     #triggerHandler = null;
     #available = true;
     #open = false;
+    #layout = 'row';
     #mode = 'minmax';
     #targets = [];
     #activeTargetId = null;
@@ -52,6 +53,10 @@ function createContrastControlClass(view) {
     #domainTargetId = null;
     #dragState = null;
     #editGen = 0;
+    #refineController = null;
+    #refineTargetId = null;
+    #pendingDomainTargetId = null;
+    #userTouchedTargets = new Set();
     #renderedValues = { first: '', second: '' };
     #dirty = { first: false, second: false };
     #els = null;
@@ -72,6 +77,14 @@ function createContrastControlClass(view) {
       return this.#open;
     }
 
+    get layout() {
+      return this.#layout;
+    }
+
+    get targetCount() {
+      return this.#targets.length;
+    }
+
     get mode() {
       return this.#mode;
     }
@@ -81,11 +94,40 @@ function createContrastControlClass(view) {
       if (this.#mode === next) return;
       this.#mode = next;
       writeStoredMode(view, next);
-      if (this.#initialized) this.#renderState(true);
+      if (this.#initialized) {
+        this.#renderState(true);
+        this.#emit('nd-contrast-mode', { mode: next });
+      }
     }
 
     get adapter() {
       return this.#adapter;
+    }
+
+    setLayout(layout) {
+      this.initialize();
+      const next = layout === 'inline' ? 'inline' : 'row';
+      if (this.#layout === next) return;
+      const doc = this.ownerDocument;
+      const hadFocus = this.contains(doc.activeElement);
+      const hadTriggerFocus = Boolean(this.#trigger && doc.activeElement === this.#trigger);
+      this.#cancelDrag();
+      this.#layout = next;
+      this.dataset.contrastLayout = next;
+      this.classList.toggle('nd-contrast-inline', next === 'inline');
+      this.#syncVisibility();
+      this.#renderState(false);
+      if (hadFocus && !this.#isVisible() && this.#trigger && !this.#trigger.hidden && !this.#trigger.disabled) {
+        this.#trigger.focus?.();
+      } else if (hadTriggerFocus && this.#isVisible() && this.#trigger?.hidden) {
+        const fallback = !this.#els.firstInput.disabled ? this.#els.firstInput : this.#els.wlBtn;
+        fallback?.focus?.();
+      }
+      if (this.#isVisible()) {
+        this.#scheduleBackgroundRefine();
+      } else {
+        this.#cancelRefine();
+      }
     }
 
     initialize() {
@@ -96,9 +138,10 @@ function createContrastControlClass(view) {
       const doc = this.ownerDocument;
       this.id ||= `nd-contrast-control-${++nextId}`;
       this.classList.add('nd-contrast-row');
+      this.dataset.contrastLayout = this.#layout;
       this.setAttribute('role', 'group');
       this.setAttribute('aria-label', 'Image contrast');
-      this.hidden = !this.#open;
+      this.hidden = !this.#isVisible();
 
       const targetSelect = createElement('select', {
         className: 'nd-contrast-target',
@@ -107,33 +150,23 @@ function createContrastControlClass(view) {
         ownerDocument: doc,
       });
 
-      const minMaxBtn = createElement('button', {
-        className: 'nd-tool-btn',
-        type: 'button',
-        dataset: { mode: 'minmax' },
-        text: 'Min/Max',
-        ownerDocument: doc,
-      });
       const wlBtn = createElement('button', {
-        className: 'nd-tool-btn',
+        className: 'nd-tool-btn nd-contrast-wl',
         type: 'button',
-        dataset: { mode: 'wl' },
+        dataset: { mode: 'wl', action: 'toggle-wl' },
+        title: 'Toggle Window/Level mode',
+        'aria-pressed': 'false',
         text: 'W/L',
         ownerDocument: doc,
       });
-      const modeGroup = createElement('div', {
-        className: 'nd-tool-group nd-contrast-mode',
-        role: 'group',
-        'aria-label': 'Contrast mode',
-        ownerDocument: doc,
-      }, [minMaxBtn, wlBtn]);
 
-      const firstLabelText = createElement('span', { text: 'Min', ownerDocument: doc });
+      const firstLabelText = createElement('span', { className: 'nd-contrast-field-label', text: 'Min', ownerDocument: doc });
       const firstInput = createElement('input', {
         className: 'nd-contrast-input',
         type: 'number',
         step: 'any',
         'aria-label': 'Contrast minimum',
+        title: 'Contrast minimum',
         dataset: { role: 'first' },
         ownerDocument: doc,
       });
@@ -177,12 +210,13 @@ function createContrastControlClass(view) {
         ownerDocument: doc,
       }, [trackArea, rangeMin, rangeMax]);
 
-      const secondLabelText = createElement('span', { text: 'Max', ownerDocument: doc });
+      const secondLabelText = createElement('span', { className: 'nd-contrast-field-label', text: 'Max', ownerDocument: doc });
       const secondInput = createElement('input', {
         className: 'nd-contrast-input',
         type: 'number',
         step: 'any',
         'aria-label': 'Contrast maximum',
+        title: 'Contrast maximum',
         dataset: { role: 'second' },
         ownerDocument: doc,
       });
@@ -212,10 +246,9 @@ function createContrastControlClass(view) {
         ownerDocument: doc,
       }, [autoBtn, resetBtn]);
 
-      this.append(targetSelect, modeGroup, firstField, slider, secondField, actions);
+      this.append(targetSelect, wlBtn, firstField, slider, secondField, actions);
       this.#els = {
         targetSelect,
-        minMaxBtn,
         wlBtn,
         firstLabelText,
         firstInput,
@@ -273,9 +306,12 @@ function createContrastControlClass(view) {
       this.#activeTargetId = null;
       this.#domain = null;
       this.#domainTargetId = null;
+      this.#pendingDomainTargetId = null;
+      this.#userTouchedTargets.clear();
       if (this.#initialized) {
         this.#syncVisibility();
         this.#renderState(true);
+        this.#emit('nd-contrast-targets', { count: 0 });
       }
     }
 
@@ -290,12 +326,20 @@ function createContrastControlClass(view) {
 
     setAvailable(available) {
       this.#available = Boolean(available);
-      if (this.#initialized) this.#syncVisibility();
+      if (this.#initialized) {
+        this.#syncVisibility();
+        if (this.#isVisible()) this.#scheduleBackgroundRefine();
+        else this.#cancelRefine();
+      }
     }
 
     open() {
       this.initialize();
       if (!this.#available || !this.#targets.length) return;
+      if (this.#layout === 'inline') {
+        this.#scheduleBackgroundRefine();
+        return;
+      }
       if (this.#open) return;
       this.#open = true;
       this.sync({ recalculateDomain: true });
@@ -307,10 +351,11 @@ function createContrastControlClass(view) {
       this.initialize();
       if (!this.#open) return;
       this.#cancelDrag();
+      this.#cancelRefine();
       this.#open = false;
       this.#syncVisibility();
       this.#emit('nd-contrast-toggle', { open: false });
-      if (restoreFocus) this.#trigger?.focus?.();
+      if (restoreFocus && this.#layout !== 'inline') this.#trigger?.focus?.();
     }
 
     toggle() {
@@ -321,11 +366,15 @@ function createContrastControlClass(view) {
     sync({ activeTargetId, recalculateDomain = false } = {}) {
       this.initialize();
       const prevTargetId = this.#activeTargetId;
-      this.#targets = this.#adapter ? this.#adapter.getTargets({ sample: this.#open }) : [];
+      const prevTargetCount = this.#targets.length;
+      const hasAsyncStats = typeof this.#adapter?.ensureTargetStats === 'function';
+      const wantsSyncSample = !hasAsyncStats && (this.#layout === 'inline' || this.#open);
+      this.#targets = this.#adapter ? this.#adapter.getTargets({ sample: wantsSyncSample }) : [];
       if (!this.#targets.length) {
         this.#activeTargetId = null;
         this.#domain = null;
         this.#domainTargetId = null;
+        this.#userTouchedTargets.clear();
       } else if (activeTargetId && this.#targets.some((target) => target.id === activeTargetId)) {
         this.#activeTargetId = activeTargetId;
       } else if (!this.#targets.some((target) => target.id === this.#activeTargetId)) {
@@ -335,12 +384,107 @@ function createContrastControlClass(view) {
       if (targetSwitched) {
         this.#editGen++;
         this.#cancelDrag();
+        this.#cancelRefine();
+      }
+      if (recalculateDomain) {
+        this.#editGen++;
+        if (this.#activeTargetId) this.#userTouchedTargets.delete(this.#activeTargetId);
+        this.#cancelRefine();
       }
       if (recalculateDomain || targetSwitched) {
         this.#domain = null;
+        this.#pendingDomainTargetId = null;
       }
       this.#syncVisibility();
       this.#renderState(targetSwitched);
+      if (prevTargetCount !== this.#targets.length) {
+        this.#emit('nd-contrast-targets', { count: this.#targets.length });
+      }
+      if (this.#isVisible()) {
+        this.#scheduleBackgroundRefine();
+      } else {
+        this.#cancelRefine();
+      }
+    }
+
+    #isVisible() {
+      if (!this.#available || !this.#targets.length) return false;
+      return this.#layout === 'inline' ? true : this.#open;
+    }
+
+    #cancelRefine() {
+      if (this.#refineController) {
+        this.#refineController.abort();
+        this.#refineController = null;
+      }
+      this.#refineTargetId = null;
+    }
+
+    #scheduleBackgroundRefine() {
+      if (!this.#isVisible() || typeof this.#adapter?.ensureTargetStats !== 'function') return;
+      const target = this.#activeTarget();
+      if (!target) return;
+      if (this.#refineController && this.#refineTargetId === target.id) return;
+      this.#cancelRefine();
+
+      const controller = new AbortController();
+      this.#refineController = controller;
+      this.#refineTargetId = target.id;
+      const targetId = target.id;
+      const startGen = this.#editGen;
+
+      this.#adapter.ensureTargetStats(targetId, { signal: controller.signal }).then((refined) => {
+        if (this.#refineController === controller) {
+          this.#refineController = null;
+          this.#refineTargetId = null;
+        }
+        if (!refined || controller.signal.aborted || this.#activeTarget()?.id !== targetId) return;
+        const idx = this.#targets.findIndex((item) => item.id === targetId);
+        if (idx < 0) return;
+        const current = this.#targets[idx];
+        const updated = {
+          ...current,
+          robustMin: refined.robustMin,
+          robustMax: refined.robustMax,
+          fullMin: refined.fullMin,
+          fullMax: refined.fullMax,
+          constant: refined.constant,
+        };
+        const prevConstant = Boolean(current.constant || this.#domain?.constant);
+        const constantChanged = prevConstant !== Boolean(updated.constant);
+        this.#targets[idx] = updated;
+
+        const doc = this.ownerDocument;
+        const editingInput = doc.activeElement === this.#els?.firstInput || doc.activeElement === this.#els?.secondInput;
+        if (constantChanged) {
+          if (updated.constant) this.#cancelDrag();
+          this.#pendingDomainTargetId = null;
+          this.#domain = computeSliderDomain({
+            ...updated,
+            includeCurrent: this.#userTouchedTargets.has(targetId),
+          });
+          this.#domainTargetId = targetId;
+          this.#renderState(false);
+        } else if (
+          !this.#dragState
+          && startGen === this.#editGen
+          && !this.#userTouchedTargets.has(targetId)
+        ) {
+          if (editingInput) {
+            this.#pendingDomainTargetId = targetId;
+          } else {
+            this.#pendingDomainTargetId = null;
+            this.#domain = computeSliderDomain(updated);
+            this.#domainTargetId = targetId;
+            this.#renderState(false);
+          }
+        }
+      }, () => {
+        if (this.#refineController === controller) {
+          this.#refineController = null;
+          this.#refineTargetId = null;
+        }
+      });
     }
 
     #subscribeAdapter() {
@@ -365,6 +509,7 @@ function createContrastControlClass(view) {
 
     #pauseSubscription() {
       this.#editGen++;
+      this.#cancelRefine();
       if (this.#unsubscribe) {
         this.#unsubscribe();
         this.#unsubscribe = null;
@@ -379,8 +524,7 @@ function createContrastControlClass(view) {
     }
 
     #syncVisibility() {
-      const visible = this.#open && this.#available && this.#targets.length > 0;
-      this.hidden = !visible;
+      this.hidden = !this.#isVisible();
       this.#syncTrigger();
     }
 
@@ -431,7 +575,6 @@ function createContrastControlClass(view) {
     #bindEvents() {
       const {
         targetSelect,
-        minMaxBtn,
         wlBtn,
         firstInput,
         secondInput,
@@ -444,7 +587,7 @@ function createContrastControlClass(view) {
       } = this.#els;
 
       this.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && this.#open) {
+        if (event.key === 'Escape' && this.#layout !== 'inline' && this.#open) {
           event.preventDefault();
           this.close({ restoreFocus: true });
         }
@@ -453,19 +596,22 @@ function createContrastControlClass(view) {
       targetSelect.addEventListener('change', () => {
         this.#editGen++;
         this.#cancelDrag();
+        this.#cancelRefine();
         this.#activeTargetId = targetSelect.value;
         this.#domain = null;
         this.#renderState(true);
+        this.#scheduleBackgroundRefine();
       });
 
-      minMaxBtn.addEventListener('click', () => { this.mode = 'minmax'; });
-      wlBtn.addEventListener('click', () => { this.mode = 'wl'; });
+      wlBtn.addEventListener('click', () => {
+        this.mode = this.#mode === 'wl' ? 'minmax' : 'wl';
+      });
 
       // Keyboard and programmatic input events on the native range elements preserve the untouched opposite endpoint.
       rangeMin.addEventListener('input', () => {
         const target = this.#activeTarget();
         const domain = this.#ensureDomain(target);
-        if (!target || !domain || domain.constant) return;
+        if (this.#isSliderDisabled(target, domain)) return;
         const minGap = Math.max(domain.span * 1e-6, target.integer ? 1 : Number.MIN_VALUE);
         const nextMin = Math.min(this.#tickToValue(Number(rangeMin.value), domain, target.integer), target.max - minGap);
         this.#commit(nextMin, target.max, 'user');
@@ -474,7 +620,7 @@ function createContrastControlClass(view) {
       rangeMax.addEventListener('input', () => {
         const target = this.#activeTarget();
         const domain = this.#ensureDomain(target);
-        if (!target || !domain || domain.constant) return;
+        if (this.#isSliderDisabled(target, domain)) return;
         const minGap = Math.max(domain.span * 1e-6, target.integer ? 1 : Number.MIN_VALUE);
         const nextMax = Math.max(this.#tickToValue(Number(rangeMax.value), domain, target.integer), target.min + minGap);
         this.#commit(target.min, nextMax, 'user');
@@ -486,7 +632,7 @@ function createContrastControlClass(view) {
         if (event.button !== undefined && event.button !== 0) return;
         const target = this.#activeTarget();
         const domain = this.#ensureDomain(target);
-        if (!target || !domain || domain.constant || target.disabled) return;
+        if (this.#isSliderDisabled(target, domain)) return;
         const rect = this.#trackRect();
         if (!rect.width) return;
 
@@ -541,7 +687,7 @@ function createContrastControlClass(view) {
         const drag = this.#dragState;
         if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
         const target = this.#activeTarget();
-        if (!target || target.id !== drag.targetId) {
+        if (!target || target.id !== drag.targetId || this.#isSliderDisabled(target, drag.domain)) {
           this.#cancelDrag();
           return;
         }
@@ -607,20 +753,54 @@ function createContrastControlClass(view) {
         }
       };
 
+      const applyPendingDomainOnBlur = () => {
+        const target = this.#activeTarget();
+        if (!target || this.#pendingDomainTargetId !== target.id) return;
+        this.#pendingDomainTargetId = null;
+        if (this.#dragState || this.#userTouchedTargets.has(target.id)) return;
+        const firstUnchanged = !this.#dirty.first || firstInput.value.trim() === this.#renderedValues.first;
+        const secondUnchanged = !this.#dirty.second || secondInput.value.trim() === this.#renderedValues.second;
+        if (!firstUnchanged || !secondUnchanged) return;
+        this.#dirty.first = false;
+        this.#dirty.second = false;
+        this.#domain = computeSliderDomain(target);
+        this.#domainTargetId = target.id;
+        this.#renderState(false);
+      };
+
       firstInput.addEventListener('input', () => { this.#dirty.first = true; });
       secondInput.addEventListener('input', () => { this.#dirty.second = true; });
       firstInput.addEventListener('keydown', (event) => handleInputKeydown(event, 'first'));
       secondInput.addEventListener('keydown', (event) => handleInputKeydown(event, 'second'));
       firstInput.addEventListener('change', () => this.#commitInput('first'));
       secondInput.addEventListener('change', () => this.#commitInput('second'));
+      firstInput.addEventListener('blur', applyPendingDomainOnBlur);
+      secondInput.addEventListener('blur', applyPendingDomainOnBlur);
 
       autoBtn.addEventListener('click', () => {
         const target = this.#activeTarget();
-        if (!target || !this.#adapter || target.constant) return;
+        if (!target || !this.#adapter || (target.constant && !this.#adapter.hasCustomAutoRange)) return;
         const targetId = target.id;
         const gen = ++this.#editGen;
         const applyAuto = (range) => {
           if (!range || this.#editGen !== gen || this.#activeTarget()?.id !== targetId) return;
+          // Refresh cached robust/full bounds computed during autoRange so the recalculated
+          // slider domain reflects the newly sampled statistics.
+          const latest = this.#adapter.getTargets({ sample: false }).find((item) => item.id === targetId);
+          if (latest) {
+            const idx = this.#targets.findIndex((item) => item.id === targetId);
+            if (idx >= 0) {
+              this.#targets[idx] = {
+                ...this.#targets[idx],
+                robustMin: latest.robustMin,
+                robustMax: latest.robustMax,
+                fullMin: latest.fullMin,
+                fullMax: latest.fullMax,
+                constant: latest.constant,
+              };
+            }
+          }
+          this.#userTouchedTargets.add(targetId);
           this.#domain = null;
           this.#commit(range.min, range.max, 'auto', { recalculateDomain: true });
         };
@@ -639,7 +819,14 @@ function createContrastControlClass(view) {
       resetBtn.addEventListener('click', () => {
         const target = this.#activeTarget();
         if (!target || !this.#adapter) return;
+        const restoreFocus = this.ownerDocument.activeElement === resetBtn;
+        const moveFocusIfDisabled = () => {
+          if (!restoreFocus || !resetBtn.disabled) return;
+          const fallback = !autoBtn.disabled ? autoBtn : (!firstInput.disabled ? firstInput : wlBtn);
+          fallback?.focus?.();
+        };
         this.#editGen++;
+        this.#userTouchedTargets.delete(target.id);
         this.#domain = null;
         if (typeof this.#adapter.reset === 'function') {
           const min = target.initialMin;
@@ -649,12 +836,14 @@ function createContrastControlClass(view) {
           if (idx >= 0) this.#targets[idx] = updated;
           this.#ensureDomain(updated, { recalculate: true });
           this.#renderState(true);
+          moveFocusIfDisabled();
           Promise.resolve(this.#adapter.reset(target.id)).catch(() => this.sync());
           const { width, level } = minMaxToWindowLevel(min, max);
           this.#emit('nd-contrast-change', { targetId: target.id, min, max, width, level, source: 'reset' });
           return;
         }
         this.#commit(target.initialMin, target.initialMax, 'reset', { recalculateDomain: true });
+        moveFocusIfDisabled();
       });
     }
 
@@ -725,6 +914,10 @@ function createContrastControlClass(view) {
       const target = this.#activeTarget();
       if (!target || !this.#adapter) return;
       this.#editGen++;
+      this.#pendingDomainTargetId = null;
+      if (source === 'user') {
+        this.#userTouchedTargets.add(target.id);
+      }
       const domain = this.#ensureDomain(target, { recalculate: recalculateDomain });
       let min = rawMin;
       let max = rawMax;
@@ -759,9 +952,14 @@ function createContrastControlClass(view) {
       this.#emit('nd-contrast-change', { targetId: target.id, min, max, width, level, source });
     }
 
-    #isModified(target, domain) {
-      if (!target || !domain) return false;
-      const tol = Math.max(domain.span * 1e-4, 1e-9);
+    #isSliderDisabled(target, domain) {
+      return !target || !domain || domain.constant || Boolean(target.constant) || Boolean(target.disabled);
+    }
+
+    #isModified(target) {
+      if (!target) return false;
+      const span = Math.abs(target.initialMax - target.initialMin);
+      const tol = target.integer ? 1e-6 : (span > 0 ? span * 1e-6 : 1e-12);
       return Math.abs(target.min - target.initialMin) > tol || Math.abs(target.max - target.initialMax) > tol;
     }
 
@@ -769,10 +967,11 @@ function createContrastControlClass(view) {
       if (!this.#trigger) return;
       const target = this.#activeTarget();
       const hasTargets = this.#available && this.#targets.length > 0;
+      const inline = this.#layout === 'inline';
+      this.#trigger.hidden = inline;
       this.#trigger.disabled = !hasTargets;
-      this.#trigger.setAttribute('aria-expanded', String(this.#open && hasTargets));
-      const domain = target ? this.#ensureDomain(target) : null;
-      const modified = hasTargets && this.#isModified(target, domain);
+      this.#trigger.setAttribute('aria-expanded', String(!inline && this.#open && hasTargets));
+      const modified = hasTargets && this.#isModified(target);
       this.#trigger.classList.toggle('nd-contrast-modified', modified);
       this.#trigger.title = hasTargets
         ? 'Adjust image contrast (window/level)'
@@ -782,7 +981,6 @@ function createContrastControlClass(view) {
     #renderState(forceInputs = false) {
       const {
         targetSelect,
-        minMaxBtn,
         wlBtn,
         firstLabelText,
         firstInput,
@@ -814,25 +1012,34 @@ function createContrastControlClass(view) {
         targetSelect.value = this.#activeTargetId;
       }
 
-      // Mode toggle labels and aria-pressed state.
+      // Single W/L toggle button and responsive field prefixes.
       const isWL = this.#mode === 'wl';
-      minMaxBtn.setAttribute('aria-pressed', String(!isWL));
+      const isInline = this.#layout === 'inline';
       wlBtn.setAttribute('aria-pressed', String(isWL));
-      firstLabelText.textContent = isWL ? 'Level' : 'Min';
-      secondLabelText.textContent = isWL ? 'Width' : 'Max';
-      firstInput.setAttribute('aria-label', isWL ? 'Window level' : 'Contrast minimum');
-      secondInput.setAttribute('aria-label', isWL ? 'Window width' : 'Contrast maximum');
+      firstLabelText.hidden = isInline && !isWL;
+      secondLabelText.hidden = isInline && !isWL;
+      firstLabelText.textContent = isWL ? (isInline ? 'L' : 'Level') : 'Min';
+      secondLabelText.textContent = isWL ? (isInline ? 'W' : 'Width') : 'Max';
+      const firstAria = isWL ? 'Window level' : 'Contrast minimum';
+      const secondAria = isWL ? 'Window width' : 'Contrast maximum';
+      firstInput.setAttribute('aria-label', firstAria);
+      secondInput.setAttribute('aria-label', secondAria);
+      firstInput.title = firstAria;
+      secondInput.title = secondAria;
 
       const target = this.#activeTarget();
       const domain = this.#ensureDomain(target);
-      const controlsDisabled = !target || !domain || domain.constant || Boolean(target.disabled);
+      const controlsDisabled = this.#isSliderDisabled(target, domain);
+      if (controlsDisabled) this.#cancelDrag();
+      const autoDisabled = !target || Boolean(target.disabled) || (!this.#adapter?.hasCustomAutoRange && controlsDisabled);
+      const modified = Boolean(target && domain && this.#isModified(target));
 
       firstInput.disabled = !target || Boolean(target.disabled);
       secondInput.disabled = !target || Boolean(target.disabled);
       rangeMin.disabled = controlsDisabled;
       rangeMax.disabled = controlsDisabled;
-      autoBtn.disabled = controlsDisabled;
-      resetBtn.disabled = !target || Boolean(target.disabled);
+      autoBtn.disabled = autoDisabled;
+      resetBtn.disabled = !target || Boolean(target.disabled) || !modified;
 
       if (target && domain) {
         const fmtOpts = { integer: target.integer };
@@ -893,6 +1100,7 @@ export function createContrastControl(options = {}, doc = globalThis.document) {
   defineContrastControl(doc.defaultView);
   const element = doc.createElement('nd-contrast-control');
   element.initialize();
+  if (options.layout) element.setLayout(options.layout);
   if (options.mode) element.mode = options.mode;
   if (options.trigger) element.bindTrigger(options.trigger);
   if (options.source) element.attach(options.source, options.adapterOptions);

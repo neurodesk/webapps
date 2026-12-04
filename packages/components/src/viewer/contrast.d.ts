@@ -22,7 +22,9 @@ export interface ContrastChangeHint {
 }
 
 export interface ContrastAdapter {
+  readonly hasCustomAutoRange?: boolean;
   getTargets(options?: { sample?: boolean }): ContrastTarget[];
+  ensureTargetStats?(targetId: string, options?: { signal?: AbortSignal; budgetMs?: number }): Promise<ContrastTarget | null>;
   setWindow(targetId: string, range: { min: number; max: number }): void | Promise<void>;
   autoRange?(targetId: string): { min: number; max: number } | null | Promise<{ min: number; max: number } | null>;
   reset?(targetId: string): { min: number; max: number } | null | Promise<{ min: number; max: number } | null>;

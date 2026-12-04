@@ -71,6 +71,7 @@ const fixture = `<!doctype html>
         for (const fn of contrastListeners.get('volumeUpdated') || []) fn({ detail: { changes: opts } });
       },
     };
+    state.contrastViewer = fakeNv;
     state.setContrastWindow = (min, max) => fakeNv.setVolume(0, { calMin: min, calMax: max });
     byId('contrastToolbar').options = { contrast: fakeNv, overlay: false, colormap: false, download: false, screenshot: false };
     const example = byId('example');
@@ -168,15 +169,18 @@ try {
       await expect(page.locator('#firstToolbar [data-view="axial"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('#secondToolbar [data-view="multiplanar"]')).toHaveAttribute('aria-pressed', 'true');
 
-      // Contrast disclosure, Min/Max <-> W/L, middle-bar Level pan, Auto/Reset, Escape, and phone touch sizing
+      // Contrast: inline on single desktop toolbar row; collapsed button + expandable row on phone
       const contrastBar = page.locator('#contrastToolbar');
       const contrastBtn = contrastBar.getByRole('button', { name: 'Contrast', exact: true });
       const contrastRow = contrastBar.locator('nd-contrast-control');
-      await expect(contrastRow).toBeHidden();
-      await contrastBtn.click();
-      await expect(contrastRow).toBeVisible();
-      await expect(contrastBtn).toHaveAttribute('aria-expanded', 'true');
+      const resetBtn = contrastRow.getByRole('button', { name: 'Reset', exact: true });
       if (mobile) {
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'collapsed');
+        await expect(contrastRow).toBeHidden();
+        await expect(contrastBtn).toBeVisible();
+        await contrastBtn.click();
+        await expect(contrastRow).toBeVisible();
+        await expect(contrastBtn).toHaveAttribute('aria-expanded', 'true');
         const metrics = await page.evaluate(() => {
           const row = document.querySelector('#contrastToolbar nd-contrast-control');
           const inputs = [...row.querySelectorAll('input.nd-contrast-input')];
@@ -192,13 +196,163 @@ try {
         assert.ok(metrics.minInputHeight >= 44, `phone contrast inputs must be >= 44px, got ${metrics.minInputHeight}`);
         assert.ok(metrics.minButtonHeight >= 44, `phone contrast buttons must be >= 44px, got ${metrics.minButtonHeight}`);
         assert.equal(metrics.overflow, false, 'expanded contrast row must not overflow phone viewport');
+      } else {
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'inline');
+        await expect(contrastBtn).toBeHidden();
+        await expect(contrastRow).toBeVisible();
+        const barBox = await contrastBar.boundingBox();
+        assert.ok(barBox && barBox.height <= 46, `desktop inline contrast toolbar must stay on one row (<=46px), got ${barBox?.height}`);
+
+        // Sweep toolbar container widths across the inline/collapsed boundary in both Min/Max and W/L modes
+        // at default (16px) and enlarged (20px, 24px) root font sizes for both 1-target and crowded 2-target
+        // toolbars: every sweep must reach BOTH collapsed and inline (no vacuous pass) and never wrap when inline.
+        const sweepReport = await page.evaluate(async () => {
+          const bar = document.querySelector('#contrastToolbar');
+          const wl = bar.querySelector('[data-action="toggle-wl"]');
+          const prevStyle = bar.style.width;
+          const prevRootFont = document.documentElement.style.fontSize;
+          const bad = [];
+          const coverage = [];
+          const roErrors = [];
+          const onError = (e) => {
+            if (/ResizeObserver/i.test(e.message || '')) roErrors.push(e.message);
+          };
+          window.addEventListener('error', onError);
+
+          const checkWrapped = () => {
+            const c = bar.contrast;
+            if (c.scrollWidth > c.clientWidth + 1) return true;
+            const toggle = bar.control('contrastToggle');
+            const items = [
+              ...[...bar.viewTabs.children].filter((el) => !el.hidden),
+              ...[...bar.actions.children].filter((el) => el !== toggle && !el.hidden),
+              c,
+            ].filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0);
+            if (items.length <= 1) return false;
+            const first = items[0].getBoundingClientRect();
+            return items.slice(1).some((el) => el.getBoundingClientRect().top >= first.bottom - 2);
+          };
+
+          const runSweep = (label, fontSize, minW, maxW, step) => {
+            document.documentElement.style.fontSize = fontSize;
+            for (const mode of ['minmax', 'wl']) {
+              if ((wl.getAttribute('aria-pressed') === 'true') !== (mode === 'wl')) wl.click();
+              let firstInlineW = null;
+              let sawCollapsed = false;
+              for (let w = minW; w <= maxW; w += step) {
+                bar.style.width = `${w}px`;
+                bar.updateContrastLayout();
+                if (bar.dataset.contrast === 'inline') {
+                  if (firstInlineW === null) firstInlineW = w;
+                  if (checkWrapped()) {
+                    bad.push({ label, fontSize: fontSize || '16px', mode, w, h: bar.getBoundingClientRect().height });
+                  }
+                } else {
+                  sawCollapsed = true;
+                }
+              }
+              coverage.push({ label, fontSize: fontSize || '16px', mode, sawInline: firstInlineW !== null, firstInlineW, sawCollapsed });
+            }
+          };
+
+          // 1-target sweeps at 16px, 20px, 24px
+          for (const fontSize of ['', '20px', '24px']) {
+            runSweep('1-target', fontSize, 620, 1240, 12);
+          }
+
+          // Crowded 2-target + 3 extra actions sweep at 20px root font
+          const extras = ['Overlay', 'Download', 'Shot'].map((text) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+            btn.textContent = text;
+            return btn;
+          });
+          bar.actions.append(...extras);
+          const secondVol = {
+            name: 'second.nii.gz',
+            calMin: 0,
+            calMax: 500,
+            robustMin: 0,
+            robustMax: 500,
+            globalMin: 0,
+            globalMax: 500,
+            hdr: { datatypeCode: 16 },
+          };
+          window.fixture.contrastViewer.volumes.push(secondVol);
+          bar.contrast.adapter.notify();
+          runSweep('2-target+actions', '20px', 900, 1600, 14);
+          window.fixture.contrastViewer.volumes.pop();
+          bar.contrast.adapter.notify();
+          for (const btn of extras) btn.remove();
+
+          if (wl.getAttribute('aria-pressed') === 'true') wl.click();
+          document.documentElement.style.fontSize = prevRootFont;
+          bar.style.width = prevStyle;
+          bar.updateContrastLayout();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          window.removeEventListener('error', onError);
+          return { bad, coverage, roErrors };
+        });
+        assert.deepEqual(sweepReport.bad, [], `inline contrast wrapped onto 2 rows: ${JSON.stringify(sweepReport.bad)}`);
+        assert.ok(
+          sweepReport.coverage.every((c) => c.sawInline && c.sawCollapsed),
+          `every sweep must reach both collapsed and inline: ${JSON.stringify(sweepReport.coverage)}`,
+        );
+        for (const c of sweepReport.coverage.filter((item) => item.label === '2-target+actions')) {
+          assert.ok(c.firstInlineW <= 1220, `crowded 20px sweep must switch inline near actual fit (<=1220px), got ${c.firstInlineW}px (${c.mode})`);
+        }
+        assert.deepEqual(sweepReport.roErrors, [], `unexpected ResizeObserver loop errors: ${JSON.stringify(sweepReport.roErrors)}`);
+
+        // Dynamically hiding a wide toolbar action must let ResizeObserver expand contrast back to inline automatically
+        // without triggering any ResizeObserver loop error event.
+        await page.evaluate(() => {
+          const bar = document.querySelector('#contrastToolbar');
+          window.__roErrors = [];
+          window.__onRoError = (e) => {
+            if (/ResizeObserver/i.test(e.message || '')) window.__roErrors.push(e.message);
+          };
+          window.addEventListener('error', window.__onRoError);
+          const extra = document.createElement('button');
+          extra.id = 'testExtraAction';
+          extra.type = 'button';
+          extra.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+          extra.textContent = 'Long extra toolbar action button';
+          bar.actions.append(extra);
+          bar.style.width = '760px';
+        });
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'collapsed');
+        await page.evaluate(() => { document.getElementById('testExtraAction').hidden = true; });
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'inline');
+        const roErrors = await page.evaluate(async () => {
+          const bar = document.querySelector('#contrastToolbar');
+          document.getElementById('testExtraAction')?.remove();
+          bar.style.width = '';
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          window.removeEventListener('error', window.__onRoError);
+          return window.__roErrors;
+        });
+        assert.deepEqual(roErrors, [], `unexpected ResizeObserver loop errors on action hide/show: ${JSON.stringify(roErrors)}`);
+
+        // Fine-pointer desktop window at <=780px must collapse instead of mixing inline mode with 44px touch CSS
+        await page.setViewportSize({ width: 760, height: 800 });
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'collapsed');
+        await expect(contrastRow).toBeHidden();
+        await expect(contrastBtn).toBeVisible();
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await expect(contrastBar).toHaveAttribute('data-contrast', 'inline');
+        await expect(contrastRow).toBeVisible();
       }
-      await contrastRow.getByRole('button', { name: 'W/L', exact: true }).click();
+      await expect(resetBtn).toBeDisabled();
+      const wlBtn = contrastRow.getByRole('button', { name: 'W/L', exact: true });
+      await wlBtn.click();
+      await expect(wlBtn).toHaveAttribute('aria-pressed', 'true');
       await expect(contrastRow.locator('[data-role="first"]')).toHaveValue('500');
       await expect(contrastRow.locator('[data-role="second"]')).toHaveValue('800');
       await contrastRow.locator('[data-role="first"]').fill('550');
       await contrastRow.locator('[data-role="first"]').press('Enter');
       await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([150, 950]);
+      await expect(resetBtn).toBeEnabled();
       // Real pointer drag on the middle bar pans Level while preserving width (800)
       const panBox = await contrastRow.locator('.nd-contrast-selected').boundingBox();
       assert.ok(panBox && panBox.width > 20, 'middle pan bar must be visible');
@@ -244,15 +398,19 @@ try {
         assert.ok(afterCenterRight[0] === 500 && afterCenterRight[1] > 600, `center touch dragging right must move calMax: ${afterCenterRight}`);
         await cdp.detach();
       }
-      await contrastRow.getByRole('button', { name: 'Min/Max', exact: true }).click();
+      await wlBtn.click();
+      await expect(wlBtn).toHaveAttribute('aria-pressed', 'false');
       await contrastRow.getByRole('button', { name: 'Auto', exact: true }).click();
       await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([150, 850]);
-      await contrastRow.getByRole('button', { name: 'Reset', exact: true }).click();
+      await resetBtn.click();
       await expect.poll(() => page.evaluate(() => [window.fixture.contrastVolume.calMin, window.fixture.contrastVolume.calMax])).toEqual([100, 900]);
-      await contrastRow.locator('[data-role="first"]').focus();
-      await page.keyboard.press('Escape');
-      await expect(contrastRow).toBeHidden();
-      await expect(contrastBtn).toBeFocused();
+      await expect(resetBtn).toBeDisabled();
+      if (mobile) {
+        await contrastRow.locator('[data-role="first"]').focus();
+        await page.keyboard.press('Escape');
+        await expect(contrastRow).toBeHidden();
+        await expect(contrastBtn).toBeFocused();
+      }
 
       await page.locator('#firstFile input').setInputFiles({ name: 'first.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('first') });
       await page.locator('#secondFile input').setInputFiles({ name: 'second.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('second') });

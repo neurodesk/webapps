@@ -151,7 +151,7 @@ test('Min/Max and W/L modes synchronize accurately and single-field edits preser
   assert.equal(adapter.writes.length, 1);
   assert.deepEqual(adapter.writes[0], { id: SAMPLE_MRI.id, min: 150, max: 2001.7 });
 
-  // Switch to W/L: exact width = 1851.7; editing Level alone preserves exact width
+  // Switch to W/L via single toggle button: exact width = 1851.7; editing Level alone preserves exact width
   wlBtn.click();
   assert.equal(wlBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(window.localStorage.getItem('nd-contrast-mode'), 'wl');
@@ -159,6 +159,12 @@ test('Min/Max and W/L modes synchronize accurately and single-field edits preser
   firstInput.dispatchEvent(new window.Event('change', { bubbles: true }));
   const last = adapter.writes.at(-1);
   assert.ok(Math.abs((last.max - last.min) - 1851.7) < 1e-9, `width preserved: ${last.max - last.min}`);
+
+  // Clicking W/L again toggles back to Min/Max
+  wlBtn.click();
+  assert.equal(wlBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(window.localStorage.getItem('nd-contrast-mode'), 'minmax');
+  wlBtn.click();
 
   // Invalid width <= 0 or empty string reverts without writing
   const prevWrites = adapter.writes.length;
@@ -250,6 +256,7 @@ test('Auto, Reset, late async Auto cancellation, focused draft protection, and m
   const selected = toolbar.contrast.querySelector('.nd-contrast-selected');
 
   // Start async Auto, then supersede with a manual edit before Auto resolves -> late Auto must be ignored
+  assert.equal(resetBtn.disabled, true, 'Reset must start disabled when window is unmodified');
   autoBtn.click();
   firstInput.value = '220';
   firstInput.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -257,11 +264,13 @@ test('Auto, Reset, late async Auto cancellation, focused draft protection, and m
   await Promise.resolve();
   assert.deepEqual(adapter.writes.at(-1), { id: SAMPLE_MRI.id, min: 220, max: 900 });
   assert.equal(trigger.classList.contains('nd-contrast-modified'), true);
+  assert.equal(resetBtn.disabled, false, 'Reset enables once window is modified');
 
-  // Reset invokes adapter.reset and clears modified dot
+  // Reset invokes adapter.reset, clears modified dot, and disables Reset again
   resetBtn.click();
   assert.deepEqual(adapter.resets, [SAMPLE_MRI.id]);
   assert.equal(trigger.classList.contains('nd-contrast-modified'), false);
+  assert.equal(resetBtn.disabled, true, 'Reset disables again once window returns to initial bounds');
 
   // Middle-bar pointer drag pans Level while preserving width (800)
   slider.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24 });
@@ -390,4 +399,332 @@ test('multi-target selector, disconnect pause, and later reconnect resubscriptio
   control.detach();
   assert.equal(adapter.listenerCount(), 0);
   assert.equal(trigger.disabled, true);
+});
+
+test('toolbar switches between inline compact contrast and collapsed button/row by width, pointer type, and target count', (t) => {
+  const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://example.test/' });
+  t.after(() => window.close());
+  let coarse = false;
+  window.matchMedia = () => ({ matches: coarse, addEventListener() {}, removeEventListener() {} });
+
+  const second = { ...SAMPLE_MRI, id: 'moving:v2', label: 'Moving', min: 0, max: 500, initialMin: 0, initialMax: 500, fullMax: 500 };
+  const adapter = createMockAdapter([]);
+  const toolbar = createViewerToolbar({ contrast: adapter, overlay: false, colormap: false, download: false, screenshot: false }, window.document);
+  window.document.body.append(toolbar);
+
+  // Mock 5 tabs totaling 250px
+  for (const tab of toolbar.viewTabs.children) {
+    Object.defineProperty(tab, 'offsetWidth', { value: 50, configurable: true });
+  }
+  let toolbarWidth = 960;
+  Object.defineProperty(toolbar, 'clientWidth', { get: () => toolbarWidth, configurable: true });
+
+  const trigger = toolbar.control('contrastToggle');
+  const firstLabel = toolbar.contrast.querySelector('.nd-contrast-field-label');
+  const wlBtn = toolbar.contrast.querySelector('[data-mode="wl"]');
+
+  // Wide fine-pointer toolbar -> inline mode; hidden while empty, trigger hidden
+  toolbar.updateContrastLayout();
+  assert.equal(toolbar.dataset.contrast, 'inline');
+  assert.equal(trigger.hidden, true);
+  assert.equal(toolbar.contrast.hidden, true, 'inline contrast stays hidden until a scalar volume loads');
+
+  // Loading a volume reveals inline contrast immediately without clicking trigger
+  adapter.setTargets([SAMPLE_MRI]);
+  assert.equal(toolbar.contrast.hidden, false);
+  assert.equal(firstLabel.hidden, true, 'Min prefix hidden in compact inline Min/Max mode');
+  wlBtn.click();
+  assert.equal(firstLabel.hidden, false, 'L prefix shown in compact inline W/L mode');
+  assert.equal(firstLabel.textContent, 'L');
+
+  // Escape does NOT hide inline contrast
+  toolbar.contrast.querySelector('[data-role="first"]').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(toolbar.contrast.hidden, false);
+
+  // Borderline width (780px) fits 1 target inline, but adding a 2nd target collapses cleanly
+  toolbarWidth = 780;
+  toolbar.updateContrastLayout();
+  assert.equal(toolbar.dataset.contrast, 'inline');
+  adapter.setTargets([SAMPLE_MRI, second]);
+  assert.equal(toolbar.dataset.contrast, 'collapsed', '2nd target select crosses width budget and collapses');
+  assert.equal(trigger.hidden, false);
+  assert.equal(toolbar.contrast.hidden, true);
+
+  // Coarse touch pointer always collapses even at 1280px
+  toolbarWidth = 1280;
+  coarse = true;
+  toolbar.updateContrastLayout();
+  assert.equal(toolbar.dataset.contrast, 'collapsed');
+  assert.equal(trigger.hidden, false);
+});
+
+test('inline contrast renders immediately and refines outlier-safe slider domain asynchronously unless user already interacted', async (t) => {
+  const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://example.test/' });
+  t.after(() => window.close());
+  const outlierTarget = {
+    ...SAMPLE_MRI,
+    min: 0,
+    max: 65535,
+    initialMin: 0,
+    initialMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    fullMin: 0,
+    fullMax: 65535,
+  };
+  let resolveRefine = null;
+  let abortedSignals = 0;
+  const adapter = createMockAdapter([outlierTarget]);
+  adapter.ensureTargetStats = (_id, { signal } = {}) => new Promise((resolve) => {
+    signal?.addEventListener('abort', () => { abortedSignals++; resolve(null); }, { once: true });
+    resolveRefine = resolve;
+  });
+
+  const control = createContrastControl({ layout: 'inline', source: adapter }, window.document);
+  window.document.body.append(control);
+  const rangeMin = control.querySelector('.nd-contrast-range-min');
+  const rangeMax = control.querySelector('.nd-contrast-range-max');
+  const firstInput = control.querySelector('[data-role="first"]');
+
+  // Immediately visible from free header bounds (sample: false)
+  assert.equal(control.hidden, false);
+  assert.equal(adapter.sampleCalls.at(-1), false, 'initial render must not synchronously sample');
+  assert.equal(rangeMin.value, '0');
+  assert.equal(rangeMax.value, '1000');
+
+  // Background refinement finishes -> updates slider domain silently (check via slider click landing in robust range)
+  resolveRefine({ ...outlierTarget, robustMin: 100, robustMax: 200, fullMin: 100, fullMax: 65535 });
+  await Promise.resolve();
+  const slider = control.querySelector('.nd-contrast-slider');
+  slider.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24 });
+  const PointerCtor = window.PointerEvent || window.MouseEvent;
+  slider.dispatchEvent(new PointerCtor('pointerdown', { clientX: 120, button: 0, bubbles: true }));
+  slider.dispatchEvent(new PointerCtor('pointerup', { clientX: 120, bubbles: true }));
+  assert.ok(adapter.writes.at(-1).max < 300, `refined outlier-safe domain keeps click inside robust range, got ${adapter.writes.at(-1).max}`);
+
+  // Switching target aborts in-flight background refinement of previous target
+  const second = { ...outlierTarget, id: 'main:v2', label: 'Second' };
+  adapter.setTargets([outlierTarget, second], { activeTargetId: second.id });
+  // Start refinement on v2, then switch back to v1 -> v2 signal aborts
+  adapter.setTargets([outlierTarget, second], { activeTargetId: outlierTarget.id });
+  assert.ok(abortedSignals >= 1, 'target switch must abort previous target refinement');
+
+  // If user edits before refinement resolves, late refinement must NOT overwrite their slider domain
+  const third = { ...outlierTarget, id: 'main:v3', label: 'Third' };
+  adapter.setTargets([third], { activeTargetId: third.id });
+  firstInput.focus();
+  firstInput.value = '10000';
+  firstInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  firstInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  firstInput.blur();
+  resolveRefine({ ...third, robustMin: 100, robustMax: 200, fullMin: 100, fullMax: 65535 });
+  await Promise.resolve();
+  assert.equal(Number(firstInput.value), 10000);
+
+  // Focusing an untouched numeric input while refinement resolves defers the domain update until blur,
+  // then applies the refined slider domain cleanly on blur (without stranding the provisional range).
+  const fourth = { ...outlierTarget, id: 'main:v4', label: 'Fourth', min: 100, max: 200, initialMin: 100, initialMax: 200 };
+  adapter.setTargets([fourth], { activeTargetId: fourth.id });
+  const provisionalTick = Number(rangeMax.value);
+  assert.ok(provisionalTick < 20, `provisional outlier domain puts max=200 near left edge, got ${provisionalTick}`);
+  firstInput.focus();
+  resolveRefine({ ...fourth, robustMin: 100, robustMax: 200, fullMin: 100, fullMax: 65535 });
+  await Promise.resolve();
+  assert.equal(Number(rangeMax.value), provisionalTick, 'slider domain stays stable while numeric field has focus');
+  firstInput.blur();
+  assert.ok(Number(rangeMax.value) > 400, `blurring untouched input applies deferred refined domain, got tick ${rangeMax.value}`);
+
+  // Typing and reverting back to the original value before blur still applies the deferred refined domain
+  const fifth = { ...outlierTarget, id: 'main:v5', label: 'Fifth', min: 100, max: 200, initialMin: 100, initialMax: 200 };
+  adapter.setTargets([fifth], { activeTargetId: fifth.id });
+  firstInput.focus();
+  firstInput.value = '150';
+  firstInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  firstInput.value = '100';
+  firstInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  resolveRefine({ ...fifth, robustMin: 100, robustMax: 200, fullMin: 100, fullMax: 65535 });
+  await Promise.resolve();
+  firstInput.blur();
+  assert.ok(Number(rangeMax.value) > 400, `reverted draft applies deferred refined domain on blur, got tick ${rangeMax.value}`);
+
+  // Early numeric edit on a provisional-constant header (all bounds 100) must unlock slider thumbs and Auto
+  // once background refinement reports constant: false, while preserving the user's edited range [100, 180].
+  const secondInput = control.querySelector('[data-role="second"]');
+  const autoBtn = control.querySelector('[data-action="auto"]');
+  const provisionalConst = {
+    ...outlierTarget,
+    id: 'main:v6',
+    label: 'ProvisionalConst',
+    min: 100,
+    max: 100,
+    initialMin: 100,
+    initialMax: 100,
+    robustMin: 100,
+    robustMax: 100,
+    fullMin: 100,
+    fullMax: 100,
+    constant: true,
+  };
+  adapter.setTargets([provisionalConst], { activeTargetId: provisionalConst.id });
+  assert.equal(rangeMin.disabled, true);
+  assert.equal(rangeMax.disabled, true);
+  assert.equal(autoBtn.disabled, true);
+  secondInput.value = '180';
+  secondInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  secondInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+  resolveRefine({ ...provisionalConst, robustMin: 102, robustMax: 198, fullMin: 100, fullMax: 200, constant: false });
+  await Promise.resolve();
+  assert.equal(rangeMin.disabled, false, 'rangeMin unlocks once refinement reveals varying voxels');
+  assert.equal(rangeMax.disabled, false, 'rangeMax unlocks once refinement reveals varying voxels');
+  assert.equal(autoBtn.disabled, false, 'Auto unlocks once refinement reveals varying voxels');
+  assert.equal(Number(secondInput.value), 180, 'early user edit [100, 180] is preserved');
+
+  // Auto button remains active and invokes custom options.autoRange even after refinement marks voxels constant
+  const constVol = {
+    name: 'const-override.nii',
+    img: new Uint16Array(100_000).fill(42),
+    calMin: 0,
+    calMax: 100,
+    robustMin: 0,
+    robustMax: 100,
+    globalMin: 0,
+    globalMax: 100,
+    hdr: { datatypeCode: 512, scl_slope: 1, scl_inter: 0 },
+  };
+  const customNv = {
+    volumes: [constVol],
+    createExtensionContext() {
+      return { on() {}, dispose() {} };
+    },
+    async setVolume(_idx, { calMin, calMax }) {
+      constVol.calMin = calMin;
+      constVol.calMax = calMax;
+    },
+  };
+  const customControl = createContrastControl({
+    layout: 'inline',
+    source: customNv,
+    adapterOptions: { autoRange: () => [11, 19] },
+  }, window.document);
+  window.document.body.append(customControl);
+  const customAutoBtn = customControl.querySelector('[data-action="auto"]');
+  // Wait for background refinement to finish and classify voxels as constant
+  await customControl.adapter.ensureTargetStats(customControl.adapter.getTargets({ sample: false })[0].id);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(customAutoBtn.disabled, false, 'Auto button stays enabled on constant voxels when custom autoRange is configured');
+  customAutoBtn.click();
+  await Promise.resolve();
+  assert.equal(constVol.calMin, 11);
+  assert.equal(constVol.calMax, 19);
+
+  // Slider track pointer drag stays disabled on constant voxels even after custom Auto sets [11, 19]
+  const customSlider = customControl.querySelector('.nd-contrast-slider');
+  const customTrack = customControl.querySelector('.nd-contrast-track-area');
+  customTrack.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24 });
+  customSlider.dispatchEvent(new PointerCtor('pointerdown', { clientX: 180, button: 0, bubbles: true }));
+  customSlider.dispatchEvent(new PointerCtor('pointermove', { clientX: 195, bubbles: true }));
+  customSlider.dispatchEvent(new PointerCtor('pointerup', { clientX: 195, bubbles: true }));
+  assert.equal(constVol.calMin, 11, 'constant-voxel slider track ignores pointer drag');
+  assert.equal(constVol.calMax, 19, 'constant-voxel slider track ignores pointer drag');
+
+  // If background refinement marks voxels constant mid-drag, active drag is cancelled immediately
+  const midDragTarget = {
+    ...outlierTarget,
+    id: 'main:v7',
+    label: 'MidDragConst',
+    min: 0,
+    max: 100,
+    initialMin: 0,
+    initialMax: 100,
+    robustMin: 0,
+    robustMax: 100,
+    fullMin: 0,
+    fullMax: 100,
+    constant: false,
+  };
+  adapter.setTargets([midDragTarget], { activeTargetId: midDragTarget.id });
+  slider.dispatchEvent(new PointerCtor('pointerdown', { clientX: 180, button: 0, pointerId: 7, bubbles: true }));
+  const afterDown = adapter.writes.at(-1);
+  assert.ok(afterDown && afterDown.max < 100, 'initial pointerdown moves thumb before refinement arrives');
+  resolveRefine({ ...midDragTarget, robustMin: 42, robustMax: 42, fullMin: 42, fullMax: 42, constant: true });
+  await Promise.resolve();
+  assert.equal(rangeMin.disabled, true);
+  assert.equal(rangeMax.disabled, true);
+  const writesBeforeMove = adapter.writes.length;
+  slider.dispatchEvent(new PointerCtor('pointermove', { clientX: 140, pointerId: 7, bubbles: true }));
+  slider.dispatchEvent(new PointerCtor('pointerup', { clientX: 140, pointerId: 7, bubbles: true }));
+  assert.equal(adapter.writes.length, writesBeforeMove, 'pointermove after mid-drag constant refinement must not commit');
+});
+
+test('integer 1-unit edit enables Reset, Reset preserves keyboard focus, layout collapse moves focus to trigger, and recalculateDomain cancels pending async Auto', async (t) => {
+  const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://example.test/' });
+  t.after(() => window.close());
+  const { document } = window;
+  let resolveAuto = null;
+  const target = {
+    id: 'main:v1',
+    panelId: 'main',
+    label: 'CT',
+    min: 0,
+    max: 65535,
+    initialMin: 0,
+    initialMax: 65535,
+    robustMin: 0,
+    robustMax: 65535,
+    fullMin: 0,
+    fullMax: 65535,
+    integer: true,
+    signed: false,
+    constant: false,
+  };
+  const adapter = createMockAdapter([target]);
+  adapter.autoRange = () => new Promise((resolve) => { resolveAuto = resolve; });
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.textContent = 'Contrast';
+  document.body.append(trigger);
+  const control = createContrastControl({ trigger, layout: 'inline', source: adapter }, document);
+  document.body.append(control);
+
+  const firstInput = control.querySelector('[data-role="first"]');
+  const secondInput = control.querySelector('[data-role="second"]');
+  const autoBtn = control.querySelector('[data-action="auto"]');
+  const resetBtn = control.querySelector('[data-action="reset"]');
+  assert.equal(resetBtn.disabled, true);
+
+  // 1-unit integer edit (65535 -> 65534) must enable Reset even on a 65535 span
+  secondInput.value = '65534';
+  secondInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  secondInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(resetBtn.disabled, false, '1-unit integer edit on 0..65535 must enable Reset');
+
+  // Activating Reset while focused must keep keyboard focus inside the control instead of dropping to body
+  resetBtn.focus();
+  assert.equal(document.activeElement, resetBtn);
+  resetBtn.click();
+  assert.equal(resetBtn.disabled, true);
+  assert.equal(document.activeElement, autoBtn, 'focus must move to Auto button when Reset disables itself');
+
+  // Responsive collapse (inline -> row while closed) while focused inside inline control must move focus to trigger
+  firstInput.focus();
+  assert.equal(document.activeElement, firstInput);
+  control.setLayout('row');
+  assert.equal(control.hidden, true);
+  assert.equal(trigger.hidden, false);
+  assert.equal(document.activeElement, trigger, 'collapsing focused inline control must transfer focus to Contrast trigger');
+
+  // Re-expanding (row -> inline) while focused on trigger transfers focus into the inline control
+  control.setLayout('inline');
+  assert.equal(trigger.hidden, true);
+  assert.equal(document.activeElement, firstInput, 'expanding from focused trigger must transfer focus into inline control');
+
+  // recalculateDomain (e.g. 4D frame switch) must invalidate an in-flight async Auto from the previous frame
+  const writesBefore = adapter.writes.length;
+  autoBtn.click();
+  assert.equal(typeof resolveAuto, 'function');
+  control.sync({ recalculateDomain: true });
+  resolveAuto({ min: 10, max: 200 });
+  await Promise.resolve();
+  assert.equal(adapter.writes.length, writesBefore, 'stale async Auto from prior frame must not commit after recalculateDomain');
 });
