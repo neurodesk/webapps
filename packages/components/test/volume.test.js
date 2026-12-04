@@ -172,6 +172,21 @@ test('orientation transform reads axis order and flips from the affine', () => {
   assert.deepEqual(getOrientationTransform(rotated), { perm: [1, 2, 0], flip: [false, false, true] });
 });
 
+test('orientation transform goes by the direction of an axis, not by the size of its voxels', () => {
+  // A head CT with 0.946 mm pixels and 4.728 mm slices, gantry tilted 19 degrees (the
+  // sform of UCLH patient 26). One slice step moves 1.539 mm backwards, more than the
+  // 0.894 mm of one step along voxel j, yet j is the front-back axis and k the up-down one:
+  // cos(19 deg) = 0.946 of each runs along its own world axis.
+  const tilted = [[-0.946, 0, 0, 139.527], [0, 0.894, -1.539, -120.391], [0, 0.308, 4.47, -824.454], [0, 0, 0, 1]];
+  assert.deepEqual(getOrientationTransform(tilted), { perm: [0, 1, 2], flip: [true, false, false] });
+  // The same scan stored with its slices first: voxel i is up-down.
+  const slicesFirst = [[0, -0.946, 0, 0], [-1.539, 0, 0.894, 0], [4.47, 0, 0.308, 0], [0, 0, 0, 1]];
+  assert.deepEqual(getOrientationTransform(slicesFirst), { perm: [1, 2, 0], flip: [true, false, false] });
+  // Isotropic and tilted: unchanged.
+  const isotropic = [[1, 0, 0, 0], [0, 0.94, -0.34, 0], [0, 0.34, 0.94, 0], [0, 0, 0, 1]];
+  assert.deepEqual(getOrientationTransform(isotropic), { perm: [0, 1, 2], flip: [false, false, false] });
+});
+
 test('reorienting permutes and flips voxels, and the inverse restores the input', () => {
   const source = Float32Array.from({ length: 6 }, (_, index) => index);
   // np.arange(6).reshape((2, 3, 1), order='F').transpose(1, 0, 2).ravel(order='F')
@@ -261,4 +276,26 @@ test('shared connected-component cleanup applies app policies', () => {
   mask[26] = 1;
   assert.deepEqual(Array.from(removeSmallComponents(mask, [3, 3, 3], 2)), [1, 1, ...new Array(25).fill(0)]);
   assert.deepEqual(Array.from(keepLargestComponentAndFill(mask, [3, 3, 3])), [1, 1, ...new Array(25).fill(0)]);
+});
+
+test('getOrientationTransform picks the globally closest axis assignment on extreme oblique rotations and stays defined on zero columns', () => {
+  // 60-degree isotropic rotation around normalized (1, 1.11, 0.94): diagonal sum exceeds every permuted assignment.
+  const axis = [1, 1.11, 0.94];
+  const norm = Math.hypot(...axis);
+  const [ux, uy, uz] = axis.map(v => v / norm);
+  const c = Math.cos(Math.PI / 3);
+  const s = Math.sin(Math.PI / 3);
+  const t = 1 - c;
+  const R = [
+    [t * ux * ux + c, t * ux * uy - s * uz, t * ux * uz + s * uy, 0],
+    [t * ux * uy + s * uz, t * uy * uy + c, t * uy * uz - s * ux, 0],
+    [t * ux * uz - s * uy, t * uy * uz + s * ux, t * uz * uz + c, 0],
+    [0, 0, 0, 1],
+  ];
+  assert.deepEqual(getOrientationTransform(R), { perm: [0, 1, 2], flip: [false, false, false] });
+  // Degenerate zero affine falls back cleanly to identity permutation without throwing.
+  assert.deepEqual(getOrientationTransform([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 1]]), {
+    perm: [0, 1, 2],
+    flip: [false, false, false],
+  });
 });

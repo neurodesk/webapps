@@ -105,7 +105,7 @@ assert.deepEqual(
     $$('#stepLoadSection label[for]').map(element => [element.getAttribute('for'), text(element)])
   );
   assert.deepEqual(inputLabels, {
-    structuralFileInput: 'Structural T1 (NIfTI / DICOM)',
+    structuralFileInput: 'Structural T1 or head CT (NIfTI / DICOM)',
     deepIslesDwiFileInput: 'DWI/TRACE (NIfTI / DICOM)',
     deepIslesAdcFileInput: 'ADC (NIfTI / DICOM)',
     deepIslesB0FileInput: 'b0 (NIfTI / DICOM)'
@@ -116,8 +116,11 @@ assert.deepEqual(
     assert.equal(input.dataset.neurodeskInput, 'image', `${id} is a shared scan input`);
     assert.equal(input.multiple, true, `${id} accepts a DICOM series`);
   }
-  const structuralHelp = $('#stepLoadSection .nd-info-icon[aria-label="Structural T1 help"] .nd-info-tooltip');
+  const structuralHelp = $('#stepLoadSection .nd-info-icon[aria-label="Structural image help"] .nd-info-tooltip');
   assert.match(text(structuralHelp), /Loading the image only displays it; processing starts when you click Run lesion segmentation\./);
+  // The CT model's terms are stated where a CT is chosen and in About, with what to cite.
+  assert.match(text(structuralHelp), /non-contrast head CT.*Hounsfield units.*non-commercial research use \(trained on AISD\)/);
+  assert.match(text(document.getElementById('aboutCtModel')), /AISD dataset \(Liang et al\., MICCAI 2021; Chalcroft et al\., Machine Learning for Biomedical Imaging 2025\).*non-commercial research use only/);
   // The hidden compatibility hooks behind the compact buttons.
   for (const id of ['lesionFileInput', 'manualMaskFileInput']) {
     const input = document.getElementById(id);
@@ -878,6 +881,43 @@ for (const script of $$('script')) {
   );
 }
 assert.equal($('[data-cf-beacon]'), null, 'no Cloudflare beacon attribute');
+
+// Policy: every package the page's own scripts import by name is in the page's import map.
+// Node resolves these names through the workspace, so only a browser fails without the entry.
+{
+  const imports = JSON.parse($('script[type="importmap"]').textContent).imports;
+  const scripts = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (/\.m?js$/.test(entry.name)) scripts.push(file);
+    }
+  };
+  walk(path.join(ROOT, 'web/js'));
+  const named = new Map();
+  for (const file of scripts) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](@[^'"]+)['"]/g)) {
+      if (!named.has(match[1])) named.set(match[1], path.relative(ROOT, file));
+    }
+  }
+  assert.ok(named.has('@neurodesk/calmar/ct'), 'the scan finds the imports it is there to check');
+  assert.deepEqual(
+    [...named].filter(([name]) => !(name in imports)).map(([name, file]) => `${name} (${file})`),
+    [],
+    'a package imported by name must be in the import map of index.html'
+  );
+  for (const [name, target] of Object.entries(imports)) {
+    const module = name.match(/^@neurodesk\/calmar\/(.+)$/)?.[1];
+    if (!module) continue;
+    assert.equal(target, `./vendor/calmar/src/${module}.js`, `${name} maps to its staged file`);
+    assert.ok(
+      fs.existsSync(path.join(ROOT, '../../packages/calmar/src', `${module}.js`)),
+      `${name} names a module of the package`
+    );
+  }
+}
 
 // Policy: the app hardcodes no colour scheme and draws no dialog element.
 assert.equal($('dialog'), null, 'dialogs come from the shared shell, not <dialog> markup');

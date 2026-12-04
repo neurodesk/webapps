@@ -786,6 +786,305 @@ for (const kind of ['structural', 'lesion']) {
     'Yeo-grid lesion overlays must render with the blue lesion colormap');
 }
 
+// ---- A head CT in the structural input: recognised, windowed, and read by the CT model ----
+{
+  globalThis.nifti = niftiModule.default || niftiModule;
+  const app = makeApp();
+  const N = 24;
+  const dims = [N, N, N];
+  const affine = Float64Array.from([1, 0, 0, -12, 0, 1, 0, -12, 0, 0, 2, -24]);
+  const grid = { dims, spacing: [1, 1, 2], affine };
+  // Air, a skull shell and brain, in Hounsfield units.
+  const hu = new Float32Array(N ** 3).fill(-1000);
+  for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot(x - 11.5, y - 11.5, z - 11.5);
+    if (r <= 8) hu[x + N * (y + N * z)] = 34;
+    else if (r <= 10) hu[x + N * (y + N * z)] = 900;
+  }
+  const ctFile = new File([writeNifti1(hu, grid)], 'head.nii.gz');
+  const t1File = new File([writeNifti1(Float32Array.from(hu, value => (value === 34 ? 600 : value === 900 ? 60 : 0)), grid)], 't1.nii');
+  const read = async file => {
+    const buffer = await file.arrayBuffer();
+    const header = globalThis.nifti.readHeader(buffer);
+    const ctor = { 2: Uint8Array, 16: Float32Array }[header.datatypeCode];
+    return { header, data: new ctor(globalThis.nifti.readImage(header, buffer)) };
+  };
+
+  assert.equal(await app.headCtStandIn(t1File), t1File, 'a T1 stays the file it is');
+  const unreadable = new File(['not an image'], 'notes.txt');
+  assert.equal(await app.headCtStandIn(unreadable), unreadable, 'a file that is no image is left for the structural input to report');
+  const offset = new File([writeNifti1(Float32Array.from(hu, value => value + 1024), grid)], 'offset.nii');
+  assert.equal(await app.headCtStandIn(offset), offset, 'a CT stored 1024 above Hounsfield units is not guessed at');
+  assert.match(app._messages.at(-1), /offset\.nii looks like a CT stored 1024 above Hounsfield units\. It is read as a T1/);
+  // A file replaced while it was being read writes nothing, not even this warning.
+  {
+    const before = app._messages.length;
+    let current = true;
+    const reading = app.headCtStandIn(offset, { assertCurrent: () => { if (!current) throw new DOMException('replaced', 'AbortError'); } });
+    current = false;
+    await assert.rejects(reading, { name: 'AbortError' });
+    assert.equal(app._messages.length, before, 'a superseded CT read logs nothing');
+    // The same through the structural input: another file is chosen while this one is decoded.
+    const replacedWhileDecoded = new File([await offset.arrayBuffer()], 'offset.nii');
+    const readBytes = replacedWhileDecoded.arrayBuffer.bind(replacedWhileDecoded);
+    replacedWhileDecoded.arrayBuffer = async () => { app.beginImport('structural'); return readBytes(); };
+    app.readScanInput = async () => replacedWhileDecoded;
+    await assert.rejects(app.importInput('structural', [replacedWhileDecoded], () => assert.fail('a replaced import keeps nothing')), { name: 'AbortError' });
+    assert.equal(app._messages.length, before, 'an import replaced during the CT read logs nothing');
+  }
+
+  const standIn = await app.headCtStandIn(ctFile);
+  assert.notEqual(standIn, ctFile);
+  assert.equal(standIn.name, 'head_ct-window.nii');
+  const windowed = await read(standIn);
+  assert.deepEqual([...new Set(windowed.data)].sort((a, b) => a - b), [0, 34, 100], 'air and bone are cut to the 0 to 100 HU window, brain is kept');
+  assert.deepEqual([windowed.header.dims[1], windowed.header.dims[2], windowed.header.dims[3]], dims);
+  assert.deepEqual(Array.from(windowed.header.pixDims.slice(1, 4)), [1, 1, 2]);
+  assert.deepEqual(windowed.header.affine.slice(0, 3).flat(), Array.from(affine), 'the stand-in is on the grid of the CT');
+  assert.deepEqual([windowed.header.cal_min, windowed.header.cal_max], [0, 80], 'the viewer opens it on the brain window');
+
+  // qform-only CT preserves its affine; big-endian CT is detected; scl_slope=0 ignores scl_inter.
+  {
+    const rawBuf = new Uint8Array(await ctFile.arrayBuffer()).slice();
+    const view = new DataView(rawBuf.buffer);
+    // Clear sform, keep qform (code 1) with origin (20, -5, 40) and spacing 1x1x4.
+    view.setInt16(252, 1, true);
+    view.setInt16(254, 0, true);
+    view.setFloat32(76, 1, true);
+    view.setFloat32(80, 1, true);
+    view.setFloat32(84, 1, true);
+    view.setFloat32(88, 4, true);
+    view.setFloat32(256, 0, true);
+    view.setFloat32(260, 0, true);
+    view.setFloat32(264, 0, true);
+    view.setFloat32(268, 20, true);
+    view.setFloat32(272, -5, true);
+    view.setFloat32(276, 40, true);
+    for (let o = 280; o < 328; o += 4) view.setFloat32(o, 0, true);
+    const qformStandIn = await app.headCtStandIn(new File([rawBuf.buffer], 'qform-only.nii'));
+    assert.equal(qformStandIn.name, 'qform-only_ct-window.nii');
+    const qformDecoded = await read(qformStandIn);
+    assert.deepEqual(qformDecoded.header.affine.slice(0, 3).flat(), [1, 0, 0, 20, 0, 1, 0, -5, 0, 0, 4, 40]);
+
+    // Big-endian NIfTI-1 int16 CT must still be detected as CT.
+    const beBuf = new ArrayBuffer(352 + hu.length * 2);
+    const be = new DataView(beBuf);
+    be.setInt32(0, 348, false);
+    be.setInt16(40, 3, false);
+    be.setInt16(42, dims[0], false);
+    be.setInt16(44, dims[1], false);
+    be.setInt16(46, dims[2], false);
+    be.setInt16(70, 4, false);
+    be.setInt16(72, 16, false);
+    be.setFloat32(80, 1, false);
+    be.setFloat32(84, 1, false);
+    be.setFloat32(88, 2, false);
+    be.setFloat32(108, 352, false);
+    be.setFloat32(112, 1, false);
+    be.setFloat32(116, 0, false);
+    be.setInt16(254, 1, false);
+    affine.forEach((v, idx) => be.setFloat32(280 + idx * 4, v, false));
+    be.setUint8(344, 0x6e);
+    be.setUint8(345, 0x2b);
+    be.setUint8(346, 0x31);
+    for (let i = 0; i < hu.length; i++) be.setInt16(352 + i * 2, Math.round(hu[i]), false);
+    const beStandIn = await app.headCtStandIn(new File([beBuf], 'big-endian.nii'));
+    assert.equal(beStandIn.name, 'big-endian_ct-window.nii');
+
+    // Per NIfTI-1, scl_slope === 0 disables scaling even if scl_inter is -1024.
+    const zeroSlopeBuf = new Uint8Array(writeNifti1(Float32Array.from(hu, v => v + 1024), grid)).slice();
+    const zsView = new DataView(zeroSlopeBuf.buffer);
+    zsView.setFloat32(112, 0, true);
+    zsView.setFloat32(116, -1024, true);
+    const zsFile = new File([zeroSlopeBuf.buffer], 'zero-slope.nii');
+    assert.equal(await app.headCtStandIn(zsFile), zsFile, 'scl_slope=0 must ignore scl_inter=-1024');
+
+    // Metre-encoded CT (xyzt_units=1) is normalised to millimetres when writing the stand-in.
+    const metreBuf = new Uint8Array(writeNifti1(hu, {
+      dims,
+      spacing: [0.001, 0.001, 0.005],
+      affine: [0.001, 0, 0, -0.01, 0, 0.001, 0, -0.01, 0, 0, 0.005, -0.05]
+    })).slice();
+    new DataView(metreBuf.buffer).setUint8(123, 1);
+    const metreStandIn = await app.headCtStandIn(new File([metreBuf.buffer], 'metres.nii'));
+    assert.equal(metreStandIn.name, 'metres_ct-window.nii');
+    const metreDecoded = await read(metreStandIn);
+    assert.deepEqual(Array.from(metreDecoded.header.pixDims.slice(1, 4)).map(v => Number(v.toFixed(3))), [1, 1, 5]);
+    assert.ok(Math.abs(metreDecoded.header.affine[2][2] - 5) < 1e-4, 'metre affine scaled to mm');
+
+    // Rank-4 header with dims[4] === 0 is not treated as a singleton 3D volume.
+    const bad4dBuf = new Uint8Array(await ctFile.arrayBuffer()).slice();
+    const b4 = new DataView(bad4dBuf.buffer);
+    b4.setInt16(40, 4, true);
+    b4.setInt16(48, 0, true);
+    const bad4dFile = new File([bad4dBuf.buffer], 'bad4d.nii');
+    assert.equal(await app.headCtStandIn(bad4dFile), bad4dFile, 'rank-4 with 0 frames must not be accepted as singleton');
+  }
+
+  app.loadViewerBaseVolume = async () => {};
+  await app.setStructural(standIn);
+  assert.equal(app.structuralCt.source, ctFile, 'the structural image remembers the CT it stands in for');
+  assert.match(app._messages.at(-1), /^Head CT ready: head\.nii\.gz\. It is in Hounsfield units, so it is shown and analysed through the 0 to 100 HU soft-tissue window, and lesion candidates come from the CT model\.$/);
+
+  app.manifest = {
+    modelAssets: [
+      { id: 'lnm-synthstrip', sourceUrl: 'https://example.test/models/synthstrip.onnx', supportStatus: 'supported' },
+      { id: 'lnm-stroke-lesion', sourceUrl: 'https://example.test/models/lnm-stroke-lesion.onnx', supportStatus: 'supported', probabilityThreshold: 0.4, sourceVersion: 'SynthStroke-test' },
+      { id: 'calmar-ct-lesion-aisd', sourceUrl: 'https://example.test/models/calmar-ct-lesion-aisd.onnx', supportStatus: 'supported', probabilityThreshold: 0.45,
+        licence: 'Non-commercial research use, trained on AISD', sourceVersion: 'CT-test', preprocessing: { paddingMode: 'minimum' } }
+    ]
+  };
+  app.viewerController = { clearVolumes() {}, removeVolumeForStage: () => false, loadOverlay: async () => {}, setStageVisible() {} };
+  app.nv.opts = { multiplanarShowRender: globalThis.niivue.SHOW_RENDER.AUTO, sliceType: app.nv.sliceTypeMultiplanar };
+  app.nv.drawScene = () => {};
+  let strip = null;
+  let inference = null;
+  app.executor = {
+    loadVolume: async () => {},
+    runSynthStrip: async settings => { strip = settings; },
+    runInference: async settings => { inference = settings; }
+  };
+
+  // Brain extraction on the CT's own grid hands the worker the density map that trims skull and air.
+  const extraction = app.runBrainExtraction();
+  await waitForMicrotaskCondition(() => strip, 'brain extraction must reach the worker');
+  const header = globalThis.nifti.readHeader(strip.brainRangeBuffer);
+  const range = new Uint8Array(globalThis.nifti.readImage(header, strip.brainRangeBuffer));
+  assert.equal(range.length, hu.length);
+  assert.ok(range.every((value, index) => value === (hu[index] === 34 ? 1 : 0)), 'only what can be brain by its density');
+  app.handleStageData({ stage: 'brainmask', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('brainmask');
+  await extraction;
+
+  // The lesion seed comes from the CT model, with its own threshold and its terms in the log.
+  const segmentation = app.runLesionSegmentation();
+  await waitForMicrotaskCondition(() => inference, 'lesion segmentation must reach the worker');
+  assert.deepEqual([inference.modelAssetId, inference.modelName, inference.modelBaseUrl, inference.threshold],
+    ['calmar-ct-lesion-aisd', 'calmar-ct-lesion-aisd.onnx', 'https://example.test/models', 0.45]);
+  assert.deepEqual(inference.preprocessing, { paddingMode: 'minimum' });
+  assert.ok(app._messages.includes('Starting lesion segmentation with the CT model (Non-commercial research use, trained on AISD).'));
+  app.handleStageData({ stage: 'segmentation', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('inference');
+  await segmentation;
+  assert.equal(app.maskOrigin, 'calmar-ct');
+  app.overlapResult = null;
+  const method = app.describeMethod();
+  assert.match(method, /brain extraction of the head CT \(0 to 100 HU window; skull and air taken out of the mask by their density\) with SynthStrip/);
+  assert.match(method, /an automatic lesion seed from the CALMaR CT model \(CT-test, Non-commercial research use, trained on AISD, 8-axis test-time augmentation\) on the head CT read through a 0 to 100 HU window, reviewed and confirmed by the user/);
+  assert.doesNotMatch(method, /SynthStroke \(/, 'the T1 model is not named for a CT');
+
+  // Once the CT is aligned, the mask is no longer on the CT's grid: nothing is trimmed a second time.
+  app.structuralFile = { name: 'lnm-prealign-t1.nii', arrayBuffer: async () => new ArrayBuffer(8) };
+  app.prealignSamplingAffine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  strip = null;
+  const again = app.runBrainExtraction();
+  await waitForMicrotaskCondition(() => strip, 'brain extraction must reach the worker again');
+  assert.equal(strip.brainRangeBuffer, null);
+  app.handleStageData({ stage: 'brainmask', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('brainmask');
+  await again;
+
+  // Clearing results restores the native CT so a rerun trims skull and air by density again.
+  const restoreMock = useMockElements({ resultsSection: { classList: { add() {} } } });
+  try {
+    app.clearResults({ full: false });
+  } finally {
+    restoreMock();
+  }
+  assert.equal(app.structuralFile, standIn, 'clearResults restores native CT structuralFile');
+  assert.equal(app.prealignSamplingAffine, null, 'clearResults resets prealign state');
+  strip = null;
+  const afterClear = app.runBrainExtraction();
+  await waitForMicrotaskCondition(() => strip, 'brain extraction after clearResults must reach the worker');
+  assert.ok(strip.brainRangeBuffer, 'CT density trim map is sent again after clearResults');
+  app.handleStageData({ stage: 'brainmask', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('brainmask');
+  await afterClear;
+
+  // Advanced Auto seed mask on an un-prealigned native CT runs brain extraction and prealign before CT segmentation.
+  {
+    const order = [];
+    const savedExtract = app.runBrainExtraction;
+    const savedPrealign = app.prealignToMni160;
+    const savedSegment = app.runLesionSegmentation;
+    const savedReview = app.startLesionMaskReview;
+    app.brainmaskFile = null;
+    app.prealignSamplingAffine = null;
+    app.structuralFile = standIn;
+    app.nativeStructuralFile = standIn;
+    app.runBrainExtraction = async () => { order.push('extract'); app.brainmaskFile = { name: 'bm.nii' }; };
+    app.prealignToMni160 = async () => { order.push('prealign'); app.prealignSamplingAffine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]; };
+    app.runLesionSegmentation = async () => { order.push('segment'); };
+    app.startLesionMaskReview = async () => { order.push('review'); };
+    await app.prepareLesionReview({ segment: true, diffusion: false });
+    assert.deepEqual(order, ['extract', 'prealign', 'segment', 'review']);
+    app.runBrainExtraction = savedExtract;
+    app.prealignToMni160 = savedPrealign;
+    app.runLesionSegmentation = savedSegment;
+    app.startLesionMaskReview = savedReview;
+  }
+
+  // A T1 loaded afterwards goes back to the T1 model.
+  await app.setStructural(t1File);
+  assert.equal(app.structuralCt, null);
+  assert.equal(app._messages.at(-1), 'Structural image ready: t1.nii');
+  inference = null;
+  const t1Segmentation = app.runLesionSegmentation();
+  await waitForMicrotaskCondition(() => inference, 'lesion segmentation must reach the worker for the T1');
+  assert.deepEqual([inference.modelAssetId, inference.modelName, inference.threshold], ['lnm-stroke-lesion', 'lnm-stroke-lesion.onnx', 0.4]);
+  assert.ok(app._messages.includes('Starting lesion segmentation...'));
+  app.handleStageData({ stage: 'segmentation', niftiData: new ArrayBuffer(8) });
+  app.handleStepComplete('inference');
+  await t1Segmentation;
+  assert.equal(app.maskOrigin, 'synthstroke');
+
+  // The file input reads a CT before it keeps it; a newer file in the input wins.
+  const kept = [];
+  app.readScanInput = async () => ctFile;
+  await app.importInput('structural', [ctFile], file => { kept.push(file.name); });
+  assert.deepEqual(kept, ['head_ct-window.nii']);
+  app.readScanInput = async () => { app.beginImport('structural'); return ctFile; };
+  await assert.rejects(app.importInput('structural', [ctFile], () => assert.fail('a replaced import keeps nothing')), { name: 'AbortError' });
+  // Other inputs are not looked at: a lesion mask or a DWI is never turned into a CT stand-in.
+  app.readScanInput = async () => ctFile;
+  app.headCtStandIn = async () => assert.fail('only the structural input is read as CT');
+  await app.importInput('dwi', [ctFile], file => { kept.push(file.name); });
+  assert.deepEqual(kept, ['head_ct-window.nii', 'head.nii.gz']);
+
+  // Automation prepare-lesion superseded by a newer UI structural import while decoding CT
+  // must neither clear/overwrite the newer subject nor emit a discarded offset warning or fail status.
+  {
+    const { runOperation } = await import(path.join(ROOT, 'web/js/automation.js'));
+    const autoApp = makeApp();
+    autoApp.executor = { isRunning: () => false };
+    let cleared = 0;
+    let adopted = 0;
+    let failed = 0;
+    autoApp.clearResults = () => { cleared += 1; };
+    autoApp.failStatus = () => { failed += 1; };
+    const delayedOffset = new File([await offset.arrayBuffer()], 'offset.nii');
+    const origBytes = delayedOffset.arrayBuffer.bind(delayedOffset);
+    let releaseRead;
+    delayedOffset.arrayBuffer = async () => {
+      await new Promise(resolve => { releaseRead = resolve; });
+      return origBytes();
+    };
+    const controller = new AbortController();
+    const run = runOperation(
+      autoApp,
+      { inputs: { structural: [delayedOffset] }, signal: controller.signal, progress() {} },
+      () => { assert.fail('superseded automation run must not execute work'); },
+      () => { adopted += 1; },
+      ({ inputs, assertCurrent }) => autoApp.headCtStandIn(inputs.structural[0], { assertCurrent })
+    );
+    await waitForMicrotaskCondition(() => releaseRead, 'automation read must start');
+    autoApp.beginImport('structural');
+    releaseRead();
+    await assert.rejects(run, { name: 'AbortError' });
+    assert.deepEqual({ cleared, adopted, failed, logs: autoApp._messages.length }, { cleared: 0, adopted: 0, failed: 0, logs: 0 });
+  }
+}
+
 // ---- Test 8: worker-backed stages resolve only after their output arrives ----
 {
   const app = makeApp();

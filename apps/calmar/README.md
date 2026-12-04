@@ -680,6 +680,7 @@ Pipeline-specific dependencies (added incrementally):
 
 - **Brain extraction**: SynthStrip (Hoopes 2022, Apache-2.0); manifest asset `lnm-synthstrip`, ONNX export ported from `neurodesk/vesselboost-webapp`.
 - **Lesion segmentation**: SynthStroke baseline (Chalcroft 2025 MELBA, MIT); 3D MONAI UNet, T1.
+- **CT lesion segmentation**: the SynthStroke baseline fine-tuned on the AISD acute ischaemic stroke CT dataset (Liang et al., MICCAI 2021) by `scripts/train_ct_lesion_model.py`; manifest asset `calmar-ct-lesion-aisd`. **Non-commercial research use only**: AISD is released for non-commercial purposes, so these weights do not inherit SynthStroke's MIT terms. Cite both papers when the model is used.
 - **Diffusion lesion segmentation**: DeepISLES SEALS (nnU-Net v1, ISLES'22 winner, Apache-2.0), fold 0; DWI/TRACE + ADC, or ADC computed from a b0.
 - **Registration**: SynthMorph (Hoffmann 2022, Apache-2.0); UNet-only ONNX cut (layers 0–33); JS-side SVF integration + warp.
 - **Atlases**: Yeo 2011 7-network cortical atlas; Schaefer 2018 400 × 7 networks (CC-BY).
@@ -867,6 +868,32 @@ days since stroke at imaging, so the note states that MRI and assessment are
 not contemporaneous. The sub-M2001 image and sidecar are unchanged from the
 release (the image matches its git-annex SHA-256 key) and are mirrored with
 the dataset's README, description, a notice and a provenance record.
+
+### Head CT
+
+The structural input also takes a non-contrast head CT. It is recognised by its
+Hounsfield units (air around the head and bone in it), not by its file name, and
+replaced before anything else reads it by the same volume cut to a 0 to 100 HU
+window (`headCtStandIn`): brain extraction, alignment and registration then run
+as for a T1, with skull and air taken out of the brain mask by their density.
+The lesion candidate comes from `calmar-ct-lesion-aisd` (see Attribution for its
+non-commercial terms), never from the T1 model. On AISD's 52 test scans through
+the command-line route the model reaches a Dice median of 0.65 and finds the
+lesion in every scan; it marks infarcts the CT shows and misses early ones that
+have not changed the image yet. A CT stored 1024 above Hounsfield units, or one
+already skull-stripped, is not recognised and is read as a T1, with a message
+for the first case.
+
+Two examples come from the UCLH Stroke EIT Dataset (Zenodo 1215676, CC BY 4.0;
+Goren et al., Scientific Data 2018): **Stroke head CT — UCLH patient 26**
+(large, established right middle cerebral artery infarct, 1 to 3 days after the
+stroke) and **Stroke head CT — UCLH patient 9** (early infarct, confirmed on MRI
+the next day). The images were limited to -1024 to 3071 HU, halved in plane and
+had the face removed (`scripts/deface_ct.py`); the mirror holds a notice, a
+provenance record and a sidecar for each. The dataset publishes no age or sex
+for these patients and gives the time from stroke to CT as a range, so those
+fields stay empty and the notes carry the published diagnosis and the wording
+of the radiology report, without dates. No AISD scan is ever an example.
 
 ### Acute diffusion examples
 

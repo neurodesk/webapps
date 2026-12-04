@@ -221,6 +221,9 @@ test.describe('an import that finishes late', () => {
   test('a review reading the old structural image leaves the new one its geometry', async ({ page }) => {
     const { choose, waiting, resume, ended, loaded, smallMask } = await holdImports(page);
     await choose('structural', 'slow-old-T1.nii');
+    // Structural import now reads bytes once to check for head CT before loading the viewer.
+    await waiting('slow-old-T1.nii');
+    await resume('slow-old-T1.nii');
     await expect.poll(async () => (await loaded()).base).toBe('slow-old-T1.nii');
     await choose('manualMask', 'mask.nii', smallMask);
     await waiting('slow-old-T1.nii');
@@ -454,6 +457,9 @@ test.describe('an import that finishes late', () => {
   test('a replaced review is not logged as a failure', async ({ page }) => {
     const { choose, waiting, resume, loaded, log, viewerIdle } = await holdImports(page);
     await choose('structural', 'slow-T1.nii');
+    // Release the initial CT-detection read so the structural scan finishes loading.
+    await waiting('slow-T1.nii');
+    await resume('slow-T1.nii');
     await expect.poll(async () => (await loaded()).base).toBe('slow-T1.nii');
     const replaceReview = async (start) => {
       await page.evaluate(() => {

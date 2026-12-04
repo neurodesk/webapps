@@ -185,6 +185,99 @@
       "_comment": "Phase 2a.2 lesion-segmentation model. Exported from liamchalcroft/synthstroke-baseline (MELBA 2025; MIT) \u2014 the baseline 3D MONAI UNet for T1w input with classes background/stroke. Upstream model card uses 192^3 patches, 1mm spacing, optional TTA; CALMaR exports the same safetensors weights to a browser-bounded static-128^3 ONNX and runs sliding-window overlap 0.25 WITH 8-axis test-time augmentation. TTA was added to suppress reflection-unstable false positives (notably in-brain cerebellum/posterior-fossa clusters); on the prealigned MNI160 input it removes the cerebellar FP while preserving ~95% of the true lesion. Minimum padding keeps windows inside the prealigned image (160x160x192 uses 8 windows rather than 27 on an artificial 256-cubed grid); see packages/calmar/validation/padding-report.md for the ds004884 development comparison. The static-128 export does not support 192-cubed inference. Forward output is 2-channel logits (background, stroke); worker collapses stroke-background logit before sigmoid/thresholding."
     },
     {
+      "id": "calmar-ct-lesion-aisd",
+      "filename": "models/calmar-ct-lesion-aisd.onnx",
+      "sizeBytes": 74518462,
+      "checksum": "sha256:4928774a227406f6fcf02492bbd1f0bd08e5067f87a397237b81f08b5a6d552a",
+      "cacheKey": "calmar-ct-lesion-aisd-v1",
+      "sourceUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d4bc98640074b65aff51e453f962975d12762e55/calmar/models/calmar-ct-lesion-aisd.onnx",
+      "sourceVersion": "CALMaR-CT-lesion-AISD-20261130-non-commercial",
+      "licence": "Non-commercial research use, trained on AISD",
+      "citations": [
+        {
+          "title": "AISD (training data)",
+          "reference": "Liang K, Han K, Li X, Cheng X, Li Y, Wang Y, Yu Y. Symmetry-Enhanced Attention Network for Acute Ischemic Infarct Segmentation with Non-Contrast CT Images. MICCAI 2021.",
+          "url": "https://github.com/GriffinLiang/AISD"
+        },
+        {
+          "title": "SynthStroke (starting weights)",
+          "reference": "Chalcroft L, Pappas I, Price CJ, Ashburner J. Synthetic Data for Robust Stroke Segmentation. Machine Learning for Biomedical Imaging. 2025;3:317-346.",
+          "doi": "10.59275/j.melba.2025-f3g6",
+          "url": "https://github.com/liamchalcroft/SynthStroke"
+        }
+      ],
+      "upstream": {
+        "weights": "https://huggingface.co/liamchalcroft/synthstroke-baseline",
+        "revision": "b693a650026359705688fbce409219c4dbb5d6be",
+        "license": "MIT",
+        "trainingData": "https://github.com/GriffinLiang/AISD",
+        "trainingDataTerms": "made freely available to academic and non-academic entities for non-commercial purposes (AISD README, read 2026-12-01)"
+      },
+      "conversionSource": "scripts/train_ct_lesion_model.py",
+      "conversionInputShape": [
+        1,
+        1,
+        128,
+        128,
+        128
+      ],
+      "conversionOpset": 17,
+      "conversionValidation": "torch-vs-onnxruntime max abs diff 2.1e-03 (limit 1e-2)",
+      "browserFormat": "onnx-fp32",
+      "supportStatus": "supported",
+      "inputModality": "CT",
+      "patchSize": [
+        128,
+        128,
+        128
+      ],
+      "targetSpacing": [
+        1,
+        1,
+        1
+      ],
+      "probabilityThreshold": 0.45,
+      "minComponentSize": 30,
+      "overlap": 0.25,
+      "testTimeAugmentation": true,
+      "preprocessing": {
+        "normalize": "zscore",
+        "paddingMode": "minimum",
+        "channelOrder": "xyz",
+        "windowHu": [
+          0,
+          100
+        ],
+        "brainMasked": false
+      },
+      "training": {
+        "script": "apps/calmar/scripts/train_ct_lesion_model.py",
+        "startedFrom": "liamchalcroft/synthstroke-baseline@b693a650026359705688fbce409219c4dbb5d6be (MIT)",
+        "lesionLabels": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "ignoredLabel": 4,
+        "trainingScans": 300,
+        "validationScans": 45,
+        "seed": 20261127,
+        "epochs": 100,
+        "bestEpoch": 95,
+        "date": "2026-11-30"
+      },
+      "evaluation": {
+        "dataset": "AISD test split, 52 scans, whole CT route, scored in each scan's own grid",
+        "diceMedian": 0.654,
+        "diceMean": 0.61,
+        "detected": "52/52",
+        "precision": 0.62,
+        "recall": 0.68
+      },
+      "_comment": "Lesion seed for a head CT given as the structural image (recognised by its Hounsfield units, read through the 0 to 100 HU window). The SynthStroke baseline fine-tuned on AISD by scripts/train_ct_lesion_model.py; same network as lnm-stroke-lesion, so the same browser cost. Trained on data released for non-commercial purposes: show the licence wherever the model is used, and never ship an AISD scan. Not brain-masked: the CT brain mask can miss lesion at the skull base."
+    },
+    {
       "id": "lnm-deepisles-seals-fold0",
       "filename": "models/lnm-deepisles-seals-fold0-128-fp16.onnx",
       "sizeBytes": 62429252,

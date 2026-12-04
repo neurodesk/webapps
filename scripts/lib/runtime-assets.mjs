@@ -85,6 +85,114 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
         return `${assignment}new URL(${JSON.stringify(path)}, self.location.href).href`;
       },
     );
+    if (!relativePath.startsWith(`${app.path}/vendor/webapp-components/`)) {
+      // Strip JS comments (replacing block comments with a space so `new/*x*/URL` stays `new URL`)
+      // without touching string or template literals (preserves protocol-relative // URLs).
+      let stripped = '';
+      for (let i = 0; i < source.length;) {
+        const ch = source[i];
+        const next = source[i + 1];
+        if (ch === '\'' || ch === '"' || ch === '`') {
+          let j = i + 1;
+          while (j < source.length && source[j] !== ch) {
+            j += source[j] === '\\' ? 2 : 1;
+          }
+          stripped += source.slice(i, Math.min(source.length, j + 1));
+          i = j + 1;
+        } else if (ch === '/' && next === '/') {
+          let j = i + 2;
+          while (j < source.length && source[j] !== '\n') j += 1;
+          i = j;
+        } else if (ch === '/' && next === '*') {
+          const end = source.indexOf('*/', i + 2);
+          stripped += ' ';
+          i = end === -1 ? source.length : end + 2;
+        } else {
+          stripped += ch;
+          i += 1;
+        }
+      }
+      const origin = 'https://composite.invalid/';
+      const serviceWorkerUrl = new URL(`${app.path}/coi-serviceworker.js`, origin);
+      const workerBaseUrl = new URL(relativePath, origin);
+      const checkProbeLiteral = (specifier, baseSpecifier) => {
+        const baseUrl = baseSpecifier ? new URL(baseSpecifier, workerBaseUrl) : workerBaseUrl;
+        const probeUrl = new URL(specifier, baseUrl);
+        if (!isUrlWithinServiceWorkerScope(serviceWorkerUrl, probeUrl)) {
+          throw new Error(`${app.id} nested-worker probe escapes its service-worker scope: ${probeUrl.pathname}`);
+        }
+      };
+      // Split top-level comma-separated entries inside an object literal `{ ... }` without matching nested objects.
+      const findTopLevelProbeValue = (firstArg) => {
+        const trimmed = firstArg.trim();
+        if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+        const body = trimmed.slice(1, -1);
+        const entries = [];
+        let start = 0;
+        let brace = 0;
+        let paren = 0;
+        let bracket = 0;
+        for (let i = 0; i < body.length; i += 1) {
+          const ch = body[i];
+          if (ch === '\'' || ch === '"' || ch === '`') {
+            i += 1;
+            while (i < body.length && body[i] !== ch) {
+              i += body[i] === '\\' ? 2 : 1;
+            }
+          } else if (ch === '{') brace += 1;
+          else if (ch === '}') brace -= 1;
+          else if (ch === '(') paren += 1;
+          else if (ch === ')') paren -= 1;
+          else if (ch === '[') bracket += 1;
+          else if (ch === ']') bracket -= 1;
+          else if (ch === ',' && brace === 0 && paren === 0 && bracket === 0) {
+            entries.push(body.slice(start, i).trim());
+            start = i + 1;
+          }
+        }
+        entries.push(body.slice(start).trim());
+        for (const entry of entries) {
+          if (entry === 'probeUrl') return { shorthand: true, expr: 'probeUrl' };
+          const prop = entry.match(/^(?:probeUrl|['"]probeUrl['"])\s*:\s*([\s\S]+)$/);
+          if (prop) return { shorthand: false, expr: prop[1].trim() };
+        }
+        return null;
+      };
+      for (const match of stripped.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
+        let depth = 1;
+        let index = match.index + match[0].length;
+        let firstArgEnd = -1;
+        let brace = 0;
+        let bracket = 0;
+        while (index < stripped.length && depth > 0) {
+          const ch = stripped[index];
+          if (ch === '\'' || ch === '"' || ch === '`') {
+            index += 1;
+            while (index < stripped.length && stripped[index] !== ch) {
+              index += stripped[index] === '\\' ? 2 : 1;
+            }
+          } else if (ch === '(') depth += 1;
+          else if (ch === ')') depth -= 1;
+          else if (ch === '{') brace += 1;
+          else if (ch === '}') brace -= 1;
+          else if (ch === '[') bracket += 1;
+          else if (ch === ']') bracket -= 1;
+          else if (ch === ',' && depth === 1 && brace === 0 && bracket === 0 && firstArgEnd === -1) {
+            firstArgEnd = index;
+          }
+          index += 1;
+        }
+        const firstArg = stripped.slice(match.index + match[0].length, firstArgEnd === -1 ? index - 1 : firstArgEnd).trim();
+        const probeProp = findTopLevelProbeValue(firstArg);
+        if (!probeProp || probeProp.expr === 'undefined' || probeProp.expr === 'null') {
+          throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
+        }
+        const literalString = probeProp.expr.match(/^(['"])([^'"]+)\1$/);
+        if (literalString) checkProbeLiteral(literalString[2]);
+        const literalNewUrl = probeProp.expr.match(/^new\s+URL\s*\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])([^'"]+)\3)?/);
+        if (literalNewUrl) checkProbeLiteral(literalNewUrl[2], literalNewUrl[4]);
+      }
+    }
   } else {
     source = source.replace(
       /(ort\.env\.wasm\.wasmPaths\s*=\s*)(['"])(?:\.\.?\/)*wasm\/\2/g,

@@ -27,6 +27,7 @@
     "./pipeline": "./src/pipeline.js",
     "./alignment": "./src/alignment.js",
     "./seals": "./src/seals.js",
+    "./ct": "./src/ct.js",
     "./kb-evidence": "./src/kb-evidence.js",
     "./report-damage": "./src/report-damage.js"
   },

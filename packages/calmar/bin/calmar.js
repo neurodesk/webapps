@@ -5,11 +5,13 @@ import packageJson from '../package.json' with { type: 'json' };
 const help = `calmar ${packageJson.version}
 Usage:
   calmar prepare T1.nii[.gz] OUTPUT [--cache-dir DIR] [--threads N]
+  calmar prepare CT.nii[.gz] OUTPUT --modality ct --model FILE.onnx [--cache-dir DIR] [--threads N]
   calmar map LESION.nii[.gz] OUTPUT --reviewed [--atlas schaefer400|yeo7] [--structural T1.nii.gz]
              [--threshold QUANTILE] [--min-cluster N] [--cache-dir DIR]
   calmar download-models [--cache-dir DIR]
   calmar self-check
 Prepare stops at a native-space candidate that requires human review.
+CT must be in Hounsfield units and needs a CT lesion model with its .json description; none is bundled.
 Map accepts a reviewed atlas-space binary mask, or a native mask with --structural.
 NEURODESK_OFFLINE=1 forbids downloads; portable releases include local assets.
 `;
@@ -26,7 +28,7 @@ try {
     const positional = [];
     const accepted =
       command === 'prepare'
-        ? ['--cache-dir', '--threads']
+        ? ['--cache-dir', '--threads', '--modality', '--model']
         : command === 'map'
         ? ['--structural', '--cache-dir', '--atlas', '--threshold', '--min-cluster', '--threads']
         : command === 'download-models'
@@ -49,6 +51,8 @@ try {
           '--atlas': 'atlas',
           '--threshold': 'threshold',
           '--min-cluster': 'minCluster',
+          '--modality': 'modality',
+          '--model': 'model',
         }[arg];
         if (key in options) throw new Error(`Repeated option ${arg}.`);
         options[key] = argv.shift();

@@ -455,6 +455,29 @@ globalThis.fetch = async url => {
   assert.deepEqual(events.steps, ['load', 'brainmask']);
   assert.ok(events.logs.some(line => /SynthStrip brain mask: 1536 voxels \(4\.7% coverage\)/.test(line)), '16*12*8 = 1536 of 32768 voxels');
   assert.equal(pipeline.getResult('brainmask').file.name, 'lnm-synthstrip_brainmask.nii');
+
+  // A head CT comes with a map of where the density can be brain. The same
+  // SynthStrip box then loses its "skull" (two slabs outside that density, one
+  // of them cutting a corner piece off), keeps the largest piece and gets an
+  // enclosed "calcification" back.
+  const range = new Uint8Array(32 ** 3).fill(1);
+  fillBox(range, dims, [8, 10], [10, 22], [12, 20], 0);      // skull on one face of the box
+  fillBox(range, dims, [20, 21], [10, 22], [12, 20], 0);     // a bony plate: the three planes behind it are cut off
+  fillBox(range, dims, [14, 16], [15, 17], [15, 17], 0);     // dense tissue enclosed in brain
+  const rangeNifti = () => writeNifti1(range, { dims, affine: flatAffine(affine) });
+  events.logs.length = 0;
+  await settle(pipeline.runSynthStrip({ modelBaseUrl: 'https://models.example/models', brainRangeBuffer: rangeNifti() }));
+  assert.deepEqual(events.errors.slice(1), []);
+  assertVolume(decode(events.stages.brainmask).data, boxMask(dims, [10, 20], [10, 22], [12, 20]), 'CT brain mask: skull and the cut-off piece removed, enclosed dense tissue kept');
+  assert.ok(events.logs.some(line => /CT brain mask: 576 of 1536 voxels outside the density of brain removed/.test(line)), '(2 + 1 + 3) planes of 12*8 voxels');
+  assert.ok(events.logs.some(line => /SynthStrip brain mask: 960 voxels \(2\.9% coverage\)/.test(line)), 'the reported mask is the trimmed one');
+
+  // A density map on another grid, or one that leaves no brain, is an error and not a silent full mask.
+  await settle(pipeline.runSynthStrip({ modelBaseUrl: 'https://models.example/models',
+    brainRangeBuffer: writeNifti1(new Uint8Array(16 ** 3).fill(1), { dims: [16, 16, 16], affine: flatAffine(affine) }) }));
+  await settle(pipeline.runSynthStrip({ modelBaseUrl: 'https://models.example/models',
+    brainRangeBuffer: writeNifti1(new Uint8Array(32 ** 3), { dims, affine: flatAffine(affine) }) }));
+  assert.deepEqual(events.errors.slice(1), ['The CT density map is not on the grid of the loaded image.', 'No brain was found in this CT.']);
 }
 
 // ---- registration, lesion warp and inverse projection on the MNI160 grid ----

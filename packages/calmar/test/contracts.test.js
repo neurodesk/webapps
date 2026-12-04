@@ -51,6 +51,48 @@ test('command parser refuses unknown, repeated and missing-value flags', () => {
 });
 
 
+test('CT preparation refuses to run without a model that is described as reading CT', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { loadCtLesionModel, prepareLesion } = await import('../src/node.js');
+  const dir = await mkdtemp(join(tmpdir(), 'calmar-ct-model-'));
+  try {
+    const cli = (...args) =>
+      spawnSync(process.execPath, [fileURLToPath(new URL('../bin/calmar.js', import.meta.url)), ...args], {
+        encoding: 'utf8',
+      });
+    // No CT model is bundled, and the T1 model is never used in its place.
+    const bare = cli('prepare', 'ct.nii.gz', join(dir, 'out'), '--modality', 'ct');
+    assert.equal(bare.status, 1);
+    assert.match(bare.stderr, /CT needs --model/);
+    assert.match(cli('prepare', 'ct.nii.gz', join(dir, 'out'), '--modality', 'pet').stderr, /Modality must be t1 or ct/);
+    await assert.rejects(prepareLesion({ input: 't1.nii', output: join(dir, 'out'), model: 'x.onnx' }), /--model goes with --modality ct/);
+
+    const model = join(dir, 'ct-lesion.onnx');
+    await writeFile(model, 'not a real model');
+    await assert.rejects(loadCtLesionModel(model), /ct-lesion\.json is missing/);
+    await writeFile(join(dir, 'ct-lesion.json'), JSON.stringify({ inputModality: 'T1' }));
+    await assert.rejects(loadCtLesionModel(model), /not described as a CT model/);
+    await writeFile(
+      join(dir, 'ct-lesion.json'),
+      JSON.stringify({ inputModality: 'CT', probabilityThreshold: 0.55, preprocessing: { brainMasked: true }, training: { dataset: 'AISD' } })
+    );
+    const loaded = await loadCtLesionModel(model);
+    assert.equal(loaded.entry.id, 'ct-lesion');
+    assert.equal(loaded.entry.probabilityThreshold, 0.55);
+    // What the description leaves out is what the app's lesion model runs with.
+    const base = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
+    assert.deepEqual(loaded.entry.patchSize, base.patchSize);
+    assert.equal(loaded.entry.overlap, base.overlap);
+    assert.equal(loaded.entry.preprocessing.paddingMode, 'minimum');
+    assert.equal(loaded.entry.preprocessing.brainMasked, true);
+    assert.match(loaded.sha256, /^[0-9a-f]{64}$/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('release validation refuses absent model configuration before preparation', () => {
   const env = { ...process.env };
   delete env.NEURODESK_CALMAR_MODEL_DIR;

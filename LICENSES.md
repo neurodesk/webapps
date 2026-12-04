@@ -11,7 +11,11 @@ canonical source commit and declared licence for each app are recorded in
 
 - `apps/calmar` and `packages/calmar`: MIT (`apps/calmar/LICENSE`,
   `packages/calmar/LICENSE`, `packages/calmar/NOTICE`); third-party models,
-  atlases, and connectivity packs retain their own manifest terms
+  atlases, and connectivity packs retain their own manifest terms. The CT
+  lesion model `calmar-ct-lesion-aisd` was trained on AISD and is for
+  non-commercial research use only, under the AISD dataset's terms (its
+  manifest `licence` field); the code that trains it is MIT. The UCLH head CT
+  examples are CC BY 4.0, with their attribution beside them on Hugging Face
 - `apps/vesselboost` and `packages/vesselboost`: MIT (`apps/vesselboost/LICENSE`,
   `packages/vesselboost/LICENSE`, `packages/vesselboost/NOTICE`); QSM.rs and Rust
   third-party notices are under `packages/vesselboost/preprocessing/`, and
