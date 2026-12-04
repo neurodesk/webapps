@@ -221,6 +221,8 @@ try {
       if (limit && done >= limit) { stopped = true; break; }
       const started = Date.now();
       let input = join(aisd, id, 'ct.nii.gz');
+      // The windowed copy is the only file of the scan this run may delete; the dataset's scan is never removed.
+      const windowed = variant === 'window' ? join(scratch, `${id}.nii`) : null;
       const work = join(scratch, `${variant}-${id}`);
       let record;
       try {
@@ -230,9 +232,9 @@ try {
           const evidence = hounsfieldEvidence(ct.data);
           if (evidence.kind !== 'hounsfield') throw new Error(`the CT is not in Hounsfield units (${evidence.kind})`);
           voxelMl = ct.spacing[0] * ct.spacing[1] * ct.spacing[2] / 1000;
-          if (variant === 'window') {
-            input = join(scratch, `${id}.nii`);
-            await writeFile(input, Buffer.from(writeNifti1(windowHounsfield(ct.data), { dims: ct.dims, spacing: ct.spacing, affine: ct.affine.flat(), description: 'CT, 0 to 100 HU' })));
+          if (windowed) {
+            input = windowed;
+            await writeFile(windowed, Buffer.from(writeNifti1(windowHounsfield(ct.data), { dims: ct.dims, spacing: ct.spacing, affine: ct.affine.flat(), description: 'CT, 0 to 100 HU' })));
           }
         }
         globalThis.gc?.();
@@ -248,7 +250,7 @@ try {
         record = { failed: error.message, seconds: Math.round((Date.now() - started) / 1000) };
       }
       await rm(work, { recursive: true, force: true });
-      if (variant === 'window') await rm(input, { force: true });
+      if (windowed) await rm(windowed, { force: true });
       results.runs[variant][id] = record;
       await writeFile(resultsPath, JSON.stringify(results, null, 1) + '\n');
       done++;

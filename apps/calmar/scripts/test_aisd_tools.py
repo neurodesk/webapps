@@ -324,3 +324,43 @@ with tempfile.TemporaryDirectory() as tmp:
         assert cc.main(['--cpaisd', str(base)]) == 0, 'a second run has nothing to do and refused studies stay refused'
         assert cc.main(['--cpaisd', str(base), '--out', str(HERE / 'cpaisd-nifti')]) == 2
 print('convert_cpaisd self-test OK')
+
+
+# benchmark_ct.mjs: a scan that fails before it is windowed must stay in the dataset.
+import shutil
+import subprocess
+
+
+def write_nifti(path, data, spacing=(1.0, 1.0, 1.0)):
+    hdr = bytearray(348)
+    struct.pack_into('<i', hdr, 0, 348)
+    struct.pack_into('<8h', hdr, 40, 3, *data.shape, 1, 1, 1, 1)
+    struct.pack_into('<hh', hdr, 70, 2, 8)                       # uint8
+    struct.pack_into('<8f', hdr, 76, 1, *spacing, 1, 1, 1, 1)
+    struct.pack_into('<f', hdr, 108, 352.0)
+    struct.pack_into('<f', hdr, 112, 1.0)                        # scl_slope
+    struct.pack_into('<h', hdr, 254, 1)                          # sform_code
+    for row in range(3):
+        struct.pack_into('<4f', hdr, 280 + 16 * row, *[spacing[row] if col == row else 0.0 for col in range(4)])
+    hdr[344:348] = b'n+1\0'
+    path.write_bytes(gzip.compress(bytes(hdr) + b'\0\0\0\0' + np.asfortranarray(data.astype(np.uint8)).tobytes(order='F')))
+
+
+if shutil.which('node'):
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        scan = base / 'nifti' / 'x001'
+        scan.mkdir(parents=True)
+        write_nifti(scan / 'ct.nii.gz', np.full((8, 8, 8), 100))   # not Hounsfield units: refused before windowing
+        write_nifti(scan / 'labels.nii.gz', np.zeros((8, 8, 8)))
+        (base / 'nifti' / 'index.json').write_text(json.dumps({'scans': {'x001': {'id': 'x001', 'split': 'test'}}}))
+        (base / 'models').mkdir()
+        run = subprocess.run(['node', str(HERE / 'benchmark_ct.mjs'), '--aisd', str(base / 'nifti'), '--models', str(base / 'models'),
+                              '--out', str(base / 'out'), '--variants', 'window'], capture_output=True, text=True, timeout=120)
+        assert run.returncode == 3, (run.returncode, run.stdout, run.stderr)   # 3: a failed scan is left to try again
+        results = json.loads((base / 'out' / 'results.json').read_text())
+        assert 'not in Hounsfield units' in results['runs']['window']['x001']['failed'], results['runs']
+        assert (scan / 'ct.nii.gz').exists(), 'a failed window run must not delete the dataset scan'
+    print('benchmark_ct failure keeps the source scan OK')
+else:
+    print('benchmark_ct check skipped: node not found')
