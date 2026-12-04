@@ -130,7 +130,10 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
   for (const [badCall, expectedError] of [
     ['resolveWasmThreads()', /resolveWasmThreads\(\) must pass an app-scoped probeUrl/],
     ['resolveWasmThreads({ probeUrl: undefined })', /resolveWasmThreads\(\) must pass an app-scoped probeUrl/],
+    ["resolveWasmThreads({ marker: 'probeUrl' })", /resolveWasmThreads\(\) must pass an app-scoped probeUrl/],
+    ["resolveWasmThreads({ probeUrl: '//other.invalid/probe.js' })", /nested-worker probe escapes its service-worker scope/],
     ["resolveWasmThreads({ probeUrl: new URL('/_runtime/nested-worker-probe.js', self.location.href) })", /nested-worker probe escapes its service-worker scope/],
+    ["resolveWasmThreads({ probeUrl: new URL('probe.js', 'https://composite.invalid/_runtime/') })", /nested-worker probe escapes its service-worker scope/],
   ]) {
     await writeFile(calmarWorkerPath, validCalmarWorker.replace(/resolveWasmThreads\([^)]*\)/, badCall));
     await assert.rejects(assembleRuntimeAssetStore({

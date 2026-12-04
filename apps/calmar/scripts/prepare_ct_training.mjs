@@ -25,7 +25,7 @@
 // --aisd takes DIR/nifti of AISD or of CPAISD (convert_cpaisd.py).
 //
 // AISD is non-commercial: write --out outside this repository.
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,8 +93,13 @@ if (args.one) {
     process.exit(2);
   }
   await mkdir(out, { recursive: true });
+  // Clean up any leftover staging dirs from prior SIGKILLed attempts of this scan.
+  const stalePrefix = `.${args.one}.partial-`;
+  for (const entry of await readdir(out)) {
+    if (entry.startsWith(stalePrefix)) await rm(join(out, entry), { recursive: true, force: true });
+  }
   // Stage inside a unique per-invocation directory so an unrelated pre-existing directory is never deleted.
-  const partial = await mkdtemp(join(out, `.${args.one}.partial-`));
+  const partial = await mkdtemp(join(out, stalePrefix));
   try {
     const record = await prepareCtTrainingCase({
       input: join(aisd, args.one, 'ct.nii.gz'), labels: join(aisd, args.one, 'labels.nii.gz'), output: partial,

@@ -120,7 +120,9 @@ test('UCLH patient 9 head CT produces a downloadable native lesion candidate', {
   expect([...new Set(bytes.subarray(offset))].sort()).toEqual([0, 1]);
   expect(bytes.subarray(offset).reduce((sum, value) => sum + value, 0)).toBe(candidate.voxels);
   for (let axis = 0; axis < 3; axis++) {
+    const affineSpacing = Math.hypot(candidate.affine[0][axis], candidate.affine[1][axis], candidate.affine[2][axis]);
     expect(bytes.readFloatLE(80 + axis * 4)).toBeCloseTo(candidate.spacing[axis], 4);
+    expect(bytes.readFloatLE(80 + axis * 4)).toBeCloseTo(affineSpacing, 3);
   }
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 4; col++) {

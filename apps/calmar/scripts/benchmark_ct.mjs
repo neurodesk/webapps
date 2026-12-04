@@ -181,13 +181,29 @@ if (results.meta?.split && results.meta.split !== args.split) {
   process.exit(2);
 }
 const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
+const spatialUnitScale = (volume) => SPATIAL_UNIT_MM[(volume.header?.xyztUnits ?? 0) & 7] || 1;
+const voxelVolumeMl = (volume) => {
+  const scale = spatialUnitScale(volume);
+  return (volume.spacing[0] * scale) * (volume.spacing[1] * scale) * (volume.spacing[2] * scale) / 1000;
+};
 const sameGrid = (candidate, labels) => {
   if (!candidate.dims.every((value, axis) => value === labels.dims[axis])) return false;
-  const scaleA = SPATIAL_UNIT_MM[(candidate.header?.xyztUnits ?? 0) & 7] || 1;
-  const scaleB = SPATIAL_UNIT_MM[(labels.header?.xyztUnits ?? 0) & 7] || 1;
-  return candidate.affine.slice(0, 3).every((row, axis) =>
+  const unitA = (candidate.header?.xyztUnits ?? 0) & 7;
+  const unitB = (labels.header?.xyztUnits ?? 0) & 7;
+  // When both volumes declare spatial units, compare in millimetres; if the candidate header
+  // omits xyzt_units (0, as writeNifti1 emits while keeping the source affine), compare raw affines too.
+  const scaleA = unitA ? spatialUnitScale(candidate) : (unitB ? spatialUnitScale(labels) : 1);
+  const scaleB = unitB ? spatialUnitScale(labels) : 1;
+  const matchScaled = candidate.affine.slice(0, 3).every((row, axis) =>
     row.every((value, column) => Math.abs(value * scaleA - labels.affine[axis][column] * scaleB) <= 1e-3)
   );
+  if (matchScaled) return true;
+  if (!unitA && unitB) {
+    return candidate.affine.slice(0, 3).every((row, axis) =>
+      row.every((value, column) => Math.abs(value - labels.affine[axis][column] * scaleB) <= 1e-3)
+    );
+  }
+  return false;
 };
 results.dataset = dataset;
 const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
@@ -223,7 +239,7 @@ try {
         const candidate = decodeVolume(await readFile(saved));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
         if (!sameGrid(candidate, labels)) throw new Error(`${id}: the saved candidate is not on the label grid`);
-        const voxelMl = labels.spacing[0] * labels.spacing[1] * labels.spacing[2] / 1000;
+        const voxelMl = voxelVolumeMl(labels);
         const record = { split: args.split, seconds: results.runs[variant][id]?.seconds ?? null };
         for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
         results.runs[variant][id] = record;
@@ -244,7 +260,7 @@ try {
           const ct = decodeVolume(await readFile(input));
           const evidence = hounsfieldEvidence(ct.data);
           if (evidence.kind !== 'hounsfield') throw new Error(`the CT is not in Hounsfield units (${evidence.kind})`);
-          voxelMl = ct.spacing[0] * ct.spacing[1] * ct.spacing[2] / 1000;
+          voxelMl = voxelVolumeMl(ct);
           if (windowed) {
             input = windowed;
             await writeFile(windowed, Buffer.from(writeNifti1(windowHounsfield(ct.data), { dims: ct.dims, spacing: ct.spacing, affine: ct.affine.flat(), description: 'CT, 0 to 100 HU' })));

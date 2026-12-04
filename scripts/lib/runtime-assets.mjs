@@ -86,33 +86,65 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
       },
     );
     if (!relativePath.startsWith(`${app.path}/vendor/webapp-components/`)) {
-      const uncommented = source
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/(^|[^:])\/\/.*$/gm, '$1');
+      // Strip JS comments without touching string or template literals (preserves protocol-relative // URLs).
+      let stripped = '';
+      for (let i = 0; i < source.length;) {
+        const ch = source[i];
+        const next = source[i + 1];
+        if (ch === '\'' || ch === '"' || ch === '`') {
+          let j = i + 1;
+          while (j < source.length && source[j] !== ch) {
+            j += source[j] === '\\' ? 2 : 1;
+          }
+          stripped += source.slice(i, Math.min(source.length, j + 1));
+          i = j + 1;
+        } else if (ch === '/' && next === '/') {
+          let j = i + 2;
+          while (j < source.length && source[j] !== '\n') j += 1;
+          i = j;
+        } else if (ch === '/' && next === '*') {
+          const end = source.indexOf('*/', i + 2);
+          i = end === -1 ? source.length : end + 2;
+        } else {
+          stripped += ch;
+          i += 1;
+        }
+      }
       const origin = 'https://composite.invalid/';
       const serviceWorkerUrl = new URL(`${app.path}/coi-serviceworker.js`, origin);
-      const checkProbeLiteral = (specifier) => {
-        const probeUrl = new URL(specifier, new URL(relativePath, origin));
+      const workerBaseUrl = new URL(relativePath, origin);
+      const checkProbeLiteral = (specifier, baseSpecifier) => {
+        const baseUrl = baseSpecifier ? new URL(baseSpecifier, workerBaseUrl) : workerBaseUrl;
+        const probeUrl = new URL(specifier, baseUrl);
         if (!isUrlWithinServiceWorkerScope(serviceWorkerUrl, probeUrl)) {
           throw new Error(`${app.id} nested-worker probe escapes its service-worker scope: ${probeUrl.pathname}`);
         }
       };
-      for (const match of uncommented.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
+      for (const match of stripped.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
         let depth = 1;
         let index = match.index + match[0].length;
-        while (index < uncommented.length && depth > 0) {
-          if (uncommented[index] === '(') depth += 1;
-          else if (uncommented[index] === ')') depth -= 1;
+        while (index < stripped.length && depth > 0) {
+          const ch = stripped[index];
+          if (ch === '\'' || ch === '"' || ch === '`') {
+            index += 1;
+            while (index < stripped.length && stripped[index] !== ch) {
+              index += stripped[index] === '\\' ? 2 : 1;
+            }
+          } else if (ch === '(') depth += 1;
+          else if (ch === ')') depth -= 1;
           index += 1;
         }
-        const argText = uncommented.slice(match.index + match[0].length, index - 1).trim();
-        if (!argText || !/\bprobeUrl\b/.test(argText) || /\bprobeUrl\s*:\s*(?:undefined|null)\b/.test(argText)) {
+        const argText = stripped.slice(match.index + match[0].length, index - 1).trim();
+        // Match a real probeUrl object property (shorthand `{ probeUrl }` or key `probeUrl: expr`), not inside string literals.
+        const withoutStrings = argText.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+        const hasProbeProp = /(?:^|[{,\s])probeUrl\s*(?::|,|\})/.test(withoutStrings);
+        if (!argText || !hasProbeProp || /(?:^|[{,\s])probeUrl\s*:\s*(?:undefined|null)\b/.test(withoutStrings)) {
           throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
         }
-        const literalString = argText.match(/\bprobeUrl\s*:\s*(['"])([^'"]+)\1/);
+        const literalString = argText.match(/(?:^|[{,\s])probeUrl\s*:\s*(['"])([^'"]+)\1/);
         if (literalString) checkProbeLiteral(literalString[2]);
-        const literalNewUrl = argText.match(/\bprobeUrl\s*:\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1/);
-        if (literalNewUrl) checkProbeLiteral(literalNewUrl[2]);
+        const literalNewUrl = argText.match(/(?:^|[{,\s])probeUrl\s*:\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])([^'"]+)\3)?/);
+        if (literalNewUrl) checkProbeLiteral(literalNewUrl[2], literalNewUrl[4]);
       }
     }
   } else {
