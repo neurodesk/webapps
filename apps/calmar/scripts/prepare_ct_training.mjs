@@ -93,13 +93,23 @@ if (args.one) {
     process.exit(2);
   }
   await mkdir(out, { recursive: true });
-  // Clean up any leftover staging dirs from prior SIGKILLed attempts of this scan.
+  // Clean up leftover staging dirs only from dead/SIGKILLed processes for this scan, never a live concurrent run.
   const stalePrefix = `.${args.one}.partial-`;
   for (const entry of await readdir(out)) {
-    if (entry.startsWith(stalePrefix)) await rm(join(out, entry), { recursive: true, force: true });
+    if (!entry.startsWith(stalePrefix)) continue;
+    const pidMatch = entry.slice(stalePrefix.length).match(/^(\d+)-/);
+    if (!pidMatch) continue;
+    const ownerPid = Number(pidMatch[1]);
+    let alive = true;
+    try {
+      process.kill(ownerPid, 0);
+    } catch (error) {
+      if (error.code === 'ESRCH') alive = false;
+    }
+    if (!alive) await rm(join(out, entry), { recursive: true, force: true });
   }
-  // Stage inside a unique per-invocation directory so an unrelated pre-existing directory is never deleted.
-  const partial = await mkdtemp(join(out, stalePrefix));
+  // Stage inside a unique PID-tagged directory so an unrelated or concurrent directory is never deleted.
+  const partial = await mkdtemp(join(out, `${stalePrefix}${process.pid}-`));
   try {
     const record = await prepareCtTrainingCase({
       input: join(aisd, args.one, 'ct.nii.gz'), labels: join(aisd, args.one, 'labels.nii.gz'), output: partial,

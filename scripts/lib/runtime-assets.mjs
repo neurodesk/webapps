@@ -86,7 +86,8 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
       },
     );
     if (!relativePath.startsWith(`${app.path}/vendor/webapp-components/`)) {
-      // Strip JS comments without touching string or template literals (preserves protocol-relative // URLs).
+      // Strip JS comments (replacing block comments with a space so `new/*x*/URL` stays `new URL`)
+      // without touching string or template literals (preserves protocol-relative // URLs).
       let stripped = '';
       for (let i = 0; i < source.length;) {
         const ch = source[i];
@@ -104,6 +105,7 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
           i = j;
         } else if (ch === '/' && next === '*') {
           const end = source.indexOf('*/', i + 2);
+          stripped += ' ';
           i = end === -1 ? source.length : end + 2;
         } else {
           stripped += ch;
@@ -120,9 +122,48 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
           throw new Error(`${app.id} nested-worker probe escapes its service-worker scope: ${probeUrl.pathname}`);
         }
       };
+      // Split top-level comma-separated entries inside an object literal `{ ... }` without matching nested objects.
+      const findTopLevelProbeValue = (firstArg) => {
+        const trimmed = firstArg.trim();
+        if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+        const body = trimmed.slice(1, -1);
+        const entries = [];
+        let start = 0;
+        let brace = 0;
+        let paren = 0;
+        let bracket = 0;
+        for (let i = 0; i < body.length; i += 1) {
+          const ch = body[i];
+          if (ch === '\'' || ch === '"' || ch === '`') {
+            i += 1;
+            while (i < body.length && body[i] !== ch) {
+              i += body[i] === '\\' ? 2 : 1;
+            }
+          } else if (ch === '{') brace += 1;
+          else if (ch === '}') brace -= 1;
+          else if (ch === '(') paren += 1;
+          else if (ch === ')') paren -= 1;
+          else if (ch === '[') bracket += 1;
+          else if (ch === ']') bracket -= 1;
+          else if (ch === ',' && brace === 0 && paren === 0 && bracket === 0) {
+            entries.push(body.slice(start, i).trim());
+            start = i + 1;
+          }
+        }
+        entries.push(body.slice(start).trim());
+        for (const entry of entries) {
+          if (entry === 'probeUrl') return { shorthand: true, expr: 'probeUrl' };
+          const prop = entry.match(/^(?:probeUrl|['"]probeUrl['"])\s*:\s*([\s\S]+)$/);
+          if (prop) return { shorthand: false, expr: prop[1].trim() };
+        }
+        return null;
+      };
       for (const match of stripped.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
         let depth = 1;
         let index = match.index + match[0].length;
+        let firstArgEnd = -1;
+        let brace = 0;
+        let bracket = 0;
         while (index < stripped.length && depth > 0) {
           const ch = stripped[index];
           if (ch === '\'' || ch === '"' || ch === '`') {
@@ -132,18 +173,23 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
             }
           } else if (ch === '(') depth += 1;
           else if (ch === ')') depth -= 1;
+          else if (ch === '{') brace += 1;
+          else if (ch === '}') brace -= 1;
+          else if (ch === '[') bracket += 1;
+          else if (ch === ']') bracket -= 1;
+          else if (ch === ',' && depth === 1 && brace === 0 && bracket === 0 && firstArgEnd === -1) {
+            firstArgEnd = index;
+          }
           index += 1;
         }
-        const argText = stripped.slice(match.index + match[0].length, index - 1).trim();
-        // Match a real probeUrl object property (shorthand `{ probeUrl }` or key `probeUrl: expr`), not inside string literals.
-        const withoutStrings = argText.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
-        const hasProbeProp = /(?:^|[{,\s])probeUrl\s*(?::|,|\})/.test(withoutStrings);
-        if (!argText || !hasProbeProp || /(?:^|[{,\s])probeUrl\s*:\s*(?:undefined|null)\b/.test(withoutStrings)) {
+        const firstArg = stripped.slice(match.index + match[0].length, firstArgEnd === -1 ? index - 1 : firstArgEnd).trim();
+        const probeProp = findTopLevelProbeValue(firstArg);
+        if (!probeProp || probeProp.expr === 'undefined' || probeProp.expr === 'null') {
           throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
         }
-        const literalString = argText.match(/(?:^|[{,\s])probeUrl\s*:\s*(['"])([^'"]+)\1/);
+        const literalString = probeProp.expr.match(/^(['"])([^'"]+)\1$/);
         if (literalString) checkProbeLiteral(literalString[2]);
-        const literalNewUrl = argText.match(/(?:^|[{,\s])probeUrl\s*:\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])([^'"]+)\3)?/);
+        const literalNewUrl = probeProp.expr.match(/^new\s+URL\s*\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])([^'"]+)\3)?/);
         if (literalNewUrl) checkProbeLiteral(literalNewUrl[2], literalNewUrl[4]);
       }
     }

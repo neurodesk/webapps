@@ -186,24 +186,18 @@ const voxelVolumeMl = (volume) => {
   const scale = spatialUnitScale(volume);
   return (volume.spacing[0] * scale) * (volume.spacing[1] * scale) * (volume.spacing[2] * scale) / 1000;
 };
-const sameGrid = (candidate, labels) => {
+const sameGrid = (candidate, labels, sourceCt = null) => {
   if (!candidate.dims.every((value, axis) => value === labels.dims[axis])) return false;
   const unitA = (candidate.header?.xyztUnits ?? 0) & 7;
   const unitB = (labels.header?.xyztUnits ?? 0) & 7;
-  // When both volumes declare spatial units, compare in millimetres; if the candidate header
-  // omits xyzt_units (0, as writeNifti1 emits while keeping the source affine), compare raw affines too.
-  const scaleA = unitA ? spatialUnitScale(candidate) : (unitB ? spatialUnitScale(labels) : 1);
-  const scaleB = unitB ? spatialUnitScale(labels) : 1;
-  const matchScaled = candidate.affine.slice(0, 3).every((row, axis) =>
+  // When the candidate header omits xyzt_units (0, as writeNifti1 writes while preserving the source CT's affine),
+  // interpret its units from the source CT — never from the labels, which may be in a different unit.
+  const sourceUnits = (sourceCt?.header?.xyztUnits ?? 0) & 7;
+  const scaleA = SPATIAL_UNIT_MM[unitA || sourceUnits] || 1;
+  const scaleB = SPATIAL_UNIT_MM[unitB] || 1;
+  return candidate.affine.slice(0, 3).every((row, axis) =>
     row.every((value, column) => Math.abs(value * scaleA - labels.affine[axis][column] * scaleB) <= 1e-3)
   );
-  if (matchScaled) return true;
-  if (!unitA && unitB) {
-    return candidate.affine.slice(0, 3).every((row, axis) =>
-      row.every((value, column) => Math.abs(value - labels.affine[axis][column] * scaleB) <= 1e-3)
-    );
-  }
-  return false;
 };
 results.dataset = dataset;
 const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
@@ -238,7 +232,9 @@ try {
         if (!existsSync(saved)) continue;
         const candidate = decodeVolume(await readFile(saved));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
-        if (!sameGrid(candidate, labels)) throw new Error(`${id}: the saved candidate is not on the label grid`);
+        const sourceCtPath = join(aisd, id, 'ct.nii.gz');
+        const sourceCt = existsSync(sourceCtPath) ? decodeVolume(await readFile(sourceCtPath)) : null;
+        if (!sameGrid(candidate, labels, sourceCt)) throw new Error(`${id}: the saved candidate is not on the label grid`);
         const voxelMl = voxelVolumeMl(labels);
         const record = { split: args.split, seconds: results.runs[variant][id]?.seconds ?? null };
         for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
@@ -256,8 +252,10 @@ try {
       let record;
       try {
         let voxelMl;
+        let sourceCtHeader = null;
         {
           const ct = decodeVolume(await readFile(input));
+          sourceCtHeader = ct.header;
           const evidence = hounsfieldEvidence(ct.data);
           if (evidence.kind !== 'hounsfield') throw new Error(`the CT is not in Hounsfield units (${evidence.kind})`);
           voxelMl = voxelVolumeMl(ct);
@@ -270,7 +268,7 @@ try {
         await calmarPrepare(input, work, variant === args.label ? ['--modality', 'ct', '--model', home(args.model)] : []);
         const candidate = decodeVolume(await readFile(join(work, 'candidate-lesion.nii')));
         const labels = decodeVolume(await readFile(join(aisd, id, 'labels.nii.gz')));
-        if (!sameGrid(candidate, labels)) throw new Error('the candidate is not on the label grid');
+        if (!sameGrid(candidate, labels, { header: sourceCtHeader })) throw new Error('the candidate is not on the label grid');
         record = { split: args.split, seconds: Math.round((Date.now() - started) / 1000) };
         for (const [name, set] of Object.entries(REFERENCES)) record[name] = score(candidate.data, labels.data, set, voxelMl);
         await mkdir(join(out, variant), { recursive: true });
