@@ -816,6 +816,22 @@ for (const kind of ['structural', 'lesion']) {
   const offset = new File([writeNifti1(Float32Array.from(hu, value => value + 1024), grid)], 'offset.nii');
   assert.equal(await app.headCtStandIn(offset), offset, 'a CT stored 1024 above Hounsfield units is not guessed at');
   assert.match(app._messages.at(-1), /offset\.nii looks like a CT stored 1024 above Hounsfield units\. It is read as a T1/);
+  // A file replaced while it was being read writes nothing, not even this warning.
+  {
+    const before = app._messages.length;
+    let current = true;
+    const reading = app.headCtStandIn(offset, { assertCurrent: () => { if (!current) throw new DOMException('replaced', 'AbortError'); } });
+    current = false;
+    await assert.rejects(reading, { name: 'AbortError' });
+    assert.equal(app._messages.length, before, 'a superseded CT read logs nothing');
+    // The same through the structural input: another file is chosen while this one is decoded.
+    const replacedWhileDecoded = new File([await offset.arrayBuffer()], 'offset.nii');
+    const readBytes = replacedWhileDecoded.arrayBuffer.bind(replacedWhileDecoded);
+    replacedWhileDecoded.arrayBuffer = async () => { app.beginImport('structural'); return readBytes(); };
+    app.readScanInput = async () => replacedWhileDecoded;
+    await assert.rejects(app.importInput('structural', [replacedWhileDecoded], () => assert.fail('a replaced import keeps nothing')), { name: 'AbortError' });
+    assert.equal(app._messages.length, before, 'an import replaced during the CT read logs nothing');
+  }
 
   const standIn = await app.headCtStandIn(ctFile);
   assert.notEqual(standIn, ctFile);

@@ -444,7 +444,7 @@ export class LesionNetworkMappingApp {
         const files = await fetchFiles();
         assertCurrent();
         const input = role => files[example.files.findIndex(file => file.role === role)];
-        const structural = input('structural') && await this.headCtStandIn(input('structural'));
+        const structural = input('structural') && await this.headCtStandIn(input('structural'), { assertCurrent });
         assertCurrent();
         const dwi = input('dwi');
         if (!structural && !(dwi && (input('adc') || input('b0')))) {
@@ -2175,7 +2175,7 @@ export class LesionNetworkMappingApp {
     let file = await this.readScanInput(files);
     assertCurrent();
     if (file && kind === 'structural') {
-      file = await this.headCtStandIn(file);
+      file = await this.headCtStandIn(file, { assertCurrent });
       assertCurrent();
     }
     return file ? keep(file, assertCurrent) : null;
@@ -2187,14 +2187,18 @@ export class LesionNetworkMappingApp {
   // window: brain extraction, alignment and registration were built for images
   // whose brain fills the intensity range, and on raw CT the skull and the air
   // set that range. The stand-in remembers the CT it came from. Anything that
-  // is not clearly a CT is returned as it is.
-  async headCtStandIn(file) {
+  // is not clearly a CT is returned as it is. `assertCurrent` is the caller's
+  // check after its own awaits: a file that was replaced while it was read
+  // writes nothing to the log.
+  async headCtStandIn(file, { assertCurrent = () => {} } = {}) {
     let decoded;
     try {
       decoded = await decodeNiftiBuffer(await file.arrayBuffer());
     } catch {
+      assertCurrent();
       return file; // not an image this can read: the structural input reports it
     }
+    assertCurrent();
     const read = readHeadCt(decoded.data, { slope: decoded.header?.scl_slope, intercept: decoded.header?.scl_inter });
     if (!read.ct) {
       if (read.evidence.kind === 'offset-1024') {

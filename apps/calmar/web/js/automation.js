@@ -144,7 +144,7 @@ export function registerCalmarAutomation(app) {
             spatial: getSpatialMetadata(candidate),
           },
         };
-      }, (context, structural) => app.setStructural(structural), ({ inputs }) => app.headCtStandIn(inputs.structural[0])),
+      }, (context, structural) => app.setStructural(structural), ({ inputs, signal }) => app.headCtStandIn(inputs.structural[0], { assertCurrent: () => signal.throwIfAborted() })),
     },
   });
   automation.registerViewer('main', createNiivueAdapter(app.nv));
