@@ -8126,10 +8126,18 @@
     ],
     "medsam2": [
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cddf84f3c1decfa10ed3b750648fc062911c4223/gliomoda/examples/UPENN-GBM-00002_11/UPENN-GBM-00002_11_T1GD.nii.gz",
         "kind": "example",
-        "sha256": "58220b40d179b7a93dd3ce231dd7afaa39989c75658b2b8e4c2f34abf8f16416",
-        "bytes": 5176902
+        "sha256": "462062c55658b10cd28d50a8e09c76704ff6c3b33d69c234db4953c1ec6f87a0",
+        "bytes": 2151118,
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6173981d93715333a83cd270165e7636b031276d/totalsegmentator/examples/example_ct_sm.nii.gz",
+        "kind": "example",
+        "sha256": "e50c00b2914e2cac0aaee8e7f3b5f57d44d9f21bfd5c0577271c54c0cb49e9fb",
+        "bytes": 483312,
+        "license": "Apache-2.0"
       },
       {
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cb3d4c365c96ecdcf2bc142227fc36c07f65d93b/medsam2/models/medsam2-image-encoder.onnx",

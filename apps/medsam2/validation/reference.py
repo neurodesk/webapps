@@ -2,7 +2,7 @@
 (MedSAM2_latest.pt, sam2.1_hiera_t512, fill_hole_area=0, bilinear 512x512).
 
 Usage:
-  MEDSAM2_DIR=/path/to/MedSAM2 python reference.py --checkpoint MedSAM2_latest.pt --image T1_head.nii.gz
+  MEDSAM2_DIR=/path/to/MedSAM2 python reference.py --checkpoint MedSAM2_latest.pt --image UPENN-GBM-00002_11_T1GD.nii.gz
 """
 import argparse
 import json
@@ -75,7 +75,7 @@ def main():
     predictor.fill_hole_area = 0
     predictor.eval()
 
-    def run_case(z0: int, z1: int, seed_z: int, box=None, points=None):
+    def run_case(z0: int, z1: int, seed_z: int, box=None, points=None, steps=None):
         tensors = make_tensors(z0, z1)
         key = seed_z - z0
         masks = {}
@@ -84,13 +84,28 @@ def main():
             for rev in (False, True):
                 if rev:
                     predictor.reset_state(state)
-                kwargs = {"inference_state": state, "frame_idx": key, "obj_id": 1}
-                if box is not None:
-                    kwargs["box"] = np.array(box, dtype=np.float32)
-                if points is not None:
-                    kwargs["points"] = np.array([[p[0], p[1]] for p in points], dtype=np.float32)
-                    kwargs["labels"] = np.array([p[2] for p in points], dtype=np.int32)
-                predictor.add_new_points_or_box(**kwargs)
+                if steps is not None:
+                    for idx_step, step in enumerate(steps):
+                        kwargs = {
+                            "inference_state": state,
+                            "frame_idx": key,
+                            "obj_id": 1,
+                            "clear_old_points": idx_step == 0,
+                        }
+                        if step.get("box") is not None:
+                            kwargs["box"] = np.array(step["box"], dtype=np.float32)
+                        if step.get("points") is not None:
+                            kwargs["points"] = np.array([[p[0], p[1]] for p in step["points"]], dtype=np.float32)
+                            kwargs["labels"] = np.array([p[2] for p in step["points"]], dtype=np.int32)
+                        predictor.add_new_points_or_box(**kwargs)
+                else:
+                    kwargs = {"inference_state": state, "frame_idx": key, "obj_id": 1}
+                    if box is not None:
+                        kwargs["box"] = np.array(box, dtype=np.float32)
+                    if points is not None:
+                        kwargs["points"] = np.array([[p[0], p[1]] for p in points], dtype=np.float32)
+                        kwargs["labels"] = np.array([p[2] for p in points], dtype=np.int32)
+                    predictor.add_new_points_or_box(**kwargs)
                 for idx, _, logits in predictor.propagate_in_video(state, reverse=rev):
                     masks[z0 + idx] = (logits[0, 0].cpu().numpy() > 0.0)
         return {str(z): {"area": int(masks[z].sum()), "runs": rle(masks[z])} for z in sorted(masks)}
@@ -98,13 +113,27 @@ def main():
     cases = [
         {
             "id": "axial-box-rolling-10",
-            "prompt": {"axis": "axial", "slice": 81, "box": [58, 73, 107, 136], "propagate": True, "range": [73, 82]},
-            "slices": run_case(73, 82, 81, box=[58, 73, 107, 136]),
+            "prompt": {"axis": "axial", "slice": 59, "box": [123, 106, 171, 140], "propagate": True, "range": [51, 60]},
+            "slices": run_case(51, 60, 59, box=[123, 106, 171, 140]),
         },
         {
             "id": "axial-point-5",
-            "prompt": {"axis": "axial", "slice": 80, "points": [[88, 115, 1]], "propagate": True, "range": [78, 82]},
-            "slices": run_case(78, 82, 80, points=[[88, 115, 1]]),
+            "prompt": {"axis": "axial", "slice": 59, "points": [[147, 123, 1]], "propagate": True, "range": [57, 61]},
+            "slices": run_case(57, 61, 59, points=[[147, 123, 1]]),
+        },
+        {
+            "id": "axial-click-refine-3",
+            "steps": [
+                {"axis": "axial", "slice": 59, "points": [[147, 123, 1]]},
+                {"axis": "axial", "slice": 59, "points": [[135, 118, 1]]},
+            ],
+            "range": [58, 60],
+            "slices": run_case(
+                58,
+                60,
+                59,
+                steps=[{"points": [[147, 123, 1]]}, {"points": [[135, 118, 1]]}],
+            ),
         },
     ]
 

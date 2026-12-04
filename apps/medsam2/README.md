@@ -9,11 +9,14 @@ Interactive 3D segmentation of MRI and CT scans in the browser using **MedSAM2**
    oriented to canonical RAS for consistent axial/coronal/sagittal slicing while keeping the
    native NIfTI grid and affine for output export.
 2. **Intensity windowing**: Auto 0.5–99.5% percentile for MRI or CT Hounsfield presets
-   (soft tissue, lung, bone, brain), scaled to `[0, 255]`, bilinearly resized to `512 × 512`,
-   replicated to 3 channels and ImageNet-normalized.
-3. **Interactive 2D prompting**: Clicking positive/negative points or dragging a bounding box on
-   a slice runs `medsam2-image-encoder.onnx` (cached per slice) and `medsam2-mask-decoder.onnx`
-   with SAM 2's dynamic stability fallback (`delta = 0.05`, `thresh = 0.98`).
+   (soft tissue, lung, bone, brain — auto-selected to CT soft tissue when Hounsfield units are
+   detected on load), scaled to `[0, 255]`, bilinearly resized to `512 × 512`, replicated to 3
+   channels and ImageNet-normalized.
+3. **Interactive 2D prompting**: Dragging a tight bounding box or clicking positive/negative
+   refinement points on a slice runs `medsam2-image-encoder.onnx` (cached per slice) and
+   `medsam2-mask-decoder.onnx` with SAM 2's dynamic stability fallback (`delta = 0.05`,
+   `thresh = 0.98`) and iterative low-resolution mask refinement (`has_mask_input = 1`) on
+   follow-up clicks.
 4. **3D memory propagation**: Clicking **Propagate in 3D** encodes the prompted slice with
    `medsam2-memory-encoder.onnx` (`binarize_mask_from_pts_for_mem_enc = true`), then propagates
    bidirectionally (`+slice` and `-slice`) using `medsam2-memory-attention.onnx` (up to 7 spatial
@@ -35,6 +38,6 @@ total model download and offline bundle size in half (168.0 MB → 84.3 MB; 2D c
 135.1 MB → 67.8 MB) while executing with full FP32 precision on both WebGPU and WebAssembly. Preprocessing uses bilinear
 resize to `512 × 512` and skips optional CUDA connected-component hole filling (`fill_hole_area = 0`),
 matching PyTorch CPU `SAM2VideoPredictor`. `validation/reference.json` stores PyTorch reference
-masks on `T1_head.nii.gz` (including a 10-slice rolling-memory box case and a single-point case),
-verified directly in the browser by `e2e/workflow.spec.js` (on both Linux WebAssembly and macOS
-Apple Metal WebGPU).
+masks on `UPENN-GBM-00002_11_T1GD.nii.gz` (including a 10-slice rolling-memory box case and a
+single-point case), verified directly in the browser by `e2e/workflow.spec.js` (on both Linux
+WebAssembly and macOS Apple Metal WebGPU).

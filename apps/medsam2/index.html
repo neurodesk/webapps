@@ -23,7 +23,7 @@
           </div>
           <div class="nd-field" id="windowField" hidden>
             <label for="windowPreset">Intensity window
-              <span class="nd-info-icon" tabindex="0" aria-label="About intensity window">i<span class="nd-info-tooltip">Auto scales MRI to the 0.5–99.5% intensity range. Pick a CT Hounsfield preset for CT scans.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About intensity window">i<span class="nd-info-tooltip">Auto scales MRI to the 0.5–99.5% intensity range. Hounsfield-unit CT scans automatically select CT soft tissue; pick another preset anytime.</span></span>
             </label>
             <select id="windowPreset"></select>
           </div>
@@ -48,8 +48,8 @@
             </div>
           </div>
           <div class="nd-field">
-            <span class="nd-viewer-label" id="toolLabel">Click adds
-              <span class="nd-info-icon" tabindex="0" aria-label="About prompts">i<span class="nd-info-tooltip">In Prompt view, click to add a point or drag to draw a box. Shift-click or right-click adds a negative point. Scroll or press [ and ] to change slices. Enter accepts, Escape clears and Ctrl+Z undoes.</span></span>
+            <span class="nd-viewer-label" id="toolLabel">Drag box, or click to add
+              <span class="nd-info-icon" tabindex="0" aria-label="About prompts">i<span class="nd-info-tooltip">In Prompt view, drag a tight box around the target first for best results, then click to refine (Shift-click or right-click adds a negative point). Scroll or press [ and ] to change slices. Enter accepts, Escape clears and Ctrl+Z undoes.</span></span>
             </span>
             <div class="nd-tool-group" role="group" aria-labelledby="toolLabel">
               <button id="positiveTool" class="nd-tool-btn" type="button" aria-pressed="true" disabled>Positive</button>
@@ -104,7 +104,7 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="promptCanvas" class="medsam2-canvas" aria-label="Interactive slice prompting. Click to add a point, drag to draw a box."></canvas>
+        <canvas id="promptCanvas" class="medsam2-canvas" aria-label="Interactive slice prompting. Drag to draw a bounding box, or click to add refinement points."></canvas>
         <canvas id="gl1" hidden></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a NIfTI or DICOM scan anywhere, or choose an example.</p>
         <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
@@ -123,10 +123,10 @@
     <template id="aboutContent">
       <p>Interactive 3D segmentation of MRI and CT scans in the browser using
         <strong>MedSAM2</strong> (<code>sam2.1_hiera_t512</code>, Ma et al. 2025), fine-tuned from
-        Meta's Segment Anything Model 2.1. Click positive/negative points or drag a bounding box on
-        any axial, coronal or sagittal slice in <strong>Prompt</strong> view to preview the 2D mask,
-        then click <strong>Propagate in 3D</strong> to track the structure bidirectionally through
-        the volume using SAM 2's memory encoder and memory attention.</p>
+        Meta's Segment Anything Model 2.1. Drag a tight bounding box or click positive/negative
+        refinement points on any axial, coronal or sagittal slice in <strong>Prompt</strong> view to
+        preview the 2D mask, then click <strong>Propagate in 3D</strong> to track the structure
+        bidirectionally through the volume using SAM 2's memory encoder and memory attention.</p>
       <p>Accepted objects are saved on the original NIfTI voxel grid and affine alongside a
         volumetric TSV table (voxel count, volume in mm³ and mL, centroid and bounding box). Switch
         to <strong>3-Plane</strong> or <strong>3D</strong> to inspect in NiiVue, or click

@@ -1,15 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  assessPreviewMask,
   boxFromCorners,
+  canRefineFromPending,
+  clampMaskInput,
   clickPixel,
   commitObject3D,
   decoderInputs,
+  exampleViewOptions,
   maskIou,
   measureObjects3D,
   objectsTsv,
   parsePrompts,
+  previewStatusMessage,
+  promptsEqual,
   reconcileObjectsFromLabels,
+  resolvePropagationMaskInput,
   selectMaskAndPtr,
   stabilityScore,
   thresholdMask,
@@ -132,4 +139,106 @@ test("parsePrompts validates axes, slice bounds, points, boxes and ranges", () =
   assert.equal(maskIou(thresholdMask(Float32Array.of(1, -1)), Uint8Array.of(1, 0)), 1);
   assert.equal(labelColour(1).length, 3);
   assert.equal(overlayRgba({ labels: Uint8Array.of(0, 1), width: 2, height: 1, opacity: 0.5 }).length, 8);
+});
+
+test("assessPreviewMask flags empty, low-confidence, tiny and fragmented previews without false positives", () => {
+  // Clean single 6x6 block (36 px, high IoU) -> no warning
+  const clean = new Uint8Array(20 * 20);
+  for (let y = 2; y < 8; y++) for (let x = 2; x < 8; x++) clean[y * 20 + x] = 1;
+  const cleanRes = assessPreviewMask(clean, 20, 20, 0.86);
+  assert.equal(cleanRes.pixels, 36);
+  assert.equal(cleanRes.components, 1);
+  assert.equal(cleanRes.largestFraction, 1);
+  assert.equal(cleanRes.warning, null);
+
+  // One big block (36 px) + 3 tiny 1-px specks -> 4 components but largestFraction = 36/39 = 0.92 >= 0.75 -> no warning
+  const cleanPlusSpecks = Uint8Array.from(clean);
+  cleanPlusSpecks[0] = 1;
+  cleanPlusSpecks[19] = 1;
+  cleanPlusSpecks[399] = 1;
+  assert.equal(assessPreviewMask(cleanPlusSpecks, 20, 20, 0.84).warning, null);
+
+  // Empty mask
+  assert.equal(assessPreviewMask(new Uint8Array(100), 10, 10, 0.0).warning, "empty");
+
+  // Low predicted IoU
+  assert.equal(assessPreviewMask(clean, 20, 20, 0.22).warning, "low-confidence");
+
+  // Tiny speck (< 20 px)
+  const tiny = new Uint8Array(100);
+  tiny.fill(1, 0, 8);
+  assert.equal(assessPreviewMask(tiny, 10, 10, 0.75).warning, "tiny");
+
+  // Fragmented (>= 4 components, largest < 75% of total)
+  const frag = new Uint8Array(20 * 20);
+  for (let k = 0; k < 4; k++) {
+    const x0 = k * 5;
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) frag[dy * 20 + x0 + dx] = 1;
+  }
+  const fragRes = assessPreviewMask(frag, 20, 20, 0.75);
+  assert.equal(fragRes.components, 4);
+  assert.equal(fragRes.largestFraction, 0.25);
+  assert.equal(fragRes.warning, "fragmented");
+});
+
+test("clampMaskInput clamps NO_OBJ_SCORE (-1024), large logits and non-finite values to [-32, 32]", () => {
+  const clamped = clampMaskInput(Float32Array.of(-1024, -32, -1.5, 0, 12.5, 50, NaN, Infinity, -Infinity));
+  assert.deepEqual([...clamped], [-32, -32, -1.5, 0, 12.5, 32, 0, 0, 0]);
+});
+
+test("refinement and propagation prior helpers guard against redraw, undo, failed decode and slice races", () => {
+  const priorA = Float32Array.of(1, 2);
+  const priorB = Float32Array.of(3, 4);
+  const box1 = { box: [10, 10, 50, 50], points: [] };
+  const box1Pt1 = { box: [10, 10, 50, 50], points: [[25, 25, 1]] };
+  const box1Pt2 = { box: [10, 10, 50, 50], points: [[25, 25, 1], [30, 30, 0]] };
+  const box2Pt1 = { box: [12, 12, 60, 60], points: [[25, 25, 1]] };
+  const pending = {
+    sliceKey: "1:axial:0:59",
+    prompt: box1Pt1,
+    lowResLogits: priorB,
+    maskInputUsed: priorA,
+  };
+
+  assert.equal(promptsEqual(box1Pt1, structuredClone(box1Pt1)), true);
+  assert.equal(promptsEqual(box1Pt1, box1Pt2), false);
+  assert.equal(promptsEqual(box1Pt1, box2Pt1), false);
+
+  // Valid refinement: same sliceKey, unchanged box, strict point extension
+  assert.equal(canRefineFromPending(pending, "1:axial:0:59", box1Pt2), true);
+  // Invalid refinement: changed box, wrong slice, undo (fewer points), or identical prompt
+  assert.equal(canRefineFromPending(pending, "1:axial:0:59", box2Pt1), false);
+  assert.equal(canRefineFromPending(pending, "1:axial:0:60", box1Pt2), false);
+  assert.equal(canRefineFromPending(pending, "1:axial:0:59", box1), false);
+  assert.equal(canRefineFromPending(pending, "1:axial:0:59", box1Pt1), false);
+
+  // Propagation replay: exact prompt match -> maskInputUsed (priorA)
+  assert.equal(resolvePropagationMaskInput(pending, "1:axial:0:59", box1Pt1), priorA);
+  // Propagation after uncompleted/cancelled follow-up click -> latest logits on frame (priorB)
+  assert.equal(resolvePropagationMaskInput(pending, "1:axial:0:59", box1Pt2), priorB);
+  // Propagation after redraw or incompatible prompt -> null (decode fresh)
+  assert.equal(resolvePropagationMaskInput(pending, "1:axial:0:59", box2Pt1), null);
+  assert.equal(resolvePropagationMaskInput(pending, "1:axial:0:60", box1Pt1), null);
+});
+
+test("exampleViewOptions and previewStatusMessage format example defaults and box-aware warnings", () => {
+  assert.deepEqual(exampleViewOptions({
+    automation: {
+      parameters: {
+        window: "ct-soft",
+        prompts: '[{"axis":"sagittal","slice":15,"box":[1,2,3,4]}]',
+      },
+    },
+  }), { windowPreset: "ct-soft", initialAxis: "sagittal", initialSlice: 15 });
+  assert.deepEqual(exampleViewOptions({ automation: { parameters: { window: "unknown", prompts: "bad-json" } } }), {
+    windowPreset: null,
+    initialAxis: "axial",
+    initialSlice: null,
+  });
+
+  assert.match(previewStatusMessage(59, 0.86, { warning: null }, { box: [1, 2, 3, 4], points: [] }), /Slice 60 preview ready \(IoU 0\.86\)/);
+  assert.match(previewStatusMessage(59, 0.0, { warning: "empty" }, { box: null, points: [[1, 1, 1]] }), /drag a tight box/);
+  assert.match(previewStatusMessage(59, 0.0, { warning: "empty" }, { box: [1, 2, 3, 4], points: [] }), /adjust the box/);
+  assert.match(previewStatusMessage(59, 0.22, { warning: "low-confidence" }, { box: null, points: [[1, 1, 1]] }), /low confidence.*drag a tight box/);
+  assert.match(previewStatusMessage(59, 0.75, { warning: "fragmented" }, { box: [1, 2, 3, 4], points: [] }), /fragmented mask.*tighter box/);
 });

@@ -14,6 +14,7 @@ import {
   sliceToEncoderTensor,
 } from "./volume.js";
 import {
+  clampMaskInput,
   decoderInputs,
   selectMaskAndPtr,
   thresholdMask,
@@ -30,6 +31,7 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
 const MAX_CACHED_SLICES = 48;
 const EMPTY_MASK_INPUT = new Float32Array(LOW_RES_SIZE * LOW_RES_SIZE);
 const NO_MASK_INPUT = Float32Array.of(0);
+const HAS_MASK_INPUT = Float32Array.of(1);
 const EMPTY_PTS = Float32Array.of(0, 0);
 const EMPTY_LBL = Int32Array.of(-1);
 
@@ -345,16 +347,18 @@ async function encodeSlice(sliceKey, sliceUint8, width, height, { pinKey = null,
   return { entry, cacheHit: false, encodeMs };
 }
 
-async function runDecoder(imageEmbed, enc, coords, labels, count, multimaskOutput) {
+async function runDecoder(imageEmbed, enc, coords, labels, count, multimaskOutput, maskInput = null) {
   const started = performance.now();
+  const hasPriorMask = maskInput instanceof Float32Array && maskInput.length === LOW_RES_SIZE * LOW_RES_SIZE;
+  const clampedMask = hasPriorMask ? clampMaskInput(maskInput) : EMPTY_MASK_INPUT;
   const feeds = {
     image_embed: new ort.Tensor("float32", imageEmbed, [1, 256, 32, 32]),
     high_res_0: new ort.Tensor("float32", enc.highRes0, [1, 32, 128, 128]),
     high_res_1: new ort.Tensor("float32", enc.highRes1, [1, 64, 64, 64]),
     point_coords: new ort.Tensor("float32", coords, [1, count, 2]),
     point_labels: new ort.Tensor("int32", labels, [1, count]),
-    mask_input: new ort.Tensor("float32", EMPTY_MASK_INPUT, [1, 1, LOW_RES_SIZE, LOW_RES_SIZE]),
-    has_mask_input: new ort.Tensor("float32", NO_MASK_INPUT, [1]),
+    mask_input: new ort.Tensor("float32", clampedMask, [1, 1, LOW_RES_SIZE, LOW_RES_SIZE]),
+    has_mask_input: new ort.Tensor("float32", hasPriorMask ? HAS_MASK_INPUT : NO_MASK_INPUT, [1]),
   };
   let out;
   try {
@@ -474,7 +478,7 @@ async function handlePreencode({ id, slices, width, height, backend, pinKey, onl
   self.postMessage({ type: "preencoded", id, encoded, preempted: false });
 }
 
-async function handleDecodeSlice({ id, sliceKey, sliceUint8, prompt, width, height, backend }, signal) {
+async function handleDecodeSlice({ id, sliceKey, sliceUint8, prompt, width, height, backend, maskInput = null }, signal) {
   flushBufferedLogs();
   const used = await ensure2DSessions(backend, { silent: false, signal });
   await yieldToMessages();
@@ -488,7 +492,8 @@ async function handleDecodeSlice({ id, sliceKey, sliceUint8, prompt, width, heig
   await yieldToMessages();
   signal.throwIfAborted();
   const { coords, labels, count } = decoderInputs(prompt, width, height);
-  const decoded = await runDecoder(enc.imageEmbedNoMem, enc, coords, labels, count, useMultimaskForPrompt(prompt));
+  const refined = maskInput instanceof Float32Array && maskInput.length === LOW_RES_SIZE * LOW_RES_SIZE;
+  const decoded = await runDecoder(enc.imageEmbedNoMem, enc, coords, labels, count, useMultimaskForPrompt(prompt), maskInput);
   await yieldToMessages();
   signal.throwIfAborted();
   const resized = bilinearResize2D(decoded.lowResLogits, LOW_RES_SIZE, LOW_RES_SIZE, width, height);
@@ -496,19 +501,22 @@ async function handleDecodeSlice({ id, sliceKey, sliceUint8, prompt, width, heig
   const totalMs = performance.now() - started;
   const seconds = totalMs / 1000;
   const encodeNote = cacheHit ? "cache hit" : `encode ${encodeMs.toFixed(0)} ms`;
-  log(`Slice decoded (${encodeNote}, decode ${decoded.decodeMs.toFixed(0)} ms, total ${totalMs.toFixed(0)} ms)`);
+  const refineNote = refined ? ", refined" : "";
+  log(`Slice decoded (${encodeNote}, decode ${decoded.decodeMs.toFixed(0)} ms${refineNote}, total ${totalMs.toFixed(0)} ms)`);
   self.postMessage({
     type: "decoded",
     id,
     backend: encoderBackend ?? used,
     seconds,
     cacheHit,
+    refined,
     timings: { encodeMs, decodeMs: decoded.decodeMs, totalMs },
     mask,
+    lowResLogits: decoded.lowResLogits,
     score: decoded.score,
     token: decoded.token,
     objScore: decoded.objScore,
-  }, [mask.buffer]);
+  }, [mask.buffer, decoded.lowResLogits.buffer]);
 }
 
 async function handlePropagate({
@@ -521,6 +529,7 @@ async function handlePropagate({
   rangeMax,
   slicesUint8,
   prompt,
+  maskInput = null,
   width,
   height,
   backend,
@@ -555,7 +564,7 @@ async function handlePropagate({
 
   const keyEnc = keyEncRes.entry;
   const { coords, labels, count } = decoderInputs(prompt, width, height);
-  const init = await runDecoder(keyEnc.imageEmbedNoMem, keyEnc, coords, labels, count, useMultimaskForPrompt(prompt));
+  const init = await runDecoder(keyEnc.imageEmbedNoMem, keyEnc, coords, labels, count, useMultimaskForPrompt(prompt), maskInput);
   totalDecodeMs += init.decodeMs;
   await yieldToMessages();
   signal.throwIfAborted();

@@ -1,21 +1,42 @@
 [
   {
-    "id": "t1-head",
-    "label": "T1-weighted head MRI",
-    "description": "A 166 × 210 × 160 structural T1-weighted head MRI (1 mm isotropic) for interactive 3D segmentation.",
-    "expectedResult": "Click or drag a box on a brain structure in one slice, then propagate in 3D to produce a NIfTI label mask and volume table.",
+    "id": "upenn-gbm-t1c",
+    "label": "Glioblastoma T1c MRI (UPENN-GBM)",
+    "description": "Preoperative skull-stripped post-contrast T1 MRI (240 × 240 × 155, 1 mm) with a ring-enhancing glioblastoma from UPENN-GBM (CC BY 4.0).",
+    "expectedResult": "Drag a tight box around the enhancing tumour on axial slice 60, refine with clicks if needed, then propagate in 3D to produce a NIfTI label mask and volume table.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
-        "sha256": "58220b40d179b7a93dd3ce231dd7afaa39989c75658b2b8e4c2f34abf8f16416",
-        "bytes": 5176902
+        "name": "UPENN-GBM-00002_11_T1GD.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cddf84f3c1decfa10ed3b750648fc062911c4223/gliomoda/examples/UPENN-GBM-00002_11/UPENN-GBM-00002_11_T1GD.nii.gz",
+        "sha256": "462062c55658b10cd28d50a8e09c76704ff6c3b33d69c234db4953c1ec6f87a0",
+        "bytes": 2151118
       }
     ],
     "automation": {
       "parameters": {
-        "prompts": "[{\"axis\":\"axial\",\"slice\":80,\"box\":[58,73,107,136],\"propagate\":true,\"range\":[78,82]}]"
+        "prompts": "[{\"axis\":\"axial\",\"slice\":59,\"box\":[123,106,171,140],\"propagate\":true,\"range\":[57,61]}]"
+      }
+    }
+  },
+  {
+    "id": "ct-abdomen",
+    "label": "CT abdomen (3 mm)",
+    "description": "De-identified abdominal CT scan (122 × 101 × 30, 3 mm) from TotalSegmentator (Apache-2.0).",
+    "expectedResult": "Drag a box or click the liver, a kidney or a vertebra on axial slice 16 (CT soft-tissue window applied automatically), then propagate in 3D to produce a NIfTI label mask and volume table.",
+    "files": [
+      {
+        "role": "image",
+        "name": "example_ct_sm.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6173981d93715333a83cd270165e7636b031276d/totalsegmentator/examples/example_ct_sm.nii.gz",
+        "sha256": "e50c00b2914e2cac0aaee8e7f3b5f57d44d9f21bfd5c0577271c54c0cb49e9fb",
+        "bytes": 483312
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "window": "ct-soft",
+        "prompts": "[{\"axis\":\"axial\",\"slice\":15,\"box\":[48,16,108,75],\"propagate\":true,\"range\":[13,17]}]"
       }
     }
   }

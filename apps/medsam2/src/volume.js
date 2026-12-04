@@ -105,6 +105,39 @@ function sortedPercentile(sorted, q) {
 }
 
 /**
+ * Detects whether a newly loaded volume looks like a Hounsfield-unit CT scan by checking for
+ * both an air-HU band ([-1150, -850]) and a soft-tissue band ([-150, 300]) without broad
+ * sub-air negative intensities (which reject signed phase MRI while ignoring <-4096 padding).
+ */
+export function detectDefaultWindowPreset(data) {
+  let valid = 0;
+  let airHu = 0;
+  let softHu = 0;
+  let belowAir = 0;
+  let maxValid = -Infinity;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (!Number.isFinite(v) || v < -4096) continue;
+    valid++;
+    if (v > maxValid) maxValid = v;
+    if (v < -1150) belowAir++;
+    else if (v <= -850) airHu++;
+    else if (v >= -150 && v <= 300) softHu++;
+  }
+  if (
+    valid > 0
+    && maxValid >= 100
+    && maxValid <= 32768
+    && airHu / valid >= 0.01
+    && softHu / valid >= 0.01
+    && belowAir / valid < 0.05
+  ) {
+    return "ct-soft";
+  }
+  return "auto";
+}
+
+/**
  * Computes [lo, hi] intensity window:
  * - "auto": exact 0.5th and 99.5th percentile over positive voxels (matching numpy.percentile),
  *   falling back to all finite voxels when none are positive

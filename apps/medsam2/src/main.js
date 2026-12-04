@@ -21,9 +21,10 @@ import { orientToRAS } from "@neurodesk/webapp-components/volume";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
 import workerUrl from "./worker.js?worker&url";
-import { APP, MODEL, WINDOW_PRESETS } from "./config.js";
+import { APP, AXES, MODEL, WINDOW_PRESETS } from "./config.js";
 import {
   computeWindow,
+  detectDefaultWindowPreset,
   exportLabelsNifti,
   extractLabelSlice,
   extractSliceUint8,
@@ -32,14 +33,19 @@ import {
   toNativeLabels,
 } from "./volume.js";
 import {
+  assessPreviewMask,
   boxFromCorners,
+  canRefineFromPending,
   clickPixel,
   commitObject3D,
+  exampleViewOptions,
   hasPrompt,
   measureObjects3D,
   objectsTsv,
   parsePrompts,
+  previewStatusMessage,
   reconcileObjectsFromLabels,
+  resolvePropagationMaskInput,
   uncommitObject,
 } from "./segmentation.js";
 import { greyRgba, overlayRgba } from "./display.js";
@@ -763,15 +769,29 @@ function finish(operation) {
 // ---------------------------------------------------------------------------------------------
 // Volume loading (NIfTI or DICOM).
 
-async function activateSeries(file, signal) {
+function clearPreviewStatus() {
+  if (!volume) return;
+  $("statusText").textContent = "Ready · drag a box around a structure or click to prompt";
+  $("statusText").classList.remove("error");
+}
+
+async function activateSeries(file, signal, { windowPreset = null, initialAxis = "axial", initialSlice = null } = {}) {
   const parsed = await readNifti3D(file.name, await file.arrayBuffer());
   signal?.throwIfAborted();
   sourceFile = file;
   volume = parsed;
-  intensityWindow = computeWindow(volume.data, $("windowPreset").value);
-  axis = "axial";
+  const detectedPreset = detectDefaultWindowPreset(volume.data);
+  const chosenPreset = windowPreset && WINDOW_PRESETS.some((p) => p.id === windowPreset)
+    ? windowPreset
+    : detectedPreset;
+  $("windowPreset").value = chosenPreset;
+  intensityWindow = computeWindow(volume.data, chosenPreset);
+  axis = AXES.includes(initialAxis) ? initialAxis : "axial";
   $("axisSelect").value = axis;
-  currentSlice = Math.floor(geom().depth / 2);
+  const { depth } = geom();
+  currentSlice = Number.isInteger(initialSlice) && initialSlice >= 0 && initialSlice < depth
+    ? initialSlice
+    : Math.floor(depth / 2);
   resetSession();
   if (worker) worker.postMessage({ type: "clearCache", id: ++messageId });
   labels = new Uint8Array(volume.data.length);
@@ -788,12 +808,13 @@ async function activateSeries(file, signal) {
   refreshOverlay();
   drawPromptCanvas();
   if (activeView !== "prompt") await syncNiivue();
-  status(`${file.name} loaded · click or drag a box on any slice to prompt`);
-  log.log(`${file.name}: RAS ${nx} × ${ny} × ${nz}, spacing ${px}×${py}×${pz} mm, window [${intensityWindow.lo.toFixed(1)}, ${intensityWindow.hi.toFixed(1)}]`, "info", "analysis");
+  const windowNote = chosenPreset === "ct-soft" ? " (CT soft-tissue window)" : "";
+  status(`${file.name} loaded${windowNote} · drag a box around a structure or click to prompt`);
+  log.log(`${file.name}: RAS ${nx} × ${ny} × ${nz}, spacing ${px}×${py}×${pz} mm, window ${chosenPreset} [${intensityWindow.lo.toFixed(1)}, ${intensityWindow.hi.toFixed(1)}]`, "info", "analysis");
   schedulePreencode(PREENCODE_INITIAL_MS);
 }
 
-async function loadFiles(filesPromise, signal) {
+async function loadFiles(filesPromise, signal, options = {}) {
   const operation = begin("Reading scan and converting DICOM if needed…", signal);
   cancelPreencode();
   loading = operation.controller;
@@ -813,7 +834,7 @@ async function loadFiles(filesPromise, signal) {
     seriesList = niftis;
     $("seriesSelect").replaceChildren(...seriesList.map((f, i) => new Option(f.name, String(i))));
     $("seriesField").hidden = seriesList.length < 2;
-    await activateSeries(seriesList[0], current);
+    await activateSeries(seriesList[0], current, options);
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: rawFiles } }));
     progress.setProgress(0);
     loadedOk = true;
@@ -831,17 +852,20 @@ function windowKey() {
   return `${intensityWindow.lo.toFixed(3)}:${intensityWindow.hi.toFixed(3)}`;
 }
 
-function promptChanged(requestedBackend = $("backend").value, externalSignal = null) {
+function promptChanged(requestedBackend = $("backend").value, externalSignal = null, { refine = false } = {}) {
   const version = ++promptVersion;
   const gen = volumeGeneration;
   pending3D = null;
+  if (!refine) pending = null;
   if (!hasPrompt(prompt) || !volume) {
     pending = null;
     refreshOverlay();
     drawPromptCanvas();
+    clearPreviewStatus();
     updateControls();
     return Promise.resolve(null);
   }
+  refreshOverlay();
   drawPromptCanvas();
   const snapshot = structuredClone(prompt);
   const targetAxis = axis;
@@ -871,33 +895,45 @@ function promptChanged(requestedBackend = $("backend").value, externalSignal = n
         progress.reset(volume ? "Ready" : undefined);
         return null;
       }
+      const baseMaskInput = refine && canRefineFromPending(pending, sliceKey, snapshot)
+        ? pending.lowResLogits
+        : null;
+      const workerMaskInput = baseMaskInput ? Float32Array.from(baseMaskInput) : null;
+      const transfers = workerMaskInput ? [sliceU8.buffer, workerMaskInput.buffer] : [sliceU8.buffer];
       const result = await callWorker({
         type: "decode",
         sliceKey,
         sliceUint8: sliceU8,
         prompt: snapshot,
+        maskInput: workerMaskInput,
         width,
         height,
         backend,
-      }, [sliceU8.buffer], controller.signal);
+      }, transfers, controller.signal);
       if (version !== promptVersion || gen !== volumeGeneration || !volume || controller.signal.aborted) {
         progress.reset(volume ? "Ready" : undefined);
         return null;
       }
-      progress.end(`Slice ${targetSlice + 1} segmented (${result.seconds.toFixed(1)} s) · propagate in 3D or accept`);
+      const assessment = assessPreviewMask(result.mask, width, height, result.score);
+      const previewMessage = previewStatusMessage(targetSlice, result.score, assessment, snapshot);
+      progress.end(previewMessage);
       pending = {
         axis: targetAxis,
         slice: targetSlice,
+        sliceKey,
         mask: result.mask,
+        lowResLogits: result.lowResLogits,
+        maskInputUsed: baseMaskInput,
         score: result.score,
         token: result.token,
         objScore: result.objScore,
         backend: result.backend,
         prompt: snapshot,
+        assessment,
       };
       refreshOverlay();
       drawPromptCanvas();
-      status(`Slice ${targetSlice + 1} preview ready (IoU ${result.score.toFixed(2)}) · click Propagate in 3D or Accept`);
+      status(previewMessage);
       return pending;
     } finally {
       externalSignal?.removeEventListener("abort", onExternalAbort);
@@ -928,8 +964,8 @@ async function propagate3D(signal, {
   range = null,
   stopOnEmpty = $("stopOnEmpty").checked,
 } = {}) {
+  while (decoding) await decoding.catch(() => null);
   if (!volume || !hasPrompt(prompt)) throw new Error("Add at least one point or box on a slice before propagating in 3D.");
-  if (decoding) await decoding.catch(() => null);
   const { width, height, depth } = geom();
   const maxPerSide = Math.max(0, Math.round(Number($("maxRange").value) || 0));
   const rangeMin = range ? range[0] : (maxPerSide > 0 ? Math.max(0, currentSlice - maxPerSide) : 0);
@@ -937,6 +973,9 @@ async function propagate3D(signal, {
   const keySlice = currentSlice;
   const targetAxis = axis;
   const snapshot = structuredClone(prompt);
+  const winKey = windowKey();
+  const pinKey = `${volumeGeneration}:${targetAxis}:${winKey}:${keySlice}`;
+  const baseMaskInput = resolvePropagationMaskInput(pending, pinKey, snapshot);
 
   const operation = begin(`Propagating in 3D across slices ${rangeMin + 1}–${rangeMax + 1}…`, signal);
   if (preencodeTimer !== null) {
@@ -957,6 +996,8 @@ async function propagate3D(signal, {
       slicesUint8.push(u8);
       transfers.push(u8.buffer);
     }
+    const workerMaskInput = baseMaskInput ? Float32Array.from(baseMaskInput) : null;
+    if (workerMaskInput) transfers.push(workerMaskInput.buffer);
     const masks = new Map();
     const id = messageId + 1;
     activePropagationMasks = { id, masks };
@@ -964,12 +1005,13 @@ async function propagate3D(signal, {
       type: "propagate",
       volumeId: volumeGeneration,
       axis: targetAxis,
-      windowKey: windowKey(),
+      windowKey: winKey,
       keySlice,
       rangeMin,
       rangeMax,
       slicesUint8,
       prompt: snapshot,
+      maskInput: workerMaskInput,
       width,
       height,
       backend,
@@ -1041,9 +1083,11 @@ async function accept() {
 }
 
 function clearPrompt() {
+  const hadCandidate = Boolean(hasPrompt(prompt) || pending || pending3D);
   resetPrompt();
   refreshOverlay();
   drawPromptCanvas();
+  if (hadCandidate) clearPreviewStatus();
   updateControls();
 }
 
@@ -1079,7 +1123,11 @@ function setSlice(nextSlice) {
   const clamped = Math.max(0, Math.min(depth - 1, nextSlice));
   if (clamped === currentSlice) return;
   currentSlice = clamped;
-  if (!pending3D) resetPrompt();
+  if (!pending3D) {
+    const hadCandidate = Boolean(hasPrompt(prompt) || pending);
+    resetPrompt();
+    if (hadCandidate) clearPreviewStatus();
+  }
   refreshBase();
   refreshOverlay();
   drawPromptCanvas();
@@ -1136,7 +1184,7 @@ promptCanvas.addEventListener("pointerup", (event) => {
   if (pixel) {
     prompt.points.push([pixel[0], pixel[1], negative || negativeTool ? 0 : 1]);
     promptOrder.push("point");
-    void promptChanged();
+    void promptChanged($("backend").value, null, { refine: true });
   }
 });
 promptCanvas.addEventListener("pointercancel", () => {
@@ -1147,10 +1195,12 @@ promptCanvas.addEventListener("pointercancel", () => {
 $("axisSelect").addEventListener("change", () => {
   axis = $("axisSelect").value;
   currentSlice = Math.floor(geom().depth / 2);
+  const hadCandidate = Boolean(hasPrompt(prompt) || pending || pending3D);
   resetPrompt();
   refreshBase();
   refreshOverlay();
   drawPromptCanvas();
+  if (hadCandidate) clearPreviewStatus();
   updateControls();
   cancelPreencode();
   schedulePreencode(PREENCODE_INITIAL_MS);
@@ -1163,6 +1213,7 @@ $("windowPreset").addEventListener("change", () => {
   refreshBase();
   refreshOverlay();
   drawPromptCanvas();
+  updateControls();
   status(`Window set to [${intensityWindow.lo.toFixed(1)}, ${intensityWindow.hi.toFixed(1)}]`);
   cancelPreencode();
   schedulePreencode(PREENCODE_INITIAL_MS);
@@ -1231,10 +1282,14 @@ bindFileDrop($("dropZone"), importFiles);
 const exampleControl = createExampleSelector({
   examples,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
+    if (activeView !== "prompt" && !editing) {
+      activeView = "prompt";
+      toolbar.setActive("prompt");
+    }
+    await loadFiles(Promise.resolve(files), signal, exampleViewOptions(example));
     assertCurrent();
   },
 });
@@ -1251,11 +1306,9 @@ const automation = registerAppAutomation({
       automating = true;
       cancelPreencode();
       try {
-        await loadFiles(Promise.resolve(inputs.image), signal);
-        if (parameters.window) {
-          $("windowPreset").value = parameters.window;
-          intensityWindow = computeWindow(volume.data, parameters.window);
-        }
+        await loadFiles(Promise.resolve(inputs.image), signal, {
+          windowPreset: parameters.window ?? null,
+        });
         const prompts = parsePrompts(parameters.prompts, volume.dims);
         const backend = parameters.backend ?? "auto";
         for (const item of prompts) {

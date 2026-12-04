@@ -3113,6 +3113,15 @@ apps:
         title: ONNX Runtime Web
         reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
         url: https://onnxruntime.ai
+      - group: Example data
+        title: UPENN-GBM
+        reference: "Bakas S, Sako C, Akbari H, et al. The University of Pennsylvania glioblastoma (UPenn-GBM) cohort: advanced MRI, clinical, genomics, & radiomics. Scientific Data. 2022;9:453."
+        doi: 10.1038/s41597-022-01560-7
+      - group: Example data
+        title: TotalSegmentator
+        reference: "Wasserthal J, Breit HC, Meyer MT, Pradella M, Hinck D, Sauter AW, Heye T, Boll DT, Cyriac J, Yang S, Bach M, Segeroth M. TotalSegmentator: Robust Segmentation of 104 Anatomic Structures in CT Images. Radiology: Artificial Intelligence. 2023;5(5):e230024."
+        doi: 10.1148/ryai.230024
+        code: https://github.com/wasserth/TotalSegmentator
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
