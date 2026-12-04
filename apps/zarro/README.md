@@ -7,11 +7,13 @@ complete dataset.
 
 ## Features
 
-- The source menu offers **DANDI Archive** search, curated **NextBrain human
-  hemisphere** OME-Zarr v3 volumes (the microscopic ~8 µm Case 1 Block 33
-  Hippocampus & Thalamus tissue block plus all five 0.2 mm whole hemispheres
-  with aligned true-colour 3D H&E, LFB histology, ex vivo MRI, and NGFF 0.5
-  anatomical labels hosted on Hugging Face), and direct OME-Zarr URLs.
+- The source menu offers **DANDI Archive** search, the complete curated
+  **NextBrain human hemisphere** OME-Zarr v3 archive hosted on Hugging Face
+  (the 0.2 mm 3D probabilistic atlas with argmax labels, all five 0.2 mm whole
+  hemispheres with aligned H&E, LFB, ex vivo PD MRI and 333-region NGFF 0.5
+  labels, five 0.4 mm ex vivo T2-weighted MRI scans, all 215 microscopic ~8 µm
+  tissue blocks across Cases 1–5, and 212 3D RGB block-face photograph volumes),
+  and direct OME-Zarr URLs.
 - True-colour 3-channel `uint8` RGB OME-Zarr v3 stores (`omero.channels` R/G/B,
   `rdefs.model: "color"`) and NGFF 0.5 `image-label` volumes render in colour
   (RGB or LUT colours) in the NVSlide axial-focus layout, fall back to luminance

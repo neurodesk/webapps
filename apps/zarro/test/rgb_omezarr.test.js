@@ -18,9 +18,12 @@ import {
 } from '../src/stain_layers.ts'
 import {
   allNextbrainStoreUrls,
+  nextbrainGroupForSubject,
+  nextbrainGroups,
   nextbrainStoreUrl,
   nextbrainSubjectForStoreUrl,
   nextbrainSubjects,
+  nextbrainSubjectsInGroup,
   nextbrainViewerLayers,
 } from '../src/nextbrain_catalog.ts'
 
@@ -324,26 +327,56 @@ test('VolumeRgbPlaneSource computes anisotropic downsample on 2D-in-plane pyrami
   )
 })
 
-test('nextbrain catalog builds pinned URLs, 4 viewer layers, and matches index.html options', () => {
+test('nextbrain catalog builds pinned URLs, grouped specimens, and matches index.html options', () => {
+  const groups = nextbrainGroups()
+  assert.deepEqual(groups.map((g) => g.id), ['featured', 'sub-01', 'sub-02', 'sub-03', 'sub-04', 'sub-05'])
+
+  const featured = nextbrainSubjectsInGroup('featured')
+  assert.equal(featured.length, 7)
+  assert.equal(featured[0]?.id, 'sub-01-block-33')
+  assert.equal(featured[1]?.id, 'atlas-3d')
+
   const subjects = nextbrainSubjects()
-  assert.equal(subjects.length, 6)
-  assert.equal(subjects[0]?.id, 'sub-01-block-33')
+  assert.equal(subjects.length, 438)
+  assert.equal(allNextbrainStoreUrls().length, 1099)
+
   const blockLayers = nextbrainViewerLayers('sub-01-block-33')
   assert.deepEqual(blockLayers.map((layer) => layer.id), ['aparc', 'PD', 'LFB', 'HE'])
   assert.match(blockLayers[0].storeUrl, /sub-01-block-33_stain-HE\.ome\.zarr\/labels\/aparc\/$/)
   assert.equal(nextbrainSubjectForStoreUrl(blockLayers[3].storeUrl), 'sub-01-block-33')
+
+  const atlasLayers = nextbrainViewerLayers('atlas-3d')
+  assert.deepEqual(atlasLayers.map((layer) => layer.id), ['aparc', 'probRGB'])
+  assert.equal(nextbrainSubjectForStoreUrl(atlasLayers[1].storeUrl), 'atlas-3d')
+  assert.equal(nextbrainGroupForSubject('atlas-3d'), 'featured')
+
+  const t2Layers = nextbrainViewerLayers('sub-01-t2w')
+  assert.deepEqual(t2Layers.map((layer) => layer.id), ['T2w'])
+  assert.equal(nextbrainGroupForSubject('sub-01-t2w'), 'sub-01')
+
+  const bfLayers = nextbrainViewerLayers('sub-05-blockface-B5.1')
+  assert.deepEqual(bfLayers.map((layer) => layer.id), ['BF'])
+  assert.equal(nextbrainGroupForSubject('sub-05-blockface-B5.1'), 'sub-05')
+
+  const hrBlockLayers = nextbrainViewerLayers('sub-04-block-32')
+  assert.deepEqual(hrBlockLayers.map((layer) => layer.id), ['aparc', 'PD', 'LFB', 'HE'])
+  assert.equal(nextbrainGroupForSubject('sub-04-block-32'), 'sub-04')
 
   const layers = nextbrainViewerLayers('sub-01')
   assert.deepEqual(layers.map((layer) => layer.id), ['aparc', 'PD', 'LFB', 'HE'])
   assert.match(layers[0].storeUrl, /sub-01_stain-HE\.ome\.zarr\/labels\/aparc\/$/)
   assert.equal(nextbrainSubjectForStoreUrl(layers[0].storeUrl), 'sub-01')
   assert.equal(nextbrainSubjectForStoreUrl(layers[3].storeUrl), 'sub-01')
-  assert.equal(allNextbrainStoreUrls().length, 24)
   assert.throws(() => nextbrainStoreUrl('neurodeskorg/nextbrain-omezarr', 'main', 'sub-01/a.zarr'))
 
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const colMatch = html.match(/<select[^>]*id="nextbrainCollection"[^>]*>([\s\S]*?)<\/select>/)
+  assert.ok(colMatch, 'index.html should define #nextbrainCollection select')
+  const colValues = [...colMatch[1].matchAll(/value="([^"]+)"/g)].map((m) => m[1])
+  assert.deepEqual(colValues, groups.map((g) => g.id))
+
   const selectMatch = html.match(/<select[^>]*id="nextbrainSubject"[^>]*>([\s\S]*?)<\/select>/)
   assert.ok(selectMatch, 'index.html should define #nextbrainSubject select')
   const optionValues = [...selectMatch[1].matchAll(/value="([^"]+)"/g)].map((m) => m[1])
-  assert.deepEqual(optionValues, subjects.map((subject) => subject.id))
+  assert.deepEqual(optionValues, featured.map((subject) => subject.id))
 })

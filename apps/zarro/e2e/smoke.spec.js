@@ -2033,11 +2033,13 @@ test('NextBrain ~8 um hippocampus and 0.2 mm H&E ROI examples render true RGB in
   expect(pageErrors).toEqual([]);
 });
 
-test('NextBrain source loads live ~8 um Block 33 and 0.2 mm hemisphere with LUT labels, calibrated PD export, and share link', async ({ page }) => {
+test('NextBrain source loads live ~8 um blocks, 3D atlas, and 0.2 mm hemisphere with LUT labels, calibrated PD export, and share link', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('./?source=nextbrain');
   await expect(page.locator('#nextbrainControl')).toBeVisible();
-  await expect(page.locator('#nextbrainSubject option')).toHaveCount(6);
+  await expect(page.locator('#nextbrainCollection option')).toHaveCount(6);
+  await expect(page.locator('#nextbrainCollection')).toHaveValue('featured');
+  await expect(page.locator('#nextbrainSubject option')).toHaveCount(7);
   // Default selection is Case 1 Block 33 (~8 um microscopic Hippocampus & Thalamus)
   await expect(page.locator('#nextbrainSubject')).toHaveValue('sub-01-block-33');
   await page.getByRole('button', { name: 'Load volume' }).click();
@@ -2058,7 +2060,25 @@ test('NextBrain source loads live ~8 um Block 33 and 0.2 mm hemisphere with LUT 
     return s.colored > 20 && s.nonZero > 20;
   }, { timeout: 30_000 }).toBe(true);
 
-  // Switch to Case 1 whole hemisphere (0.2 mm) and verify PD MRI calibrated export + share link
+  // Switch to 3D Probabilistic Atlas (2 layers: argmax labels + probability RGB)
+  await page.locator('#nextbrainSubject').selectOption('atlas-3d');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(2, { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+
+  // Switch Collection to Case 4 and verify grouped optgroups + loading a newly converted ~8 um block
+  await page.locator('#nextbrainCollection').selectOption('sub-04');
+  await expect(page.locator('#nextbrainSubject optgroup')).toHaveCount(3);
+  await page.locator('#nextbrainSubject').selectOption('sub-04-block-32');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#stainLayers .stain-layer-row')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.locator('#stainLayers')).toContainText('Case 4 Block 32', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-color-model', 'rgb', { timeout: 60_000 });
+  await expect(axialPane).toHaveAttribute('data-pending', '0', { timeout: 60_000 });
+
+  // Switch back to Featured -> Case 1 whole hemisphere (0.2 mm) and verify PD MRI calibrated export + share link
+  await page.locator('#nextbrainCollection').selectOption('featured');
   await page.locator('#nextbrainSubject').selectOption('sub-01');
   await page.getByRole('button', { name: 'Load volume' }).click();
   await expect(page.locator('#stainLayers')).toContainText('Case 1 — H&E histology', { timeout: 60_000 });

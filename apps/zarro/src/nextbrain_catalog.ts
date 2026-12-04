@@ -1,21 +1,30 @@
 import rawCatalog from '../nextbrain.json' with { type: 'json' }
 
 export interface NextbrainLayerSpec {
-  id: 'HE' | 'LFB' | 'PD' | 'aparc'
+  id: 'HE' | 'LFB' | 'PD' | 'T2w' | 'BF' | 'aparc' | 'probRGB'
   name: string
   path: string
   colorModel: 'rgb' | 'gray' | 'label'
 }
 
+export interface NextbrainGroupSpec {
+  id: string
+  label: string
+}
+
 export interface NextbrainSubjectSpec {
   id: string
   label: string
+  group?: string
+  featured?: boolean
+  category?: string
   layers: NextbrainLayerSpec[]
 }
 
 export interface NextbrainCatalog {
   repo: string
   revision: string
+  groups?: NextbrainGroupSpec[]
   subjects: NextbrainSubjectSpec[]
 }
 
@@ -42,6 +51,44 @@ export function nextbrainStoreUrl(
   return `https://huggingface.co/datasets/${repo}/resolve/${revision}/${cleanPath}/`
 }
 
+export function nextbrainGroups(
+  catalog: NextbrainCatalog = NEXTBRAIN_CATALOG,
+): readonly NextbrainGroupSpec[] {
+  return (
+    catalog.groups ?? [{ id: 'featured', label: 'Atlas & featured specimens' }]
+  )
+}
+
+export function nextbrainSubjectsInGroup(
+  groupId: string,
+  catalog: NextbrainCatalog = NEXTBRAIN_CATALOG,
+): readonly NextbrainSubjectSpec[] {
+  if (groupId === 'featured') {
+    const featured = catalog.subjects.filter((subject) => subject.featured)
+    return featured.length > 0 ? featured : catalog.subjects
+  }
+  return catalog.subjects.filter((subject) => subject.group === groupId)
+}
+
+export function nextbrainGroupForSubject(
+  subjectId: string,
+  catalog: NextbrainCatalog = NEXTBRAIN_CATALOG,
+  preferredGroup?: string,
+): string {
+  const subject = findNextbrainSubject(subjectId, catalog)
+  if (!subject) return nextbrainGroups(catalog)[0]?.id ?? 'featured'
+  if (
+    preferredGroup &&
+    nextbrainSubjectsInGroup(preferredGroup, catalog).some(
+      (candidate) => candidate.id === subjectId,
+    )
+  ) {
+    return preferredGroup
+  }
+  if (subject.featured) return 'featured'
+  return subject.group ?? nextbrainGroups(catalog)[0]?.id ?? 'featured'
+}
+
 export function nextbrainSubjects(
   catalog: NextbrainCatalog = NEXTBRAIN_CATALOG,
 ): readonly NextbrainSubjectSpec[] {
@@ -56,8 +103,8 @@ export function findNextbrainSubject(
 }
 
 /**
- * Resolve the viewable layers for a NextBrain hemisphere in load order:
- * Anatomical labels, PD MRI, LFB histology, then H&E histology (last = active).
+ * Resolve the viewable layers for a NextBrain specimen in load order:
+ * labels & MRI first, then stains/RGB last (last = active).
  */
 export function nextbrainViewerLayers(
   subjectId: string,
@@ -67,12 +114,31 @@ export function nextbrainViewerLayers(
   if (!subject) {
     throw new Error(`Unknown NextBrain hemisphere '${subjectId}'`)
   }
-  const order: Array<NextbrainLayerSpec['id']> = ['aparc', 'PD', 'LFB', 'HE']
+  const order: Array<NextbrainLayerSpec['id']> = [
+    'aparc',
+    'PD',
+    'T2w',
+    'LFB',
+    'BF',
+    'probRGB',
+    'HE',
+  ]
   const byId = new Map(subject.layers.map((layer) => [layer.id, layer]))
   const resolved: NextbrainResolvedLayer[] = []
+  const seen = new Set<string>()
   for (const id of order) {
     const layer = byId.get(id)
     if (!layer) continue
+    seen.add(id)
+    resolved.push({
+      id: layer.id,
+      name: layer.name,
+      colorModel: layer.colorModel,
+      storeUrl: nextbrainStoreUrl(catalog.repo, catalog.revision, layer.path),
+    })
+  }
+  for (const layer of subject.layers) {
+    if (seen.has(layer.id)) continue
     resolved.push({
       id: layer.id,
       name: layer.name,

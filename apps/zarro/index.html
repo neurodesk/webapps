@@ -27,10 +27,22 @@
           </label>
 
           <div class="field" id="nextbrainControl" hidden>
+            <label class="field" for="nextbrainCollection">
+              <span>Collection <span class="nd-info-icon" tabindex="0" aria-label="About NextBrain collections">i<span class="nd-info-tooltip">Browse the 0.2 mm 3D probabilistic atlas, five whole hemispheres with ex vivo MRI, 215 microscopic ~8 µm tissue blocks, and 3D blockface photographs.</span></span></span>
+              <select id="nextbrainCollection">
+                <option value="featured" selected>Atlas &amp; featured specimens</option>
+                <option value="sub-01">Case 1 (sub-01, P57-16)</option>
+                <option value="sub-02">Case 2 (sub-02, P41-16)</option>
+                <option value="sub-03">Case 3 (sub-03, P58-16)</option>
+                <option value="sub-04">Case 4 (sub-04, P85-18)</option>
+                <option value="sub-05">Case 5 (sub-05, EX9-19)</option>
+              </select>
+            </label>
             <label class="field" for="nextbrainSubject">
-              <span>Specimen <span class="nd-info-icon" tabindex="0" aria-label="About NextBrain specimens">i<span class="nd-info-tooltip">Streams aligned H&amp;E, LFB, MRI and anatomical labels from Hugging Face OME-Zarr v3 (~8 µm Block 33 or 0.2 mm whole hemispheres).</span></span></span>
+              <span>Specimen</span>
               <select id="nextbrainSubject">
-                <option value="sub-01-block-33" selected>Case 1 — Hippocampus &amp; Thalamus (~8 µm)</option>
+                <option value="sub-01-block-33" selected>Case 1 — Block 33 (P1.3) Hippocampus &amp; Thalamus (~8 µm)</option>
+                <option value="atlas-3d">NextBrain 3D Probabilistic Atlas (0.2 mm)</option>
                 <option value="sub-01">Case 1 hemisphere (sub-01, 0.2 mm)</option>
                 <option value="sub-02">Case 2 hemisphere (sub-02, 0.2 mm)</option>
                 <option value="sub-03">Case 3 hemisphere (sub-03, 0.2 mm)</option>
