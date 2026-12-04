@@ -1266,11 +1266,11 @@
       "containers": [
         {
           "id": "freesurfer",
-          "label": "freesurfer 8.2.0 (20261005)",
+          "label": "freesurfer 8.2.0 (20261202)",
           "url": "https://hub.docker.com/r/vnmd/freesurfer_8.2.0",
-          "dockerImage": "vnmd/freesurfer_8.2.0:20261005",
-          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/freesurfer_8.2.0_20261019.simg",
-          "apptainerName": "freesurfer_8.2.0_20261019"
+          "dockerImage": "vnmd/freesurfer_8.2.0:20261202",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/freesurfer_8.2.0_20261202.simg",
+          "apptainerName": "freesurfer_8.2.0_20261202"
         }
       ]
     },
