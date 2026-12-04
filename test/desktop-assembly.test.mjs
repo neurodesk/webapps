@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
-import { SHARED_ROOT_FILES } from '../scripts/lib/catalog-sites.mjs';
+import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES } from '../scripts/lib/catalog-sites.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
 import { assembleSuite } from '../scripts/desktop/assemble.mjs';
@@ -30,7 +30,7 @@ async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-assemble-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dist = join(root, 'dist');
-  for (const name of SHARED_ROOT_FILES) await put(dist, name.includes('.') ? name : `${name}/keep.txt`, '');
+  for (const name of SHARED_ROOT_FILES) await put(dist, SHARED_ROOT_DIRECTORIES.has(name) ? `${name}/keep.txt` : name, name === 'LICENSE' ? 'MIT License\n' : '');
   for (const path of ['app-theme.css', 'fonts']) await cp(join(repoRoot, 'site', path), join(dist, path), { recursive: true });
   await put(dist, 'analytics.json', JSON.stringify(emptyAnalytics(registry)));
   await put(dist, 'surf/index.html', '<!doctype html><html><head><title>surf</title></head><body></body></html>');
@@ -80,6 +80,9 @@ test('a catalogue suite holds exactly the apps, landing page, handoffs and asset
   assert.deepEqual(Object.keys(manifest.assets).sort(), ids.map(assetUrl).sort());
   const site = (await readdir(join(destination, 'site'))).sort();
   assert.deepEqual(site, [...new Set([...apps.map(app => app.path), ...SHARED_ROOT_FILES, '_runtime', 'analytics.json', 'index.html', 'standalone.json'])].sort());
+  assert.ok((await stat(join(destination, 'site/LICENSE'))).isFile(), 'desktop suite carries root LICENSE as a file');
+  assert.ok((await stat(join(destination, 'site/LICENSES.md'))).isFile(), 'desktop suite carries root LICENSES.md as a file');
+  assert.equal(await readFile(join(destination, 'site/LICENSE'), 'utf8'), 'MIT License\n');
   assert.deepEqual(JSON.parse(await readFile(join(destination, 'site/analytics.json'))).apps.map(app => app.id).sort(), ids, 'the usage report covers only the suite\'s apps');
   assert.deepEqual(await readdir(join(destination, 'site/_runtime')), ['viewer']);
   const landing = new JSDOM(await readFile(join(destination, 'site/index.html'), 'utf8')).window.document;

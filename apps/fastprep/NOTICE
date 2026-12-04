@@ -1,0 +1,32 @@
+fastprep web application
+GPL-3.0-or-later (see LICENSE)
+
+Corresponding source and commit-pinned build instructions for this bundle are
+recorded in CORRESPONDING-SOURCE.txt. Source repositories:
+- https://github.com/neurodesk/webapps (apps/fastprep, packages/fastprep, packages/sdc, packages/greedy, packages/synthsr, exes/fastprep, exes/glm, exes/sdc, exes/greedy)
+- https://github.com/niivue/meica-rs (@niivue/meica)
+
+The combined fastprep web application is distributed under the GNU General
+Public License, version 3 or (at your option) any later version (GPL-3.0-or-later;
+see LICENSE), because it bundles @neurodesk/sdc (GPL-3.0-or-later).
+
+@niivue/meica remains LGPL-2.1-only (see licenses/niivue-meica/LICENSE and
+licenses/niivue-meica/NOTICE) and is shipped as a separately loaded
+single-threaded WebAssembly module (meica/single/meica_wasm.js and
+meica/single/meica_wasm_bg.wasm) so recipients can inspect or replace that
+module independently; LGPL-2.1 §3 also permits its distribution as part of a
+GPL-3.0-or-later combined work.
+
+Original orchestration and native source in packages/fastprep, exes/fastprep,
+and exes/glm remain under the Apache License 2.0. Component licenses and
+notices are staged under licenses/:
+
+- @neurodesk/fastprep (licenses/fastprep-package/LICENSE, licenses/fastprep-package/NOTICE): Apache-2.0
+- @neurodesk/sdc (licenses/sdc/LICENSE, licenses/sdc/NOTICE, licenses/sdc/LICENSE-SDCFLOW, licenses/sdc/LICENSE-OPENBLAS): GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause
+- @niivue/meica (licenses/niivue-meica/LICENSE, licenses/niivue-meica/NOTICE): LGPL-2.1-only (single-threaded WASM build)
+- @neurodesk/greedy (licenses/greedy/LICENSE, licenses/greedy/NOTICE): Apache-2.0
+- @neurodesk/synthsr (licenses/synthsr/LICENSE, licenses/synthsr/NOTICE): Apache-2.0
+- @niivue/niimath (licenses/niivue-niimath/LICENSE): BSD-2-Clause AND Apache-2.0
+- @brainchop/core (licenses/brainchop-core/LICENSE, licenses/brainchop-core/THIRD_PARTY_NOTICES.md): MIT
+- onnxruntime-web (licenses/onnxruntime-web/LICENSE): MIT (Copyright Microsoft Corporation)
+- Additional bundled runtime dependency notices (including @niivue/niivue and fflate) are staged under licenses/.

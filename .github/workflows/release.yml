@@ -123,6 +123,8 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} test:e2e
       - name: Apply Neurodesk app theme
         run: node scripts/theme-app-dist.mjs --app ${{ matrix.app }}
+      - name: Stage app license and notice files
+        run: node scripts/stage-app-licenses.mjs --app ${{ matrix.app }}
       - name: Enforce standalone artifact budgets
         run: node scripts/audit-artifacts.mjs --app ${{ matrix.app }}
       - name: Package standalone app bundle

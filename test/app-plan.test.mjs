@@ -7,7 +7,7 @@ import { dirname, join, relative as relativePath, resolve as resolvePath } from 
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
-import { AUTOMATION_CATALOG_READERS, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
+import { AUTOMATION_CATALOG_READERS, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
 import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
@@ -2269,7 +2269,7 @@ function filesNaming(pattern) {
 
 test('composite-only site files select the site build and no app', async () => {
   const registry = await loadAppsRegistry();
-  for (const path of SITE_ONLY_FILES) {
+  for (const path of [...SITE_ONLY_FILES, ...SITE_ROOT_LICENSE_FILES]) {
     for (const withGraph of [await graph, null]) {
       const plan = createAppPlan(registry, [path], withGraph);
       assert.deepEqual(plan.selected, [], path);
@@ -2278,6 +2278,13 @@ test('composite-only site files select the site build and no app', async () => {
       assert.equal(plan.reasons.fallback, null, path);
     }
   }
+  const licenseStagingPlan = createAppPlan(registry, ['scripts/lib/license-staging.mjs'], await graph);
+  assert.deepEqual(licenseStagingPlan.selected, []);
+  assert.equal(licenseStagingPlan.site, true);
+  assert.equal(licenseStagingPlan.allApps, false);
+  const stageCliPlan = createAppPlan(registry, ['scripts/stage-app-licenses.mjs'], await graph);
+  assert.deepEqual(stageCliPlan.selected, []);
+  assert.equal(stageCliPlan.allApps, false);
   // The shell and theme scripts go into every app's JS runtime; theme CSS tests its direct consumers + full site, fonts test the full site.
   for (const path of ['site/app-shell.js', 'site/theme.js']) {
     assert.equal(createAppPlan(registry, [path], await graph).allApps, true, path);

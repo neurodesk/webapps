@@ -19,6 +19,7 @@ import { renderLandingPage } from './lib/landing-page.mjs';
 import { loadNotFoundTemplate, renderNotFoundPage } from './lib/not-found-page.mjs';
 import { assembleRuntimeAssetStore } from './lib/runtime-assets.mjs';
 import { headersFile } from './lib/vite-app-config.mjs';
+import { stageAppLicenses } from './lib/license-staging.mjs';
 import { loadStandalone, stageStandaloneAssets } from './lib/standalone.mjs';
 
 const registry = await loadAppsRegistry();
@@ -65,6 +66,7 @@ for (const app of registry.apps) {
   })));
   await rm(join(destination, 'standalone.json'), { force: true });
   await rm(join(destination, 'shell-adapters/components'), { recursive: true, force: true });
+  await stageAppLicenses({ repoRoot, app, distDir: destination });
 }
 
 await cp(join(repoRoot, 'site/easter-eggs/vessel-surfer/dist'), join(siteDist, 'surf'), { recursive: true });
@@ -78,6 +80,8 @@ for (const [name, sharedSource] of sharedSiteAssets) {
   await cp(sharedSource, join(siteDist, name), { recursive: true });
 }
 await cp(join(repoRoot, 'site', 'analytics.json'), join(siteDist, 'analytics.json'));
+await cp(join(repoRoot, 'LICENSE'), join(siteDist, 'LICENSE'));
+await cp(join(repoRoot, 'LICENSES.md'), join(siteDist, 'LICENSES.md'));
 await stageStandaloneAssets(siteDist);
 await stageDicompareRoutes({ repoRoot, siteDist });
 await writeFile(join(siteDist, '404.html'), renderNotFoundPage(notFoundTemplate, { registry }));

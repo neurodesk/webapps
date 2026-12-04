@@ -35,7 +35,10 @@ const LINT_TOOLING_PATHS = [LINT_RUNNER, /^scripts\/quality\//];
 const ROOT_FILE = /^(?:scripts|test-utils|registry|test)\//;
 // An app's model manifest belongs to that app alone.
 const MODEL_MANIFEST = /^models\/([^/]+)\.manifest\.json$/;
-const NON_CODE_FILES = new Set(['README.md', 'LICENSES.md', 'LICENSE']);
+const NON_CODE_FILES = new Set(['README.md']);
+// Root license files copied directly into the composite site and projected
+// catalogue sites by scripts/build-site.mjs and scripts/lib/catalog-sites.mjs.
+export const SITE_ROOT_LICENSE_FILES = new Set(['LICENSE', 'LICENSES.md']);
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_CONFIG = 'pnpm-workspace.yaml';
 const E2E_TEST_DATA = 'scripts/lib/e2e-test-data.mjs';
@@ -859,6 +862,10 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       if (graph && AUTOMATION_CONTRACT.test(path)) {
         for (const reader of AUTOMATION_CATALOG_READERS) selectReaching(reader, `${path}: ${reader} generates tools from every app's contract`);
       }
+      continue;
+    }
+    if (SITE_ROOT_LICENSE_FILES.has(path)) {
+      siteData(`${path}: copied into the composite site and projected catalogues`);
       continue;
     }
     if (

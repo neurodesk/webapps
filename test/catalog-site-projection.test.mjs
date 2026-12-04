@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
-import { SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
+import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
@@ -28,7 +28,7 @@ async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'catalog-sites-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const siteDist = join(root, 'dist');
-  for (const name of SHARED_ROOT_FILES) await put(siteDist, name.includes('.') ? name : `${name}/keep.txt`, '');
+  for (const name of SHARED_ROOT_FILES) await put(siteDist, SHARED_ROOT_DIRECTORIES.has(name) ? `${name}/keep.txt` : name, name === 'LICENSE' ? 'MIT License\n' : '');
   await put(siteDist, 'analytics.json', JSON.stringify(emptyAnalytics(registry)));
   await put(siteDist, 'surf/index.html', page(''));
   await put(siteDist, 'dicomview/index.html', page('<script type="module" src="../_runtime/viewer/1.0/viewer.js"></script>'));
@@ -51,6 +51,8 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   assert.deepEqual(neuro.apps, ['dicomview']);
   assert.deepEqual(neuro.families, ['_runtime/ort-web/1.21.0', '_runtime/viewer/1.0']);
   await access(join(neuroDir, '_runtime/ort-web/1.21.0/ort.mjs'));
+  assert.ok((await stat(join(neuroDir, 'LICENSE'))).isFile(), 'projected site carries root LICENSE as a file');
+  assert.ok((await stat(join(neuroDir, 'LICENSES.md'))).isFile(), 'projected site carries root LICENSES.md as a file');
   await assert.rejects(access(join(neuroDir, '_runtime/unused')), { code: 'ENOENT' });
   await assert.rejects(access(join(neuroDir, 'musclemap')), { code: 'ENOENT' });
   const html = await readFile(join(neuroDir, 'dicomview/index.html'), 'utf8');
