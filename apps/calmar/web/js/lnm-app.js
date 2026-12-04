@@ -10,6 +10,7 @@ import {
   decodeNiftiBuffer as decompressNiftiBuffer,
   isValidNifti1,
   parseNiftiHeader,
+  readNiftiHeader,
   readNiftiImageData,
   readSingleImage
 } from '@neurodesk/webapp-components/file-io';
@@ -2203,16 +2204,25 @@ export class LesionNetworkMappingApp {
   // check after its own awaits: a file that was replaced while it was read
   // writes nothing to the log.
   async headCtStandIn(file, { assertCurrent = () => {} } = {}) {
+    const isEligibleVolume = (header) => {
+      const dimCount = header.dims[0];
+      if (dimCount !== 3 && !(dimCount === 4 && header.dims[4] === 1)) return false;
+      const voxelCount = header.nx * header.ny * header.nz;
+      return Number.isSafeInteger(voxelCount) && voxelCount > 0 && voxelCount <= 150_000_000;
+    };
     let decoded;
     try {
+      // Bound decompression by checking the 352-byte header prefix first when the File supports slicing.
+      if (typeof file.slice === 'function') {
+        const preHeader = await readNiftiHeader(file);
+        assertCurrent();
+        if (!isEligibleVolume(preHeader)) return file;
+      }
       const uncompressed = await decompressNiftiBuffer(await file.arrayBuffer());
       assertCurrent();
       if (!isValidNifti1(uncompressed)) return file;
       const header = parseNiftiHeader(uncompressed);
-      const dimCount = header.dims[0];
-      if (dimCount !== 3 && !(dimCount === 4 && (header.dims[4] || 1) === 1)) return file;
-      const voxelCount = header.nx * header.ny * header.nz;
-      if (!Number.isSafeInteger(voxelCount) || voxelCount <= 0 || voxelCount > 150_000_000) return file;
+      if (!isEligibleVolume(header)) return file;
       decoded = readNiftiImageData(uncompressed);
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
@@ -2228,10 +2238,17 @@ export class LesionNetworkMappingApp {
       }
       return file;
     }
+    // Normalise metre/micrometre spatial units to millimetres before writing the NIfTI-1 stand-in.
+    const unitScale = { 1: 1000, 2: 1, 3: 0.001 }[decoded.header.xyztUnits & 7] || 1;
+    const scaledAffine = unitScale === 1
+      ? decoded.header.affine
+      : decoded.header.affine.map((row, rowIndex) =>
+          rowIndex < 3 ? Array.from(row, value => value * unitScale) : Array.from(row)
+        );
     const grid = {
       dims: decoded.dims,
-      spacing: decoded.header.voxelSize.map(value => Math.abs(value) || 1),
-      affine: flattenAffine3Rows(decoded.header.affine)
+      spacing: decoded.header.voxelSize.map(value => (Math.abs(value) || 1) * unitScale),
+      affine: flattenAffine3Rows(scaledAffine)
     };
     const name = file.name.replace(/(\.nii)?(\.gz)?$/i, '');
     const standIn = arrayBufferToFile(writeCtWindowNifti(read.windowed, grid, `Head CT, ${CT_MODEL_WINDOW.lo} to ${CT_MODEL_WINDOW.hi} HU window`), `${name}_ct-window.nii`);
@@ -3614,7 +3631,7 @@ export class LesionNetworkMappingApp {
       const nativeNifti = writeBinaryMaskNifti(nativeMask, {
         dims: native.dims,
         affine: native.affine,
-        spacing: [1, 1, 1],
+        spacing: native.spacing || [1, 1, 1],
         description: 'LNM editable lesion seed projected to native T1 grid'
       });
       return arrayBufferToFile(nativeNifti, 'lnm-lesion-seed-native.nii', {
@@ -5005,7 +5022,11 @@ export class LesionNetworkMappingApp {
           });
           if (!this.nativeStructuralFile) this.nativeStructuralFile = this.structuralFile;
           if (!this.nativeStructuralInfo) {
-            this.nativeStructuralInfo = { dims: probe.dims, affine: probeAffine };
+            this.nativeStructuralInfo = {
+              dims: probe.dims,
+              affine: probeAffine,
+              spacing: spacingFromHeader(probe.header)
+            };
           }
           this.fixedMni160Info = { dims: mni160.dims, affine: mni160Affine, spacing: [1, 1, 1] };
           this.prealignSamplingAffine = mni160Affine;
@@ -5036,7 +5057,11 @@ export class LesionNetworkMappingApp {
       });
       if (!this.nativeStructuralFile) this.nativeStructuralFile = this.structuralFile;
       if (!this.nativeStructuralInfo) {
-        this.nativeStructuralInfo = { dims: t1.dims, affine: t1Affine };
+        this.nativeStructuralInfo = {
+          dims: t1.dims,
+          affine: t1Affine,
+          spacing: spacingFromHeader(t1.header)
+        };
       }
 
       const maskBuf = yield this.brainmaskFile.arrayBuffer();
@@ -5589,7 +5614,7 @@ export class LesionNetworkMappingApp {
       this.fixedMni160Info = null;
       this.prealignSamplingAffine = null;
       this.lesionFile = null;
-    } else if (this.nativeStructuralFile && this.structuralFile !== this.nativeStructuralFile) {
+    } else if (this.structuralCt && this.nativeStructuralFile && this.structuralFile !== this.nativeStructuralFile) {
       this.structuralFile = this.nativeStructuralFile;
       this.prealignSamplingAffine = null;
     }

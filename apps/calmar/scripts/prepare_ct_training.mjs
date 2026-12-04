@@ -25,9 +25,9 @@
 // --aisd takes DIR/nifti of AISD or of CPAISD (convert_cpaisd.py).
 //
 // AISD is non-commercial: write --out outside this repository.
-import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
@@ -49,16 +49,25 @@ if (!args.aisd || !args.models || !args.out) {
 }
 const aisd = home(args.aisd);
 const out = home(args.out);
-const canonical = async (path) => {
-  try {
-    return await realpath(path);
-  } catch {
-    return resolve(path);
+const canonical = async (targetPath) => {
+  const abs = resolve(targetPath);
+  const tail = [];
+  let current = abs;
+  while (true) {
+    try {
+      const real = await realpath(current);
+      return tail.length ? join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return abs;
+      tail.push(basename(current));
+      current = parent;
+    }
   }
 };
 const overlaps = (first, second) => {
   const rel = relative(first, second);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
 };
 const [realRepo, realAisd, realOut] = await Promise.all([canonical(repo), canonical(aisd), canonical(out)]);
 if (overlaps(realRepo, realOut)) {
@@ -73,22 +82,32 @@ if (overlaps(realAisd, realOut) || overlaps(realOut, realAisd)) {
 // One scan per process: memory is returned between scans, and a scan that is
 // killed for memory is reported instead of ending the run.
 if (args.one) {
+  if (args.one === '.' || args.one === '..' || /[/\\]/.test(args.one)) {
+    console.error(`Invalid scan id "${args.one}": expected a single directory name.`);
+    process.exit(2);
+  }
   const { prepareCtTrainingCase } = await import(join(repo, 'packages/calmar/src/node.js'));
   const target = join(out, args.one);
   if (existsSync(target) && !existsSync(join(target, 'case.json'))) {
     console.error(`${target} already exists and is not a prepared training case (missing case.json); refusing to overwrite it.`);
     process.exit(2);
   }
-  const partial = `${target}.partial`;
-  await rm(partial, { recursive: true, force: true });
-  const record = await prepareCtTrainingCase({
-    input: join(aisd, args.one, 'ct.nii.gz'), labels: join(aisd, args.one, 'labels.nii.gz'), output: partial,
-    protect: args.protect ? join(home(args.protect), `${args.one}_candidate.nii.gz`) : undefined,
-    cacheDir: home(args.models), offline: true, threads: Number(args.threads),
-  });
-  await rm(target, { recursive: true, force: true });
-  await rename(partial, target);
-  console.log(JSON.stringify({ brainMl: record.brainMl, labelMl: record.labelMl }));
+  await mkdir(out, { recursive: true });
+  // Stage inside a unique per-invocation directory so an unrelated pre-existing directory is never deleted.
+  const partial = await mkdtemp(join(out, `.${args.one}.partial-`));
+  try {
+    const record = await prepareCtTrainingCase({
+      input: join(aisd, args.one, 'ct.nii.gz'), labels: join(aisd, args.one, 'labels.nii.gz'), output: partial,
+      protect: args.protect ? join(home(args.protect), `${args.one}_candidate.nii.gz`) : undefined,
+      cacheDir: home(args.models), offline: true, threads: Number(args.threads),
+    });
+    await rm(target, { recursive: true, force: true });
+    await rename(partial, target);
+    console.log(JSON.stringify({ brainMl: record.brainMl, labelMl: record.labelMl }));
+  } catch (error) {
+    await rm(partial, { recursive: true, force: true });
+    throw error;
+  }
   process.exit(0);
 }
 

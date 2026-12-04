@@ -85,19 +85,34 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
         return `${assignment}new URL(${JSON.stringify(path)}, self.location.href).href`;
       },
     );
-    for (const match of source.matchAll(/resolveWasmThreads\s*\(([^)]*)\)/g)) {
-      const argText = match[1].trim();
-      if (!argText || !/\bprobeUrl\b/.test(argText)) {
-        throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
-      }
-      const literal = argText.match(/\bprobeUrl\s*:\s*(['"])([^'"]+)\1/);
-      if (literal) {
-        const origin = 'https://composite.invalid/';
-        const serviceWorkerUrl = new URL(`${app.path}/coi-serviceworker.js`, origin);
-        const probeUrl = new URL(literal[2], new URL(relativePath, origin));
+    if (!relativePath.startsWith(`${app.path}/vendor/webapp-components/`)) {
+      const uncommented = source
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1');
+      const origin = 'https://composite.invalid/';
+      const serviceWorkerUrl = new URL(`${app.path}/coi-serviceworker.js`, origin);
+      const checkProbeLiteral = (specifier) => {
+        const probeUrl = new URL(specifier, new URL(relativePath, origin));
         if (!isUrlWithinServiceWorkerScope(serviceWorkerUrl, probeUrl)) {
           throw new Error(`${app.id} nested-worker probe escapes its service-worker scope: ${probeUrl.pathname}`);
         }
+      };
+      for (const match of uncommented.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
+        let depth = 1;
+        let index = match.index + match[0].length;
+        while (index < uncommented.length && depth > 0) {
+          if (uncommented[index] === '(') depth += 1;
+          else if (uncommented[index] === ')') depth -= 1;
+          index += 1;
+        }
+        const argText = uncommented.slice(match.index + match[0].length, index - 1).trim();
+        if (!argText || !/\bprobeUrl\b/.test(argText) || /\bprobeUrl\s*:\s*(?:undefined|null)\b/.test(argText)) {
+          throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
+        }
+        const literalString = argText.match(/\bprobeUrl\s*:\s*(['"])([^'"]+)\1/);
+        if (literalString) checkProbeLiteral(literalString[2]);
+        const literalNewUrl = argText.match(/\bprobeUrl\s*:\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1/);
+        if (literalNewUrl) checkProbeLiteral(literalNewUrl[2]);
       }
     }
   } else {

@@ -92,6 +92,7 @@ test('UCLH patient 9 head CT produces a downloadable native lesion candidate', {
     maskOrigin: app.maskOrigin,
     voxels: app.nv.drawBitmap.reduce((sum, value) => sum + Number(value > 0), 0),
     dims: app.nativeStructuralInfo.dims,
+    spacing: app.nativeStructuralInfo.spacing,
     affine: app.nativeStructuralInfo.affine,
     overlapResult: app.overlapResult,
     mniLesionFile: app.mniLesionFile,
@@ -118,6 +119,14 @@ test('UCLH patient 9 head CT produces a downloadable native lesion candidate', {
   const offset = bytes.readFloatLE(108);
   expect([...new Set(bytes.subarray(offset))].sort()).toEqual([0, 1]);
   expect(bytes.subarray(offset).reduce((sum, value) => sum + value, 0)).toBe(candidate.voxels);
+  for (let axis = 0; axis < 3; axis++) {
+    expect(bytes.readFloatLE(80 + axis * 4)).toBeCloseTo(candidate.spacing[axis], 4);
+  }
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 4; col++) {
+      expect(bytes.readFloatLE(280 + 16 * row + 4 * col)).toBeCloseTo(candidate.affine[row][col], 4);
+    }
+  }
 
   // Clearing results restores the native CT so a subsequent run keeps CT density trimming.
   await page.evaluate(() => app.clearResults({ full: false }));

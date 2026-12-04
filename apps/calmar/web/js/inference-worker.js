@@ -1008,7 +1008,7 @@ installWorkerRouter({
         const { threads, nestedWorkers } = await resolveWasmThreads({ probeUrl });
         ort.env.wasm.numThreads = threads;
         if (nestedWorkers === false) {
-          postLog(`Nested worker probe did not start (${probeUrl.pathname}), so ONNX Runtime runs on one thread (slower).`);
+          postLog('Nested worker probe did not start, so ONNX Runtime runs on one thread (slower).');
         }
         postLog(`ORT WASM backend ready (${threads} ${threads === 1 ? 'thread' : 'threads'})`);
         workerMessages.initialized();

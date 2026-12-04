@@ -63,7 +63,7 @@ def largest_piece(mask):
             best, best_size = piece, size
         if best_size > remaining / 2:
             break
-    return best
+    return best if best is not None else np.zeros(mask.shape, bool)
 
 
 def front_profile(data, voxel):
@@ -83,6 +83,8 @@ def brow_slice(skin, bone, voxel):
     Also returns, per slice, how much tissue lies in front of the first bone (mm; 80th percentile of the middle 60 mm)."""
     nx, nz = skin.shape
     present = skin >= 0
+    if not present.any():
+        return -1, np.full(nz, np.nan), nx // 2
     centre = int(round(np.average(np.arange(nx), weights=present.sum(1))))
     half = int(round(30 / voxel[0]))
     depth = np.where((skin >= 0) & (bone >= 0), (skin - bone) * voxel[1], np.where(skin >= 0, 999.0, np.nan))
@@ -116,9 +118,20 @@ def clean_header(header, note=b"face removed"):
     return bytes(out)
 
 
+def check_orientation(affine):
+    """Require axis 1 predominantly +Anterior and axis 2 predominantly +Superior."""
+    ap, si = affine[:, 1], affine[:, 2]
+    if ap[1] <= 0 or abs(ap[1]) < max(abs(ap[0]), abs(ap[2])):
+        raise ValueError("The volume is not stored back-to-front, feet-to-head: reorient it first.")
+    if si[2] <= 0 or abs(si[2]) < max(abs(si[0]), abs(si[1])):
+        raise ValueError("The volume is not stored back-to-front, feet-to-head: reorient it first.")
+
+
 def deface(data, voxel, top, depth_mm):
     if top is not None and (top < 0 or top >= data.shape[2]):
         raise ValueError(f"--top must be between 0 and {data.shape[2] - 1} (got {top}).")
+    if not np.isfinite(depth_mm) or depth_mm <= 0:
+        raise ValueError(f"--depth must be a positive finite number in mm (got {depth_mm}).")
     head, skin, bone = front_profile(data, voxel)
     found, thick, centre = brow_slice(skin, bone, voxel)
     if top is None and found < 0:
@@ -135,6 +148,8 @@ def deface(data, voxel, top, depth_mm):
     erase[:, :, top + 1:] = False
     # Whatever lies in front of the head in those slices (tubes, a mask, the head rest) goes too.
     erase |= (rows > skin[:, None, :]) & (data > SKIN) & (np.arange(data.shape[2])[None, None, :] <= top)
+    if not erase.any():
+        raise NoBrowFound("No facial voxels were removed; refusing to write an unchanged scan labelled 'face removed'.")
     out = data.copy()
     out[erase] = AIR
     return out, erase, {"browSliceFound": found, "topSliceDefaced": top, "depthMm": depth_mm, "centreColumn": centre,
@@ -192,6 +207,35 @@ def self_test():
             pass
         else:
             raise AssertionError(f"out-of-range --top={bad_top} must be rejected")
+    for bad_depth in (0.0, -5.0, float("nan"), float("inf")):
+        try:
+            deface(bald, voxel, 8, bad_depth)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"non-positive/non-finite --depth={bad_depth} must be rejected")
+    # All-air volume with explicit --top removes zero voxels and must be refused.
+    empty = np.full((nx, ny, nz), AIR, np.int16)
+    try:
+        deface(empty, voxel, 8, 25.0)
+    except NoBrowFound:
+        pass
+    else:
+        raise AssertionError("zero-voxel erasure must not be labelled 'face removed'")
+    # 80-degree pitch rotates axis 1 mostly superior and must fail orientation validation.
+    theta = np.deg2rad(80.0)
+    pitched = np.array([[1.0, 0.0, 0.0, 0.0],
+                        [0.0, np.cos(theta), -np.sin(theta), 0.0],
+                        [0.0, np.sin(theta), np.cos(theta), 0.0]], np.float64)
+    try:
+        check_orientation(pitched)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an 80-degree pitched affine must fail orientation validation")
+    check_orientation(np.array([[1.0, 0.0, 0.0, 0.0],
+                                [0.0, 1.0, 0.0, 0.0],
+                                [0.0, 0.0, 5.0, 0.0]], np.float64))
     # Output header drops free-text fields and extensions while keeping geometry and scaling.
     dirty = bytearray(400)
     struct.pack_into("<i", dirty, 0, 348)
@@ -219,9 +263,8 @@ def main():
     args = parser.parse_args()
     header, data, affine = read(args.input)
     voxel = np.sqrt((affine[:, :3] ** 2).sum(0))
-    if affine[1, 1] <= 0 or affine[2, 2] <= 0 or abs(affine[1, 1]) < abs(affine[1, 0]) or abs(affine[2, 2]) < abs(affine[2, 0]):
-        raise SystemExit("The volume is not stored back-to-front, feet-to-head: reorient it first.")
     try:
+        check_orientation(affine)
         out, erase, report = deface(data, voxel, args.top, args.depth)
     except ValueError as error:
         raise SystemExit(str(error))

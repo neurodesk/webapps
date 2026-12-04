@@ -898,6 +898,27 @@ for (const kind of ['structural', 'lesion']) {
     zsView.setFloat32(116, -1024, true);
     const zsFile = new File([zeroSlopeBuf.buffer], 'zero-slope.nii');
     assert.equal(await app.headCtStandIn(zsFile), zsFile, 'scl_slope=0 must ignore scl_inter=-1024');
+
+    // Metre-encoded CT (xyzt_units=1) is normalised to millimetres when writing the stand-in.
+    const metreBuf = new Uint8Array(writeNifti1(hu, {
+      dims,
+      spacing: [0.001, 0.001, 0.005],
+      affine: [0.001, 0, 0, -0.01, 0, 0.001, 0, -0.01, 0, 0, 0.005, -0.05]
+    })).slice();
+    new DataView(metreBuf.buffer).setUint8(123, 1);
+    const metreStandIn = await app.headCtStandIn(new File([metreBuf.buffer], 'metres.nii'));
+    assert.equal(metreStandIn.name, 'metres_ct-window.nii');
+    const metreDecoded = await read(metreStandIn);
+    assert.deepEqual(Array.from(metreDecoded.header.pixDims.slice(1, 4)).map(v => Number(v.toFixed(3))), [1, 1, 5]);
+    assert.ok(Math.abs(metreDecoded.header.affine[2][2] - 5) < 1e-4, 'metre affine scaled to mm');
+
+    // Rank-4 header with dims[4] === 0 is not treated as a singleton 3D volume.
+    const bad4dBuf = new Uint8Array(await ctFile.arrayBuffer()).slice();
+    const b4 = new DataView(bad4dBuf.buffer);
+    b4.setInt16(40, 4, true);
+    b4.setInt16(48, 0, true);
+    const bad4dFile = new File([bad4dBuf.buffer], 'bad4d.nii');
+    assert.equal(await app.headCtStandIn(bad4dFile), bad4dFile, 'rank-4 with 0 frames must not be accepted as singleton');
   }
 
   app.loadViewerBaseVolume = async () => {};

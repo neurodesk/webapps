@@ -34,11 +34,15 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
   await mkdir(join(repoRoot, 'packages', 'components', 'src'), { recursive: true });
   await writeFile(join(repoRoot, 'packages', 'components', 'src', 'index.js'), '');
 
+  const runtimeWorkerSource = await readFile(new URL('../packages/components/src/worker/runtime.js', import.meta.url), 'utf8');
   for (const app of apps) {
     const appDist = join(siteDist, app.path);
     await mkdir(join(appDist, 'js'), { recursive: true });
     const worker = await readFile(new URL(`${app.id}/web/js/inference-worker.js`, sourceRoot), 'utf8');
     await writeFile(join(appDist, 'js', 'inference-worker.js'), worker);
+    // Include the real vendored runtime.js definition as every production build ships it.
+    await mkdir(join(appDist, 'vendor', 'webapp-components', 'src', 'worker'), { recursive: true });
+    await writeFile(join(appDist, 'vendor', 'webapp-components', 'src', 'worker', 'runtime.js'), runtimeWorkerSource);
   }
 
   for (const loader of loaders) {
@@ -123,12 +127,21 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
 
   const calmarWorkerPath = join(siteDist, 'calmar', 'js', 'inference-worker.js');
   const validCalmarWorker = await readFile(calmarWorkerPath, 'utf8');
-  await writeFile(calmarWorkerPath, validCalmarWorker.replace(/resolveWasmThreads\([^)]*\)/, 'resolveWasmThreads()'));
-  await assert.rejects(assembleRuntimeAssetStore({
-    repoRoot,
-    siteDist,
-    registry: { apps },
-  }), /resolveWasmThreads\(\) must pass an app-scoped probeUrl/);
+  for (const [badCall, expectedError] of [
+    ['resolveWasmThreads()', /resolveWasmThreads\(\) must pass an app-scoped probeUrl/],
+    ['resolveWasmThreads({ probeUrl: undefined })', /resolveWasmThreads\(\) must pass an app-scoped probeUrl/],
+    ["resolveWasmThreads({ probeUrl: new URL('/_runtime/nested-worker-probe.js', self.location.href) })", /nested-worker probe escapes its service-worker scope/],
+  ]) {
+    await writeFile(calmarWorkerPath, validCalmarWorker.replace(/resolveWasmThreads\([^)]*\)/, badCall));
+    await assert.rejects(assembleRuntimeAssetStore({
+      repoRoot,
+      siteDist,
+      registry: { apps },
+    }), expectedError);
+  }
+  // Mentioning resolveWasmThreads() in a comment must not trigger the guard.
+  await writeFile(calmarWorkerPath, `// note: never call resolveWasmThreads() without probeUrl\n${validCalmarWorker}`);
+  await assembleRuntimeAssetStore({ repoRoot, siteDist, registry: { apps } });
   await writeFile(calmarWorkerPath, validCalmarWorker);
 });
 

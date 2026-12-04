@@ -180,11 +180,15 @@ if (results.meta?.split && results.meta.split !== args.split) {
   console.error(`${resultsPath} holds "${results.meta.split}" split results; choose another --out for --split ${args.split}.`);
   process.exit(2);
 }
-const sameGrid = (candidate, labels) =>
-  candidate.dims.every((value, axis) => value === labels.dims[axis]) &&
-  candidate.affine.every((row, axis) =>
-    row.every((value, column) => Math.abs(value - labels.affine[axis][column]) <= 1e-3)
+const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
+const sameGrid = (candidate, labels) => {
+  if (!candidate.dims.every((value, axis) => value === labels.dims[axis])) return false;
+  const scaleA = SPATIAL_UNIT_MM[(candidate.header?.xyztUnits ?? 0) & 7] || 1;
+  const scaleB = SPATIAL_UNIT_MM[(labels.header?.xyztUnits ?? 0) & 7] || 1;
+  return candidate.affine.slice(0, 3).every((row, axis) =>
+    row.every((value, column) => Math.abs(value * scaleA - labels.affine[axis][column] * scaleB) <= 1e-3)
   );
+};
 results.dataset = dataset;
 const model = manifest.modelAssets.find((asset) => asset.id === 'lnm-stroke-lesion');
 results.meta = {

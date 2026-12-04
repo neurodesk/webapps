@@ -367,13 +367,20 @@ if shutil.which('node'):
              '--out', str(base / 'out'), '--split', 'train', '--variants', 'window'],
             capture_output=True, text=True, timeout=120)
         assert split_mismatch.returncode == 2 and 'split results' in split_mismatch.stderr, (split_mismatch.returncode, split_mismatch.stderr)
-        # prepare_ct_training.mjs must refuse overlapping --out and --aisd trees.
-        for bad_out in (base / 'nifti', base / 'nifti' / 'sub'):
+        # prepare_ct_training.mjs must refuse overlapping --out and --aisd trees (including via symlinks) and path-traversal --one ids.
+        link_to_aisd = base / 'alias-to-aisd'
+        link_to_aisd.symlink_to(base / 'nifti')
+        for bad_out in (base / 'nifti', base / 'nifti' / 'sub', link_to_aisd / 'new-subdir'):
             overlap = subprocess.run(
                 ['node', str(HERE / 'prepare_ct_training.mjs'), '--aisd', str(base / 'nifti'),
                  '--models', str(base / 'models'), '--out', str(bad_out)],
                 capture_output=True, text=True, timeout=120)
-            assert overlap.returncode == 2 and 'must not overlap' in overlap.stderr, (overlap.returncode, overlap.stderr)
+            assert overlap.returncode == 2 and 'must not overlap' in overlap.stderr, (bad_out, overlap.returncode, overlap.stderr)
+        bad_id = subprocess.run(
+            ['node', str(HERE / 'prepare_ct_training.mjs'), '--aisd', str(base / 'nifti'),
+             '--models', str(base / 'models'), '--out', str(base / 'train-out'), '--one', '../escape'],
+            capture_output=True, text=True, timeout=120)
+        assert bad_id.returncode == 2 and 'Invalid scan id' in bad_id.stderr, (bad_id.returncode, bad_id.stderr)
     print('benchmark_ct and prepare_ct_training safety checks OK')
 else:
     print('benchmark_ct check skipped: node not found')
