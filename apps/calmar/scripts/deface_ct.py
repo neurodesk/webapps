@@ -99,9 +99,17 @@ def brow_slice(skin, bone, voxel):
     return z, thick, centre
 
 
+class NoBrowFound(ValueError):
+    """The brow search found no face; nothing is written without an explicit --top."""
+
+
 def deface(data, voxel, top, depth_mm):
     head, skin, bone = front_profile(data, voxel)
     found, thick, centre = brow_slice(skin, bone, voxel)
+    if top is None and found < 0:
+        # Defacing nothing and calling it done would be worse than stopping.
+        raise NoBrowFound("No face was found (no slice with tissue in front of the bone in the middle of the forehead). "
+                          "Nothing was written. Look at the scan and give the highest slice to deface with --top.")
     top = found + 1 if top is None else top          # one slice of margin: the brow itself
     top = min(top, data.shape[2] - 1)
     ny = data.shape[1]
@@ -150,6 +158,18 @@ def self_test():
     moved = (front(data)[middle] - front(out)[middle])
     assert np.median(moved) >= 5 and (moved >= 0).all(), "the surface of the face did not move back"
     assert report["mlSetToAir"] > 50
+    # A head whose face the search cannot find (here: none at all) is refused, unless the slice is given.
+    bald = np.full((nx, ny, nz), AIR, np.int16)
+    bald[radius < 1.0] = 40
+    bald[radius < 0.97] = 900
+    bald[radius < 0.85] = 30
+    try:
+        deface(bald, voxel, None, 25.0)
+    except NoBrowFound:
+        pass
+    else:
+        raise AssertionError("a failed brow search must not produce a defaced volume")
+    assert deface(bald, voxel, 8, 25.0)[2]["topSliceDefaced"] == 8, "an explicit --top still works"
     print("deface_ct self-test OK")
 
 
@@ -167,7 +187,10 @@ def main():
     voxel = np.sqrt((affine[:, :3] ** 2).sum(0))
     if affine[1, 1] <= 0 or affine[2, 2] <= 0 or abs(affine[1, 1]) < abs(affine[1, 0]) or abs(affine[2, 2]) < abs(affine[2, 0]):
         raise SystemExit("The volume is not stored back-to-front, feet-to-head: reorient it first.")
-    out, erase, report = deface(data, voxel, args.top, args.depth)
+    try:
+        out, erase, report = deface(data, voxel, args.top, args.depth)
+    except NoBrowFound as error:
+        raise SystemExit(str(error))
     note = b"face removed"
     header = bytearray(header)
     header[148:228] = note + bytes(80 - len(note))
