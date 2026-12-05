@@ -1,0 +1,58 @@
+name: Set up wasm-bindgen-cli
+description: Cache the pinned wasm-bindgen executable matching QSMbly's Cargo.lock independently of app build caches.
+inputs:
+  lockfile:
+    description: Path to the Cargo.lock file whose wasm-bindgen version to install.
+    default: apps/qsmbly/rust-wasm/Cargo.lock
+runs:
+  using: composite
+  steps:
+    - name: Resolve wasm-bindgen version
+      id: ver
+      shell: bash
+      env:
+        LOCKFILE: ${{ inputs.lockfile }}
+      run: |
+        set -euo pipefail
+        VERSIONS=$(awk '
+          { sub(/\r$/, "") }
+          $0 == "name = \"wasm-bindgen\"" {
+            if (getline > 0) {
+              sub(/\r$/, "")
+              if ($0 ~ /^version = "[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?"$/) {
+                gsub(/^version = "|"$/, "")
+                print
+              }
+            }
+          }
+        ' "$LOCKFILE" | sort -u)
+        COUNT=$(printf '%s\n' "$VERSIONS" | sed '/^$/d' | wc -l | tr -d ' ')
+        if [[ "$COUNT" != "1" ]]; then
+          echo "Expected exactly one wasm-bindgen version in $LOCKFILE, found $COUNT: $VERSIONS" >&2
+          exit 1
+        fi
+        VERSION=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        echo "Resolved wasm-bindgen-cli $VERSION from $LOCKFILE"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      id: cache
+      with:
+        path: |
+          ~/.cargo/bin/wasm-bindgen
+          ~/.cargo/bin/wasm-bindgen.exe
+        key: wasm-bindgen-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.ver.outputs.version }}
+    - name: Install or repair wasm-bindgen-cli
+      shell: bash
+      env:
+        VERSION: ${{ steps.ver.outputs.version }}
+      run: |
+        set -euo pipefail
+        CARGO_BIN="${CARGO_HOME:-$HOME/.cargo}/bin"
+        export PATH="$CARGO_BIN:$PATH"
+        if wasm-bindgen --version 2>/dev/null | grep -Fqx "wasm-bindgen $VERSION"; then
+          echo "Using cached wasm-bindgen $VERSION"
+          exit 0
+        fi
+        echo "Installing wasm-bindgen-cli $VERSION..."
+        env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_UNSTABLE_BUILD_STD cargo install wasm-bindgen-cli --version "$VERSION" --locked --force
+        wasm-bindgen --version | grep -Fqx "wasm-bindgen $VERSION"

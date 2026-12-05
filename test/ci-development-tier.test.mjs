@@ -266,7 +266,7 @@ test('superseded per-commit caches are deleted by a job that holds nothing else'
   const retentionJobs = [
     ['ci.yml', ci, 'example-cache-retention', 'site-audit', 'example-assets-'],
     ['ci.yml', ci, 'turbo-cache-retention', 'composite-site', 'turbo-ci-'],
-    ['deploy-pages.yml', pages, 'turbo-cache-retention', 'build', 'turbo-pages-'],
+    ['deploy-pages.yml', pages, 'turbo-cache-retention', 'build', 'turbo-ci-'],
     ['standalone.yml', standalone, 'turbo-cache-retention', 'bundle', 'standalone-turbo-'],
   ];
   const allowedWriters = new Map();
@@ -298,11 +298,10 @@ test('superseded per-commit caches are deleted by a job that holds nothing else'
   for (const [job, ref] of [
     [ci.jobs['example-cache-retention'], 'refs/heads/main'],
     [ci.jobs['turbo-cache-retention'], 'refs/heads/main'],
+    [pages.jobs['turbo-cache-retention'], 'refs/heads/main'],
     [standalone.jobs['turbo-cache-retention'], 'refs/heads/main'],
   ]) {
     assert.equal(job.steps[0].env.CACHE_REF, ref);
     assert.equal(job.if, "github.ref == 'refs/heads/main'", 'only main saves, so only main has a copy to supersede');
   }
-  assert.equal(pages.jobs['turbo-cache-retention'].if, undefined, 'every deploy build saves a cache');
-  assert.equal(pages.jobs['turbo-cache-retention'].steps[0].env.CACHE_REF, '${{ github.ref }}');
 });

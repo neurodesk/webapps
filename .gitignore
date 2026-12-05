@@ -127,3 +127,7 @@ apps/fastprep/public/meica/
 
 # Local Beads database state stays off main (shared state lives on orphan ref memory/beads).
 .beads/
+
+# Content-digest stamps for idempotent WASM builds and CI MindGrab parity cache
+.wasm-stamps/
+.mindgrab-parity-cache/

@@ -88,8 +88,8 @@ the URL and the requested wait. `actions/cache` restores the directory
 (1.35 GB compressed), and only runs on main save it, so a pull request never
 stores a second copy. A run whose cache is complete downloads no example. After
 a green run on main, the `example-cache-retention` job deletes every
-`example-assets-` cache but the newest; `deploy-pages.yml` does the same for
-its per-commit `turbo-pages-` caches. The repository's caches share 10 GB, and
+`example-assets-` cache but the newest; `ci.yml` and `deploy-pages.yml` do
+the same for their shared per-commit `turbo-ci-` caches. The repository's caches share 10 GB, and
 GitHub evicts the least recently used above that. The job logs `df -h` before
 the restore and after the fill.
 

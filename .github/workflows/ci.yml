@@ -193,6 +193,9 @@ jobs:
       - name: Set up wasm-opt
         if: matrix.rust_wasm
         uses: ./.github/actions/setup-wasm-opt
+      - name: Set up wasm-bindgen-cli
+        if: matrix.app == 'qsmbly'
+        uses: ./.github/actions/setup-wasm-bindgen
       - name: Restore ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm
         uses: actions/cache@v6
@@ -267,9 +270,36 @@ jobs:
         uses: ./.github/actions/setup-wasm-pack
       - name: Set up wasm-opt
         uses: ./.github/actions/setup-wasm-opt
+      - name: Set up wasm-bindgen-cli
+        uses: ./.github/actions/setup-wasm-bindgen
+      - name: Compute WASM outputs cache key
+        id: wasm-key
+        run: node scripts/wasm-cache-key.mjs
+      - name: Restore built WASM outputs
+        id: wasm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: wasm-outputs-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - name: Build the composite site
         run: pnpm build
+      - name: Check built WASM outputs completeness
+        id: wasm-complete
+        run: node scripts/wasm-cache-key.mjs --check-complete
+      - name: Save built WASM outputs
+        if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
+      - name: Prune stale Turborepo cache entries
+        env:
+          PRUNE_ONLY_IF_SAVING: '1'
+          PRUNE_BEST_EFFORT: '1'
+          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
+        run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -694,6 +724,9 @@ jobs:
       - name: Set up wasm-opt
         if: matrix.rust_wasm
         uses: ./.github/actions/setup-wasm-opt
+      - name: Set up wasm-bindgen-cli
+        if: matrix.app == 'qsmbly'
+        uses: ./.github/actions/setup-wasm-bindgen
       - name: Restore ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm
         uses: actions/cache@v6

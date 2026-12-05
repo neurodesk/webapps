@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "turbo run dev",
-    "build": "turbo run build && node scripts/build-site.mjs",
-    "build:apps": "turbo run build",
+    "build": "turbo run build --filter=./apps/* --filter=./site/easter-eggs/* && node scripts/build-site.mjs",
+    "build:apps": "turbo run build --filter=./apps/* --filter=./site/easter-eggs/*",
     "build:site": "node scripts/build-site.mjs",
     "audit:interfaces": "node scripts/audit-interfaces.mjs",
     "audit:artifacts": "node scripts/audit-artifacts.mjs",

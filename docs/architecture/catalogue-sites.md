@@ -130,7 +130,12 @@ Only the binary each module names in a static `new URL` moves. For each app
 that shares a threaded CPU binary, `pnpm test:runtime-startup` also segments a
 head phantom on the CPU backend through the app's staged module, once per app
 and at least once per binary (`SHARED_BINARY_EVERY_SEGMENTATION=1` runs every
-pair). The WebGPU and WebGL2 binaries are instantiated there but not run:
+pair). On `push` deploys to `main`, `deploy-pages.yml` may reuse a verified
+content-fingerprinted MindGrab CPU parity cache when the staged binaries,
+loaders, runtime-cache manifests, `@brainchop/core` API, service workers,
+harness and Playwright Chromium build are unchanged; all startup probes,
+nightly schedules, manual dispatches and `ci.yml` (`site-runtime`) always run
+the full check. The WebGPU and WebGL2 binaries are instantiated there but not run:
 hosted runners have neither backend.
 
 ## Shared tools
