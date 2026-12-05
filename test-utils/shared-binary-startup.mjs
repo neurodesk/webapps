@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serveSite } from './serve-site.mjs';
 import { syntheticHeadNifti } from './synthetic-head.mjs';
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 
 const PROBE = '__sharedBinaryProbe';
 // Each shared WASM family is covered here through its `consumers`, or by the check named beside it.
@@ -226,6 +231,118 @@ export function parityPeers(manifest) {
     .map(consumers => consumers.find(other => other !== id)))];
 }
 
+export function chromiumRevision() {
+  const require = createRequire(import.meta.url);
+  const playwrightPkg = require.resolve('playwright/package.json');
+  const playwrightRequire = createRequire(playwrightPkg);
+  const coreDir = dirname(playwrightRequire.resolve('playwright-core'));
+  const browsers = JSON.parse(readFileSync(join(coreDir, 'browsers.json'), 'utf8'));
+  const chromium = browsers.browsers.find(entry => entry.name === 'chromium');
+  assert.ok(chromium?.revision, 'Playwright browsers.json has no chromium entry');
+  return `${chromium.revision}:${chromium.browserVersion ?? ''}`;
+}
+
+export function shouldSkipMindgrabSegmentations({ fingerprint, verifiedFingerprint, every = false }) {
+  if (every) return false;
+  if (!verifiedFingerprint || typeof verifiedFingerprint !== 'string') return false;
+  return verifiedFingerprint.trim() === fingerprint;
+}
+
+async function hashMindgrabSegmentations({ dist, selected, browserRevision }) {
+  const digest = createHash('sha256');
+  digest.update('mindgrab-parity-v1\0');
+  digest.update(`platform=${process.platform}\0arch=${process.arch}\0chromium=${browserRevision}\0`);
+  digest.update('synthetic-head\0');
+  digest.update(syntheticHeadNifti());
+  digest.update('\0');
+  for (const harnessFile of ['shared-binary-startup.mjs', 'serve-site.mjs']) {
+    digest.update(`harness=${harnessFile}\0`);
+    digest.update(await readFile(join(THIS_DIR, harnessFile)));
+    digest.update('\0');
+  }
+  const ordered = [...selected].sort((a, b) =>
+    `${a.family.id}\0${a.binaryPath}\0${a.app.id}\0${a.loaderPath}`.localeCompare(`${b.family.id}\0${b.binaryPath}\0${b.app.id}\0${b.loaderPath}`));
+  for (const job of ordered) {
+    const pkgName = job.family.package ?? '@brainchop/mindgrab';
+    digest.update(JSON.stringify({
+      family: job.family.id,
+      version: job.family.version,
+      package: pkgName,
+      binaryPath: job.binaryPath,
+      sha256: job.file.sha256,
+      model: job.model,
+      appId: job.app.id,
+      appPath: job.app.path,
+      assetPath: job.assetPath,
+      loaderPath: job.loaderPath,
+      consumers: [...job.consumers].sort(),
+    }));
+    digest.update('\0');
+    digest.update(await readFile(join(dist, job.binaryPath)));
+    digest.update('\0');
+    digest.update(await readFile(join(dist, job.loaderPath)));
+    digest.update('\0');
+    digest.update(await readFile(job.api));
+    digest.update('\0');
+    const swPath = join(dist, job.app.path, 'coi-serviceworker.js');
+    if (await exists(swPath)) {
+      digest.update('coi-sw=present\0');
+      digest.update(await readFile(swPath));
+      digest.update('\0');
+    } else {
+      digest.update('coi-sw=absent\0');
+    }
+  }
+  return digest.digest('hex');
+}
+
+export async function mindgrabParityFingerprint({
+  dist,
+  repoRoot,
+  registry,
+  manifest,
+  apps = registry.apps,
+  comparators = [],
+  every = process.env.SHARED_BINARY_EVERY_SEGMENTATION === '1',
+  browserRevision = chromiumRevision(),
+}) {
+  const resolvedManifest = manifest ?? JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
+  const shared = resolvedManifest.families.filter(family => family.deduplicate && family.files.some(file => file.name.endsWith('.wasm')));
+  const consumersOf = (family, file) => file.consumers ?? family.consumers;
+  const segmentations = [];
+  for (const family of shared) {
+    for (const file of family.files.filter(candidate => candidate.name.endsWith('.wasm') && consumersOf(family, candidate))) {
+      const model = file.name.match(MINDGRAB_CPU_BINARY)?.[1];
+      if (!model) continue;
+      const binaryPath = `_runtime/${family.target}/${file.name}`;
+      for (const id of consumersOf(family, file)) {
+        const app = registry.apps.find(candidate => candidate.id === id);
+        assert.ok(app, `${family.id}: unknown consumer ${id}`);
+        if (!apps.includes(app)) continue;
+        const loaders = await findLoaders({ dist, app, binaryPath });
+        const module = loaders.filter(loader => loader.path.endsWith(`/${file.name.replace(/\.wasm$/, '.js')}`));
+        assert.equal(module.length, 1, `${id}: expected one staged ${file.name.replace(/\.wasm$/, '.js')} that loads ${binaryPath}`);
+        const pkgName = family.package ?? '@brainchop/mindgrab';
+        const api = join(repoRoot, 'node_modules/.pnpm', `${pkgName.replace('/', '+')}@${family.version}`, 'node_modules', pkgName, 'dist/index.js');
+        assert.ok(await exists(api), `${family.id}: its version must be the ${pkgName} release of its binaries; ${api} is missing`);
+        segmentations.push({
+          family,
+          file,
+          app,
+          binaryPath,
+          model,
+          api,
+          loaderPath: module[0].path,
+          consumers: consumersOf(family, file),
+          assetPath: module[0].path.replace(/[^/]+$/, ''),
+        });
+      }
+    }
+  }
+  const selected = segmentationsToRun(segmentations, { comparators, every });
+  return hashMindgrabSegmentations({ dist, selected, browserRevision });
+}
+
 // The page of `app` in a new context, cross-origin isolated as `site` serves it, with every
 // page error, failed request, HTTP error and `.wasm` response recorded.
 async function withAppPage({ browser, site, dist, app, isolationHeaders }, run) {
@@ -327,7 +444,19 @@ export async function verifySharedBinaries({ browser, registry, repoRoot, apps =
           await writeFile(path, `self.onmessage = ({ data }) => (${segmentOnCpu.toString()})(${JSON.stringify(PROBE)}, data);\n`);
           files.set(`/${apiPath}`, api);
           files.set(`/${probePath}`, path);
-          segmentations.push({ family, file, app, binaryPath, model, probePath, apiPath, consumers: consumersOf(family, file), assetPath: module[0].path.replace(/[^/]+$/, '') });
+          segmentations.push({
+            family,
+            file,
+            app,
+            binaryPath,
+            model,
+            probePath,
+            apiPath,
+            api,
+            loaderPath: module[0].path,
+            consumers: consumersOf(family, file),
+            assetPath: module[0].path.replace(/[^/]+$/, ''),
+          });
         }
       }
     }
@@ -350,9 +479,19 @@ export async function verifySharedBinaries({ browser, registry, repoRoot, apps =
           });
         }
         if (isolationHeaders) continue;
+        const every = process.env.SHARED_BINARY_EVERY_SEGMENTATION === '1';
+        const selected = segmentationsToRun(segmentations, { comparators, every });
+        const fingerprint = await hashMindgrabSegmentations({ dist, selected, browserRevision: chromiumRevision() });
+        if (shouldSkipMindgrabSegmentations({
+          fingerprint,
+          verifiedFingerprint: process.env.SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT,
+          every,
+        })) {
+          console.log(`SKIP MindGrab CPU parity segmentations (${selected.length} jobs): fingerprint ${fingerprint.slice(0, 12)} already verified on ${process.platform}/${process.arch}`);
+          continue;
+        }
         const input = Buffer.from(syntheticHeadNifti()).toString('base64');
         const runs = [];
-        const selected = segmentationsToRun(segmentations, { comparators, every: process.env.SHARED_BINARY_EVERY_SEGMENTATION === '1' });
         for (const job of selected) {
           const { family, app, binaryPath, model, probePath, apiPath, assetPath } = job;
           const label = `${app.id} MindGrab ${model} on the threaded CPU backend (${family.id}, ${mode})`;

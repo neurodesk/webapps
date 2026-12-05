@@ -33,11 +33,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/cache@v6
+      - name: Restore Turborepo build cache
+        id: turbo-cache
+        uses: actions/cache/restore@v6
         with:
           path: .turbo
-          key: turbo-pages-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-pages-${{ runner.os }}-
+          key: turbo-ci-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-ci-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -47,6 +49,18 @@ jobs:
         uses: ./.github/actions/setup-wasm-pack
       - name: Set up wasm-opt
         uses: ./.github/actions/setup-wasm-opt
+      - name: Set up wasm-bindgen-cli
+        uses: ./.github/actions/setup-wasm-bindgen
+      - name: Compute WASM outputs cache key
+        id: wasm-key
+        run: node scripts/wasm-cache-key.mjs
+      - name: Restore built WASM outputs
+        id: wasm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: wasm-outputs-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - name: Generate aggregate webapp analytics
         run: node scripts/write-analytics.mjs --allow-missing-credentials
@@ -54,15 +68,59 @@ jobs:
           GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
           GA4_SERVICE_ACCOUNT_KEY: ${{ secrets.GA4_SERVICE_ACCOUNT_KEY }}
       - run: pnpm build
+      - name: Check built WASM outputs completeness
+        id: wasm-complete
+        run: node scripts/wasm-cache-key.mjs --check-complete
+      - name: Save built WASM outputs
+        if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.wasm-key.outputs.paths }}
+          key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
+      - name: Prune stale Turborepo cache entries
+        env:
+          PRUNE_ONLY_IF_SAVING: '1'
+          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
+        run: node scripts/prune-turbo-cache.mjs
+      - name: Save Turborepo build cache
+        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       - run: pnpm audit:artifacts
       - name: Install runtime startup test browser
         uses: ./.github/actions/setup-playwright
         with:
           browsers: chromium
+      - name: Compute MindGrab CPU parity fingerprint
+        id: parity-fp
+        run: node scripts/mindgrab-parity-fingerprint.mjs
+      - name: Check verified MindGrab CPU parity cache
+        id: parity-cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v6
+        with:
+          path: .mindgrab-parity-cache
+          key: mindgrab-parity-${{ runner.os }}-${{ steps.parity-fp.outputs.fingerprint }}
+          lookup-only: true
       - name: Verify threaded model loading before deployment
+        env:
+          SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit == 'true') && steps.parity-fp.outputs.fingerprint || '' }}
         run: |
           node --test test/runtime-assets.test.mjs
           pnpm test:runtime-startup
+      - name: Record verified MindGrab CPU parity fingerprint
+        if: github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .mindgrab-parity-cache
+          printf '{"fingerprint":"%s","sha":"%s","event":"%s"}\n' "${{ steps.parity-fp.outputs.fingerprint }}" "${{ github.sha }}" "${{ github.event_name }}" > .mindgrab-parity-cache/verified.json
+      - name: Save verified MindGrab CPU parity cache
+        if: github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .mindgrab-parity-cache
+          key: mindgrab-parity-${{ runner.os }}-${{ steps.parity-fp.outputs.fingerprint }}
       - name: Verify each catalogue site holds its apps and everything they load
         run: node --test test/catalog-sites.test.mjs
       - uses: actions/configure-pages@v6
@@ -92,6 +150,7 @@ jobs:
   # above it, so the superseded copies would push out Rust and reference-data caches.
   turbo-cache-retention:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A cache left in place costs space, never a wrong result.
@@ -99,14 +158,14 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Delete every turbo-pages- cache but the newest
+      - name: Delete every turbo-ci- cache but the newest
         run: |
-          gh cache list --ref "$CACHE_REF" --key turbo-pages- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' |
+          gh cache list --ref "$CACHE_REF" --key turbo-ci- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' |
             xargs --no-run-if-empty --max-args 1 gh cache delete
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          CACHE_REF: ${{ github.ref }}
+          CACHE_REF: refs/heads/main
 
   deploy:
     environment:

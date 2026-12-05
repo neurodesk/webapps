@@ -16,7 +16,7 @@
     "vendor": "node ../../scripts/vendor-components.mjs --dest .",
     "runtime-support": "node ../../scripts/vendor-runtime-support.mjs --dest .",
     "predev": "pnpm vendor && pnpm runtime-support",
-    "prebuild": "pnpm vendor && pnpm runtime-support && bash build.sh",
+    "prebuild": "pnpm vendor && pnpm runtime-support && node scripts/build-wasm.mjs",
     "build": "node ../../scripts/build-static.mjs && node ../../scripts/theme-app-dist.mjs --app qsmbly",
     "lint": "node ../../scripts/check-app-js.mjs .",
     "pretest": "pnpm vendor && pnpm runtime-support",
