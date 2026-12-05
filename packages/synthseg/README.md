@@ -199,7 +199,10 @@ fuses single-consumer `Concat` steps directly into their following blocked `Conv
 destroys each buffer once its last consumer completes (so inactive buffers and the
 output readback are not held across passes), then lends the mapped readback view until
 output `dispose()`, the next `run()`, or session `release()`. Copy anything retained
-across those calls. The shared pipeline copies posteriors into WASM before disposal.
-Native Metal keeps an owned, transposed `Vec<f32>`; both native planners follow
-`planGpuGraph`'s free-slot growth policy, while dynamic per-tensor destruction,
-fused `Concat`+`Conv3D`, and mapped readback lifetime apply only to WebGPU.
+across those calls. Preflight (`input-memory.js`) and `assertGpuBufferSupported` keep
+the unfused `planGpuGraph` ceiling (288 B/padded voxel) as a conservative bound so the
+validated volume envelope stays unchanged while the fused WebGPU path allocates less.
+The shared pipeline copies posteriors into WASM before disposal. Native Metal keeps an
+owned, transposed `Vec<f32>`; both native planners follow `planGpuGraph`'s free-slot
+growth policy, while dynamic per-tensor destruction, fused `Concat`+`Conv3D`, and mapped
+readback lifetime apply only to WebGPU.

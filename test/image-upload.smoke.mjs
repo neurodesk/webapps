@@ -205,12 +205,16 @@ try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(60000);
     const diagnostics = [];
+    let isolatedReady = false;
     page.on('pageerror', error => diagnostics.push(`pageerror: ${error.message}`));
     page.on('console', message => {
       if (message.type() === 'error') diagnostics.push(`console.error: ${message.text()}`);
     });
     page.on('requestfailed', request => {
-      diagnostics.push(`requestfailed: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`);
+      const errorText = request.failure()?.errorText ?? 'unknown';
+      // Drop expected request aborts from the initial coi-serviceworker isolation reload only.
+      if (!isolatedReady && errorText === 'net::ERR_ABORTED') return;
+      diagnostics.push(`requestfailed: ${request.url()} (${errorText})`);
     });
     page.on('response', response => {
       if (response.status() >= 400) diagnostics.push(`http ${response.status()}: ${response.url()}`);
@@ -220,6 +224,7 @@ try {
       if (await page.locator('script[src*="coi-serviceworker"]').count()) {
         await page.waitForFunction(() => crossOriginIsolated);
       }
+      isolatedReady = true;
       await page.waitForLoadState('load');
       const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
       if (await enter.count()) await enter.first().click();
@@ -235,10 +240,13 @@ try {
       }
       console.log(`PASS ${id}: ${options.label ?? 'same scan picker imports a real four-slice DICOM series'}`);
     } catch (error) {
-      const statusText = await page.locator('#statusText').textContent().catch(() => '');
+      const statusText = await page.locator('#statusText').textContent({ timeout: 2000 }).catch(() => '');
+      const logText = await page.locator('#log, #consoleOutput').first().textContent({ timeout: 2000 }).catch(() => '');
+      const logTail = logText?.trim().slice(-300);
       const notes = [
         ...(statusText?.trim() ? [`statusText=${JSON.stringify(statusText.trim())}`] : []),
-        ...diagnostics.slice(0, 10),
+        ...(logTail ? [`logTail=${JSON.stringify(logTail)}`] : []),
+        ...diagnostics.slice(-10),
       ];
       const detail = notes.length ? `${error.message}\n  diagnostics: ${notes.join(' | ')}` : error.message;
       failures.push(`${id}: ${detail}`);

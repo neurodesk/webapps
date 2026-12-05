@@ -299,44 +299,170 @@ test('full-volume SynthSeg frees inactive activations and readback between passe
   await runner.release();
 });
 
-test('single-consumer Concat fuses into blocked Conv3D (including duplicate inputs) while shared or scalar consumers stay unfused', async () => {
-  const weights = new Float32Array(2 * 4 * 2).fill(1);
+test('asymmetric non-adjacent Concat fuses into blocked Conv3D with exact binding order, split shader and immediate release', async () => {
+  const weights = new Float32Array(4 * 5).fill(1);
   const modelBytes = new Uint8Array(weights.buffer);
   const sha256 = createHash('sha256').update(modelBytes).digest('hex');
-  const fusedGraph = {
+  const asymmetricGraph = {
+    bytes: modelBytes.byteLength,
+    sha256,
+    input: 'image',
+    output: 'fused_conv',
+    tensors: {
+      w_branch: { offset: 0, bytes: 4 * 1 * 4, dims: [4, 1, 1, 1, 1] },
+      w_fused: { offset: 0, bytes: 4 * 5 * 4, dims: [4, 5, 1, 1, 1] },
+    },
+    nodes: [
+      { name: 'aside_in', op: 'Elu', inputs: ['image'], output: 'aside_in', attrs: { alpha: 1 } },
+      { name: 'skip', op: 'Elu', inputs: ['image'], output: 'skip', attrs: { alpha: 1 } },
+      { name: 'branch', op: 'Conv', inputs: ['image', 'w_branch'], output: 'branch', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      { name: 'merged', op: 'Concat', inputs: ['skip', 'branch'], output: 'merged', attrs: { axis: 1 } },
+      // Intervening step between Concat and its Conv consumer tests non-adjacent fusion lifetimes.
+      { name: 'aside', op: 'Elu', inputs: ['aside_in'], output: 'aside', attrs: { alpha: 1 } },
+      { name: 'fused_conv', op: 'Conv', inputs: ['merged', 'w_fused'], output: 'fused_conv', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+    ],
+  };
+  const tracker = trackedMemoryDevice();
+  const shaders = new Map();
+  const bindingsByStep = new Map();
+  const baseCreateShader = tracker.device.createShaderModule;
+  tracker.device.createShaderModule = (options) => {
+    shaders.set(options.label, options.code);
+    return baseCreateShader(options);
+  };
+  const baseCreateBindGroup = tracker.device.createBindGroup;
+  tracker.device.createBindGroup = (options) => {
+    const outLabel = options.entries.find(entry => entry.binding === 3)?.resource?.buffer?.label || '';
+    bindingsByStep.set(outLabel, options.entries);
+    return baseCreateBindGroup(options);
+  };
+  let skipAliveAtAside = null;
+  let branchAliveAtAside = null;
+  let skipDestroyedAtReadback = null;
+  let branchDestroyedAtReadback = null;
+  const bufferByLabel = (label) => tracker.created.find(buf => buf.label === label);
+  const baseSubmit = tracker.device.queue.submit;
+  tracker.device.queue.submit = ([commands]) => {
+    if (commands[0] === 'aside') {
+      skipAliveAtAside = !bufferByLabel('U-Net activation skip')?.destroyed;
+      branchAliveAtAside = !bufferByLabel('U-Net activation branch')?.destroyed;
+    }
+    if (commands[0] === 'readback') {
+      skipDestroyedAtReadback = bufferByLabel('U-Net activation skip')?.destroyed;
+      branchDestroyedAtReadback = bufferByLabel('U-Net activation branch')?.destroyed;
+    }
+    return baseSubmit([commands]);
+  };
+  const runner = await createGpuSession(modelBytes, [32, 32, 32], {
+    graph: asymmetricGraph,
+    outputChannels: 4,
+    gpu: { async requestAdapter() { return { ...tracker.device, async requestDevice() { return tracker.device; } }; } },
+  });
+  const out = (await runner.run(feeds)).fused_conv;
+  assert.deepEqual(tracker.submitted, [['aside_in'], ['skip'], ['branch'], ['aside'], ['fused_conv'], ['readback']]);
+  assert.equal(tracker.created.some(buf => buf.label.includes('merged')), false, 'fused Concat buffer is never allocated');
+  assert.equal(skipAliveAtAside, true, 'first Concat input stays live across intervening steps');
+  assert.equal(branchAliveAtAside, true, 'second Concat input stays live across intervening steps');
+  const fusedEntries = bindingsByStep.get('U-Net activation fused_conv');
+  assert.equal(fusedEntries.length, 5);
+  assert.equal(fusedEntries.find(entry => entry.binding === 0)?.resource?.buffer, bufferByLabel('U-Net activation skip'), 'binding 0 must hold the first Concat input');
+  assert.equal(fusedEntries.find(entry => entry.binding === 4)?.resource?.buffer, bufferByLabel('U-Net activation branch'), 'binding 4 must hold the second Concat input');
+  assert.match(shaders.get('fused_conv'), /voxel\*1u\+channel/);
+  assert.match(shaders.get('fused_conv'), /voxel\*4u\+channel-1u/);
+  assert.equal(skipDestroyedAtReadback, true, 'first Concat input is destroyed immediately after fused Conv');
+  assert.equal(branchDestroyedAtReadback, true, 'second Concat input is destroyed immediately after fused Conv');
+  out.dispose();
+  assert.equal(tracker.transientBytes(), 0);
+  await runner.release();
+});
+
+test('duplicate-input Concat fuses and releases immediately, while multi-consumer and scalar-Conv Concats stay unfused', async () => {
+  const weights = new Float32Array(4 * 8).fill(1);
+  const modelBytes = new Uint8Array(weights.buffer);
+  const sha256 = createHash('sha256').update(modelBytes).digest('hex');
+  const graph = {
     bytes: modelBytes.byteLength,
     sha256,
     input: 'image',
     output: 'out',
     tensors: {
-      w_fused: { offset: 0, bytes: 4 * 2 * 4, dims: [4, 2, 1, 1, 1] },
+      w_dup: { offset: 0, bytes: 4 * 2 * 4, dims: [4, 2, 1, 1, 1] },
+      w_branch: { offset: 0, bytes: 4 * 8 * 4, dims: [4, 8, 1, 1, 1] },
       w_scalar: { offset: 0, bytes: 1 * 8 * 4, dims: [1, 8, 1, 1, 1] },
     },
     nodes: [
+      // Duplicate-input Concat -> blocked Conv: must fuse and decrement image twice.
       { name: 'dup_concat', op: 'Concat', inputs: ['image', 'image'], output: 'dup_concat', attrs: { axis: 1 } },
-      { name: 'fused_conv', op: 'Conv', inputs: ['dup_concat', 'w_fused'], output: 'fused_conv', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
-      { name: 'shared_concat', op: 'Concat', inputs: ['fused_conv', 'fused_conv'], output: 'shared_concat', attrs: { axis: 1 } },
-      { name: 'scalar_conv', op: 'Conv', inputs: ['shared_concat', 'w_scalar'], output: 'out', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      { name: 'fused_dup', op: 'Conv', inputs: ['dup_concat', 'w_dup'], output: 'fused_dup', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      // Multi-consumer Concat (direct blocked Conv + Identity -> Elu): must stay unfused.
+      { name: 'shared_concat', op: 'Concat', inputs: ['fused_dup', 'fused_dup'], output: 'shared_concat', attrs: { axis: 1 } },
+      { name: 'shared_alias', op: 'Identity', inputs: ['shared_concat'], output: 'shared_alias', attrs: {} },
+      { name: 'blocked_consumer', op: 'Conv', inputs: ['shared_concat', 'w_branch'], output: 'blocked_consumer', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      { name: 'elu_consumer', op: 'Elu', inputs: ['shared_alias'], output: 'elu_consumer', attrs: { alpha: 1 } },
+      { name: 'second_conv', op: 'Conv', inputs: ['elu_consumer', 'w_branch'], output: 'second_conv', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      // Scalar Conv consumer: must also stay unfused.
+      { name: 'scalar_concat', op: 'Concat', inputs: ['blocked_consumer', 'second_conv'], output: 'scalar_concat', attrs: { axis: 1 } },
+      { name: 'scalar_conv', op: 'Conv', inputs: ['scalar_concat', 'w_scalar'], output: 'out', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
     ],
   };
   const tracker = trackedMemoryDevice();
-  const bindCounts = new Map();
+  const bindingsByStep = new Map();
   const baseCreateBindGroup = tracker.device.createBindGroup;
   tracker.device.createBindGroup = (options) => {
-    const outputLabel = options.entries[3]?.resource?.buffer?.label || '';
-    bindCounts.set(outputLabel, options.entries.length);
+    const outLabel = options.entries.find(entry => entry.binding === 3)?.resource?.buffer?.label || '';
+    bindingsByStep.set(outLabel, options.entries);
     return baseCreateBindGroup(options);
   };
+  let imageDestroyedBeforeSharedConcat = null;
+  let sharedAliveAtElu = null;
+  let sharedDestroyedAtSecondConv = null;
+  const bufferByLabel = (label) => tracker.created.find(buf => buf.label === label);
+  const baseSubmit = tracker.device.queue.submit;
+  tracker.device.queue.submit = ([commands]) => {
+    if (commands[0] === 'shared_concat') {
+      imageDestroyedBeforeSharedConcat = bufferByLabel('U-Net activation image')?.destroyed;
+    }
+    if (commands[0] === 'elu_consumer') {
+      sharedAliveAtElu = !bufferByLabel('U-Net activation shared_concat')?.destroyed;
+    }
+    if (commands[0] === 'second_conv') {
+      sharedDestroyedAtSecondConv = bufferByLabel('U-Net activation shared_concat')?.destroyed;
+    }
+    return baseSubmit([commands]);
+  };
   const runner = await createGpuSession(modelBytes, [32, 32, 32], {
-    graph: fusedGraph,
+    graph,
     outputChannels: 1,
     gpu: { async requestAdapter() { return { ...tracker.device, async requestDevice() { return tracker.device; } }; } },
   });
   const out = (await runner.run(feeds)).out;
-  assert.deepEqual(tracker.submitted, [['fused_conv'], ['shared_concat'], ['scalar_conv'], ['readback']]);
-  assert.equal(bindCounts.get('U-Net activation fused_conv'), 5, 'fused Concat+Conv binds input, weights, biases, result and concatInput');
-  assert.equal(bindCounts.get('U-Net activation shared_concat'), 4, 'unfused Concat before scalar Conv keeps 4 bindings');
-  assert.equal(bindCounts.get('U-Net activation scalar_conv'), 4, 'scalar Conv is not fused and keeps 4 bindings');
+  assert.deepEqual(tracker.submitted, [
+    ['fused_dup'],
+    ['shared_concat'],
+    ['blocked_consumer'],
+    ['elu_consumer'],
+    ['second_conv'],
+    ['scalar_concat'],
+    ['scalar_conv'],
+    ['readback'],
+  ]);
+  const imageBuffer = bufferByLabel('U-Net activation image');
+  const dupEntries = bindingsByStep.get('U-Net activation fused_dup');
+  assert.equal(dupEntries.length, 5);
+  assert.equal(dupEntries.find(entry => entry.binding === 0)?.resource?.buffer, imageBuffer);
+  assert.equal(dupEntries.find(entry => entry.binding === 4)?.resource?.buffer, imageBuffer);
+  assert.equal(imageDestroyedBeforeSharedConcat, true, 'duplicate-input buffer is released immediately after fused Conv');
+
+  const sharedBuffer = bufferByLabel('U-Net activation shared_concat');
+  assert.equal(bindingsByStep.get('U-Net activation shared_concat').length, 4);
+  assert.equal(bindingsByStep.get('U-Net activation blocked_consumer').length, 4, 'multi-consumer Concat is not fused into its blocked Conv');
+  assert.equal(bindingsByStep.get('U-Net activation blocked_consumer').find(entry => entry.binding === 0)?.resource?.buffer, sharedBuffer);
+  assert.equal(bindingsByStep.get('U-Net activation elu_consumer').find(entry => entry.binding === 0)?.resource?.buffer, sharedBuffer);
+  assert.equal(sharedAliveAtElu, true, 'multi-consumer Concat buffer survives until its second consumer');
+  assert.equal(sharedDestroyedAtSecondConv, true, 'multi-consumer Concat buffer is destroyed once its last consumer completes');
+
+  assert.equal(bindingsByStep.get('U-Net activation scalar_concat').length, 4);
+  assert.equal(bindingsByStep.get('U-Net activation scalar_conv').length, 4, 'scalar Conv is not fused and keeps 4 bindings');
   out.dispose();
   assert.equal(tracker.transientBytes(), 0);
   await runner.release();

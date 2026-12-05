@@ -240,9 +240,7 @@ export async function createGpuSession(bytes, dims, {
       }
     }
     // Fuse a single-consumer Concat into its following blocked Conv3D so the merged
-    // activation is never materialized: on full-volume SynthSeg (192x224x160) this
-    // eliminates the 1,890 MiB unet_merge_8 buffer and drops peak GPU memory from
-    // 3,780 MiB to 2,520 MiB while keeping every FMA bit-identical.
+    // activation is never materialized while preserving channel and FMA order.
     const fusedConcats = new Map();
     for (let i = 0; i < plan.nodes.length; i++) {
       const node = plan.nodes[i];
