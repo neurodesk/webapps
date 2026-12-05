@@ -11,6 +11,7 @@ export const WASM_SPEC = Object.freeze({
     "packages/greedy/scripts/build-wasm.mjs",
   ],
   toolchain: "nightly-2025-11-15",
+  useRustup: true,
   outputDirs: ["packages/greedy/wasm"],
   requiredOutputs: [
     "packages/greedy/wasm/greedy_rs_wasm.js",

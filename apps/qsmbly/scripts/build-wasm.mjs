@@ -15,6 +15,7 @@ export const WASM_SPEC = Object.freeze({
   ],
   toolchain: 'nightly-2025-11-15',
   toolchainEnv: 'QSM_WASM_TOOLCHAIN',
+  useRustup: true,
   outputDirs: ['apps/qsmbly/wasm', 'apps/qsmbly/rust-wasm/pkg'],
   requiredOutputs: [
     'apps/qsmbly/wasm/qsm_wasm.js',
@@ -26,6 +27,9 @@ export const WASM_SPEC = Object.freeze({
     'apps/qsmbly/rust-wasm/pkg/qsm_wasm.js',
     'apps/qsmbly/rust-wasm/pkg/qsm_wasm_bg.wasm',
     'apps/qsmbly/js/app/qsm-defaults.js',
+  ],
+  requiredGlobs: [
+    'apps/qsmbly/rust-wasm/pkg/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js',
   ],
   stampPath: `${STAMP_DIR}/qsmbly.json`,
 });

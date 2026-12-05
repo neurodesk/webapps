@@ -21,6 +21,7 @@ export const WASM_SPEC = Object.freeze({
     "packages/shoreline/scripts/build-wasm.mjs",
   ],
   toolchain: "nightly-2025-11-15",
+  useRustup: true,
   outputDirs: ["packages/shoreline/wasm"],
   requiredOutputs: [
     "packages/shoreline/wasm/threads/shoreline_wasm.js",

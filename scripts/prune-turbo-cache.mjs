@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
 /**
- * Extract active task hashes from `turbo run build ... --dry=json` output.
- * Every file in `.turbo/cache/` is named `<hash>.tar.zst` or `<hash>-meta.json`.
+ * Remove stale Turborepo cache artifacts whose task hash is not in `activeHashes`.
+ * Turbo v2 writes `<hash>.tar.zst`, `<hash>-meta.json`, and `<hash>-manifest.json`.
  */
 export function pruneTurboCacheDirectory(cacheDir, activeHashes) {
   if (!existsSync(cacheDir)) return { kept: 0, removed: 0, keptBytes: 0, removedBytes: 0 };
@@ -18,7 +18,7 @@ export function pruneTurboCacheDirectory(cacheDir, activeHashes) {
   let removedBytes = 0;
   for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
-    const match = /^([0-9a-f]+)(?:-meta\.json|\.tar(?:\.\w+)?)$/i.exec(entry.name);
+    const match = /^([0-9a-f]+)(?:-(?:meta|manifest)\.json|\.tar(?:\.\w+)?)$/i.exec(entry.name);
     if (!match) continue;
     const full = join(cacheDir, entry.name);
     const size = statSync(full).size;
@@ -47,7 +47,7 @@ export function activeBuildHashes(root = repoRoot) {
   return hashes;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.env.SKIP_TURBO_PRUNE === '1') {
     console.log('Skipping Turborepo cache prune (SKIP_TURBO_PRUNE=1)');
     process.exit(0);
@@ -61,8 +61,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('No .turbo/cache directory to prune.');
     process.exit(0);
   }
-  const active = activeBuildHashes(repoRoot);
-  const result = pruneTurboCacheDirectory(cacheDir, active);
-  const mb = bytes => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  console.log(`Pruned .turbo/cache: kept ${result.kept} files (${mb(result.keptBytes)}), removed ${result.removed} stale files (${mb(result.removedBytes)}) across ${active.size} active tasks.`);
+  try {
+    const active = activeBuildHashes(repoRoot);
+    const result = pruneTurboCacheDirectory(cacheDir, active);
+    const mb = bytes => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    console.log(`Pruned .turbo/cache: kept ${result.kept} files (${mb(result.keptBytes)}), removed ${result.removed} stale files (${mb(result.removedBytes)}) across ${active.size} active tasks.`);
+  } catch (error) {
+    if (process.env.PRUNE_BEST_EFFORT === '1') {
+      console.log(`::warning title=Turborepo cache prune skipped::${error?.message ?? error}`);
+      process.exit(0);
+    }
+    throw error;
+  }
 }

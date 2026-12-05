@@ -80,6 +80,7 @@ jobs:
       - name: Prune stale Turborepo cache entries
         env:
           PRUNE_ONLY_IF_SAVING: '1'
+          PRUNE_BEST_EFFORT: '1'
           CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
         run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
