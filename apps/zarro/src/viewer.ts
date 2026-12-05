@@ -31,8 +31,11 @@ import { AbortableTaskPool } from './abortable_task_pool'
 import { getBackendFromUrl } from './backend'
 import { hostingCatalog, initialSource, type OmezarrSourceId } from './catalog'
 import {
+  nextbrainGroupForSubject,
+  nextbrainGroups,
   nextbrainSubjectForStoreUrl,
   nextbrainSubjects,
+  nextbrainSubjectsInGroup,
   nextbrainViewerLayers,
 } from './nextbrain_catalog'
 import {
@@ -458,6 +461,7 @@ const els = {
   newCustomLayer: el<HTMLButtonElement>('newCustomLayer'),
   dandiArchiveControl: el<HTMLDivElement>('dandiArchiveControl'),
   nextbrainControl: el<HTMLDivElement>('nextbrainControl'),
+  nextbrainCollection: el<HTMLSelectElement>('nextbrainCollection'),
   nextbrainSubject: el<HTMLSelectElement>('nextbrainSubject'),
   zarrUrlControl: el<HTMLDivElement>('zarrUrlControl'),
   dandisetId: el<HTMLInputElement>('dandisetId'),
@@ -1969,7 +1973,7 @@ function syncControlsToActiveLayer(): void {
     setCustomStoreUrls(layer.storeUrls)
   } else if (layer.source === 'nextbrain' && layer.storeUrls[0]) {
     const subjectId = nextbrainSubjectForStoreUrl(layer.storeUrls[0])
-    if (subjectId) els.nextbrainSubject.value = subjectId
+    if (subjectId) selectNextbrainSubject(subjectId)
   }
   renderSelectedDandiStores()
   syncSourceControls()
@@ -2472,11 +2476,57 @@ function setDefaultWindowForSelectedSource(): void {
   }
 }
 
-function populateNextbrainSubjects(): void {
-  const subjects = nextbrainSubjects()
-  els.nextbrainSubject.replaceChildren(
-    ...subjects.map((subject) => new Option(subject.label, subject.id)),
+function populateNextbrainCollections(): void {
+  const groups = nextbrainGroups()
+  els.nextbrainCollection.replaceChildren(
+    ...groups.map((group) => new Option(group.label, group.id)),
   )
+}
+
+function populateNextbrainSubjects(groupId: string): void {
+  const subjects = nextbrainSubjectsInGroup(groupId)
+  if (groupId === 'featured') {
+    els.nextbrainSubject.replaceChildren(
+      ...subjects.map((subject) => new Option(subject.label, subject.id)),
+    )
+    return
+  }
+  const byCategory = new Map<string, HTMLOptGroupElement>()
+  const nodes: Array<HTMLOptGroupElement | HTMLOptionElement> = []
+  for (const subject of subjects) {
+    if (!subject.category) {
+      nodes.push(new Option(subject.label, subject.id))
+      continue
+    }
+    let group = byCategory.get(subject.category)
+    if (!group) {
+      group = document.createElement('optgroup')
+      group.label = subject.category
+      byCategory.set(subject.category, group)
+      nodes.push(group)
+    }
+    group.append(new Option(subject.label, subject.id))
+  }
+  els.nextbrainSubject.replaceChildren(...nodes)
+}
+
+function selectNextbrainSubject(subjectId: string): void {
+  const targetGroup = nextbrainGroupForSubject(
+    subjectId,
+    undefined,
+    els.nextbrainCollection.value,
+  )
+  if (els.nextbrainCollection.value !== targetGroup) {
+    els.nextbrainCollection.value = targetGroup
+    populateNextbrainSubjects(targetGroup)
+  } else if (
+    !Array.from(els.nextbrainSubject.options).some(
+      (option) => option.value === subjectId,
+    )
+  ) {
+    populateNextbrainSubjects(targetGroup)
+  }
+  els.nextbrainSubject.value = subjectId
 }
 
 function sanitizeParsedLayers(layers: StainLayer[]): StainLayer[] {
@@ -2501,7 +2551,8 @@ function committedNextbrainSubjectFromLayers(): string | null {
 }
 
 function initControlsFromUrl(params: URLSearchParams): void {
-  populateNextbrainSubjects()
+  populateNextbrainCollections()
+  populateNextbrainSubjects(els.nextbrainCollection.value || 'featured')
   const explicitSource = params.get('source')
   const storeUrls = params.getAll('url').filter(Boolean)
   const layerPayload = params.get('layers')
@@ -2522,7 +2573,7 @@ function initControlsFromUrl(params: URLSearchParams): void {
     requestedSubject &&
     nextbrainSubjects().some((subject) => subject.id === requestedSubject)
   ) {
-    els.nextbrainSubject.value = requestedSubject
+    selectNextbrainSubject(requestedSubject)
     committedNextbrainSubject = requestedSubject
   }
   if (stainLayers.length === 0 && storeUrls.length > 0) {
@@ -2554,7 +2605,7 @@ function initControlsFromUrl(params: URLSearchParams): void {
   const layersSubject = committedNextbrainSubjectFromLayers()
   if (layersSubject) {
     committedNextbrainSubject = layersSubject
-    els.nextbrainSubject.value = layersSubject
+    selectNextbrainSubject(layersSubject)
   } else if (stainLayers.length > 0) {
     committedNextbrainSubject = null
   }
@@ -5997,6 +6048,7 @@ async function main(): Promise<void> {
   window.addEventListener('pagehide', () => exampleSelector.destroy(), { once: true })
   for (const input of [
     els.source,
+    els.nextbrainCollection,
     els.nextbrainSubject,
     els.zarrUrl,
     els.dandisetId,
@@ -6004,6 +6056,10 @@ async function main(): Promise<void> {
   ]) {
     input.addEventListener('input', () => exampleSelector.cancel())
   }
+  els.nextbrainCollection.addEventListener('change', () => {
+    exampleSelector.cancel()
+    populateNextbrainSubjects(els.nextbrainCollection.value)
+  })
   els.nextbrainSubject.addEventListener('change', () => {
     exampleSelector.cancel()
   })
