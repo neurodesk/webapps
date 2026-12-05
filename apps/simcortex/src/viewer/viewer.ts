@@ -389,6 +389,7 @@ export class CortexViewer {
     await this.nv.attachToCanvas(this.canvas);
     this.abort.signal.throwIfAborted();
     const overlay = document.createElement("canvas");
+    overlay.id = "contourOverlay";
     overlay.className = "simcortex-overlay";
     overlay.setAttribute("aria-hidden", "true");
     this.canvas.after(overlay);

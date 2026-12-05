@@ -2,6 +2,9 @@
   "musclemap": {
     "select file-role-1": "The loaded file's role select is rebuilt with a new id each time the file list changes, so after the earlier actions, and on a fresh page, no select by this name exists; the row's Remove button is exercised."
   },
+  "simcortex": {
+    "viewer canvas contourOverlay": "Decorative contour and crosshair overlay canvas (pointer-events: none, aria-hidden) over #gl1; clicks pass through to #gl1, which is exercised."
+  },
   "surfannotate": {
     "viewer canvas markerOverlay": "Decorative overlay canvas (pointer-events: none, aria-hidden) over #gl; clicks pass through to #gl, which is exercised."
   },
