@@ -215,28 +215,59 @@ def compare_downloads(run, record, run_dir, matlab_dir, engine, engine_dir, scra
     stem = mat[:-4]
     files = downloaded(run_dir, record)
     provenance_name = f'{stem}_provenance.json'
-    for flag in ('arithmeticProvenance', 'losslessExport'):
+    model_name = f'{stem}_model.json'
+    for flag in ('arithmeticProvenance', 'losslessExport', 'modelExport'):
         if flag in record and type(record[flag]) is not bool:
             raise Inventory(f'the UI record flag {flag} is not a boolean')
-    if record.get('arithmeticProvenance') is True and provenance_name not in files:
+    if (record.get('arithmeticProvenance') is True or record.get('modelExport') is True) and provenance_name not in files:
         raise Inventory('downloaded arithmetic provenance is missing')
     if record.get('losslessExport') is True and lossless_name(stem) not in files:
         raise Inventory('the downloaded lossless file is missing')
+    if record.get('modelExport') is True and model_name not in files:
+        raise Inventory('the downloaded model JSON is missing')
     lossless_bytes = files.pop(lossless_name(stem), None)
     if lossless_bytes is not None and provenance_name not in files:
         raise Inventory('the downloaded lossless file has no provenance')
+    model_bytes = files.pop(model_name, None)
+    if model_bytes is not None:
+        try:
+            saved_model = json.loads(model_bytes)
+        except (ValueError, UnicodeError) as error:
+            raise Inventory('downloaded model is not JSON') from error
+        if not isinstance(saved_model, dict):
+            raise Inventory('downloaded model is not a JSON object')
+        if canonical(saved_model) != canonical(expected_app_model(run)):
+            raise Inventory('downloaded model differs from the analysis model')
+    contract = {*maps, f'{stem}_pol.gii', f'{stem}_ecc.gii'}
     reference = run['model'].get('Arithmetic_Reference', 'current')
     if provenance_name in files:
         try:
             provenance = json.loads(files.pop(provenance_name))
         except (ValueError, UnicodeError) as error:
             raise Inventory('downloaded provenance is not JSON') from error
+        if not isinstance(provenance, dict):
+            raise Inventory('downloaded provenance is not a JSON object')
         expected = {'arithmeticReference': reference, 'model': expected_app_model(run)}
         if lossless_bytes is not None:
             expected['lossless'] = {'file': lossless_name(stem), 'sha256': sha256_bytes(lossless_bytes)}
-        if canonical(provenance) != canonical(expected):
+        if record.get('modelExport') is True:
+            core = {key: provenance.get(key) for key in expected}
+            if canonical(core) != canonical(expected):
+                raise Inventory('downloaded provenance differs from the analysis model, arithmetic reference or lossless file')
+            if provenance.get('format') != 'samsrf-analysis' or provenance.get('formatVersion') != 1:
+                raise Inventory('downloaded provenance has an unexpected format or version')
+            if (provenance.get('prefix') != stem
+                    or provenance.get('modelFile') != model_name
+                    or provenance.get('analysis') != run['algorithm']):
+                raise Inventory('downloaded provenance does not name the analysis, prefix or model JSON')
+            outputs = provenance.get('outputs')
+            if not isinstance(outputs, list) or set(outputs) != contract or len(outputs) != len(contract):
+                raise Inventory('downloaded provenance outputs do not match the exported GIfTIs')
+            map_files = provenance.get('mapFiles')
+            if not isinstance(map_files, dict) or not map_files or not set(map_files.values()).issubset(contract):
+                raise Inventory('downloaded provenance mapFiles references a missing GIfTI')
+        elif canonical(provenance) != canonical(expected):
             raise Inventory('downloaded provenance differs from the analysis model, arithmetic reference or lossless file')
-    contract = {*maps, f'{stem}_pol.gii', f'{stem}_ecc.gii'}
     if set(files) != contract:
         raise Inventory(f'the download is not the contract, polar angle and eccentricity maps: '
                         f'{sorted(set(files) ^ contract)}')

@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyFile, displaySurface, emptyInputs, mergeInputs, missingInputs, sortFiles } from "../src/inputs.js";
+import {
+  classifyFile,
+  displaySurface,
+  emptyInputs,
+  mergeInputs,
+  missingInputs,
+  previewHemisphereConflict,
+  sameScientificInputs,
+  scientificHemisphere,
+  sortFiles,
+} from "../src/inputs.js";
 
 const file = (name) => ({ name });
 
@@ -20,12 +30,14 @@ test("files of a SamSrf data folder find their slots by name", () => {
     "lh.curv": { slot: "surfaces", role: "curv" },
     "lh.area": { slot: "surfaces", role: "area" },
     "2dGaussian.json": { slot: "model" },
+    "lh_pRF_Gaussian_model.json": { slot: "model" },
     "hrf_sub01.mat": { slot: "subjectHrf" },
     "HRF_sub01.MAT": { slot: "subjectHrf" },
     "sub01_hrf.mat": { slot: "apertures" },
   };
   for (const [name, expected] of Object.entries(cases)) assert.deepEqual(classifyFile(name), expected, name);
   assert.equal(classifyFile("notes.txt"), null);
+  assert.equal(classifyFile("lh_pRF_Gaussian_provenance.json"), null);
 });
 
 test("runs keep MATLAB character order and unknown files are reported", () => {
@@ -90,4 +102,28 @@ test("inputs can switch hemispheres one slot at a time, with Run blocked until c
   assert.match(missingInputs("prf", {}, mixed).join(", "), /matching hemispheres/);
   const right = mergeInputs(mixed, { roi: file("rh.V123.label") });
   assert.deepEqual(missingInputs("prf", {}, right), []);
+});
+
+test("sameScientificInputs distinguishes preview-only surface changes from analysis input changes", () => {
+  const base = mergeInputs(emptyInputs(), sortFiles(["lh_run.gii", "aps.mat", "lh_benson.gii", "lh.V1_seed.label", "lh.area"].map(file)).filled);
+  const withPreview = mergeInputs(base, { surfaces: { inflated: file("lh.inflated"), curv: file("lh.curv") } });
+  assert.equal(sameScientificInputs(base, withPreview, "prf", {}), true);
+  assert.equal(sameScientificInputs(base, withPreview, "rc", {}), true);
+  assert.equal(sameScientificInputs(base, withPreview, "cf", { Smoothing: 0 }), true);
+  const withWhite = mergeInputs(base, { surfaces: { white: file("lh.white") } });
+  assert.equal(sameScientificInputs(base, withWhite, "cf", { Smoothing: 0 }), true);
+  assert.equal(sameScientificInputs(base, withWhite, "cf", { Smoothing: 2 }), false);
+  const withNewArea = mergeInputs(base, { surfaces: { area: file("lh.other.area") } });
+  assert.equal(sameScientificInputs(base, withNewArea, "cf", { Smoothing: 0 }), false);
+  assert.equal(sameScientificInputs(base, withNewArea, "prf", {}), true);
+});
+
+test("preview-only surface hemispheres never block scientific analysis but report a preview conflict", () => {
+  const base = mergeInputs(emptyInputs(), sortFiles(["lh_run.gii", "aps.mat"].map(file)).filled);
+  const withOppositePreview = mergeInputs(base, { surfaces: { inflated: file("rh.inflated") } });
+  assert.deepEqual(missingInputs("prf", {}, withOppositePreview), []);
+  assert.equal(scientificHemisphere("prf", {}, withOppositePreview), "lh");
+  assert.match(previewHemisphereConflict("lh", file("rh.inflated")), /rh\.inflated is rh, while the analysis is lh/);
+  assert.equal(previewHemisphereConflict("lh", file("lh.inflated")), null);
+  assert.equal(previewHemisphereConflict("srf", file("rh.inflated")), null);
 });

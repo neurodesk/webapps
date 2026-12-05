@@ -52,6 +52,9 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
     get hasSurface() {
       return Boolean(surface);
     },
+    get vertexCount() {
+      return surface && nv.meshes[0]?.positions?.length ? nv.meshes[0].positions.length / 3 : 0;
+    },
     /**
      * Show a surface, shaded by curvature when a curv file is given, or none for null. Drops any
      * map. A replaced load resolves false without becoming the shown surface or reporting an error.

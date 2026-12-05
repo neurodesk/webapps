@@ -15,7 +15,6 @@
           <p id="runsInfo" class="nd-file-info" hidden></p>
           <div id="aperturesField"></div>
           <div id="roiField"></div>
-          <div id="surfacesField"></div>
           <button id="clearInputs" class="nd-btn-secondary" type="button">Clear inputs</button>
         </div>
       </details>
@@ -40,6 +39,8 @@
           <div id="cfInputs" hidden>
             <div id="templateField"></div>
             <div id="seedField"></div>
+            <div id="areaField"></div>
+            <div id="whiteField" hidden></div>
           </div>
           <div class="nd-row" id="stimulusFields">
             <div class="nd-field">
@@ -142,7 +143,7 @@
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
           <div id="resultList"></div>
-          <button id="downloadAll" class="nd-btn nd-btn-secondary" type="button" disabled>Download all maps (.zip)</button>
+          <button id="downloadAll" class="nd-btn nd-btn-secondary" type="button" disabled>Download all results (.zip)</button>
         </div>
       </details>
 
@@ -167,7 +168,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>SamSrf maps population receptive fields (pRFs) and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI time series: a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity) and shows them on the inflated surface. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
+      <p>SamSrf maps population receptive fields (pRFs) and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI time series: a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps on a cortical surface when one is loaded. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
     </template>
     <template id="privacyContent"><p>Your data are processed in this browser and are never uploaded.</p></template>
 

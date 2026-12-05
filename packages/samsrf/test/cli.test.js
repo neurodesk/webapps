@@ -240,9 +240,12 @@ test('a short rc run writes the GIfTIs an in-process job writes', { skip: !dir &
   } finally {
     job.free();
   }
-  assert.deepEqual(readdirSync(output).sort(), [...expected.map(({ name }) => name), 'lh_pRF_Rcp_provenance.json'].sort());
+  assert.deepEqual(readdirSync(output).sort(), [...expected.map(({ name }) => name), 'lh_pRF_Rcp_model.json', 'lh_pRF_Rcp_provenance.json'].sort());
   for (const { name, bytes } of expected) assert.ok(Buffer.from(bytes).equals(readFileSync(join(output, name))), name);
+  const savedModel = JSON.parse(readFileSync(join(output, 'lh_pRF_Rcp_model.json'), 'utf8'));
+  assert.deepEqual(savedModel, MODELS.rc);
   const provenance = JSON.parse(readFileSync(join(output, 'lh_pRF_Rcp_provenance.json'), 'utf8'));
+  assert.equal(provenance.modelFile, 'lh_pRF_Rcp_model.json');
   assert.equal(provenance.analysedVertices, 64);
   assert.deepEqual(provenance.model, MODELS.rc);
   assert.deepEqual(provenance.inputs.map(({ role }) => role), ['run', 'run', 'roi', 'apertures']);
@@ -325,9 +328,13 @@ test('--hrf runs prf and rc on the subject HRF fit the model names, byte for byt
       assert.equal(result.code, 0, result.stderr);
       const expected = appStyleFiles(kind, models[kind], paths);
       const prefix = `lh_${kind === 'rc' ? 'Subject_Rcp' : 'Subject_CrsFit'}`;
-      assert.deepEqual(readdirSync(output).sort(), [...expected.map(({ name }) => name), `${prefix}_provenance.json`].sort());
+      assert.deepEqual(readdirSync(output).sort(), [...expected.map(({ name }) => name), `${prefix}_model.json`, `${prefix}_provenance.json`].sort());
       for (const { name, bytes } of expected) assert.ok(Buffer.from(bytes).equals(readFileSync(join(output, name))), `${kind} ${shards}: ${name}`);
+      const savedModel = JSON.parse(readFileSync(join(output, `${prefix}_model.json`), 'utf8'));
+      assert.deepEqual(savedModel, models[kind]);
       const provenance = JSON.parse(readFileSync(join(output, `${prefix}_provenance.json`), 'utf8'));
+      assert.equal(provenance.modelFile, `${prefix}_model.json`);
+      assert.deepEqual(provenance.subjectHrf, { file: 'hrf_subject.mat', fP: [5.5, 15.5, 5, 2] });
       assert.equal(provenance.model.Hrf, 'hrf_subject');
       if (kind === 'prf') assert.ok(readGifti(readFileSync(join(output, `${prefix}_r^2.gii`))).arrays[0].data.every((value) => value > 0.8), 'the subject kernel fits');
       assert.deepEqual(provenance.inputs.at(-1).role, 'subjectHrf');

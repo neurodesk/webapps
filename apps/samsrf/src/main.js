@@ -16,7 +16,16 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP } from "./config.js";
 import { ENGINE } from "./engine.js";
-import { ARITHMETIC_REFERENCES, arithmeticReference, EXPORT_CONVENTIONS, exportConvention } from "@neurodesk/samsrf";
+import {
+  ARITHMETIC_REFERENCES,
+  arithmeticReference,
+  buildAnalysisProvenance,
+  EXPORT_CONVENTIONS,
+  exportConvention,
+  modelFileName,
+  provenanceFileName,
+  serializeModelJson,
+} from "@neurodesk/samsrf";
 import { runAnalysis, workerCount } from "./pool.js";
 import { createSurfaceViewer } from "./viewer.js";
 import {
@@ -34,7 +43,17 @@ import {
   setFineFit,
   withInputNames,
 } from "./models.js";
-import { classifyFile, describeSurfaces, displaySurface, emptyInputs, mergeInputs, missingInputs, sortFiles } from "./inputs.js";
+import {
+  classifyFile,
+  displaySurface,
+  emptyInputs,
+  mergeInputs,
+  missingInputs,
+  previewHemisphereConflict,
+  sameScientificInputs,
+  scientificHemisphere,
+  sortFiles,
+} from "./inputs.js";
 import { compareRunNames, isSubjectHrf, isSubjectHrfFile, subjectHrfName } from "@neurodesk/samsrf/inputs";
 import { countShown, encodeOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle } from "./display.js";
 import examples from "../examples.json";
@@ -131,13 +150,22 @@ function field(id, config) {
   return element;
 }
 
+const EMPTY_STATE_DEFAULT = $("emptyState").textContent;
+const EMPTY_STATE_RESULTS = "Maps ready in Output. Drop a surface mesh to view them.";
+
+function updateEmptyState() {
+  $("emptyState").hidden = viewer.hasSurface;
+  $("emptyState").textContent = result && !viewer.hasSurface ? EMPTY_STATE_RESULTS : EMPTY_STATE_DEFAULT;
+}
+
 const fields = {
   runs: field("runs", { kind: "dataset", multiple: true, text: "Drop run GIfTIs or a SamSrf data folder", label: "Choose run GIfTI files or a data folder" }),
   apertures: field("apertures", { kind: "metadata", text: "Drop apertures (.mat, NIfTI or GIF)", label: "Choose the stimulus apertures" }),
   roi: field("roi", { kind: "surface", text: "Drop an ROI label (optional)", label: "Choose an optional FreeSurfer ROI label" }),
-  surfaces: field("surfaces", { kind: "surface", multiple: true, text: "Drop surfaces: white, inflated, curv, area", label: "Choose FreeSurfer surfaces, curvature and area" }),
   template: field("template", { kind: "surface", text: "Drop a template map GIfTI (e.g. Benson)", label: "Choose the template map" }),
   seed: field("seed", { kind: "surface", text: "Drop the seed region label", label: "Choose the seed region label" }),
+  area: field("area", { kind: "surface", multiple: false, text: "Drop the surface area file (lh.area)", label: "Choose the FreeSurfer surface area file" }),
+  white: field("white", { kind: "surface", multiple: false, text: "Drop the white surface (for Smoothing)", label: "Choose the white surface for smoothing" }),
   subjectHrf: field("subjectHrf", { kind: "metadata", accept: ".mat", text: "Drop the subject HRF fit (hrf_*.mat)", label: "Choose the subject's HRF fit (hrf_*.mat)" }),
   model: field("model", { kind: "model", accept: ".json", text: "Load a model JSON", label: "Choose a SamSrf model JSON file" }),
 };
@@ -145,12 +173,13 @@ const FIELD_TEXT = Object.fromEntries(Object.entries(fields).map(([slot, element
 
 function slotText(slot) {
   if (slot === "runs") return inputs.runs.length ? `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"}` : null;
-  if (slot === "surfaces") return describeSurfaces(inputs.surfaces) || null;
+  if (slot === "area") return inputs.surfaces.area?.name ?? null;
+  if (slot === "white") return inputs.surfaces.white?.name ?? null;
   return inputs[slot]?.name ?? null;
 }
 
 function renderInputs() {
-  for (const slot of ["runs", "apertures", "roi", "surfaces", "template", "seed", "subjectHrf"]) {
+  for (const slot of ["runs", "apertures", "roi", "template", "seed", "area", "white", "subjectHrf"]) {
     const text = slotText(slot);
     fields[slot].setText(text ?? FIELD_TEXT[slot]);
     fields[slot].setHasFiles(Boolean(text));
@@ -164,27 +193,56 @@ function renderInputs() {
 /** Replace the slots the files fill. A whole folder fills them all. */
 async function addFiles(filesPromise, only, generation = inputGeneration) {
   const files = await filesPromise;
-  if (generation !== inputGeneration) return;
+  if (generation !== inputGeneration || busy) return;
+  if ((only === "area" || only === "white") && files.length !== 1) throw new Error("Choose one file.");
   const { filled, ignored } = sortFiles(files);
-  if (only === "surfaces") {
-    for (const slot of Object.keys(filled)) if (slot !== "surfaces") ignored.push(...[filled[slot]].flat().map((file) => file.name));
-    await setInputs(mergeInputs(inputs, { surfaces: filled.surfaces ?? {} }));
+  if (only === "area") {
+    if (classifyFile(files[0].name)?.role !== "area") throw new Error(`${files[0].name}: Choose a FreeSurfer surface area file (*.area).`);
+    await setInputs(mergeInputs(inputs, { surfaces: { area: files[0] } }));
+  } else if (only === "white") {
+    if (classifyFile(files[0].name)?.role !== "white") throw new Error(`${files[0].name}: Choose the white surface (e.g. lh.white or lh.white.surf.gii).`);
+    await setInputs(mergeInputs(inputs, { surfaces: { white: files[0] } }));
   } else if (only) {
     if (only === "subjectHrf" && classifyFile(files[0].name)?.slot !== "subjectHrf") throw new Error(`${files[0].name}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
     await setInputs(mergeInputs(inputs, { [only]: only === "runs" ? [...files].sort(compareRunNames) : files[0] }));
   } else {
     if (filled.model) await loadModelFile(filled.model, generation);
-    if (generation !== inputGeneration) return;
+    if (generation !== inputGeneration || busy) return;
     await setInputs(mergeInputs(inputs, filled));
   }
   if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
 }
 
+function previewProblem() {
+  if (!result || !viewer.hasSurface) return null;
+  const hemiConflict = previewHemisphereConflict(result.hemisphere, shownSurface.mesh);
+  if (hemiConflict) return hemiConflict;
+  if (viewer.vertexCount !== result.vertexCount) {
+    return `The maps have ${result.vertexCount} vertices but ${shownSurface.mesh?.name ?? "the surface"} has ${viewer.vertexCount}.`;
+  }
+  return null;
+}
+
+function canViewResult() {
+  return Boolean(result && viewer.hasSurface && !previewProblem());
+}
+
 async function setInputs(next) {
+  const previous = inputs;
   // A subject HRF fit that arrives is the HRF to use; the select can switch back.
   if (next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") model = { ...model, Hrf: subjectHrfName(next.subjectHrf.name) };
   inputs = next;
-  clearResult();
+  const kind = analysis();
+  const normalise = $("normalise").checked;
+  const average = $("combine").value === "average";
+  const keepResult = Boolean(result)
+    && result.analysis === kind
+    && result.normalise === normalise
+    && result.average === average
+    && JSON.stringify(result.model) === JSON.stringify(model)
+    && sameScientificInputs(previous, next, kind, model)
+    && scientificHemisphere(kind, model, next) !== null;
+  if (!keepResult) clearResult();
   renderInputs();
   const mesh = displaySurface(inputs.surfaces);
   const curv = inputs.surfaces.curv ?? null;
@@ -195,17 +253,39 @@ async function setInputs(next) {
       // A later change of the inputs replaced this surface; that change shows and reports its own.
       if (!(await viewer.showSurface(mesh, curv))) return;
       viewer.setView(view, hemisphere());
-      $("emptyState").hidden = Boolean(mesh);
+      updateEmptyState();
       if (mesh) log.log(`Showing ${mesh.name}${curv ? ` shaded by ${curv.name}` : ""}`, "info", "technical");
     } catch (error) {
       shownSurface = { mesh: null, curv: null };
-      $("emptyState").hidden = false;
+      updateEmptyState();
       surfaceError = `The surface could not be shown: ${error.message}`;
     }
   }
+  if (keepResult && result) {
+    renderResult();
+    const mismatch = !surfaceError ? previewProblem() : null;
+    if (mismatch) {
+      $("location").textContent = "";
+      surfaceError = mismatch;
+    } else {
+      const target = result.shown ?? [...result.mapOf].find(([, name]) => name === mapOrder([...result.mapOf.values()])[0])?.[0];
+      if (canViewResult() && target && !surfaceError) {
+        try {
+          await showMap(target);
+        } catch (error) {
+          $("location").textContent = "";
+          surfaceError = `The map could not be shown on ${mesh?.name ?? "the surface"}: ${error.message}`;
+        }
+      }
+    }
+  } else if (!surfaceError && mesh) {
+    const hemi = scientificHemisphere(kind, model, inputs);
+    surfaceError = previewHemisphereConflict(hemi, mesh);
+  }
+  updateEmptyState();
   updateRunButton();
   if (surfaceError) status(surfaceError, { error: true });
-  else status(missingInputs(analysis(), model, inputs).length ? "Add the remaining inputs" : "Ready");
+  else status(missingInputs(kind, model, inputs).length ? "Add the remaining inputs" : "Ready");
 }
 
 function importInto(slot) {
@@ -218,7 +298,7 @@ function importInto(slot) {
   };
 }
 fields.runs.onFiles(importInto(null));
-for (const slot of ["apertures", "roi", "surfaces", "template", "seed", "subjectHrf"]) fields[slot].onFiles(importInto(slot));
+for (const slot of ["apertures", "roi", "template", "seed", "area", "white", "subjectHrf"]) fields[slot].onFiles(importInto(slot));
 fields.model.onFiles((filesPromise) => {
   const generation = inputGeneration;
   void filesPromise.then(([file]) => loadModelFile(file, generation)).catch((error) => {
@@ -305,6 +385,7 @@ function renderModel() {
   $("stimulusFields").hidden = kind === "cf";
   $("hrfField").hidden = kind === "cf";
   $("cfInputs").hidden = kind !== "cf";
+  $("whiteField").hidden = kind !== "cf" || !(Number(model.Smoothing) > 0);
   for (const element of document.querySelectorAll("[data-analysis]")) element.hidden = element.dataset.analysis !== kind;
   $("runButton").textContent = ANALYSES[kind].runLabel;
   updateRunButton();
@@ -318,7 +399,7 @@ function editModel(change) {
 
 async function loadModelFile(file, generation = inputGeneration) {
   const text = await file.text();
-  if (generation !== inputGeneration) return;
+  if (generation !== inputGeneration || busy) return;
   const parsed = parseModel(text, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));
@@ -335,6 +416,8 @@ $("preset").addEventListener("change", () => {
   clearResult();
   resetModel();
 });
+$("combine").addEventListener("change", () => clearResult());
+$("normalise").addEventListener("change", () => clearResult());
 $("tr").addEventListener("change", () => editModel((current) => ({ ...current, TR: settings().tr })));
 $("scalingFactor").addEventListener("change", () => editModel(current => changeScalingFactor(current, settings().scalingFactor, modelFromPreset ? presetId() : null)));
 $("hrf").addEventListener("change", () => editModel((current) => ({ ...current, Hrf: $("hrf").value === "subject" ? subjectHrfName(inputs.subjectHrf.name) : hrfModel($("hrf").value) })));
@@ -364,7 +447,7 @@ $("modelJson").addEventListener("change", () => {
   }
 });
 $("saveModel").addEventListener("click", () => {
-  downloadFile(new File([`${JSON.stringify(model, null, 4)}\n`], `${model.Name}.json`, { type: "application/json" }));
+  downloadFile(new File([serializeModelJson(model)], `${model.Name}.json`, { type: "application/json" }));
 });
 
 function updateRunButton() {
@@ -392,6 +475,7 @@ function clearResult() {
   results.render({});
   $("downloadAll").disabled = true;
   $("location").textContent = "";
+  updateEmptyState();
   void viewer.showMap(null);
 }
 
@@ -431,21 +515,33 @@ opacity.addEventListener("input", () => void viewer.setOpacity(Number(opacity.va
 
 // The lossless file keeps what the float32 GIfTIs cannot: double values and imaginary parts (index.html CSS tooltip, README).
 const LOSSLESS_LABEL = "Lossless maps (float64)";
+const MODEL_LABEL = "Analysis parameters (JSON)";
+const PROVENANCE_LABEL = "Run provenance (JSON)";
 
 function renderResult() {
   const rows = {};
   const order = mapOrder([...result.mapOf.values()]);
+  const specialRank = (name) => {
+    if (name === result.lossless.file) return order.length;
+    if (name === result.modelFile) return order.length + 1;
+    if (name === result.provenanceFile) return order.length + 2;
+    return order.length + 3;
+  };
   const files = [...result.files].sort((a, b) => {
     const rank = (file) => {
       const name = result.mapOf.get(file.name);
-      return name ? order.indexOf(name) : order.length;
+      return name ? order.indexOf(name) : specialRank(file.name);
     };
     return rank(a) - rank(b);
   });
   for (const file of files) {
     const name = result.mapOf.get(file.name);
-    const description = name ? mapLabel(name) : file.name === result.lossless.file ? LOSSLESS_LABEL : file.name;
-    rows[file.name] = { description, file, viewable: Boolean(name) && viewer.hasSurface };
+    let description = file.name;
+    if (name) description = mapLabel(name);
+    else if (file.name === result.lossless.file) description = LOSSLESS_LABEL;
+    else if (file.name === result.modelFile) description = MODEL_LABEL;
+    else if (file.name === result.provenanceFile) description = PROVENANCE_LABEL;
+    rows[file.name] = { description, file, viewable: Boolean(name) && canViewResult() };
   }
   results.render(rows, files.map((file) => file.name));
   $("downloadAll").disabled = false;
@@ -456,8 +552,6 @@ $("downloadAll").addEventListener("click", () => {
   const completed = result;
   void Promise.all(completed.files.map(async (file) => [file.name, new Uint8Array(await file.arrayBuffer())]))
     .then((entries) => {
-      const provenance = { arithmeticReference: completed.arithmeticReference, model: completed.model, lossless: completed.lossless };
-      entries.push([`${completed.outName}_provenance.json`, new TextEncoder().encode(`${JSON.stringify(provenance, null, 2)}\n`)]);
       downloadFile(new File([zipSync(Object.fromEntries(entries), { level: 6 })], `${completed.outName}_maps.zip`, { type: "application/zip" }));
     })
     .catch((error) => status(error.message, { error: true }));
@@ -469,21 +563,24 @@ async function named(file) {
   return file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
 }
 
-async function jobInputs() {
+async function jobInputs(kind, submittedModel, submittedInputs, normalise, average) {
   const surfaces = {};
-  for (const [role, file] of Object.entries(inputs.surfaces)) surfaces[role] = await named(file);
+  if (kind === "cf") {
+    if (submittedInputs.surfaces.area) surfaces.area = await named(submittedInputs.surfaces.area);
+    if (Number(submittedModel.Smoothing) > 0 && submittedInputs.surfaces.white) surfaces.white = await named(submittedInputs.surfaces.white);
+  }
   return {
-    analysis: analysis(),
-    model: structuredClone(model),
-    runs: await Promise.all(inputs.runs.map(named)),
-    apertures: await named(inputs.apertures),
-    roi: await named(inputs.roi),
+    analysis: kind,
+    model: structuredClone(submittedModel),
+    runs: await Promise.all(submittedInputs.runs.map(named)),
+    apertures: kind === "cf" ? null : await named(submittedInputs.apertures),
+    roi: await named(submittedInputs.roi),
     surfaces,
-    template: await named(inputs.template),
-    seed: await named(inputs.seed),
-    subjectHrf: await named(inputs.subjectHrf),
-    normalise: $("normalise").checked,
-    average: $("combine").value === "average",
+    template: kind === "cf" ? await named(submittedInputs.template) : null,
+    seed: kind === "cf" ? await named(submittedInputs.seed) : null,
+    subjectHrf: kind === "cf" ? null : await named(submittedInputs.subjectHrf),
+    normalise,
+    average,
   };
 }
 
@@ -498,9 +595,16 @@ function setBusy(controller) {
 
 async function runSelected(signal) {
   const kind = analysis();
-  const missing = missingInputs(kind, model, inputs);
+  const submittedModel = structuredClone(model);
+  const submittedInputs = { ...inputs, runs: [...inputs.runs], surfaces: { ...inputs.surfaces } };
+  const normalise = $("normalise").checked;
+  const average = $("combine").value === "average";
+  const missing = missingInputs(kind, submittedModel, submittedInputs);
   if (missing.length) throw new Error(`Add ${missing.join(", ")} before running.`);
   if (busy) throw new Error("An analysis is already running.");
+  // Invalidate any pending folder drop / file import started before Run so it cannot race with submission.
+  inputGeneration += 1;
+  exampleControl.cancel();
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
   signal?.addEventListener("abort", abort, { once: true });
@@ -509,10 +613,10 @@ async function runSelected(signal) {
   const started = performance.now();
   progress.begin(`${ANALYSES[kind].label}…`);
   progress.setCancellable(true);
-  log.log(`${ANALYSES[kind].label}: model ${model.Name}, ${inputs.runs.length} runs (${$("combine").value === "average" ? "averaged" : "concatenated"}${$("normalise").checked ? ", detrended and z-scored" : ""})`, "info", "analysis");
+  log.log(`${ANALYSES[kind].label}: model ${submittedModel.Name}, ${submittedInputs.runs.length} runs (${average ? "averaged" : "concatenated"}${normalise ? ", detrended and z-scored" : ""})`, "info", "analysis");
   log.log(`${ENGINE.name} on ${workerCount()} workers`, "info", "technical");
   try {
-    const output = await runAnalysis(await jobInputs(), {
+    const output = await runAnalysis(await jobInputs(kind, submittedModel, submittedInputs, normalise, average), {
       signal: controller.signal,
       onProgress: (fraction, message) => progress.setProgress(fraction, message),
       onLog: (line) => log.log(line, "info", "analysis"),
@@ -524,40 +628,86 @@ async function runSelected(signal) {
     const digest = globalThis.crypto?.subtle ? await sha256(output.lossless.bytes, controller.signal) : null;
     const lossless = { file: losslessFile.name, sha256: digest };
     const maps = new Map(output.maps.map(({ name, values }) => [name, values]));
+    const mapOf = new Map(output.files.filter(({ map }) => maps.has(map)).map(({ name, map }) => [name, map]));
+    const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
+    const modelFile = new File([serializeModelJson(submittedModel)], modelFileName(output.outName), { type: "application/json" });
+    const provenanceRecord = buildAnalysisProvenance({
+      interface: "web",
+      version: APP.version,
+      core: output.coreVersion,
+      analysis: kind,
+      prefix: output.outName,
+      model: structuredClone(submittedModel),
+      precision: output.precision,
+      exportConvention: output.exportConvention,
+      arithmeticReference: output.arithmeticReference,
+      options: output.options,
+      inputs: output.inputs,
+      vertices: output.vertexCount,
+      analysedVertices: output.analysedVertices,
+      maps: output.rawMaps,
+      mapFiles: output.mapFiles,
+      outputs: output.files.map(({ name }) => name),
+      lossless,
+      subjectHrf: output.subjectHrf,
+      wallTimeSeconds: seconds,
+    });
+    const provenanceFile = new File([`${JSON.stringify(provenanceRecord, null, 2)}\n`], provenanceFileName(output.outName), { type: "application/json" });
     result = {
       analysis: kind,
+      hemisphere: output.hemisphere,
+      normalise,
+      average,
       outName: output.outName,
       arithmeticReference: output.arithmeticReference,
-      model: structuredClone(model),
+      model: structuredClone(submittedModel),
       vertexCount: output.vertexCount,
-      files: [...files, losslessFile],
+      files: [...files, losslessFile, modelFile, provenanceFile],
       lossless,
+      modelFile: modelFile.name,
+      provenanceFile: provenanceFile.name,
       maps,
-      mapOf: new Map(output.files.filter(({ map }) => maps.has(map)).map(({ name, map }) => [name, map])),
+      mapOf,
       r2: output.maps.find(({ name }) => mapKind(name) === "r2")?.name,
       shown: null,
     };
     for (const line of output.summary) log.log(line, "info", "analysis");
     for (const file of result.files) log.log(`Saved ${file.name}`, "info", "analysis");
     renderResult();
+    updateEmptyState();
     $("outputSection").open = true;
     const firstMap = mapOrder([...result.mapOf.values()])[0];
     const first = [...result.mapOf].find(([, name]) => name === firstMap)?.[0];
-    if (viewer.hasSurface && first) await showMap(first);
-    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    let previewError = previewProblem();
+    if (previewError) {
+      $("location").textContent = "";
+      log.log(`Preview unavailable: ${previewError}`, "error", "technical");
+    } else if (canViewResult() && first) {
+      try {
+        await showMap(first);
+      } catch (error) {
+        $("location").textContent = "";
+        previewError = error.message;
+        log.log(`Preview unavailable: ${previewError}`, "error", "technical");
+      }
+    }
     const outcome = ANALYSES[kind].outcome;
     progress.end(outcome);
-    status(`${outcome} (${seconds} s)`, { channel: "analysis" });
+    if (previewError) status(`${outcome} (${seconds.toFixed(1)} s) · preview failed: ${previewError}`, { error: true, channel: "analysis" });
+    else status(`${outcome} (${seconds.toFixed(1)} s)`, { channel: "analysis" });
     return {
-      artifacts: [...files.map((file) => ({ role: "maps", file })), { role: "lossless", file: losslessFile }],
+      artifacts: [
+        ...files.map((file) => ({ role: "maps", file })),
+        { role: "lossless", file: losslessFile },
+        { role: "model", file: modelFile },
+        { role: "provenance", file: provenanceFile },
+      ],
       provenance: {
+        ...provenanceRecord,
         method: `samsrf-${kind}`,
         engine: ENGINE.name,
-        arithmeticReference: output.arithmeticReference,
-        model: structuredClone(model),
-        lossless,
-        normalise: $("normalise").checked,
-        average: $("combine").value === "average",
+        normalise,
+        average,
       },
     };
   } catch (error) {
@@ -609,6 +759,7 @@ $("exampleControl").append(exampleControl);
 
 function automationOperation(kind) {
   return async ({ inputs: given, parameters, signal }) => {
+    clearResult();
     $("analysis").value = kind;
     fillPresets();
     if (parameters.preset) $("preset").value = parameters.preset;

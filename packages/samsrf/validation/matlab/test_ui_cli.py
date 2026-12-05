@@ -540,6 +540,56 @@ class InventoryErrors(Base):
                 else:
                     self.assertInventory('provenance differs')
 
+    def test_model_export_requires_and_verifies_model_json_and_record_fields(self):
+        stem = compare_cli.expected_results(PLAN[self.id])[0][:-4]
+        model_name = f'{stem}_model.json'
+        prov_name = f'{stem}_provenance.json'
+        model = ui_cli.expected_app_model(PLAN[self.id])
+        contract = sorted([*self.names, f'{stem}_pol.gii', f'{stem}_ecc.gii'])
+        valid_prov = {
+            'format': 'samsrf-analysis',
+            'formatVersion': 1,
+            'analysis': PLAN[self.id]['algorithm'],
+            'prefix': stem,
+            'modelFile': model_name,
+            'arithmeticReference': 'current',
+            'model': model,
+            'outputs': contract,
+            'mapFiles': {'R^2': f'{stem}_r^2.gii', 'Polar': f'{stem}_pol.gii'},
+        }
+        # modelExport requires provenance even when arithmeticProvenance is omitted.
+        self.x.edit_ui(self.id, modelExport=True)
+        self.assertInventory('arithmetic provenance is missing')
+        self.x.write_ui()
+        self.x.edit_ui(self.id, modelExport=True)
+        self.rewrite_zip(lambda entries: entries.update({prov_name: json.dumps(valid_prov).encode()}))
+        self.assertInventory('model JSON is missing')
+        self.x.write_ui()
+        self.x.edit_ui(self.id, arithmeticProvenance=True, modelExport=True)
+        self.rewrite_zip(lambda entries: entries.update({
+            model_name: (json.dumps(model, indent=4) + '\n').encode(),
+            prov_name: json.dumps(valid_prov).encode(),
+        }))
+        self.assertEqual(self.run_report()['class'], 'exact')
+        for bad_model, bad_prov, expected_msg in (
+            (json.dumps([]), json.dumps(valid_prov), 'not a JSON object'),
+            (json.dumps({**model, 'TR': 99}), json.dumps(valid_prov), 'model differs'),
+            (json.dumps(model), json.dumps([]), 'not a JSON object'),
+            (json.dumps(model), json.dumps({**valid_prov, 'formatVersion': 999}), 'format or version'),
+            (json.dumps(model), json.dumps({**valid_prov, 'modelFile': 'other.json'}), 'analysis, prefix or model JSON'),
+            (json.dumps(model), json.dumps({**valid_prov, 'prefix': 'other'}), 'analysis, prefix or model JSON'),
+            (json.dumps(model), json.dumps({**valid_prov, 'outputs': contract[:-1]}), 'outputs do not match'),
+            (json.dumps(model), json.dumps({**valid_prov, 'mapFiles': {'R^2': 'missing.gii'}}), 'missing GIfTI'),
+        ):
+            with self.subTest(expected=expected_msg):
+                self.x.write_ui()
+                self.x.edit_ui(self.id, arithmeticProvenance=True, modelExport=True)
+                self.rewrite_zip(lambda entries: entries.update({
+                    model_name: bad_model.encode(),
+                    prov_name: bad_prov.encode(),
+                }))
+                self.assertInventory(expected_msg)
+
     def test_missing_contract_map_and_unexpected_file(self):
         stem = compare_cli.expected_results(PLAN[self.id])[0][:-4]
         for change in (lambda entries: entries.pop(self.names[0]),
@@ -840,13 +890,20 @@ class RunTranslation(unittest.TestCase):
         self.assertEqual(prf['model']['Data_Precision'], 'single')
         self.assertEqual(prf['model']['Css_Convention'], 'samsrf')
         self.assertEqual([Path(p).name for p in prf['files']['runs']], ['lh_ubars1.gii', 'lh_ubars10.gii', 'lh_ubars2.gii'])
-        self.assertEqual([Path(p).name for p in prf['files']['surfaces']], ['lh.white', 'lh.area'])
+        self.assertNotIn('surfaces', prf['files'])
+        self.assertNotIn('area', prf['files'])
+        self.assertNotIn('white', prf['files'])
         self.assertTrue(prf['files']['apertures'][0].endswith('.mat'))
         cf = self.translate(PLAN['cf_hull_lh_double'], self.bundle)
         self.assertEqual(Path(cf['files']['template'][0]).name, 'lh_benson.gii')
         self.assertEqual(Path(cf['files']['seed'][0]).name, 'seed.label')
+        self.assertEqual([Path(p).name for p in cf['files']['area']], ['lh.area'])
+        self.assertNotIn('white', cf['files'])
         self.assertNotIn('apertures', cf['files'])
         self.assertNotIn('Css_Convention', cf['model'])
+        smooth = self.translate(PLAN['cf_hull_smooth_global_lh_double'], self.bundle)
+        self.assertEqual([Path(p).name for p in smooth['files']['area']], ['lh.area'])
+        self.assertEqual([Path(p).name for p in smooth['files']['white']], ['lh.white'])
 
     def test_the_css_convention_agrees_with_the_engine_harness_and_the_comparator(self):
         script = ("import { matlabModel } from " + json.dumps((HERE / 'run_web_matrix.mjs').as_uri()) + ";"

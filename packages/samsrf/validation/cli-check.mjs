@@ -75,7 +75,7 @@ try {
     { kind: 'prf', inputs: { roi: smallLabel, apertures }, shards: 1 },
     {
       kind: 'cf',
-      inputs: { roi: smallLabel, seed: files['lh.V1_seed.label'], template: files['lh_benson.gii'], white: files['lh.white'], area: files['lh.area'] },
+      inputs: { roi: smallLabel, seed: files['lh.V1_seed.label'], template: files['lh_benson.gii'], area: files['lh.area'] },
       shards: 1,
     },
   ];
@@ -102,9 +102,12 @@ try {
       job.free();
     }
     const names = (await readdir(output)).sort();
+    const modelJson = MAPS[kind][0].replace(/_pol\.gii$/, '_model.json');
     const provenance = MAPS[kind][0].replace(/_pol\.gii$/, '_provenance.json');
     check(JSON.stringify(expected.map(({ name }) => name)) === JSON.stringify(MAPS[kind]), `${kind}: the in-process job exports ${MAPS[kind].length} maps`);
-    check(JSON.stringify(names) === JSON.stringify([...MAPS[kind], lossless.name, provenance].sort()), `${kind}: outputs ${names.join(', ')}`);
+    check(JSON.stringify(names) === JSON.stringify([...MAPS[kind], lossless.name, modelJson, provenance].sort()), `${kind}: outputs ${names.join(', ')}`);
+    const savedModel = JSON.parse(await readFile(join(output, modelJson), 'utf8').catch(() => 'null'));
+    check(JSON.stringify(savedModel) === JSON.stringify(MODELS[kind]), `${kind}: ${modelJson} equals the input model`);
     for (const { name, bytes } of [...expected, lossless]) {
       const actual = await readFile(join(output, name)).catch(() => Buffer.alloc(0));
       check(sha256(actual) === sha256(bytes), `${kind}: ${name} identical to the in-process job (${sha256(actual).slice(0, 12)})`);

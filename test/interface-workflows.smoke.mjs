@@ -476,12 +476,15 @@ try {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open','');
+    await expect(page.locator('#surfacesDrop')).toHaveCount(0);
     const file = name => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
-    await page.locator('#runsInput').setInputFiles(['lh_uBars1.gii','aps_Bars.mat','lh.V123.label','lh.inflated'].map(file));
+    await page.locator('#runsInput').setInputFiles(['lh_uBars1.gii','aps_Bars.mat','lh.V123.label'].map(file));
     await expect(page.locator('#runsInfo')).toHaveText('lh_uBars1.gii');
     await expect(page.locator('#aperturesDrop')).toContainText('aps_Bars.mat');
     await expect(page.locator('#runButton')).toBeEnabled();
     await page.locator('#analysis').selectOption('cf');
+    await expect(page.locator('#areaDrop')).toBeVisible();
+    await expect(page.locator('#whiteField')).toBeHidden();
     await expect(page.locator('#runButton')).toBeDisabled();
     await expect(page.locator('#runHint')).toHaveText('Needs a template map, a seed label, a surface area file');
     await page.locator('#analysis').selectOption('prf');
