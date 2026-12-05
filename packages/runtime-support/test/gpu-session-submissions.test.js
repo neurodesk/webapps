@@ -277,9 +277,67 @@ test('full-volume SynthSeg frees inactive activations and readback between passe
   assert.equal(step16OutputBytes, 12 * 14 * 10 * 192 * 4, 'step 16 allocates its exact 1.2 MiB buffer, not a 1.85 GiB slot');
   assert.ok(step16LiveBytes < 900 * 2 ** 20, `step 16 live bytes (${(step16LiveBytes / 2 ** 20).toFixed(1)} MiB) stay below 900 MiB`);
   assert.equal(
-    tracker.getPeakTransientBytes(),
-    voxels * (24 + 48 + 72) * 4,
-    'peak transient GPU memory is the single Concat step (3,780 MiB), ~1 GiB below preallocated slots + readback',
+    tracker.submitted.length,
+    2 * (37 + 1),
+    'all four decoder Concat passes fuse into their following Conv3D passes (37 compute + 1 readback per pass)',
   );
+  assert.equal(
+    tracker.submitted.some(([name]) => name.startsWith('unet_merge_')),
+    false,
+    'fused Concat passes are never submitted',
+  );
+  assert.equal(
+    tracker.created.some(buf => buf.label.includes('unet_merge_')),
+    false,
+    'fused Concat activations (including the 1,890 MiB unet_merge_8 buffer) are never allocated',
+  );
+  assert.equal(
+    tracker.getPeakTransientBytes(),
+    voxels * (24 + 48 + 24) * 4,
+    'peak transient GPU memory is the fused Concat+Conv step (2,520 MiB), eliminating the 1,890 MiB Concat buffer',
+  );
+  await runner.release();
+});
+
+test('single-consumer Concat fuses into blocked Conv3D (including duplicate inputs) while shared or scalar consumers stay unfused', async () => {
+  const weights = new Float32Array(2 * 4 * 2).fill(1);
+  const modelBytes = new Uint8Array(weights.buffer);
+  const sha256 = createHash('sha256').update(modelBytes).digest('hex');
+  const fusedGraph = {
+    bytes: modelBytes.byteLength,
+    sha256,
+    input: 'image',
+    output: 'out',
+    tensors: {
+      w_fused: { offset: 0, bytes: 4 * 2 * 4, dims: [4, 2, 1, 1, 1] },
+      w_scalar: { offset: 0, bytes: 1 * 8 * 4, dims: [1, 8, 1, 1, 1] },
+    },
+    nodes: [
+      { name: 'dup_concat', op: 'Concat', inputs: ['image', 'image'], output: 'dup_concat', attrs: { axis: 1 } },
+      { name: 'fused_conv', op: 'Conv', inputs: ['dup_concat', 'w_fused'], output: 'fused_conv', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+      { name: 'shared_concat', op: 'Concat', inputs: ['fused_conv', 'fused_conv'], output: 'shared_concat', attrs: { axis: 1 } },
+      { name: 'scalar_conv', op: 'Conv', inputs: ['shared_concat', 'w_scalar'], output: 'out', attrs: { strides: [1, 1, 1], pads: [0, 0, 0, 0, 0, 0] } },
+    ],
+  };
+  const tracker = trackedMemoryDevice();
+  const bindCounts = new Map();
+  const baseCreateBindGroup = tracker.device.createBindGroup;
+  tracker.device.createBindGroup = (options) => {
+    const outputLabel = options.entries[3]?.resource?.buffer?.label || '';
+    bindCounts.set(outputLabel, options.entries.length);
+    return baseCreateBindGroup(options);
+  };
+  const runner = await createGpuSession(modelBytes, [32, 32, 32], {
+    graph: fusedGraph,
+    outputChannels: 1,
+    gpu: { async requestAdapter() { return { ...tracker.device, async requestDevice() { return tracker.device; } }; } },
+  });
+  const out = (await runner.run(feeds)).out;
+  assert.deepEqual(tracker.submitted, [['fused_conv'], ['shared_concat'], ['scalar_conv'], ['readback']]);
+  assert.equal(bindCounts.get('U-Net activation fused_conv'), 5, 'fused Concat+Conv binds input, weights, biases, result and concatInput');
+  assert.equal(bindCounts.get('U-Net activation shared_concat'), 4, 'unfused Concat before scalar Conv keeps 4 bindings');
+  assert.equal(bindCounts.get('U-Net activation scalar_conv'), 4, 'scalar Conv is not fused and keeps 4 bindings');
+  out.dispose();
+  assert.equal(tracker.transientBytes(), 0);
   await runner.release();
 });

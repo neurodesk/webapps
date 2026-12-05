@@ -54,6 +54,20 @@ test('SynthSR still plans to a single output channel with the same node counts',
 test('the padded classifier head compiles as a blocked convolution',()=>{
   const code=conv3dShader({dims:[32,32,32],inputChannels:24,outputChannels:36,kernel:1});
   assert.match(code,/@workgroup_size/);
+  assert.doesNotMatch(code,/@binding\(4\)/);
+});
+
+test('fused Concat+Conv3D reads split channels from bindings 0 and 4 and rejects invalid splits',()=>{
+  const code=conv3dShader({dims:[32,32,32],inputChannels:72,outputChannels:24,kernel:3,elu:true,concatInputChannels:24});
+  assert.match(code,/@group\(0\) @binding\(4\) var<storage,read> concatInput: array<f32>;/);
+  assert.match(code,/if \(channel < 24u\) \{ return input\[voxel\*24u\+channel\]; \}/);
+  assert.match(code,/return concatInput\[voxel\*48u\+channel-24u\];/);
+  for (const invalid of [-1, 72, 73, 1.5]) {
+    assert.throws(
+      () => conv3dShader({dims:[32,32,32],inputChannels:72,outputChannels:24,concatInputChannels:invalid}),
+      /Invalid fused Concat channel split/,
+    );
+  }
 });
 
 test('caller ceilings are optional and adapter buffer limits always apply', () => {

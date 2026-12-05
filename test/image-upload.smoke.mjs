@@ -204,6 +204,17 @@ try {
     const app = findApp(registry, id);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(60000);
+    const diagnostics = [];
+    page.on('pageerror', error => diagnostics.push(`pageerror: ${error.message}`));
+    page.on('console', message => {
+      if (message.type() === 'error') diagnostics.push(`console.error: ${message.text()}`);
+    });
+    page.on('requestfailed', request => {
+      diagnostics.push(`requestfailed: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`);
+    });
+    page.on('response', response => {
+      if (response.status() >= 400) diagnostics.push(`http ${response.status()}: ${response.url()}`);
+    });
     try {
       await page.goto(`${baseURL}/${app.path}/`, { waitUntil: 'domcontentloaded' });
       if (await page.locator('script[src*="coi-serviceworker"]').count()) {
@@ -224,8 +235,14 @@ try {
       }
       console.log(`PASS ${id}: ${options.label ?? 'same scan picker imports a real four-slice DICOM series'}`);
     } catch (error) {
-      failures.push(`${id}: ${error.message}`);
-      console.error(`FAIL ${id}: ${error.message}`);
+      const statusText = await page.locator('#statusText').textContent().catch(() => '');
+      const notes = [
+        ...(statusText?.trim() ? [`statusText=${JSON.stringify(statusText.trim())}`] : []),
+        ...diagnostics.slice(0, 10),
+      ];
+      const detail = notes.length ? `${error.message}\n  diagnostics: ${notes.join(' | ')}` : error.message;
+      failures.push(`${id}: ${detail}`);
+      console.error(`FAIL ${id}: ${detail}`);
     } finally { await page.close(); }
   }
 } finally { await browser.close(); await site.close(); }
