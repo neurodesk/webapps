@@ -11,6 +11,8 @@ export interface ViewerToolbarOptions {
   colormap?: boolean;
   download?: boolean;
   screenshot?: boolean;
+  screenshotLabel?: string;
+  screenshotAriaLabel?: string;
   actions?: HTMLElement[];
 }
 

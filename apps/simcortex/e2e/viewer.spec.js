@@ -576,6 +576,14 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await page.keyboard.press("ArrowRight");
     await expect(widthSlider).toHaveAccessibleName("Line width");
     await expect(widthSlider).toHaveAttribute("aria-valuetext", "3 px");
+    // Tapping a slice keeps the coordinate readout visible and non-zero width on a phone.
+    await page.locator(".nd-view-tab[data-view=axial]").click();
+    await expect(page.locator("#viewer")).not.toHaveAttribute("aria-busy", "true");
+    const box = await page.locator("#gl1").boundingBox();
+    await page.mouse.click(box.x + box.width / 2 + 11, box.y + box.height / 2 + 9);
+    await expect(page.locator("#location")).toContainText("mm");
+    const locBox = await page.locator("#location").boundingBox();
+    expect(locBox.width).toBeGreaterThan(80);
   });
 
   test("slice navigation: wheel and keys step one slice within the volume; Ctrl-wheel zooms", { tag: '@heavy' }, async ({ page }) => {
@@ -588,12 +596,13 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     // Off the centre: the crosshair starts there, and a click that does not move it reports nothing.
     const centre = [box.x + box.width / 2 + 17, box.y + box.height / 2 + 11];
     await page.mouse.click(...centre);
-    await crosshairMM(page);
-    // The first step snaps a crosshair between slices onto a slice; count from there.
+    const clicked = await crosshairMM(page);
+    // The first slice step moves only along the slice normal, keeping in-plane coordinates intact.
     await page.mouse.move(...centre);
     await page.mouse.wheel(0, -100);
-    await page.waitForTimeout(300);
+    await expect.poll(async () => (await crosshairMM(page))[2]).not.toBe(clicked[2]);
     const start = await crosshairMM(page);
+    expect(start.slice(0, 2)).toEqual(clicked.slice(0, 2));
     // A mouse-wheel notch moves one 2 mm MNI152 slice, down: inferior; up: superior.
     await page.mouse.wheel(0, 100);
     await expect.poll(async () => (await crosshairMM(page))[2]).toBeCloseTo(start[2] - 2, 3);
@@ -644,6 +653,14 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -100);
     await expect.poll(async () => (await crosshairMM(page))[2]).not.toBe(position[2]);
+
+    // Screenshot exports a PNG named for the applied space and plane.
+    const shotWait = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Save a screenshot/i }).click();
+    const shot = await shotWait;
+    expect(shot.suggestedFilename()).toBe("simcortex-native-axial.png");
+    const pngBytes = await readFile(await shot.path());
+    expect(pngBytes.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   });
 });
 

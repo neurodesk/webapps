@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@niivue/niivue", () => ({ Niivue: class {
-  opts = { atlasOutline: 0 };
-  volumes = [];
-  meshes = [];
+  opts = { atlasOutline: 0, is2DSliceShader: false };
+  volumes: unknown[] = [];
+  meshes: { id: string; visible: boolean; opacity: number; rgba255: Uint8Array; updateMesh: ReturnType<typeof vi.fn> }[] = [];
+  scene = { crosshairPos: Float32Array.from([0.5, 0.5, 0.5]), pan2Dxyzmm: [0, 0, 0, 1] };
+  gl: unknown = null;
   addEventListener = vi.fn();
   drawScene = vi.fn();
   drawTextAbove = vi.fn();
   updateGLVolume = vi.fn();
+  createOnLocationChange = vi.fn();
+  refreshDrawing = vi.fn();
+  getMeshIndexByID = (id: string) => this.meshes.findIndex(m => m.id === id);
   cleanup = vi.fn();
 }, NVImage: class {}, MULTIPLANAR_TYPE: {}, SHOW_RENDER: {}, SLICE_TYPE: {} }));
 
@@ -186,4 +191,91 @@ it("invalidates a delayed scene load on viewer destruction", async () => {
   expect(progress).toHaveBeenCalledTimes(1);
   expect(viewer.space).toBeNull();
   expect(viewer.niivue.cleanup).toHaveBeenCalledOnce();
+});
+
+it("draws opaque meshes before translucent meshes and edits mesh appearance without rebuilding volume textures", () => {
+  const viewer = new CortexViewer(document.createElement("canvas"), [], vi.fn());
+  const gl = {};
+  const makeMesh = (id: string, color: number[]) => ({
+    id,
+    visible: true,
+    opacity: 1,
+    rgba255: Uint8Array.from(color),
+    updateMesh: vi.fn(),
+  });
+  const lhWhite = makeMesh("m-lh-w", [34, 229, 255, 255]);
+  const rhWhite = makeMesh("m-rh-w", [34, 229, 255, 255]);
+  const lhPial = makeMesh("m-lh-p", [255, 79, 216, 255]);
+  const rhPial = makeMesh("m-rh-p", [255, 79, 216, 255]);
+  Object.assign(viewer.niivue, { gl, meshes: [lhWhite, rhWhite, lhPial, rhPial] });
+  Object.assign(viewer, {
+    meshIds: new Map([
+      ["lh_white", lhWhite.id],
+      ["rh_white", rhWhite.id],
+      ["lh_pial", lhPial.id],
+      ["rh_pial", rhPial.id],
+    ]),
+  });
+
+  // Translucent white with opaque pial: pial must draw first so depth writes never hide nearer white protrusions.
+  viewer.setOpacity3D("white", 0.3);
+  expect(viewer.niivue.meshes.map(m => m.id)).toEqual(["m-lh-p", "m-rh-p", "m-lh-w", "m-rh-w"]);
+  expect(lhWhite.opacity).toBe(0.3);
+  expect(lhPial.opacity).toBe(1);
+
+  // Translucent pial with opaque white: white draws first.
+  viewer.setOpacity3D("white", 1);
+  viewer.setOpacity3D("pial", 0.3);
+  expect(viewer.niivue.meshes.map(m => m.id)).toEqual(["m-lh-w", "m-rh-w", "m-lh-p", "m-rh-p"]);
+
+  // Visibility and opacity changes must not rebuild mesh VBOs or volume textures.
+  viewer.setSurface("lh_white", { visible: false });
+  expect(lhWhite.visible).toBe(false);
+  expect(lhWhite.updateMesh).not.toHaveBeenCalled();
+
+  // Colour change updates only that mesh's VBO, never the MRI volume textures.
+  viewer.setSurface("lh_white", { color: "#00ff00" });
+  expect(Array.from(lhWhite.rgba255)).toEqual([0, 255, 0, 255]);
+  expect(lhWhite.updateMesh).toHaveBeenCalledTimes(1);
+  expect(rhWhite.updateMesh).not.toHaveBeenCalled();
+  expect(viewer.niivue.updateGLVolume).not.toHaveBeenCalled();
+  viewer.destroy();
+});
+
+it("preserves in-plane fractional coordinates on the first slice step", () => {
+  const viewer = new CortexViewer(document.createElement("canvas"), [], vi.fn());
+  Object.assign(viewer.niivue, { volumes: [{ dimsRAS: [3, 10, 12, 8] }] });
+  viewer.niivue.scene.crosshairPos = Float32Array.from([0.42, 0.53, 0.48]);
+  viewer.stepSlice(0, 1);
+  expect(viewer.niivue.scene.crosshairPos[0]).toBeCloseTo(0.42, 6);
+  expect(viewer.niivue.scene.crosshairPos[1]).toBeCloseTo(0.53, 6);
+  // curVox = round(0.48 * 8 - 0.5) = round(3.34) = 3 -> nextVox = 4 -> (4 + 0.5) / 8 = 0.5625
+  expect(viewer.niivue.scene.crosshairPos[2]).toBeCloseTo(0.5625, 6);
+  expect(viewer.niivue.createOnLocationChange).toHaveBeenCalledOnce();
+  viewer.destroy();
+});
+
+it("releases the WebGL context on destroy without triggering recovery, and forwards unexpected context loss", () => {
+  const canvas = document.createElement("canvas");
+  const viewer = new CortexViewer(canvas, [], vi.fn());
+  const onLost = vi.fn();
+  viewer.onContextLost = onLost;
+
+  const unexpected = new Event("webglcontextlost", { cancelable: true });
+  canvas.dispatchEvent(unexpected);
+  expect(unexpected.defaultPrevented).toBe(true);
+  expect(onLost).toHaveBeenCalledOnce();
+
+  const loseContext = vi.fn(() => {
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+  });
+  Object.assign(viewer.niivue, {
+    gl: {
+      isContextLost: () => false,
+      getExtension: (name: string) => (name === "WEBGL_lose_context" ? { loseContext } : null),
+    },
+  });
+  viewer.destroy();
+  expect(loseContext).toHaveBeenCalledOnce();
+  expect(onLost).toHaveBeenCalledOnce();
 });

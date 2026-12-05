@@ -31,6 +31,15 @@ export const VIEW_HINTS = {
   surfaces: "Drag: rotate · scroll: zoom",
 };
 
+const TOUCH_VIEW_HINTS = {
+  slices: "Tap: crosshair · pinch: zoom",
+  surfaces: "Drag: rotate · pinch: zoom",
+};
+
+export function viewHint(view, coarse = false) {
+  return (coarse ? TOUCH_VIEW_HINTS : VIEW_HINTS)[view] ?? "";
+}
+
 export const SPACE_LABELS = { native: "Native", MNI152: "MNI152" };
 
 export function defaultDisplay() {
@@ -45,6 +54,17 @@ export function defaultDisplay() {
     seg: { visible: false, opacity: DEFAULT_SEG_OPACITY, outline: false, hidden: new Set() },
     radiological: false,
     crosshair: { ...DEFAULT_CROSSHAIR_STYLE },
+  };
+}
+
+export function cloneDisplay(state) {
+  return {
+    ...state,
+    contour: { ...state.contour },
+    surfaces: Object.fromEntries(SURFACES.map(sid => [sid, { ...state.surfaces[sid] }])),
+    opacity3D: { ...state.opacity3D },
+    seg: { ...state.seg, hidden: new Set(state.seg.hidden) },
+    crosshair: { ...state.crosshair },
   };
 }
 
@@ -124,6 +144,7 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
   const $ = id => root.querySelector(`#${id}`);
   let state = defaultDisplay();
   let available = { input: false, outputs: false };
+  let staging = false;
   const changed = () => {
     sync();
     onChange(state);
@@ -132,14 +153,14 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
   const surfaceInputs = {};
   for (const sid of SURFACE_ORDER) {
     const visible = Object.assign(document.createElement("input"), { type: "checkbox", id: `surface-${sid}`, checked: true });
-    const color = Object.assign(document.createElement("input"), { type: "color", id: `color-${sid}`, value: DEFAULT_SURFACE_COLORS[sid] });
+    const color = Object.assign(document.createElement("input"), { type: "color", id: `color-${sid}`, className: "nd-color-swatch", value: DEFAULT_SURFACE_COLORS[sid] });
     color.setAttribute("aria-label", `${SURFACE_LABELS[sid]} surface colour`);
     color.title = `${SURFACE_LABELS[sid]} surface colour`;
     const label = document.createElement("label");
     label.className = "nd-check";
     label.append(visible, ` ${SURFACE_LABELS[sid]}`);
     const row = document.createElement("div");
-    row.className = "simcortex-surface";
+    row.className = "nd-color-row";
     row.append(label, color);
     $("surfaceList").append(row);
     surfaceInputs[sid] = { visible, color };
@@ -275,6 +296,8 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     const slices = state.view === "slices";
     spaceSelect.value = state.space;
     spaceSelect.hidden = !outputs;
+    spaceSelect.disabled = staging;
+    $("segSwitchSpace").disabled = staging;
     $("displayHint").hidden = outputs;
     $("surfaceSettings").hidden = !outputs;
     $("segSettings").hidden = !outputs || !slices;
@@ -316,7 +339,11 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     },
     /** Replace the state (e.g. from a toolbar tab or a result's View button) without notifying. */
     set(next) {
-      state = next;
+      state = cloneDisplay(next);
+      sync();
+    },
+    setStaging(next) {
+      staging = Boolean(next);
       sync();
     },
     setAvailability(next) {

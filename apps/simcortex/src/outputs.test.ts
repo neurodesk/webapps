@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OUTPUT_KEYS } from "./api/types";
+import { readme } from "./compute/io/package";
 
 // outputs.js is plain JavaScript (no declarations); type the parts this test uses.
 interface Outputs {
@@ -26,6 +27,10 @@ describe("result rows", () => {
     expect(label).not.toMatch(/probab/i);
     expect(OUTPUT_NOTES.ribbon_prob).toMatch(/signed distance/);
     expect(OUTPUT_NOTES.ribbon_prob).toMatch(/neither a calibrated probability/i);
+    const archiveReadme = readme("full");
+    expect(archiveReadme).toMatch(/ribbon_prob/);
+    expect(archiveReadme).toMatch(/signed\s+distance/);
+    expect(archiveReadme).toMatch(/neither a calibrated probability/i);
   });
 
   it("list every packaged output except the archive exactly once", () => {

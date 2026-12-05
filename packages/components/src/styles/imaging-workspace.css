@@ -578,9 +578,25 @@ button.nd-info-icon:hover:not(:disabled) {
   text-transform: none;
   letter-spacing: 0;
   white-space: normal;
-  pointer-events: none;
+  pointer-events: auto;
 }
+.nd-info-tooltip::before { content: ""; position: absolute; inset: -8px 0; }
 .nd-info-tooltip[hidden] { display: none; }
+
+.nd-color-list { display: grid; gap: var(--nd-space-xs); }
+.nd-color-row { display: flex; align-items: center; justify-content: space-between; gap: var(--nd-space-sm); }
+:is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) input[type="color"].nd-color-swatch,
+input[type="color"].nd-color-swatch {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-surface);
+  cursor: pointer;
+}
 
 /* --------------------------------------------------------------------------
    6. Viewer chrome (QSMbly toolbar: 34px, 0.75rem tabs, mono info bar)
@@ -851,6 +867,12 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-console-resizer::after { top: 35px; }
   .nd-dialog-body .nd-btn, .nd-command .nd-btn { min-height: 44px; }
   .nd-imaging-status .nd-btn-cancel { width: 44px; height: 44px; }
+  :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) input[type="color"].nd-color-swatch,
+  input[type="color"].nd-color-swatch {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 780px) {
@@ -858,6 +880,10 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
     grid-template-columns: 1fr;
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
+
+  .nd-viewer-info { flex-wrap: wrap; }
+  .nd-viewer-info-primary { flex: 1 1 auto; min-width: 0; }
+  .nd-viewer-info-label { flex-shrink: 1; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .nd-imaging-controls {
     grid-column: 1;

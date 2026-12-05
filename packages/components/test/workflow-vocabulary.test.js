@@ -238,6 +238,52 @@ test('button info icons toggle on click, dismiss outside, reposition on scroll a
   assert.equal(tooltip2.hidden, true);
 });
 
+test('info tooltips stay open while the pointer moves onto the tooltip and close on Escape', () => {
+  const document = dom();
+  const root = renderInfoIcon('Hoverable explanation', { button: true, label: 'About this' }, document);
+  document.body.append(root);
+  bindInfoTooltips(document);
+  const button = root.querySelector('button');
+  const tooltip = root.querySelector('[role="tooltip"]');
+  const MouseEvent = document.defaultView.MouseEvent;
+  const KeyboardEvent = document.defaultView.KeyboardEvent;
+
+  button.dispatchEvent(new MouseEvent('mouseenter'));
+  assert.equal(tooltip.hidden, false);
+  button.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: tooltip }));
+  assert.equal(tooltip.hidden, false, 'pointer moving into tooltip keeps it open');
+  tooltip.dispatchEvent(new MouseEvent('mouseenter'));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(tooltip.hidden, true, 'Escape dismisses a hovered tooltip');
+
+  button.dispatchEvent(new MouseEvent('mouseenter'));
+  button.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: tooltip }));
+  tooltip.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
+  assert.equal(tooltip.hidden, true, 'leaving the tooltip hides it');
+});
+
+test('clicking an info icon inside a checkbox label opens help without toggling the checkbox', () => {
+  const document = dom();
+  document.body.innerHTML = `<label class="nd-check"><input id="flag" type="checkbox" checked> Show contours
+    <span class="nd-info-icon" tabindex="0" aria-label="About contours">i<span class="nd-info-tooltip">Crossing lines.</span></span></label>`;
+  bindInfoTooltips(document);
+  const checkbox = document.getElementById('flag');
+  const icon = document.querySelector('.nd-info-icon');
+  const tooltip = icon.querySelector('.nd-info-tooltip');
+  icon.click();
+  assert.equal(checkbox.checked, true, 'clicking the help icon must not toggle the checkbox');
+  assert.equal(tooltip.hidden, false);
+});
+
+test('keepControlName ignores aria-hidden live value readouts inside a label', () => {
+  const document = dom();
+  document.body.innerHTML = `<label for="width">Width <small aria-hidden="true">2.5 px</small>
+    <span class="nd-info-icon" tabindex="0" aria-label="About width">i<span class="nd-info-tooltip">Capped at 1.5 mm.</span></span></label>
+    <input id="width" type="range">`;
+  bindInfoTooltips(document);
+  assert.equal(document.getElementById('width').getAttribute('aria-label'), 'Width');
+});
+
 test('an info icon inside a label does not join the control name', () => {
   const document = dom();
   document.body.innerHTML = `<label for="zoom">Zoom level <small>L0–L3</small>
@@ -264,6 +310,22 @@ test('createViewerToolbar renders only the requested controls', () => {
   for (const id of ['windowMin', 'rangeMin', 'overlayOpacity', 'colormapSelect', 'downloadCurrentVolume', 'screenshotViewer']) {
     assert.ok(full.control(id), `${id} rendered by default`);
   }
+  const custom = createViewerToolbar({ screenshotLabel: 'Screenshot', screenshotAriaLabel: 'Save viewer PNG' }, document);
+  const shot = custom.control('screenshotViewer');
+  assert.equal(shot.textContent, 'Screenshot');
+  assert.equal(shot.getAttribute('aria-label'), 'Save viewer PNG');
+  assert.equal(shot.classList.contains('nd-btn-secondary'), true);
+});
+
+test('shared stylesheet provides hoverable tooltips, colour swatch rows and phone info-bar wrapping', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-info-tooltip\s*\{[^}]*pointer-events:\s*auto;/);
+  assert.match(css, /\.nd-color-list\s*\{/);
+  assert.match(css, /\.nd-color-row\s*\{/);
+  assert.match(css, /input\[type="color"\]\.nd-color-swatch\s*\{/);
+  const touchRules = css.slice(css.indexOf('@media (pointer: coarse), (max-width: 780px)'));
+  assert.match(touchRules, /input\[type="color"\]\.nd-color-swatch\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px;/);
+  assert.match(css, /@media \(max-width: 780px\)\s*\{[\s\S]*\.nd-viewer-info\s*\{\s*flex-wrap:\s*wrap;/);
 });
 
 test('createResultList uses visibility checkboxes only for toggleable results', () => {

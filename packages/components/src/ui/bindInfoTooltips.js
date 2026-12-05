@@ -118,10 +118,18 @@ export function bindInfoTooltips(root = globalThis.document) {
       position();
       controller.active = entry;
     };
-    icon.addEventListener('mouseenter', show);
-    icon.addEventListener('mouseleave', () => {
+    const staysHovered = (event) => {
+      const next = event.relatedTarget;
+      return Boolean(next && (next === icon || next === tooltip || icon.contains(next) || tooltip.contains(next)));
+    };
+    const onMouseLeave = (event) => {
+      if (staysHovered(event)) return;
       if (!pinned && (!isButton || closedByToggle || doc.activeElement !== icon)) hide();
-    });
+    };
+    icon.addEventListener('mouseenter', show);
+    icon.addEventListener('mouseleave', onMouseLeave);
+    tooltip.addEventListener('mouseenter', show);
+    tooltip.addEventListener('mouseleave', onMouseLeave);
     if (isButton) {
       icon.addEventListener('click', () => {
         if (pinned && !tooltip.hidden) {
@@ -132,6 +140,14 @@ export function bindInfoTooltips(root = globalThis.document) {
         // A tap can activate the button without delivering a new focus event.
         closedByToggle = false;
         pinned = true;
+        icon.focus();
+        show();
+      });
+    } else if (icon.closest('label')) {
+      icon.addEventListener('click', (event) => {
+        // Clicking an info icon inside a <label> must open help, not toggle the labelled control.
+        event.preventDefault();
+        event.stopPropagation();
         icon.focus();
         show();
       });
@@ -155,7 +171,10 @@ function keepControlName(icon) {
   const control = label?.control;
   if (!control || control.hasAttribute('aria-label') || control.hasAttribute('aria-labelledby')) return;
   const text = [...label.childNodes]
-    .filter((node) => node !== icon && !(node.contains && node.contains(icon)) && node !== control)
+    .filter((node) => node !== icon
+      && !(node.contains && node.contains(icon))
+      && node !== control
+      && !(node.nodeType === 1 && node.getAttribute('aria-hidden') === 'true'))
     .map((node) => node.textContent)
     .join(' ')
     .replace(/\s+/g, ' ')

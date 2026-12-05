@@ -266,6 +266,7 @@ export class CortexViewer {
   private meshIds = new Map<SurfaceId, string>();
   private loadedSpace: Space | null = null;
   private loadSeq = 0;
+  private destroying = false;
   private maxTexture3D: number | null = null;
   private skipped: string[] = [];
   private lastMM: [number, number, number] | null = null;
@@ -288,6 +289,8 @@ export class CortexViewer {
   onNotice: (text: string) => void = () => undefined;
   /** Zoom level changed (1 = fitted), from buttons, wheel or pinch. */
   onZoom: (zoom: number) => void = () => undefined;
+  /** Unexpected WebGL context loss on the active canvas. */
+  onContextLost: () => void = () => undefined;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -362,6 +365,11 @@ export class CortexViewer {
     }, 0);
     canvas.addEventListener("wheel", after, { passive: true, signal });
     canvas.addEventListener("touchend", after, { passive: true, signal });
+    canvas.addEventListener("webglcontextlost", (e) => {
+      if (this.destroying) return;
+      e.preventDefault();
+      this.onContextLost();
+    }, { signal });
   }
 
   static webgl2Available(): boolean {
@@ -425,11 +433,11 @@ export class CortexViewer {
     this.abort.signal.throwIfAborted();
     const seq = ++this.loadSeq;
     this.state.space = space;
-    // White surfaces first: NiiVue draws meshes in order, so an opaque white surface is in the
-    // depth buffer before a translucent pial surface is blended over it.
+    // Draw opaque meshes before translucent meshes (NiiVue disables depth writes for translucent
+    // meshes), and white before pial within each tier (inside-out for nested cortical surfaces).
     const meshes = layersFor(space)
       .surfaces.filter(([, k]) => this.has(k))
-      .sort(([a], [b]) => Number(a.endsWith("pial")) - Number(b.endsWith("pial")));
+      .sort(([a], [b]) => this.meshOrderRank(a) - this.meshOrderRank(b));
     this.skipped = [];
     this.syncAtlasOutline();
     const wanted = this.layersAvailable(space).filter((l) => this.state.volumes[l].visible && this.fitsTexture(space, l));
@@ -540,6 +548,7 @@ export class CortexViewer {
   private applyAll(): void {
     this.syncAtlasOutline();
     for (const sid of SURFACES) this.applySurface(sid);
+    this.syncMeshOrder();
     this.applyView();
     this.nv.updateGLVolume();
   }
@@ -576,15 +585,44 @@ export class CortexViewer {
     return img && this.segLabels ? storageLabelAt(img, this.segLabels, mm) : null;
   }
 
+  private meshOrderRank(sid: SurfaceId): number {
+    const translucent = this.meshOpacity(sid) < 1 ? 1 : 0;
+    const pial = sid.endsWith("pial") ? 1 : 0;
+    const hemi = sid.startsWith("rh_") ? 1 : 0;
+    return translucent * 4 + pial * 2 + hemi;
+  }
+
+  /**
+   * Keep opaque meshes before translucent meshes in NiiVue's draw list. NiiVue disables depth
+   * writes when opacity < 1, so drawing an opaque surface after a translucent one overwrites
+   * nearer translucent fragments and can hide a surface protrusion.
+   */
+  private syncMeshOrder(): void {
+    if (this.nv.meshes.length < 2) return;
+    const rank = new Map<string, number>();
+    for (const [sid, id] of this.meshIds) rank.set(id, this.meshOrderRank(sid));
+    this.nv.meshes.sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
+  }
+
   private applySurface(sid: SurfaceId): void {
     const id = this.meshIds.get(sid);
     if (id === undefined) return;
-    const s = this.state.surfaces[sid];
     const idx = this.nv.getMeshIndexByID(id);
     if (idx < 0) return;
-    this.nv.setMeshProperty(idx, "visible", s.visible);
-    this.nv.setMeshProperty(idx, "rgba255", hexToRgba255(s.color));
-    this.nv.setMeshProperty(idx, "opacity", this.meshOpacity(sid));
+    const mesh = this.nv.meshes[idx];
+    if (!mesh) return;
+    const s = this.state.surfaces[sid];
+    const rgba = hexToRgba255(s.color);
+    const opacity = this.meshOpacity(sid);
+    mesh.visible = s.visible;
+    mesh.opacity = opacity;
+    const prev = mesh.rgba255 as ArrayLike<number> | undefined;
+    const colorChanged = !prev || prev.length !== 4 || rgba.some((v, i) => prev[i] !== v);
+    if (colorChanged) {
+      mesh.rgba255 = Uint8Array.from(rgba);
+      const gl = this.glContext;
+      if (gl) mesh.updateMesh(gl);
+    }
   }
 
   /** 3-D mesh opacity of a surface; the slice contours have their own style. */
@@ -682,8 +720,12 @@ export class CortexViewer {
 
   /** 3-D opacity of the white or pial surfaces (both hemispheres). */
   setOpacity3D(kind: Surface, opacity: number): void {
+    if (this.state.opacity3D[kind] === opacity) return;
     this.state.opacity3D[kind] = opacity;
-    for (const sid of SURFACES) this.applySurface(sid);
+    for (const sid of SURFACES) {
+      if (sid.endsWith(kind)) this.applySurface(sid);
+    }
+    this.syncMeshOrder();
     this.nv.drawScene();
   }
 
@@ -721,7 +763,7 @@ export class CortexViewer {
       this.attachVolumes();
       for (const layer of this.images.keys()) this.applyVolume(layer);
     } else this.detachVolumes();
-    for (const sid of SURFACES) this.applySurface(sid);
+    this.syncMeshOrder();
     // Slices: wheel moves through slices (onWheel), Ctrl/⌘-wheel and pinch zoom, right-drag pans
     // (NiiVue "pan" mode). 3-D: drag rotates, wheel zooms.
     this.nv.setDragMode(slices ? "pan" : "none");
@@ -1003,13 +1045,26 @@ export class CortexViewer {
     if (hit !== null) this.activeAxCorSag = hit;
   }
 
-  /** Move the crosshair one voxel along a tile's slice normal (+1: right, anterior or superior). */
+  /** Move the crosshair one voxel along a tile's slice normal (+1: right, anterior or superior), keeping in-plane coordinates intact. */
   stepSlice(axCorSag: 0 | 1 | 2, direction: 1 | -1): void {
-    if (!this.nv.volumes.length) return;
+    const dims = this.nv.volumes[0]?.dimsRAS;
+    if (!dims) return;
     this.activeAxCorSag = axCorSag;
-    const step: [number, number, number] = [0, 0, 0];
-    step[TILE_AXES[axCorSag][2]] = direction;
-    this.nv.moveCrosshairInVox(...step);
+    const axis = TILE_AXES[axCorSag][2];
+    const n = dims[axis + 1];
+    if (!(n && n > 0)) return;
+    const pos = this.nv.scene.crosshairPos;
+    const curVox = Math.round(pos[axis]! * n - 0.5);
+    const nextVox = Math.max(0, Math.min(n - 1, curVox + direction));
+    const nextFrac = (nextVox + 0.5) / n;
+    const changed = nextFrac !== pos[axis];
+    pos[axis] = nextFrac;
+    this.nv.createOnLocationChange();
+    if (this.nv.opts.is2DSliceShader && axis === 2 && changed) {
+      this.nv.updateGLVolume();
+      this.nv.refreshDrawing(false);
+    }
+    this.nv.drawScene();
   }
 
   /** The plane the keyboard moves: the single displayed plane, else the last one used. */
@@ -1191,6 +1246,8 @@ export class CortexViewer {
   }
 
   destroy(): void {
+    this.destroying = true;
+    const gl = this.glContext;
     this.cancelPendingLoads();
     this.detachOverlay();
     this.segCache.clear();
@@ -1201,6 +1258,11 @@ export class CortexViewer {
     this.layer = null;
     try {
       this.nv.cleanup();
+    } catch {
+      /* already released */
+    }
+    try {
+      if (gl && !gl.isContextLost()) gl.getExtension("WEBGL_lose_context")?.loseContext();
     } catch {
       /* already released */
     }

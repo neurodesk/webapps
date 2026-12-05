@@ -22,7 +22,7 @@ import {
   computeProvenance, stageSeconds, startJob, subscribe,
 } from "./runs/localJobs";
 import { CAMERA_PRESETS, CortexViewer, formatLocation } from "./viewer/viewer";
-import { LAYOUTS, SPACE_LABELS, VIEW_HINTS, applyDisplay, bindDisplayControls, layoutOf, viewResult } from "./display.js";
+import { LAYOUTS, SPACE_LABELS, applyDisplay, bindDisplayControls, cloneDisplay, layoutOf, viewHint, viewResult } from "./display.js";
 import { OUTPUT_GROUPS, OUTPUT_NOTES, isViewable, outputLabel } from "./outputs.js";
 import examples from "../examples.json";
 
@@ -58,6 +58,9 @@ let drainingFiles = false;
 let viewer;
 let viewerReady;
 let committedViewer;
+let screenshotButton;
+let contextRecoveryDone = false;
+let lastContrastImage;
 let viewRequest = 0;
 let hasOutputs = false;
 let viewQueue = Promise.resolve();
@@ -111,7 +114,9 @@ function detachViewer() {
   $("viewHint").textContent = "";
   $("emptyState").textContent = "Drop an image anywhere, or choose an example.";
   $("emptyState").hidden = false;
+  lastContrastImage = undefined;
   syncContrast();
+  syncScreenshotButton();
 }
 
 function clearResults() {
@@ -132,24 +137,47 @@ function makeViewer(entries, buffer, dims = source.previewDims) {
     if (viewer === current && current.state.view === "slices") $("location").textContent = formatLocation(location);
   };
   current.onNotice = message => log.log(message, "warn");
+  current.onContextLost = () => {
+    if (viewer !== current) return;
+    if (committedViewer?.viewer === current && !contextRecoveryDone) {
+      contextRecoveryDone = true;
+      log.log("WebGL context lost; rebuilding the viewer.", "warn");
+      if (!active) progress.setText("Recovering viewer…");
+      void restoreCommittedView().then(outcome => {
+        if (viewer !== committedViewer?.viewer) return;
+        if (!outcome.ok && !active) progress.setError("WebGL context was lost and could not be restored.");
+        else if (outcome.ok && !active) progress.setText("Viewer restored");
+      });
+      return;
+    }
+    log.log("WebGL context lost.", "error");
+    if (!active) progress.setError("WebGL context lost. Reload the page to restore the viewer.");
+  };
   viewerReady = current.attach();
   return current;
 }
 
 let pendingViews = 0;
 
+function syncScreenshotButton() {
+  if (!screenshotButton) return;
+  screenshotButton.disabled = !viewer || pendingViews > 0 || !hasViewerImage() || !viewer.space;
+}
+
 /**
  * Bring the viewer to the current display state. Requests are serialized; a request that a
  * newer one for the same viewer overtakes returns early, and the newer one does the work.
  */
-function show() {
+function show(stateOverride) {
   const current = viewer;
   const request = ++viewRequest;
   if (!current) return Promise.resolve({ ok: true, superseded: false });
+  const targetState = stateOverride ? cloneDisplay(stateOverride) : null;
   // The viewer region is busy while display updates are queued (assistive technology and
   // tests wait for it); a newer request keeps it busy until the queue drains.
   pendingViews += 1;
   $("viewer").setAttribute("aria-busy", "true");
+  syncScreenshotButton();
   const sameViewer = () => viewer === current;
   const stillCurrent = () => sameViewer() && request === viewRequest;
   const ready = viewerReady;
@@ -158,11 +186,12 @@ function show() {
       await ready;
       if (!sameViewer()) return { ok: true, superseded: true };
       if (!stillCurrent()) return { ok: true, superseded: false };
-      if (!await applyDisplay(current, display.state, stillCurrent)) {
+      const desired = targetState ?? cloneDisplay(display.state);
+      if (!await applyDisplay(current, desired, stillCurrent)) {
         return { ok: true, superseded: !sameViewer() };
       }
-      syncViewerChrome(current);
-      if (current.space === "native" && display.state.view === "slices" && !current.t1Image) showPreviewUnavailable();
+      syncViewerChrome(current, desired);
+      if (current.space === "native" && desired.view === "slices" && !current.t1Image) showPreviewUnavailable();
       else $("emptyState").hidden = true;
       return { ok: true, superseded: false };
     } catch (error) {
@@ -176,28 +205,35 @@ function show() {
   void run.finally(() => {
     pendingViews -= 1;
     if (!pendingViews) $("viewer").removeAttribute("aria-busy");
+    syncScreenshotButton();
   });
   return run;
 }
 
 /** Toolbar, info bar and contrast control for the view that is now displayed. */
-function syncViewerChrome(current) {
-  const state = display.state;
+function syncViewerChrome(current, state = display.state) {
   const slices = state.view === "slices";
   toolbar.setActive(layoutOf(state));
-  $("viewHint").textContent = VIEW_HINTS[state.view];
+  $("viewHint").textContent = viewHint(state.view, window.matchMedia("(pointer: coarse)").matches);
   const location = current.currentLocation();
   $("location").textContent = location ? formatLocation(location) : "";
   cameraSelect.hidden = slices;
   fitButton.title = slices ? "Fit the slices to the view" : "Fit the surfaces to the view";
   fitButton.setAttribute("aria-label", fitButton.title);
-  syncContrast(current);
+  syncContrast(current, state);
 }
 
-function syncContrast(current = viewer) {
-  const available = Boolean(current?.t1Image && display.state.view === "slices");
+function syncContrast(current = viewer, state = display.state) {
+  const image = current?.t1Image ?? null;
+  const available = Boolean(image && state.view === "slices");
   toolbar.contrast?.setAvailable(available);
-  if (available) toolbar.contrast?.sync({ recalculateDomain: true });
+  if (!available) {
+    lastContrastImage = undefined;
+    return;
+  }
+  const changed = image !== lastContrastImage;
+  lastContrastImage = image;
+  toolbar.contrast?.sync(changed ? { recalculateDomain: true } : undefined);
 }
 
 function syncLayoutTabs() {
@@ -281,20 +317,19 @@ const toolbar = createViewerToolbar({
   overlay: false,
   colormap: false,
   download: false,
+  screenshotLabel: "Screenshot",
+  screenshotAriaLabel: "Save a screenshot of the viewer as PNG",
   actions: [spaceSelect, cameraSelect, fitButton],
 });
 toolbar.addEventListener("nd-screenshot", () => {
-  if (!viewer || !hasViewerImage()) return;
-  const { space, view, plane } = display.state;
+  if (!viewer || pendingViews > 0 || !hasViewerImage() || !viewer.space) return;
+  const space = viewer.space;
+  const { view, plane } = viewer.state;
   void viewer.screenshot(`simcortex-${space}-${view === "surfaces" ? "3d" : plane}.png`).catch(error => log.log(error.message, "error"));
 });
 $("viewer").prepend(toolbar);
-// The shared toolbar labels its screenshot button "Shot"; spell it out here (its element ids are prefixed, so ask the toolbar).
-const screenshotButton = toolbar.control("screenshotViewer");
-if (screenshotButton) {
-  screenshotButton.textContent = "Screenshot";
-  screenshotButton.setAttribute("aria-label", "Save a screenshot of the viewer as PNG");
-}
+screenshotButton = toolbar.control("screenshotViewer");
+syncScreenshotButton();
 
 function hasViewerImage() {
   return $("emptyState").hidden;
@@ -373,15 +408,17 @@ async function selectInput(files, signal, assertCurrent) {
   assertCurrent?.();
   const entries = input.preview ? [{ key: "t1w_native", filename: "native_preview.nii" }] : [];
   const buffer = () => Promise.resolve(input.preview);
-  const previousDisplay = display.state;
+  const previousDisplay = cloneDisplay(display.state);
+  const stagedDisplay = { ...cloneDisplay(previousDisplay), space: "native", view: "slices" };
   let stagedViewer;
   let outcome;
+  display.setStaging(true);
   try {
     detachViewer();
-    display.set({ ...previousDisplay, space: "native", view: "slices" });
+    display.set(stagedDisplay);
     if (input.preview) {
       stagedViewer = makeViewer(entries, buffer, input.previewDims);
-      outcome = await runAbortable(signal, () => show(), () => {});
+      outcome = await runAbortable(signal, () => show(stagedDisplay), () => {});
     }
     signal.throwIfAborted();
     assertCurrent?.();
@@ -390,10 +427,13 @@ async function selectInput(files, signal, assertCurrent) {
     if (pendingFiles || pendingRestore) detachViewer();
     else void restoreCommittedView();
     throw error;
+  } finally {
+    display.setStaging(false);
   }
   source = input;
   clearResults();
   display.setAvailability({ input: true });
+  contextRecoveryDone = false;
   committedViewer = stagedViewer ? { viewer: stagedViewer, entries, buffer, dims: input.previewDims } : undefined;
   if (input.previewError) log.log(input.previewError, "warn");
   const displayed = Boolean(outcome?.ok && !outcome.superseded && stagedViewer?.t1Image);
@@ -413,6 +453,7 @@ function showPreviewUnavailable() {
     ? "Native MRI preview unavailable. View MNI152 slices or the 3D surfaces."
     : "MRI preview unavailable. The selected MRI can still be reconstructed.";
   $("emptyState").hidden = false;
+  syncScreenshotButton();
 }
 
 function showInput() {
@@ -640,6 +681,7 @@ async function reconstruct(signal, forceCpu, publish) {
     );
     detachViewer();
     const outputViewer = makeViewer(viewerOutputs, outputBuffer, previewDims);
+    contextRecoveryDone = false;
     committedViewer = { viewer: outputViewer, entries: viewerOutputs, buffer: outputBuffer, dims: previewDims };
     hasOutputs = true;
     const compute = computeProvenance(jobDetail(id));
