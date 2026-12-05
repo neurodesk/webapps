@@ -1,6 +1,6 @@
 // The input slots of a SamSrf session and how a dropped file finds its slot.
 // Pure: no DOM, so the rules are unit-tested under Node.
-import { compareRunNames, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+import { compareRunNames, hemisphereOf, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 
 /** @typedef {'white' | 'pial' | 'inflated' | 'sphere' | 'mesh' | 'curv' | 'area'} SurfaceRole */
 /** @typedef {'runs' | 'apertures' | 'roi' | 'surfaces' | 'template' | 'seed' | 'subjectHrf' | 'model'} Slot */
@@ -36,6 +36,7 @@ export function classifyFile(name) {
   if (/\.label$/i.test(base)) return { slot: /seed/i.test(base) ? "seed" : "roi" };
   if (isSubjectHrfFile(base)) return { slot: "subjectHrf" };
   if (/\.(mat|gif)$|\.nii(\.gz)?$/i.test(base)) return { slot: "apertures" };
+  if (/_provenance\.json$/i.test(base)) return null;
   if (/\.json$/i.test(base)) return { slot: "model" };
   if (/\.(curv|sulc)$/i.test(base)) return { slot: "surfaces", role: "curv" };
   if (/\.area$/i.test(base)) return { slot: "surfaces", role: "area" };
@@ -107,6 +108,33 @@ function validateHemisphere(inputs) {
   ]);
 }
 
+/** File names consumed by the active analysis (excluding display-only surfaces and inactive CF slots). */
+export function scientificInputNames(analysis, model, inputs) {
+  const names = [...(inputs.runs ?? []).map((file) => file.name), inputs.roi?.name];
+  if (analysis === "cf") {
+    names.push(inputs.seed?.name, inputs.template?.name, inputs.surfaces?.area?.name);
+    if (Number(model?.Smoothing) > 0) names.push(inputs.surfaces?.white?.name);
+  }
+  return names.filter(Boolean);
+}
+
+/** Resolved hemisphere of the active scientific inputs, or null if conflicting. */
+export function scientificHemisphere(analysis, model, inputs) {
+  try {
+    return resolveHemisphere(scientificInputNames(analysis, model, inputs));
+  } catch {
+    return null;
+  }
+}
+
+/** Non-null message when a display mesh names a known hemisphere opposite to the analysis. */
+export function previewHemisphereConflict(analysisHemisphere, surfaceFile) {
+  if (!surfaceFile || !analysisHemisphere || analysisHemisphere === "srf") return null;
+  const meshSide = hemisphereOf(surfaceFile.name);
+  if (meshSide === "srf" || meshSide === analysisHemisphere) return null;
+  return `Preview skipped: ${surfaceFile.name} is ${meshSide}, while the analysis is ${analysisHemisphere}.`;
+}
+
 /** What a mesh is drawn on: the inflated surface when there is one. */
 export function displaySurface(surfaces) {
   return surfaces.inflated ?? surfaces.mesh ?? surfaces.white ?? surfaces.pial ?? surfaces.sphere ?? null;
@@ -128,15 +156,20 @@ export function missingInputs(analysis, model, inputs) {
     if (!inputs.apertures) missing.push("apertures");
     if (isSubjectHrf(model.Hrf) && !inputs.subjectHrf) missing.push(`the subject HRF ${model.Hrf}.mat`);
   }
-  try {
-    validateHemisphere(inputs);
-  } catch {
+  if (scientificHemisphere(analysis, model, inputs) === null) {
     missing.push("matching hemispheres (replace conflicting files or clear inputs)");
   }
   return missing;
 }
 
-/** One line per slot for the log and the field text. */
-export function describeSurfaces(surfaces) {
-  return Object.values(surfaces).map((file) => file.name).join(", ");
+/** Whether two sessions carry the same scientific inputs for the active analysis and model. */
+export function sameScientificInputs(a, b, analysis, model) {
+  if (a.runs.length !== b.runs.length || a.runs.some((file, index) => file !== b.runs[index])) return false;
+  if (a.roi !== b.roi) return false;
+  if (analysis === "cf") {
+    if (a.template !== b.template || a.seed !== b.seed || a.surfaces.area !== b.surfaces.area) return false;
+    if (Number(model.Smoothing) > 0 && a.surfaces.white !== b.surfaces.white) return false;
+    return true;
+  }
+  return a.apertures === b.apertures && a.subjectHrf === b.subjectHrf;
 }

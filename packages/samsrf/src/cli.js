@@ -10,14 +10,20 @@ export { hemisphereOf } from './inputs.js';
 import {
   Apertures,
   analysisSpec,
+  buildAnalysisProvenance,
+  buildMapFiles,
   createJob,
   exportGiis,
   exportConvention,
+  inputRecord,
   losslessName,
+  modelFileName,
   predictTimecourse,
   prfProfile,
+  provenanceFileName,
   readAnalysisInputs,
   runJob,
+  serializeModelJson,
   shardRanges,
   version as coreVersion,
   writeLossless,
@@ -39,8 +45,9 @@ Runs SamSrf's SamSrfAnalysis on GIfTI time series, as the SamSrf web app does:
   cf   reverse-correlation connective fields (samsrf_revcor_cf)
 MODEL.json is a SamSrf model file (Models/Json). Writes SamSrf's GIfTI map set,
 <hemisphere>_<Name><suffix>_<map>.gii, every map value in float64 (with any
-imaginary parts) in <prefix>_lossless.bin, and <prefix>_provenance.json into
-OUTPUT_DIR, which must be new or empty.
+imaginary parts) in <prefix>_lossless.bin, the analysis parameters in
+<prefix>_model.json, and <prefix>_provenance.json into OUTPUT_DIR, which must
+be new or empty.
 
 Inputs:
   --runs FILE ...        Functional runs, one GIfTI per run, same vertex count
@@ -209,15 +216,28 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
   if (options.kind !== 'cf') checkSubjectHrf(options.model, model.json, options.subjectHrf ?? null);
   checkOutput(options.output);
   log(`Reading and preprocessing ${options.runs.length} run${options.runs.length === 1 ? '' : 's'}`);
+  const useWhite = options.kind === 'cf' && Number(model.json.Smoothing) > 0;
+  const activeWhite = useWhite ? options.white : null;
+  const activeArea = options.kind === 'cf' ? options.area : null;
   const inputFiles = [
     ...options.runs.map((path) => ['run', path]),
-    ['roi', options.roi], ['apertures', options.apertures], ['seed', options.seed],
-    ['template', options.template], ['white', options.white], ['area', options.area],
-    ['subjectHrf', options.subjectHrf ?? null],
+    ['roi', options.roi],
+    ...(options.kind === 'cf'
+      ? [['seed', options.seed], ['template', options.template], ['area', activeArea], ['white', activeWhite]]
+      : [['apertures', options.apertures], ['subjectHrf', options.subjectHrf ?? null]]),
   ].filter(([, path]) => path !== null);
-  const inputs = readAnalysisInputs({ ...options, precision: model.json.Data_Precision === 'single' ? 'single' : 'double', arithmeticReference: model.json.Arithmetic_Reference });
+  const inputs = readAnalysisInputs({
+    ...options,
+    white: activeWhite,
+    area: activeArea,
+    precision: model.json.Data_Precision === 'single' ? 'single' : 'double',
+    arithmeticReference: model.json.Arithmetic_Reference,
+  });
   // Hashed beside the read, not after the fit, so a file replaced during a long run cannot be the one named.
-  const inputHashes = inputFiles.map(([role, path]) => ({ role, path, sha256: sha256(readFileSync(path)) }));
+  const inputHashes = inputFiles.map(([role, path]) => {
+    const bytes = readFileSync(path);
+    return inputRecord({ role, name: path.split(/[\\/]/).pop(), bytes: bytes.byteLength, path, sha256: sha256(bytes) });
+  });
   const spec = analysisSpec(inputs, options.kind, model.text);
   log(options.kind === 'prf' ? 'Generating the search space' : `Preparing the ${options.kind} analysis`);
   let job;
@@ -238,30 +258,41 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
       merged = job.merge(await runSharded(spec, options.shards, total, onProgress));
     }
     const prefix = `${options.hemisphere}_${job.modelName}${job.outSuffix}`;
+    const precision = model.json.Data_Precision === 'single' ? 'single' : 'double';
     const files = exportGiis(merged.maps, prefix, null, convention);
-    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision: model.json.Data_Precision === 'single' ? 'single' : 'double' }) };
+    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision }) };
+    const modelName = modelFileName(prefix);
+    const modelBytes = new TextEncoder().encode(serializeModelJson(model.json));
     mkdirSync(options.output, { recursive: true });
-    for (const { name, bytes } of [...files, lossless]) writeFileSync(join(options.output, name), bytes);
-    const provenance = {
-      tool: 'samsrf',
+    for (const { name, bytes } of [...files, lossless, { name: modelName, bytes: modelBytes }]) writeFileSync(join(options.output, name), bytes);
+    const mapFiles = buildMapFiles(prefix, merged.maps.values, files);
+    const subjectHrf = inputs.subjectHrf && options.subjectHrf
+      ? { file: options.subjectHrf.split(/[\\/]/).pop(), fP: Array.from(inputs.subjectHrf) }
+      : null;
+    const provenance = buildAnalysisProvenance({
+      interface: 'cli',
       version: VERSION,
       core: coreVersion(),
-      source: 'SamSrf (Samuel Schwarzkopf, BSD-3-Clause), commit 41ed1e96, ported to Rust and WebAssembly',
       analysis: options.kind,
+      prefix,
       model: model.json,
+      precision,
       exportConvention: convention,
       arithmeticReference: merged.arithmeticReference,
       options: { hemisphere: options.hemisphere, normalise: options.normalise, combine: options.combine, shards: options.shards },
       inputs: inputHashes,
+      vertices: inputs.totalVertices,
       analysedVertices: total,
       maps: merged.maps.values,
+      mapFiles,
       outputs: files.map(({ name }) => name),
       lossless: { file: lossless.name, sha256: sha256(lossless.bytes) },
+      subjectHrf,
       wallTimeSeconds: Number(((performance.now() - started) / 1000).toFixed(1)),
-    };
-    const provenanceName = `${prefix}_provenance.json`;
+    });
+    const provenanceName = provenanceFileName(prefix);
     writeFileSync(join(options.output, provenanceName), `${JSON.stringify(provenance, null, 2)}\n`);
-    return { prefix, files: [...files.map(({ name }) => name), lossless.name, provenanceName], analysedVertices: total, provenance };
+    return { prefix, files: [...files.map(({ name }) => name), lossless.name, modelName, provenanceName], analysedVertices: total, provenance };
   } finally {
     job.free();
   }

@@ -70,4 +70,52 @@ test("a subject HRF fit gives the app's engine and the samsrf command line the s
   assert.deepEqual(readdirSync(output).filter((name) => name.endsWith(".gii")).sort(), result.files.map(({ name }) => name).sort());
   for (const { name, bytes } of result.files) assert.ok(Buffer.from(bytes).equals(readFileSync(join(output, name))), name);
   assert.ok(result.maps.find(({ name }) => name === "R^2").values.every((value) => value > 0.8));
+  assert.equal(result.hemisphere, "lh");
+  assert.deepEqual(result.options, { hemisphere: "lh", normalise: "zscore", combine: "average" });
+  assert.deepEqual(result.subjectHrf, { file: "hrf_subject.mat", fP });
+  assert.deepEqual(result.inputs.map(({ role, name }) => ({ role, name })), [
+    { role: "run", name: "lh_run.gii" },
+    { role: "apertures", name: "aps.mat" },
+    { role: "subjectHrf", name: "hrf_subject.mat" },
+  ]);
+  const cliModel = JSON.parse(readFileSync(join(output, `${result.outName}_model.json`), "utf8"));
+  assert.deepEqual(cliModel, model);
+  const cliProv = JSON.parse(readFileSync(join(output, `${result.outName}_provenance.json`), "utf8"));
+  assert.deepEqual(result.mapFiles, cliProv.mapFiles);
+  assert.deepEqual(
+    result.inputs,
+    cliProv.inputs.map(({ role, name, bytes }) => ({ role, name, bytes })),
+  );
+});
+
+test("models with spaces in Name keep matching mapFiles across engine and CLI", async (t) => {
+  const work = mkdtempSync(join(tmpdir(), "samsrf-engine-spaces-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const files = {
+    "lh_run.gii": giftiRun(Array.from({ length: 3 }, (_, v) => Array.from({ length: 16 }, (_, n) => Math.sin(n + v) + n / 13))),
+    "aps.mat": matFile({ ApFrm: { dims: [2, 2, 16], data: Array.from({ length: 64 }, (_, n) => Number(n % 5 === 0)) } }),
+  };
+  for (const [name, bytes] of Object.entries(files)) writeFileSync(join(work, name), bytes);
+  const model = { Name: "My Study", Scaling_Factor: 1, TR: 1, Hrf: 1, Aperture_File: "aps" };
+  writeFileSync(join(work, "model.json"), JSON.stringify(model));
+  const named = (name) => ({ name, bytes: new Uint8Array(files[name]) });
+  const job = await createJob({
+    analysis: "rc", model, runs: [named("lh_run.gii")], apertures: named("aps.mat"), roi: null, surfaces: {},
+    template: null, seed: null, subjectHrf: null, normalise: true, average: true,
+  });
+  const result = await mergeShards(job, [await runShard(job, 0, job.units, () => {})]);
+
+  const bin = join(dirname(fileURLToPath(import.meta.resolve("@neurodesk/samsrf/package.json"))), "bin", "samsrf.js");
+  const output = join(work, "out");
+  const cli = spawnSync(process.execPath, [bin, "rc", join(work, "model.json"), output, "--runs", join(work, "lh_run.gii"), "--apertures", join(work, "aps.mat")], { encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr);
+  const cliProv = JSON.parse(readFileSync(join(output, `${result.outName}_provenance.json`), "utf8"));
+  assert.deepEqual(Object.entries(result.mapFiles), Object.entries(cliProv.mapFiles));
+  assert.equal(result.mapFiles["R^2"], "lh_My_Study_Rcp_r^2.gii");
+  assert.equal(result.mapFiles.Polar, "lh_My Study_Rcp_pol.gii");
+  const exported = new Set(result.files.map(({ name }) => name));
+  for (const fileName of Object.values(result.mapFiles)) {
+    assert.ok(exported.has(fileName), fileName);
+    assert.ok(result.files.find((entry) => entry.name === fileName)?.map, fileName);
+  }
 });

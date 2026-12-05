@@ -41,7 +41,7 @@
             "area",
             "gii"
           ],
-          "description": "FreeSurfer surfaces, curvature and area for display and geometry",
+          "description": "Optional FreeSurfer surface and curvature for display only (not used by the analysis)",
           "minimum": 0
         },
         "apertures": {
@@ -133,6 +133,18 @@
           "mediaType": "application/octet-stream",
           "minimum": 1,
           "maximum": 1
+        },
+        "model": {
+          "type": "neuro:model",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
         }
       },
       "engines": [
@@ -175,7 +187,7 @@
             "area",
             "gii"
           ],
-          "description": "FreeSurfer surfaces, curvature and area for display and geometry",
+          "description": "Optional FreeSurfer surface and curvature for display only (not used by the analysis)",
           "minimum": 0
         },
         "apertures": {
@@ -260,6 +272,18 @@
           "mediaType": "application/octet-stream",
           "minimum": 1,
           "maximum": 1
+        },
+        "model": {
+          "type": "neuro:model",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
         }
       },
       "engines": [
@@ -302,8 +326,8 @@
             "area",
             "gii"
           ],
-          "description": "FreeSurfer surfaces, curvature and area for display and geometry",
-          "minimum": 0
+          "description": "Required surface area (*.area) for connective fields, white surface when Smoothing > 0, and optional display surface",
+          "minimum": 1
         },
         "template": {
           "source": "files",
@@ -362,6 +386,18 @@
         "lossless": {
           "type": "neuro:surface",
           "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "model": {
+          "type": "neuro:model",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
           "minimum": 1,
           "maximum": 1
         }

@@ -61,13 +61,14 @@ export function uiRun(run, bundle) {
   const files = {
     runs: readdirSync(dataset).filter((name) => new RegExp(`^${hemisphere}_ubars\\d+\\.gii$`).test(name)).sort().map((name) => join(dataset, name)),
     roi: [`${local(option('roi'))}.label`],
-    surfaces: ['white', 'area'].map((kind) => join(local(option('surf')), `${hemisphere}.${kind}`)),
   };
   if (model.Aperture_File) files.apertures = [`${local(model.Aperture_File)}.mat`];
   if (typeof model.Hrf === 'string' && model.Hrf.startsWith('hrf_')) files.subjectHrf = [join(bundle, `${model.Hrf}.mat`)];
   if (algorithm === 'cf') {
     files.template = [join(dataset, `${hemisphere}_benson.gii`)];
     files.seed = [`${local(model.SeedRoi)}.label`];
+    files.area = [join(local(option('surf')), `${hemisphere}.area`)];
+    if (Number(model.Smoothing) > 0) files.white = [join(local(option('surf')), `${hemisphere}.white`)];
   }
   return { algorithm, model, files, combine: option('aver') === '1' ? 'average' : 'concatenate' };
 }
@@ -109,7 +110,7 @@ export async function runOne(browser, url, run, bundle, directory, served) {
     }
     await page.locator('#combine').selectOption(plan.combine);
     await page.locator('#normalise').setChecked(true);
-    for (const slot of ['runs', 'apertures', 'roi', 'surfaces', 'template', 'seed', 'subjectHrf']) {
+    for (const slot of ['runs', 'apertures', 'roi', 'template', 'seed', 'area', 'white', 'subjectHrf']) {
       if (plan.files[slot]) await page.locator(`#${slot}Input`).setInputFiles(plan.files[slot].map(payload));
     }
     await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.trim() === 'Ready', null, { timeout: 120000 });
@@ -136,7 +137,7 @@ export async function runOne(browser, url, run, bundle, directory, served) {
     const [archive] = await Promise.all([page.waitForEvent('download'), page.locator('#downloadAll').click()]);
     const zipBytes = readFileSync(await archive.path());
     writeFileSync(join(directory, archive.suggestedFilename()), zipBytes);
-    Object.assign(record, { zip: archive.suggestedFilename(), zipSha256: sha256(zipBytes), arithmeticProvenance: true, losslessExport: true });
+    Object.assign(record, { zip: archive.suggestedFilename(), zipSha256: sha256(zipBytes), arithmeticProvenance: true, losslessExport: true, modelExport: true });
     if (outcome.includes(OUTCOME[plan.algorithm]) && !pageErrors.length) {
       record.status = 'succeeded';
     } else {

@@ -5,6 +5,18 @@ import { isSubjectHrf } from './inputs.js';
 
 export { Apertures, Run } from '../wasm/samsrf_wasm.js';
 export { LOSSLESS_FORMAT, LOSSLESS_VERSION, losslessName, readLossless, writeLossless } from './lossless.js';
+export {
+  PROVENANCE_FORMAT,
+  PROVENANCE_VERSION,
+  SAMSRF_SOURCE,
+  buildAnalysisProvenance,
+  buildMapFiles,
+  giiMapFileName,
+  inputRecord,
+  modelFileName,
+  provenanceFileName,
+  serializeModelJson,
+} from './provenance.js';
 
 export function init(input) {
   return wasmInit(input === undefined ? undefined : { module_or_path: input });

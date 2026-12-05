@@ -17,10 +17,12 @@
 
 import {
   arithmeticReference,
+  buildMapFiles,
   createJob as createSamsrfJob,
   exportGiis,
   exportConvention,
   init,
+  inputRecord,
   losslessName,
   polarAndEccentricity,
   readApertures,
@@ -33,6 +35,7 @@ import {
   readOldSchoolHrf,
   RunAccumulator,
   subjectHrfKernel,
+  version as coreVersion,
   writeLossless,
 } from "@neurodesk/samsrf";
 import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
@@ -52,12 +55,12 @@ import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
  *   runs: NamedBytes[],               // GIfTI time series, one per run, in run order
  *   apertures: NamedBytes | null,     // SamSrf .mat, NIfTI or animated GIF (prf and rc)
  *   roi: NamedBytes | null,           // FreeSurfer .label restricting the analysis
- *   surfaces: Partial<Record<SurfaceRole, NamedBytes>>, // FreeSurfer surfaces, curv and area, or a GIfTI mesh
+ *   surfaces: Partial<Record<'area' | 'white', NamedBytes>>, // cf geometry: area, plus white when Smoothing > 0
  *   template: NamedBytes | null,      // cf: template map GIfTI (polar, eccentricity, ROI arrays)
  *   seed: NamedBytes | null,          // cf: seed region .label
  *   subjectHrf: NamedBytes | null,    // prf and rc: the hrf_*.mat (fP) a model's Hrf names
  *   normalise: boolean,               // detrend and z-score each run (SamSrfAnalysis -norm)
- *   average: boolean,                 // average runs (true) or concatenate them (SamSrfAnalysis -aver)
+ *   average: boolean,                 // average runs (true) or concatenate them (false) (SamSrfAnalysis -aver)
  * }} JobInputs
  */
 
@@ -65,13 +68,20 @@ import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
  * Structured-cloneable; the pool copies it into every worker.
  * @typedef {{
  *   analysis: Analysis,
- *   units: number,          // shardable units; runShard takes 0 <= start < end <= units
- *   vertexCount: number,    // vertices of the full surface, the length of every map
- *   outName: string,        // SamSrf's OutFile, e.g. lh_pRF_Gaussian
- *   precision: "double" | "single", // the model's Data_Precision
- *   summary: string[],      // lines for the analysis log (inputs, model, preprocessing)
- *   spec: object,           // the @neurodesk/samsrf createJob spec (typed arrays)
- *   prepared: number,       // Date.now() when the inputs were read, for the fit's timing
+ *   units: number,                    // shardable units; runShard takes 0 <= start < end <= units
+ *   vertexCount: number,              // vertices of the full surface, the length of every map
+ *   outName: string,                  // SamSrf's OutFile, e.g. lh_pRF_Gaussian
+ *   hemisphere: string,               // resolved hemisphere (lh, rh, bi or srf)
+ *   coreVersion: string,              // @neurodesk/samsrf Rust core version
+ *   options: { hemisphere: string, normalise: 'zscore' | 'none', combine: 'average' | 'concatenate' },
+ *   inputs: { role: string, name: string, bytes: number }[],
+ *   subjectHrf: { file: string, fP: number[] } | null,
+ *   precision: "double" | "single",   // the model's Data_Precision
+ *   exportConvention: string,         // resolved map export convention
+ *   arithmeticReference: string,      // resolved arithmetic reference
+ *   summary: string[],                // lines for the analysis log (inputs, model, preprocessing)
+ *   spec: object,                     // the @neurodesk/samsrf createJob spec (typed arrays)
+ *   prepared: number,                 // Date.now() when the inputs were read, for the fit's timing
  * }} Job
  */
 
@@ -80,7 +90,18 @@ import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 /**
  * @typedef {{
  *   outName: string,
+ *   hemisphere: string,
+ *   coreVersion: string,
+ *   precision: "double" | "single",
+ *   exportConvention: string,
+ *   arithmeticReference: string,
+ *   options: { hemisphere: string, normalise: 'zscore' | 'none', combine: 'average' | 'concatenate' },
+ *   inputs: { role: string, name: string, bytes: number }[],
+ *   subjectHrf: { file: string, fP: number[] } | null,
  *   vertexCount: number,
+ *   analysedVertices: number,
+ *   rawMaps: string[],                              // Srf.Values row names before derived Polar/Eccentricity
+ *   mapFiles: Record<string, string>,               // map name -> exported GIfTI filename
  *   maps: { name: string, values: Float32Array }[], // Srf.Values rows, then Polar and Eccentricity when x0/y0 exist
  *   files: (NamedBytes & { map?: string })[],       // the GIfTI files samsrf_export_giis writes; map names the maps entry each holds
  *   lossless: NamedBytes,                           // writeLossless of the merged result, <outName>_lossless.bin
@@ -113,6 +134,9 @@ export async function createJob(inputs, onProgress) {
   const keep = roi ? Uint32Array.from(new Set([...roi, ...(seed ?? [])])).sort() : null;
   const precision = inputs.model.Data_Precision === "single" ? "single" : "double";
   let hrfLine = null;
+  let subjectHrfMeta = null;
+  const inputRecords = inputs.runs.map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
+  if (inputs.roi) inputRecords.push(inputRecord({ role: "roi", name: inputs.roi.name, bytes: inputs.roi.bytes.byteLength }));
   const data = preprocess(inputs.runs, keep, { ...inputs, precision, arithmeticReference: reference });
   const spec = {
     kind: inputs.analysis,
@@ -127,14 +151,25 @@ export async function createJob(inputs, onProgress) {
     if (!inputs.template || !seed || !inputs.surfaces.area) throw new Error("Connective fields need a template map, a seed label and a surface area file.");
     spec.seed = { vertices: seed, template: fromFile(inputs.template, (bytes) => readBensonTemplate(bytes, hemisphere === "rh" ? "rh" : "lh")) };
     spec.area = fromFile(inputs.surfaces.area, readFreeSurferCurv);
-    if (Number(inputs.model.Smoothing) > 0) spec.surface = readSurface(inputs.surfaces);
+    inputRecords.push(
+      inputRecord({ role: "seed", name: inputs.seed.name, bytes: inputs.seed.bytes.byteLength }),
+      inputRecord({ role: "template", name: inputs.template.name, bytes: inputs.template.bytes.byteLength }),
+      inputRecord({ role: "area", name: inputs.surfaces.area.name, bytes: inputs.surfaces.area.bytes.byteLength }),
+    );
+    if (Number(inputs.model.Smoothing) > 0) {
+      spec.surface = readSurface(inputs.surfaces);
+      inputRecords.push(inputRecord({ role: "white", name: inputs.surfaces.white.name, bytes: inputs.surfaces.white.bytes.byteLength }));
+    }
   } else {
     if (!inputs.apertures) throw new Error("Add the stimulus apertures.");
+    inputRecords.push(inputRecord({ role: "apertures", name: inputs.apertures.name, bytes: inputs.apertures.bytes.byteLength }));
     if (isSubjectHrf(inputs.model.Hrf)) {
       if (!inputs.subjectHrf) throw new Error(`Add the subject HRF ${inputs.model.Hrf}.mat.`);
       const fp = fromFile(inputs.subjectHrf, readOldSchoolHrf);
       spec.hrf = subjectHrfKernel(inputs.model, fp);
       hrfLine = `Subject HRF ${inputs.subjectHrf.name}: fP ${[...fp].join(", ")}`;
+      subjectHrfMeta = { file: inputs.subjectHrf.name, fP: Array.from(fp) };
+      inputRecords.push(inputRecord({ role: "subjectHrf", name: inputs.subjectHrf.name, bytes: inputs.subjectHrf.bytes.byteLength }));
     }
     spec.apertures = fromFile(inputs.apertures, (bytes) => {
       const apertures = readApertures(bytes, apertureFormat(inputs.apertures.name));
@@ -159,6 +194,15 @@ export async function createJob(inputs, onProgress) {
     units: job.vertexCount,
     vertexCount: data.totalVertices,
     outName: `${hemisphere}_${job.modelName}${job.outSuffix}`,
+    hemisphere,
+    coreVersion: coreVersion(),
+    options: {
+      hemisphere,
+      normalise: inputs.normalise ? "zscore" : "none",
+      combine: inputs.average ? "average" : "concatenate",
+    },
+    inputs: inputRecords,
+    subjectHrf: subjectHrfMeta,
     precision,
     exportConvention: convention,
     arithmeticReference: job.arithmeticReference,
@@ -202,14 +246,24 @@ export async function mergeShards(job, shards) {
   if (derived) {
     rows.push({ name: "Polar", values: Float32Array.from(derived.polar) }, { name: "Eccentricity", values: Float32Array.from(derived.eccentricity) });
   }
-  const mapOfFile = new Map(rows.map(({ name }) => [giiName(job.outName, name), name]));
-  mapOfFile.set(`${job.outName}_pol.gii`, "Polar");
-  mapOfFile.set(`${job.outName}_ecc.gii`, "Eccentricity");
-  const files = exportGiis(maps, job.outName, null, job.exportConvention).map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
+  const exported = exportGiis(maps, job.outName, null, job.exportConvention);
+  const mapFiles = buildMapFiles(job.outName, maps.values, exported);
+  const mapOfFile = new Map(Object.entries(mapFiles).map(([mapName, fileName]) => [fileName, mapName]));
+  const files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
   return {
     outName: job.outName,
+    hemisphere: job.hemisphere,
+    coreVersion: job.coreVersion,
+    precision: job.precision,
+    exportConvention: job.exportConvention,
     arithmeticReference: reference,
+    options: job.options,
+    inputs: job.inputs,
+    subjectHrf: job.subjectHrf,
     vertexCount: vertices,
+    analysedVertices: job.units,
+    rawMaps: maps.values,
+    mapFiles,
     maps: rows,
     files,
     lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision }) },
@@ -288,7 +342,7 @@ export async function readSurfaceMesh(file) {
 }
 
 function readSurface(surfaces) {
-  const file = surfaces.white ?? surfaces.mesh;
+  const file = surfaces.white;
   if (!file) throw new Error("Smoothing needs the white surface.");
   const mesh = fromFile(file, /\.gii$/i.test(file.name) ? readGiftiSurface : readFreeSurferSurface);
   if (mesh.faceSize !== 3) throw new Error(`${file.name}: smoothing needs a triangle mesh.`);
@@ -300,11 +354,6 @@ function apertureFormat(name) {
   if (/\.gif$/i.test(name)) return "gif";
   if (/\.nii(\.gz)?$/i.test(name)) return "nii";
   throw new Error(`${name}: apertures must be a .mat, NIfTI or GIF file.`);
-}
-
-/** The file name samsrf_export_giis gives a map row. */
-function giiName(prefix, row) {
-  return `${prefix}_${row.toLowerCase().replaceAll(" ", "_")}.gii`;
 }
 
 function seconds(ms) {

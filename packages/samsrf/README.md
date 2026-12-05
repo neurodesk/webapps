@@ -346,11 +346,15 @@ It reads the inputs with `readAnalysisInputs` (the runs keep the ROI and seed
 vertices, so the noise ceiling is 0 outside them), runs the job with a progress
 line on standard error, and writes `exportGiis(maps,
 '<hemisphere>_<Name><suffix>')` (`lh_pRF_Rcp_r^2.gii`, ...), the
-[lossless file](#lossless-export) `<prefix>_lossless.bin` and
-`<prefix>_provenance.json`: the package and core versions, the model, the
-options, each input with its SHA-256 (the fit with role `subjectHrf`), the analysed vertex count, the map names,
-the lossless file with its SHA-256 and the wall time. Errors print one line on standard error, starting with the
-file they concern, and exit with status 1.
+[lossless file](#lossless-export) `<prefix>_lossless.bin`, the analysis
+parameters `<prefix>_model.json`, and
+`<prefix>_provenance.json`: the package and core versions, the model and
+`modelFile`, the options (`hemisphere`, `normalise`, `combine`, and `shards`
+for the CLI), each active scientific input (`role`, `name`, `bytes`, plus
+`path` and `sha256` on the CLI; the fit with role `subjectHrf`), the vertex
+counts, the map names and `mapFiles`, the lossless file with its SHA-256 and
+the wall time. Errors print one line on standard error, starting with the file
+they concern, and exit with status 1.
 
 `samsrf self-check` fits a coarse pRF to a course generated from a known
 Gaussian on a 5 x 5 in-memory aperture and prints the runtime as JSON.

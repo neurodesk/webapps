@@ -11,7 +11,7 @@ import { basename, join } from "node:path";
 import { unzipSync } from "fflate";
 import { createHash } from "node:crypto";
 import { analysisSpec, createJob, exportGiis, hrf, readAnalysisInputs, readGifti, readLossless, readOldSchoolHrf, runJob, writeLossless } from "@neurodesk/samsrf/node";
-import { giftiRun, matFile } from "../../../packages/samsrf/test/fixtures.js";
+import { freeSurferSurface, giftiRun, matFile } from "../../../packages/samsrf/test/fixtures.js";
 import { serveSite } from "../../../test-utils/serve-site.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -135,6 +135,9 @@ async function runEveryAnalysis(page, timeout) {
     expect(archive.suggestedFilename()).toBe(`${expected.outName}_maps.zip`);
     const entries = unzipSync(readFileSync(await archive.path()));
     expect(JSON.parse(new TextDecoder().decode(entries[`${expected.outName}_provenance.json`])).arithmeticReference).toBe("current");
+    expect(JSON.parse(new TextDecoder().decode(entries[`${expected.outName}_provenance.json`])).modelFile).toBe(`${expected.outName}_model.json`);
+    expect(entries[`${expected.outName}_model.json`]).toBeDefined();
+    expect(JSON.parse(new TextDecoder().decode(entries[`${expected.outName}_model.json`])).Export_Convention).toBe("samsrfx-10.003");
     for (const map of expected.maps) expect(Object.keys(entries)).toContain(`${expected.outName}_${map}.gii`);
     const r2 = giftiMap(entries[`${expected.outName}_r^2.gii`]);
     expect(r2).toHaveLength(VERTICES);
@@ -334,6 +337,7 @@ test("a failed example download can be retried", async ({ page }) => {
 
 test("a dropped folder fills every input slot", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#surfacesDrop")).toHaveCount(0);
   const file = (name, text = "x") => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
   await page.locator("#runsInput").setInputFiles([
     file("lh_uBars2.gii"), file("lh_uBars1.gii"), file("aps_Bars.mat"), file("lh.V123.label"),
@@ -342,10 +346,18 @@ test("a dropped folder fills every input slot", async ({ page }) => {
   await expect(page.locator("#runsInfo")).toHaveText("lh_uBars1.gii, lh_uBars2.gii");
   await expect(page.locator("#aperturesDrop")).toContainText("aps_Bars.mat");
   await expect(page.locator("#roiDrop")).toContainText("lh.V123.label");
-  await expect(page.locator("#surfacesDrop")).toContainText("lh.white, lh.area");
   await page.locator("#analysis").selectOption("cf");
   await expect(page.locator("#templateDrop")).toContainText("lh_benson.gii");
   await expect(page.locator("#seedDrop")).toContainText("lh.V1_seed.label");
+  await expect(page.locator("#areaDrop")).toContainText("lh.area");
+  await expect(page.locator("#whiteField")).toBeHidden();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#advancedSettings").evaluate(element => { element.open = true; });
+  const cfModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  await page.locator("#modelJson").fill(JSON.stringify({ ...cfModel, Smoothing: 2 }));
+  await page.locator("#modelJson").dispatchEvent("change");
+  await expect(page.locator("#whiteField")).toBeVisible();
+  await expect(page.locator("#whiteDrop")).toContainText("lh.white");
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
@@ -366,7 +378,7 @@ test("maps draw on a FreeSurfer surface written without tags", async ({ page }) 
   await useSmallRoi(page);
   const inflated = example.files.find((file) => file.role === "inflated");
   const curv = example.files.find((file) => file.role === "curv");
-  await page.locator("#surfacesInput").setInputFiles([
+  await page.locator("#runsInput").setInputFiles([
     { name: inflated.name, mimeType: "application/octet-stream", buffer: withoutTags(await exampleBytes(inflated)) },
     { name: curv.name, mimeType: "application/octet-stream", buffer: await exampleBytes(curv) },
   ]);
@@ -423,14 +435,13 @@ test("clearing the inputs while a surface loads leaves no surface for the next r
   await holdFirstReads(page, ["lh.curv.mz3"]);
   await page.goto("/");
   await page.locator("#analysis").selectOption("rc");
-  await page.locator("#surfacesInput").setInputFiles([await examplePath(testInfo, "lh.inflated"), await examplePath(testInfo, "lh.curv")]);
+  await page.locator("#runsInput").setInputFiles([await examplePath(testInfo, "lh.inflated"), await examplePath(testInfo, "lh.curv")]);
   await heldRead(page, "lh.curv.mz3");
   await page.getByRole("button", { name: "Clear inputs", exact: true }).click();
   await page.evaluate(() => globalThis.releaseRead("lh.curv.mz3"));
   await expect(page.locator(".nd-viewer-empty")).toBeVisible();
   await page.waitForTimeout(3000);
   await expect(page.locator(".nd-viewer-empty")).toBeVisible();
-  await expect(page.locator("#surfacesDrop")).toContainText("Drop surfaces");
   expect(await showingLines(page)).toBe(0);
   await page.locator("#runsInput").setInputFiles([await examplePath(testInfo, "lh_uBars1.gii"), await examplePath(testInfo, "aps_Bars.mat"), await smallRoiPath(testInfo)]);
   await page.locator("#runButton").click();
@@ -446,10 +457,10 @@ test("a surface replaced while it loads leaves only the replacement on screen", 
   page.on("pageerror", (error) => errors.push(error.message));
   await holdFirstReads(page, ["lh.inflated"]);
   await page.goto("/");
-  await page.locator("#surfacesInput").setInputFiles([await examplePath(testInfo, "lh.inflated"), await examplePath(testInfo, "lh.curv")]);
+  await page.locator("#runsInput").setInputFiles([await examplePath(testInfo, "lh.inflated"), await examplePath(testInfo, "lh.curv")]);
   await heldRead(page, "lh.inflated");
   // The white surface under the inflated surface's name: same vertices, other geometry.
-  await page.locator("#surfacesInput").setInputFiles({ name: "lh.inflated", mimeType: "application/octet-stream", buffer: readFileSync(await examplePath(testInfo, "lh.white")) });
+  await page.locator("#runsInput").setInputFiles({ name: "lh.inflated", mimeType: "application/octet-stream", buffer: readFileSync(await examplePath(testInfo, "lh.white")) });
   await expect(page.locator("#technicalLog")).toContainText("Showing lh.inflated shaded by lh.curv");
   await expect(page.locator(".nd-viewer-empty")).toBeHidden();
   const replacement = await settledCanvas(page);
@@ -464,15 +475,15 @@ test("a surface replaced while it loads leaves only the replacement on screen", 
 test("a surface the viewer cannot read is reported in the status bar", async ({ page }) => {
   await page.goto("/");
   const file = (name, text) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
-  await page.locator("#surfacesInput").setInputFiles(file("lh.inflated", "not a surface"));
+  await page.locator("#runsInput").setInputFiles(file("lh.inflated", "not a surface"));
   await expect(page.locator("#statusText")).toHaveText("The surface could not be shown: lh.inflated: FreeSurfer: unknown surface magic number 7237492");
   await expect(page.locator(".nd-viewer-empty")).toBeVisible();
-  await page.locator("#surfacesInput").setInputFiles(file("lh.inflated.surf.gii", "<GIFTI"));
+  await page.locator("#runsInput").setInputFiles(file("lh.inflated.surf.gii", "<GIFTI"));
   await expect(page.locator("#statusText")).toHaveText("The surface could not be shown: lh.inflated.surf.gii: GIFTI: tag at byte 0 is never closed");
   await expect(page.locator(".nd-viewer-empty")).toBeVisible();
   // The engine reads a surface without vertices; NiiVue logs that it cannot load it and adds nothing.
   const empty = Buffer.concat([Buffer.from([0xff, 0xff, 0xfe]), Buffer.from("created by test\n\n"), Buffer.alloc(8)]);
-  await page.locator("#surfacesInput").setInputFiles({ name: "lh.inflated", mimeType: "application/octet-stream", buffer: empty });
+  await page.locator("#runsInput").setInputFiles({ name: "lh.inflated", mimeType: "application/octet-stream", buffer: empty });
   await expect(page.locator("#statusText")).toHaveText("The surface could not be shown: lh.inflated: the viewer could not draw this surface.");
   await expect(page.locator(".nd-viewer-empty")).toBeVisible();
 });
@@ -499,7 +510,10 @@ test("automation runs a reverse-correlation analysis on the example's files", as
   expect(report.provenance.model.Aperture_File).toBe("aps_Bars");
   expect(report.provenance.model.Scaling_Factor).toBe(9.5);
   expect(report.artifacts.lossless.filename).toBe("lh_pRF_Rcp_lossless.bin");
+  expect(report.artifacts.model.filename).toBe("lh_pRF_Rcp_model.json");
+  expect(report.artifacts.provenance.filename).toBe("lh_pRF_Rcp_provenance.json");
   expect(report.provenance.lossless).toEqual({ file: "lh_pRF_Rcp_lossless.bin", sha256: report.artifacts.lossless.sha256 });
+  expect(report.provenance.modelFile).toBe("lh_pRF_Rcp_model.json");
 });
 
 test("automation takes a subject HRF fit for reverse correlation and refuses a misnamed one", async ({ page }, testInfo) => {
@@ -568,14 +582,14 @@ async function downloadsEqualInProcessJobs(page, testInfo, runs, { subjectHrf } 
   const roi = await smallRoiPath(testInfo);
   const paths = {
     runs: [await file("lh_uBars1.gii")], apertures: [await file("aps_Bars.mat")], roi: [roi],
-    surfaces: [await file("lh.white"), await file("lh.area")], template: [await file("lh_benson.gii")], seed: [await file("lh.V1_seed.label")],
+    area: [await file("lh.area")], template: [await file("lh_benson.gii")], seed: [await file("lh.V1_seed.label")],
   };
   await page.goto("/");
-  const roles = { prf: ["runs", "apertures", "roi", "surfaces"], rc: ["runs", "apertures", "roi", "surfaces"], cf: ["runs", "roi", "surfaces", "template", "seed"] };
+  const roles = { prf: ["runs", "apertures", "roi"], rc: ["runs", "apertures", "roi"], cf: ["runs", "roi", "area", "template", "seed"] };
   for (const [analysis, precision] of runs) {
     const inputs = readAnalysisInputs({
       runs: paths.runs, roi, seed: paths.seed[0], apertures: paths.apertures[0], template: paths.template[0],
-      white: paths.surfaces[0], area: paths.surfaces[1], subjectHrf: analysis === "cf" ? null : subjectHrf ?? null, hemisphere: "lh", precision,
+      area: analysis === "cf" ? paths.area[0] : null, subjectHrf: analysis === "cf" ? null : subjectHrf ?? null, hemisphere: "lh", precision,
     });
     await page.locator("#analysis").selectOption(analysis);
     for (const role of roles[analysis]) await page.locator(`#${role}Input`).setInputFiles(paths[role]);
@@ -805,12 +819,22 @@ test("a complex SamSrf-convention CSS fit downloads its double values and imagin
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("pRF maps ready");
   await expect(page.locator("#resultList")).toContainText("Lossless maps (float64)");
+  await expect(page.locator("#resultList")).toContainText("Analysis parameters (JSON)");
+  await expect(page.locator("#resultList")).toContainText("Run provenance (JSON)");
+  await expect(page.locator(".nd-viewer-empty")).toContainText("Maps ready in Output");
+  const modelDownload = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle", { hasText: "Analysis parameters (JSON)" }).getByRole("button", { name: "Download", exact: true }).click();
+  const downloadedModelFile = await modelDownload;
+  expect(downloadedModelFile.suggestedFilename()).toBe("lh_css_Css_model.json");
+  const downloadedModelBytes = readFileSync(await downloadedModelFile.path());
+  expect(JSON.parse(downloadedModelBytes.toString("utf8"))).toEqual(model);
   const single = page.waitForEvent("download");
   await page.locator("#resultList .nd-volume-toggle", { hasText: "lossless" }).getByRole("button", { name: "Download", exact: true }).click();
   const listed = readFileSync(await (await single).path());
   const zipped = page.waitForEvent("download");
   await page.locator("#downloadAll").click();
   const entries = unzipSync(readFileSync(await (await zipped).path()));
+  expect(Buffer.from(downloadedModelBytes).equals(Buffer.from(entries["lh_css_Css_model.json"])), "the listed model JSON equals the zipped model JSON").toBe(true);
 
   const job = createJob(analysisSpec(readAnalysisInputs({ runs: [runPath], apertures: aperturesPath, hemisphere: "lh" }), "prf", model));
   let merged;
@@ -823,4 +847,61 @@ test("a complex SamSrf-convention CSS fit downloads its double values and imagin
   const read = expectLossless(entries, "lh_css_Css", merged, "double");
   expect(read.imaginary.some((value) => value !== 0)).toBe(true);
   expect(Buffer.from(listed).equals(Buffer.from(entries["lh_css_Css_lossless.bin"])), "the listed download is the zipped file").toBe(true);
+});
+
+test("CF geometry fields validate their roles and mesh-free runs retain results when a preview surface arrives later", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#surfacesDrop")).toHaveCount(0);
+  await page.locator("#analysis").selectOption("cf");
+  await expect(page.locator("#areaDrop")).toBeVisible();
+  await expect(page.locator("#whiteField")).toBeHidden();
+  const fake = (name, text = "x") => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  await page.locator("#areaInput").setInputFiles(fake("lh.inflated"));
+  await expect(page.locator("#statusText")).toContainText("Choose a FreeSurfer surface area file");
+  await page.locator("#advancedSettings").evaluate((element) => { element.open = true; });
+  const cfModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  await page.locator("#modelJson").fill(JSON.stringify({ ...cfModel, Smoothing: 2 }));
+  await page.locator("#modelJson").dispatchEvent("change");
+  await page.locator("#whiteField").waitFor({ state: "visible" });
+  await page.locator("#whiteInput").setInputFiles(fake("lh.inflated"));
+  await expect(page.locator("#statusText")).toContainText("Choose the white surface");
+  await page.locator("#whiteInput").setInputFiles(fake("lh.midthickness.surf.gii"));
+  await expect(page.locator("#statusText")).toContainText("Choose the white surface");
+
+  await page.locator("#analysis").selectOption("rc");
+  const model = { Name: "meshfree", TR: 1, Scaling_Factor: 1, Hrf: 1, Aperture_File: "ap" };
+  const payload = (name, buffer) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(buffer) });
+  await page.locator("#modelInput").setInputFiles(payload("model.json", JSON.stringify(model)));
+  await page.locator("#runsInput").setInputFiles([
+    payload("lh_run.gii", giftiRun(Array.from({ length: 4 }, (_, v) => Array.from({ length: 16 }, (_, t) => Math.sin(t + v) + t / 13)))),
+    payload("ap.mat", matFile({ ApFrm: { dims: [2, 2, 16], data: Array.from({ length: 64 }, (_, i) => Number(i % 5 === 0)) } })),
+  ]);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Reverse-correlation maps ready");
+  await expect(page.locator("#resultList .nd-view-btn:enabled")).toHaveCount(0);
+  await expect(page.locator("#resultList")).toContainText("Analysis parameters (JSON)");
+  await expect(page.locator("#resultList")).toContainText("Run provenance (JSON)");
+  await expect(page.locator(".nd-viewer-empty")).toContainText("Maps ready in Output");
+
+  // An opposite-hemisphere or wrong-vertex-count preview surface keeps downloads and Run enabled, but leaves View disabled.
+  const wrongHemi = freeSurferSurface([0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4], [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+  await page.locator("#runsInput").setInputFiles(payload("rh.inflated", wrongHemi));
+  await expect(page.locator("#statusText")).toContainText("Preview skipped: rh.inflated is rh, while the analysis is lh.");
+  await expect(page.locator("#downloadAll")).toBeEnabled();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#resultList .nd-view-btn:enabled")).toHaveCount(0);
+
+  const threeVerts = freeSurferSurface([0, 0, 0, 2, 0, 0, 0, 3, 0], [0, 1, 2]);
+  await page.locator("#runsInput").setInputFiles(payload("lh.inflated", threeVerts));
+  await expect(page.locator("#statusText")).toContainText("The maps have 4 vertices but lh.inflated has 3.");
+  await expect(page.locator("#downloadAll")).toBeEnabled();
+  await expect(page.locator("#resultList .nd-view-btn:enabled")).toHaveCount(0);
+  await expect(page.locator("#location")).toHaveText("");
+
+  const mesh = freeSurferSurface([0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4], [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+  await page.locator("#runsInput").setInputFiles(payload("lh.inflated", mesh));
+  await expect(page.locator(".nd-viewer-empty")).toBeHidden();
+  await expect(page.locator("#resultList .nd-view-btn:enabled").first()).toBeVisible();
+  await expect(page.locator("#resultList .nd-volume-toggle", { hasText: "Analysis parameters (JSON)" }).locator(".nd-view-btn")).toBeDisabled();
+  await expect(page.locator("#location")).toContainText("vertices with R²");
 });
