@@ -193,10 +193,16 @@ WASM postprocessing 3.0 s, so postprocessing is not the bottleneck. Planned GPU 
 4 GB `maxBufferSize` is about 256×256×224. Engineering parity on named hardware, not a
 performance claim.
 
-The browser session allocates each WebGPU activation buffer at its exact tensor size and
-destroys it once its last consumer completes (so inactive buffers and the output readback
-are not held across passes), then lends the mapped readback view until output `dispose()`,
-the next `run()`, or session `release()`. Copy anything retained across those calls. The
-shared pipeline copies posteriors into WASM before disposal. Native Metal keeps
-an owned, transposed `Vec<f32>`; both native planners follow `planGpuGraph`'s free-slot
-growth policy, while dynamic per-tensor destruction and mapped readback lifetime apply only to WebGPU.
+The browser session allocates each WebGPU activation buffer at its exact tensor size,
+fuses single-consumer `Concat` steps directly into their following blocked `Conv3D`
+(avoiding the 72-channel full-resolution concat buffer at the decoder peak), and
+destroys each buffer once its last consumer completes (so inactive buffers and the
+output readback are not held across passes), then lends the mapped readback view until
+output `dispose()`, the next `run()`, or session `release()`. Copy anything retained
+across those calls. Preflight (`input-memory.js`) and `assertGpuBufferSupported` keep
+the unfused `planGpuGraph` ceiling (288 B/padded voxel) as a conservative bound so the
+validated volume envelope stays unchanged while the fused WebGPU path allocates less.
+The shared pipeline copies posteriors into WASM before disposal. Native Metal keeps an
+owned, transposed `Vec<f32>`; both native planners follow `planGpuGraph`'s free-slot
+growth policy, while dynamic per-tensor destruction, fused `Concat`+`Conv3D`, and mapped
+readback lifetime apply only to WebGPU.

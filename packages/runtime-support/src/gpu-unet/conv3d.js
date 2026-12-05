@@ -26,7 +26,11 @@ function channelBlock(outputChannels) {
   throw new Error('Blocked Conv3D requires output channels divisible by four.');
 }
 
-export function conv3dShader({ dims, inputChannels, outputChannels, kernel = 3, bias = true, elu = false }) {
+export function conv3dShader({ dims, inputChannels, outputChannels, kernel = 3, bias = true, elu = false, concatInputChannels = 0 }) {
+  if (concatInputChannels && (!Number.isSafeInteger(concatInputChannels) || concatInputChannels < 1 || concatInputChannels >= inputChannels)) {
+    throw new Error('Invalid fused Concat channel split.');
+  }
+  const secondChannels = concatInputChannels ? inputChannels - concatInputChannels : 0;
   const [d,h,w] = dims, spatial = d*h*w, reduction = kernel**3*inputChannels;
   const {channels, tile} = channelBlock(outputChannels);
   const columns = tile/channels, positions = POSITIONS*ROWS, lanes = channels/4, outputVectors = outputChannels/4;
@@ -46,11 +50,18 @@ export function conv3dShader({ dims, inputChannels, outputChannels, kernel = 3, 
     stores.push(`let position${p} = base + local.y + ${p*ROWS}u;
   if (position${p} < ${spatial}u) { ${writes.join('\n    ')} }`);
   }
+  const concatBinding = concatInputChannels ? '\n@group(0) @binding(4) var<storage,read> concatInput: array<f32>;' : '';
+  const gatherRead = concatInputChannels
+    ? `let channel = k % ${inputChannels}u;
+  let voxel = (u32(x)*${h}u+u32(y))*${w}u+u32(z);
+  if (channel < ${concatInputChannels}u) { return input[voxel*${concatInputChannels}u+channel]; }
+  return concatInput[voxel*${secondChannels}u+channel-${concatInputChannels}u];`
+    : `return input[((u32(x)*${h}u+u32(y))*${w}u+u32(z))*${inputChannels}u+k%${inputChannels}u];`;
   return `
 @group(0) @binding(0) var<storage,read> input: array<f32>;
 @group(0) @binding(1) var<storage,read> weights: array<vec4<f32>>;
 @group(0) @binding(2) var<storage,read> biases: array<vec4<f32>>;
-@group(0) @binding(3) var<storage,read_write> result: array<vec4<f32>>;
+@group(0) @binding(3) var<storage,read_write> result: array<vec4<f32>>;${concatBinding}
 var<workgroup> a: array<f32,${CHUNK*positions}>;
 var<workgroup> b: array<vec4<f32>,${CHUNK*tile/4}>;
 fn gather(position: u32, k: u32) -> f32 {
@@ -60,7 +71,7 @@ fn gather(position: u32, k: u32) -> f32 {
   let y = i32(position / ${w}u % ${h}u) + i32(tap / ${kernel}u % ${kernel}u) - ${Math.floor(kernel/2)};
   let x = i32(position / ${w*h}u) + i32(tap / ${kernel*kernel}u) - ${Math.floor(kernel/2)};
   if (x < 0 || y < 0 || z < 0 || x >= ${d} || y >= ${h} || z >= ${w}) { return 0.0; }
-  return input[((u32(x)*${h}u+u32(y))*${w}u+u32(z))*${inputChannels}u+k%${inputChannels}u];
+  ${gatherRead}
 }
 @compute @workgroup_size(${columns},${ROWS},1)
 fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
