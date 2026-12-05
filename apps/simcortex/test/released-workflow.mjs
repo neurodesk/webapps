@@ -1,11 +1,45 @@
 import assert from "node:assert/strict";
-import { gunzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { crc32, gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
 import release from "../../../models/simcortex.manifest.json" with { type: "json" };
 import examples from "../examples.json" with { type: "json" };
 
 // Provisional budget based on a 1032-second CPU reconstruction.
 const RECONSTRUCTION_TIMEOUT_MS = 40 * 60 * 1000;
+
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
+function readStoredArchive(bytes) {
+  const end = bytes.length - 22;
+  assert.equal(bytes.readUInt32LE(end), 0x06054b50);
+  const count = bytes.readUInt16LE(end + 10);
+  const start = bytes.readUInt32LE(end + 16);
+  assert.equal(start + bytes.readUInt32LE(end + 12), end);
+  const members = new Map();
+  let directory = start;
+  for (let i = 0; i < count; i++) {
+    assert.equal(bytes.readUInt32LE(directory), 0x02014b50);
+    assert.equal(bytes.readUInt16LE(directory + 10), 0, "Expected a stored ZIP member");
+    const length = bytes.readUInt32LE(directory + 24);
+    const nameLength = bytes.readUInt16LE(directory + 28);
+    const name = bytes.toString("utf8", directory + 46, directory + 46 + nameLength);
+    const local = bytes.readUInt32LE(directory + 42);
+    const offset = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    assert.equal(bytes.readUInt32LE(local), 0x04034b50);
+    assert.equal(bytes.toString("utf8", local + 30, local + 30 + nameLength), name);
+    assert.ok(offset + length <= start, `Truncated ZIP member ${name}`);
+    const data = bytes.subarray(offset, offset + length);
+    const crc = crc32(data);
+    assert.equal(crc, bytes.readUInt32LE(directory + 16), `Central CRC for ${name}`);
+    assert.equal(crc, bytes.readUInt32LE(local + 14), `Local CRC for ${name}`);
+    assert.ok(!members.has(name), `Duplicate ZIP member ${name}`);
+    members.set(name, data);
+    directory += 46 + nameLength + bytes.readUInt16LE(directory + 30) + bytes.readUInt16LE(directory + 32);
+  }
+  assert.equal(directory, end);
+  return members;
+}
 
 function parseMatrix(bytes) {
   const values = Buffer.from(bytes).toString("utf8").trim().split(/\s+/).map(Number);
@@ -26,11 +60,19 @@ function parseBinaryPlyVertices(bytes) {
   const nv = Number(nvMatch[1]);
   const nf = Number(nfMatch[1]);
   const offset = idx + marker.length;
-  assert.ok(offset + nv * 12 <= buf.length, "PLY vertex section truncated");
-  const dv = new DataView(buf.buffer, buf.byteOffset + offset, nv * 12);
+  assert.equal(offset + nv * 12 + nf * 13, buf.length, "PLY payload size mismatch");
+  const dv = new DataView(buf.buffer, buf.byteOffset + offset, buf.length - offset);
   const verts = new Float32Array(nv * 3);
   for (let i = 0; i < verts.length; i++) {
     verts[i] = dv.getFloat32(i * 4, true);
+    assert.ok(Number.isFinite(verts[i]), "Non-finite PLY vertex");
+  }
+  for (let offset = nv * 12; offset < dv.byteLength; offset += 13) {
+    assert.equal(dv.getUint8(offset), 3, "Expected a triangle");
+    for (let i = 0; i < 3; i++) {
+      const index = dv.getInt32(offset + 1 + 4 * i, true);
+      assert.ok(index >= 0 && index < nv, "PLY face index out of range");
+    }
   }
   return { nv, nf, verts };
 }
@@ -55,25 +97,43 @@ export async function verifyReleasedReconstruction(page, download) {
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Reconstruction ready", { timeout: RECONSTRUCTION_TIMEOUT_MS });
 
-  const archive = await download('#resultList [data-stage="archive"] .nd-download-btn');
-  assert.equal(archive.bytes.readUInt32LE(0), 0x04034b50);
-  for (const space of ["MNI152", "native"]) {
-    for (const hemi of ["L", "R"]) {
-      for (const surface of ["white", "pial"]) {
-        const filename = `space-${space}_desc-deform_hemi-${hemi}_${surface}.surf.ply`;
-        assert.ok(archive.bytes.includes(filename), `Archive lacks ${filename}`);
-      }
-    }
-  }
-  for (const filename of ["desc-seg9_dseg.nii.gz", "from-MNI152_to-native_mode-surface_xfm.txt", "from-native_to-MNI152_mode-surface_xfm.txt", "provenance.json"]) {
-    assert.ok(archive.bytes.includes(filename), `Archive lacks ${filename}`);
-  }
-
+  // The archive is the Output section's "Download all results" button; the other files sit in
+  // the collapsed "Individual files" disclosure, which must be open before its rows are clicked.
+  const archive = await download("#downloadAll");
+  const files = page.locator("#outputFiles");
+  if (!await files.evaluate(details => details.open)) await files.locator("> summary").click();
+  const members = readStoredArchive(archive.bytes);
+  const downloadMember = async selector => {
+    const result = await download(selector);
+    const member = members.get(result.filename);
+    assert.ok(member?.equals(result.bytes), `Individual download differs from ZIP member ${result.filename}`);
+    return result;
+  };
   // Numerical checks on MNI outputs, segmentation classes, transforms, and native-space surface alignment.
-  const t1Mni = await download('#resultList [data-stage="t1w_mni"] .nd-download-btn');
-  checkMniNiftiHeader(t1Mni.bytes, "t1w_mni");
+  const t1Mni = await downloadMember('#resultList [data-stage="t1w_mni"] .nd-download-btn');
+  const { dv: t1Header } = checkMniNiftiHeader(t1Mni.bytes, "t1w_mni");
+  const native = await downloadMember('#resultList [data-stage="t1w_native"] .nd-download-btn');
+  assert.equal(sha256(native.bytes), examples[0].files[0].sha256, "Native input differs from the pinned public example");
+  const ribbon = await downloadMember('#resultList [data-stage="ribbon_prob"] .nd-download-btn');
+  const { raw: ribbonRaw, dv: ribbonHeader } = checkMniNiftiHeader(ribbon.bytes, "ribbon_prob");
+  const offset = ribbonHeader.getFloat32(108, true);
+  assert.equal(ribbonHeader.getInt16(70, true), 16, "Soft ribbon should be float32");
+  assert.equal(ribbonRaw.length, offset + 4 * 182 * 218 * 182);
+  assert.deepEqual(
+    Array.from({ length: 12 }, (_, i) => ribbonHeader.getFloat32(280 + i * 4, true)),
+    Array.from({ length: 12 }, (_, i) => t1Header.getFloat32(280 + i * 4, true)),
+  );
+  let ribbonMin = Infinity;
+  let ribbonMax = -Infinity;
+  for (let i = offset; i < ribbonRaw.length; i += 4) {
+    const value = ribbonHeader.getFloat32(i, true);
+    assert.ok(Number.isFinite(value) && value > 0 && value < 1, "Invalid soft ribbon value");
+    ribbonMin = Math.min(ribbonMin, value);
+    ribbonMax = Math.max(ribbonMax, value);
+  }
+  assert.ok(ribbonMin < 0.01 && ribbonMax > 0.5, "Soft ribbon lacks expected dynamic range");
 
-  const seg9File = await download('#resultList [data-stage="seg9"] .nd-download-btn');
+  const seg9File = await downloadMember('#resultList [data-stage="seg9"] .nd-download-btn');
   const { raw: seg9Raw, dv: seg9Dv } = checkMniNiftiHeader(seg9File.bytes, "seg9");
   assert.equal(seg9Dv.getInt16(70, true), 2, "seg9 should be uint8");
   const seg9Offset = Math.max(352, Math.round(seg9Dv.getFloat32(108, true)));
@@ -91,8 +151,8 @@ export async function verifyReleasedReconstruction(page, download) {
   const ribbonRatio = counts[3] / counts[4];
   assert.ok(ribbonRatio > 0.6 && ribbonRatio < 1.6, `Left/right cortical ribbon ratio out of range (${ribbonRatio})`);
 
-  const mniToNative = parseMatrix((await download('#resultList [data-stage="xfm_mni_to_native"] .nd-download-btn')).bytes);
-  const nativeToMni = parseMatrix((await download('#resultList [data-stage="xfm_native_to_mni"] .nd-download-btn')).bytes);
+  const mniToNative = parseMatrix((await downloadMember('#resultList [data-stage="xfm_mni_to_native"] .nd-download-btn')).bytes);
+  const nativeToMni = parseMatrix((await downloadMember('#resultList [data-stage="xfm_native_to_mni"] .nd-download-btn')).bytes);
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 4; c++) {
       let sum = 0;
@@ -104,8 +164,8 @@ export async function verifyReleasedReconstruction(page, download) {
 
   for (const hemi of ["lh", "rh"]) {
     for (const surface of ["white", "pial"]) {
-      const mniPly = parseBinaryPlyVertices((await download(`#resultList [data-stage="${hemi}_${surface}_mni"] .nd-download-btn`)).bytes);
-      const nativePly = parseBinaryPlyVertices((await download(`#resultList [data-stage="${hemi}_${surface}_native"] .nd-download-btn`)).bytes);
+      const mniPly = parseBinaryPlyVertices((await downloadMember(`#resultList [data-stage="${hemi}_${surface}_mni"] .nd-download-btn`)).bytes);
+      const nativePly = parseBinaryPlyVertices((await downloadMember(`#resultList [data-stage="${hemi}_${surface}_native"] .nd-download-btn`)).bytes);
       assert.ok(mniPly.nv > 10_000 && mniPly.nf > 20_000, `${hemi}_${surface}_mni mesh unexpectedly small (${mniPly.nv} verts)`);
       assert.equal(nativePly.nv, mniPly.nv, `${hemi}_${surface} vertex count differs between spaces`);
       assert.equal(nativePly.nf, mniPly.nf, `${hemi}_${surface} face count differs between spaces`);
@@ -131,8 +191,13 @@ export async function verifyReleasedReconstruction(page, download) {
     }
   }
 
-  const record = await download('#resultList [data-stage="provenance"] .nd-download-btn');
+  const record = await downloadMember('#resultList [data-stage="provenance"] .nd-download-btn');
   const provenance = JSON.parse(record.bytes);
+  assert.deepEqual([...members.keys()].sort(), [...Object.keys(provenance.checksums), record.filename, "README.txt"].sort());
+  for (const [name, hash] of Object.entries(provenance.checksums)) {
+    assert.equal(sha256(members.get(name)), hash, `Provenance checksum for ${name}`);
+  }
+  assert.ok(["webgpu", "cpu-pool", "cpu"].includes(provenance.compute_backend_kind), "Missing actual reconstruction backend");
   assert.equal(provenance.synthetic, false);
   assert.equal(provenance.surface_kind, "deformed");
   assert.equal(provenance.source_webapp.commit, release.source_commit);

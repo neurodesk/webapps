@@ -102,6 +102,11 @@ model output; the *_desc-deform_* files are the SimCortex result.
 seg9 labels: 0 background, 1/2 left/right inner cerebrum, 3/4 left/right cortical
 ribbon, 5/6 left/right hippocampus+amygdala, 7/8 left/right lateral ventricle.
 
+*_desc-ribbon_prob.nii.gz is the logistic of the negative, smoothed signed
+distance to the initial ribbon level-set mask (an intermediate deformation-
+network input). It is neither a calibrated probability of cortical tissue nor
+derived from the final deformed surfaces.
+
 Research use only. Not for clinical or diagnostic use.
 See provenance.json for software versions, settings and timings.
 `;
@@ -136,7 +141,7 @@ export async function packageResult(r: PipelineResult, info: RunInfo, progress?:
   const { dims, affine } = r.mni;
   add({ key: "t1w_mni", label: "T1w in MNI152 (preprocessed)", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-preproc_T1w.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.t1Mni, dims, affine, "SimCortex (browser)", 4)) });
   add({ key: "seg9", label: "Nine-class segmentation", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-seg9_dseg.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.seg9, dims, affine, "SimCortex (browser)", 4)) });
-  add({ key: "ribbon_prob", label: "Cortical ribbon probability", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-ribbon_prob.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.ribbonProb, dims, affine, "SimCortex (browser)", 4)) });
+  add({ key: "ribbon_prob", label: "Soft ribbon map (deformation input)", kind: "volume", space: "MNI152", filename: `${STEM}_space-MNI152_desc-ribbon_prob.nii.gz`, postprocessed: false, data: await gzip(writeNifti(r.ribbonProb, dims, affine, "SimCortex (browser)", 4)) });
   progress?.(0.3);
   const post: Record<string, Record<string, number>> = {};
   for (const [hemi, H, side] of [["lh", "L", "Left"], ["rh", "R", "Right"]] as const)

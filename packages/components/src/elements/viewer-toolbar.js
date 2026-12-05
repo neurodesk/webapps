@@ -267,7 +267,15 @@ function createToolbarClass(view) {
         ]) : null,
         ...(config.actions || []),
         config.download !== false ? createElement('button', { className: 'nd-btn nd-btn-sm nd-btn-icon', id: 'downloadCurrentVolume', type: 'button', title: 'Download current image as NIfTI', text: 'Download', disabled: true, ownerDocument: doc }) : null,
-        config.screenshot !== false ? createElement('button', { className: 'nd-btn nd-btn-sm nd-btn-icon', id: 'screenshotViewer', type: 'button', title: 'Save screenshot as PNG', text: 'Shot', ownerDocument: doc }) : null,
+        config.screenshot !== false ? createElement('button', {
+          className: config.screenshotLabel ? 'nd-btn nd-btn-secondary nd-btn-sm' : 'nd-btn nd-btn-sm nd-btn-icon',
+          id: 'screenshotViewer',
+          type: 'button',
+          title: 'Save screenshot as PNG',
+          ...(config.screenshotAriaLabel ? { 'aria-label': config.screenshotAriaLabel } : {}),
+          text: config.screenshotLabel || 'Shot',
+          ownerDocument: doc,
+        }) : null,
       ]);
       const contrast = hasContrast ? createContrastControl({ trigger: contrastToggle }, doc) : null;
       root.append(viewTabs, actions);

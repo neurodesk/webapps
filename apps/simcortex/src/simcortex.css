@@ -1,0 +1,4 @@
+/* Contour and crosshair overlay above the NiiVue canvas: drawing only, never a pointer target. */
+.simcortex-overlay {
+  pointer-events: none;
+}

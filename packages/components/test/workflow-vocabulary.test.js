@@ -129,6 +129,161 @@ test('bindInfoTooltips shows tooltips on focus and hides them on blur', () => {
   assert.equal(tooltip.hidden, true);
 });
 
+test('button info icons toggle on click, dismiss outside, reposition on scroll and omit tabindex', () => {
+  const document = dom();
+  const win = document.defaultView;
+  const first = renderInfoIcon('The deformation input', { button: true, label: 'About the map' }, document);
+  const second = renderInfoIcon('Second explanation', { button: true, label: 'About second' }, document);
+  const outside = document.createElement('p');
+  outside.textContent = 'Non-focusable copy';
+  document.body.append(first, second, outside);
+  bindInfoTooltips(document);
+  bindInfoTooltips(document);
+  const button = first.querySelector('button');
+  const tooltip = first.querySelector('[role="tooltip"]');
+  const button2 = second.querySelector('button');
+  const tooltip2 = second.querySelector('[role="tooltip"]');
+  assert.equal(button.hasAttribute('tabindex'), false);
+  assert.equal(button.getAttribute('aria-describedby'), tooltip.id);
+
+  // Hover opens and closes when not pinned.
+  button.dispatchEvent(new win.MouseEvent('mouseenter'));
+  assert.equal(tooltip.hidden, false);
+  button.dispatchEvent(new win.MouseEvent('mouseleave'));
+  assert.equal(tooltip.hidden, true);
+
+  // Focus followed by click pins open; mouseleave keeps it open; second click dismisses.
+  button.focus();
+  assert.equal(tooltip.hidden, false);
+  button.click();
+  button.dispatchEvent(new win.MouseEvent('mouseleave'));
+  assert.equal(tooltip.hidden, false);
+  button.click();
+  assert.equal(tooltip.hidden, true);
+
+  // Clicking while focused reopens; Escape dismisses; clicking reopens again.
+  button.click();
+  assert.equal(tooltip.hidden, false);
+  button.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(tooltip.hidden, true);
+  button.click();
+  assert.equal(tooltip.hidden, false);
+
+  // Scroll repositions while visible in viewport, and hides if scrolled out of viewport.
+  let top = 120;
+  button.getBoundingClientRect = () => ({ top, bottom: top + 14, left: 40, right: 54, width: 14, height: 14 });
+  tooltip.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 100, width: 100, height: 20 });
+  document.dispatchEvent(new win.Event('scroll'));
+  assert.equal(tooltip.hidden, false);
+  assert.equal(tooltip.style.top, '94px');
+  top = -30;
+  document.dispatchEvent(new win.Event('scroll'));
+  assert.equal(tooltip.hidden, true);
+  top = 120;
+
+  // Outside pointerdown on non-focusable copy dismisses without requiring blur.
+  button.click();
+  assert.equal(tooltip.hidden, false);
+  outside.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(tooltip.hidden, true);
+
+  // Hovering an icon while another button has focus still dismisses on Escape.
+  const other = document.createElement('button');
+  other.type = 'button';
+  document.body.append(other);
+  other.focus();
+  button.dispatchEvent(new win.MouseEvent('mouseenter'));
+  assert.equal(tooltip.hidden, false);
+  other.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(tooltip.hidden, true);
+
+  // Inside both open and closed shadow roots, a second pointer-driven click closes rather than reopening,
+  // and pressing either a shadow sibling or light-DOM outside dismisses the tooltip.
+  const pointerClick = (el) => {
+    el.dispatchEvent(new win.Event('pointerdown', { bubbles: true, composed: true }));
+    el.click();
+  };
+  for (const mode of ['open', 'closed']) {
+    const host = document.createElement('div');
+    const shadow = host.attachShadow({ mode });
+    const shadowIcon = renderInfoIcon(`Shadow help (${mode})`, { button: true, label: `About ${mode} shadow` }, document);
+    const sibling = document.createElement('p');
+    sibling.textContent = 'Shadow sibling';
+    shadow.append(shadowIcon, sibling);
+    document.body.append(host);
+    bindInfoTooltips(shadow);
+    const shadowBtn = shadow.querySelector('button');
+    const shadowTip = shadow.querySelector('[role="tooltip"]');
+    pointerClick(shadowBtn);
+    assert.equal(shadowTip.hidden, false);
+    pointerClick(shadowBtn);
+    assert.equal(shadowTip.hidden, true);
+    pointerClick(shadowBtn);
+    assert.equal(shadowTip.hidden, false);
+    sibling.dispatchEvent(new win.Event('pointerdown', { bubbles: true, composed: true }));
+    assert.equal(shadowTip.hidden, true);
+    pointerClick(shadowBtn);
+    assert.equal(shadowTip.hidden, false);
+    outside.dispatchEvent(new win.Event('pointerdown', { bubbles: true, composed: true }));
+    assert.equal(shadowTip.hidden, true);
+  }
+
+  // Opening a second button dismisses the first.
+  button.click();
+  assert.equal(tooltip.hidden, false);
+  button2.click();
+  assert.equal(tooltip.hidden, true);
+  assert.equal(tooltip2.hidden, false);
+  button2.blur();
+  assert.equal(tooltip2.hidden, true);
+});
+
+test('info tooltips stay open while the pointer moves onto the tooltip and close on Escape', () => {
+  const document = dom();
+  const root = renderInfoIcon('Hoverable explanation', { button: true, label: 'About this' }, document);
+  document.body.append(root);
+  bindInfoTooltips(document);
+  const button = root.querySelector('button');
+  const tooltip = root.querySelector('[role="tooltip"]');
+  const MouseEvent = document.defaultView.MouseEvent;
+  const KeyboardEvent = document.defaultView.KeyboardEvent;
+
+  button.dispatchEvent(new MouseEvent('mouseenter'));
+  assert.equal(tooltip.hidden, false);
+  button.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: tooltip }));
+  assert.equal(tooltip.hidden, false, 'pointer moving into tooltip keeps it open');
+  tooltip.dispatchEvent(new MouseEvent('mouseenter'));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(tooltip.hidden, true, 'Escape dismisses a hovered tooltip');
+
+  button.dispatchEvent(new MouseEvent('mouseenter'));
+  button.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: tooltip }));
+  tooltip.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
+  assert.equal(tooltip.hidden, true, 'leaving the tooltip hides it');
+});
+
+test('clicking an info icon inside a checkbox label opens help without toggling the checkbox', () => {
+  const document = dom();
+  document.body.innerHTML = `<label class="nd-check"><input id="flag" type="checkbox" checked> Show contours
+    <span class="nd-info-icon" tabindex="0" aria-label="About contours">i<span class="nd-info-tooltip">Crossing lines.</span></span></label>`;
+  bindInfoTooltips(document);
+  const checkbox = document.getElementById('flag');
+  const icon = document.querySelector('.nd-info-icon');
+  const tooltip = icon.querySelector('.nd-info-tooltip');
+  icon.click();
+  assert.equal(checkbox.checked, true, 'clicking the help icon must not toggle the checkbox');
+  assert.equal(tooltip.hidden, false);
+});
+
+test('keepControlName ignores aria-hidden live value readouts inside a label', () => {
+  const document = dom();
+  document.body.innerHTML = `<label for="width">Width <small aria-hidden="true">2.5 px</small>
+    <span class="nd-info-icon" tabindex="0" aria-label="About width">i<span class="nd-info-tooltip">Capped at 1.5 mm.</span></span></label>
+    <input id="width" type="range">`;
+  bindInfoTooltips(document);
+  assert.equal(document.getElementById('width').getAttribute('aria-label'), 'Width');
+});
+
 test('an info icon inside a label does not join the control name', () => {
   const document = dom();
   document.body.innerHTML = `<label for="zoom">Zoom level <small>L0–L3</small>
@@ -155,6 +310,22 @@ test('createViewerToolbar renders only the requested controls', () => {
   for (const id of ['windowMin', 'rangeMin', 'overlayOpacity', 'colormapSelect', 'downloadCurrentVolume', 'screenshotViewer']) {
     assert.ok(full.control(id), `${id} rendered by default`);
   }
+  const custom = createViewerToolbar({ screenshotLabel: 'Screenshot', screenshotAriaLabel: 'Save viewer PNG' }, document);
+  const shot = custom.control('screenshotViewer');
+  assert.equal(shot.textContent, 'Screenshot');
+  assert.equal(shot.getAttribute('aria-label'), 'Save viewer PNG');
+  assert.equal(shot.classList.contains('nd-btn-secondary'), true);
+});
+
+test('shared stylesheet provides hoverable tooltips, colour swatch rows and phone info-bar wrapping', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-info-tooltip\s*\{[^}]*pointer-events:\s*auto;/);
+  assert.match(css, /\.nd-color-list\s*\{/);
+  assert.match(css, /\.nd-color-row\s*\{/);
+  assert.match(css, /input\[type="color"\]\.nd-color-swatch\s*\{/);
+  const touchRules = css.slice(css.indexOf('@media (pointer: coarse), (max-width: 780px)'));
+  assert.match(touchRules, /input\[type="color"\]\.nd-color-swatch\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px;/);
+  assert.match(css, /@media \(max-width: 780px\)\s*\{[\s\S]*\.nd-viewer-info\s*\{\s*flex-wrap:\s*wrap;/);
 });
 
 test('createResultList uses visibility checkboxes only for toggleable results', () => {

@@ -1176,7 +1176,7 @@
     min-height: 44px !important;
   }
 
-  [data-neurodesk-app] :is(button, select, .btn, .upload-button, .nd-header-link) {
+  [data-neurodesk-app] :is(button:where(:not(.nd-info-icon)), select, .btn, .upload-button, .nd-header-link) {
     min-height: 44px;
   }
 

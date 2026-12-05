@@ -8,7 +8,7 @@ and WebMCP operation use the same acquisition, validation and reconstruction
 handlers.
 
 The result archive contains the input in native space, the preprocessed MNI152
-volume, nine-class segmentation, ribbon probability, the four deformed
+volume, nine-class segmentation, a soft ribbon map (deformation input), the four deformed
 surfaces in each space, two inverse RAS-mm vertex transforms, provenance, and
 a README. The largest-component white surfaces are derived copies. Initial
 surfaces are used internally and labeled as such in synthetic validation.
@@ -104,3 +104,17 @@ Confirm GPU feature level and self-check,
 CPU fallback when requested, output hashes and native/MNI152 alignment. For
 independent real-MRI comparison, use an approved evaluation scan and the
 official reference workflow with the same template and checkpoints.
+
+
+The soft ribbon map stores the logistic of the negative, smoothed signed distance
+to the initial ribbon level-set mask. It is a geometric initialization prior for
+the deformation network. It describes the initial level sets and carries no
+calibrated tissue probability. The file remains download-only under the
+`ribbon_prob` output role and retains its `desc-ribbon_prob.nii.gz` suffix.
+
+Segmentation classes 1 and 2 identify left and right inner-cerebrum regions
+used as white seeds. These classes can include structures beyond cerebral white
+matter. Slice contours show transverse triangle crossings. At an exact-plane
+edge, each incident triangle with a vertex on the negative side contributes
+the edge. Coplanar faces are omitted, and vertex contact can yield a degenerate
+segment. Stroke width and rasterization affect the appearance of small gaps.
