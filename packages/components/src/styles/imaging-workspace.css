@@ -160,7 +160,7 @@ nd-imaging-brand {
 
 .nd-imaging-controls > label:first-child { margin-top: 0; }
 
-.nd-imaging-controls button,
+.nd-imaging-controls button:where(:not(.nd-info-icon)),
 .nd-imaging-controls select,
 .nd-imaging-controls input:not([type="checkbox"]):not([type="range"]) {
   min-height: 34px;
@@ -178,17 +178,17 @@ nd-imaging-brand {
   width: 100%;
 }
 
-.nd-imaging-controls button {
+.nd-imaging-controls button:where(:not(.nd-info-icon)) {
   cursor: pointer;
   transition: background var(--nd-transition-fast), border-color var(--nd-transition-fast);
 }
 
-.nd-imaging-controls button:hover:not(:disabled) {
+.nd-imaging-controls button:where(:not(.nd-info-icon)):hover:not(:disabled) {
   background: var(--nd-color-border);
   border-color: var(--nd-color-primary);
 }
 
-.nd-imaging-controls button:disabled { opacity: 0.45; cursor: not-allowed; }
+.nd-imaging-controls button:where(:not(.nd-info-icon)):disabled { opacity: 0.45; cursor: not-allowed; }
 .nd-imaging-controls #applyBtn,
 .nd-imaging-controls #processButton {
   color: var(--nd-color-on-primary);
@@ -499,7 +499,7 @@ nd-imaging-brand {
 
 /* Inside a section every button is a full-width block, as in QSMbly. */
 .nd-imaging-controls .nd-section-content .nd-btn,
-.nd-imaging-controls .nd-section-content button:not(.nd-btn):not(.nd-btn-icon):not(.nd-view-btn):not(.nd-download-btn):not(.nd-edit-btn) {
+.nd-imaging-controls .nd-section-content button:not(.nd-btn):not(.nd-btn-icon):not(.nd-view-btn):not(.nd-download-btn):not(.nd-edit-btn):where(:not(.nd-info-icon)) {
   width: 100%;
   min-height: 32px;
   margin: 0;
@@ -539,7 +539,27 @@ nd-imaging-brand {
   line-height: 1;
   cursor: help;
 }
-button.nd-info-icon { padding: 0; background: transparent; }
+button.nd-info-icon {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--nd-color-text-dim);
+  border-radius: 50%;
+  color: var(--nd-color-text-dim);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+button.nd-info-icon:hover:not(:disabled) {
+  color: var(--nd-color-text);
+  border-color: var(--nd-color-primary);
+}
 .nd-info-icon:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 2px; }
 .nd-info-tooltip {
   position: fixed;
@@ -784,7 +804,28 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 
 /* Touch targets: coarse pointers and phone widths (narrow windows are touch far more often than not). */
 @media (pointer: coarse), (max-width: 780px) {
-  :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) :is(button, select, .nd-btn, .nd-file, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])), .nd-report-form :is(button, select, .nd-btn, .nd-file, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])) { min-height: 44px; }
+  :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) :is(button:where(:not(.nd-info-icon)), select, .nd-btn, .nd-file, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])), .nd-report-form :is(button:where(:not(.nd-info-icon)), select, .nd-btn, .nd-file, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])) { min-height: 44px; }
+  button.nd-info-icon {
+    width: 44px;
+    height: 44px;
+    border-color: transparent;
+    border-radius: var(--nd-radius-sm);
+  }
+  button.nd-info-icon::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 14px;
+    height: 14px;
+    box-sizing: border-box;
+    border: 1px solid var(--nd-color-text-dim);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  button.nd-info-icon:hover:not(:disabled) { border-color: transparent; }
+  button.nd-info-icon:hover:not(:disabled)::before { border-color: var(--nd-color-primary); }
   :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])), .nd-report-form :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])) { font-size: 16px; }
   :is(.nd-viewer-toolbar, .nd-mask-editor) :is(button, select, .nd-view-tab) { min-height: 44px; min-width: 44px; }
   :is(.nd-viewer-toolbar, .nd-mask-editor) select { font-size: 16px; }
@@ -1213,6 +1254,11 @@ nd-result-list {
 }
 
 /* Keep help adjacent to its title, including legacy disclosure buttons. */
+.nd-heading-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .nd-heading-inline > :is(h2, h3, label, button) {
   flex: 0 1 auto;
   width: auto;

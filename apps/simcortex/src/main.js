@@ -339,12 +339,13 @@ function renderResults(rows) {
       const { entry, file } = rows[row.dataset.stage];
       const name = outputLabel(entry);
       const explanation = OUTPUT_NOTES[entry.key];
-      row.title = file.name;
+      const label = row.querySelector(".nd-stage-label");
+      if (label) label.title = file.name;
       row.querySelector(".nd-download-btn")?.setAttribute("aria-label", `Download ${name}`);
       row.querySelector(".nd-view-btn")?.setAttribute("aria-label", `View ${name}`);
       if (explanation) {
         const info = renderInfoIcon(explanation, { label: `About the ${name.toLowerCase()}`, button: true });
-        row.querySelector(".nd-stage-label").after(info);
+        label.after(info);
       }
     }
     bindInfoTooltips(section);
@@ -609,8 +610,9 @@ function mediaType(entry) {
 
 async function reconstruct(signal, forceCpu, publish) {
   if (!source) throw new Error("Load a T1-weighted MRI first.");
-  if (hasOutputs) showInput();
+  const hadOutputs = hasOutputs;
   clearResults();
+  if (hadOutputs) showInput();
   const { file } = source;
   const plan = forceCpu ? undefined : await runAbortable(signal, computePlan, () => {});
   const prediction = plan ? { prediction: plan.prediction, reason: plan.reason } : undefined;

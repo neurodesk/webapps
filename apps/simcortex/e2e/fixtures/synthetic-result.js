@@ -72,7 +72,7 @@ export function tissueAt(p) {
 
 const INTENSITY = [20, 200, 100];
 
-/** Ribbon probability in each hemisphere's ribbon (0 elsewhere): distinct, known values for threshold tests. */
+/** Known soft ribbon map values in each hemisphere's ribbon (0 elsewhere) for synthetic packaging tests. */
 export const RIBBON_P = { lh: 0.4, rh: 0.8 };
 
 function volume(dims, affine, toMni, value, Type = Float32Array) {

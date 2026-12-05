@@ -94,6 +94,9 @@ it("bounds rotated and extremely anisotropic grids before materializing voxels",
     expect(apply(inverse, corner).every((x, i) => x >= -0.500001 && x <= grid.dims[i]! - 0.499999)).toBe(true);
   }
   expect(previewFits([182, 218, 182])).toBe(true);
+  expect(previewFits([256, 256, 256])).toBe(true);
+  expect(previewFits([257, 256, 256])).toBe(false);
+  expect(axisAlignedGrid(rotY(0, [1, 1, 1], [0, 0, 0]), [256, 256, 256]).dims).toEqual([256, 256, 256]);
   expect(previewFits([512, 512, 512])).toBe(false);
   expect(previewFits([32768, 1, 1])).toBe(false);
 });

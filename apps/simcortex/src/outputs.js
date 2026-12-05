@@ -46,8 +46,3 @@ export function outputLabel(entry) {
   const name = `${SURFACE_LABELS[`${match[1]}_${match[2]}`]} surface`;
   return match[3] ? `${name}, largest component` : name;
 }
-
-/** Every packaged output key except the archive appears in exactly one group. */
-export function groupedKeys() {
-  return OUTPUT_GROUPS.flatMap(group => group.keys);
-}

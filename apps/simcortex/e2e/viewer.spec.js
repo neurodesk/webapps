@@ -219,7 +219,8 @@ test.describe("SimCortex viewer (synthetic result)", () => {
   // Software (SwiftShader) WebGL makes every redraw slow; the contour test clicks often.
   test.describe.configure({ timeout: 300000 });
 
-  test("contours follow the exact surface intersections in native and MNI152 slices", async ({ page }) => {
+  test("contours follow the exact surface intersections in native and MNI152 slices", { tag: '@heavy' }, async ({ page }) => {
+    test.setTimeout(600_000);
     await reconstruct(page);
     await expect(page.locator("#spaceSelect")).toHaveValue("native");
     await expect(page.locator("#spaceSelect")).toBeVisible();
@@ -291,7 +292,7 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     expect(pixels(image, PIAL).length).toBeLessThan(5);
   });
 
-  test("segmentation and intensity controls change the display only; the ribbon map is download-only", async ({ page }) => {
+  test("segmentation and intensity controls change the display only; the ribbon map is download-only", { tag: '@heavy' }, async ({ page }) => {
     const workers = { count: 0 };
     await reconstruct(page, { workers });
     await page.locator("#outputFiles > summary").click();
@@ -433,9 +434,31 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await expect(native.locator(".nd-view-btn")).toBeDisabled();
     expect(await download(page, '#resultList [data-stage="t1w_native"] .nd-download-btn'))
       .toBe(createHash("sha256").update(bytes).digest("hex"));
+
+    // Re-running reconstruction clears outputs before refreshing the unavailable preview,
+    // so the empty state shows the input-only message instead of stale MNI152/3D advice.
+    // Hold the worker script response deterministically until intermediate assertions finish.
+    let releaseRerun;
+    const rerunGate = new Promise(resolve => { releaseRerun = resolve; });
+    let rerunStarted;
+    const rerunRequested = new Promise(resolve => { rerunStarted = resolve; });
+    await page.unroute("**/pipeline.worker-*.js");
+    await page.route("**/pipeline.worker-*.js", async route => {
+      rerunStarted();
+      await rerunGate;
+      await route.fulfill({ response: await route.fetch(), body: substitutePipelineWorker(result, { expectedInput: bytes }) });
+    });
+    await page.locator("#runButton").click();
+    await rerunRequested;
+    await expect(page.locator("#downloadAll")).toBeDisabled();
+    await expect(page.locator("#emptyState")).toContainText("The selected MRI can still be reconstructed.");
+    await expect(page.locator("#emptyState")).not.toContainText("View MNI152 slices");
+    releaseRerun();
+    await expect(page.locator("#statusText")).toHaveText("Reconstruction ready", { timeout: 60000 });
+    await expect(page.locator("#downloadAll")).toBeEnabled();
   });
 
-  test("3D surfaces: opacity, cameras and hemisphere placement; slice contours survive", async ({ page }) => {
+  test("3D surfaces: opacity, cameras and hemisphere placement; slice contours survive", { tag: '@heavy' }, async ({ page }) => {
     await reconstruct(page);
     await page.locator(".nd-view-tab[data-view=render]").click();
     await expect(page.locator("#cameraPreset")).toBeVisible();
@@ -493,6 +516,9 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await expect(page.locator('#resultList [data-stage="archive"]')).toHaveCount(0);
     await expect(page.locator("#resultList .nd-download-btn")).toHaveCount(19);
     await expect(page.locator("#downloadAll")).toContainText("ZIP");
+    const ribbonInfoBox = await page.locator('#resultList [data-stage="ribbon_prob"] button.nd-info-icon').boundingBox();
+    expect(Math.abs(ribbonInfoBox.width - 14)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ribbonInfoBox.height - 14)).toBeLessThanOrEqual(1);
 
     await page.locator('#resultList [data-stage="seg9"] .nd-view-btn').click();
     await expect(page.locator("#spaceSelect")).toHaveValue("MNI152");
@@ -538,9 +564,21 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     await expect(page.locator("#spaceSelect")).toHaveValue("MNI152");
     const swatch = await page.locator("#color-lh_white").boundingBox();
     expect(swatch.width).toBeGreaterThanOrEqual(24);
+    await page.locator("#contourStyle > summary").click();
+    const widthHelpBox = await page.getByRole("button", { name: "About the line width" }).boundingBox();
+    expect(widthHelpBox.width).toBeGreaterThanOrEqual(44);
+    expect(widthHelpBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(widthHelpBox.width - widthHelpBox.height)).toBeLessThanOrEqual(1);
+    const widthSlider = page.locator("#contourWidth");
+    await expect(widthSlider).toHaveAccessibleName("Line width");
+    await expect(widthSlider).toHaveAttribute("aria-valuetext", "2.5 px");
+    await widthSlider.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(widthSlider).toHaveAccessibleName("Line width");
+    await expect(widthSlider).toHaveAttribute("aria-valuetext", "3 px");
   });
 
-  test("slice navigation: wheel and keys step one slice within the volume; Ctrl-wheel zooms", async ({ page }) => {
+  test("slice navigation: wheel and keys step one slice within the volume; Ctrl-wheel zooms", { tag: '@heavy' }, async ({ page }) => {
     await reconstruct(page);
     await page.locator("#spaceSelect").selectOption("MNI152");
     await page.locator(".nd-view-tab[data-view=axial]").click();
@@ -586,7 +624,7 @@ test.describe("SimCortex viewer (synthetic result)", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
-  test("crosshair: hidden or fainter without moving the selected position", async ({ page }) => {
+  test("crosshair: hidden or fainter without moving the selected position", { tag: '@heavy' }, async ({ page }) => {
     await reconstruct(page);
     await page.locator(".nd-view-tab[data-view=axial]").click();
     await page.locator("#contoursToggle").uncheck();
@@ -615,7 +653,7 @@ for (const dpr of [1, 2]) {
     test.describe.configure({ timeout: dpr === 2 ? 900000 : 300000 });
     test.use({ deviceScaleFactor: dpr });
 
-    test("width, opacity and edge change how a contour is drawn, never where", async ({ page }) => {
+    test("width, opacity and edge change how a contour is drawn, never where", { tag: dpr === 2 ? ['@heavy', '@slow'] : '@heavy' }, async ({ page }) => {
       await reconstruct(page);
       await page.locator("#spaceSelect").selectOption("MNI152");
       await page.locator(".nd-view-tab[data-view=axial]").click();
@@ -702,11 +740,30 @@ test.describe("Soft ribbon explanation on touch", () => {
     await page.locator("#outputFiles > summary").click();
     const row = page.locator('#resultList [data-stage="ribbon_prob"]');
     const icon = row.getByRole("button", { name: "About the soft ribbon map (deformation input)" });
-    await icon.tap();
+    const iconBox = await icon.boundingBox();
+    expect(iconBox.width).toBeGreaterThanOrEqual(44);
+    expect(iconBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(iconBox.width - iconBox.height)).toBeLessThanOrEqual(1);
+    const downloadButton = row.locator(".nd-download-btn");
+    const downloadBox = await downloadButton.boundingBox();
+    expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(downloadBox.x);
+    // Tap near the edge of the 44×44 touch target to confirm the full target is active.
+    await icon.tap({ position: { x: 4, y: 4 } });
     await expect(row.getByRole("tooltip")).toBeVisible();
     await expect(row.getByRole("tooltip")).toContainText("deformation-network input");
     await expect(row.locator(".nd-view-btn")).toBeDisabled();
-    await page.locator("#outputFiles > summary").tap();
+    // Second tap toggles the explanation closed while the list stays open.
+    await icon.tap({ position: { x: 40, y: 40 } });
     await expect(row.getByRole("tooltip")).toBeHidden();
+    // Reopen, then dismiss by tapping non-focusable copy outside the icon.
+    await icon.tap();
+    await expect(row.getByRole("tooltip")).toBeVisible();
+    await page.locator("#viewHint").tap();
+    await expect(row.getByRole("tooltip")).toBeHidden();
+    await expect(page.locator("#outputFiles")).toHaveAttribute("open", "");
+    // Adjacent Download button still receives its own tap cleanly.
+    const downloadEvent = page.waitForEvent("download");
+    await downloadButton.tap();
+    expect((await downloadEvent).suggestedFilename()).toContain("desc-ribbon_prob");
   });
 });

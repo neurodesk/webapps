@@ -1,6 +1,9 @@
 ---
+"@neurodesk/webapp-components": patch
 "simcortex": patch
 ---
+
+Add `{ button: true }` support to `renderInfoIcon()` and `bindInfoTooltips()` with click/tap toggle, outside dismissal, and sidebar button styling exclusions.
 
 Draw native and MNI152 mesh crossings as adjustable slice contours and consolidate
 navigation and output controls. Improve inferior marker legibility and allow

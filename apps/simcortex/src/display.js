@@ -261,6 +261,13 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     for (const id of ids) $(id).disabled = disabled;
   }
 
+  function setRange(id, value, text) {
+    const input = $(id);
+    input.value = String(value);
+    input.setAttribute("aria-valuetext", text);
+    $(`${id}Value`).textContent = text;
+  }
+
   /** Write the state into every control and show only what the view and outputs support. */
   function sync() {
     const { input, outputs } = available;
@@ -278,13 +285,10 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     $("opacity3D").hidden = slices;
     $("contoursToggle").checked = state.contours;
     for (const kind of ["white", "pial"]) {
-      $(`${kind}Opacity`).value = String(Math.round(state.opacity3D[kind] * 100));
-      $(`${kind}OpacityValue`).textContent = percent(state.opacity3D[kind]);
+      setRange(`${kind}Opacity`, Math.round(state.opacity3D[kind] * 100), percent(state.opacity3D[kind]));
     }
-    $("contourWidth").value = String(state.contour.width);
-    $("contourWidthValue").textContent = `${state.contour.width} px`;
-    $("contourOpacity").value = String(Math.round(state.contour.opacity * 100));
-    $("contourOpacityValue").textContent = percent(state.contour.opacity);
+    setRange("contourWidth", state.contour.width, `${state.contour.width} px`);
+    setRange("contourOpacity", Math.round(state.contour.opacity * 100), percent(state.contour.opacity));
     $("contourHalo").checked = state.contour.halo;
     for (const sid of SURFACES) {
       surfaceInputs[sid].visible.checked = state.surfaces[sid].visible;
@@ -294,17 +298,14 @@ export function bindDisplayControls(root, { onChange, spaceSelect }) {
     $("segNative").hidden = mni;
     $("segControls").hidden = !mni;
     $("segToggle").checked = state.seg.visible;
-    $("segOpacity").value = String(Math.round(state.seg.opacity * 100));
-    $("segOpacity").setAttribute("aria-valuetext", percent(state.seg.opacity));
-    $("segOpacityValue").textContent = percent(state.seg.opacity);
+    setRange("segOpacity", Math.round(state.seg.opacity * 100), percent(state.seg.opacity));
     $("segStyle").value = state.seg.outline ? "outline" : "filled";
     classInputs.forEach((box, label) => {
       if (box) box.checked = !state.seg.hidden.has(label);
     });
     $("conventionSelect").value = state.radiological ? "radiological" : "neurological";
     $("crosshairToggle").checked = state.crosshair.visible;
-    $("crosshairOpacity").value = String(Math.round(state.crosshair.opacity * 100));
-    $("crosshairOpacityValue").textContent = percent(state.crosshair.opacity);
+    setRange("crosshairOpacity", Math.round(state.crosshair.opacity * 100), percent(state.crosshair.opacity));
     setDisabled(["conventionSelect", "crosshairToggle", "crosshairOpacity"], !input);
   }
 

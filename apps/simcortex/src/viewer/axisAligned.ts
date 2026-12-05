@@ -13,13 +13,12 @@
  * Only the viewer's preview is resampled. The scientific pipeline, the exported native
  * T1w and every surface keep reading the original file.
  */
-import type { Mat4 } from "../compute/io/volume";
-
 export type Dims3 = [number, number, number];
 
-// Two float32 buffers can coexist during resampling and NIfTI serialization.
+// Two float32 voxel payloads can coexist during resampling and NIfTI serialization;
+// the 352-byte NIfTI-1 header is additional so a standard 256×256×256 scan fits.
 const PREVIEW_WORK_BYTES = 128 * 1024 * 1024;
-export const MAX_PREVIEW_VOXELS = Math.floor((PREVIEW_WORK_BYTES - 352) / 8);
+export const MAX_PREVIEW_VOXELS = PREVIEW_WORK_BYTES / (2 * Float32Array.BYTES_PER_ELEMENT);
 // Bound the longest axis well below NIfTI-1's signed 16-bit limit. The actual
 // WebGL context can impose a smaller texture limit, checked before attachment.
 export const MAX_PREVIEW_AXIS = 512;
