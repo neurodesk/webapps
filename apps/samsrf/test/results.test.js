@@ -272,4 +272,10 @@ test("isOutputMapName and loadSavedResultEntries support volumetric 3D NIfTI out
     loadSavedResultEntries([{ name: losslessName(prefix), bytes: losslessNoVol }]),
     /missing volume geometry metadata/,
   );
+
+  // Arbitrary non-SamSrf NIfTI volumes (e.g. an anatomical T1w scan) are rejected when dropped alone as saved results.
+  await assert.rejects(
+    loadSavedResultEntries([{ name: "sub-01_T1w.nii", bytes: writeFloat32Nifti(new Float32Array(4), volume) }]),
+    /No SamSrf NIfTI result maps found/,
+  );
 });

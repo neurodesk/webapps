@@ -218,6 +218,9 @@ export async function loadSavedResultEntries(entries) {
   if (!losslessEntry && !giiEntries.length && !niiEntries.length) {
     throw new Error("No SamSrf lossless file, GIfTI maps or NIfTI maps were found in the selected results.");
   }
+  if (!losslessEntry && !provenanceEntry && niiEntries.length && !niiEntries.some((entry) => isOutputMapName(entry.name))) {
+    throw new Error("No SamSrf NIfTI result maps found (expected a .zip, _lossless.bin, _provenance.json, or SamSrf *_r^2 / *_pol / *_x0 maps).");
+  }
 
   let provenance = null;
   if (provenanceEntry) {
