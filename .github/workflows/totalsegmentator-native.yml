@@ -6,7 +6,8 @@ on:
     paths:
       - '.github/workflows/totalsegmentator-native.yml'
       - 'packages/totalsegmentator/**'
-      - 'apps/totalsegmentator/**'
+      - 'apps/totalsegmentator/examples.json'
+      - 'apps/totalsegmentator/package.json'
       - 'packages/synthsr/**'
       - 'packages/components/src/net/fetchWithRetry.js'
       - 'packages/components/src/net/stallGuard.js'
@@ -17,7 +18,8 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/totalsegmentator/**'
-      - 'apps/totalsegmentator/**'
+      - 'apps/totalsegmentator/examples.json'
+      - 'apps/totalsegmentator/package.json'
       - 'packages/synthsr/**'
       - 'packages/components/src/net/fetchWithRetry.js'
       - 'packages/components/src/net/stallGuard.js'
@@ -63,6 +65,9 @@ jobs:
       id-token: write
     with:
       package: packages/totalsegmentator
+      allowed_app_paths: |
+        apps/totalsegmentator/examples.json
+        apps/totalsegmentator/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

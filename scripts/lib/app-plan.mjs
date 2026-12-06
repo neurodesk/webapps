@@ -696,9 +696,28 @@ function graphNodes(path, graph) {
   return [path.match(/^(packages|exes)\/[^/]+(?=\/)/)?.[0], ROOT_FILE.test(path) || graph?.edges.has(path) ? path : null].filter(Boolean);
 }
 
-function shardedEntries(app) {
-  const total = app.ci.e2e_shards ?? 1;
-  return Array.from({ length: total }, (_, index) => ({ ...matrixEntry(app), shard: total > 1 ? `${index + 1}/${total}` : '' }));
+function shardedEntries(app, heavyTests = true) {
+  const shards = app.ci.e2e_shards;
+  if (Array.isArray(shards)) {
+    // File-group shards isolate @heavy specs; when a shared-code run skips @heavy,
+    // collapse to one unsharded job so no @heavy-only shard collects 0 tests.
+    if (!heavyTests) {
+      return [{ ...matrixEntry(app), shard: '', heavy_tests: false }];
+    }
+    const named = shards.flatMap((group) => (group.length === 1 && group[0] === '*' ? [] : group));
+    const total = shards.length;
+    return shards.map((group, index) => {
+      const isRest = group.length === 1 && group[0] === '*';
+      return {
+        ...matrixEntry(app),
+        shard: `${index + 1}/${total}`,
+        ...(isRest ? { shard_ignore: named.join(',') } : { shard_match: group.join(',') }),
+        heavy_tests: true,
+      };
+    });
+  }
+  const total = shards ?? 1;
+  return Array.from({ length: total }, (_, index) => ({ ...matrixEntry(app), shard: total > 1 ? `${index + 1}/${total}` : '', heavy_tests: heavyTests }));
 }
 
 // Whether a plan runs an app's @heavy CPU browser tests: when the change edits
@@ -1122,9 +1141,13 @@ export const WORKSPACE_MANIFESTS = Object.freeze(['package.json', 'package.json5
 // path no rule knows.
 export const EASTER_EGG_PACKAGES = Object.freeze(['packages/analytics']);
 const EASTER_EGG_SKIP_TREE = /^(?:apps|exes|models|docs)\//;
+const EASTER_EGG_SKIP_CHANGESET = /^\.changeset\/[^/]+\.md$/;
+const EASTER_EGG_SKIP_TEST = /^test\/[^/]+\.(?:test|smoke)\.mjs$/;
 export function easterEggCannotRead(path) {
   if (WORKSPACE_MANIFESTS.includes(path.slice(path.lastIndexOf('/') + 1))) return false;
   if (EASTER_EGG_SKIP_TREE.test(path)) return true;
+  if (EASTER_EGG_SKIP_CHANGESET.test(path)) return true;
+  if (EASTER_EGG_SKIP_TEST.test(path) && path !== 'test/easter-egg.test.mjs') return true;
   const workspacePackage = path.match(/^packages\/[^/]+(?=\/)/)?.[0];
   return Boolean(workspacePackage) && !EASTER_EGG_PACKAGES.includes(workspacePackage);
 }
@@ -1184,7 +1207,7 @@ export function createAppPlan(registry, changedPaths = [], graph = null, manifes
   const releasable = selected.filter((app) => app.ci.release);
   const edited = changedPaths.filter((path) => !(affected.bookkeeping ?? []).includes(path));
   const editedApps = affected.editedApps ?? new Set();
-  const heavy = (entry) => ({ ...entry, heavy_tests: editsApp(registry.apps.find((app) => app.id === entry.app), changedPaths, edited, carried, editedApps) });
+  const heavyFor = (app) => editsApp(app, changedPaths, edited, carried, editedApps);
   const browserTested = selected.filter((app) => app.ci.browser_test);
   const gpuTested = selected.filter((app) => app.ci.hardware_gpu);
   // What a pull request's homepage-easter-egg job does; a draft plans it as a ready pull request does.
@@ -1194,8 +1217,8 @@ export function createAppPlan(registry, changedPaths = [], graph = null, manifes
     changedPaths: Object.freeze([...changedPaths]),
     selected: Object.freeze(selected),
     apps: Object.freeze({ include: Object.freeze(selected.map(matrixEntry)) }),
-    browserApps: Object.freeze({ include: Object.freeze(browserTested.flatMap(shardedEntries).map(heavy)) }),
-    gpuApps: Object.freeze({ include: Object.freeze(gpuTested.map(matrixEntry)) }),
+    browserApps: Object.freeze({ include: Object.freeze(browserTested.flatMap((app) => shardedEntries(app, heavyFor(app)))) }),
+    gpuApps: Object.freeze({ include: Object.freeze(gpuTested.map((app) => ({ ...matrixEntry(app), heavy_tests: heavyFor(app) }))) }),
     releaseApps: Object.freeze({ include: Object.freeze(releasable.map(matrixEntry)) }),
     allApps: selected.length === registry.apps.length,
     site: site || selected.length > 0,

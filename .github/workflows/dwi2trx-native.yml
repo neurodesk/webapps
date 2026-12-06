@@ -49,6 +49,9 @@ jobs:
       pull-requests: read
     with:
       workflow: dwi2trx-native
+      portable_app_paths: |
+        apps/dwi2trx/examples.json
+        apps/dwi2trx/package.json
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
@@ -89,14 +92,17 @@ jobs:
   # Archives are built, and published, only once the web app still matches the reference they are
   # held to.
   portable:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || !inputs.tracking_only)
-    needs: web-app-reference
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || !inputs.tracking_only) && needs.gate.outputs.app_only != 'true'
+    needs: [gate, web-app-reference]
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/dwi2trx
+      allowed_app_paths: |
+        apps/dwi2trx/examples.json
+        apps/dwi2trx/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

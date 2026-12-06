@@ -45,6 +45,9 @@ jobs:
       pull-requests: read
     with:
       workflow: dwidenoise-native
+      portable_app_paths: |
+        apps/dwidenoise/examples.json
+        apps/dwidenoise/package.json
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
@@ -83,13 +86,17 @@ jobs:
   # Archives are built, and published, only once the web app still matches the reference they
   # are held to.
   portable:
-    needs: [web-app-reference]
+    needs: [gate, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/dwidenoise
+      allowed_app_paths: |
+        apps/dwidenoise/examples.json
+        apps/dwidenoise/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -144,3 +144,29 @@ test('fetchPinnedExample re-downloads and heals stale cached bytes instead of fa
     await rm(cache, { recursive: true, force: true });
   }
 });
+
+test('every @cpu-owned spec in a hardware-GPU app only relies on env variables in its CPU provisioner', async () => {
+  const registry = await loadAppsRegistry();
+  for (const app of registry.apps.filter(({ ci }) => ci.hardware_gpu)) {
+    const directory = join(repoRoot, 'apps', app.id, 'e2e');
+    const files = await readdir(directory).catch(() => []);
+    for (const file of files.filter((name) => /\.spec\.[cm]?[jt]s$/.test(name))) {
+      const source = await readFile(join(directory, file), 'utf8');
+      if (!source.includes('@cpu-owned')) continue;
+      const cpuEnv = new Set(provisioners[app.id]?.cpu?.env ?? []);
+      assert.ok(cpuEnv.size > 0, `${app.id}/e2e/${file}: @cpu-owned requires a cpu provisioner in scripts/lib/e2e-test-data.mjs`);
+      const aliases = new Map([...source.matchAll(/const (\w+) = process\.env\.([A-Z0-9_]+);/g)].map(([, name, variable]) => [name, variable]));
+      for (const call of skipCalls(source)) {
+        for (const [, variable] of call.matchAll(/process\.env\.([A-Z0-9_]+)/g)) {
+          assert.ok(cpuEnv.has(variable), `${app.id}/e2e/${file}: @cpu-owned gate ${variable} is missing from cpu provisioner`);
+        }
+        for (const [name] of call.matchAll(/\b\w+\b/g)) {
+          if (aliases.has(name)) {
+            const variable = aliases.get(name);
+            assert.ok(cpuEnv.has(variable), `${app.id}/e2e/${file}: @cpu-owned gate ${variable} is missing from cpu provisioner`);
+          }
+        }
+      }
+    }
+  }
+});

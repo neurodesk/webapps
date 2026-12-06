@@ -15,7 +15,7 @@ import {
   writeWasmStamp,
 } from '../scripts/lib/wasm-build-stamp.mjs';
 import { pruneTurboCacheDirectory } from '../scripts/prune-turbo-cache.mjs';
-import { WASM_BUILDS } from '../scripts/wasm-cache-key.mjs';
+import { selectWasmBuilds, WASM_BUILDS } from '../scripts/wasm-cache-key.mjs';
 import {
   chromiumRevision,
   mindgrabParityFingerprint,
@@ -426,4 +426,11 @@ test('pruneTurboCacheDirectory keeps active task archives/meta/manifests and rem
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow Shoreline', () => {
+  assert.deepEqual(Object.keys(selectWasmBuilds(null)).sort(), Object.keys(WASM_BUILDS).sort());
+  assert.deepEqual(Object.keys(selectWasmBuilds('shoreline')), ['shoreline']);
+  assert.deepEqual(Object.keys(selectWasmBuilds('greedy,shoreline')).sort(), ['greedy', 'shoreline']);
+  assert.throws(() => selectWasmBuilds('nonexistent'), /Unknown WASM build id/);
 });

@@ -6,7 +6,8 @@ on:
     paths:
       - '.github/workflows/neuromorph-native.yml'
       - 'packages/neuromorph/**'
-      - 'apps/neuromorph/**'
+      - 'apps/neuromorph/examples.json'
+      - 'apps/neuromorph/package.json'
   push:
     branches: [main]
     paths:
@@ -14,7 +15,8 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/neuromorph/**'
-      - 'apps/neuromorph/**'
+      - 'apps/neuromorph/examples.json'
+      - 'apps/neuromorph/package.json'
   workflow_dispatch:
     inputs:
       sign_release:
@@ -51,6 +53,9 @@ jobs:
       id-token: write
     with:
       package: packages/neuromorph
+      allowed_app_paths: |
+        apps/neuromorph/examples.json
+        apps/neuromorph/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

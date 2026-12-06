@@ -34,6 +34,10 @@ on:
         description: Shared path filters, one per line, through which a change can reach the caller; the gate reads them from the caller's file
         type: string
         default: ''
+      portable_app_paths:
+        description: Declared apps/ paths, one per line, that a mixed workflow's portable job reads; when the full non-bookkeeping PR diff stays outside these paths, workspace manifests, local file/link app dependencies, and non-app files (except docs/changesets), app_only is 'true'
+        type: string
+        default: ''
       calls:
         description: With workflow native, the workflows native.yml may call for a pull request, space-separated
         type: string
@@ -52,6 +56,9 @@ on:
       withheld:
         description: With workflow native, exactly 'true' when the budget read confirmed that the full plan is withheld
         value: ${{ jobs.decide.outputs.withheld }}
+      app_only:
+        description: "'true' on a pull request when the workflow matches only its app glob(s) and the full non-bookkeeping PR diff stays within undeclared non-manifest apps/ files (excluding local file/link dependency dirs) or docs/changesets, so downstream portable archive builds can skip"
+        value: ${{ jobs.decide.outputs.app_only }}
 
 # The sweep and a push ask the Actions API where the calling workflow last
 # finished green, and a pull request reads its ci runs and labels for the
@@ -69,6 +76,7 @@ jobs:
       run: ${{ steps.event.outputs.run || steps.decide.outputs.run }}
       skips: ${{ steps.event.outputs.skips || steps.decide.outputs.skips }}
       withheld: ${{ steps.decide.outputs.withheld }}
+      app_only: ${{ steps.decide.outputs.app_only }}
     steps:
       # Inside a run of native.yml (github.workflow_ref names the top workflow),
       # a caller's gate answers true: native.yml decided before calling it.

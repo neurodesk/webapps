@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,9 +10,10 @@ import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { commandLineClosure, moduleClosure, onlyAddsExports, onlyBumpsVersion } from '../scripts/lib/module-closure.mjs';
 import { testedBase } from '../scripts/lib/tested-base.mjs';
 import { MAX_CALLS_PER_DISPATCHER, NOT_DRAFT_CONDITION, callCondition, callerPermissions, dispatchedWorkflows, renderNativeWorkflows, shardWorkflows } from '../scripts/lib/native-workflow.mjs';
-import { DISPATCHER, budgetedDecision, calledWorkflows, certainOwnStart, decideWorkflow, dispatchDecision, dispatched, dispatchedRuns, isDispatcher, isSharedFilter, mainWorkflow, ownedPackages, pathGlob, pullRequestFilters, pushWorkflow, sharedPaths, swept, sweepWorkflow, workflowApps, workflowScripts } from '../scripts/lib/workflow-gate.mjs';
+import { DISPATCHER, budgetedDecision, calledWorkflows, certainOwnStart, decideWorkflow, dispatchDecision, dispatched, dispatchedRuns, isDispatcher, isPortableAppOnly, isSharedFilter, mainWorkflow, ownedPackages, pathGlob, pullRequestFilters, pushWorkflow, sharedPaths, swept, sweepWorkflow, workflowApps, workflowScripts } from '../scripts/lib/workflow-gate.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 import { syncDriverPathsInSource } from '../scripts/sync-native-driver-paths.mjs';
+import { isolatePortableApps } from '../scripts/isolate-portable-apps.mjs';
 
 // The pull request gate skips a native suite only when no changed file can
 // reach it. A wrong skip hides a regression until main; a wrong run only costs
@@ -723,4 +724,104 @@ test('driver consumers route packages/node-drivers through native.yml shared_pat
   }
   const otherJobFirst = `on:\n  push:\n    paths:\n      - 'packages/x/**'\njobs:\n  helper:\n    uses: ./.github/workflows/other.yml\n    with:\n      shared_paths: |\n        packages/node-drivers/package.json\n  gate:\n    with:\n      shared_paths: |\n        packages/components/**\n`;
   assert.throws(() => syncDriverPathsInSource('x.yml', otherJobFirst, ['packages/node-drivers/package.json']), /missing packages\/node-drivers\/ entries in jobs\.gate\.with\.shared_paths/);
+});
+
+test('mixed native workflows mark UI-only app PR edits as appOnly so portable archive builds skip while reference jobs run', async () => {
+  // UI-only edits outside portable_app_paths set appOnly=true (run stays true for web-app-reference).
+  for (const [workflow, uiFile, declaredFile, sharedFile] of [
+    ['bison-native', 'apps/bison/src/main.js', 'apps/bison/examples.json', 'packages/components/src/ui/console.js'],
+    ['fireants-native', 'apps/fireants/src/main.js', 'apps/fireants/examples.json', 'pnpm-lock.yaml'],
+    ['browserqc-native', 'apps/browserqc/src/main.ts', 'apps/browserqc/src/models.json', 'packages/components/src/ui/console.js'],
+  ]) {
+    const uiOnly = await decideReal(workflow, [uiFile]);
+    assert.equal(uiOnly.run, true, `${workflow} runs browser reference on ${uiFile}`);
+    assert.equal(uiOnly.appOnly, true, `${workflow} marks ${uiFile} as appOnly for portable`);
+
+    const declared = await decideReal(workflow, [uiFile, declaredFile]);
+    assert.equal(declared.run, true);
+    assert.ok(!declared.appOnly, `${workflow} runs portable when declared input ${declaredFile} changes`);
+
+    const withShared = await decideReal(workflow, [uiFile, sharedFile]);
+    assert.equal(withShared.run, true);
+    assert.ok(!withShared.appOnly, `${workflow} runs portable when shared input ${sharedFile} also changes`);
+  }
+  const withPkg = await decideReal('bison-native', ['apps/bison/src/main.js', 'packages/bison/src/index.js']);
+  assert.equal(withPkg.run, true);
+  assert.ok(!withPkg.appOnly, 'bison-native runs portable when packages/bison changes');
+
+  // Cross-app declared portable inputs, workspace manifests, and any non-apps/ file
+  // outside docs/changesets (e.g. offline lock, models, packager, isolation scripts) disable appOnly.
+  for (const [workflow, changed, reason] of [
+    ['hmc-native', ['apps/hmc/src/main.js', 'apps/noddi/examples.json'], 'cross-app declared input apps/noddi/examples.json'],
+    ['deface-native', ['apps/deface/src/main.js', 'apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz'], 'cross-app declared fixture in apps/calmar'],
+    ['bison-native', ['apps/bison/src/main.js', 'registry/offline-assets.lock.json'], 'offline asset lock read by portable CLI validation'],
+    ['bison-native', ['apps/bison/src/main.js', 'models/bison.manifest.json'], 'model manifest outside apps/'],
+    ['bison-native', ['apps/bison/src/main.js', 'apps/denoise/package.json'], 'workspace manifest outside declared paths'],
+    ['bison-native', ['apps/bison/src/main.js', 'exes/node-cli/scripts/portable_release.py'], 'global portable packager script under exes/node-cli/'],
+    ['bison-native', ['apps/bison/src/main.js', 'scripts/isolate-portable-apps.mjs'], 'runtime isolation script'],
+    ['bison-native', ['apps/bison/src/main.js', 'scripts/lib/workflow-gate.mjs'], 'module imported by runtime isolation script'],
+    ['dwi2trx-native', ['apps/dwi2trx/vendor/gpu-streamlines/src/index.ts'], 'local file: dependency installed by pnpm before isolation'],
+    ['bison-native', ['apps/bison/src/main.js', 'apps/dwi2trx/vendor/gpu-streamlines/src/index.ts'], 'cross-app local file: dependency installed before isolation'],
+  ]) {
+    const decision = await decideReal(workflow, changed);
+    assert.equal(decision.run, true, `${workflow} runs on ${reason}`);
+    assert.ok(!decision.appOnly, `${workflow} must not set appOnly on ${reason}`);
+  }
+  // Unrelated non-manifest app UI edits and docs/changesets still allow appOnly.
+  const multiAppUi = await decideReal('bison-native', ['apps/bison/src/main.js', 'apps/denoise/src/main.js', '.changeset/foo.md', 'docs/guide.md']);
+  assert.equal(multiAppUi.run, true);
+  assert.equal(multiAppUi.appOnly, true);
+});
+
+test('isolatePortableApps keeps workspace manifests, local file/link deps and declared app paths and deletes undeclared files', async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'isolate-portable-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const write = (rel, text = 'x') => {
+    mkdirSync(join(scratch, rel, '..'), { recursive: true });
+    writeFileSync(join(scratch, rel), text);
+  };
+  write('apps/bison/package.json', '{}');
+  write('apps/bison/examples.json', '[]');
+  write('apps/bison/src/main.js', 'console.log(1);');
+  write('apps/brainchomp/public/brainchomp/model.wasm', 'wasm');
+  write('apps/demo/vendor/local (copy)/index.js', 'export const ok = 1;');
+  write('apps/demo2/index.js', 'export const linked = 1;');
+  write('apps/other/package.json', '{}');
+  write('apps/other/src/main.js', 'console.log(2);');
+  write('pnpm-lock.yaml', `lockfileVersion: '9.0'
+importers:
+  packages/demo:
+    dependencies:
+      local-copy:
+        specifier: 'file:../../apps/demo/vendor/local (copy)'
+        version: 'file:apps/demo/vendor/local (copy)'
+      linked-demo:
+        specifier: 'link:../../apps/demo2'
+        version: 'link:../../apps/demo2'
+packages:
+  'local-copy@file:apps/demo/vendor/local (copy)':
+    resolution:
+      directory: 'apps/demo/vendor/local (copy)'
+      type: directory
+`);
+
+  // Gate disables appOnly for both parenthesized file: dirs and link: dirs.
+  const bisonFlow = await real('bison-native');
+  assert.equal(isPortableAppOnly({ flow: bisonFlow, changedPaths: ['apps/bison/src/main.js', 'apps/demo/vendor/local (copy)/index.js'], root: scratch }), false);
+  assert.equal(isPortableAppOnly({ flow: bisonFlow, changedPaths: ['apps/bison/src/main.js', 'apps/demo2/index.js'], root: scratch }), false);
+  assert.equal(isPortableAppOnly({ flow: bisonFlow, changedPaths: ['apps/bison/src/main.js'], root: scratch }), true);
+
+  const result = await isolatePortableApps(scratch, [
+    'apps/bison/examples.json',
+    'apps/brainchomp/public/brainchomp/**',
+  ]);
+  assert.equal(result.removed, 2);
+  assert.equal(readFileSync(join(scratch, 'apps/bison/package.json'), 'utf8'), '{}');
+  assert.equal(readFileSync(join(scratch, 'apps/bison/examples.json'), 'utf8'), '[]');
+  assert.equal(readFileSync(join(scratch, 'apps/brainchomp/public/brainchomp/model.wasm'), 'utf8'), 'wasm');
+  assert.equal(readFileSync(join(scratch, 'apps/demo/vendor/local (copy)/index.js'), 'utf8'), 'export const ok = 1;');
+  assert.equal(readFileSync(join(scratch, 'apps/demo2/index.js'), 'utf8'), 'export const linked = 1;');
+  assert.equal(readFileSync(join(scratch, 'apps/other/package.json'), 'utf8'), '{}');
+  assert.throws(() => readFileSync(join(scratch, 'apps/bison/src/main.js')));
+  assert.throws(() => readFileSync(join(scratch, 'apps/other/src/main.js')));
 });

@@ -6,11 +6,12 @@ import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { loadConservativeWorkspaceGraph, reachableFrom } from '../scripts/lib/workspace-graph.mjs';
+import { selectNeuroflowTemplates } from '../scripts/lib/neuroflow-select.mjs';
 
 const root = new URL('../', import.meta.url);
 const flow = parse(await readFile(new URL('.github/workflows/neuroflow.yml', root), 'utf8'));
-const matrixFor = (event, diagnostic) => runInNewContext(flow.jobs['exported-template'].strategy.matrix.slice(3, -2),
-  { github: { event_name: event }, inputs: { diagnostic_models: diagnostic }, fromJSON: JSON.parse });
+const matrixFor = (event, diagnostic, selectedMatrix = '') => runInNewContext(flow.jobs['exported-template'].strategy.matrix.slice(3, -2),
+  { github: { event_name: event }, inputs: { diagnostic_models: diagnostic }, needs: { select: { outputs: { matrix: selectedMatrix } } }, fromJSON: JSON.parse });
 const template = JSON.parse(await readFile(new URL('apps/pipeline-builder/src/workflows/t1-segmentation.workflow.json', root)));
 const dwi = JSON.parse(await readFile(new URL('apps/pipeline-builder/src/workflows/dwi-preprocessing.workflow.json', root)));
 
@@ -55,9 +56,15 @@ test('the workflow builds a fixed real upstream runtime and executes both templa
   assert.ok(job.steps.some(step => (step.run ?? '').includes('node scripts/desktop/neuroflow-smoke.mjs --${{ matrix.template }}')));
   for (const step of job.steps.filter(step => step.uses)) {
     if (step.uses === './.github/actions/setup-wasm-pack') continue;
-    assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+    assert.match(step.uses, /^[\w-]+\/[\w-]+(?:\/[\w-]+)?@[0-9a-f]{40}$/);
     if (step.uses.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false);
   }
+  const cargoCache = job.steps.find(step => step.uses?.startsWith('actions/cache@') && step.with.path.includes('.audit/neuroflow-runtime/target'));
+  assert.ok(cargoCache.with['restore-keys'], 'neuroflow runtime cargo cache has restore-keys');
+  const wasmKey = job.steps.find(step => step.run?.includes('scripts/wasm-cache-key.mjs --only shoreline') && !step.run.includes('--check-complete'));
+  const wasmRestore = job.steps.find(step => step.uses?.startsWith('actions/cache/restore@') && step.with?.key?.includes('wasm-outputs-shoreline-'));
+  const wasmSave = job.steps.find(step => step.uses?.startsWith('actions/cache/save@') && step.if?.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(wasmKey && wasmRestore && wasmSave, 'DWI caches Shoreline WASM outputs and saves only on main');
 });
 
 test('the nightly run covers what the scientific workflows build on', () => {
@@ -97,7 +104,7 @@ test('the DWI job installs the toolchain that the real shoreline build requires'
 });
 
 
-test('only explicit manual diagnostics replace the complete T1/DWI matrix', () => {
+test('only explicit manual diagnostics or template-exclusive PR diffs narrow the T1/DWI matrix', () => {
   assert.equal(flow.on.workflow_dispatch.inputs.diagnostic_models.default, false);
   for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
     for (const diagnostic of [false, true]) {
@@ -105,4 +112,25 @@ test('only explicit manual diagnostics replace the complete T1/DWI matrix', () =
       assert.deepEqual(Array.from(selected, entry => entry.template), event === 'workflow_dispatch' && diagnostic ? ['dwi'] : ['t1', 'dwi']);
     }
   }
+  const t1Apps = new Set(Object.values(template.steps).map(step => step.tool.split('/')[1]));
+  const dwiApps = new Set(Object.values(dwi.steps).map(step => step.tool.split('/')[1]));
+  const prPaths = flow.on.pull_request.paths;
+  // T1-only app edit (even alongside docs, changesets, or unrelated non-template app edits) runs only t1; DWI-only runs only dwi.
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/synthseg/src/main.js', '.changeset/x.md'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/n4/src/main.js', 'apps/denoise/src/main.js', 'docs/guide.md'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/noddi/src/main.js', 'apps/dwi2trx/src/main.ts'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['dwi']);
+  // Shared packages (even outside pull_request.paths!), workspace manifests, automation.json catalog contracts, shared apps, builder, calmar, runtime, mixed edits, or empty diff fail open to both.
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/n4/src/main.js', 'packages/shoreline/src/index.js'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/n4/src/main.js', 'apps/denoise/automation.json'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/n4/src/main.js', 'apps/denoise/package.json'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/n4/src/main.js', 'apps/calmar/src/main.js'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/brain-extraction/src/main.js'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/synthseg/src/main.js', 'apps/noddi/src/main.js'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['apps/pipeline-builder/src/model.js'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: ['packages/desktop/neuroflow/runtime/stdio.mjs'], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  assert.deepEqual(selectNeuroflowTemplates({ changedPaths: [], t1Apps, dwiApps, pullRequestPaths: prPaths }), ['t1', 'dwi']);
+  // select runs only on pull requests; exported-template fails open if select is skipped or fails.
+  assert.equal(flow.jobs.select.if, "github.event_name == 'pull_request' && needs.gate.outputs.run == 'true'");
+  assert.deepEqual(flow.jobs['exported-template'].needs, ['gate', 'select']);
+  assert.equal(flow.jobs['exported-template'].if, "${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.run == 'true' }}");
 });

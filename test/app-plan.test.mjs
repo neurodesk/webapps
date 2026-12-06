@@ -1349,16 +1349,18 @@ test('a pull request skips the homepage easter egg only when every changed path 
   const registry = await loadAppsRegistry();
   const workspace = await graph;
   const egg = (paths, options) => createAppPlan(registry, paths, workspace, new Map(), options).easterEgg;
-  // The skip trees: apps, native executables, model manifests, documentation and the packages outside its closure.
-  for (const path of ['apps/niimath/main.js', 'apps/lcmodel/e2e/smoke.spec.js', 'exes/greedy/core/src/lib.rs', 'models/lcmodel.manifest.json', 'docs/quality/ci-development-tiers.md', 'packages/greedy/src/index.js', 'packages/components/src/ui/index.js', 'packages/runtime-support/vendor/freebrowse/dist/index.js']) {
+  // The skip trees: apps, native executables, model manifests, documentation, changeset markdown,
+  // unrelated root contract/smoke tests, and the packages outside its closure.
+  for (const path of ['apps/niimath/main.js', 'apps/lcmodel/e2e/smoke.spec.js', 'exes/greedy/core/src/lib.rs', 'models/lcmodel.manifest.json', 'docs/quality/ci-development-tiers.md', 'packages/greedy/src/index.js', 'packages/components/src/ui/index.js', 'packages/runtime-support/vendor/freebrowse/dist/index.js', '.changeset/brave-owls.md', 'test/app-plan.test.mjs', 'test/mask-editor-reset.test.mjs', 'test/webmcp.smoke.mjs']) {
     assert.equal(easterEggCannotRead(path), true, path);
     assert.deepEqual(egg([path]), [], path);
   }
-  assert.deepEqual(egg(['apps/niimath/main.js', 'docs/x.md', 'packages/lcmodel/src/a.js', 'exes/synthsr/Makefile', 'models/synthsr.manifest.json']), []);
+  assert.deepEqual(egg(['apps/niimath/main.js', 'docs/x.md', 'packages/lcmodel/src/a.js', 'exes/synthsr/Makefile', 'models/synthsr.manifest.json', '.changeset/rollout-viewer-contrast.md', 'test/mask-editor-reset.test.mjs']), []);
   assert.deepEqual(egg(['apps/niimath/main.js'], { draft: true }), []);
-  // Anything else runs it: root files, .github/, scripts/, test-utils/, test/, registry/, site/, templates/, the
+  // Anything else runs it: root files, .github/, .changeset/config.json, scripts/, test-utils/,
+  // test/easter-egg.test.mjs, non-test files under test/, registry/, site/, templates/, the
   // lockfile and workspace files, the packages its commands reach, a package.json anywhere and a path no rule knows.
-  for (const path of ['README.md', 'AGENTS.md', '.npmrc', '.gitattributes', 'eslint.config.js', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/standalone.yml', '.github/workflows/ci.yml', 'scripts/lint.mjs', 'scripts/lib/landing-page.mjs', 'test-utils/test-durations-reporter.mjs', 'test-utils/dice.mjs', 'test/app-plan.test.mjs', 'registry/apps.yml', 'registry/app-information.yml', 'site/landing.js', 'site/easter-eggs/vessel-surfer/src/main.js', 'templates/app-template/index.html', 'packages/analytics/src/index.js', 'packages/analytics/test/report.test.js', 'packages/README.md', 'apps/niimath/package.json', 'packages/greedy/package.json', 'packages/runtime-support/vendor/freebrowse/package.json', '.changeset/brave-owls.md', 'an-unknown-directory/file.js']) {
+  for (const path of ['README.md', 'AGENTS.md', '.npmrc', '.gitattributes', 'eslint.config.js', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/standalone.yml', '.github/workflows/ci.yml', 'scripts/lint.mjs', 'scripts/lib/landing-page.mjs', 'test-utils/test-durations-reporter.mjs', 'test-utils/dice.mjs', 'test/easter-egg.test.mjs', 'test/webmcp-interaction-skips.json', '.changeset/config.json', 'registry/apps.yml', 'registry/app-information.yml', 'site/landing.js', 'site/easter-eggs/vessel-surfer/src/main.js', 'templates/app-template/index.html', 'packages/analytics/src/index.js', 'packages/analytics/test/report.test.js', 'packages/README.md', 'apps/niimath/package.json', 'packages/greedy/package.json', 'packages/runtime-support/vendor/freebrowse/package.json', 'an-unknown-directory/file.js']) {
     assert.equal(easterEggCannotRead(path), false, path);
     assert.deepEqual(egg([path]), [`${path}: outside the trees the job cannot read`], path);
   }
@@ -1467,6 +1469,22 @@ test('an app with ci.e2e_shards gets one browser-e2e entry per shard', async () 
   assert.deepEqual(plan.browserApps.include.map(({ app, shard }) => `${app} ${shard}`), ['browserqc 1/2', 'browserqc 2/2']);
   assert.equal(plan.apps.include.length, 1, 'unit tests and builds still run once');
   assert.deepEqual(createAppPlan(registry, ['apps/niimath/main.js'], await graph).browserApps.include.map(({ shard }) => shard), ['']);
+  const noddi = createAppPlan(registry, ['apps/noddi/src/main.js'], await graph);
+  assert.deepEqual(
+    noddi.browserApps.include.map(({ app, shard, shard_match, shard_ignore }) => ({ app, shard, shard_match, shard_ignore })),
+    [
+      { app: 'noddi', shard: '1/2', shard_match: 'e2e/reference.spec.js', shard_ignore: undefined },
+      { app: 'noddi', shard: '2/2', shard_match: undefined, shard_ignore: 'e2e/reference.spec.js' },
+    ],
+  );
+  const bison = createAppPlan(registry, ['apps/bison/src/main.js'], await graph);
+  assert.deepEqual(
+    bison.browserApps.include.map(({ app, shard, shard_match, shard_ignore }) => ({ app, shard, shard_match, shard_ignore })),
+    [
+      { app: 'bison', shard: '1/2', shard_match: 'e2e/pipeline-t1.spec.js', shard_ignore: undefined },
+      { app: 'bison', shard: '2/2', shard_match: undefined, shard_ignore: 'e2e/pipeline-t1.spec.js' },
+    ],
+  );
 });
 
 test('the app-plan CLI selects explicit apps without a base revision', () => {
@@ -2730,8 +2748,12 @@ test('an app runs its @heavy browser tests only when the change edits it, a fail
   assert.deepEqual(withReader.selected.map((app) => app.id), ['elastix']);
   const onlyBookkeeping = createAppPlan(registry, ['apps/sdc/CHANGELOG.md'], workspace, new Map(), { carried: new Map([['synthseg', ['browser-e2e (synthseg)']]]) });
   assert.deepEqual(heavy(onlyBookkeeping), { synthseg: true });
-  // The tag is measured in the CPU job; the macOS GPU job runs every test.
-  assert.ok(createAppPlan(registry, ['apps/sdc/src/main.js'], workspace).gpuApps.include.every((entry) => !('heavy_tests' in entry)));
+  // GPU entries also carry heavy_tests so browser-e2e-gpu skips @cpu-owned @heavy tests
+  // only when the Linux CPU job runs them for an edited app.
+  const sdcEdit = createAppPlan(registry, ['apps/sdc/src/main.js'], workspace);
+  assert.equal(sdcEdit.gpuApps.include.find((entry) => entry.app === 'sdc')?.heavy_tests, true);
+  const sharedGpu = createAppPlan(registry, ['packages/components/src/styles/imaging-workspace.css'], workspace);
+  assert.equal(sharedGpu.gpuApps.include.find((entry) => entry.app === 'sdc')?.heavy_tests, false);
 });
 
 function hasVerifiedGhAwLockMetadata(file, text) {

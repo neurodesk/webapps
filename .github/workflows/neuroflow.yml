@@ -21,6 +21,7 @@ on:
       - 'test/neuroflow*'
       - 'test/pipeline-builder*'
       - 'scripts/generate-neuroflow.mjs'
+      - 'scripts/neuroflow-select.mjs'
       - 'scripts/desktop/neuroflow-*'
       - 'scripts/desktop/artifact-completion-smoke.mjs'
       - 'scripts/lib/neuroflow-*'
@@ -43,6 +44,7 @@ on:
       - 'test/neuroflow*'
       - 'test/pipeline-builder*'
       - 'scripts/generate-neuroflow.mjs'
+      - 'scripts/neuroflow-select.mjs'
       - 'scripts/desktop/neuroflow-*'
       - 'scripts/desktop/artifact-completion-smoke.mjs'
       - 'scripts/lib/neuroflow-*'
@@ -75,9 +77,37 @@ jobs:
     with:
       workflow: neuroflow
 
-  exported-template:
+  select:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: github.event_name == 'pull_request' && needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - name: Select affected NeuroFlow templates
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/neuroflow-select.mjs
+
+  exported-template:
+    needs: [gate, select]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.run == 'true' }}
     runs-on: macos-15
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -85,6 +115,7 @@ jobs:
       matrix: >-
         ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.diagnostic_models &&
           '{"include":[{"template":"dwi","timeout":360,"apps":"--filter pipeline-builder --filter dwidenoise --filter degibbs --filter dwicorrect --filter brain-extraction --filter noddi"}]}' ||
+          needs.select.outputs.matrix ||
           '{"include":[{"template":"t1","timeout":150,"apps":"--filter pipeline-builder --filter n4 --filter brain-extraction --filter synthseg"},{"template":"dwi","timeout":360,"apps":"--filter pipeline-builder --filter dwidenoise --filter degibbs --filter dwicorrect --filter brain-extraction --filter noddi --filter dwi2trx"}]}') }}
     env:
       NEURODESK_HARDWARE_GPU: '1'
@@ -114,6 +145,9 @@ jobs:
             ~/.cargo/git
             .audit/neuroflow-runtime/target
           key: neuroflow-${{ runner.os }}-${{ runner.arch }}-${{ env.NEUROFLOW_COMMIT }}-${{ hashFiles('.audit/neuroflow-runtime/Cargo.lock') }}
+          restore-keys: |
+            neuroflow-${{ runner.os }}-${{ runner.arch }}-${{ env.NEUROFLOW_COMMIT }}-
+            neuroflow-${{ runner.os }}-${{ runner.arch }}-
       - name: Build the pinned upstream runtime
         working-directory: .audit/neuroflow-runtime
         run: |
@@ -145,8 +179,43 @@ jobs:
       - name: Set up wasm-pack
         if: matrix.template == 'dwi'
         uses: ./.github/actions/setup-wasm-pack
+      - name: Restore DWI Cargo build cache
+        if: matrix.template == 'dwi'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            exes/dwi/target
+          key: neuroflow-dwi-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('exes/dwi/Cargo.lock') }}
+          restore-keys: |
+            neuroflow-dwi-cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Compute Shoreline WASM outputs cache key
+        if: matrix.template == 'dwi'
+        id: shoreline-wasm-key
+        run: node scripts/wasm-cache-key.mjs --only shoreline
+      - name: Restore built Shoreline WASM outputs
+        if: matrix.template == 'dwi'
+        id: shoreline-wasm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.shoreline-wasm-key.outputs.paths }}
+          key: wasm-outputs-shoreline-${{ runner.os }}-${{ runner.arch }}-${{ steps.shoreline-wasm-key.outputs.key }}
+          restore-keys: |
+            wasm-outputs-shoreline-${{ runner.os }}-${{ runner.arch }}-
       - name: Build the exported workflow's applications
         run: pnpm ${{ matrix.apps }} build
+      - name: Check Shoreline WASM outputs completeness
+        if: matrix.template == 'dwi'
+        id: shoreline-wasm-complete
+        run: node scripts/wasm-cache-key.mjs --only shoreline --check-complete
+      - name: Save built Shoreline WASM outputs
+        if: matrix.template == 'dwi' && github.ref == 'refs/heads/main' && steps.shoreline-wasm-cache.outputs.cache-hit != 'true' && steps.shoreline-wasm-complete.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.shoreline-wasm-key.outputs.paths }}
+          key: ${{ steps.shoreline-wasm-cache.outputs.cache-primary-key }}
       - name: Run the exported ${{ matrix.template }} workflow through the desktop suite
         shell: bash
         run: |

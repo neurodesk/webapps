@@ -237,14 +237,16 @@ export function compareSelection({ catalog, plan, oracle }) {
   const selected = new Set(plan.selected.map((app) => app.id));
   const misses = [...oracle.expected].filter(([id]) => !selected.has(id)).map(([id, reasons]) => ({ app: id, reasons }));
   const unexplained = [...selected].filter((id) => !oracle.expected.has(id));
-  const browserJobs = (apps) => apps.filter((app) => app.ci.browser_test).reduce((total, app) => total + (app.ci.e2e_shards ?? 1), 0);
+  const shardCount = (shards) => (Array.isArray(shards) ? shards.length : (shards ?? 1));
+  const browserJobs = (apps) => apps.filter((app) => app.ci.browser_test).reduce((total, app) => total + shardCount(app.ci.e2e_shards), 0);
+  const plannedBrowser = Array.isArray(plan.browserApps?.include) ? plan.browserApps.include.length : browserJobs(plan.selected);
   const gpuJobs = (apps) => apps.filter((app) => app.ci.hardware_gpu).length;
   return {
     fallback: plan.reasons.fallback,
     selected: [...selected],
     full: catalog.apps.length,
     jobs: {
-      planned: { app: plan.selected.length, browser: browserJobs(plan.selected), gpu: gpuJobs(plan.selected) },
+      planned: { app: plan.selected.length, browser: plannedBrowser, gpu: gpuJobs(plan.selected) },
       full: { app: catalog.apps.length, browser: browserJobs(catalog.apps), gpu: gpuJobs(catalog.apps) },
     },
     misses,

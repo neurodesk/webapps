@@ -266,6 +266,7 @@ if (native) {
     console.log(`::warning::${name}: ${decision.reason}`);
   }
   await output(`run=${decision.run}`);
+  if (decision.run && decision.appOnly) await output('app_only=true');
   // A withheld suite fails, like ci's full-plan-withheld job, instead of reading as green.
   if (decision.withheld) {
     process.exitCode = 1;

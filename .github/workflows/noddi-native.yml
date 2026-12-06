@@ -47,6 +47,9 @@ jobs:
       pull-requests: read
     with:
       workflow: noddi-native
+      portable_app_paths: |
+        apps/noddi/examples.json
+        apps/noddi/package.json
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
@@ -87,13 +90,17 @@ jobs:
   # Archives are built, and published, only once the web app still matches the reference they are
   # held to.
   portable:
-    needs: web-app-reference
+    needs: [gate, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/noddi
+      allowed_app_paths: |
+        apps/noddi/examples.json
+        apps/noddi/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -41,6 +41,9 @@ jobs:
       pull-requests: read
     with:
       workflow: fireants-native
+      portable_app_paths: |
+        apps/fireants/examples.json
+        apps/fireants/package.json
 
   # Registers the pinned example through the built web app on 4 cores and compares it with
   # packages/fireants/validation/t1-mni-reference.json, the reference the archives are held to.
@@ -73,13 +76,16 @@ jobs:
 
   portable:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/fireants
+      allowed_app_paths: |
+        apps/fireants/examples.json
+        apps/fireants/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},
