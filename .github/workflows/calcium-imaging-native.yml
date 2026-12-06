@@ -6,7 +6,9 @@ on:
     paths:
       - '.github/workflows/calcium-imaging-native.yml'
       - 'packages/calcium-imaging/**'
-      - 'apps/calcium-imaging/**'
+      - 'apps/calcium-imaging/examples.json'
+      - 'apps/calcium-imaging/package.json'
+      - 'apps/calcium-imaging/validation/caiman-rigid-shifts.json'
   push:
     branches: [main]
     paths:
@@ -14,7 +16,9 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/calcium-imaging/**'
-      - 'apps/calcium-imaging/**'
+      - 'apps/calcium-imaging/examples.json'
+      - 'apps/calcium-imaging/package.json'
+      - 'apps/calcium-imaging/validation/caiman-rigid-shifts.json'
   # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
   # which calls this workflow when the change reaches it; its nightly run is this workflow's sweep.
   workflow_call:
@@ -58,6 +62,10 @@ jobs:
       id-token: write
     with:
       package: packages/calcium-imaging
+      allowed_app_paths: |
+        apps/calcium-imaging/examples.json
+        apps/calcium-imaging/package.json
+        apps/calcium-imaging/validation/caiman-rigid-shifts.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

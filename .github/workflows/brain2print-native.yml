@@ -51,6 +51,11 @@ jobs:
       pull-requests: read
     with:
       workflow: brain2print-native
+      portable_app_paths: |
+        apps/brain2print/automation.json
+        apps/brain2print/examples.json
+        apps/brain2print/package.json
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
       shared_paths: |
         packages/components/package.json
         packages/runtime-support/src/mindgrab/**
@@ -85,13 +90,19 @@ jobs:
         run: node packages/brain2print/validation/browser-reference.mjs --check
 
   portable:
-    needs: browser-reference
+    needs: [gate, browser-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/brain2print
+      allowed_app_paths: |
+        apps/brain2print/automation.json
+        apps/brain2print/examples.json
+        apps/brain2print/package.json
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

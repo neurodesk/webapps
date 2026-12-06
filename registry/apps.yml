@@ -1091,6 +1091,9 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+      e2e_shards:
+        - ['e2e/reference.spec.js']
+        - ['*']
   - id: degibbs
     path: degibbs
     catalog: neuro
@@ -1356,7 +1359,9 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
-      e2e_shards: 2
+      e2e_shards:
+        - ['e2e/pipeline-t1.spec.js']
+        - ['*']
   - id: ants-denoise
     path: ants-denoise
     catalog: neuro

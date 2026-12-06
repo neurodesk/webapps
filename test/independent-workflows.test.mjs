@@ -9,6 +9,7 @@ import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { commandLineClosure } from '../scripts/lib/module-closure.mjs';
 import { pathGlob, pullRequestFilters, sharedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { syncNativeAppPathsInSource } from '../scripts/sync-native-app-paths.mjs';
 
 async function workflow(name) {
   return YAML.parse(await readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
@@ -971,4 +972,62 @@ test('no workflow declares more than 25 workflow_dispatch inputs', async () => {
     const inputs = Object.keys(flow.on?.workflow_dispatch?.inputs ?? {});
     assert.ok(inputs.length <= 25, `${file} declares ${inputs.length} workflow_dispatch inputs; GitHub accepts at most 25`);
   }
+});
+
+test('portable native workflows keep generated app paths, app_only gates and runtime isolation in sync', async () => {
+  execFileSync(process.execPath, ['scripts/sync-native-app-paths.mjs', '--check'], { cwd: repoRoot, stdio: 'pipe' });
+  const shared = await workflow('node-cli-portable');
+  assert.equal(shared.on.workflow_call.inputs.allowed_app_paths.default, '');
+  const isolate = shared.jobs.portable.steps.find((step) => step.name === 'Isolate declared app inputs');
+  assert.ok(isolate, 'node-cli-portable isolates apps/ against allowed_app_paths');
+  assert.equal(isolate.if, "inputs.validation_app == '' && inputs.allowed_app_paths != ''");
+  assert.match(isolate.run, /scripts\/isolate-portable-apps\.mjs/);
+  // Portable-only UI edits no longer trigger workflows whose packages read only static app files.
+  const denoise = await workflow('denoise-native');
+  assert.ok(!denoise.on.pull_request.paths.includes('apps/denoise/**'));
+  assert.ok(denoise.on.pull_request.paths.includes('apps/denoise/package.json'));
+
+  // If a managed package later introduces a computed apps/ path, sync rolls back stale
+  // allowlists, app_only gates and narrowed triggers so --check catches drift instead of passing.
+  const denoiseRaw = await readFile(new URL('../.github/workflows/denoise-native.yml', import.meta.url), 'utf8');
+  const rolledBackDenoise = syncNativeAppPathsInSource('denoise-native.yml', denoiseRaw, { app: 'denoise', computed: true, paths: [] });
+  assert.notEqual(rolledBackDenoise, denoiseRaw, 'computed rollback changes narrowed portable-only workflow');
+  const parsedDenoise = YAML.parse(rolledBackDenoise);
+  assert.ok(parsedDenoise.on.pull_request.paths.includes('apps/denoise/**'));
+  assert.ok(parsedDenoise.on.push.paths.includes('apps/denoise/**'));
+  assert.equal(parsedDenoise.jobs.portable.with.allowed_app_paths, undefined);
+
+  // Rollback on a portable-only workflow with cross-app fixtures preserves the cross-app trigger.
+  const vesselcharterRaw = await readFile(new URL('../.github/workflows/vesselcharter-native.yml', import.meta.url), 'utf8');
+  const rolledBackVessel = syncNativeAppPathsInSource('vesselcharter-native.yml', vesselcharterRaw, { app: 'vesselcharter', computed: true, paths: [] });
+  const parsedVessel = YAML.parse(rolledBackVessel);
+  const crossFixture = 'apps/vesselboost/test/fixtures/upstream-reference/lausanne-tof-crop-192x192x64_vesselboost-manual_0429.nii.gz';
+  assert.ok(parsedVessel.on.pull_request.paths.includes('apps/vesselcharter/**'));
+  assert.ok(parsedVessel.on.pull_request.paths.includes(crossFixture));
+  assert.ok(parsedVessel.on.push.paths.includes('apps/vesselcharter/**'));
+  assert.ok(parsedVessel.on.push.paths.includes(crossFixture));
+  assert.equal(parsedVessel.jobs.portable.with.allowed_app_paths, undefined);
+
+  // Forward sync also preserves manually declared cross-app triggers not in the generated list.
+  const forwardWithManualCross = syncNativeAppPathsInSource('vesselcharter-native.yml', vesselcharterRaw, {
+    app: 'vesselcharter',
+    computed: false,
+    paths: ['apps/vesselcharter/package.json'],
+  });
+  const parsedForward = YAML.parse(forwardWithManualCross);
+  assert.ok(parsedForward.on.pull_request.paths.includes('apps/vesselcharter/package.json'));
+  assert.ok(parsedForward.on.pull_request.paths.includes(crossFixture));
+  assert.ok(parsedForward.on.push.paths.includes(crossFixture));
+
+  const hmcRaw = await readFile(new URL('../.github/workflows/hmc-native.yml', import.meta.url), 'utf8');
+  const rolledBackHmc = syncNativeAppPathsInSource('hmc-native.yml', hmcRaw, { app: 'hmc', computed: true, paths: [] });
+  assert.notEqual(rolledBackHmc, hmcRaw, 'computed rollback changes mixed workflow');
+  const parsedHmc = YAML.parse(rolledBackHmc);
+  assert.equal(parsedHmc.jobs.gate.with.portable_app_paths, undefined);
+  assert.equal(parsedHmc.jobs.portable.with.allowed_app_paths, undefined);
+  assert.ok(!String(parsedHmc.jobs.portable.if ?? '').includes('app_only'));
+
+  // Unmanaged computed workflows without stale isolation keys stay untouched.
+  const dicompareRaw = await readFile(new URL('../.github/workflows/dicompare-native.yml', import.meta.url), 'utf8');
+  assert.equal(syncNativeAppPathsInSource('dicompare-native.yml', dicompareRaw, { app: 'dicompare', computed: true, paths: [] }), dicompareRaw);
 });

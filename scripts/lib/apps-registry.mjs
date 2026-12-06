@@ -275,8 +275,24 @@ export function parseAppsRegistry(text) {
     if (app.ci?.hardware_gpu && app.ci.browser_test !== true) {
       errors.push(`ci.hardware_gpu needs ci.browser_test for ${app.id}`);
     }
-    if (app.ci?.e2e_shards !== undefined && !(Number.isInteger(app.ci.e2e_shards) && app.ci.e2e_shards >= 2 && app.ci.e2e_shards <= 4 && app.ci.browser_test === true)) {
-      errors.push(`ci.e2e_shards for ${app.id} must be an integer from 2 to 4 on a browser-tested app`);
+    if (app.ci?.e2e_shards !== undefined) {
+      const shards = app.ci.e2e_shards;
+      const validInt = Number.isInteger(shards) && shards >= 2 && shards <= 4;
+      const validGroups = Array.isArray(shards)
+        && shards.length >= 2 && shards.length <= 4
+        && shards.every((group) => Array.isArray(group) && group.length > 0 && group.every((pattern) => typeof pattern === 'string' && pattern.length > 0 && !pattern.includes(',')))
+        && shards.filter((group) => group.length === 1 && group[0] === '*').length === 1
+        && shards.every((group) => (group.length === 1 && group[0] === '*') || !group.includes('*'))
+        && (() => {
+          const named = shards.flatMap((group) => (group.length === 1 && group[0] === '*' ? [] : group));
+          return named.length > 0 && new Set(named).size === named.length;
+        })();
+      if (!((validInt || validGroups) && app.ci.browser_test === true)) {
+        errors.push(`ci.e2e_shards for ${app.id} must be an integer from 2 to 4 or 2 to 4 file groups (with one ['*'] fallback) on a browser-tested app`);
+      }
+      if (Array.isArray(shards) && app.ci.hardware_gpu === true) {
+        errors.push(`ci.e2e_shards for ${app.id} cannot use file groups with ci.hardware_gpu`);
+      }
     }
     if (app.ci?.release_test !== undefined && !PACKAGE_SCRIPT.test(app.ci.release_test)) {
       errors.push(`invalid ci.release_test for ${app.id}: ${app.ci.release_test}`);

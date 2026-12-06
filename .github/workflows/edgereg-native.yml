@@ -45,6 +45,9 @@ jobs:
       pull-requests: read
     with:
       workflow: edgereg-native
+      portable_app_paths: |
+        apps/edgereg/examples.json
+        apps/edgereg/package.json
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
@@ -113,13 +116,17 @@ jobs:
   # Archives are built, and published, only once the web app and native niimath still match the
   # references they are held to.
   portable:
-    needs: [web-app-reference, native-niimath]
+    needs: [gate, web-app-reference, native-niimath]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/edgereg
+      allowed_app_paths: |
+        apps/edgereg/examples.json
+        apps/edgereg/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

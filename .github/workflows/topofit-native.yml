@@ -7,7 +7,7 @@ on:
       - '.github/workflows/topofit-native.yml'
       - 'packages/topofit/**'
       - 'packages/components/src/file-io/mesh.js'
-      - 'apps/topofit/**'
+      - 'apps/topofit/package.json'
   push:
     branches: [main]
     paths:
@@ -16,7 +16,7 @@ on:
       - 'exes/node-cli/**'
       - 'packages/topofit/**'
       - 'packages/components/src/file-io/mesh.js'
-      - 'apps/topofit/**'
+      - 'apps/topofit/package.json'
   workflow_dispatch:
     inputs:
       sign_release:
@@ -53,6 +53,8 @@ jobs:
       id-token: write
     with:
       package: packages/topofit
+      allowed_app_paths: |
+        apps/topofit/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

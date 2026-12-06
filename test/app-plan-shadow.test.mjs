@@ -114,6 +114,14 @@ test('misses are oracle apps the planner left out; job counts follow shards and 
   assert.deepEqual(result.misses, [{ app: 'beta', reasons: ['y'] }]);
   assert.deepEqual(result.beyondOracle, ['gamma']);
   assert.deepEqual(result.jobs, { planned: { app: 2, browser: 1, gpu: 0 }, full: { app: 3, browser: 3, gpu: 1 } });
+  // When the planner collapses file-group shards (e.g. shared-code edit), planned browser count follows the emitted matrix.
+  const collapsed = compareSelection({
+    catalog: { apps },
+    plan: { selected: [apps[1]], browserApps: { include: [{ app: 'beta', shard: '' }] }, reasons: { fallback: null } },
+    oracle,
+  });
+  assert.equal(collapsed.jobs.planned.browser, 1);
+  assert.equal(collapsed.jobs.full.browser, 3);
 });
 
 test('a main failure after a narrowed PR skipped the app is a candidate, once per streak', () => {

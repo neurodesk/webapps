@@ -45,6 +45,9 @@ jobs:
       pull-requests: read
     with:
       workflow: n4-native
+      portable_app_paths: |
+        apps/n4/examples.json
+        apps/n4/package.json
       shared_paths: |
         packages/components/**
         packages/runtime-support/**
@@ -85,13 +88,17 @@ jobs:
   # Archives are built, and published, only once the web app still matches the reference they are
   # held to.
   portable:
-    needs: web-app-reference
+    needs: [gate, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/n4
+      allowed_app_paths: |
+        apps/n4/examples.json
+        apps/n4/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

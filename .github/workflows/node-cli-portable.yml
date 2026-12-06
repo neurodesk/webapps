@@ -11,6 +11,10 @@ on:
         description: Build this production app and provision Chromium for live browser reference validation
         type: string
         default: ''
+      allowed_app_paths:
+        description: Newline-separated apps/ paths (files or dir/**) this portable build may read; isolates apps/ at runtime when set and validation_app is empty
+        type: string
+        default: ''
       targets:
         description: JSON list of {os, platform} runners, one per release.json target
         type: string
@@ -121,6 +125,11 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
         run: pnpm install --frozen-lockfile
+      - name: Isolate declared app inputs
+        if: inputs.validation_app == '' && inputs.allowed_app_paths != ''
+        env:
+          ALLOWED_APP_PATHS: ${{ inputs.allowed_app_paths }}
+        run: node scripts/isolate-portable-apps.mjs
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         if: inputs.validation_app != ''
         with:

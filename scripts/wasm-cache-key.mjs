@@ -17,11 +17,34 @@ export const WASM_BUILDS = Object.freeze({
   qsmbly,
 });
 
+export function selectWasmBuilds(onlyArg) {
+  if (!onlyArg) return WASM_BUILDS;
+  const ids = onlyArg.split(',').map((id) => id.trim()).filter(Boolean);
+  if (!ids.length) throw new Error('--only requires at least one WASM build id');
+  const selected = {};
+  for (const id of ids) {
+    if (!Object.hasOwn(WASM_BUILDS, id)) {
+      throw new Error(`Unknown WASM build id in --only: ${id} (expected one of ${Object.keys(WASM_BUILDS).join(', ')})`);
+    }
+    selected[id] = WASM_BUILDS[id];
+  }
+  return Object.freeze(selected);
+}
+
+function parseOnlyArg(argv) {
+  const index = argv.indexOf('--only');
+  if (index === -1) return null;
+  const value = argv[index + 1];
+  if (!value || value.startsWith('--')) throw new Error('--only requires a value');
+  return value;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const builds = selectWasmBuilds(parseOnlyArg(process.argv));
   if (process.argv.includes('--check-complete')) {
     const missing = [];
-    for (const id of Object.keys(WASM_BUILDS).sort()) {
-      const status = isWasmFresh(WASM_BUILDS[id]);
+    for (const id of Object.keys(builds).sort()) {
+      const status = isWasmFresh(builds[id]);
       if (!status.fresh) missing.push(`${id} (${status.reason})`);
     }
     const complete = missing.length === 0;
@@ -34,8 +57,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(0);
   }
 
-  const { key, digests } = combinedWasmCacheKey(WASM_BUILDS);
-  const paths = [STAMP_DIR, ...new Set(Object.values(WASM_BUILDS).flatMap(spec => spec.outputDirs))];
+  const { key, digests } = combinedWasmCacheKey(builds);
+  const paths = [STAMP_DIR, ...new Set(Object.values(builds).flatMap(spec => spec.outputDirs))];
   console.log(`WASM outputs cache key: ${key}`);
   for (const [id, digest] of Object.entries(digests)) {
     console.log(`  ${id}: ${digest.slice(0, 12)}`);

@@ -116,6 +116,16 @@ test('registry validation rejects ci.hardware_gpu without a browser suite', asyn
   await assert.rejects(loadAppsRegistry(path), /ci\.hardware_gpu needs ci\.browser_test/);
 });
 
+test('registry validation rejects file-group ci.e2e_shards on a hardware-GPU app', async () => {
+  const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+  raw.apps[0].ci.browser_test = true;
+  raw.apps[0].ci.hardware_gpu = true;
+  raw.apps[0].ci.e2e_shards = [['e2e/fixture.spec.js'], ['*']];
+  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
+  await writeFile(path, stringify(raw));
+  await assert.rejects(loadAppsRegistry(path), /cannot use file groups with ci\.hardware_gpu/);
+});
+
 test('registry validation rejects a description too long for the app bar', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.apps[0].description = 'x'.repeat(MAX_DESCRIPTION_LENGTH);

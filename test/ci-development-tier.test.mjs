@@ -52,9 +52,9 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
     if (usesGate) {
       gated++;
       // Drafts skip the gate at the workflow level (0 runners); ready PRs and non-PR events run it.
-      const { shared_paths: shared, calls, sweeps, ...inputs } = flow.jobs.gate.with;
+      const { shared_paths: shared, calls, sweeps, portable_app_paths: portableAppPaths, ...inputs } = flow.jobs.gate.with;
       assert.deepEqual({ ...flow.jobs.gate, with: inputs }, { if: NOT_DRAFT_CONDITION, uses: './.github/workflows/pr-gate.yml', permissions: { contents: 'read', actions: 'read', 'pull-requests': 'read' }, with: { workflow: file.slice(0, -'.yml'.length) } }, file);
-      for (const list of [shared, calls, sweeps]) assert.ok(list === undefined || typeof list === 'string', `${file}: the gate's lists are strings`);
+      for (const list of [shared, calls, sweeps, portableAppPaths]) assert.ok(list === undefined || typeof list === 'string', `${file}: the gate's lists are strings`);
     }
     const dispatcher = isDispatcher(file.slice(0, -'.yml'.length));
     const dispatcherCalls = dispatcher ? JSON.stringify(flow.jobs.gate.with.calls.split(' ').filter(Boolean)) : nativeCalls;
@@ -76,8 +76,16 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
       if (dispatcher && id === 'full-plan-withheld') continue;
       guarded++;
       if (waits) {
-        assert.equal(job.needs, 'gate', `${file}: ${id} reads the gate it waits for`);
-        assert.doesNotMatch(job.if, /always\(|cancelled\(|failure\(/, `${file}: ${id} respects a failed gate`);
+        if (file === 'neuroflow.yml' && id === 'exported-template') {
+          // exported-template fails open past select (skipped on non-PR events or failed selector),
+          // while still gating strictly on needs.gate.result == 'success'.
+          assert.deepEqual(job.needs, ['gate', 'select'], `${file}: ${id} waits for gate and select`);
+          assert.match(job.if, /needs\.gate\.result == 'success'/, `${file}: ${id} respects a failed gate`);
+          assert.equal(evaluate(job.if, { event_name: 'pull_request', event: { pull_request: { draft: false } } }, {}, { gate: { result: 'failure', outputs: { run: '' } } }), false, `${file}: ${id} skips when gate fails`);
+        } else {
+          assert.equal(job.needs, 'gate', `${file}: ${id} reads the gate it waits for`);
+          assert.doesNotMatch(job.if, /always\(|cancelled\(|failure\(/, `${file}: ${id} respects a failed gate`);
+        }
         const ready = { event_name: 'pull_request', event: { pull_request: { draft: false } } };
         assert.equal(evaluate(job.if, ready, {}, gate(ready, false, dispatcherCalls)), false, `${file}: ${id} skips a pull request that does not reach it`);
       }
@@ -94,7 +102,10 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
       }
       const sweeps = dispatcher ? flow.jobs.gate.with.sweeps.split(' ').filter(Boolean) : null;
       for (const event_name of ['push', 'schedule', 'workflow_dispatch']) {
-        const expected = dispatcher && id !== 'gate' && event_name === 'schedule' ? sweeps.includes(id) : true;
+        // neuroflow.yml's select job only narrows PR templates; push/schedule/dispatch skip it and run both templates.
+        const expected = file === 'neuroflow.yml' && id === 'select'
+          ? false
+          : dispatcher && id !== 'gate' && event_name === 'schedule' ? sweeps.includes(id) : true;
         assert.equal(evaluate(job.if, { event_name, event: {} }, {}, gate({ event_name, event: {} }, true, dispatcherCalls)), expected, `${file}: ${id} (${event_name})`);
       }
     }

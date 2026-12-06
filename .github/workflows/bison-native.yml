@@ -53,6 +53,9 @@ jobs:
       pull-requests: read
     with:
       workflow: bison-native
+      portable_app_paths: |
+        apps/bison/examples.json
+        apps/bison/package.json
       shared_paths: |
         packages/components/**
         packages/runtime-support/**
@@ -87,20 +90,24 @@ jobs:
       - name: Segment the pinned examples in the web app
         env:
           BISON_BROWSER_OUTPUT: ${{ runner.temp }}/bison-browser
-        run: pnpm --filter bison exec playwright test e2e/pipeline.spec.js --reporter=line
+        run: pnpm --filter bison exec playwright test e2e/pipeline-t1.spec.js e2e/pipeline-t1-flair.spec.js --reporter=line
       - name: Compare the downloads with the reference
         run: node packages/bison/validation/browser-reference.mjs --from "$RUNNER_TEMP/bison-browser" --check
 
   # Archives are built, and published, only once the web app still matches the reference they are
   # held to.
   portable:
-    needs: web-app-reference
+    needs: [gate, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/bison
+      allowed_app_paths: |
+        apps/bison/examples.json
+        apps/bison/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -6,7 +6,8 @@ on:
     paths:
       - '.github/workflows/histo2mri-native.yml'
       - 'packages/histo2mri/**'
-      - 'apps/histo2mri/**'
+      - 'apps/histo2mri/examples.json'
+      - 'apps/histo2mri/package.json'
       - 'packages/greedy/package.json'
       - 'packages/greedy/src/index.js'
       - 'packages/greedy/src/single.js'
@@ -18,7 +19,8 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/histo2mri/**'
-      - 'apps/histo2mri/**'
+      - 'apps/histo2mri/examples.json'
+      - 'apps/histo2mri/package.json'
       - 'packages/greedy/package.json'
       - 'packages/greedy/src/index.js'
       - 'packages/greedy/src/single.js'
@@ -65,6 +67,9 @@ jobs:
       id-token: write
     with:
       package: packages/histo2mri
+      allowed_app_paths: |
+        apps/histo2mri/examples.json
+        apps/histo2mri/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -6,7 +6,9 @@ on:
     paths:
       - '.github/workflows/cellpose-native.yml'
       - 'packages/cellpose/**'
-      - 'apps/cellpose/**'
+      - 'apps/cellpose/examples.json'
+      - 'apps/cellpose/package.json'
+      - 'apps/cellpose/validation/reference.json'
       - 'models/cellpose.manifest.json'
   push:
     branches: [main]
@@ -15,7 +17,9 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/cellpose/**'
-      - 'apps/cellpose/**'
+      - 'apps/cellpose/examples.json'
+      - 'apps/cellpose/package.json'
+      - 'apps/cellpose/validation/reference.json'
       - 'models/cellpose.manifest.json'
   # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
   # which calls this workflow when the change reaches it; its nightly run is this workflow's sweep.
@@ -59,6 +63,10 @@ jobs:
       id-token: write
     with:
       package: packages/cellpose
+      allowed_app_paths: |
+        apps/cellpose/examples.json
+        apps/cellpose/package.json
+        apps/cellpose/validation/reference.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

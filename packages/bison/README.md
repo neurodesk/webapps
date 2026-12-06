@@ -39,7 +39,7 @@ in `validation/browser-reference.json`:
 The probability maps are not byte for byte the same: ONNX Runtime Web and ONNX Runtime for Node add
 the forest's votes in a different order, so a voxel can differ by up to 4.2e-7. On both examples the
 means agree within 8e-10, and the labels and mask are identical. Rerecord the reference with
-`apps/bison/e2e/pipeline.spec.js` (`BISON_BROWSER_OUTPUT=DIR`), then
+`apps/bison/e2e/pipeline-t1.spec.js` and `apps/bison/e2e/pipeline-t1-flair.spec.js` (`BISON_BROWSER_OUTPUT=DIR`), then
 `node validation/browser-reference.mjs --from DIR`.
 
 Release archives for Linux, Windows and macOS are built by `exes/node-cli` in

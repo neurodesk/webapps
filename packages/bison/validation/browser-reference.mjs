@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Records the web app's BISON downloads for the command line's release check (cli-check.mjs):
 // the SHA-256 of every file, and the voxel sum and count of every probability map. The input is
-// the folder that apps/bison/e2e/pipeline.spec.js writes with BISON_BROWSER_OUTPUT set, one
+// the folder that apps/bison/e2e/pipeline-t1.spec.js and pipeline-t1-flair.spec.js write with BISON_BROWSER_OUTPUT set, one
 // subfolder per example id.
 //
 //   node validation/browser-reference.mjs --from DIR [--out validation/browser-reference.json]

@@ -529,6 +529,10 @@ jobs:
         run: pnpm test:mobile
         env:
           SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
+      - name: Check that every control of each app releases the files the agent holds
+        run: node test/webmcp-interaction.smoke.mjs
+        env:
+          SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
 
   # Catalogue-level and cross-browser checks: the same on every event.
   site-catalog:
@@ -567,10 +571,6 @@ jobs:
       # Fixed cases on a few apps that every WebMCP change reaches, so it is not narrowed.
       - name: Check that the person's own actions end the agent's examination and that its fetches stay inside what they allowed
         run: node test/webmcp-examination.smoke.mjs
-      - name: Check that every control of each app releases the files the agent holds
-        run: node test/webmcp-interaction.smoke.mjs
-        env:
-          SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
       - name: Hand an image from DICOM View to White matter lesions in Chromium, Firefox and WebKit
         run: pnpm test:app-handoff
       - uses: actions/upload-artifact@v7
@@ -773,8 +773,13 @@ jobs:
         env:
           NEURODESK_E2E_PREBUILT: '1'
           NEURODESK_E2E_SHARD: ${{ matrix.shard }}
+          NEURODESK_E2E_SHARD_MATCH: ${{ matrix.shard_match }}
+          NEURODESK_E2E_SHARD_IGNORE: ${{ matrix.shard_ignore }}
           # An app reached only through shared code leaves its @heavy tests to the nightly run.
           NEURODESK_E2E_SKIP_HEAVY: ${{ !matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
+          # A hardware-GPU app's @gpu-owned @heavy tests run on macOS Metal in the same run
+          # (unless a whole-catalogue pull request defers the GPU matrix).
+          NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
@@ -871,6 +876,8 @@ jobs:
       - name: Test ${{ matrix.app }} on the hardware GPU
         env:
           NEURODESK_E2E_PREBUILT: '1'
+          # Pure-CPU @heavy tests already run in browser-e2e on Linux when this app was edited.
+          NEURODESK_E2E_SKIP_CPU_OWNED: ${{ matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()

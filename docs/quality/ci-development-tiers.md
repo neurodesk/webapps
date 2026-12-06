@@ -469,11 +469,15 @@ The planner marks each browser matrix entry with `heavy_tests`, and the jobs
 set `NEURODESK_E2E_SKIP_HEAVY`, which `e2eTier` turns into a `grepInvert`.
 A whole-catalogue plan for a change the planner could not narrow, such as an
 edit to a per-app job of `ci.yml`, counts as shared. Only a plan with no diff at all (the nightly,
-a dispatch of every app, an unknown base) is a full run. The macOS GPU job
-runs every test, since the threshold is a CPU measurement: SynthSeg's four
-`@heavy` tests take 12 to 25 seconds on Metal. Dispatched, nightly and release
-runs include every test. To run them before merging a shared change, dispatch
-`ci` on the branch.
+a dispatch of every app, an unknown base) is a full run. The macOS GPU job runs every `@heavy` test except `@cpu-owned` ones when Linux
+`browser-e2e` runs them for an edited app (`NEURODESK_E2E_SKIP_CPU_OWNED`), and
+Linux `browser-e2e` skips `@gpu-owned` tests whenever `browser-e2e-gpu` runs in
+the same run (`NEURODESK_E2E_SKIP_GPU_OWNED`, keeping them active on
+whole-catalogue PRs where GPU is deferred): SynthSeg's four `@heavy` tests take
+12 to 25 seconds on Metal versus 64 minutes on SwiftShader, while SDC's pure-CPU
+SyN test runs once on Linux instead of repeating for 32 minutes on macOS.
+Dispatched, nightly and release runs include every test. To run them before
+merging a shared change, dispatch `ci` on the branch.
 
 ## Composite site checks
 
@@ -486,9 +490,10 @@ it through `.github/actions/composite-site` and check it in parallel:
 - `site-runtime`: resource cache and threaded runtime startup.
 - `site-audit`: the example cache and the interface audit.
 - `site-e2e`: composite smoke, e2e types and the workspace e2e catalog.
-- `site-mobile`: interface workflows, scan pickers and mobile layouts.
-- `site-catalog`: component browser checks, automation contracts and the
-  cross-browser handoff.
+- `site-mobile`: interface workflows, scan pickers, mobile layouts and WebMCP
+  control-release interactions.
+- `site-catalog`: component browser checks, automation contracts, WebMCP
+  smoke/examination and the cross-browser handoff.
 
 `agent-interactions`, `processing-workflows` (a dispatch with
 `agentic_mode=pipeline`) and `example-cache-retention` wait for all five, as
@@ -629,15 +634,17 @@ runs on every run and tests every package (`pnpm test:packages`), as before.
 request skips it only on proof: the plan succeeded and wrote `skip` to its
 `easter_egg` output, which it does only when every changed path lies in a tree
 the job cannot read (`easterEggCannotRead` in `scripts/lib/app-plan.mjs`). Any
-other output, an empty one included, runs it. The trees are `apps/`, `exes/`,
-`models/`, `docs/` and every package outside the job's closure, which is
-`packages/analytics` alone. A workspace manifest in them still runs it
+other output, an empty one included, runs it. The trees are `apps/`, `exes/`, `models/`, `docs/`, `.changeset/*.md`, root
+`test/*.{test,smoke}.mjs` other than `test/easter-egg.test.mjs`, and every
+package outside the job's closure, which is `packages/analytics` alone. A
+workspace manifest in them still runs it
 (`WORKSPACE_MANIFESTS`: `package.json`, `package.json5` and `package.yaml`).
 pnpm reads each as its own project, a second one beside `package.json`
 included, so one can take the easter egg's name; the job's `pnpm install`
-reads every manifest and runs their install scripts. Any other path runs it: every root file, `.github/`, `.changeset/`,
-`scripts/`, `test-utils/`, `test/`, `registry/`, `site/`, `templates/`, the
-lockfile and workspace files, and a path no rule knows. `EASTER_EGG_INPUTS`
+reads every manifest and runs their install scripts. Any other path runs it:
+every root file, `.github/`, `.changeset/config.json`, `scripts/`, `test-utils/`,
+`test/easter-egg.test.mjs` and non-test files under `test/`, `registry/`, `site/`,
+`templates/`, the lockfile and workspace files, and a path no rule knows. `EASTER_EGG_INPUTS`
 lists the files the job reads, the evidence that no skip tree holds one:
 `test/app-plan.test.mjs` pins the job's commands and the package scripts they
 run, follows the imports and URLs of the test, the inputs and every source

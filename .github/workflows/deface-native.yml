@@ -45,6 +45,11 @@ jobs:
       pull-requests: read
     with:
       workflow: deface-native
+      portable_app_paths: |
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
+        apps/deface/automation.json
+        apps/deface/examples.json
+        apps/deface/package.json
       shared_paths: |
         packages/runtime-support/package.json
         packages/runtime-support/src/niimath/**
@@ -79,13 +84,19 @@ jobs:
         run: node packages/deface/validation/browser-reference.mjs --check
 
   portable:
-    needs: browser-reference
+    needs: [gate, browser-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/deface
+      allowed_app_paths: |
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
+        apps/deface/automation.json
+        apps/deface/examples.json
+        apps/deface/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

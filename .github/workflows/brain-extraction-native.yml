@@ -48,6 +48,13 @@ jobs:
       pull-requests: read
     with:
       workflow: brain-extraction-native
+      portable_app_paths: |
+        apps/brain-extraction/examples.json
+        apps/brain-extraction/package.json
+        apps/brain-extraction/validation/browser-reference.json
+        apps/brain-extraction/validation/browser-reference.mjs
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
+        apps/qsmbly/rust-wasm/Cargo.lock
       shared_paths: |
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
@@ -69,13 +76,21 @@ jobs:
         run: bash packages/brain-extraction/scripts/build-bet-wasm.sh --check
 
   portable:
-    needs: wasm-source
+    needs: [gate, wasm-source]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/brain-extraction
+      allowed_app_paths: |
+        apps/brain-extraction/examples.json
+        apps/brain-extraction/package.json
+        apps/brain-extraction/validation/browser-reference.json
+        apps/brain-extraction/validation/browser-reference.mjs
+        apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
+        apps/qsmbly/rust-wasm/Cargo.lock
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

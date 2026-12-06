@@ -63,6 +63,10 @@ jobs:
       pull-requests: read
     with:
       workflow: lcmodel-native
+      portable_app_paths: |
+        apps/lcmodel/automation.json
+        apps/lcmodel/examples.json
+        apps/lcmodel/package.json
       shared_paths: |
         packages/components/package.json
         packages/node-drivers/package.json
@@ -166,13 +170,18 @@ jobs:
   # Archives are built, and published, only once the ports pass their tests and the web app still
   # matches the reference they are held to.
   portable:
-    needs: [test, fida-reference, web-app-reference]
+    needs: [gate, test, fida-reference, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/lcmodel
+      allowed_app_paths: |
+        apps/lcmodel/automation.json
+        apps/lcmodel/examples.json
+        apps/lcmodel/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { createAppPlan, selectAffectedApps, standaloneImpact } from './app-plan.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { parse } from 'yaml';
+import { createAppPlan, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
 import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { moduleClosure, onlyAddsExports, packageSources } from './module-closure.mjs';
 import { releaseBookkeeping } from './release-bookkeeping.mjs';
@@ -70,6 +71,127 @@ const DISPATCHER_GATE = 'gate / decide';
 export function sharedPaths(flow) {
   const text = flow?.jobs?.gate?.with?.shared_paths;
   return typeof text === 'string' ? text.split('\n').map((line) => line.trim()).filter(Boolean) : [];
+}
+
+// The declared apps/ paths a mixed workflow's portable job reads, one per line.
+export function portableAppPathsFromFlow(flow) {
+  const text = flow?.jobs?.gate?.with?.portable_app_paths;
+  return typeof text === 'string' ? text.split('\n').map((line) => line.trim()).filter(Boolean) : [];
+}
+
+// True when a pull request only touches the workflow's own apps/<id>/** glob(s)
+// (plus optional unrelated non-manifest apps/** UI edits or docs/changesets)
+// and nothing outside the files isolatePortableApps deletes. Because
+// isolatePortableApps removes every apps/** file except WORKSPACE_MANIFESTS and
+// allowed_app_paths (== portable_app_paths), any PR satisfying this positive
+// allowlist presents byte-identical inputs to the portable build and checks.
+const PORTABLE_APP_ONLY_INERT = /^(?:docs\/|\.changeset\/[^/]+\.md$)/;
+const LOCAL_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+const localAppDirsCache = new Map();
+
+// Local `file:` and `link:` dependency directories under `apps/` recorded in
+// pnpm-lock.yaml. `pnpm install --frozen-lockfile` copies/links these into
+// node_modules before `isolate-portable-apps.mjs` runs, so edits inside them
+// can reach portable builds and must both disable `app_only` and be preserved
+// by `isolatePortableApps`. Uses `resolution.directory` and raw `specifier` /
+// `link:` targets without truncating parentheses. Returns null if the lockfile
+// cannot be read or parsed (caller fails safe).
+export function localAppDependencyDirs(root) {
+  if (!root) return null;
+  const lockPath = join(root, LOCKFILE);
+  let text;
+  try {
+    text = readFileSync(lockPath, 'utf8');
+  } catch {
+    return null;
+  }
+  const cached = localAppDirsCache.get(lockPath);
+  if (cached && cached.text === text) return cached.dirs;
+  let lock;
+  try {
+    lock = parse(text);
+  } catch {
+    return null;
+  }
+  const dirs = new Set();
+  const addDir = (raw) => {
+    const clean = posix.normalize(raw).replace(/\/+$/, '');
+    if (clean.startsWith('apps/')) dirs.add(clean);
+  };
+  for (const entry of Object.values(lock?.packages ?? {})) {
+    if (typeof entry?.resolution?.directory === 'string') {
+      addDir(entry.resolution.directory);
+    }
+  }
+  for (const [importer, entry] of Object.entries(lock?.importers ?? {})) {
+    for (const field of LOCAL_DEP_FIELDS) {
+      for (const dep of Object.values(entry?.[field] ?? {})) {
+        if (typeof dep?.specifier === 'string' && /^(?:file|link):/.test(dep.specifier)) {
+          const target = dep.specifier.replace(/^(?:file|link):/, '');
+          addDir(importer === '.' ? target : `${importer}/${target}`);
+        }
+        if (typeof dep?.version === 'string' && dep.version.startsWith('link:')) {
+          const target = dep.version.slice('link:'.length);
+          addDir(importer === '.' ? target : `${importer}/${target}`);
+        }
+      }
+    }
+  }
+  for (const raw of Object.values(lock?.overrides ?? {})) {
+    if (typeof raw === 'string' && /^(?:file|link):/.test(raw)) {
+      addDir(raw.replace(/^(?:file|link):/, ''));
+    }
+  }
+  const result = [...dirs].sort();
+  localAppDirsCache.set(lockPath, { text, dirs: result });
+  return result;
+}
+
+export function isPortableAppOnly({ flow, changedPaths, manifests = new Map(), root }) {
+  const declared = portableAppPathsFromFlow(flow);
+  if (!declared.length) return false;
+  const own = flow?.on?.pull_request?.paths;
+  if (!Array.isArray(own) || own.some((filter) => filter.startsWith('!'))) return false;
+  const filters = pullRequestFilters(flow);
+  if (!filters || !changedPaths?.length) return false;
+  const effective = changedPaths.filter((path) => !releaseBookkeeping(path, manifests));
+  if (!effective.length) return false;
+
+  const patterns = filters.map((filter) => ({
+    filter,
+    shared: isSharedFilter(filter),
+    appGlob: !isSharedFilter(filter) && /^apps\/[^/*]+\/\*\*$/.test(filter),
+    glob: pathGlob(filter),
+  }));
+  if (!patterns.some(({ appGlob }) => appGlob)) return false;
+
+  const matched = effective.filter((path) => patterns.some(({ glob }) => glob.test(path)));
+  if (!matched.length) return false;
+
+  for (const path of matched) {
+    // Any match against a shared filter or non-app own filter may affect portable.
+    if (patterns.some(({ appGlob, glob }) => !appGlob && glob.test(path))) return false;
+  }
+
+  const localDirs = localAppDependencyDirs(root);
+  if (!localDirs) return false;
+
+  // Positive allowlist over the ENTIRE non-bookkeeping PR diff: every changed path
+  // must either be provably inert (docs/changesets) or an apps/** file outside
+  // WORKSPACE_MANIFESTS, local file:/link: dependency directories (copied by pnpm
+  // install before isolation runs), and declared portable_app_paths. Any change
+  // under registry/, models/, scripts/, packages/, exes/, test/, .github/, or
+  // root manifests disables appOnly.
+  const portableGlobs = declared.map(pathGlob);
+  for (const path of effective) {
+    if (PORTABLE_APP_ONLY_INERT.test(path)) continue;
+    if (!/^apps\/[^/]+\//.test(path)) return false;
+    const base = path.slice(path.lastIndexOf('/') + 1);
+    if (WORKSPACE_MANIFESTS.includes(base)) return false;
+    if (localDirs.some((dir) => path === dir || path.startsWith(`${dir}/`))) return false;
+    if (portableGlobs.some((glob) => glob.test(path))) return false;
+  }
+  return true;
 }
 
 // Every pull request filter of a workflow: the paths that start it (its own)
@@ -141,7 +263,12 @@ export function decideWorkflow({ flow, calledFlows = [], changedPaths: allPaths,
   if (!matched.length) return { run: false, reason: 'only release bookkeeping (changelogs and version bumps) matches its filters' };
   for (const path of matched) {
     const own = patterns.find(({ shared, glob }) => !shared && glob.test(path));
-    if (own) return run(`${path} matches ${own.filter}`);
+    if (own) {
+      const appOnly = isPortableAppOnly({ flow, changedPaths, manifests, root });
+      return appOnly
+        ? { run: true, appOnly: true, reason: `${path} matches ${own.filter} (outside portable_app_paths)` }
+        : run(`${path} matches ${own.filter}`);
+    }
   }
 
   const unfollowed = matched.find((path) => UNFOLLOWED_SCRIPT.test(path));

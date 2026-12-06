@@ -57,6 +57,10 @@ jobs:
       pull-requests: read
     with:
       workflow: deconvolution-native
+      portable_app_paths: |
+        apps/deconvolution/e2e/expected.json
+        apps/deconvolution/examples.json
+        apps/deconvolution/package.json
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
@@ -116,13 +120,18 @@ jobs:
         run: bash packages/deconvolution/scripts/build-wasm.sh --check
 
   portable:
-    needs: [test, wasm-source]
+    needs: [gate, test, wasm-source]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/deconvolution
+      allowed_app_paths: |
+        apps/deconvolution/e2e/expected.json
+        apps/deconvolution/examples.json
+        apps/deconvolution/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},

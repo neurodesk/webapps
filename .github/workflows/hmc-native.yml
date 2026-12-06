@@ -54,6 +54,9 @@ jobs:
       pull-requests: read
     with:
       workflow: hmc-native
+      portable_app_paths: |
+        apps/hmc/package.json
+        apps/noddi/examples.json
       shared_paths: |
         packages/components/**
         packages/runtime-support/**
@@ -98,13 +101,17 @@ jobs:
   # Archives are built, and published, only once the web app still matches the reference they
   # are held to.
   portable:
-    needs: [web-app-reference]
+    needs: [gate, web-app-reference]
+    if: needs.gate.outputs.app_only != 'true'
     uses: ./.github/workflows/node-cli-portable.yml
     permissions:
       contents: write
       id-token: write
     with:
       package: packages/hmc
+      allowed_app_paths: |
+        apps/hmc/package.json
+        apps/noddi/examples.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},
          {"os": "windows-latest", "platform": "windows-x64"},
