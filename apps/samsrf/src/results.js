@@ -1,15 +1,29 @@
 // Loads saved SamSrf results from a downloaded `_maps.zip` archive or loose files
-// (`_lossless.bin`, `_provenance.json`, `_model.json`, and/or scalar GIfTI maps) into
-// the unified result structure used by both the 3D surface viewer and the inspector.
+// (`_lossless.bin`, `_provenance.json`, `_model.json`, and/or scalar GIfTI / NIfTI maps) into
+// the unified result structure used by both the viewer and the inspector.
 // Pure (no DOM) so it can be unit-tested under Node.
 import { unzipSync } from "fflate";
 import { hemisphereOf } from "@neurodesk/samsrf/inputs";
-import { exportConvention, exportResultGiis, polarAndEccentricity, readGifti, readLossless } from "./engine.js";
+import {
+  decompressNifti,
+  exportConvention,
+  exportResultGiis,
+  exportResultNiis,
+  isNiftiName,
+  parseNiftiHeader,
+  polarAndEccentricity,
+  readGifti,
+  readLossless,
+  readNiftiScalar,
+  sameNiftiGrid,
+  validateVolumeDescriptor,
+  volumeDescriptor,
+} from "./engine.js";
 import { mapKind } from "./display.js";
 
 const OUTPUT_SUFFIXES = [
   "pol", "ecc", "r^2", "nr^2", "x0", "y0", "sigma", "fwhm", "beta", "baseline",
-  "noise_ceiling", "centre", "surround", "suppression", "vx", "exponent",
+  "noise_ceiling", "noise ceiling", "centre", "surround", "suppression", "vx", "exponent",
   "rlat", "ulat", "rdisp", "udisp", "amprat", "sigma1", "sigma2", "theta", "kappa", "mu", "delta",
 ];
 
@@ -25,6 +39,7 @@ const SUFFIX_TO_ROW = Object.freeze({
   beta: "Beta",
   baseline: "Baseline",
   noise_ceiling: "Noise Ceiling",
+  "noise ceiling": "Noise Ceiling",
   centre: "Centre",
   surround: "Surround",
   suppression: "Suppression",
@@ -43,14 +58,27 @@ const SUFFIX_TO_ROW = Object.freeze({
   delta: "Delta",
 });
 
-/** Whether a GIfTI filename looks like a SamSrf exported scalar map rather than a 4D functional run. */
+function stripMapExtension(base) {
+  const lower = base.toLowerCase();
+  if (lower.endsWith(".gii")) return base.slice(0, -4);
+  if (lower.endsWith(".nii.gz")) return base.slice(0, -7);
+  if (lower.endsWith(".nii")) return base.slice(0, -4);
+  return null;
+}
+
+/** Whether a filename looks like a SamSrf exported scalar map (.gii, .nii, .nii.gz) rather than a functional run. */
+export function isOutputMapName(name) {
+  const base = name.split(/[\\/]/).pop();
+  const stem = stripMapExtension(base)?.toLowerCase();
+  if (!stem) return false;
+  if (/(?:^|[._-])run\d*[._-]/i.test(base) || /(?:^|[._-])bold[._-]/i.test(base)) return false;
+  return OUTPUT_SUFFIXES.some((suffix) => stem.endsWith(`_${suffix}`));
+}
+
+/** Legacy alias for GIfTI-only callers and tests. */
 export function isOutputGiftiName(name) {
   const base = name.split(/[\\/]/).pop().toLowerCase();
-  if (!base.endsWith(".gii")) return false;
-  // Functional runs named e.g. `lh_run_sigma.gii` or `sub-01_run-01_bold.gii` are never output maps.
-  if (/(?:^|[._-])run\d*[._-]/i.test(base) || /(?:^|[._-])bold[._-]/i.test(base)) return false;
-  const stem = base.slice(0, -4);
-  return OUTPUT_SUFFIXES.some((suffix) => stem.endsWith(`_${suffix}`));
+  return base.endsWith(".gii") && isOutputMapName(base);
 }
 
 export function resultPrefixOf(name) {
@@ -58,19 +86,20 @@ export function resultPrefixOf(name) {
   for (const tail of ["_lossless.bin", "_provenance.json", "_model.json"]) {
     if (base.endsWith(tail)) return base.slice(0, -tail.length);
   }
-  if (base.toLowerCase().endsWith(".gii")) {
-    const stem = base.slice(0, -4);
+  const stem = stripMapExtension(base);
+  if (stem) {
+    const lower = stem.toLowerCase();
     for (const suffix of OUTPUT_SUFFIXES) {
-      if (stem.toLowerCase().endsWith(`_${suffix}`)) return stem.slice(0, -(suffix.length + 1));
+      if (lower.endsWith(`_${suffix}`)) return stem.slice(0, -(suffix.length + 1));
     }
   }
   return null;
 }
 
 function suffixRowOf(name) {
-  const base = name.split(/[\\/]/).pop().toLowerCase();
-  if (!base.endsWith(".gii")) return null;
-  const stem = base.slice(0, -4);
+  const base = name.split(/[\\/]/).pop();
+  const stem = stripMapExtension(base)?.toLowerCase();
+  if (!stem) return null;
   for (const suffix of OUTPUT_SUFFIXES) {
     if (stem.endsWith(`_${suffix}`)) return SUFFIX_TO_ROW[suffix] ?? suffix;
   }
@@ -129,7 +158,7 @@ function isScalarGiftiArray(array) {
 
 /**
  * Parses saved SamSrf outputs from named byte entries (`{ name, bytes }[]`), accepting a `.zip`
- * archive or loose `_lossless.bin`, `_provenance.json`, `_model.json`, and scalar `.gii` maps.
+ * archive or loose `_lossless.bin`, `_provenance.json`, `_model.json`, and scalar `.gii` / `.nii` maps.
  */
 export async function loadSavedResultEntries(entries) {
   if (!entries?.length) throw new Error("Choose a SamSrf results archive (.zip) or output files.");
@@ -165,6 +194,7 @@ export async function loadSavedResultEntries(entries) {
   let provenanceEntry = null;
   let modelEntry = null;
   const giiEntries = [];
+  const niiEntries = [];
   for (const entry of expanded) {
     if (entry.name.endsWith("_lossless.bin")) {
       if (losslessEntry) throw new Error(`Choose one lossless file: ${losslessEntry.name} and ${entry.name} conflict.`);
@@ -177,11 +207,16 @@ export async function loadSavedResultEntries(entries) {
       modelEntry = entry;
     } else if (entry.name.toLowerCase().endsWith(".gii")) {
       giiEntries.push(entry);
+    } else if (isNiftiName(entry.name)) {
+      niiEntries.push(entry);
     }
   }
 
-  if (!losslessEntry && !giiEntries.length) {
-    throw new Error("No SamSrf lossless file or GIfTI maps were found in the selected results.");
+  if (giiEntries.length && niiEntries.length) {
+    throw new Error("Results cannot mix surface GIfTI maps with volumetric NIfTI maps.");
+  }
+  if (!losslessEntry && !giiEntries.length && !niiEntries.length) {
+    throw new Error("No SamSrf lossless file, GIfTI maps or NIfTI maps were found in the selected results.");
   }
 
   let provenance = null;
@@ -196,16 +231,16 @@ export async function loadSavedResultEntries(entries) {
     }
   }
 
+  const mapEntries = niiEntries.length ? niiEntries : giiEntries;
   const provenanceFileSet = new Set(Object.values(provenance?.mapFiles ?? {}));
   const prefixes = new Set(
-    [losslessEntry, provenanceEntry, modelEntry, ...giiEntries]
+    [losslessEntry, provenanceEntry, modelEntry, ...mapEntries]
       .filter(Boolean)
       .filter((entry) => !provenanceFileSet.has(entry.name))
       .map((entry) => resultPrefixOf(entry.name))
       .filter(Boolean),
   );
   if (provenance?.prefix) prefixes.add(provenance.prefix);
-  // Allow prefixes that differ only by space-to-underscore normalization (Model.Name with spaces).
   const normalizedPrefixes = new Set([...prefixes].map((p) => p.replaceAll(" ", "_")));
   if (normalizedPrefixes.size > 1) {
     throw new Error(`Results mix multiple prefixes: ${[...prefixes].join(", ")}.`);
@@ -231,14 +266,22 @@ export async function loadSavedResultEntries(entries) {
     ?? (losslessEntry && resultPrefixOf(losslessEntry.name))
     ?? (provenanceEntry && resultPrefixOf(provenanceEntry.name))
     ?? (modelEntry && resultPrefixOf(modelEntry.name))
-    ?? (giiEntries[0] && resultPrefixOf(giiEntries[0].name))
+    ?? (mapEntries[0] && resultPrefixOf(mapEntries[0].name))
     ?? "samsrf_results";
-  const hemisphere = provenance?.options?.hemisphere ?? hemisphereOf(outName);
   const convention = exportConvention(provenance?.exportConvention ?? model?.Export_Convention);
 
   let merged;
   let mapsPrecision = "float64";
   let integrityVerified = null;
+  let provenanceVolume = null;
+  if (provenance?.volume != null) {
+    try {
+      provenanceVolume = validateVolumeDescriptor(provenance.volume);
+    } catch (error) {
+      throw new Error(`${provenanceEntry.name}: invalid volume metadata (${error.message}).`, { cause: error });
+    }
+  }
+  let volume = provenanceVolume;
   const maps = new Map();
   const mapOf = new Map();
   let outputEntries = expanded;
@@ -258,6 +301,26 @@ export async function loadSavedResultEntries(entries) {
       }
     }
     merged = await readLossless(losslessEntry.bytes);
+    if (merged.volume && provenanceVolume && !sameNiftiGrid(merged.volume, provenanceVolume)) {
+      throw new Error(`${losslessEntry.name}: volume grid does not match ${provenanceEntry.name}.`);
+    }
+    volume = merged.volume ?? provenanceVolume;
+    if (!volume && niiEntries.length) {
+      const firstUncompressed = await decompressNifti(niiEntries[0].bytes);
+      volume = volumeDescriptor(parseNiftiHeader(firstUncompressed));
+    }
+    if (volume) {
+      if (volume.dims[0] * volume.dims[1] * volume.dims[2] !== merged.maps.vertices) {
+        throw new Error(`Volume grid ${volume.dims.join("x")} does not match lossless voxel count (${merged.maps.vertices}).`);
+      }
+      // Validate any accompanying NIfTI maps share the lossless/provenance volume grid.
+      for (const entry of niiEntries) {
+        const hdr = parseNiftiHeader(await decompressNifti(entry.bytes));
+        if (!sameNiftiGrid(hdr, volume)) {
+          throw new Error(`${entry.name}: volume grid does not match ${losslessEntry.name}.`);
+        }
+      }
+    }
     const { values, vertices, data } = merged.maps;
     values.forEach((name, row) => {
       maps.set(name, Float32Array.from(data.subarray(row * vertices, (row + 1) * vertices)));
@@ -267,30 +330,83 @@ export async function loadSavedResultEntries(entries) {
       maps.set("Polar", Float32Array.from(derived.polar));
       maps.set("Eccentricity", Float32Array.from(derived.eccentricity));
     }
+    const isVol = Boolean(volume || provenance?.space === "volume" || niiEntries.length || /^vol_/i.test(outName));
+    if (isVol && !volume) {
+      throw new Error(`${losslessEntry.name}: volumetric results are missing volume geometry metadata; include the .nii maps or provenance JSON.`);
+    }
+    const ext = isVol ? "nii" : "gii";
     const mapFiles = provenance?.mapFiles ?? {};
     const fileForRow = new Map(Object.entries(mapFiles));
     const existingByName = new Map(expanded.map((entry) => [entry.name, entry]));
     const synthesized = [];
     const missingMapRows = [...maps.keys()].filter((name) => {
       const fileName = fileForRow.get(name)
-        ?? (name === "Polar" ? `${outName}_pol.gii` : name === "Eccentricity" ? `${outName}_ecc.gii` : `${outName}_${name.toLowerCase()}.gii`.replaceAll(" ", "_"));
+        ?? (name === "Polar" ? `${outName}_pol.${ext}` : name === "Eccentricity" ? `${outName}_ecc.${ext}` : `${outName}_${name.toLowerCase()}.${ext}`.replaceAll(" ", "_"));
       mapOf.set(fileName, name);
       return !existingByName.has(fileName);
     });
     if (missingMapRows.length) {
-      // Synthesize downloadable/viewable GIfTI rows when loading a standalone `_lossless.bin`.
-      const exported = await exportResultGiis(merged.maps, outName, convention);
+      const exported = isVol
+        ? await exportResultNiis(merged.maps, outName, volume, convention)
+        : await exportResultGiis(merged.maps, outName, convention);
       for (const file of exported) {
         if (!existingByName.has(file.name)) {
           synthesized.push({ name: file.name, bytes: file.bytes });
           if (!mapOf.has(file.name)) {
-            const inferredRow = suffixRowOf(file.name) ?? file.name.replace(/\.gii$/i, "");
-            if (maps.has(inferredRow)) mapOf.set(file.name, inferredRow);
+            const inferredRow = suffixRowOf(file.name) ?? stripMapExtension(file.name);
+            if (inferredRow && maps.has(inferredRow)) mapOf.set(file.name, inferredRow);
           }
         }
       }
     }
     outputEntries = [...synthesized, ...expanded];
+  } else if (niiEntries.length) {
+    mapsPrecision = "float32";
+    const fileToRow = new Map(Object.entries(provenance?.mapFiles ?? {}).map(([row, file]) => [file, row]));
+    const parsedRows = [];
+    let firstHeader = null;
+    let vertexCount = null;
+    for (const entry of niiEntries) {
+      const uncompressed = await decompressNifti(entry.bytes);
+      const { header, dims, data: values } = readNiftiScalar(uncompressed);
+      if (!firstHeader) {
+        if (provenanceVolume && !sameNiftiGrid(header, provenanceVolume)) {
+          throw new Error(`${entry.name}: volume grid (${dims.join("x")}) or affine does not match ${provenanceEntry.name}.`);
+        }
+        firstHeader = header;
+        vertexCount = dims[0] * dims[1] * dims[2];
+        volume = volumeDescriptor(header);
+      } else if (!sameNiftiGrid(firstHeader, header)) {
+        throw new Error(`${entry.name}: volume grid (${dims.join("x")}) or affine differs from ${niiEntries[0].name}.`);
+      }
+      const rowName = fileToRow.get(entry.name) ?? suffixRowOf(entry.name) ?? stripMapExtension(entry.name);
+      if (maps.has(rowName)) throw new Error(`Duplicate map row ${rowName} (${entry.name}).`);
+      maps.set(rowName, Float32Array.from(values));
+      mapOf.set(entry.name, rowName);
+      parsedRows.push({ name: rowName, data: values });
+    }
+    const flat = new Float64Array(parsedRows.length * vertexCount);
+    parsedRows.forEach((row, index) => flat.set(row.data, index * vertexCount));
+    merged = {
+      maps: { values: parsedRows.map((r) => r.name), vertices: vertexCount, data: flat },
+      raw: null,
+      analysed: null,
+      imaginary: null,
+      precision: provenance?.precision ?? (model?.Data_Precision === "single" ? "single" : "double"),
+      arithmeticReference: provenance?.arithmeticReference ?? model?.Arithmetic_Reference ?? "current",
+      volume,
+    };
+    const derived = derivePolarByName(maps, vertexCount, convention);
+    if (derived) {
+      if (!maps.has("Polar")) {
+        maps.set("Polar", Float32Array.from(derived.polar));
+        mapOf.set(`${outName}_pol.nii`, "Polar");
+      }
+      if (!maps.has("Eccentricity")) {
+        maps.set("Eccentricity", Float32Array.from(derived.eccentricity));
+        mapOf.set(`${outName}_ecc.nii`, "Eccentricity");
+      }
+    }
   } else {
     mapsPrecision = "float32";
     const fileToRow = new Map(Object.entries(provenance?.mapFiles ?? {}).map(([row, file]) => [file, row]));
@@ -334,10 +450,14 @@ export async function loadSavedResultEntries(entries) {
     }
   }
 
+  const space = volume || provenance?.space === "volume" || niiEntries.length || /^vol_/i.test(outName) ? "volume" : "surface";
+  const hemisphere = space === "volume" ? "vol" : (provenance?.options?.hemisphere ?? hemisphereOf(outName));
   const analysis = provenance?.analysis ?? inferAnalysis(model, merged.maps.values, merged, outName);
   const r2 = [...maps.keys()].find((name) => mapKind(name) === "r2") ?? null;
   return {
     analysis,
+    space,
+    volume,
     outName,
     hemisphere,
     model,

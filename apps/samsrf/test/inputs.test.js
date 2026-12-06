@@ -4,6 +4,7 @@ import {
   classifyFile,
   displaySurface,
   emptyInputs,
+  inputSpace,
   mergeInputs,
   missingInputs,
   previewHemisphereConflict,
@@ -87,7 +88,7 @@ test("folder drops reject ambiguous single-file inputs before choosing anatomy",
   for (const [names, slot] of [
     [["lh.white", "rh.white"], "white file"],
     [["lh_benson.gii", "rh_benson.gii"], "template map"],
-    [["a.label", "b.label"], "ROI label"],
+    [["a.label", "b.label"], "ROI mask or label"],
     [["a.json", "b.json"], "model JSON"],
     [["aps_a.mat", "aps_b.mat"], "apertures file"],
     [["lh.V1_seed.label", "lh.V2_seed.label"], "seed label"],
@@ -148,4 +149,76 @@ test("folder routing separates runs, output maps with surface words, provenance,
     filled.results.map((f) => f.name).sort(),
     ["lh_pRF_white_lossless.bin", "lh_pRF_white_model.json", "lh_pRF_white_provenance.json", "lh_pRF_white_sigma.gii"],
   );
+});
+
+test("volumetric NIfTI header sniffing separates 4D runs, 3D ROI masks, 3D apertures, and output maps", () => {
+  const runHeader = {
+    dims: [4, 3, 2],
+    pixdim: [2, 2, 2],
+    affine: [[2, 0, 0, -4], [0, 2, 0, -3], [0, 0, 2, -2], [0, 0, 0, 1]],
+  };
+  const apHeader = {
+    dims: [10, 10, 16],
+    pixdim: [1, 1, 1],
+    affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+  };
+  const run1 = file("sub-01_run-01_bold.nii.gz");
+  const run2 = file("sub-01_run-02_bold.nii.gz");
+  const unnamedRoi = file("sub-01_region.nii.gz");
+  const aps = file("stimulus_frames.nii");
+  const niftiInfo = new Map([
+    [run1, { kind: "run", header: runHeader }],
+    [run2, { kind: "run", header: runHeader }],
+    [unnamedRoi, { kind: "volume3d", header: runHeader }],
+    [aps, { kind: "volume3d", header: apHeader }],
+  ]);
+
+  const { filled, ignored } = sortFiles([run2, aps, unnamedRoi, run1], { niftiInfo });
+  assert.deepEqual(ignored, []);
+  assert.deepEqual(filled.runs.map((f) => f.name), ["sub-01_run-01_bold.nii.gz", "sub-01_run-02_bold.nii.gz"]);
+  assert.equal(filled.roi?.name, "sub-01_region.nii.gz");
+  assert.equal(filled.apertures?.name, "stimulus_frames.nii");
+
+  const session = mergeInputs(emptyInputs(), filled);
+  assert.equal(inputSpace(session), "volume");
+  assert.equal(scientificHemisphere("prf", {}, session), "vol");
+  assert.deepEqual(missingInputs("prf", {}, session), []);
+  assert.deepEqual(missingInputs("rc", {}, session), []);
+  assert.match(missingInputs("cf", {}, session).join(", "), /connective fields require cortical surface/);
+
+  // Mixing GIfTI and NIfTI runs is rejected; mismatched ROI formats are flagged.
+  assert.throws(() => sortFiles([file("lh_run.gii"), run1], { niftiInfo }), /Cannot mix volumetric NIfTI runs/);
+  assert.match(missingInputs("prf", {}, mergeInputs(session, { roi: file("lh.V1.label") })).join(", "), /3D NIfTI ROI mask/);
+  assert.match(
+    missingInputs("prf", {}, mergeInputs(emptyInputs(), { runs: [file("lh_run.gii")], roi: unnamedRoi, apertures: file("aps.mat") })).join(", "),
+    /FreeSurfer \.label ROI/,
+  );
+
+  // Provenance-listed custom 3D NIfTI outputs route straight to results without colliding with apertures/ROI.
+  const custom1 = file("vol_pRF_customA.nii");
+  const custom2 = file("vol_pRF_customB.nii");
+  const prov = file("vol_pRF_provenance.json");
+  const customInfo = new Map([
+    [custom1, { kind: "volume3d", header: runHeader }],
+    [custom2, { kind: "volume3d", header: runHeader }],
+  ]);
+  const res = sortFiles([custom1, custom2, prov], {
+    niftiInfo: customInfo,
+    resultFileNames: new Set([custom1.name, custom2.name]),
+  });
+  assert.deepEqual(res.filled.results.map((f) => f.name).sort(), ["vol_pRF_customA.nii", "vol_pRF_customB.nii", "vol_pRF_provenance.json"]);
+  assert.equal(res.filled.apertures, undefined);
+  assert.equal(res.filled.roi, undefined);
+
+  // Sniffed 4D NIfTI runs outrank output-suffix names (output maps are always 3D).
+  const suffixRun = file("func_x0.nii.gz");
+  const suffixMap = file("vol_pRF_x0.nii");
+  const mixedSuffix = sortFiles([suffixRun, suffixMap], {
+    niftiInfo: new Map([
+      [suffixRun, { kind: "run", header: runHeader }],
+      [suffixMap, { kind: "volume3d", header: runHeader }],
+    ]),
+  });
+  assert.deepEqual(mixedSuffix.filled.runs.map((f) => f.name), ["func_x0.nii.gz"]);
+  assert.deepEqual(mixedSuffix.filled.results.map((f) => f.name), ["vol_pRF_x0.nii"]);
 });

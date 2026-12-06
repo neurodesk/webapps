@@ -1,7 +1,8 @@
 // The input slots of a SamSrf session and how a dropped file finds its slot.
 // Pure: no DOM, so the rules are unit-tested under Node.
-import { compareRunNames, hemisphereOf, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
-import { isOutputGiftiName, resultPrefixOf } from "./results.js";
+import { compareRunNames, hemisphereOf, isNiftiFile, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+import { sameNiftiGrid } from "@neurodesk/samsrf/nifti";
+import { isOutputMapName, resultPrefixOf } from "./results.js";
 
 /** @typedef {'white' | 'pial' | 'inflated' | 'sphere' | 'mesh' | 'curv' | 'area'} SurfaceRole */
 /** @typedef {'runs' | 'apertures' | 'roi' | 'surfaces' | 'template' | 'seed' | 'subjectHrf' | 'model' | 'results'} Slot */
@@ -25,24 +26,45 @@ export function emptyInputs() {
 
 const FREESURFER_SURFACE = /(?:^|[._-])(white|pial|inflated|sphere|orig|smoothwm|midthickness)(?:\.surf)?(?:\.gii)?$/i;
 const MESH_GII = /\.surf\.gii$|(?:^|[._-])(white|pial|inflated|sphere|midthickness)(?:\.surf)?\.gii$/i;
+const APERTURE_HINT = /(?:^|[._-])(aps?|apertures?|stim|bars?|wedges?|rings?)(?:[._-]|$)/i;
+const MASK_HINT = /(?:^|[._-])(mask|roi|label|v1|v2|v3|v123|occ|cortex|brainmask|gm|grey|gray)(?:[._-]|$)/i;
+
+/** Whether the active inputs are volumetric NIfTI or cortical surface GIfTI. */
+export function inputSpace(inputs) {
+  if (inputs.runs?.some((file) => isNiftiFile(file.name))) return "volume";
+  if (!inputs.runs?.length && inputs.roi && isNiftiFile(inputs.roi.name)) return "volume";
+  return "surface";
+}
 
 /**
- * Where a file belongs, judged by its name the way SamSrf's own folders are laid
- * out: runs and templates are GIfTI data, surfaces are FreeSurfer files or GIfTI
- * meshes, labels are the ROI unless their name says seed.
+ * Where a file belongs, judged by its name and optional sniffed NIfTI header info
+ * (`{ kind: 'run' | 'volume3d', header, matchesRunGrid }`).
  * @returns {{ slot: Slot, role?: SurfaceRole } | null}
  */
-export function classifyFile(name) {
+export function classifyFile(name, niftiMeta = null) {
   const base = name.split("/").pop();
   if (/\.label$/i.test(base)) return { slot: /seed/i.test(base) ? "seed" : "roi" };
   if (isSubjectHrfFile(base)) return { slot: "subjectHrf" };
   if (/\.zip$/i.test(base) || /_lossless\.bin$/i.test(base) || /_provenance\.json$/i.test(base)) return { slot: "results" };
-  if (/\.(mat|gif)$|\.nii(\.gz)?$/i.test(base)) return { slot: "apertures" };
+  if (isNiftiFile(base)) {
+    // A sniffed 4D time-series header outranks output-suffix filenames (output maps are always 3D).
+    if (niftiMeta?.kind === "run") return { slot: "runs" };
+    if (isOutputMapName(base)) return { slot: "results" };
+    if (niftiMeta?.kind === "volume3d") {
+      if (APERTURE_HINT.test(base) && !MASK_HINT.test(base)) return { slot: "apertures" };
+      if (MASK_HINT.test(base) && !APERTURE_HINT.test(base)) return { slot: "roi" };
+      if (niftiMeta.matchesRunGrid) return { slot: "roi" };
+      return { slot: "apertures" };
+    }
+    if (MASK_HINT.test(base) && !APERTURE_HINT.test(base)) return { slot: "roi" };
+    return { slot: "apertures" };
+  }
+  if (/\.(mat|gif)$/i.test(base)) return { slot: "apertures" };
   if (/\.json$/i.test(base)) return { slot: "model" };
   if (/\.(curv|sulc)$/i.test(base)) return { slot: "surfaces", role: "curv" };
   if (/\.area$/i.test(base)) return { slot: "surfaces", role: "area" };
   if (/\.gii$/i.test(base)) {
-    if (isOutputGiftiName(base)) return { slot: "results" };
+    if (isOutputMapName(base)) return { slot: "results" };
     if (MESH_GII.test(base)) return { slot: "surfaces", role: surfaceRole(base) ?? "mesh" };
     if (/benson|template|atlas/i.test(base)) return { slot: "template" };
     return { slot: "runs" };
@@ -60,28 +82,56 @@ function surfaceRole(base) {
 }
 
 /** How the status bar names each slot that takes one file. */
-const SLOT_LABELS = { apertures: "apertures file", roi: "ROI label", template: "template map", seed: "seed label", subjectHrf: "subject HRF fit", model: "model JSON" };
+const SLOT_LABELS = { apertures: "apertures file", roi: "ROI mask or label", template: "template map", seed: "seed label", subjectHrf: "subject HRF fit", model: "model JSON" };
 
 /**
  * Sort files into slots. Returns the slots they fill and the names nothing took.
  * Runs use lexical name order (1, 10, 2), matching MATLAB dir.
+ * Pass optional `{ niftiInfo, runGrid, resultFileNames }` when NIfTI headers or provenance
+ * sidecars have been inspected so 4D runs, 3D ROI masks, 3D aperture movies, and custom
+ * result maps are routed accurately.
  */
-export function sortFiles(files) {
+export function sortFiles(files, { niftiInfo = null, runGrid = null, resultFileNames = null } = {}) {
   /** @type {Partial<Inputs> & { model?: File, results?: File[] }} */
   const filled = {};
   const ignored = [];
+  // Detect a 4D NIfTI run grid in this drop (if any) so grid-matched 3D NIfTIs route to ROI.
+  let effectiveRunGrid = runGrid;
+  if (niftiInfo) {
+    for (const file of files) {
+      if (resultFileNames?.has(file.name)) continue;
+      const info = niftiInfo.get(file);
+      if (info?.kind === "run" && info.header) {
+        effectiveRunGrid = info.header;
+        break;
+      }
+    }
+  }
+  const metaFor = (file) => {
+    const info = niftiInfo?.get(file);
+    if (!info) return null;
+    if (info.kind === "volume3d" && effectiveRunGrid && info.header) {
+      return { ...info, matchesRunGrid: sameNiftiGrid(info.header, effectiveRunGrid) };
+    }
+    return info;
+  };
+
   // Detect result prefixes first so a sidecar `*_model.json` dropped alongside results goes to
   // `filled.results` rather than colliding with a separate input model JSON.
   const resultPrefixes = new Set();
   for (const file of files) {
-    const target = classifyFile(file.webkitRelativePath || file.name);
+    const target = resultFileNames?.has(file.name)
+      ? { slot: "results" }
+      : classifyFile(file.webkitRelativePath || file.name, metaFor(file));
     if (target?.slot === "results") {
       const prefix = resultPrefixOf(file.name);
       if (prefix) resultPrefixes.add(prefix.replaceAll(" ", "_"));
     }
   }
   for (const file of files) {
-    const target = classifyFile(file.webkitRelativePath || file.name);
+    const target = resultFileNames?.has(file.name)
+      ? { slot: "results" }
+      : classifyFile(file.webkitRelativePath || file.name, metaFor(file));
     if (!target) {
       ignored.push(file.name);
     } else if (target.slot === "model" && resultPrefixes.size && file.name.endsWith("_model.json") && resultPrefixes.has(resultPrefixOf(file.name)?.replaceAll(" ", "_"))) {
@@ -101,6 +151,12 @@ export function sortFiles(files) {
     }
   }
   filled.runs?.sort(compareRunNames);
+  if (filled.runs?.length) {
+    const niftiRuns = filled.runs.filter((file) => isNiftiFile(file.name)).length;
+    if (niftiRuns > 0 && niftiRuns < filled.runs.length) {
+      throw new Error("Cannot mix volumetric NIfTI runs with surface GIfTI runs.");
+    }
+  }
   validateHemisphere(filled);
   return { filled, ignored };
 }
@@ -115,9 +171,11 @@ export function mergeInputs(inputs, filled) {
 }
 
 function validateHemisphere(inputs) {
+  const surfaceRuns = (inputs.runs ?? []).filter((file) => !isNiftiFile(file.name));
+  const surfaceRoi = inputs.roi && !isNiftiFile(inputs.roi.name) ? inputs.roi.name : null;
   return resolveHemisphere([
-    ...(inputs.runs ?? []).map(file => file.name),
-    inputs.roi?.name,
+    ...surfaceRuns.map(file => file.name),
+    surfaceRoi,
     inputs.seed?.name,
     inputs.template?.name,
     ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
@@ -136,6 +194,7 @@ export function scientificInputNames(analysis, model, inputs) {
 
 /** Resolved hemisphere of the active scientific inputs, or null if conflicting. */
 export function scientificHemisphere(analysis, model, inputs) {
+  if (inputSpace(inputs) === "volume") return "vol";
   try {
     return resolveHemisphere(scientificInputNames(analysis, model, inputs));
   } catch {
@@ -145,7 +204,7 @@ export function scientificHemisphere(analysis, model, inputs) {
 
 /** Non-null message when a display mesh names a known hemisphere opposite to the analysis. */
 export function previewHemisphereConflict(analysisHemisphere, surfaceFile) {
-  if (!surfaceFile || !analysisHemisphere || analysisHemisphere === "srf") return null;
+  if (!surfaceFile || !analysisHemisphere || analysisHemisphere === "srf" || analysisHemisphere === "vol") return null;
   const meshSide = hemisphereOf(surfaceFile.name);
   if (meshSide === "srf" || meshSide === analysisHemisphere) return null;
   return `Preview skipped: ${surfaceFile.name} is ${meshSide}, while the analysis is ${analysisHemisphere}.`;
@@ -162,17 +221,30 @@ export function displaySurface(surfaces) {
  */
 export function missingInputs(analysis, model, inputs) {
   const missing = [];
+  const space = inputSpace(inputs);
+  const niftiRunCount = inputs.runs.filter((file) => isNiftiFile(file.name)).length;
   if (!inputs.runs.length) missing.push("runs");
+  else if (niftiRunCount > 0 && niftiRunCount < inputs.runs.length) {
+    missing.push("runs of one format (all GIfTI or all NIfTI)");
+  }
+  if (space === "volume") {
+    if (analysis === "cf") missing.push("surface GIfTI runs (connective fields require cortical surface data)");
+    if (inputs.roi && !isNiftiFile(inputs.roi.name)) missing.push("a 3D NIfTI ROI mask (replace the .label ROI)");
+  } else if (inputs.roi && isNiftiFile(inputs.roi.name)) {
+    missing.push("a FreeSurfer .label ROI (replace the NIfTI ROI mask)");
+  }
   if (analysis === "cf") {
-    if (!inputs.template) missing.push("a template map");
-    if (!inputs.seed) missing.push("a seed label");
-    if (!inputs.surfaces.area) missing.push("a surface area file");
-    if (Number(model.Smoothing) > 0 && !inputs.surfaces.white) missing.push("a white surface");
+    if (space !== "volume") {
+      if (!inputs.template) missing.push("a template map");
+      if (!inputs.seed) missing.push("a seed label");
+      if (!inputs.surfaces.area) missing.push("a surface area file");
+      if (Number(model.Smoothing) > 0 && !inputs.surfaces.white) missing.push("a white surface");
+    }
   } else {
     if (!inputs.apertures) missing.push("apertures");
     if (isSubjectHrf(model.Hrf) && !inputs.subjectHrf) missing.push(`the subject HRF ${model.Hrf}.mat`);
   }
-  if (scientificHemisphere(analysis, model, inputs) === null) {
+  if (space !== "volume" && scientificHemisphere(analysis, model, inputs) === null) {
     missing.push("matching hemispheres (replace conflicting files or clear inputs)");
   }
   return missing;

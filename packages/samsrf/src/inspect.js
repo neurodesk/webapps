@@ -4,6 +4,7 @@
 import * as core from '../wasm/samsrf_wasm.js';
 import { Apertures } from '../wasm/samsrf_wasm.js';
 import { isSubjectHrf } from './inputs.js';
+import { indexToVoxel, sameNiftiGrid, spatialUnitToMm, voxelToMm } from './nifti.js';
 
 /** Default 2D spatial grid resolution (side x side) for pRF profile heatmaps. */
 const PROFILE_GRID_SIDE = 41;
@@ -319,6 +320,8 @@ export function createInspector(initialSpec, merged, meta = {}) {
   const arithmeticReference = meta.arithmeticReference ?? merged.arithmeticReference ?? model?.Arithmetic_Reference ?? 'current';
   const mapsPrecision = meta.mapsPrecision ?? 'float64';
   const hemisphere = meta.hemisphere ?? meta.options?.hemisphere ?? null;
+  const volume = meta.volume ?? merged.volume ?? initialSpec?.volume ?? null;
+  const space = meta.space ?? (volume || hemisphere === 'vol' ? 'volume' : 'surface');
 
   let parsed = null;
   if (analysis && model) {
@@ -530,12 +533,20 @@ export function createInspector(initialSpec, merged, meta = {}) {
         seedTemplate = templateReadout(seedVertex);
       }
     }
+    const ijk = volume?.dims ? indexToVoxel(vertex, volume.dims) : null;
+    const unitScale = spatialUnitToMm(volume?.xyztUnits);
+    const mm = ijk && volume?.affine
+      ? voxelToMm(ijk[0], ijk[1], ijk[2], volume.affine).map((coord) => coord * unitScale)
+      : null;
     return {
       vertex,
       matlabIndex: vertex + 1,
       analysed: analysedSet.has(vertex),
       analysis,
       hemisphere,
+      space,
+      ijk,
+      mm,
       values,
       raw: rawRows.size ? rawValues : null,
       hasImaginary: hasImaginaryAt(vertex),
@@ -1009,7 +1020,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
         savedR2,
         traceR2: null,
         parity: 'outside-roi',
-        note: 'Vertex is outside the analysed ROI; observed time series was not retained.',
+        note: `${space === 'volume' ? 'Voxel' : 'Vertex'} is outside the analysed ROI; observed time series was not retained.`,
       };
     }
     const observed = extractCourse(spec.data, idx, precision);
@@ -1043,7 +1054,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
       }
       const targetIdx = dataIndex.get(vertex);
       if (targetIdx === undefined) {
-        return { kind: 'unavailable', note: 'Vertex is outside the analysed ROI.' };
+        return { kind: 'unavailable', note: `${space === 'volume' ? 'Voxel' : 'Vertex'} is outside the analysed ROI.` };
       }
       const targetCourse = extractCourse(cfData, targetIdx, precision);
       const vx = valueAt('Vx', vertex);
@@ -1123,7 +1134,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
 
     return {
       kind: 'unavailable',
-      note: 'No 2D spatial profile available at this vertex.',
+      note: `No 2D spatial profile available at this ${space === 'volume' ? 'voxel' : 'vertex'}.`,
     };
   }
 
@@ -1158,8 +1169,14 @@ export function createInspector(initialSpec, merged, meta = {}) {
 
   function compareWith(other, rowName, { r2Threshold = 0.1, maxPoints = 4000, selectedVertex = null } = {}) {
     if (!other) throw new Error('A second result set is required for comparison.');
+    if (other.space && other.space !== space) {
+      throw new Error(`Cannot compare ${space} results with ${other.space} results.`);
+    }
+    if (volume && other.volume && !sameNiftiGrid(volume, other.volume)) {
+      throw new Error(`Cannot compare volumetric results on different grids (${volume.dims.join('x')} vs ${other.volume.dims.join('x')}) or affines.`);
+    }
     if (other.vertexCount !== vertices) {
-      throw new Error(`Cannot compare results with different vertex counts (${vertices} vs ${other.vertexCount}).`);
+      throw new Error(`Cannot compare results with different ${space === 'volume' ? 'voxel' : 'vertex'} counts (${vertices} vs ${other.vertexCount}).`);
     }
     if (hemisphere && other.hemisphere && hemisphere !== 'srf' && other.hemisphere !== 'srf' && hemisphere !== other.hemisphere) {
       throw new Error(`Cannot compare opposite hemispheres (${hemisphere} vs ${other.hemisphere}).`);
@@ -1215,6 +1232,8 @@ export function createInspector(initialSpec, merged, meta = {}) {
   return {
     analysis,
     hemisphere,
+    space,
+    volume,
     vertexCount: vertices,
     rawR2Name,
     hasTimeSeries: Boolean(spec?.data),

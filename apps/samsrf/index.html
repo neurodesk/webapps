@@ -154,8 +154,8 @@
           <div id="compareField"></div>
           <div class="nd-row">
             <div class="nd-field">
-              <label for="vertexInput">Vertex <small>0-based</small>
-                <span class="nd-info-icon" tabindex="0" aria-label="About vertex inspection">i<span class="nd-info-tooltip">Click a point on the 3D surface or enter a 0-based vertex index to plot observed vs. predicted time series and parameter profiles.</span></span>
+              <label for="vertexInput"><span id="vertexInputLabel">Vertex</span> <small>0-based</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About vertex and voxel inspection">i<span class="nd-info-tooltip">Click a point on the 3D surface or slice viewer, or enter a 0-based vertex or voxel index to plot observed vs. predicted time series and parameter profiles.</span></span>
               </label>
               <input id="vertexInput" type="number" min="0" step="1" disabled />
             </div>
@@ -171,7 +171,7 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Cortical surface viewer"></canvas>
+        <canvas id="gl1" aria-label="Cortical surface and volume viewer"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a SamSrf data folder anywhere, or choose an example.</p>
         <section id="inspectReport" class="nd-viewer-report" aria-label="SamSrf inspection plots" hidden></section>
       </div>
@@ -187,7 +187,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>SamSrf maps population receptive fields (pRFs) and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI time series: a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps on a cortical surface when one is loaded. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
+      <p>SamSrf maps population receptive fields (pRFs) on the cortical surface or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps on a cortical surface or in multiplanar volume slices. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
     </template>
     <template id="privacyContent"><p>Your data are processed in this browser and are never uploaded.</p></template>
 

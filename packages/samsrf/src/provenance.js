@@ -15,28 +15,36 @@ export function provenanceFileName(prefix) {
 }
 
 /**
- * The file name `exportGiis` writes for a map row (matching `exes/samsrf/core/src/export.rs`).
+ * The file name written for a map row (matching `exes/samsrf/core/src/export.rs`).
  * Derived polar/eccentricity keep `prefix` verbatim; raw map rows replace spaces across the whole name.
  */
+export function mapFileName(prefix, row, ext = 'gii') {
+  if (row === 'Polar') return `${prefix}_pol.${ext}`;
+  if (row === 'Eccentricity') return `${prefix}_ecc.${ext}`;
+  return `${prefix}_${row.toLowerCase()}.${ext}`.replaceAll(' ', '_');
+}
+
 export function giiMapFileName(prefix, row) {
-  if (row === 'Polar') return `${prefix}_pol.gii`;
-  if (row === 'Eccentricity') return `${prefix}_ecc.gii`;
-  return `${prefix}_${row.toLowerCase()}.gii`.replaceAll(' ', '_');
+  return mapFileName(prefix, row, 'gii');
+}
+
+export function niiMapFileName(prefix, row) {
+  return mapFileName(prefix, row, 'nii');
 }
 
 /**
- * Maps each exported SamSrf row (and derived Polar/Eccentricity) to its actual exported GIfTI filename,
+ * Maps each exported SamSrf row (and derived Polar/Eccentricity) to its actual exported filename,
  * in a deterministic order shared by the web app and CLI.
  */
-export function buildMapFiles(prefix, values, exportedFiles) {
+export function buildMapFiles(prefix, values, exportedFiles, ext = 'gii') {
   const exported = new Set(exportedFiles.map(({ name }) => name));
   const entries = [];
   for (const row of values) {
-    const file = giiMapFileName(prefix, row);
+    const file = mapFileName(prefix, row, ext);
     if (exported.has(file)) entries.push([row, file]);
   }
   for (const derived of ['Polar', 'Eccentricity']) {
-    const file = giiMapFileName(prefix, derived);
+    const file = mapFileName(prefix, derived, ext);
     if (exported.has(file)) entries.push([derived, file]);
   }
   return Object.fromEntries(entries);
@@ -85,6 +93,8 @@ export function buildAnalysisProvenance({
   outputs,
   lossless,
   subjectHrf = null,
+  space = null,
+  volume = null,
   wallTimeSeconds,
 }) {
   const record = {
@@ -111,6 +121,8 @@ export function buildAnalysisProvenance({
     outputs,
     lossless,
   };
+  if (space) record.space = space;
+  if (volume) record.volume = volume;
   if (subjectHrf) record.subjectHrf = subjectHrf;
   if (wallTimeSeconds !== undefined) record.wallTimeSeconds = wallTimeSeconds;
   return record;

@@ -1,10 +1,13 @@
 // File helpers for Node. Importing this module loads the WebAssembly synchronously.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isSubjectHrfFile, resolveHemisphere } from './inputs.js';
+import { gunzipSync } from 'node:zlib';
+import { isNiftiFile, isSubjectHrfFile, resolveHemisphere } from './inputs.js';
 import {
   RunAccumulator,
   initSync,
+  isGzipped,
+  preprocessNiftiRuns,
   readAnatomy,
   readApertures,
   readBensonTemplate,
@@ -12,6 +15,7 @@ import {
   readFreeSurferLabel,
   readFreeSurferSurface,
   readGiftiRun,
+  readNiftiMask,
   readOldSchoolHrf,
   subjectHrfKernel,
 } from './index.js';
@@ -47,6 +51,24 @@ export function readAperturesFile(path) {
     throw new Error(`${path}: apertures must be a .mat, .nii, .nii.gz or .gif file`);
   }
   return fromFile(path, (bytes) => readApertures(bytes, match[1]));
+}
+
+function readUncompressedFile(path) {
+  const bytes = readFileSync(path);
+  try {
+    return isGzipped(bytes) ? new Uint8Array(gunzipSync(bytes)) : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`, { cause: error });
+  }
+}
+
+export function readNiftiMaskFile(path) {
+  const bytes = readUncompressedFile(path);
+  try {
+    return readNiftiMask(bytes);
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`, { cause: error });
+  }
 }
 
 export function readLabelFile(path) {
@@ -119,6 +141,55 @@ export function readAnalysisInputs({
   precision = 'double',
   arithmeticReference = 'current',
 }) {
+  if (!runs?.length) throw new Error('readAnalysisInputs needs at least one run.');
+  const niftiRuns = runs.filter(isNiftiFile);
+  if (niftiRuns.length > 0 && niftiRuns.length < runs.length) {
+    throw new Error('Cannot mix volumetric NIfTI runs with surface GIfTI runs in one analysis.');
+  }
+  const volumetric = niftiRuns.length > 0;
+  if (volumetric) {
+    if (seed !== null || template !== null || white !== null || area !== null) {
+      throw new Error('Volumetric NIfTI runs support pRF and reverse correlation only; connective fields and surface geometry require GIfTI runs.');
+    }
+    if (roi !== null && !isNiftiFile(roi)) {
+      throw new Error(`${roi}: volumetric NIfTI runs require a 3D NIfTI ROI mask (.nii or .nii.gz), not a FreeSurfer label.`);
+    }
+    const side = resolveHemisphere([], { hemisphere: hemisphere ?? 'vol', required: false });
+    if (side !== 'vol') {
+      throw new Error(`Volumetric NIfTI runs use hemisphere "vol", not ${JSON.stringify(side)}.`);
+    }
+    const subjectHrfFit = subjectHrf === null ? null : readSubjectHrfFile(subjectHrf);
+    const mask = roi === null ? null : readNiftiMaskFile(roi);
+    const data = preprocessNiftiRuns(
+      runs.map((path) => () => readUncompressedFile(path)),
+      { mask, normalise, combine, noiseCeiling: true, arithmeticReference },
+    );
+    let serialised = null;
+    if (apertures !== null) {
+      const read = readAperturesFile(apertures);
+      serialised = read.serialize();
+      read.free();
+    }
+    return {
+      space: 'volume',
+      volume: data.volume,
+      roi: mask?.indices ?? null,
+      seed: null,
+      kept: data.kept,
+      data: { volumes: data.volumes, vertices: data.kept, courses: data.data, arithmeticReference: data.arithmeticReference },
+      noiseCeiling: data.noiseCeiling,
+      globalSignal: null,
+      apertures: serialised,
+      template: null,
+      area: null,
+      surface: null,
+      subjectHrf: subjectHrfFit,
+      totalVertices: data.totalVertices,
+    };
+  }
+  if (roi !== null && isNiftiFile(roi)) {
+    throw new Error(`${roi}: surface GIfTI runs require a FreeSurfer .label ROI, not a NIfTI mask.`);
+  }
   const side = resolveHemisphere([...runs, roi, seed, template, white, area], { hemisphere, required: template !== null });
   const subjectHrfFit = subjectHrf === null ? null : readSubjectHrfFile(subjectHrf);
   const roiVertices = roi === null ? null : readLabelFile(roi).vertices;
@@ -134,6 +205,8 @@ export function readAnalysisInputs({
   }
   const surface = white === null ? null : fromFile(white, readFreeSurferSurface);
   return {
+    space: 'surface',
+    volume: null,
     roi: roiVertices,
     seed: seedVertices,
     kept,

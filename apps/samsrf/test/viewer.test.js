@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 // Loads the WebAssembly module synchronously, so the engine's own init() has nothing to fetch.
 import "@neurodesk/samsrf/node";
 import { readMz3 } from "@neurodesk/webapp-components/file-io/mesh";
-import { createSurfaceViewer, nearestVertex, vertexHighlight } from "../src/viewer.js";
+import { createSurfaceViewer, mmToFlatVoxel, nearestVertex, vertexHighlight } from "../src/viewer.js";
+import { parseNiftiHeader, writeFloat32Nifti } from "../src/engine.js";
 import { freeSurferCurv, freeSurferSurface } from "../../../packages/samsrf/test/fixtures.js";
 
 const FACES = [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2];
@@ -32,11 +33,25 @@ function heldFile(bytes, name) {
  */
 class FakeNiiVue {
   meshes = [];
+  volumes = [];
   #held = new Map();
+  #listeners = new Map();
+  lastCrosshair = null;
+  lastVolumeUpdate = null;
+  model = {
+    mm2scene: ([x, y, z]) => [(x + 10) / 20, (y + 10) / 20, (z + 10) / 20],
+  };
   attachTo() {
     return Promise.resolve();
   }
   addColormap() {}
+  addEventListener(event, fn) {
+    if (!this.#listeners.has(event)) this.#listeners.set(event, new Set());
+    this.#listeners.get(event).add(fn);
+  }
+  emit(event, detail) {
+    for (const fn of this.#listeners.get(event) ?? []) fn({ detail });
+  }
   /** Hold the next read of the named file: resolves `reached` when a call waits on it. */
   hold(name) {
     let reached;
@@ -57,6 +72,33 @@ class FakeNiiVue {
   async removeAllMeshes() {
     this.meshes = [];
     await Promise.resolve();
+  }
+  async removeAllVolumes() {
+    this.volumes = [];
+    await Promise.resolve();
+  }
+  async loadVolumes(list) {
+    this.volumes = [];
+    for (const item of list) {
+      const bytes = await this.#read(item.url);
+      this.volumes.push({ name: item.name, options: item, bytes });
+    }
+    return this;
+  }
+  async addVolume(item) {
+    const bytes = await this.#read(item.url);
+    this.volumes.push({ name: item.name, options: item, bytes });
+    return this;
+  }
+  async removeVolume(index) {
+    this.volumes.splice(index, 1);
+  }
+  async setVolume(index, update) {
+    this.lastVolumeUpdate = { index, update };
+    if (this.volumes[index]) Object.assign(this.volumes[index].options, update);
+  }
+  setCrosshairPos(pos) {
+    this.lastCrosshair = pos;
   }
   async addMesh({ url, name }) {
     const { vertices } = await readMz3(await this.#read(url));
@@ -212,4 +254,81 @@ test("nearestVertex, vertexHighlight, and showMarker work cleanly on top of map 
   assert.deepEqual(shown(nv), [{ positions: INFLATED, layers: ["lh.curv", "map", "marker"] }]);
   await viewer.showMarker(null);
   assert.deepEqual(shown(nv), [{ positions: INFLATED, layers: ["lh.curv", "map"] }]);
+});
+
+test("volumetric mode renders viewer-safe overlay, syncs crosshair in world mm, maps oblique LAS mm coordinates, and guards surface/volume races", async () => {
+  // Genuinely oblique LAS rotation (30 deg rotation in the x-y plane, LAS x-flip).
+  const cos = Math.cos(Math.PI / 6);
+  const sin = Math.sin(Math.PI / 6);
+  const volumeDesc = {
+    dims: [3, 2, 2],
+    pixDims: [2, 2, 3],
+    affine: [
+      [-2 * cos, -2 * sin, 0, 10],
+      [-2 * sin, 2 * cos, 0, -4],
+      [0, 0, 3, 2],
+      [0, 0, 0, 1],
+    ],
+    sformCode: 1,
+    qformCode: 2, // higher qform code in source header; viewerSafe overlay must force qform_code=0
+    xyztUnits: 2,
+  };
+  // Voxel (2, 1, 1) -> flat index 2 + 3 * (1 + 2 * 1) = 11.
+  const expectedMm = [
+    -2 * cos * 2 - 2 * sin * 1 + 10,
+    -2 * sin * 2 + 2 * cos * 1 - 4,
+    5,
+  ];
+  assert.equal(mmToFlatVoxel(expectedMm, volumeDesc), 11);
+  assert.equal(mmToFlatVoxel([99, 99, 99], volumeDesc), null);
+
+  const nv = new FakeNiiVue();
+  const viewer = createSurfaceViewer("gl1", nv);
+  const picked = [];
+  viewer.onVertexPick((v) => picked.push(v));
+
+  const bgBytes = writeFloat32Nifti(new Float32Array(12).fill(1), volumeDesc, { viewerSafe: true });
+  assert.equal(await viewer.showVolume(bgBytes, "vol_mean.nii", volumeDesc, "multiplanar"), true);
+  assert.equal(viewer.hasVolume, true);
+  assert.equal(viewer.hasScene, true);
+  assert.equal(viewer.vertexCount, 12);
+  assert.equal(nv.volumes.length, 1);
+
+  await viewer.showMap(new Float32Array(12).fill(1.5), "polar", 0.75);
+  assert.equal(nv.volumes.length, 2);
+  assert.equal(nv.volumes[1].options.isNearestInterpolation, true);
+  assert.equal(nv.volumes[1].options.opacity, 0.75);
+  // Overlay NIfTI header must be viewer-safe (qform_code=0, sform_code=1).
+  const overlayHdr = parseNiftiHeader(nv.volumes[1].bytes);
+  assert.equal(overlayHdr.qformCode, 0);
+  assert.equal(overlayHdr.sformCode, 1);
+
+  await viewer.setOpacity(0.4);
+  assert.deepEqual(nv.lastVolumeUpdate, { index: 1, update: { opacity: 0.4 } });
+
+  // NiiVue 1.0 setCrosshairPos receives world mm coordinates directly (not scene fractions).
+  await viewer.showMarker(11);
+  assert.equal(nv.lastCrosshair.length, 3);
+  for (let axis = 0; axis < 3; axis += 1) {
+    assert.ok(Math.abs(nv.lastCrosshair[axis] - expectedMm[axis]) < 1e-9);
+  }
+
+  nv.emit("locationChange", { mm: expectedMm });
+  assert.deepEqual(picked, [11]);
+
+  // An older held surface read must NOT overwrite a newer committed volume.
+  const staleSurface = heldFile(freeSurferSurface(INFLATED, FACES), "lh.inflated");
+  const oldSurfaceLoad = viewer.showSurface(staleSurface.file, null);
+  const newerVolumeLoad = viewer.showVolume(bgBytes, "vol_mean.nii", volumeDesc, "multiplanar");
+  staleSurface.release();
+  assert.deepEqual(await Promise.all([oldSurfaceLoad, newerVolumeLoad]), [false, true]);
+  assert.equal(viewer.hasVolume, true);
+  assert.equal(viewer.hasSurface, false);
+  assert.equal(nv.volumes.length, 1);
+  assert.equal(nv.meshes.length, 0);
+
+  viewer.setView("axial");
+  await viewer.showVolume(null);
+  assert.equal(viewer.hasVolume, false);
+  assert.equal(nv.volumes.length, 0);
 });
