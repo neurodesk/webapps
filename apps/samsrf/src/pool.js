@@ -55,7 +55,12 @@ export function runAnalysis(inputs, { signal, onProgress, onLog, workers = worke
         event.preventDefault?.();
         fail(new Error(event.message || "A SamSrf worker failed."));
       };
-      worker.postMessage(message.body);
+      worker.onmessageerror = () => fail(new Error("A SamSrf worker returned an unreadable message."));
+      try {
+        worker.postMessage(message.body);
+      } catch (error) {
+        fail(error);
+      }
     });
 
     const run = async () => {
@@ -96,9 +101,45 @@ export function runAnalysis(inputs, { signal, onProgress, onLog, workers = worke
       onProgress?.(1 - MERGE, "Writing maps…");
       const result = await request(first, { body: { type: "merge", shards } });
       onProgress?.(1, "Maps ready");
-      return result;
+      return { ...result, spec: job.spec };
     };
     run().then((result) => finish(null, result), (error) => finish(error));
+  });
+}
+
+/**
+ * Prepares the inspection spec (preprocessed runs + apertures or seed/template) in a dedicated
+ * module worker without running the pRF search space. Cancelling terminates the worker.
+ */
+export function prepareInspection(inputs, { signal, createWorker = defaultWorker } = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const worker = createWorker();
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", abort);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const abort = () => finish(signal.reason ?? new DOMException("Inspection preparation cancelled", "AbortError"));
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      if (data.type === "error") finish(new Error(data.message));
+      else if (data.type === "done") finish(null, data.value);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault?.();
+      finish(new Error(event.message || "A SamSrf worker failed."));
+    };
+    worker.onmessageerror = () => finish(new Error("A SamSrf worker returned an unreadable message."));
+    try {
+      worker.postMessage({ type: "prepareInspect", inputs });
+    } catch (error) {
+      finish(error);
+    }
   });
 }
 

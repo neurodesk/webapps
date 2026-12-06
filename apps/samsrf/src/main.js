@@ -15,7 +15,7 @@ import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP } from "./config.js";
-import { ENGINE } from "./engine.js";
+import { createInspector, ENGINE, formatTimecourseCsv } from "./engine.js";
 import {
   ARITHMETIC_REFERENCES,
   arithmeticReference,
@@ -26,8 +26,10 @@ import {
   provenanceFileName,
   serializeModelJson,
 } from "@neurodesk/samsrf";
-import { runAnalysis, workerCount } from "./pool.js";
+import { prepareInspection, runAnalysis, workerCount } from "./pool.js";
 import { createSurfaceViewer } from "./viewer.js";
+import { createInspectView } from "./inspect-view.js";
+import { loadSavedResultEntries } from "./results.js";
 import {
   ANALYSES,
   DEFAULT_SETTINGS,
@@ -92,6 +94,7 @@ const toolbar = createViewerToolbar({
     { id: "lateral", label: "Lateral" },
     { id: "posterior", label: "Posterior" },
     { id: "ventral", label: "Ventral" },
+    { id: "inspect", label: "Inspect" },
   ],
   window: false,
   overlay: false,
@@ -112,9 +115,17 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const viewer = createSurfaceViewer("gl1");
 let view = "medial";
+let activeTab = "medial";
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  view = detail.value;
-  viewer.setView(view, hemisphere());
+  activeTab = detail.value;
+  const inspecting = activeTab === "inspect";
+  $("inspectReport").hidden = !inspecting;
+  if (inspecting) {
+    renderInspect();
+  } else {
+    view = activeTab;
+    viewer.setView(view, hemisphere());
+  }
 });
 
 function status(message, { error = false, channel = "technical" } = {}) {
@@ -132,8 +143,21 @@ let inputGeneration = 0;
 let model = buildModel("example-gaussian");
 let modelFromPreset = true;
 let editableScalingFactor = DEFAULT_SETTINGS.scalingFactor;
-/** The finished analysis: its maps by name, its files, and the map on screen. */
+/** The finished or loaded analysis: its maps by name, its files, and the map on screen. */
 let result = null;
+/** Active scientific inspector over `result`, optional second inspector for comparisons. */
+let inspector = null;
+let compareInspector = null;
+let compareLabel = null;
+let selectedVertex = null;
+let inspectComparison = "visual-field";
+let inspectCompareMap = null;
+let lastTimecourse = null;
+let inspectPrepController = null;
+let inspectGeneration = 0;
+let resultsLoadSeq = 0;
+let compareLoadSeq = 0;
+let inspectDirty = true;
 /** The load or run in progress, cancelled by the status bar's ×. */
 let busy = null;
 let shownSurface = { mesh: null, curv: null };
@@ -168,6 +192,8 @@ const fields = {
   white: field("white", { kind: "surface", multiple: false, text: "Drop the white surface (for Smoothing)", label: "Choose the white surface for smoothing" }),
   subjectHrf: field("subjectHrf", { kind: "metadata", accept: ".mat", text: "Drop the subject HRF fit (hrf_*.mat)", label: "Choose the subject's HRF fit (hrf_*.mat)" }),
   model: field("model", { kind: "model", accept: ".json", text: "Load a model JSON", label: "Choose a SamSrf model JSON file" }),
+  results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless or GIfTI maps)" }),
+  compare: field("compare", { kind: "dataset", multiple: true, text: "Compare with second results (optional)", label: "Choose a second SamSrf result set to compare" }),
 };
 const FIELD_TEXT = Object.fromEntries(Object.entries(fields).map(([slot, element]) => [slot, element.getAttribute("text")]));
 
@@ -206,6 +232,47 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
     if (only === "subjectHrf" && classifyFile(files[0].name)?.slot !== "subjectHrf") throw new Error(`${files[0].name}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
     await setInputs(mergeInputs(inputs, { [only]: only === "runs" ? [...files].sort(compareRunNames) : files[0] }));
   } else {
+    if (filled.results?.length) {
+      const resultFiles = [...filled.results];
+      // If a provenance file names custom-parameter GIfTI maps, move them from `runs` into `results`.
+      const provFile = resultFiles.find((file) => /_provenance\.json$/i.test(file.name));
+      if (provFile && filled.runs?.length) {
+        try {
+          const prov = JSON.parse(await provFile.text());
+          const mapNames = new Set(Object.values(prov?.mapFiles ?? {}));
+          if (mapNames.size) {
+            const keptRuns = [];
+            for (const run of filled.runs) {
+              if (mapNames.has(run.name)) resultFiles.push(run);
+              else keptRuns.push(run);
+            }
+            if (keptRuns.length) filled.runs = keptRuns;
+            else delete filled.runs;
+          }
+        } catch {
+          // Malformed provenance JSON is reported by loadSavedResultsFiles.
+        }
+      }
+      if (generation !== inputGeneration || busy) return;
+      const remaining = Object.fromEntries(Object.entries(filled).filter(([slot]) => slot !== "results" && slot !== "model"));
+      const hasOtherInputs = Object.keys(remaining).length > 0 || Boolean(filled.model);
+      if (hasOtherInputs) {
+        if (filled.model) await loadModelFile(filled.model, generation);
+        if (generation !== inputGeneration || busy) return;
+        if (Object.keys(remaining).length) await setInputs(mergeInputs(inputs, remaining));
+        if (generation !== inputGeneration || busy) return;
+        try {
+          await loadSavedResultsFiles(resultFiles, generation);
+        } catch (error) {
+          if (generation === inputGeneration) status(error.message, { error: true });
+        }
+      } else {
+        await loadSavedResultsFiles(resultFiles, generation);
+      }
+      if (generation !== inputGeneration || busy) return;
+      if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
+      return;
+    }
     if (filled.model) await loadModelFile(filled.model, generation);
     if (generation !== inputGeneration || busy) return;
     await setInputs(mergeInputs(inputs, filled));
@@ -214,17 +281,18 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
 }
 
 function previewProblem() {
-  if (!result || !viewer.hasSurface) return null;
-  const hemiConflict = previewHemisphereConflict(result.hemisphere, shownSurface.mesh);
+  const committedMesh = viewer.surfaceFile;
+  if (!result || !committedMesh) return null;
+  const hemiConflict = previewHemisphereConflict(result.hemisphere, committedMesh);
   if (hemiConflict) return hemiConflict;
   if (viewer.vertexCount !== result.vertexCount) {
-    return `The maps have ${result.vertexCount} vertices but ${shownSurface.mesh?.name ?? "the surface"} has ${viewer.vertexCount}.`;
+    return `The maps have ${result.vertexCount} vertices but ${committedMesh.name} has ${viewer.vertexCount}.`;
   }
   return null;
 }
 
 function canViewResult() {
-  return Boolean(result && viewer.hasSurface && !previewProblem());
+  return Boolean(result && viewer.surfaceFile && !previewProblem());
 }
 
 async function setInputs(next) {
@@ -236,12 +304,13 @@ async function setInputs(next) {
   const normalise = $("normalise").checked;
   const average = $("combine").value === "average";
   const keepResult = Boolean(result)
-    && result.analysis === kind
-    && result.normalise === normalise
-    && result.average === average
-    && JSON.stringify(result.model) === JSON.stringify(model)
-    && sameScientificInputs(previous, next, kind, model)
-    && scientificHemisphere(kind, model, next) !== null;
+    && (result.source === "loaded"
+      || (result.analysis === kind
+        && result.normalise === normalise
+        && result.average === average
+        && JSON.stringify(result.model) === JSON.stringify(model)
+        && sameScientificInputs(previous, next, kind, model)
+        && scientificHemisphere(kind, model, next) !== null));
   if (!keepResult) clearResult();
   renderInputs();
   const mesh = displaySurface(inputs.surfaces);
@@ -261,6 +330,9 @@ async function setInputs(next) {
       surfaceError = `The surface could not be shown: ${error.message}`;
     }
   }
+  const scientificChanged = result?.source === "loaded"
+    ? !sameScientificInputs(previous, next, result.analysis, result.model ?? model)
+    : !sameScientificInputs(previous, next, kind, model);
   if (keepResult && result) {
     renderResult();
     const mismatch = !surfaceError ? previewProblem() : null;
@@ -276,6 +348,14 @@ async function setInputs(next) {
           $("location").textContent = "";
           surfaceError = `The map could not be shown on ${mesh?.name ?? "the surface"}: ${error.message}`;
         }
+      }
+    }
+    if (result.source === "loaded" && scientificChanged) {
+      inspectPrepController?.abort();
+      if (inputs.runs.length) {
+        void attachTimeSeriesToLoadedResult();
+      } else {
+        void revertLoadedInspectorToMapsOnly(result);
       }
     }
   } else if (!surfaceError && mesh) {
@@ -305,12 +385,30 @@ fields.model.onFiles((filesPromise) => {
     if (generation === inputGeneration) status(error.message, { error: true });
   });
 });
+fields.results.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  void filesPromise.then((files) => loadSavedResultsFiles(files, generation)).catch((error) => {
+    if (generation === inputGeneration) status(error.message, { error: true });
+  });
+});
+fields.compare.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  void filesPromise.then((files) => loadCompareResultsFiles(files, generation)).catch((error) => {
+    if (generation === inputGeneration) status(error.message, { error: true });
+  });
+});
 $("clearInputs").addEventListener("click", () => {
   inputGeneration += 1;
   exampleControl.reset();
+  clearCompareInspector();
+  clearResult();
   for (const field of Object.values(fields)) {
     field.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], cancelPending: true } }));
   }
+  fields.results.setText(FIELD_TEXT.results);
+  fields.results.setHasFiles(false);
+  fields.compare.setText(FIELD_TEXT.compare);
+  fields.compare.setHasFiles(false);
   void setInputs(emptyInputs()).catch(report);
 });
 
@@ -393,7 +491,7 @@ function renderModel() {
 
 function editModel(change) {
   model = change(model);
-  clearResult();
+  if (result?.source !== "loaded") clearResult();
   renderModel();
 }
 
@@ -408,16 +506,28 @@ async function loadModelFile(file, generation = inputGeneration) {
 
 $("analysis").addEventListener("change", () => {
   fillPresets();
-  clearResult();
+  if (result?.source !== "loaded") clearResult();
   resetModel();
   status(`${ANALYSES[analysis()].label} selected`);
 });
 $("preset").addEventListener("change", () => {
-  clearResult();
+  if (result?.source !== "loaded") clearResult();
   resetModel();
 });
-$("combine").addEventListener("change", () => clearResult());
-$("normalise").addEventListener("change", () => clearResult());
+$("combine").addEventListener("change", () => {
+  if (result?.source === "loaded") {
+    if (inputs.runs.length && !result.provenance?.options?.combine) void attachTimeSeriesToLoadedResult();
+  } else {
+    clearResult();
+  }
+});
+$("normalise").addEventListener("change", () => {
+  if (result?.source === "loaded") {
+    if (inputs.runs.length && !result.provenance?.options?.normalise) void attachTimeSeriesToLoadedResult();
+  } else {
+    clearResult();
+  }
+});
 $("tr").addEventListener("change", () => editModel((current) => ({ ...current, TR: settings().tr })));
 $("scalingFactor").addEventListener("change", () => editModel(current => changeScalingFactor(current, settings().scalingFactor, modelFromPreset ? presetId() : null)));
 $("hrf").addEventListener("change", () => editModel((current) => ({ ...current, Hrf: $("hrf").value === "subject" ? subjectHrfName(inputs.subjectHrf.name) : hrfModel($("hrf").value) })));
@@ -469,14 +579,322 @@ const results = createResultList({
   },
 });
 
+function clearInspector() {
+  inspectGeneration += 1;
+  inspectPrepController?.abort();
+  inspectPrepController = null;
+  inspector?.free();
+  inspector = null;
+  selectedVertex = null;
+  lastTimecourse = null;
+  $("vertexInput").value = "";
+  $("vertexInput").disabled = true;
+  $("peakVertexBtn").disabled = true;
+  $("openInspectBtn").disabled = true;
+  void viewer.showMarker(null);
+  renderInspect();
+}
+
+function clearCompareInspector() {
+  compareLoadSeq += 1;
+  compareInspector?.free();
+  compareInspector = null;
+  compareLabel = null;
+  if (inspectComparison === "compare-results") inspectComparison = "visual-field";
+  renderInspect();
+}
+
 function clearResult() {
-  if (!result) return;
+  resultsLoadSeq += 1;
+  if (!result && !inspector) return;
   result = null;
   results.render({});
   $("downloadAll").disabled = true;
   $("location").textContent = "";
+  clearInspector();
   updateEmptyState();
   void viewer.showMap(null);
+}
+
+const inspectView = createInspectView($("inspectReport"), {
+  onVertexChange: (vertex) => selectVertex(vertex),
+  onPeakClick: () => selectPeakVertex(),
+  onComparisonChange: (value) => {
+    inspectComparison = value;
+    renderInspect();
+  },
+  onCompareMapChange: (value) => {
+    inspectCompareMap = value;
+    renderInspect();
+  },
+  onDownloadCsv: () => {
+    if (!lastTimecourse?.observed || !result) return;
+    const csv = formatTimecourseCsv(lastTimecourse);
+    downloadFile(new File([csv], `${result.outName}_v${lastTimecourse.vertex}_timeseries.csv`, { type: "text/csv" }));
+  },
+});
+
+function renderInspect({ force = false } = {}) {
+  if (!force && activeTab !== "inspect") {
+    inspectDirty = true;
+    return;
+  }
+  inspectDirty = false;
+  try {
+    lastTimecourse = inspectView.render({
+      inspector,
+      compareInspector,
+      compareLabel,
+      outName: result?.outName ?? "",
+      vertex: selectedVertex ?? 0,
+      r2Threshold: Number(threshold.value),
+      comparison: inspectComparison,
+      compareMap: inspectCompareMap,
+    });
+  } catch (error) {
+    lastTimecourse = null;
+    log.log(`Inspection render failed: ${error.message}`, "error", "technical");
+  }
+}
+
+function selectVertex(vertex, { reportToLocation = false } = {}) {
+  if (!inspector) return;
+  const clamped = Math.max(0, Math.min(inspector.vertexCount - 1, Math.trunc(vertex)));
+  selectedVertex = clamped;
+  $("vertexInput").value = String(clamped);
+  if (canViewResult()) void viewer.showMarker(clamped);
+  if (reportToLocation) {
+    const params = inspector.parameters(clamped);
+    const r2Val = inspector.rawR2Name ? params.values[inspector.rawR2Name] : NaN;
+    const r2Text = Number.isFinite(r2Val) ? r2Val.toFixed(3) : "—";
+    $("location").textContent = `Vertex ${clamped} (MATLAB #${params.matlabIndex})${inspector.rawR2Name ? ` · R² = ${r2Text}` : ""}${Number.isFinite(params.values.Polar) ? ` · Polar ${params.values.Polar.toFixed(1)}°` : ""}${Number.isFinite(params.values.Eccentricity) ? ` · Ecc ${params.values.Eccentricity.toFixed(2)}°` : ""}`;
+  }
+  renderInspect();
+}
+
+function selectPeakVertex() {
+  if (!inspector) return;
+  const peak = inspector.peakVertex();
+  selectVertex(peak ? peak.vertex : 0, { reportToLocation: activeTab !== "inspect" });
+}
+
+$("vertexInput").addEventListener("change", () => {
+  const value = Number.parseInt($("vertexInput").value, 10);
+  if (Number.isInteger(value) && value >= 0) selectVertex(value, { reportToLocation: activeTab !== "inspect" });
+});
+$("peakVertexBtn").addEventListener("click", () => selectPeakVertex());
+$("openInspectBtn").addEventListener("click", () => {
+  toolbar.querySelector('[data-view="inspect"]')?.click();
+});
+viewer.onVertexPick((vertex) => {
+  if (!inspector || !canViewResult()) return;
+  selectVertex(vertex, { reportToLocation: true });
+});
+
+async function activateInspector(spec, merged, meta) {
+  const gen = ++inspectGeneration;
+  let nextInspector;
+  try {
+    nextInspector = await createInspector(spec, merged, meta);
+  } catch (error) {
+    log.log(`Inspector could not be initialised: ${error.message}`, "error", "technical");
+    return false;
+  }
+  if (gen !== inspectGeneration) {
+    nextInspector.free();
+    return false;
+  }
+  inspector?.free();
+  inspector = nextInspector;
+  $("vertexInput").disabled = false;
+  $("vertexInput").max = String(inspector.vertexCount - 1);
+  $("peakVertexBtn").disabled = false;
+  $("openInspectBtn").disabled = false;
+  const peak = inspector.peakVertex();
+  const initialVertex = selectedVertex !== null && selectedVertex < inspector.vertexCount
+    ? selectedVertex
+    : (peak ? peak.vertex : 0);
+  selectVertex(initialVertex);
+  return true;
+}
+
+function loadedInspectorMeta(targetResult) {
+  return {
+    analysis: targetResult.analysis,
+    model: targetResult.model,
+    hemisphere: targetResult.hemisphere,
+    exportConvention: targetResult.exportConvention,
+    precision: targetResult.precision,
+    arithmeticReference: targetResult.arithmeticReference,
+    subjectHrf: targetResult.provenance?.subjectHrf ?? null,
+    mapsPrecision: targetResult.mapsPrecision,
+  };
+}
+
+async function revertLoadedInspectorToMapsOnly(targetResult) {
+  if (result !== targetResult) return;
+  await activateInspector(null, targetResult.merged, loadedInspectorMeta(targetResult));
+}
+
+async function attachTimeSeriesToLoadedResult() {
+  if (!result || result.source !== "loaded" || !inputs.runs.length) return;
+  const targetResult = result;
+  if (!targetResult.model) {
+    await revertLoadedInspectorToMapsOnly(targetResult);
+    status(`Loaded ${targetResult.outName} has no model JSON; cannot replay predicted time series.`, { error: true, channel: "analysis" });
+    return;
+  }
+  inspectPrepController?.abort();
+  const controller = new AbortController();
+  inspectPrepController = controller;
+  const kind = targetResult.analysis;
+  const opts = targetResult.provenance?.options ?? {};
+  const normalise = opts.normalise ? opts.normalise !== "none" : $("normalise").checked;
+  const average = opts.combine ? opts.combine === "average" : $("combine").value === "average";
+  if (!busy) {
+    progress.begin("Attaching time series…");
+    progress.setProgress(0.2, "Preprocessing runs for Inspect…");
+  }
+  try {
+    const jobData = await jobInputs(kind, targetResult.model, { ...inputs, runs: [...inputs.runs], surfaces: { ...inputs.surfaces } }, normalise, average);
+    controller.signal.throwIfAborted();
+    const { spec, hemisphere: runHemi } = await prepareInspection(jobData, { signal: controller.signal });
+    controller.signal.throwIfAborted();
+    if (result !== targetResult) return;
+    if (spec.totalVertices !== targetResult.vertexCount) {
+      await revertLoadedInspectorToMapsOnly(targetResult);
+      if (!busy) progress.reset();
+      status(`Runs have ${spec.totalVertices} vertices, but ${targetResult.outName} has ${targetResult.vertexCount}.`, { error: true, channel: "analysis" });
+      return;
+    }
+    if (runHemi && runHemi !== "srf" && targetResult.hemisphere && targetResult.hemisphere !== "srf" && runHemi !== targetResult.hemisphere) {
+      await revertLoadedInspectorToMapsOnly(targetResult);
+      if (!busy) progress.reset();
+      status(`Runs are ${runHemi}, but ${targetResult.outName} is ${targetResult.hemisphere}; time series not attached.`, { error: true, channel: "analysis" });
+      return;
+    }
+    await activateInspector(spec, targetResult.merged, loadedInspectorMeta(targetResult));
+    if (result !== targetResult) return;
+    if (!busy) progress.end(`Time series attached to ${targetResult.outName}`);
+    status(`Attached time series to ${targetResult.outName} for inspection`, { channel: "analysis" });
+  } catch (error) {
+    if (!busy) progress.reset();
+    if (error.name !== "AbortError") {
+      if (result === targetResult) await revertLoadedInspectorToMapsOnly(targetResult);
+      status(`Time-series attachment skipped: ${error.message}`, { error: true, channel: "analysis" });
+    }
+  } finally {
+    if (inspectPrepController === controller) inspectPrepController = null;
+  }
+}
+
+async function loadSavedResultsFiles(files, generation = inputGeneration) {
+  if (!files?.length || generation !== inputGeneration || busy) return;
+  const seq = ++resultsLoadSeq;
+  const stale = () => seq !== resultsLoadSeq || generation !== inputGeneration || Boolean(busy);
+  const entries = await Promise.all(files.map(named));
+  if (stale()) return;
+  const loaded = await loadSavedResultEntries(entries);
+  if (stale()) return;
+  // Clear prior state without invalidating this load's own sequence token.
+  inspectPrepController?.abort();
+  inspectPrepController = null;
+  inspector?.free();
+  inspector = null;
+  selectedVertex = null;
+  lastTimecourse = null;
+  void viewer.showMarker(null);
+  void viewer.showMap(null);
+  const downloadableFiles = loaded.entries.map(({ name, bytes }) => new File([bytes], name, {
+    type: name.endsWith(".json") ? "application/json" : "application/octet-stream",
+  }));
+  const committedResult = {
+    analysis: loaded.analysis,
+    hemisphere: loaded.hemisphere,
+    normalise: loaded.provenance?.options?.normalise ? loaded.provenance.options.normalise !== "none" : true,
+    average: loaded.provenance?.options?.combine ? loaded.provenance.options.combine === "average" : true,
+    outName: loaded.outName,
+    arithmeticReference: loaded.arithmeticReference,
+    exportConvention: loaded.exportConvention,
+    precision: loaded.precision,
+    mapsPrecision: loaded.mapsPrecision,
+    integrityVerified: loaded.integrityVerified,
+    model: loaded.model,
+    provenance: loaded.provenance,
+    merged: loaded.merged,
+    vertexCount: loaded.vertexCount,
+    files: downloadableFiles,
+    lossless: loaded.lossless ?? { file: null, sha256: null },
+    modelFile: loaded.modelFile,
+    provenanceFile: loaded.provenanceFile,
+    maps: loaded.maps,
+    mapOf: loaded.mapOf,
+    r2: loaded.r2,
+    shown: null,
+    source: "loaded",
+  };
+  result = committedResult;
+  // Sync method selector so CF seed/template inputs are immediately visible when inspecting saved CF outputs.
+  if (loaded.analysis && $("analysis").value !== loaded.analysis) {
+    $("analysis").value = loaded.analysis;
+    fillPresets();
+    renderModel();
+  }
+  fields.results.setText(loaded.outName);
+  fields.results.setHasFiles(true);
+  renderResult();
+  updateEmptyState();
+  $("outputSection").open = true;
+  $("inspectSection").open = true;
+  const activated = await activateInspector(null, loaded.merged, loadedInspectorMeta(committedResult));
+  if (!activated || stale() || result !== committedResult) return;
+  const firstMap = mapOrder([...committedResult.mapOf.values()])[0];
+  const first = [...committedResult.mapOf].find(([, name]) => name === firstMap)?.[0];
+  if (canViewResult() && first) {
+    try {
+      await showMap(first);
+    } catch (error) {
+      log.log(`Preview unavailable: ${error.message}`, "error", "technical");
+    }
+  } else {
+    toolbar.querySelector('[data-view="inspect"]')?.click();
+  }
+  if (stale() || result !== committedResult) return;
+  const integrityNote = loaded.integrityVerified === false ? " · checksum unverified (Web Crypto unavailable)" : "";
+  status(`Loaded ${loaded.outName} (${loaded.mapsPrecision === "float64" ? "lossless" : "GIfTI"} results${integrityNote})`, { channel: "analysis" });
+  if (inputs.runs.length) void attachTimeSeriesToLoadedResult();
+}
+
+async function loadCompareResultsFiles(files, generation = inputGeneration) {
+  if (!files?.length || generation !== inputGeneration || busy) return;
+  const seq = ++compareLoadSeq;
+  const stale = () => seq !== compareLoadSeq || generation !== inputGeneration || Boolean(busy);
+  const entries = await Promise.all(files.map(named));
+  if (stale()) return;
+  const loaded = await loadSavedResultEntries(entries);
+  if (stale()) return;
+  const nextCompare = await createInspector(null, loaded.merged, {
+    analysis: loaded.analysis,
+    model: loaded.model,
+    hemisphere: loaded.hemisphere,
+    exportConvention: loaded.exportConvention,
+    precision: loaded.precision,
+    arithmeticReference: loaded.arithmeticReference,
+    mapsPrecision: loaded.mapsPrecision,
+  });
+  if (stale()) {
+    nextCompare.free();
+    return;
+  }
+  compareInspector?.free();
+  compareInspector = nextCompare;
+  compareLabel = loaded.outName;
+  inspectComparison = "compare-results";
+  fields.compare.setText(loaded.outName);
+  fields.compare.setHasFiles(true);
+  renderInspect();
+  if (activeTab !== "inspect") toolbar.querySelector('[data-view="inspect"]')?.click();
+  status(`Loaded comparison results ${loaded.outName}`, { channel: "analysis" });
 }
 
 function r2Values() {
@@ -495,8 +913,9 @@ function showMap(stage = result?.shown) {
     const values = result.maps.get(name);
     const r2 = r2Values();
     const level = Number(threshold.value);
-    const style = mapStyle(name, values, { r2, threshold: level, scalingFactor: model.Scaling_Factor });
+    const style = mapStyle(name, values, { r2, threshold: level, scalingFactor: result.model?.Scaling_Factor ?? model.Scaling_Factor });
     await viewer.showMap(encodeOverlay(values, r2, level, style.window), style.colormap, Number(opacity.value));
+    if (selectedVertex !== null && canViewResult()) await viewer.showMarker(selectedVertex);
     const [low, high] = style.window.map((value) => Number(value.toPrecision(3)));
     $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(r2, level)} vertices with R² > ${level.toFixed(2)}`;
   });
@@ -509,7 +928,10 @@ let pendingDraw = 0;
 threshold.addEventListener("input", () => {
   thresholdValue.textContent = Number(threshold.value).toFixed(2);
   cancelAnimationFrame(pendingDraw);
-  pendingDraw = requestAnimationFrame(() => void showMap().catch((error) => status(error.message, { error: true })));
+  pendingDraw = requestAnimationFrame(() => {
+    void showMap().catch((error) => status(error.message, { error: true }));
+    if (activeTab === "inspect") renderInspect();
+  });
 });
 opacity.addEventListener("input", () => void viewer.setOpacity(Number(opacity.value)));
 
@@ -660,7 +1082,12 @@ async function runSelected(signal) {
       average,
       outName: output.outName,
       arithmeticReference: output.arithmeticReference,
+      exportConvention: output.exportConvention,
+      precision: output.precision,
+      mapsPrecision: "float64",
       model: structuredClone(submittedModel),
+      provenance: provenanceRecord,
+      merged: output.merged,
       vertexCount: output.vertexCount,
       files: [...files, losslessFile, modelFile, provenanceFile],
       lossless,
@@ -670,12 +1097,23 @@ async function runSelected(signal) {
       mapOf,
       r2: output.maps.find(({ name }) => mapKind(name) === "r2")?.name,
       shown: null,
+      source: "run",
     };
     for (const line of output.summary) log.log(line, "info", "analysis");
     for (const file of result.files) log.log(`Saved ${file.name}`, "info", "analysis");
     renderResult();
     updateEmptyState();
     $("outputSection").open = true;
+    await activateInspector(output.spec, output.merged, {
+      analysis: kind,
+      model: submittedModel,
+      hemisphere: output.hemisphere,
+      exportConvention: output.exportConvention,
+      precision: output.precision,
+      arithmeticReference: output.arithmeticReference,
+      subjectHrf: output.subjectHrf,
+      mapsPrecision: "float64",
+    });
     const firstMap = mapOrder([...result.mapOf.values()])[0];
     const first = [...result.mapOf].find(([, name]) => name === firstMap)?.[0];
     let previewError = previewProblem();
@@ -728,6 +1166,7 @@ $("runButton").addEventListener("click", () => void runSelected().catch(report))
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   busy?.abort();
+  inspectPrepController?.abort();
 };
 
 // ---- Example ----
@@ -789,13 +1228,22 @@ registerAppAutomation({
   operations: { prf: automationOperation("prf"), rc: automationOperation("rc"), cf: automationOperation("cf") },
 });
 
-window.addEventListener("pagehide", () => {
+window.addEventListener("pagehide", (event) => {
   exampleControl.destroy();
   busy?.abort();
+  inspectPrepController?.abort();
+  // Keep WASM handles alive when the browser preserves this page in the back/forward cache.
+  if (!event.persisted) {
+    inspector?.free();
+    inspector = null;
+    compareInspector?.free();
+    compareInspector = null;
+  }
 });
 
 fillPresets();
 renderInputs();
+renderInspect({ force: true });
 updateRunButton();
 
 export default Object.freeze({ workspace, toolbar, log, info, results, viewer });

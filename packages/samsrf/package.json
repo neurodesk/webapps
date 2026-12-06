@@ -15,6 +15,7 @@
     ".": "./src/index.js",
     "./node": "./src/node.js",
     "./inputs": "./src/inputs.js",
+    "./inspect": "./src/inspect.js",
     "./wasm": "./wasm/samsrf_wasm.js",
     "./package.json": "./package.json"
   },

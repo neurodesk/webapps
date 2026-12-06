@@ -268,6 +268,21 @@ What each analysis implements, and the SamSrf options the job refuses with
   the Delaunay triangulation of the template coordinates), -1 (summary
   statistics) and 1 (2D Gaussian fit). Not supported: `Save_Rmaps`.
 
+### Inspection (`@neurodesk/samsrf/inspect`)
+
+| Signature | Description |
+| --- | --- |
+| `createInspector(spec, merged, meta?) → Inspector` | Builds a read-only inspection handle over a merged result (`maps`, optional `raw`, `analysed`, `imaginary`) and an optional `spec` holding the preprocessed time courses, apertures, HRF, seed label, and template. Works with maps only (saved results without runs) and upgrades when `spec` is present. Preserves supplied `Polar`/`Eccentricity` rows and derives missing ones by row name. |
+| `inspector.parameters(v) → object` | Returns `{ vertex, matlabIndex, analysed, analysis, hemisphere, values, raw, hasImaginary, seedVertex, seedMatlabIndex, seedTemplate }` for 0-based vertex `v`. |
+| `inspector.timecourse(v) → object` | Observed vs. predicted time course for vertex `v` (`{ analysis, vertex, times, observed, predicted, predictedLabel?, savedR2, traceR2, exactR2?, parity, note }`). Always verifies the replayed `r²` against `savedR2` and downgrades `parity` to `'mismatch'` when attached runs, apertures, HRF, or preprocessing disagree. For `prf`, evaluates `prfProfile`, `predictTimecourse`, optional CSS power (skipping `Exponent` on coarse-only fits and following SamSrf's `AmpRat` post-fit convention when SamSrf CSS and fitted HRF are combined), and `hrf.convolve` (applying downsampling even for `Hrf = 1`). For `cf`, returns target vs. peak seed `Vx` (with ROI-scoped `removeNoise` global-signal regression). For `rc`, returns observed vs. OLS-scaled peak pixel regressor (distinct from saved RC `Beta`). |
+| `inspector.profile(v) → object` | Returns `{ kind: '2d-prf', grid, side, height?, extent, peak, note }` for `prf`/`rc`, `{ kind: 'cf-seed-profile', points, peakIndex, extent, note }` for `cf` in template visual space, or `{ kind: 'unavailable', note }`. |
+| `inspector.scatter(xRowName, yRowName, options?) → object` | Cross-vertex scatter `{ points, count, pearsonR, medianX, medianY }` over analysed vertices filtered by `r2Threshold` (when `R^2` is present) and downsampled deterministically to `maxPoints`. |
+| `inspector.compareWith(otherInspector, rowName, options?) → object` | Vertex-by-vertex comparison `{ points, count, pearsonR, mae, rmse, bias, circular }` between two compatible inspectors on `rowName`. Rejects vertex-count, opposite-hemisphere, and physical-unit mismatches (e.g. CF `Fwhm` in mm vs. RC `Fwhm` in °); uses wrapped circular error and circular correlation for `Polar`. |
+| `inspector.peakVertex(rowName?) → { vertex, value } \| null` | Analysed vertex with the highest finite value in `rowName` (default `rawR2Name`). |
+| `inspector.rowUnit(name) → string` | Physical unit tag for `name` under this analysis (`'r2'`, `'deg'`, `'deg-angle'`, `'mm'`, `'vertex'`, `'signal'`, etc.). |
+| `inspector.free()` | Releases any deserialised `Apertures` handle and cached buffers held by the inspector. |
+| `formatTimecourseCsv(tc) → string` | Formats a `timecourse(v)` object as CSV (`time_s,observed,predicted,residual` for pRF/RC, `volume,observed,seed_vx` for CF, or `time_s`/`volume,observed` when no prediction is available). |
+
 ## Sharding an analysis in a browser
 
 A browser runs one WebAssembly instance per Web Worker and splits the courses

@@ -18,9 +18,11 @@
 import {
   arithmeticReference,
   buildMapFiles,
+  createInspector as createSamsrfInspector,
   createJob as createSamsrfJob,
   exportGiis,
   exportConvention,
+  formatTimecourseCsv,
   init,
   inputRecord,
   losslessName,
@@ -30,8 +32,10 @@ import {
   readFreeSurferCurv,
   readFreeSurferLabel,
   readFreeSurferSurface,
+  readGifti as readSamsrfGifti,
   readGiftiRun,
   readGiftiSurface,
+  readLossless as readSamsrfLossless,
   readOldSchoolHrf,
   RunAccumulator,
   subjectHrfKernel,
@@ -39,6 +43,28 @@ import {
   writeLossless,
 } from "@neurodesk/samsrf";
 import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+
+export { exportConvention, formatTimecourseCsv, polarAndEccentricity };
+
+export async function readGifti(bytes) {
+  await init();
+  return readSamsrfGifti(bytes);
+}
+
+export async function readLossless(bytes) {
+  await init();
+  return readSamsrfLossless(bytes);
+}
+
+export async function createInspector(spec, merged, meta) {
+  await init();
+  return createSamsrfInspector(spec, merged, meta);
+}
+
+export async function exportResultGiis(maps, prefix, convention) {
+  await init();
+  return exportGiis(maps, prefix, null, convention);
+}
 
 /** @typedef {import('./models.js').Analysis} Analysis */
 /** @typedef {import('./inputs.js').SurfaceRole} SurfaceRole */
@@ -112,11 +138,10 @@ import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 export const ENGINE = Object.freeze({ stub: false, name: "SamSrf (@neurodesk/samsrf)" });
 
 /**
- * @param {JobInputs} inputs
- * @param {(done: number, total: number) => void} [onProgress] search-space points generated (prf)
- * @returns {Promise<Job>}
+ * Reads and preprocesses the scientific inputs into a `@neurodesk/samsrf` spec without
+ * building the coarse search space (used by both `createJob` and saved-result inspection).
  */
-export async function createJob(inputs, onProgress) {
+export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
   if (!inputs.runs.length) throw new Error("Add at least one run.");
   const convention = exportConvention(inputs.model.Export_Convention);
   const reference = arithmeticReference(inputs.model.Arithmetic_Reference);
@@ -125,7 +150,7 @@ export async function createJob(inputs, onProgress) {
     inputs.roi?.name,
     inputs.seed?.name,
     inputs.template?.name,
-    ...Object.values(inputs.surfaces).map(file => file.name),
+    ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
   ], { required: inputs.analysis === "cf" });
   await init();
   const started = Date.now();
@@ -148,39 +173,63 @@ export async function createJob(inputs, onProgress) {
     totalVertices: data.totalVertices,
   };
   if (inputs.analysis === "cf") {
-    if (!inputs.template || !seed || !inputs.surfaces.area) throw new Error("Connective fields need a template map, a seed label and a surface area file.");
-    spec.seed = { vertices: seed, template: fromFile(inputs.template, (bytes) => readBensonTemplate(bytes, hemisphere === "rh" ? "rh" : "lh")) };
-    spec.area = fromFile(inputs.surfaces.area, readFreeSurferCurv);
-    inputRecords.push(
-      inputRecord({ role: "seed", name: inputs.seed.name, bytes: inputs.seed.bytes.byteLength }),
-      inputRecord({ role: "template", name: inputs.template.name, bytes: inputs.template.bytes.byteLength }),
-      inputRecord({ role: "area", name: inputs.surfaces.area.name, bytes: inputs.surfaces.area.bytes.byteLength }),
-    );
-    if (Number(inputs.model.Smoothing) > 0) {
+    if (requireGeometry && (!inputs.template || !seed || !inputs.surfaces?.area)) {
+      throw new Error("Connective fields need a template map, a seed label and a surface area file.");
+    }
+    if (inputs.template && seed) {
+      const template = fromFile(inputs.template, (bytes) => readBensonTemplate(bytes, hemisphere === "rh" ? "rh" : "lh"));
+      if (template.vertices !== data.totalVertices) {
+        throw new Error(`${inputs.template.name}: vertex count ${template.vertices} differs from the functional runs (${data.totalVertices}).`);
+      }
+      spec.seed = { vertices: seed, template };
+      inputRecords.push(
+        inputRecord({ role: "seed", name: inputs.seed.name, bytes: inputs.seed.bytes.byteLength }),
+        inputRecord({ role: "template", name: inputs.template.name, bytes: inputs.template.bytes.byteLength }),
+      );
+    }
+    if (inputs.surfaces?.area) {
+      spec.area = fromFile(inputs.surfaces.area, readFreeSurferCurv);
+      inputRecords.push(inputRecord({ role: "area", name: inputs.surfaces.area.name, bytes: inputs.surfaces.area.bytes.byteLength }));
+    }
+    if (requireGeometry && Number(inputs.model.Smoothing) > 0) {
       spec.surface = readSurface(inputs.surfaces);
       inputRecords.push(inputRecord({ role: "white", name: inputs.surfaces.white.name, bytes: inputs.surfaces.white.bytes.byteLength }));
     }
   } else {
-    if (!inputs.apertures) throw new Error("Add the stimulus apertures.");
-    inputRecords.push(inputRecord({ role: "apertures", name: inputs.apertures.name, bytes: inputs.apertures.bytes.byteLength }));
-    if (isSubjectHrf(inputs.model.Hrf)) {
-      if (!inputs.subjectHrf) throw new Error(`Add the subject HRF ${inputs.model.Hrf}.mat.`);
-      const fp = fromFile(inputs.subjectHrf, readOldSchoolHrf);
-      spec.hrf = subjectHrfKernel(inputs.model, fp);
-      hrfLine = `Subject HRF ${inputs.subjectHrf.name}: fP ${[...fp].join(", ")}`;
-      subjectHrfMeta = { file: inputs.subjectHrf.name, fP: Array.from(fp) };
-      inputRecords.push(inputRecord({ role: "subjectHrf", name: inputs.subjectHrf.name, bytes: inputs.subjectHrf.bytes.byteLength }));
+    if (requireGeometry && !inputs.apertures) throw new Error("Add the stimulus apertures.");
+    if (inputs.apertures) {
+      inputRecords.push(inputRecord({ role: "apertures", name: inputs.apertures.name, bytes: inputs.apertures.bytes.byteLength }));
+      spec.apertures = fromFile(inputs.apertures, (bytes) => {
+        const apertures = readApertures(bytes, apertureFormat(inputs.apertures.name));
+        try {
+          return apertures.serialize();
+        } finally {
+          apertures.free();
+        }
+      });
     }
-    spec.apertures = fromFile(inputs.apertures, (bytes) => {
-      const apertures = readApertures(bytes, apertureFormat(inputs.apertures.name));
-      try {
-        return apertures.serialize();
-      } finally {
-        apertures.free();
+    if (isSubjectHrf(inputs.model.Hrf)) {
+      if (inputs.subjectHrf) {
+        const fp = fromFile(inputs.subjectHrf, readOldSchoolHrf);
+        spec.hrf = subjectHrfKernel(inputs.model, fp);
+        hrfLine = `Subject HRF ${inputs.subjectHrf.name}: fP ${[...fp].join(", ")}`;
+        subjectHrfMeta = { file: inputs.subjectHrf.name, fP: Array.from(fp) };
+        inputRecords.push(inputRecord({ role: "subjectHrf", name: inputs.subjectHrf.name, bytes: inputs.subjectHrf.bytes.byteLength }));
+      } else if (requireGeometry) {
+        throw new Error(`Add the subject HRF ${inputs.model.Hrf}.mat.`);
       }
-    });
+    }
   }
-  const read = Date.now();
+  return { spec, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
+}
+
+/**
+ * @param {JobInputs} inputs
+ * @param {(done: number, total: number) => void} [onProgress] search-space points generated (prf)
+ * @returns {Promise<Job>}
+ */
+export async function createJob(inputs, onProgress) {
+  const { spec, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
 
   let gridPoints = 0;
   const job = createSamsrfJob(spec, (done, total) => {
@@ -264,6 +313,14 @@ export async function mergeShards(job, shards) {
     analysedVertices: job.units,
     rawMaps: maps.values,
     mapFiles,
+    merged: {
+      maps,
+      raw: merged.raw ?? null,
+      analysed: merged.analysed ?? null,
+      imaginary: merged.imaginary ?? null,
+      precision: job.precision,
+      arithmeticReference: reference,
+    },
     maps: rows,
     files,
     lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision }) },

@@ -1,7 +1,7 @@
 // One SamSrf worker: one engine instance, one job.
 // In:  { type: "prepare", inputs } | { type: "job", job } | { type: "run", start, end } | { type: "merge", shards }
 // Out: { type: "progress", done, total? } while preparing or running, then { type: "done", value } or { type: "error", message }.
-import { createJob, mergeShards, runShard } from "./engine.js";
+import { createJob, mergeShards, prepareSpec, runShard } from "./engine.js";
 
 let job = null;
 
@@ -18,6 +18,10 @@ function progress() {
 
 const handlers = {
   prepare: async ({ inputs }) => (job = await createJob(inputs, progress())),
+  prepareInspect: async ({ inputs }) => {
+    const prepared = await prepareSpec(inputs, { requireGeometry: false });
+    return { spec: prepared.spec, hemisphere: prepared.hemisphere };
+  },
   job: async (message) => {
     job = message.job;
   },
