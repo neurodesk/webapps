@@ -147,6 +147,24 @@
         </div>
       </details>
 
+      <details class="nd-sidebar-section" id="inspectSection">
+        <summary class="nd-section-title">Inspect</summary>
+        <div class="nd-section-content">
+          <div id="resultsField"></div>
+          <div id="compareField"></div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="vertexInput">Vertex <small>0-based</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About vertex inspection">i<span class="nd-info-tooltip">Click a point on the 3D surface or enter a 0-based vertex index to plot observed vs. predicted time series and parameter profiles.</span></span>
+              </label>
+              <input id="vertexInput" type="number" min="0" step="1" disabled />
+            </div>
+            <button id="peakVertexBtn" class="nd-btn nd-btn-secondary" type="button" disabled>Peak R²</button>
+          </div>
+          <button id="openInspectBtn" class="nd-btn nd-btn-secondary" type="button" disabled>Inspect plots</button>
+        </div>
+      </details>
+
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
@@ -155,6 +173,7 @@
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="gl1" aria-label="Cortical surface viewer"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a SamSrf data folder anywhere, or choose an example.</p>
+        <section id="inspectReport" class="nd-viewer-report" aria-label="SamSrf inspection plots" hidden></section>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
     </main>

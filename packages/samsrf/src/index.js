@@ -17,6 +17,7 @@ export {
   provenanceFileName,
   serializeModelJson,
 } from './provenance.js';
+export { createInspector, formatTimecourseCsv } from './inspect.js';
 
 export function init(input) {
   return wasmInit(input === undefined ? undefined : { module_or_path: input });

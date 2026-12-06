@@ -1,9 +1,10 @@
 // The input slots of a SamSrf session and how a dropped file finds its slot.
 // Pure: no DOM, so the rules are unit-tested under Node.
 import { compareRunNames, hemisphereOf, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+import { isOutputGiftiName, resultPrefixOf } from "./results.js";
 
 /** @typedef {'white' | 'pial' | 'inflated' | 'sphere' | 'mesh' | 'curv' | 'area'} SurfaceRole */
-/** @typedef {'runs' | 'apertures' | 'roi' | 'surfaces' | 'template' | 'seed' | 'subjectHrf' | 'model'} Slot */
+/** @typedef {'runs' | 'apertures' | 'roi' | 'surfaces' | 'template' | 'seed' | 'subjectHrf' | 'model' | 'results'} Slot */
 
 /**
  * @typedef {{
@@ -23,7 +24,7 @@ export function emptyInputs() {
 }
 
 const FREESURFER_SURFACE = /(?:^|[._-])(white|pial|inflated|sphere|orig|smoothwm|midthickness)(?:\.surf)?(?:\.gii)?$/i;
-const MESH_GII = /\.surf\.gii$|(?:white|pial|inflated|sphere|midthickness)[^/]*\.gii$/i;
+const MESH_GII = /\.surf\.gii$|(?:^|[._-])(white|pial|inflated|sphere|midthickness)(?:\.surf)?\.gii$/i;
 
 /**
  * Where a file belongs, judged by its name the way SamSrf's own folders are laid
@@ -35,12 +36,13 @@ export function classifyFile(name) {
   const base = name.split("/").pop();
   if (/\.label$/i.test(base)) return { slot: /seed/i.test(base) ? "seed" : "roi" };
   if (isSubjectHrfFile(base)) return { slot: "subjectHrf" };
+  if (/\.zip$/i.test(base) || /_lossless\.bin$/i.test(base) || /_provenance\.json$/i.test(base)) return { slot: "results" };
   if (/\.(mat|gif)$|\.nii(\.gz)?$/i.test(base)) return { slot: "apertures" };
-  if (/_provenance\.json$/i.test(base)) return null;
   if (/\.json$/i.test(base)) return { slot: "model" };
   if (/\.(curv|sulc)$/i.test(base)) return { slot: "surfaces", role: "curv" };
   if (/\.area$/i.test(base)) return { slot: "surfaces", role: "area" };
   if (/\.gii$/i.test(base)) {
+    if (isOutputGiftiName(base)) return { slot: "results" };
     if (MESH_GII.test(base)) return { slot: "surfaces", role: surfaceRole(base) ?? "mesh" };
     if (/benson|template|atlas/i.test(base)) return { slot: "template" };
     return { slot: "runs" };
@@ -65,15 +67,29 @@ const SLOT_LABELS = { apertures: "apertures file", roi: "ROI label", template: "
  * Runs use lexical name order (1, 10, 2), matching MATLAB dir.
  */
 export function sortFiles(files) {
-  /** @type {Partial<Inputs> & { model?: File }} */
+  /** @type {Partial<Inputs> & { model?: File, results?: File[] }} */
   const filled = {};
   const ignored = [];
+  // Detect result prefixes first so a sidecar `*_model.json` dropped alongside results goes to
+  // `filled.results` rather than colliding with a separate input model JSON.
+  const resultPrefixes = new Set();
+  for (const file of files) {
+    const target = classifyFile(file.webkitRelativePath || file.name);
+    if (target?.slot === "results") {
+      const prefix = resultPrefixOf(file.name);
+      if (prefix) resultPrefixes.add(prefix.replaceAll(" ", "_"));
+    }
+  }
   for (const file of files) {
     const target = classifyFile(file.webkitRelativePath || file.name);
     if (!target) {
       ignored.push(file.name);
+    } else if (target.slot === "model" && resultPrefixes.size && file.name.endsWith("_model.json") && resultPrefixes.has(resultPrefixOf(file.name)?.replaceAll(" ", "_"))) {
+      (filled.results ??= []).push(file);
     } else if (target.slot === "runs") {
       (filled.runs ??= []).push(file);
+    } else if (target.slot === "results") {
+      (filled.results ??= []).push(file);
     } else if (target.slot === "surfaces") {
       const previous = filled.surfaces?.[target.role];
       if (previous) throw new Error(`Choose one ${target.role} file: ${previous.name} and ${file.name} are ambiguous.`);
@@ -93,7 +109,7 @@ export function sortFiles(files) {
 export function mergeInputs(inputs, filled) {
   return {
     ...inputs,
-    ...Object.fromEntries(Object.entries(filled).filter(([slot]) => slot !== "model" && slot !== "surfaces")),
+    ...Object.fromEntries(Object.entries(filled).filter(([slot]) => slot !== "model" && slot !== "surfaces" && slot !== "results")),
     surfaces: { ...inputs.surfaces, ...filled.surfaces },
   };
 }

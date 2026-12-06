@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runAnalysis, shardRanges, workerCount } from "../src/pool.js";
+import { runAnalysis, shardRanges, workerCount, prepareInspection } from "../src/pool.js";
 // Loads the WebAssembly module synchronously, so the engine's own init() has nothing to fetch.
 import { hrf, readLossless } from "@neurodesk/samsrf/node";
 import * as engine from "../src/engine.js";
@@ -144,4 +144,17 @@ test("a subject HRF fit that is missing or malformed stops the run with the file
   await assert.rejects(analyse({ model: named, subjectHrf: hrfFit({ beta: { dims: [1, 4], data: FP } }) }), /hrf_test\.mat: .*fP/);
   await assert.rejects(analyse({ model: named, subjectHrf: hrfFit({ fP: { dims: [1, 3], data: FP.slice(0, 3) } }) }), /hrf_test\.mat: .*fP has 3 values/);
   await assert.rejects(analyse({ model: { ...model, Hrf: "lh_hrf_fits" }, subjectHrf: hrfFit() }), /Hrf lh_hrf_fits is a vertex-wise HRF fit map: the caller must load it/);
+});
+
+test("prepareInspection terminates its worker if postMessage throws synchronously", async () => {
+  let terminated = false;
+  const brokenWorker = {
+    postMessage() { throw new DOMException("Uncloneable", "DataCloneError"); },
+    terminate() { terminated = true; },
+  };
+  await assert.rejects(
+    prepareInspection(inputs, { createWorker: () => brokenWorker }),
+    { name: "DataCloneError" },
+  );
+  assert.equal(terminated, true);
 });

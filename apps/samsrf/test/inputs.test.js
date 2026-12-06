@@ -31,13 +31,16 @@ test("files of a SamSrf data folder find their slots by name", () => {
     "lh.area": { slot: "surfaces", role: "area" },
     "2dGaussian.json": { slot: "model" },
     "lh_pRF_Gaussian_model.json": { slot: "model" },
+    "lh_pRF_Gaussian_maps.zip": { slot: "results" },
+    "lh_pRF_Gaussian_lossless.bin": { slot: "results" },
+    "lh_pRF_Gaussian_r^2.gii": { slot: "results" },
+    "lh_pRF_Gaussian_provenance.json": { slot: "results" },
     "hrf_sub01.mat": { slot: "subjectHrf" },
     "HRF_sub01.MAT": { slot: "subjectHrf" },
     "sub01_hrf.mat": { slot: "apertures" },
   };
   for (const [name, expected] of Object.entries(cases)) assert.deepEqual(classifyFile(name), expected, name);
   assert.equal(classifyFile("notes.txt"), null);
-  assert.equal(classifyFile("lh_pRF_Gaussian_provenance.json"), null);
 });
 
 test("runs keep MATLAB character order and unknown files are reported", () => {
@@ -126,4 +129,23 @@ test("preview-only surface hemispheres never block scientific analysis but repor
   assert.match(previewHemisphereConflict("lh", file("rh.inflated")), /rh\.inflated is rh, while the analysis is lh/);
   assert.equal(previewHemisphereConflict("lh", file("lh.inflated")), null);
   assert.equal(previewHemisphereConflict("srf", file("rh.inflated")), null);
+});
+
+test("folder routing separates runs, output maps with surface words, provenance, and result sidecar models", () => {
+  const { filled, ignored } = sortFiles([
+    "lh_run_sigma.gii",
+    "lh_pRF_white_sigma.gii",
+    "lh_pRF_white_lossless.bin",
+    "lh_pRF_white_model.json",
+    "lh_pRF_white_provenance.json",
+    "pRF_Gaussian.json",
+  ].map(file));
+  assert.deepEqual(ignored, []);
+  assert.deepEqual(filled.runs.map((f) => f.name), ["lh_run_sigma.gii"]);
+  assert.equal(filled.model?.name, "pRF_Gaussian.json");
+  assert.equal(filled.surfaces, undefined);
+  assert.deepEqual(
+    filled.results.map((f) => f.name).sort(),
+    ["lh_pRF_white_lossless.bin", "lh_pRF_white_model.json", "lh_pRF_white_provenance.json", "lh_pRF_white_sigma.gii"],
+  );
 });

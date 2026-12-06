@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Loads the WebAssembly module synchronously, so the engine's own init() has nothing to fetch.
 import "@neurodesk/samsrf/node";
 import { readMz3 } from "@neurodesk/webapp-components/file-io/mesh";
-import { createSurfaceViewer } from "../src/viewer.js";
+import { createSurfaceViewer, nearestVertex, vertexHighlight } from "../src/viewer.js";
 import { freeSurferCurv, freeSurferSurface } from "../../../packages/samsrf/test/fixtures.js";
 
 const FACES = [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2];
@@ -192,4 +192,24 @@ test("a surface that cannot be read replaces the surface shown", async () => {
   assert.equal(viewer.hasSurface, false);
   await viewer.showMap(MAP, "polar");
   assert.deepEqual(shown(nv), []);
+});
+
+test("nearestVertex, vertexHighlight, and showMarker work cleanly on top of map layers", async () => {
+  assert.equal(nearestVertex(Float32Array.from(INFLATED), [19, 1, 0]), 1);
+  assert.equal(nearestVertex(Float32Array.from(INFLATED), [0, 0, 39]), 3);
+  assert.equal(nearestVertex(Float32Array.from(INFLATED), [NaN, 0, 0]), -1);
+  const hl = vertexHighlight(4, Uint32Array.from(FACES), 0);
+  assert.equal(hl[0], 2);
+  assert.equal(hl[1], 1.5);
+
+  const nv = new FakeNiiVue();
+  const viewer = createSurfaceViewer("gl1", nv);
+  await viewer.showSurface(surface(INFLATED), curvature());
+  await viewer.showMap(MAP, "polar");
+  await viewer.showMarker(1);
+  assert.deepEqual(shown(nv), [{ positions: INFLATED, layers: ["lh.curv", "map", "marker"] }]);
+  await viewer.showMarker(2);
+  assert.deepEqual(shown(nv), [{ positions: INFLATED, layers: ["lh.curv", "map", "marker"] }]);
+  await viewer.showMarker(null);
+  assert.deepEqual(shown(nv), [{ positions: INFLATED, layers: ["lh.curv", "map"] }]);
 });
