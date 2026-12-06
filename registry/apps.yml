@@ -1446,10 +1446,10 @@ apps:
     title: SamSrf
     description: Map population receptive fields on the cortex.
     categories: [functional-imaging]
-    keywords: [pRF, retinotopy, population receptive field, connective field, visual cortex, reverse correlation, SamSrf, GIfTI]
+    keywords: [pRF, retinotopy, population receptive field, connective field, visual cortex, reverse correlation, SamSrf, GIfTI, NIfTI]
     anatomy: [brain]
     modalities: [mri, surface]
-    inputs: [gifti, freesurfer]
+    inputs: [gifti, nifti, freesurfer]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm

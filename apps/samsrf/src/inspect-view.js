@@ -53,7 +53,7 @@ function legendHtml(predictedLabel) {
 export function createInspectView(container, { onVertexChange, onPeakClick, onComparisonChange, onCompareMapChange, onDownloadCsv }) {
   container.innerHTML = [
     '<div class="nd-report-controls">',
-    '  <div class="nd-field"><label for="inspectVertex">Vertex <small>0-based</small></label><input id="inspectVertex" type="number" min="0" step="1" /></div>',
+    '  <div class="nd-field"><label id="inspectVertexLabel" for="inspectVertex">Vertex <small>0-based</small></label><input id="inspectVertex" type="number" min="0" step="1" /></div>',
     '  <button id="inspectPeak" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Peak R²</button>',
     '  <div class="nd-field"><label for="inspectComparison">Comparison</label><select id="inspectComparison">',
     '    <option value="visual-field">Visual field (x0 vs y0)</option>',
@@ -70,6 +70,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
     '<div class="nd-table-scroll"><table id="inspectTable" class="nd-data-table"></table></div>',
   ].join("\n");
 
+  const vertexLabelEl = container.querySelector("#inspectVertexLabel");
   const vertexEl = container.querySelector("#inspectVertex");
   const peakBtn = container.querySelector("#inspectPeak");
   const comparisonEl = container.querySelector("#inspectComparison");
@@ -134,10 +135,15 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
     const prof = inspector.profile(vertex);
     csvBtn.disabled = !tc?.observed;
 
+    const isVolume = inspector.space === "volume";
+    const unitTitle = isVolume ? "Voxel" : "Vertex";
+    vertexLabelEl.innerHTML = `${unitTitle} <small>0-based</small>`;
     const r2Val = inspector.rawR2Name ? params.values[inspector.rawR2Name] : NaN;
     const leadParts = [
       outName,
-      `Vertex ${vertex} (MATLAB #${params.matlabIndex})`,
+      isVolume && params.ijk
+        ? `Voxel ${vertex} (${params.ijk.join(", ")})`
+        : `Vertex ${vertex} (MATLAB #${params.matlabIndex})`,
     ];
     if (inspector.rawR2Name) leadParts.push(`R² = ${formatNumber(r2Val)}`);
     if (Number.isFinite(params.values.Polar)) leadParts.push(`Polar = ${formatNumber(params.values.Polar)}°`);
@@ -263,8 +269,10 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
 
     // 4. Parameter table
     const rows = [
-      ["Vertex (0-based)", String(vertex)],
-      ["Vertex (MATLAB 1-based)", String(params.matlabIndex)],
+      [`${unitTitle} (0-based)`, String(vertex)],
+      [isVolume ? "Linear index (MATLAB 1-based)" : "Vertex (MATLAB 1-based)", String(params.matlabIndex)],
+      ...(params.ijk ? [["Voxel (i, j, k)", params.ijk.join(", ")]] : []),
+      ...(params.mm ? [["World (mm)", params.mm.map((v) => Number(v.toFixed(2))).join(", ")]] : []),
       ["Analysed in ROI", params.analysed ? "Yes" : "No"],
     ];
     for (const [name, value] of Object.entries(params.values)) {
@@ -280,7 +288,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
       rows.push([tc.analysis === "cf" ? "Pairwise trace r²" : "Replayed trace r²", formatNumber(tc.traceR2)]);
     }
     tableEl.innerHTML = [
-      `<caption>Vertex ${vertex} parameters (${escapeHtml(inspector.analysis ?? "results")})</caption>`,
+      `<caption>${unitTitle} ${vertex} parameters (${escapeHtml(inspector.analysis ?? "results")})</caption>`,
       "<thead><tr><th>Parameter</th><th class=\"nd-numeric\">Value</th></tr></thead>",
       "<tbody>",
       ...rows.map(([label, val]) => `<tr><td>${escapeHtml(label)}</td><td class="nd-numeric">${escapeHtml(val)}</td></tr>`),

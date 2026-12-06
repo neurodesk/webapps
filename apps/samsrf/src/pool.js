@@ -78,11 +78,13 @@ export function runAnalysis(inputs, { signal, onProgress, onLog, workers = worke
       const done = new Array(ranges.length).fill(0);
       const report = () => {
         const units = done.reduce((sum, value) => sum + value, 0);
-        onProgress?.(PREPARE + (1 - PREPARE - MERGE) * (units / Math.max(1, job.units)), `Fitting ${units} of ${job.units} vertices…`);
+        const label = job.space === "volume" ? "voxels" : "vertices";
+        onProgress?.(PREPARE + (1 - PREPARE - MERGE) * (units / Math.max(1, job.units)), `Fitting ${units} of ${job.units} ${label}…`);
       };
+      const workerJob = job.backgroundBytes ? { ...job, backgroundBytes: null } : job;
       let next = 0;
       const drain = async (worker) => {
-        if (worker !== first) await request(worker, { body: { type: "job", job } });
+        if (worker !== first) await request(worker, { body: { type: "job", job: workerJob } });
         while (next < ranges.length) {
           const index = next++;
           const [start, end] = ranges[index];

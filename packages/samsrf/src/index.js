@@ -13,10 +13,38 @@ export {
   buildMapFiles,
   giiMapFileName,
   inputRecord,
+  mapFileName,
   modelFileName,
+  niiMapFileName,
   provenanceFileName,
   serializeModelJson,
 } from './provenance.js';
+export {
+  createNiftiRunAccumulator,
+  decompressNifti,
+  exportNiis,
+  headerFromDescriptor,
+  indexToVoxel,
+  invertAffine,
+  isGzipped,
+  isNiftiName,
+  isNiftiTimeSeries,
+  isNiftiVolume3D,
+  mmToVoxel,
+  parseNiftiHeader,
+  preprocessNiftiRuns,
+  readNiftiHeaderFromFile,
+  readNiftiMask,
+  readNiftiRun,
+  readNiftiScalar,
+  sameNiftiGrid,
+  spatialUnitToMm,
+  validateVolumeDescriptor,
+  volumeDescriptor,
+  voxelToIndex,
+  voxelToMm,
+  writeFloat32Nifti,
+} from './nifti.js';
 export { createInspector, formatTimecourseCsv } from './inspect.js';
 
 export function init(input) {

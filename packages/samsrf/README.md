@@ -25,10 +25,12 @@ accumulator.free();
 
 ## Status
 
-The port covers `SamSrfAnalysis` for GIfTI input: the file readers and
-writers, apertures, model specifications, the MATLAB expression subset that
-model files use, the pRF profile functions, HRFs, time-series preprocessing,
-GIFTI export, and the three analyses (`samsrf_fit_prf`, `samsrf_revcor_prf`,
+The port covers `SamSrfAnalysis` for GIfTI cortical surface input and 4D NIfTI
+volumetric input (`prf` and `rc`; `cf` remains surface-only): the file readers
+and writers, NIfTI-1 volumetric I/O and export (`@neurodesk/samsrf/nifti`),
+apertures, model specifications, the MATLAB expression subset that model files
+use, the pRF profile functions, HRFs, time-series preprocessing, GIfTI and 3D
+NIfTI export, and the three analyses (`samsrf_fit_prf`, `samsrf_revcor_prf`,
 `samsrf_revcor_cf`) behind `createJob`. The options each analysis does not
 support are listed under [Analyses](#analyses).
 
@@ -111,6 +113,11 @@ All readers take the file's bytes as a `Uint8Array`.
 | `readMat(bytes) → { [name]: { class, dims, data } }` | The numeric variables of a MAT v5 file. `class` is the MATLAB class name; `data` is a column-major `Float64Array`. Character, cell and struct variables are skipped; v7.3 files are refused. |
 | `readOldSchoolHrf(bytes) → Float64Array` | The four `fP` values of an old-school `hrf_*.mat` fit. |
 | `subjectHrfKernel(model, fP) → Float64Array` | The kernel of the subject HRF fit a model's `Hrf` names (`hrf_*`, any case): `hrf.oldSchool(model.TR, fP)`, for `createJob`'s `spec.hrf`. Throws when `Hrf` names no subject fit. The web app and the command line both build the kernel with it. |
+| `parseNiftiHeader(bytes)` / `readNiftiHeaderFromFile(file)` | Parses NIfTI-1 headers (little/big-endian, sform/qform with near-180° normalisation, `scl_slope`/`scl_inter`; streaming first 352 decoded bytes for `.nii.gz`). |
+| `readNiftiScalar(bytes)` / `readNiftiMask(bytes)` / `readNiftiRun(bytes, opts)` | Reads uncompressed 3D scalar volumes, 3D ROI masks (nonzero voxel indices, rejecting NaN), and 4D functional runs into double-precision voxel-major courses. |
+| `createNiftiRunAccumulator(opts)` / `preprocessNiftiRuns(runs, opts)` | Streams one uncompressed 4D NIfTI run at a time: masks, detrends/z-scores per voxel in double precision (`Arithmetic_Reference: "current"` only), averages or concatenates, computes odd/even noise ceiling and whole-volume mean. |
+| `writeFloat32Nifti(values, volume, opts?)` / `exportNiis(maps, prefix, volume, selection?, convention?)` | Writes uncompressed 3D float32 NIfTI-1 maps (`vol_<Name><suffix>_<row>.nii`, plus `_pol.nii` and `_ecc.nii`), preserving spatial header transforms (`{ viewerSafe: true }` emits a single authoritative sform with `qform_code = 0` for display). |
+| `writeLossless(merged, { precision, volume? })` | Writes float64 lossless maps plus optional validated `volume` geometry descriptor for volumetric round-trips. |
 
 ### Apertures
 
@@ -716,3 +723,20 @@ and the [open numerical limits](validation/acceptance.md#open-numerical-limits).
 - **`samsrf_fit2dprf` seeds.** Only the first `n - 2` seed parameters are
   divided by the scaling factor, as the MATLAB loop bound (written for a vector
   that does not yet hold the two betas) does.
+- **Volumetric NIfTI preprocessing and export (`@neurodesk/samsrf/nifti`).**
+  - *Preprocessing arithmetic:* volumetric 4D NIfTI runs are detrended and
+    z-scored per voxel in double precision using the single-column WASM helpers
+    under `Arithmetic_Reference: "current"` (within ~5e-15 of batched matrix
+    detrending). Non-`current` references (`matlab-amd`, `matlab-intel`) are
+    refused for volumetric runs until a batched f64 WASM accumulator is added.
+    No Octave/MATLAB parity recording exists for `samsrf_vol2mat` yet.
+  - *Export naming:* `exportNiis` uses the same lowercase underscore naming as
+    `exportGiis` (`vol_<Name><suffix>_r^2.nii`, `_noise_ceiling.nii`, plus
+    derived `_pol.nii` and `_ecc.nii`), whereas MATLAB's `samsrf_mat2vol`
+    preserves spaces and mixed case in `Srf.Values` (e.g. `_Noise Ceiling.nii`)
+    and does not write derived polar/eccentricity volumes; saved-result reload
+    accepts both spellings.
+  - *CLI:* `samsrf prf|rc MODEL.json OUT_DIR --runs run1.nii.gz [run2.nii.gz ...] --apertures aps.mat [--roi mask.nii.gz]`
+    writes `vol_*` `.nii` maps, `_lossless.bin` (with volume geometry),
+    `_model.json`, and `_provenance.json`. Connective fields (`cf`) and surface
+    anatomy flags are refused for volumetric inputs.

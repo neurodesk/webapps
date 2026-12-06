@@ -15,7 +15,17 @@ import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP } from "./config.js";
-import { createInspector, ENGINE, formatTimecourseCsv } from "./engine.js";
+import {
+  createInspector,
+  ENGINE,
+  formatTimecourseCsv,
+  isNiftiName,
+  isNiftiTimeSeries,
+  isNiftiVolume3D,
+  readNiftiHeaderFromFile,
+  sameNiftiGrid,
+  writeFloat32Nifti,
+} from "./engine.js";
 import {
   ARITHMETIC_REFERENCES,
   arithmeticReference,
@@ -49,6 +59,7 @@ import {
   classifyFile,
   displaySurface,
   emptyInputs,
+  inputSpace,
   mergeInputs,
   missingInputs,
   previewHemisphereConflict,
@@ -88,12 +99,19 @@ const opacityControl = document.createElement("label");
 opacityControl.className = "nd-opacity-control";
 opacityControl.append("Opacity", opacity);
 
+const SURFACE_VIEWS = new Set(["medial", "lateral", "posterior", "ventral"]);
+const VOLUME_VIEWS = new Set(["multiplanar", "axial", "coronal", "sagittal"]);
+
 const toolbar = createViewerToolbar({
   views: [
     { id: "medial", label: "Medial", active: true },
     { id: "lateral", label: "Lateral" },
     { id: "posterior", label: "Posterior" },
     { id: "ventral", label: "Ventral" },
+    { id: "multiplanar", label: "Multiplanar" },
+    { id: "axial", label: "Axial" },
+    { id: "coronal", label: "Coronal" },
+    { id: "sagittal", label: "Sagittal" },
     { id: "inspect", label: "Inspect" },
   ],
   window: false,
@@ -116,6 +134,26 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 const viewer = createSurfaceViewer("gl1");
 let view = "medial";
 let activeTab = "medial";
+
+function setToolbarMode(mode) {
+  const isVolume = mode === "volume";
+  for (const button of toolbar.querySelectorAll("[data-view]")) {
+    const id = button.dataset.view;
+    if (SURFACE_VIEWS.has(id)) button.hidden = isVolume;
+    else if (VOLUME_VIEWS.has(id)) button.hidden = !isVolume;
+  }
+  const vertexLabel = $("vertexInputLabel");
+  if (vertexLabel) vertexLabel.textContent = isVolume ? "Voxel" : "Vertex";
+  if (isVolume && SURFACE_VIEWS.has(view)) view = "multiplanar";
+  if (!isVolume && VOLUME_VIEWS.has(view)) view = "medial";
+  if (activeTab !== "inspect") {
+    activeTab = view;
+    toolbar.setActive(activeTab);
+  }
+}
+
+setToolbarMode("surface");
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeTab = detail.value;
   const inspecting = activeTab === "inspect";
@@ -178,21 +216,21 @@ const EMPTY_STATE_DEFAULT = $("emptyState").textContent;
 const EMPTY_STATE_RESULTS = "Maps ready in Output. Drop a surface mesh to view them.";
 
 function updateEmptyState() {
-  $("emptyState").hidden = viewer.hasSurface;
-  $("emptyState").textContent = result && !viewer.hasSurface ? EMPTY_STATE_RESULTS : EMPTY_STATE_DEFAULT;
+  $("emptyState").hidden = viewer.hasScene;
+  $("emptyState").textContent = result && !viewer.hasScene ? EMPTY_STATE_RESULTS : EMPTY_STATE_DEFAULT;
 }
 
 const fields = {
-  runs: field("runs", { kind: "dataset", multiple: true, text: "Drop run GIfTIs or a SamSrf data folder", label: "Choose run GIfTI files or a data folder" }),
+  runs: field("runs", { kind: "dataset", multiple: true, text: "Drop runs (GIfTI / NIfTI) or a data folder", label: "Choose run GIfTI or 4D NIfTI files, or a data folder" }),
   apertures: field("apertures", { kind: "metadata", text: "Drop apertures (.mat, NIfTI or GIF)", label: "Choose the stimulus apertures" }),
-  roi: field("roi", { kind: "surface", text: "Drop an ROI label (optional)", label: "Choose an optional FreeSurfer ROI label" }),
+  roi: field("roi", { kind: "surface", text: "Drop an ROI (.label or NIfTI mask)", label: "Choose an optional FreeSurfer ROI label or 3D NIfTI mask" }),
   template: field("template", { kind: "surface", text: "Drop a template map GIfTI (e.g. Benson)", label: "Choose the template map" }),
   seed: field("seed", { kind: "surface", text: "Drop the seed region label", label: "Choose the seed region label" }),
   area: field("area", { kind: "surface", multiple: false, text: "Drop the surface area file (lh.area)", label: "Choose the FreeSurfer surface area file" }),
   white: field("white", { kind: "surface", multiple: false, text: "Drop the white surface (for Smoothing)", label: "Choose the white surface for smoothing" }),
   subjectHrf: field("subjectHrf", { kind: "metadata", accept: ".mat", text: "Drop the subject HRF fit (hrf_*.mat)", label: "Choose the subject's HRF fit (hrf_*.mat)" }),
   model: field("model", { kind: "model", accept: ".json", text: "Load a model JSON", label: "Choose a SamSrf model JSON file" }),
-  results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless or GIfTI maps)" }),
+  results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless, GIfTI or NIfTI maps)" }),
   compare: field("compare", { kind: "dataset", multiple: true, text: "Compare with second results (optional)", label: "Choose a second SamSrf result set to compare" }),
 };
 const FIELD_TEXT = Object.fromEntries(Object.entries(fields).map(([slot, element]) => [slot, element.getAttribute("text")]));
@@ -216,12 +254,68 @@ function renderInputs() {
   renderModel();
 }
 
+let cachedRunGrid = { file: null, header: null };
+const importSeq = new Map();
+
+function nextImportToken(slotKey) {
+  const next = (importSeq.get(slotKey) ?? 0) + 1;
+  importSeq.set(slotKey, next);
+  return next;
+}
+
+function isCurrentImport(slotKey, token, generation) {
+  return generation === inputGeneration && importSeq.get(slotKey) === token && !busy;
+}
+
+async function sniffNiftiFiles(files) {
+  const info = new Map();
+  for (const file of files) {
+    if (!isNiftiName(file.name)) continue;
+    try {
+      const header = await readNiftiHeaderFromFile(file);
+      const kind = isNiftiTimeSeries(header) ? "run" : isNiftiVolume3D(header) ? "volume3d" : "other";
+      info.set(file, { kind, header });
+    } catch (error) {
+      throw new Error(`${file.name}: ${error.message}`, { cause: error });
+    }
+  }
+  return info;
+}
+
+async function currentRunGrid() {
+  const firstRun = inputs.runs[0];
+  if (!firstRun || !isNiftiName(firstRun.name)) return null;
+  if (cachedRunGrid.file === firstRun) return cachedRunGrid.header;
+  try {
+    const header = await readNiftiHeaderFromFile(firstRun);
+    cachedRunGrid = { file: firstRun, header };
+    return header;
+  } catch {
+    return null;
+  }
+}
+
+async function provenanceMapFileNames(files) {
+  const provFile = files.find((file) => /_provenance\.json$/i.test(file.name));
+  if (!provFile) return null;
+  try {
+    const prov = JSON.parse(await provFile.text());
+    const names = new Set([...Object.values(prov?.mapFiles ?? {}), ...(Array.isArray(prov?.outputs) ? prov.outputs : [])]);
+    return names.size ? names : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Replace the slots the files fill. A whole folder fills them all. */
 async function addFiles(filesPromise, only, generation = inputGeneration) {
+  const slotKey = only ?? "__auto__";
+  const token = nextImportToken(slotKey);
   const files = await filesPromise;
-  if (generation !== inputGeneration || busy) return;
+  if (!isCurrentImport(slotKey, token, generation)) return;
   if ((only === "area" || only === "white") && files.length !== 1) throw new Error("Choose one file.");
-  const { filled, ignored } = sortFiles(files);
+  const niftiInfo = await sniffNiftiFiles(files);
+  if (!isCurrentImport(slotKey, token, generation)) return;
   if (only === "area") {
     if (classifyFile(files[0].name)?.role !== "area") throw new Error(`${files[0].name}: Choose a FreeSurfer surface area file (*.area).`);
     await setInputs(mergeInputs(inputs, { surfaces: { area: files[0] } }));
@@ -230,37 +324,26 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
     await setInputs(mergeInputs(inputs, { surfaces: { white: files[0] } }));
   } else if (only) {
     if (only === "subjectHrf" && classifyFile(files[0].name)?.slot !== "subjectHrf") throw new Error(`${files[0].name}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
+    if (only === "roi" && isNiftiName(files[0].name) && niftiInfo.get(files[0])?.kind === "run") {
+      throw new Error(`${files[0].name}: ROI mask must be a 3D NIfTI volume, not a 4D time series.`);
+    }
+    if (only === "apertures" && isNiftiName(files[0].name) && niftiInfo.get(files[0])?.kind === "run") {
+      throw new Error(`${files[0].name}: Apertures NIfTI must be 3D (x × y × t), not a 4D volume.`);
+    }
     await setInputs(mergeInputs(inputs, { [only]: only === "runs" ? [...files].sort(compareRunNames) : files[0] }));
   } else {
+    const [runGrid, resultFileNames] = await Promise.all([currentRunGrid(), provenanceMapFileNames(files)]);
+    if (!isCurrentImport(slotKey, token, generation)) return;
+    const { filled, ignored } = sortFiles(files, { niftiInfo, runGrid, resultFileNames });
     if (filled.results?.length) {
       const resultFiles = [...filled.results];
-      // If a provenance file names custom-parameter GIfTI maps, move them from `runs` into `results`.
-      const provFile = resultFiles.find((file) => /_provenance\.json$/i.test(file.name));
-      if (provFile && filled.runs?.length) {
-        try {
-          const prov = JSON.parse(await provFile.text());
-          const mapNames = new Set(Object.values(prov?.mapFiles ?? {}));
-          if (mapNames.size) {
-            const keptRuns = [];
-            for (const run of filled.runs) {
-              if (mapNames.has(run.name)) resultFiles.push(run);
-              else keptRuns.push(run);
-            }
-            if (keptRuns.length) filled.runs = keptRuns;
-            else delete filled.runs;
-          }
-        } catch {
-          // Malformed provenance JSON is reported by loadSavedResultsFiles.
-        }
-      }
-      if (generation !== inputGeneration || busy) return;
       const remaining = Object.fromEntries(Object.entries(filled).filter(([slot]) => slot !== "results" && slot !== "model"));
       const hasOtherInputs = Object.keys(remaining).length > 0 || Boolean(filled.model);
       if (hasOtherInputs) {
         if (filled.model) await loadModelFile(filled.model, generation);
-        if (generation !== inputGeneration || busy) return;
+        if (!isCurrentImport(slotKey, token, generation)) return;
         if (Object.keys(remaining).length) await setInputs(mergeInputs(inputs, remaining));
-        if (generation !== inputGeneration || busy) return;
+        if (!isCurrentImport(slotKey, token, generation)) return;
         try {
           await loadSavedResultsFiles(resultFiles, generation);
         } catch (error) {
@@ -269,20 +352,28 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
       } else {
         await loadSavedResultsFiles(resultFiles, generation);
       }
-      if (generation !== inputGeneration || busy) return;
+      if (!isCurrentImport(slotKey, token, generation)) return;
       if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
       return;
     }
     if (filled.model) await loadModelFile(filled.model, generation);
-    if (generation !== inputGeneration || busy) return;
+    if (!isCurrentImport(slotKey, token, generation)) return;
     await setInputs(mergeInputs(inputs, filled));
+    if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
   }
-  if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
 }
 
 function previewProblem() {
+  if (!result) return null;
+  if (result.space === "volume") {
+    if (!viewer.hasVolume || !result.volume) return null;
+    if (!sameNiftiGrid(viewer.volumeDescriptor, result.volume)) {
+      return "The displayed volume grid does not match these volumetric maps.";
+    }
+    return null;
+  }
   const committedMesh = viewer.surfaceFile;
-  if (!result || !committedMesh) return null;
+  if (!committedMesh) return null;
   const hemiConflict = previewHemisphereConflict(result.hemisphere, committedMesh);
   if (hemiConflict) return hemiConflict;
   if (viewer.vertexCount !== result.vertexCount) {
@@ -292,7 +383,20 @@ function previewProblem() {
 }
 
 function canViewResult() {
-  return Boolean(result && viewer.surfaceFile && !previewProblem());
+  if (!result) return false;
+  if (result.space === "volume") return Boolean(viewer.hasVolume && result.volume && !previewProblem());
+  return Boolean(viewer.surfaceFile && !previewProblem());
+}
+
+async function showVolumeBackground(bytes, name, descriptor) {
+  shownSurface = { mesh: null, curv: null };
+  const preferredView = VOLUME_VIEWS.has(view) ? view : "multiplanar";
+  const ok = await viewer.showVolume(bytes, name, descriptor, preferredView);
+  if (ok) {
+    setToolbarMode("volume");
+    updateEmptyState();
+  }
+  return ok;
 }
 
 async function setInputs(next) {
@@ -313,14 +417,16 @@ async function setInputs(next) {
         && scientificHemisphere(kind, model, next) !== null));
   if (!keepResult) clearResult();
   renderInputs();
-  const mesh = displaySurface(inputs.surfaces);
-  const curv = inputs.surfaces.curv ?? null;
+  const volumeActive = inputSpace(next) === "volume" || (keepResult && result?.space === "volume");
+  const mesh = volumeActive ? null : displaySurface(inputs.surfaces);
+  const curv = volumeActive ? null : (inputs.surfaces.curv ?? null);
   let surfaceError = null;
-  if (mesh !== shownSurface.mesh || curv !== shownSurface.curv) {
+  if (!volumeActive && (mesh !== shownSurface.mesh || curv !== shownSurface.curv)) {
     shownSurface = { mesh, curv };
     try {
       // A later change of the inputs replaced this surface; that change shows and reports its own.
       if (!(await viewer.showSurface(mesh, curv))) return;
+      if (mesh) setToolbarMode("surface");
       viewer.setView(view, hemisphere());
       updateEmptyState();
       if (mesh) log.log(`Showing ${mesh.name}${curv ? ` shaded by ${curv.name}` : ""}`, "info", "technical");
@@ -606,12 +712,16 @@ function clearCompareInspector() {
 
 function clearResult() {
   resultsLoadSeq += 1;
-  if (!result && !inspector) return;
+  if (!result && !inspector && !viewer.hasVolume) return;
   result = null;
   results.render({});
   $("downloadAll").disabled = true;
   $("location").textContent = "";
   clearInspector();
+  if (viewer.hasVolume) {
+    void viewer.showVolume(null);
+    setToolbarMode("surface");
+  }
   updateEmptyState();
   void viewer.showMap(null);
 }
@@ -667,7 +777,10 @@ function selectVertex(vertex, { reportToLocation = false } = {}) {
     const params = inspector.parameters(clamped);
     const r2Val = inspector.rawR2Name ? params.values[inspector.rawR2Name] : NaN;
     const r2Text = Number.isFinite(r2Val) ? r2Val.toFixed(3) : "—";
-    $("location").textContent = `Vertex ${clamped} (MATLAB #${params.matlabIndex})${inspector.rawR2Name ? ` · R² = ${r2Text}` : ""}${Number.isFinite(params.values.Polar) ? ` · Polar ${params.values.Polar.toFixed(1)}°` : ""}${Number.isFinite(params.values.Eccentricity) ? ` · Ecc ${params.values.Eccentricity.toFixed(2)}°` : ""}`;
+    const unitLabel = inspector.space === "volume" && params.ijk
+      ? `Voxel ${clamped} (${params.ijk.join(", ")})`
+      : `Vertex ${clamped} (MATLAB #${params.matlabIndex})`;
+    $("location").textContent = `${unitLabel}${inspector.rawR2Name ? ` · R² = ${r2Text}` : ""}${Number.isFinite(params.values.Polar) ? ` · Polar ${params.values.Polar.toFixed(1)}°` : ""}${Number.isFinite(params.values.Eccentricity) ? ` · Ecc ${params.values.Eccentricity.toFixed(2)}°` : ""}`;
   }
   renderInspect();
 }
@@ -723,6 +836,8 @@ function loadedInspectorMeta(targetResult) {
     analysis: targetResult.analysis,
     model: targetResult.model,
     hemisphere: targetResult.hemisphere,
+    space: targetResult.space ?? "surface",
+    volume: targetResult.volume ?? null,
     exportConvention: targetResult.exportConvention,
     precision: targetResult.precision,
     arithmeticReference: targetResult.arithmeticReference,
@@ -758,20 +873,40 @@ async function attachTimeSeriesToLoadedResult() {
   try {
     const jobData = await jobInputs(kind, targetResult.model, { ...inputs, runs: [...inputs.runs], surfaces: { ...inputs.surfaces } }, normalise, average);
     controller.signal.throwIfAborted();
-    const { spec, hemisphere: runHemi } = await prepareInspection(jobData, { signal: controller.signal });
+    const { spec, hemisphere: runHemi, space: runSpace, volume: runVolume, backgroundBytes } = await prepareInspection(jobData, { signal: controller.signal });
     controller.signal.throwIfAborted();
     if (result !== targetResult) return;
+    const targetSpace = targetResult.space ?? "surface";
+    if ((runSpace ?? "surface") !== targetSpace) {
+      await revertLoadedInspectorToMapsOnly(targetResult);
+      if (!busy) progress.reset();
+      status(`Runs are ${runSpace === "volume" ? "volumetric NIfTI" : "surface GIfTI"}, but ${targetResult.outName} is ${targetSpace === "volume" ? "volumetric" : "surface"}; time series not attached.`, { error: true, channel: "analysis" });
+      return;
+    }
+    if (targetSpace === "volume" && targetResult.volume && runVolume && !sameNiftiGrid(runVolume, targetResult.volume)) {
+      await revertLoadedInspectorToMapsOnly(targetResult);
+      if (!busy) progress.reset();
+      status(`Runs volume grid does not match ${targetResult.outName}; time series not attached.`, { error: true, channel: "analysis" });
+      return;
+    }
     if (spec.totalVertices !== targetResult.vertexCount) {
       await revertLoadedInspectorToMapsOnly(targetResult);
       if (!busy) progress.reset();
-      status(`Runs have ${spec.totalVertices} vertices, but ${targetResult.outName} has ${targetResult.vertexCount}.`, { error: true, channel: "analysis" });
+      const units = targetSpace === "volume" ? "voxels" : "vertices";
+      status(`Runs have ${spec.totalVertices} ${units}, but ${targetResult.outName} has ${targetResult.vertexCount}.`, { error: true, channel: "analysis" });
       return;
     }
-    if (runHemi && runHemi !== "srf" && targetResult.hemisphere && targetResult.hemisphere !== "srf" && runHemi !== targetResult.hemisphere) {
+    if (targetSpace !== "volume" && runHemi && runHemi !== "srf" && targetResult.hemisphere && targetResult.hemisphere !== "srf" && runHemi !== targetResult.hemisphere) {
       await revertLoadedInspectorToMapsOnly(targetResult);
       if (!busy) progress.reset();
       status(`Runs are ${runHemi}, but ${targetResult.outName} is ${targetResult.hemisphere}; time series not attached.`, { error: true, channel: "analysis" });
       return;
+    }
+    if (targetSpace === "volume" && backgroundBytes && runVolume) {
+      await showVolumeBackground(backgroundBytes, `${targetResult.outName}_mean.nii`, runVolume);
+      if (result !== targetResult) return;
+      renderResult();
+      if (targetResult.shown) await showMap(targetResult.shown);
     }
     await activateInspector(spec, targetResult.merged, loadedInspectorMeta(targetResult));
     if (result !== targetResult) return;
@@ -811,6 +946,8 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   const committedResult = {
     analysis: loaded.analysis,
     hemisphere: loaded.hemisphere,
+    space: loaded.space ?? "surface",
+    volume: loaded.volume ?? null,
     normalise: loaded.provenance?.options?.normalise ? loaded.provenance.options.normalise !== "none" : true,
     average: loaded.provenance?.options?.combine ? loaded.provenance.options.combine === "average" : true,
     outName: loaded.outName,
@@ -842,6 +979,23 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   }
   fields.results.setText(loaded.outName);
   fields.results.setHasFiles(true);
+  if (committedResult.space === "volume" && committedResult.volume) {
+    const rawBg = committedResult.maps.get(committedResult.r2) ?? [...committedResult.maps.values()][0];
+    const bgData = new Float32Array(committedResult.vertexCount);
+    if (rawBg) {
+      for (let i = 0; i < bgData.length; i += 1) bgData[i] = Number.isFinite(rawBg[i]) ? rawBg[i] : 0;
+    }
+    try {
+      await showVolumeBackground(writeFloat32Nifti(bgData, committedResult.volume, { viewerSafe: true }), `${committedResult.outName}_bg.nii`, committedResult.volume);
+    } catch (error) {
+      log.log(`Volume preview unavailable: ${error.message}`, "error", "technical");
+    }
+    if (stale() || result !== committedResult) return;
+  } else if (viewer.hasVolume) {
+    await viewer.showVolume(null);
+    setToolbarMode("surface");
+    if (stale() || result !== committedResult) return;
+  }
   renderResult();
   updateEmptyState();
   $("outputSection").open = true;
@@ -861,7 +1015,8 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   }
   if (stale() || result !== committedResult) return;
   const integrityNote = loaded.integrityVerified === false ? " · checksum unverified (Web Crypto unavailable)" : "";
-  status(`Loaded ${loaded.outName} (${loaded.mapsPrecision === "float64" ? "lossless" : "GIfTI"} results${integrityNote})`, { channel: "analysis" });
+  const mapFormat = loaded.mapsPrecision === "float64" ? "lossless" : committedResult.space === "volume" ? "NIfTI" : "GIfTI";
+  status(`Loaded ${loaded.outName} (${mapFormat} results${integrityNote})`, { channel: "analysis" });
   if (inputs.runs.length) void attachTimeSeriesToLoadedResult();
 }
 
@@ -877,6 +1032,8 @@ async function loadCompareResultsFiles(files, generation = inputGeneration) {
     analysis: loaded.analysis,
     model: loaded.model,
     hemisphere: loaded.hemisphere,
+    space: loaded.space ?? "surface",
+    volume: loaded.volume ?? null,
     exportConvention: loaded.exportConvention,
     precision: loaded.precision,
     arithmeticReference: loaded.arithmeticReference,
@@ -917,7 +1074,8 @@ function showMap(stage = result?.shown) {
     await viewer.showMap(encodeOverlay(values, r2, level, style.window), style.colormap, Number(opacity.value));
     if (selectedVertex !== null && canViewResult()) await viewer.showMarker(selectedVertex);
     const [low, high] = style.window.map((value) => Number(value.toPrecision(3)));
-    $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(r2, level)} vertices with R² > ${level.toFixed(2)}`;
+    const unitWord = result.space === "volume" ? "voxels" : "vertices";
+    $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(r2, level)} ${unitWord} with R² > ${level.toFixed(2)}`;
   });
   // A failed draw rejects its own caller but must not block the draws queued after it.
   drawing = draw.catch(() => {});
@@ -1073,11 +1231,16 @@ async function runSelected(signal) {
       lossless,
       subjectHrf: output.subjectHrf,
       wallTimeSeconds: seconds,
+      space: output.space === "volume" ? "volume" : null,
+      volume: output.volume ?? null,
     });
     const provenanceFile = new File([`${JSON.stringify(provenanceRecord, null, 2)}\n`], provenanceFileName(output.outName), { type: "application/json" });
     result = {
       analysis: kind,
       hemisphere: output.hemisphere,
+      space: output.space ?? "surface",
+      volume: output.volume ?? null,
+      backgroundBytes: output.backgroundBytes ?? null,
       normalise,
       average,
       outName: output.outName,
@@ -1101,6 +1264,16 @@ async function runSelected(signal) {
     };
     for (const line of output.summary) log.log(line, "info", "analysis");
     for (const file of result.files) log.log(`Saved ${file.name}`, "info", "analysis");
+    let previewError = null;
+    if (result.space === "volume" && result.volume) {
+      try {
+        const bgBytes = result.backgroundBytes ?? writeFloat32Nifti(r2Values(), result.volume, { viewerSafe: true });
+        await showVolumeBackground(bgBytes, `${result.outName}_mean.nii`, result.volume);
+      } catch (error) {
+        previewError = error.message;
+        log.log(`Volume preview unavailable: ${previewError}`, "error", "technical");
+      }
+    }
     renderResult();
     updateEmptyState();
     $("outputSection").open = true;
@@ -1108,6 +1281,8 @@ async function runSelected(signal) {
       analysis: kind,
       model: submittedModel,
       hemisphere: output.hemisphere,
+      space: result.space,
+      volume: result.volume,
       exportConvention: output.exportConvention,
       precision: output.precision,
       arithmeticReference: output.arithmeticReference,
@@ -1116,7 +1291,7 @@ async function runSelected(signal) {
     });
     const firstMap = mapOrder([...result.mapOf.values()])[0];
     const first = [...result.mapOf].find(([, name]) => name === firstMap)?.[0];
-    let previewError = previewProblem();
+    if (!previewError) previewError = previewProblem();
     if (previewError) {
       $("location").textContent = "";
       log.log(`Preview unavailable: ${previewError}`, "error", "technical");
@@ -1225,7 +1400,13 @@ function automationOperation(kind) {
 
 registerAppAutomation({
   app: APP.id,
-  operations: { prf: automationOperation("prf"), rc: automationOperation("rc"), cf: automationOperation("cf") },
+  operations: {
+    prf: automationOperation("prf"),
+    "prf-volume": automationOperation("prf"),
+    rc: automationOperation("rc"),
+    "rc-volume": automationOperation("rc"),
+    cf: automationOperation("cf"),
+  },
 });
 
 window.addEventListener("pagehide", (event) => {

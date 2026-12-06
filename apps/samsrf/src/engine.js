@@ -20,12 +20,22 @@ import {
   buildMapFiles,
   createInspector as createSamsrfInspector,
   createJob as createSamsrfJob,
+  createNiftiRunAccumulator,
+  decompressNifti,
   exportGiis,
+  exportNiis,
   exportConvention,
   formatTimecourseCsv,
+  indexToVoxel,
   init,
   inputRecord,
+  invertAffine,
+  isNiftiName,
+  isNiftiTimeSeries,
+  isNiftiVolume3D,
   losslessName,
+  mmToVoxel,
+  parseNiftiHeader,
   polarAndEccentricity,
   readApertures,
   readBensonTemplate,
@@ -36,15 +46,44 @@ import {
   readGiftiRun,
   readGiftiSurface,
   readLossless as readSamsrfLossless,
+  readNiftiHeaderFromFile,
+  readNiftiMask,
+  readNiftiScalar,
   readOldSchoolHrf,
   RunAccumulator,
+  sameNiftiGrid,
   subjectHrfKernel,
+  validateVolumeDescriptor,
   version as coreVersion,
+  volumeDescriptor,
+  voxelToIndex,
+  voxelToMm,
+  writeFloat32Nifti,
   writeLossless,
 } from "@neurodesk/samsrf";
 import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 
-export { exportConvention, formatTimecourseCsv, polarAndEccentricity };
+export {
+  decompressNifti,
+  exportConvention,
+  formatTimecourseCsv,
+  indexToVoxel,
+  invertAffine,
+  isNiftiName,
+  isNiftiTimeSeries,
+  isNiftiVolume3D,
+  mmToVoxel,
+  parseNiftiHeader,
+  polarAndEccentricity,
+  readNiftiHeaderFromFile,
+  readNiftiScalar,
+  sameNiftiGrid,
+  validateVolumeDescriptor,
+  volumeDescriptor,
+  voxelToIndex,
+  voxelToMm,
+  writeFloat32Nifti,
+};
 
 export async function readGifti(bytes) {
   await init();
@@ -64,6 +103,11 @@ export async function createInspector(spec, merged, meta) {
 export async function exportResultGiis(maps, prefix, convention) {
   await init();
   return exportGiis(maps, prefix, null, convention);
+}
+
+export async function exportResultNiis(maps, prefix, volume, convention) {
+  await init();
+  return exportNiis(maps, prefix, volume, null, convention);
 }
 
 /** @typedef {import('./models.js').Analysis} Analysis */
@@ -145,24 +189,71 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
   if (!inputs.runs.length) throw new Error("Add at least one run.");
   const convention = exportConvention(inputs.model.Export_Convention);
   const reference = arithmeticReference(inputs.model.Arithmetic_Reference);
-  const hemisphere = resolveHemisphere([
-    ...inputs.runs.map(file => file.name),
-    inputs.roi?.name,
-    inputs.seed?.name,
-    inputs.template?.name,
-    ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
-  ], { required: inputs.analysis === "cf" });
+  const niftiCount = inputs.runs.filter((file) => isNiftiName(file.name)).length;
+  if (niftiCount > 0 && niftiCount < inputs.runs.length) {
+    throw new Error("Cannot mix volumetric NIfTI runs with surface GIfTI runs in one analysis.");
+  }
+  const volumetric = niftiCount > 0;
+  if (volumetric && inputs.analysis === "cf") {
+    throw new Error("Connective fields require cortical surface GIfTI runs, not volumetric NIfTI runs.");
+  }
+  if (volumetric && inputs.roi && !isNiftiName(inputs.roi.name)) {
+    throw new Error(`${inputs.roi.name}: volumetric NIfTI runs require a 3D NIfTI ROI mask (.nii or .nii.gz), not a FreeSurfer label.`);
+  }
+  if (!volumetric && inputs.roi && isNiftiName(inputs.roi.name)) {
+    throw new Error(`${inputs.roi.name}: surface GIfTI runs require a FreeSurfer .label ROI, not a NIfTI mask.`);
+  }
+  const hemisphere = volumetric
+    ? "vol"
+    : resolveHemisphere([
+      ...inputs.runs.map(file => file.name),
+      inputs.roi?.name,
+      inputs.seed?.name,
+      inputs.template?.name,
+      ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
+    ], { required: inputs.analysis === "cf" });
   await init();
   const started = Date.now();
-  const roi = inputs.roi ? readLabel(inputs.roi) : null;
-  const seed = inputs.analysis === "cf" && inputs.seed ? readLabel(inputs.seed) : null;
-  const keep = roi ? Uint32Array.from(new Set([...roi, ...(seed ?? [])])).sort() : null;
   const precision = inputs.model.Data_Precision === "single" ? "single" : "double";
   let hrfLine = null;
   let subjectHrfMeta = null;
   const inputRecords = inputs.runs.map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
   if (inputs.roi) inputRecords.push(inputRecord({ role: "roi", name: inputs.roi.name, bytes: inputs.roi.bytes.byteLength }));
-  const data = preprocess(inputs.runs, keep, { ...inputs, precision, arithmeticReference: reference });
+
+  let roi = null;
+  let seed = null;
+  let data;
+  let volume = null;
+  let backgroundBytes = null;
+  if (volumetric) {
+    let mask = null;
+    if (inputs.roi) {
+      const uncompressedMask = await decompressFile(inputs.roi);
+      mask = fromFile({ name: inputs.roi.name, bytes: uncompressedMask }, readNiftiMask);
+      roi = mask.indices;
+    }
+    const accumulator = createNiftiRunAccumulator({
+      runCount: inputs.runs.length,
+      mask,
+      normalise: inputs.normalise ? "zscore" : "none",
+      combine: inputs.average ? "average" : "concatenate",
+      noiseCeiling: true,
+      arithmeticReference: reference,
+    });
+    for (const runFile of inputs.runs) {
+      const decoded = await decompressFile(runFile);
+      fromFile({ name: runFile.name, bytes: decoded }, (bytes) => accumulator.push(bytes));
+    }
+    data = accumulator.finish();
+    volume = data.volume;
+    backgroundBytes = data.mean ? writeFloat32Nifti(data.mean, volume, { viewerSafe: true }) : null;
+  } else {
+    roi = inputs.roi ? readLabel(inputs.roi) : null;
+    seed = inputs.analysis === "cf" && inputs.seed ? readLabel(inputs.seed) : null;
+    const keep = roi ? Uint32Array.from(new Set([...roi, ...(seed ?? [])])).sort() : null;
+    data = preprocess(inputs.runs, keep, { ...inputs, precision, arithmeticReference: reference });
+  }
+  const space = volumetric ? "volume" : "surface";
   const spec = {
     kind: inputs.analysis,
     model: JSON.stringify(inputs.model),
@@ -171,6 +262,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
     noiseCeiling: data.noiseCeiling ?? undefined,
     globalSignal: data.globalSignal ?? undefined,
     totalVertices: data.totalVertices,
+    ...(volume ? { volume } : {}),
   };
   if (inputs.analysis === "cf") {
     if (requireGeometry && (!inputs.template || !seed || !inputs.surfaces?.area)) {
@@ -220,7 +312,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
       }
     }
   }
-  return { spec, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
+  return { spec, space, volume, backgroundBytes, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
 }
 
 /**
@@ -229,7 +321,9 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
  * @returns {Promise<Job>}
  */
 export async function createJob(inputs, onProgress) {
-  const { spec, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
+  const { spec, space, volume, backgroundBytes, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
+  const unitWord = space === "volume" ? "voxels" : "vertices";
+  const unitSingular = space === "volume" ? "voxel" : "vertex";
 
   let gridPoints = 0;
   const job = createSamsrfJob(spec, (done, total) => {
@@ -240,6 +334,9 @@ export async function createJob(inputs, onProgress) {
   // The first worker keeps this instance for its own shards.
   const appJob = {
     analysis: inputs.analysis,
+    space,
+    volume,
+    backgroundBytes,
     units: job.vertexCount,
     vertexCount: data.totalVertices,
     outName: `${hemisphere}_${job.modelName}${job.outSuffix}`,
@@ -256,11 +353,11 @@ export async function createJob(inputs, onProgress) {
     exportConvention: convention,
     arithmeticReference: job.arithmeticReference,
     summary: [
-      `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"} of ${data.volumes} volumes on ${data.totalVertices} vertices${inputs.runs.length > 1 ? `, ${inputs.average ? "averaged" : "concatenated"}` : ""}${inputs.normalise ? ", detrended and z-scored" : ""} (${seconds(read - started)})`,
-      roi ? `ROI ${inputs.roi.name}: ${roi.length} vertices` : "No ROI: every vertex is analysed",
+      `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"} of ${data.volumes} volumes on ${volume ? `${volume.dims.join("×")} (${data.totalVertices} voxels)` : `${data.totalVertices} vertices`}${inputs.runs.length > 1 ? `, ${inputs.average ? "averaged" : "concatenated"}` : ""}${inputs.normalise ? ", detrended and z-scored" : ""} (${seconds(read - started)})`,
+      roi ? `ROI ${inputs.roi.name}: ${roi.length} ${unitWord}` : `No ROI: every ${unitSingular} is analysed`,
       ...(seed ? [`Seed ${inputs.seed.name}: ${seed.length} vertices`] : []),
       ...(hrfLine ? [hrfLine] : []),
-      `Analysis ${job.modelName}${job.outSuffix}: ${job.vertexCount} vertices, maps ${job.values.join(", ")}`,
+      `Analysis ${job.modelName}${job.outSuffix}: ${job.vertexCount} ${unitWord}, maps ${job.values.join(", ")}`,
       `Arithmetic reference: ${job.arithmeticReference}`,
       `Map export: ${convention}; data precision: ${precision === "single" ? "MATLAB single" : "double"}`,
       ...(gridPoints ? [`Search space: ${gridPoints} grid points per worker (${seconds(prepared - read)})`] : []),
@@ -290,18 +387,24 @@ export async function mergeShards(job, shards) {
   const merged = handle.merge(shards);
   const { maps, arithmeticReference: reference } = merged;
   const vertices = maps.vertices;
+  const isVolume = job.space === "volume";
   const rows = maps.values.map((name, row) => ({ name, values: Float32Array.from(maps.data.subarray(row * vertices, (row + 1) * vertices)) }));
   const derived = polarAndEccentricity(maps, job.exportConvention);
   if (derived) {
     rows.push({ name: "Polar", values: Float32Array.from(derived.polar) }, { name: "Eccentricity", values: Float32Array.from(derived.eccentricity) });
   }
-  const exported = exportGiis(maps, job.outName, null, job.exportConvention);
-  const mapFiles = buildMapFiles(job.outName, maps.values, exported);
+  const exported = isVolume
+    ? exportNiis(maps, job.outName, job.volume, null, job.exportConvention)
+    : exportGiis(maps, job.outName, null, job.exportConvention);
+  const mapFiles = buildMapFiles(job.outName, maps.values, exported, isVolume ? "nii" : "gii");
   const mapOfFile = new Map(Object.entries(mapFiles).map(([mapName, fileName]) => [fileName, mapName]));
   const files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
   return {
     outName: job.outName,
     hemisphere: job.hemisphere,
+    space: job.space ?? "surface",
+    volume: job.volume ?? null,
+    backgroundBytes: job.backgroundBytes ?? null,
     coreVersion: job.coreVersion,
     precision: job.precision,
     exportConvention: job.exportConvention,
@@ -320,11 +423,12 @@ export async function mergeShards(job, shards) {
       imaginary: merged.imaginary ?? null,
       precision: job.precision,
       arithmeticReference: reference,
+      ...(job.volume ? { volume: job.volume } : {}),
     },
     maps: rows,
     files,
-    lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision }) },
-    summary: [`Analysed ${job.units} vertices in ${seconds(Date.now() - job.prepared)}`],
+    lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision, volume: job.volume ?? null }) },
+    summary: [`Analysed ${job.units} ${isVolume ? "voxels" : "vertices"} in ${seconds(Date.now() - job.prepared)}`],
   };
 }
 
@@ -340,6 +444,14 @@ async function jobHandle(job) {
   cached = null;
   cached = { key: job, job: createSamsrfJob(job.spec) };
   return cached.job;
+}
+
+async function decompressFile(file) {
+  try {
+    return await decompressNifti(file.bytes);
+  } catch (error) {
+    throw new Error(`${file.name}: ${error.message}`, { cause: error });
+  }
 }
 
 /** Wrap a reader's error with the file name. */

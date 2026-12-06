@@ -1,6 +1,7 @@
 // The lossless export: a merged result (`job.merge`) in one file, every value with its float64 bits,
 // NaN payloads and signed zeros included. README.md "Lossless export" documents the layout; the
 // command line and the web app write it with writeLossless, so both give the same bytes.
+import { validateVolumeDescriptor } from './nifti.js';
 
 const MAGIC = 'SAMSRFLX';
 const PREAMBLE = 16;
@@ -34,11 +35,26 @@ function checkRows(name, rows, vertices) {
   if (!(rows.data instanceof Float64Array) || rows.data.length !== rows.values.length * vertices) fail(`${name}.data must be a Float64Array of values.length x vertices values`);
 }
 
+function validateVolumeMetadata(volume, vertices) {
+  if (volume === undefined || volume === null) return null;
+  let normalized;
+  try {
+    normalized = validateVolumeDescriptor(volume);
+  } catch (error) {
+    fail(error.message);
+  }
+  if (normalized.dims[0] * normalized.dims[1] * normalized.dims[2] !== vertices) {
+    fail(`volume.dims product (${normalized.dims.join('x')}) must match vertices (${vertices})`);
+  }
+  return normalized;
+}
+
 /**
  * Writes a merged result, `{ maps, raw, analysed, imaginary, arithmeticReference }` as `job.merge`
- * returns it, with the model's data precision ('double' or 'single'). Returns the file's bytes.
+ * returns it, with the model's data precision ('double' or 'single') and optional volumetric
+ * geometry descriptor. Returns the file's bytes.
  */
-export function writeLossless({ maps, raw = null, analysed = null, imaginary = null, arithmeticReference }, { precision } = {}) {
+export function writeLossless({ maps, raw = null, analysed = null, imaginary = null, arithmeticReference }, { precision, volume = null } = {}) {
   requireLittleEndian();
   if (!PRECISIONS.includes(precision)) fail(`precision must be 'double' or 'single', not ${JSON.stringify(precision)}`);
   if (typeof arithmeticReference !== 'string' || !arithmeticReference) fail('arithmeticReference must name the reference');
@@ -48,6 +64,7 @@ export function writeLossless({ maps, raw = null, analysed = null, imaginary = n
   if (raw !== null) checkRows('raw', raw, vertices);
   if (imaginary !== null && (!(imaginary instanceof Float64Array) || imaginary.length !== maps.data.length)) fail('imaginary must be null or a Float64Array as long as maps.data');
   if (analysed !== null && !(analysed instanceof Uint32Array)) fail('analysed must be null or a Uint32Array');
+  const validatedVolume = validateVolumeMetadata(volume, vertices);
   const header = {
     format: LOSSLESS_FORMAT,
     version: LOSSLESS_VERSION,
@@ -58,6 +75,7 @@ export function writeLossless({ maps, raw = null, analysed = null, imaginary = n
     imaginary: imaginary !== null,
     raw: raw?.values ?? [],
     analysed: analysed === null ? null : analysed.length,
+    ...(validatedVolume ? { volume: validatedVolume } : {}),
   };
   const json = new TextEncoder().encode(JSON.stringify(header));
   // Space padding puts the first value on an 8-byte boundary.
@@ -97,12 +115,13 @@ export function readLossless(bytes) {
   } catch (error) {
     fail(`the header is not JSON (${error.message})`);
   }
-  const { format, version: named, precision, arithmeticReference, vertices, values, imaginary, raw, analysed } = header ?? {};
+  const { format, version: named, precision, arithmeticReference, vertices, values, imaginary, raw, analysed, volume = null } = header ?? {};
   const names = (list) => Array.isArray(list) && list.every((value) => typeof value === 'string');
   if (format !== LOSSLESS_FORMAT || named !== version) fail('the header names another format or version');
   if (!PRECISIONS.includes(precision) || typeof arithmeticReference !== 'string') fail('the header has no precision or arithmetic reference');
   if (!Number.isInteger(vertices) || vertices < 1 || vertices > MAX_VERTICES || !names(values) || typeof imaginary !== 'boolean' || !names(raw)) fail('the header does not describe the maps');
   if (analysed !== null && (!Number.isInteger(analysed) || analysed < 0)) fail('the header analysed count is invalid');
+  const validatedVolume = validateVolumeMetadata(volume, vertices);
   const lengths = [values.length * vertices * 8, imaginary ? values.length * vertices * 8 : 0, raw.length * vertices * 8, (analysed ?? 0) * 4];
   if (PREAMBLE + headerLength + lengths.reduce((sum, length) => sum + length, 0) !== bytes.length) fail('the file length does not match its header');
   let offset = PREAMBLE + headerLength;
@@ -124,5 +143,6 @@ export function readLossless(bytes) {
     imaginary: parts,
     arithmeticReference,
     precision,
+    ...(validatedVolume ? { volume: validatedVolume } : {}),
   };
 }

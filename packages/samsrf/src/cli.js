@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { isSubjectHrf, isSubjectHrfFile, resolveHemisphere, subjectHrfName } from './inputs.js';
+import { isNiftiFile, isSubjectHrf, isSubjectHrfFile, resolveHemisphere, subjectHrfName } from './inputs.js';
 export { hemisphereOf } from './inputs.js';
 import {
   Apertures,
@@ -14,6 +14,7 @@ import {
   buildMapFiles,
   createJob,
   exportGiis,
+  exportNiis,
   exportConvention,
   inputRecord,
   losslessName,
@@ -35,48 +36,49 @@ export const VERSION = packageJson.version;
 
 const KINDS = ['prf', 'rc', 'cf'];
 
-export const HELP = `Usage: samsrf prf|rc|cf MODEL.json OUTPUT_DIR --runs RUN.gii [RUN.gii ...] [options]
+export const HELP = `Usage: samsrf prf|rc|cf MODEL.json OUTPUT_DIR --runs RUN [RUN ...] [options]
        samsrf self-check
        samsrf --version
 
-Runs SamSrf's SamSrfAnalysis on GIfTI time series, as the SamSrf web app does:
-  prf  forward-model pRF fit (samsrf_fit_prf)
-  rc   reverse-correlation pRF (samsrf_revcor_prf)
-  cf   reverse-correlation connective fields (samsrf_revcor_cf)
-MODEL.json is a SamSrf model file (Models/Json). Writes SamSrf's GIfTI map set,
-<hemisphere>_<Name><suffix>_<map>.gii, every map value in float64 (with any
-imaginary parts) in <prefix>_lossless.bin, the analysis parameters in
-<prefix>_model.json, and <prefix>_provenance.json into OUTPUT_DIR, which must
-be new or empty.
+Runs SamSrf's SamSrfAnalysis on GIfTI surface or NIfTI volumetric time series,
+as the SamSrf web app does:
+  prf  forward-model pRF fit (samsrf_fit_prf; surface or volume)
+  rc   reverse-correlation pRF (samsrf_revcor_prf; surface or volume)
+  cf   reverse-correlation connective fields (samsrf_revcor_cf; surface only)
+MODEL.json is a SamSrf model file (Models/Json). Writes SamSrf's map set
+(<hemisphere>_<Name><suffix>_<map>.gii for surfaces or vol_<Name><suffix>_<map>.nii
+for volumes), every map value in float64 (with any imaginary parts) in
+<prefix>_lossless.bin, the analysis parameters in <prefix>_model.json, and
+<prefix>_provenance.json into OUTPUT_DIR, which must be new or empty.
 
 Inputs:
-  --runs FILE ...        Functional runs, one GIfTI per run, same vertex count
-  --roi FILE             FreeSurfer label of the vertices to analyse
-                         (default every vertex)
+  --runs FILE ...        Functional runs: GIfTI (.gii) or 4D NIfTI (.nii / .nii.gz)
+  --roi FILE             FreeSurfer .label (surface) or 3D NIfTI mask (volume)
+                         (default every vertex/voxel)
   --apertures FILE       Stimulus apertures (.mat, .nii, .nii.gz or .gif);
                          prf and rc
-  --seed FILE            Seed region label; cf
+  --seed FILE            Seed region label; cf (surface only)
   --template FILE        Benson template GIfTI (polar angle, eccentricity, ROI); cf
   --surf DIR             FreeSurfer surf folder: reads <hemisphere>.white and
                          <hemisphere>.area from it
   --white FILE           White surface, for Smoothing
   --area FILE            Vertex areas (lh.area), for cf
-  --hemisphere NAME      Hemisphere (lh, rh, bi or srf); inferred from matching
-                         FreeSurfer/BIDS input names when omitted
+  --hemisphere NAME      Hemisphere (lh, rh, bi, srf or vol); inferred from input
+                         names/format when omitted (vol for NIfTI runs)
   --hrf FILE             Subject HRF fit (hrf_*.mat holding fP) that the model's
                          Hrf names, e.g. Hrf "hrf_fit" reads hrf_fit.mat; prf and rc
 
-Preprocessing (samsrf_gii2srf):
+Preprocessing (samsrf_gii2srf / samsrf_vol2mat):
   --no-normalise         Keep the raw time series (SamSrf -norm off); default
                          detrend and z-score each run
   --concatenate          Concatenate the runs (SamSrf -aver off); default average
 
-  --shards N             Split the vertices over N worker threads (default 1);
+  --shards N             Split the vertices/voxels over N worker threads (default 1);
                          the maps do not depend on N
   -h, --help             Show this help
   -v, --version          Show the version
 
-GIfTI surface input only; no network connection is needed.
+No network connection is needed.
 "download-models [--cache-dir DIR]" exists for the portable packager and
 installs nothing: SamSrf has no model files.`;
 
@@ -137,7 +139,23 @@ export function parseCommandLine(argv) {
   if (values.hrf !== undefined && !isSubjectHrfFile(values.hrf)) throw new Error(`${values.hrf}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
   if (values.surf !== undefined && (values.white !== undefined || values.area !== undefined)) throw new Error('Give either --surf or --white and --area, not both.');
   if (values.hemisphere && !/^[A-Za-z0-9_-]+$/.test(values.hemisphere)) throw new Error(`--hemisphere must be a plain name such as lh or rh, not ${JSON.stringify(values.hemisphere)}.`);
-  const hemisphere = resolveHemisphere([...runs, values.roi, values.seed, values.template, values.white, values.area], { hemisphere: values.hemisphere, required: command === 'cf' });
+  const niftiCount = runs.filter(isNiftiFile).length;
+  if (niftiCount > 0 && niftiCount < runs.length) throw new Error('Cannot mix volumetric NIfTI runs with surface GIfTI runs in --runs.');
+  const volumetric = niftiCount > 0;
+  if (volumetric) {
+    if (command === 'cf') throw new Error('Connective fields require cortical surface GIfTI runs, not volumetric NIfTI runs.');
+    if (values.surf !== undefined || values.white !== undefined || values.area !== undefined || values.seed !== undefined || values.template !== undefined) {
+      throw new Error('Surface options (--surf, --white, --area, --seed, --template) cannot be used with volumetric NIfTI runs.');
+    }
+    if (values.roi && !isNiftiFile(values.roi)) throw new Error(`${values.roi}: volumetric NIfTI runs require a NIfTI ROI mask (.nii or .nii.gz).`);
+  } else if (values.roi && isNiftiFile(values.roi)) {
+    throw new Error(`${values.roi}: surface GIfTI runs require a FreeSurfer .label ROI, not a NIfTI mask.`);
+  }
+  const hemisphere = volumetric
+    ? resolveHemisphere([], { hemisphere: values.hemisphere ?? 'vol', required: false })
+    : resolveHemisphere([...runs, values.roi, values.seed, values.template, values.white, values.area], { hemisphere: values.hemisphere, required: command === 'cf' });
+  if (volumetric && hemisphere !== 'vol') throw new Error(`Volumetric NIfTI runs use --hemisphere vol, not ${JSON.stringify(hemisphere)}.`);
+  if (!volumetric && hemisphere === 'vol') throw new Error('--hemisphere vol applies only to volumetric NIfTI runs.');
   if (values.surf !== undefined && hemisphere !== 'lh' && hemisphere !== 'rh') throw new Error(`--surf reads lh.* or rh.* files: give --hemisphere lh or rh (it is ${hemisphere}).`);
   const shards = values.shards === undefined ? 1 : Number(values.shards);
   if (!Number.isInteger(shards) || shards < 1 || shards > 256) throw new Error(`--shards must be a whole number from 1 to 256, not ${values.shards}.`);
@@ -249,8 +267,10 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
   }
   try {
     const total = job.vertexCount;
-    log(`Analysing ${total} vertices${options.shards > 1 ? ` in ${options.shards} shards` : ''}`);
-    const onProgress = (done) => progress(done, total, 'vertices');
+    const isVolume = inputs.space === 'volume';
+    const unitLabel = isVolume ? 'voxels' : 'vertices';
+    log(`Analysing ${total} ${unitLabel}${options.shards > 1 ? ` in ${options.shards} shards` : ''}`);
+    const onProgress = (done) => progress(done, total, unitLabel);
     let merged;
     if (options.shards === 1) {
       merged = runJob(job, 1, onProgress);
@@ -259,13 +279,15 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
     }
     const prefix = `${options.hemisphere}_${job.modelName}${job.outSuffix}`;
     const precision = model.json.Data_Precision === 'single' ? 'single' : 'double';
-    const files = exportGiis(merged.maps, prefix, null, convention);
-    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision }) };
+    const files = isVolume
+      ? exportNiis(merged.maps, prefix, inputs.volume, null, convention)
+      : exportGiis(merged.maps, prefix, null, convention);
+    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision, volume: inputs.volume }) };
     const modelName = modelFileName(prefix);
     const modelBytes = new TextEncoder().encode(serializeModelJson(model.json));
     mkdirSync(options.output, { recursive: true });
     for (const { name, bytes } of [...files, lossless, { name: modelName, bytes: modelBytes }]) writeFileSync(join(options.output, name), bytes);
-    const mapFiles = buildMapFiles(prefix, merged.maps.values, files);
+    const mapFiles = buildMapFiles(prefix, merged.maps.values, files, isVolume ? 'nii' : 'gii');
     const subjectHrf = inputs.subjectHrf && options.subjectHrf
       ? { file: options.subjectHrf.split(/[\\/]/).pop(), fP: Array.from(inputs.subjectHrf) }
       : null;
@@ -288,6 +310,8 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
       outputs: files.map(({ name }) => name),
       lossless: { file: lossless.name, sha256: sha256(lossless.bytes) },
       subjectHrf,
+      space: isVolume ? 'volume' : null,
+      volume: inputs.volume,
       wallTimeSeconds: Number(((performance.now() - started) / 1000).toFixed(1)),
     });
     const provenanceName = provenanceFileName(prefix);

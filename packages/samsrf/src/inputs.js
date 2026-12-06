@@ -8,8 +8,14 @@ export function hemisphereOf(path) {
 
 /** Refuse mixed hemispheres before any files are averaged or template coordinates flipped. */
 export function resolveHemisphere(names, { hemisphere, required = false } = {}) {
-  if (hemisphere !== undefined && !['lh', 'rh', 'bi', 'srf'].includes(hemisphere)) {
-    throw new Error('Hemisphere must be lh, rh, bi or srf.');
+  if (hemisphere !== undefined && !['lh', 'rh', 'bi', 'srf', 'vol'].includes(hemisphere)) {
+    throw new Error('Hemisphere must be lh, rh, bi, srf or vol.');
+  }
+  if (hemisphere === 'vol') {
+    if (required) {
+      throw new Error('Connective fields need a cortical surface hemisphere (lh or rh), not volumetric data.');
+    }
+    return 'vol';
   }
   const sides = new Set(names.filter(Boolean).map(hemisphereOf).filter(side => side !== 'srf'));
   if (hemisphere && hemisphere !== 'srf') sides.add(hemisphere);
@@ -19,6 +25,11 @@ export function resolveHemisphere(names, { hemisphere, required = false } = {}) 
     throw new Error('Connective fields need a known hemisphere: use lh/rh or hemi-L/hemi-R file names, or --hemisphere lh/rh.');
   }
   return side;
+}
+
+/** Whether a file name or path is a NIfTI image (.nii or .nii.gz). */
+export function isNiftiFile(path) {
+  return /\.nii(\.gz)?$/i.test(String(path ?? '').split(/[\\/]/).pop());
 }
 
 /** MATLAB dir order, independent of browser locale. Explicit CLI run order is preserved. */
