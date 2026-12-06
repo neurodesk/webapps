@@ -58,7 +58,7 @@ const toolbar = createViewerToolbar({
     { id: "sagittal", label: "YZ" },
     { id: "multiplanar", label: "3-Plane" },
   ],
-  window: false,
+  contrast: viewer,
   overlay: false,
   colormap: false,
   download: false,

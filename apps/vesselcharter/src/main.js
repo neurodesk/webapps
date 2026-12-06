@@ -3,6 +3,7 @@
 // @neurodesk/vesselcharter pure-JS morphometry worker.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
+import { isAdjustableVolume } from '@neurodesk/webapp-components/viewer/contrast';
 import {
   ProgressManager,
   bindFileDrop,
@@ -57,7 +58,7 @@ const toolbar = createViewerToolbar({
     { id: 'sagittal', label: 'Sagittal' },
     { id: 'report', label: 'Report', disabled: true },
   ],
-  window: false,
+  contrast: true,
   overlay: true,
   colormap: true,
   download: false,
@@ -133,6 +134,11 @@ function ensureViewer() {
         backgroundColor: [0.06, 0.07, 0.08, 1],
       });
       await instance.attachTo('gl1');
+      toolbar.contrast?.attach(instance, {
+        filter: (volume, index, viewer) => isAdjustableVolume(volume)
+          && !(activeDisplay === 'diameterMap' && index === (referenceFile && viewer.volumes.length > 1 ? 1 : 0))
+          && !(activeDisplay === 'skeletonLabels' && (index > 0 || volume.colormap === SKELETON_COLORMAP_NAME)),
+      });
       instance.isLegendVisible = false;
       instance.addColormap?.(SKELETON_COLORMAP_NAME, SKELETON_COLORMAP);
       instance.sliceType = SLICE_TYPE.MULTIPLANAR;
@@ -207,6 +213,8 @@ function syncDiameterScaleInputs() {
 function updateLegendAndToolbar() {
   const legendEl = $('colorLegend');
   const isReport = activeView === 'report';
+  toolbar.contrast?.setAvailable(!isReport);
+  toolbar.contrast?.sync();
   const isDiameterView = !isReport && (activeDisplay === 'vesselMesh' || activeDisplay === 'diameterMap') && Boolean(diameterScale);
   const isSkeletonView = !isReport && activeDisplay === 'skeletonLabels' && Boolean(lastArtifactFiles?.skeletonLabels);
 

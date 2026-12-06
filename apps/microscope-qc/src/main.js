@@ -59,7 +59,7 @@ const toolbar = createViewerToolbar({
     { id: "image", label: "Image", active: true },
     { id: "report", label: "Report" },
   ],
-  window: false,
+  contrast: true,
   colormap: false,
   download: false,
   screenshot: false,
@@ -75,6 +75,7 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const viewer = new NiiVue({ isDragDropEnabled: false });
+toolbar.contrast?.attach(viewer);
 let attached = null;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
@@ -379,6 +380,7 @@ function setView(view) {
   const showReport = view === "report" && Boolean(run);
   $("report").hidden = !showReport;
   $("gl1").hidden = showReport;
+  toolbar.contrast?.setAvailable(!showReport);
 }
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {

@@ -39,7 +39,7 @@ const viewer = () => (attached ??= nv.attachTo("gl1").then(() => {
 }));
 const layouts = { multiplanar: SLICE_TYPE.MULTIPLANAR, axial: SLICE_TYPE.AXIAL, coronal: SLICE_TYPE.CORONAL, sagittal: SLICE_TYPE.SAGITTAL };
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: nv,
   overlay: false,
   colormap: false,
   download: false,

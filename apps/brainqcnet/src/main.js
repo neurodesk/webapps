@@ -56,7 +56,7 @@ function viewerReady() {
   });
   return attached;
 }
-const toolbar = createViewerToolbar({ window: false, overlay: true, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ contrast: viewer, overlay: true, colormap: false, download: false, screenshot: false });
 toolbar.control("overlayOpacity").value = String(overlayOpacity);
 toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
 toolbar.addEventListener("nd-view-change", ({ detail }) => {

@@ -89,7 +89,7 @@ for (const [id, title] of dialogs) {
 const consoleView = createConsole({ id: 'technicalLog', outputId: 'consoleOutput' })
 $('canvas-container').append(consoleView)
 const toolbar = createViewerToolbar({
-  views: [], window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  views: [], contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
   actions: [$('sliceType')],
 })
 $('canvas-container').prepend(toolbar)
@@ -903,6 +903,7 @@ try {
   })
   nvReady = (async () => {
     await nv.attachTo('gl1')
+    toolbar.contrast?.attach(nv)
     nv.sliceType = SLICE_TYPE.MULTIPLANAR
     nv.showRender = SHOW_RENDER.AUTO
     // Live voxel readout in the footer (location + per-volume intensity).
@@ -1352,7 +1353,7 @@ async function applyFiberColor(): Promise<void> {
  */
 async function showMaps(maps: TensorMaps): Promise<void> {
   await nv.loadVolumes([
-    { url: maps.fa, name: 'FA.nii.gz', opacity: 1 },
+    { url: maps.fa, name: 'FA.nii.gz', opacity: 1, calMin: Number(faSlider.value) / 100, calMax: 1 },
     { url: maps.v1, name: 'V1.nii.gz', opacity: 1 },
   ])
   nv.volumeIsNearestInterpolation = true // crisp V1 direction lines
@@ -1382,9 +1383,7 @@ async function applyDisplayMode(): Promise<void> {
 async function setFaFloor(): Promise<void> {
   const fa = nv.volumes[0]
   if (!fa) return
-  fa.calMin = Number(faSlider.value) / 100
-  fa.calMax = 1
-  await nv.updateGLVolume()
+  await nv.setVolume(0, { calMin: Number(faSlider.value) / 100, calMax: 1 })
 }
 
 exampleControl = createExampleSelector({

@@ -35,7 +35,7 @@ $('aboutBtn').onclick = () => info.open('About Disconnectome', $('aboutContent')
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 const viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
 const toolbar = createViewerToolbar({
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false,
   views: [
     { id: 'multiplanar', label: '3-Plane', active: true },
     { id: 'render', label: '3D' },

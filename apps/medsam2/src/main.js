@@ -15,6 +15,7 @@ import {
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { isAdjustableVolume } from "@neurodesk/webapp-components/viewer/contrast";
 import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
 import { downloadFile, decodeNiftiBuffer, readNiftiImageData } from "@neurodesk/webapp-components/file-io";
 import { orientToRAS } from "@neurodesk/webapp-components/volume";
@@ -89,7 +90,7 @@ let viewQueue = Promise.resolve();
 let viewRevision = 0;
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: true,
   colormap: false,
   download: false,
@@ -107,6 +108,7 @@ const toolbar = createViewerToolbar({
   })),
 });
 $("viewer").prepend(toolbar);
+toolbar.contrast?.setAvailable(false);
 toolbar.control("overlayOpacity").value = String(overlayOpacity);
 toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
 
@@ -298,6 +300,9 @@ async function ensureViewer() {
     viewerReady = (async () => {
       viewer = new NiiVue({ isDragDropEnabled: false });
       await viewer.attachTo("gl1");
+      toolbar.contrast?.attach(viewer, {
+        filter: (volume, index) => index === 0 && isAdjustableVolume(volume),
+      });
       niivueLayouts.multiplanar(viewer);
       viewer.isLegendVisible = false;
       editor = createMaskEditor({
@@ -369,6 +374,7 @@ async function switchView(viewId) {
   const inPrompt = viewId === "prompt";
   promptCanvas.hidden = !inPrompt || !volume;
   $("gl1").hidden = inPrompt || !volume;
+  toolbar.contrast?.setAvailable(!inPrompt);
   if (inPrompt) {
     refreshBase();
     refreshOverlay();
@@ -395,6 +401,7 @@ async function editResult(stage, result) {
     if (activeView === "prompt") {
       activeView = "multiplanar";
       toolbar.setActive("multiplanar");
+      toolbar.contrast?.setAvailable(true);
       promptCanvas.hidden = true;
       $("gl1").hidden = false;
     }
@@ -1288,6 +1295,7 @@ const exampleControl = createExampleSelector({
     if (activeView !== "prompt" && !editing) {
       activeView = "prompt";
       toolbar.setActive("prompt");
+      toolbar.contrast?.setAvailable(false);
     }
     await loadFiles(Promise.resolve(files), signal, exampleViewOptions(example));
     assertCurrent();

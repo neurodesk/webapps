@@ -20,7 +20,7 @@ import examples from "../examples.json";
 
 const $ = id => document.getElementById(id);
 mountImagingWorkspace({ controls: "#controls", viewer: "#viewer", status: "#status", title: "HMC", controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" } });
-const toolbar = createViewerToolbar({ window: false, overlay: false, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ contrast: true, overlay: false, colormap: false, download: false, screenshot: false });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
@@ -29,6 +29,7 @@ const info = createInfoDialog();
 $("aboutBtn").onclick = () => info.open("About HMC", $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 const viewer = new NiiVue({ isDragDropEnabled: false });
+toolbar.contrast?.attach(viewer);
 const viewerReady = viewer.attachTo("gl1");
 const views = { multiplanar: SLICE_TYPE.MULTIPLANAR, axial: SLICE_TYPE.AXIAL, sagittal: SLICE_TYPE.SAGITTAL, coronal: SLICE_TYPE.CORONAL, render: SLICE_TYPE.RENDER };
 toolbar.addEventListener("nd-view-change", ({ detail }) => { viewer.sliceType = views[detail.value] ?? SLICE_TYPE.MULTIPLANAR; });

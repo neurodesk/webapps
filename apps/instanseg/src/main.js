@@ -46,7 +46,7 @@ const toolbar = createViewerToolbar({
     { id: "image", label: "Image" },
   ],
   viewsLabel: "Labels",
-  window: false,
+  contrast: true,
   overlay: true,
   colormap: false,
   download: false,
@@ -169,6 +169,7 @@ async function ensureViewer() {
   viewerReady ??= (async () => {
     viewer = new NiiVue({ isDragDropEnabled: false });
     await viewer.attachTo("gl1");
+    toolbar.contrast?.attach(viewer);
     viewer.sliceType = SLICE_TYPE.AXIAL;
     viewer.isLegendVisible = false;
     viewer.crosshairWidth = 0;

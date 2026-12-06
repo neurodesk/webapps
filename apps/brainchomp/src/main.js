@@ -64,7 +64,7 @@ const layouts = {
 };
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -185,6 +185,7 @@ async function ensureViewer() {
     viewerReady = (async () => {
       viewer = new NiiVue({ isDragDropEnabled: false, isOrientCube: true });
       await viewer.attachTo('gl1');
+      toolbar.contrast?.attach(viewer);
       layouts.multiplanar();
       viewer.isLegendVisible = false;
       editor = createMaskEditor({
@@ -238,6 +239,7 @@ function show(file, stage, { throwOnError = false, overlay = null } = {}) {
     if (revision !== viewRevision) return;
     displayedStage = stage;
     $('gl1').hidden = false;
+    toolbar.contrast?.setAvailable(true);
     $('emptyState').hidden = true;
     $('viewerNotice').hidden = true;
     for (const [index, key] of Object.keys(outputs).entries()) {
@@ -277,6 +279,7 @@ async function importImages(filesSource, signal) {
   sourceVolume = null;
   ++viewRevision;
   $('gl1').hidden = true;
+  toolbar.contrast?.setAvailable(false);
   $('emptyState').hidden = false;
   $('viewerNotice').hidden = true;
   $('location').textContent = '';

@@ -51,7 +51,7 @@ function viewerReady() {
   });
   return attached;
 }
-const toolbar = createViewerToolbar({ window: false, overlay: false, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
 function setLayout(id) {
   layout = SLICE_TYPES[id] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });

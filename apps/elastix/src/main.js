@@ -86,7 +86,11 @@ function applyLayout(id) {
 }
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: [
+    { id: "fixed", label: "Fixed", nv: viewers.fixed },
+    { id: "moving", label: "Moving", nv: viewers.moving },
+    { id: "registered", label: "Registered", nv: viewers.registered },
+  ],
   overlay: false,
   colormap: false,
   download: false,

@@ -73,7 +73,7 @@ const viewerReady = viewer.attachTo("gl1").then(() => {
   });
 });
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: viewer,
   overlay: false,
   colormap: false,
   download: false,
@@ -136,6 +136,7 @@ function show(file, label) {
     await viewer.loadVolumes([{ url: file, name: file.name, colormap: "gray" }]);
     $("emptyState").hidden = true;
     $("motionReport").hidden = true;
+    toolbar.contrast?.setAvailable(true);
     hidePreview();
     toolbar.setActive("multiplanar");
     viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
@@ -151,6 +152,7 @@ function showPreview(file, label) {
   $("preview").src = previewUrl;
   $("preview").hidden = false;
   $("gl1").hidden = true;
+  toolbar.contrast?.setAvailable(false);
   $("emptyState").hidden = true;
   $("motionReport").hidden = true;
   toolbar.setActive(null);
@@ -159,6 +161,7 @@ function showPreview(file, label) {
 
 function showLayout(id) {
   $("motionReport").hidden = true;
+  toolbar.contrast?.setAvailable(true);
   hidePreview();
   toolbar.setActive(id);
   viewer.sliceType = LAYOUTS[id] ?? SLICE_TYPE.MULTIPLANAR;
@@ -174,6 +177,7 @@ function showReport() {
   renderMotionReport($("motionReport"), outputs.summary);
   hidePreview();
   $("motionReport").hidden = false;
+  toolbar.contrast?.setAvailable(false);
   toolbar.setActive("motion");
 }
 
@@ -193,6 +197,7 @@ function clearOutputs() {
   $("zipButton").disabled = true;
   motionTab(false);
   $("motionReport").hidden = true;
+  toolbar.contrast?.setAvailable($("preview").hidden);
 }
 
 function setBusy(busy) {

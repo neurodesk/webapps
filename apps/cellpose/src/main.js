@@ -57,7 +57,7 @@ const toolbar = createViewerToolbar({
     { id: "image", label: "Image" },
   ],
   viewsLabel: "Labels",
-  window: false,
+  contrast: viewer,
   colormap: false,
   download: false,
   screenshot: false,

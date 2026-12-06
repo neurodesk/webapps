@@ -53,7 +53,7 @@ const opacityControl = createElement('label', { className: 'nd-opacity-control',
   createElement('span', { id: 'opacityValue', text: '50%' }),
 ]);
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -166,6 +166,7 @@ async function getViewer() {
     viewerReady = (async () => {
       viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
       await viewer.attachTo('gl1');
+      toolbar.contrast?.attach(viewer);
       layouts.multiplanar();
       viewer.isLegendVisible = false;
       maskEditor = createMaskEditor({

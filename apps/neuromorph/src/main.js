@@ -42,7 +42,7 @@ const workspace = mountImagingWorkspace({
 });
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -65,6 +65,7 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const viewer = new NiiVue({ isDragDropEnabled: false });
+toolbar.contrast?.attach(viewer);
 let attached = null;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
@@ -189,6 +190,7 @@ function showView(id) {
   const report = id !== "render" && measured && neuron?.analysis;
   $("morphometricsReport").hidden = !(report && id === "morphometrics");
   $("shollReport").hidden = !(report && id === "sholl");
+  toolbar.contrast?.setAvailable(!report);
   if (report && id === "morphometrics") renderMorphometricsReport($("morphometricsReport"), neuron);
   if (report && id === "sholl") renderShollReport($("shollReport"), neuron);
   toolbar.setActive(report ? id : "render");

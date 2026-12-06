@@ -51,7 +51,7 @@ const toolbar = createViewerToolbar({
     { id: 'classes', label: 'Classes' },
     { id: 'fsc', label: 'FSC' },
   ],
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
 const log = createConsole({ id: 'technicalLog', title: 'Job log', resizable: true });
@@ -188,6 +188,7 @@ function confirmAction(title, message, action) {
 
 // 4. Viewer: NiiVue for micrographs and maps, canvases for stacks, SVG for the FSC.
 const viewer = new NiiVue({ isDragDropEnabled: false });
+toolbar.contrast?.attach(viewer);
 let attached = null;
 let imageLoading = Promise.resolve();
 let displayedImage = null;
@@ -211,6 +212,7 @@ function setView(view) {
   $('classView').hidden = view !== 'classes';
   $('fscView').hidden = view !== 'fsc';
   $('gl1').hidden = view !== 'image';
+  toolbar.contrast?.setAvailable(view === 'image');
   $('emptyState').hidden = view !== 'image' || Boolean(state.views.image);
   $('imageLabel').textContent = state.views[view] ?? '';
 }
