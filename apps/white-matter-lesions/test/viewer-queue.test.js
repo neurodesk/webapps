@@ -40,6 +40,7 @@ function viewerWithPendingLoad({ previousFlair } = {}) {
     ensureViewer: async () => nv,
     $: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
     log: { log() {} },
+    toolbar: { contrast: { setAvailable() {} } },
     overlayToggle: element(),
     lesionLabel: element(),
     renderLesionNavigator() {},
