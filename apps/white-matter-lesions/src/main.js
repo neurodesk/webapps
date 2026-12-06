@@ -72,7 +72,7 @@ const overlayToggle = createElement("button", {
   onClick: () => setOverlayVisible(!overlayVisible),
 });
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -241,6 +241,7 @@ async function ensureViewer() {
   viewerReady ??= (async () => {
     viewer = new NiiVue({ isDragDropEnabled: false });
     await viewer.attachTo("gl1");
+    toolbar.contrast?.attach(viewer);
     layouts.multiplanar();
     viewer.isLegendVisible = false;
     editor = createMaskEditor({
@@ -301,6 +302,7 @@ function show(stage) {
     if (revision !== viewRevision) return;
     overlayToggle.hidden = layers.length < 2;
     $("gl1").hidden = false;
+    toolbar.contrast?.setAvailable(true);
     $("emptyState").hidden = true;
     $("viewerNotice").hidden = true;
     for (const [index, key] of Object.keys(outputs).entries()) {
@@ -327,6 +329,7 @@ async function loadFiles(files, signal, loaded = () => "FLAIR loaded · ready to
   renderOutputs();
   ++viewRevision;
   $("gl1").hidden = true;
+  toolbar.contrast?.setAvailable(false);
   $("emptyState").hidden = false;
   $("location").textContent = "";
   $("fileInfo").hidden = true;

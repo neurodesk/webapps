@@ -16,7 +16,7 @@ import NiiVueGPU, {
   SLICE_TYPE,
 } from '@niivue/niivue'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
-import { bindFileDrop, createInfoDialog, createConsole, createExampleSelector } from '@neurodesk/webapp-components/ui'
+import { bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createViewerToolbar } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { registerAppAutomation, registerViewer, createNiivueAdapter, runAbortable, type OperationContext } from '@neurodesk/webapp-components/automation'
 import { readImageFiles, runDcm2niix, traverseDataTransferItems } from '@neurodesk/runtime-support/dcm2niix-client'
@@ -73,6 +73,27 @@ $('viewer').appendChild(technicalLog)
 // Construct without allocating graphics resources; init() selects a usable
 // backend and reports viewer failures in the status bar.
 const nv = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] })
+const SLICE_TYPES: Record<string, (typeof SLICE_TYPE)[keyof typeof SLICE_TYPE]> = {
+  multiplanar: SLICE_TYPE.MULTIPLANAR,
+  axial: SLICE_TYPE.AXIAL,
+  coronal: SLICE_TYPE.CORONAL,
+  sagittal: SLICE_TYPE.SAGITTAL,
+  render: SLICE_TYPE.RENDER,
+}
+let desiredLayout: (typeof SLICE_TYPE)[keyof typeof SLICE_TYPE] = SLICE_TYPE.MULTIPLANAR
+let viewerAttached = false
+const toolbar = createViewerToolbar({ contrast: nv, overlay: false, colormap: false, download: false, screenshot: false })
+toolbar.addEventListener('nd-view-change', (event) => {
+  const value = (event as CustomEvent<{ value: string }>).detail?.value
+  desiredLayout = SLICE_TYPES[value] ?? SLICE_TYPE.MULTIPLANAR
+  if (!viewerAttached) return
+  if (desiredLayout === SLICE_TYPE.MULTIPLANAR) {
+    nv.multiplanarType = MULTIPLANAR_TYPE.GRID
+    nv.showRender = SHOW_RENDER.ALWAYS
+  }
+  nv.sliceType = desiredLayout
+})
+$('viewer').prepend(toolbar)
 type ExtCtx = ReturnType<typeof nv.createExtensionContext>
 let ctx: ExtCtx | null = null
 
@@ -84,10 +105,11 @@ async function attachNiiVue(): Promise<void> {
   await nv.attachTo('gl1')
   registerViewer('main', createNiivueAdapter(nv))
   nv.multiplanarType = MULTIPLANAR_TYPE.GRID
-  nv.sliceType = SLICE_TYPE.MULTIPLANAR
+  nv.sliceType = desiredLayout
   nv.showRender = SHOW_RENDER.ALWAYS
   nv.crosshairGap = 5
   nv.isLegendVisible = false
+  viewerAttached = true
   ctx = nv.createExtensionContext()
   ctx.on('locationChange', (e) => {
     locationEl.textContent = e.detail.string

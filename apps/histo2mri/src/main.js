@@ -61,7 +61,7 @@ function viewerReady() {
   return attached;
 }
 
-const toolbar = createViewerToolbar({ window: false, overlay: true, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ contrast: viewer, overlay: true, colormap: false, download: false, screenshot: false });
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
   if (attached) void attached.then(() => { viewer.sliceType = layout; });

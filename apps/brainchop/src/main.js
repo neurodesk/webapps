@@ -66,7 +66,7 @@ const layouts = {
 };
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -163,6 +163,7 @@ async function ensureViewer() {
     viewerReady = (async () => {
       viewer = new NiiVue({ isDragDropEnabled: false });
       await viewer.attachTo('gl1');
+      toolbar.contrast?.attach(viewer);
       layouts.multiplanar();
       viewer.isLegendVisible = false;
       editor = createMaskEditor({

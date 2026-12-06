@@ -85,7 +85,7 @@ const toolbar = createViewerToolbar({
     { id: "render", label: "3D" },
     { id: "profile", label: "Profile", hidden: true },
   ],
-  window: false,
+  contrast: viewer,
   overlay: false,
   colormap: false,
   download: false,
@@ -96,6 +96,7 @@ function setReportVisible(visible) {
   showingReport = visible;
   $("profileReport").hidden = !visible;
   $("gl1").hidden = visible;
+  toolbar.contrast?.setAvailable(!visible);
   if (visible) {
     $("emptyState").hidden = true;
   } else {

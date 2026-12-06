@@ -70,7 +70,7 @@ const toolbar = createViewerToolbar({
     { id: "stitched", label: "Stitched" },
     { id: "pairs", label: "Pairs" },
   ],
-  window: false,
+  contrast: true,
   overlay: false,
   colormap: false,
   download: false,
@@ -90,6 +90,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 // Right-drag pans and the wheel zooms at the pointer, as in slide viewers, so a seam can be
 // inspected closely.
 const viewer = new NiiVue({ isDragDropEnabled: false, secondaryDragMode: DRAG_MODE.pan, wheelZoomAnchor: "pointer" });
+toolbar.contrast?.attach(viewer);
 let attached = null;
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
@@ -204,6 +205,7 @@ function clearRun() {
   results.render();
   $("outputSection").open = false;
   $("linkReport").replaceChildren();
+  setView(shown?.image ?? "layout");
 }
 
 function dims() {
@@ -400,6 +402,7 @@ function setView(view) {
   const pairs = view === "pairs" && Boolean(run);
   $("linkReport").hidden = !pairs;
   $("gl1").hidden = pairs;
+  toolbar.contrast?.setAvailable(!pairs);
 }
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {

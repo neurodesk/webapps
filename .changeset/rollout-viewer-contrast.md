@@ -1,0 +1,57 @@
+---
+"ants-denoise": minor
+"aurora": minor
+"bison": minor
+"blastct": minor
+"brain-extraction": minor
+"brain2print": minor
+"brainchomp": minor
+"brainchop": minor
+"brainqcnet": minor
+"brkraw": minor
+"browserqc": minor
+"calcium-imaging": minor
+"carotid-flow": minor
+"cellpose": minor
+"cryo-em": minor
+"deconvolution": minor
+"deface": minor
+"degibbs": minor
+"denoise": minor
+"disconnectome": minor
+"dwi2trx": minor
+"dwicorrect": minor
+"dwidenoise": minor
+"edgereg": minor
+"elastix": minor
+"fireants": minor
+"gliomoda": minor
+"greedy": minor
+"histo2mri": minor
+"hmc": minor
+"instanseg": minor
+"laynii": minor
+"lightsheet-atlas": minor
+"me-ica": minor
+"medsam2": minor
+"microscope-qc": minor
+"nesvor": minor
+"neuromorph": minor
+"noddi": minor
+"omezarr-convert": minor
+"openads": minor
+"reproin": minor
+"sdc": minor
+"spot-detection": minor
+"stitching": minor
+"structure-tensor": minor
+"syncro": minor
+"synthseg": minor
+"synthsr": minor
+"totalsegmentator": minor
+"tumour-report": minor
+"vesselcharter": minor
+"white-matter-lesions": minor
+---
+
+Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.

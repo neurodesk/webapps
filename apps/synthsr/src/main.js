@@ -35,7 +35,7 @@ const layouts = {
   render: () => { viewer.sliceType = SLICE_TYPE.RENDER; },
 };
 const toolbar = createViewerToolbar({
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
   views: [
     { id: 'multiplanar', label: '3-Plane', active: true },
     { id: 'axial', label: 'Axial' },
@@ -97,6 +97,7 @@ async function ensureViewer() {
   viewerReady = (async () => {
     viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
     await viewer.attachTo('gl1');
+    toolbar.contrast?.attach(viewer);
     layouts.multiplanar();
     viewer.isLegendVisible = false;
     viewer.createExtensionContext().on('locationChange', (event) => { $('location').textContent = event.detail.string; });

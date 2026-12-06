@@ -182,18 +182,22 @@ for (const [value, label] of [['contrast', 'Right drag contrast'], ['pan', 'Righ
   dragPick.append(option)
 }
 const toolbar = createViewerToolbar({
-  views: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  views: false, contrast: nv, overlay: false, colormap: false, download: false, screenshot: false,
   actions: [viewPick, dragPick, ovlSlider.closest('.nd-field') ?? ovlSlider],
 })
 $('canvas-container').prepend(toolbar)
-async function showView(): Promise<void> {
-  const t1 = nv.volumes[0]
-  if (!t1) return
+async function updateOverlayOpacity(): Promise<void> {
   const background = viewPick.value === 'background'
   ovlSlider.disabled = background
   for (let index = 1; index < nv.volumes.length; index++) {
     await nv.setVolume(index, { opacity: background ? 0 : Number(ovlSlider.value) / 255 })
   }
+}
+async function showView(): Promise<void> {
+  const t1 = nv.volumes[0]
+  if (!t1) return
+  const background = viewPick.value === 'background'
+  await updateOverlayOpacity()
   let calMin = t1.robustMin
   let calMax = t1.robustMax
   if (background && t1.img) {
@@ -208,6 +212,7 @@ async function showView(): Promise<void> {
     }
   }
   await nv.setVolume(0, { colormap: background ? 'viridis' : 'gray', isColormapInverted: background, calMin, calMax })
+  toolbar.contrast?.attach(nv)
 }
 viewPick.addEventListener('change', () => {
   if (!busy) enqueue(showView)
@@ -585,7 +590,7 @@ ovlSlider.addEventListener(
     // Skip while a segmentation is mid-flight — mutating the scene between its
     // loadVolumes/addVolume awaits can hit the wrong volume or throw. The final
     // opacity is applied via addVolume's `opacity` when the overlay lands.
-    if (!busy) enqueue(showView)
+    if (!busy) enqueue(updateOverlayOpacity)
   },
   ac,
 )

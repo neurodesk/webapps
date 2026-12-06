@@ -61,11 +61,12 @@ const layouts = {
 function setReportVisible(visible) {
   $('reportView').hidden = !visible;
   $('gl1').hidden = visible;
+  toolbar.contrast?.setAvailable(!visible);
   $('emptyState').hidden = visible || hasLoadedImage();
 }
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: true,
   colormap: false,
   download: false,
@@ -410,6 +411,7 @@ async function ensureViewer() {
       });
       await nv.attachToCanvas($('gl1'));
       viewer = nv;
+      toolbar.contrast?.attach(nv);
       layouts.multiplanar();
       automation?.registerViewer('main', createNiivueAdapter(nv));
       return nv;

@@ -48,7 +48,7 @@ const layouts = {
   render: SLICE_TYPE.RENDER,
 };
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   colormap: false,
   download: false,
   screenshot: false,
@@ -63,6 +63,7 @@ const toolbar = createViewerToolbar({
     onClick: () => {
       if (!viewer) return;
       $('volumeReport').hidden = true;
+      toolbar.contrast?.setAvailable(true);
       viewer.sliceType = layouts[view.id];
       viewer.drawScene();
       toolbar.setActive(view.id);
@@ -166,6 +167,7 @@ async function ensureViewer() {
   viewerReady = (async () => {
     viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0.04, 0.06, 0.08, 1] });
     await viewer.attachTo('gl1');
+    toolbar.contrast?.attach(viewer);
     viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
     viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
     viewer.showRender = SHOW_RENDER.ALWAYS;
@@ -297,11 +299,13 @@ function hideVolumes() {
     $('volumeReport').hidden = true;
     toolbar.setActive(Object.keys(layouts).find((id) => layouts[id] === viewer?.sliceType) ?? 'multiplanar');
   }
+  toolbar.contrast?.setAvailable(true);
   $('volumeReport').replaceChildren();
 }
 function showVolumes() {
   if (!volumes) return;
   $('volumeReport').hidden = false;
+  toolbar.contrast?.setAvailable(false);
   toolbar.setActive('volumes');
   void renderVolumes();
 }

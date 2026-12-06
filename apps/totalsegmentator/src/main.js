@@ -61,6 +61,7 @@ function setViewMode(id) {
   activeView = id;
   const isReport = id === "results";
   $("reportView").hidden = !isReport;
+  toolbar.contrast?.setAvailable(!isReport);
   toolbar.setActive(id);
   if (!isReport && viewer) {
     layouts[id]();
@@ -69,7 +70,7 @@ function setViewMode(id) {
 }
 
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: true,
   overlay: true,
   colormap: false,
   download: false,
@@ -277,6 +278,7 @@ async function ensureViewer() {
   viewerReady ??= (async () => {
     viewer = new NiiVue({ isDragDropEnabled: false });
     await viewer.attachTo("gl1");
+    toolbar.contrast?.attach(viewer);
     layouts.multiplanar();
     viewer.isLegendVisible = false;
     editor = createMaskEditor({

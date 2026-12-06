@@ -38,7 +38,7 @@ mountImagingWorkspace({
   controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
 });
 
-const toolbar = createViewerToolbar({ views: false, window: false, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ views: false, contrast: true, colormap: false, download: false, screenshot: false });
 $('viewer').prepend(toolbar);
 const log = createConsole({ id: 'technicalLog' });
 $('viewer').append(log);
@@ -68,6 +68,7 @@ for (const side of Object.values(SIDES)) {
 }
 
 const viewer = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
+toolbar.contrast?.attach(viewer);
 // The label map and its drawing take each side's overlay colour: 1 is left, 2 is right.
 const LABEL_COLORMAP = viewer.addColormap('carotidLabels', {
   R: [0, SIDES.left.rgb[0], SIDES.right.rgb[0]],

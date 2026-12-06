@@ -49,7 +49,7 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'))
 const nv = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] })
 const niimath = createNiimathMesher()
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: nv,
   overlay: false,
   colormap: false,
   download: false,
@@ -181,6 +181,7 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
     } else {
       await nv.addVolume({ url: overlay, name: result.name, opacity: 0.5 })
       await nv.setColormapLabel(nv.volumes.length - 1, choice === 'mindsnap' ? MINDSNAP_COLORMAP : SEG_COLORMAP)
+      toolbar.contrast?.sync()
     }
     signal?.throwIfAborted()
     // What the mesh step surfaces at 0.5: the brain fraction, or the binary mask of the labels.

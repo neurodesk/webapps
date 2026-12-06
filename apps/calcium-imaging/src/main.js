@@ -55,7 +55,7 @@ const toolbar = createViewerToolbar({
     { id: "image", label: "Image", active: true },
     { id: "traces", label: "Traces" },
   ],
-  window: false,
+  contrast: true,
   colormap: false,
   download: false,
   screenshot: false,
@@ -72,6 +72,7 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const viewer = new NiiVue({ isDragDropEnabled: false });
+toolbar.contrast?.attach(viewer);
 let attached = null;
 let cursor = null;
 let overlayOpacity = 0.6;
@@ -187,6 +188,7 @@ function clearRun() {
   $("outputSection").open = false;
   $("roiSection").open = false;
   $("traceReport").replaceChildren();
+  setView("image");
   updateRoiButtons();
 }
 
@@ -369,6 +371,7 @@ function setView(view) {
   const traces = view === "traces";
   $("traceReport").hidden = !traces || !run;
   $("gl1").hidden = traces && Boolean(run);
+  toolbar.contrast?.setAvailable(!(traces && Boolean(run)));
 }
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {

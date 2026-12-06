@@ -41,7 +41,7 @@ mountImagingWorkspace({
 const viewer = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
 const layouts = { multiplanar: SLICE_TYPE.MULTIPLANAR, axial: SLICE_TYPE.AXIAL, coronal: SLICE_TYPE.CORONAL, sagittal: SLICE_TYPE.SAGITTAL, render: SLICE_TYPE.RENDER };
 const toolbar = createViewerToolbar({
-  window: false,
+  contrast: viewer,
   overlay: false,
   colormap: false,
   download: false,
@@ -127,6 +127,7 @@ const display = createPreviewQueue({
       $("emptyState").hidden = false;
       $("imageLabel").textContent = "";
       $("componentReport").hidden = true;
+      toolbar.contrast?.setAvailable(true);
       return;
     }
     const window = preview.range ? { calMin: preview.range[0], calMax: preview.range[1] } : {};
@@ -136,6 +137,7 @@ const display = createPreviewQueue({
     await viewer.loadVolumes(volumes);
     if (preview.frame) await viewer.setFrame4D(viewer.volumes.at(-1).id, preview.frame);
     $("componentReport").hidden = true;
+    toolbar.contrast?.setAvailable(true);
     $("emptyState").hidden = true;
     $("imageLabel").textContent = preview.label;
     if (toolbar.viewTabs.querySelector(".active")?.dataset.view === "components") showLayout("multiplanar");
@@ -155,6 +157,7 @@ function show(file, label, { frame = 0, statMap = false, cal, signal } = {}) {
 
 function showLayout(id) {
   $("componentReport").hidden = true;
+  toolbar.contrast?.setAvailable(true);
   viewer.sliceType = layouts[id];
   viewer.drawScene();
   toolbar.setActive(id);
@@ -166,6 +169,7 @@ function clearOutputs() {
   $("summary").textContent = "";
   $("componentReport").replaceChildren();
   $("componentReport").hidden = true;
+  toolbar.contrast?.setAvailable(true);
   toolbar.viewTabs.querySelector('[data-view="components"]').hidden = true;
   $("outputSection").open = false;
   $("zipButton").disabled = true;
@@ -356,6 +360,7 @@ async function showComponents() {
   const lead = Object.assign(document.createElement("p"), { className: "nd-report-lead", textContent: `${outputs.summary.accepted} accepted, ${outputs.summary.rejected} rejected. Select a component to view its map.` });
   $("componentReport").replaceChildren(lead, scroll);
   $("componentReport").hidden = false;
+  toolbar.contrast?.setAvailable(false);
   toolbar.setActive("components");
 }
 

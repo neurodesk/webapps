@@ -56,7 +56,7 @@ const toolbar = createViewerToolbar({
     { id: 'sagittal', label: 'Sagittal' },
     { id: 'render', label: '3D' },
   ].map(view => ({ ...view, onClick: () => { if (!viewer) return; layouts[view.id](); viewer.drawScene(); toolbar.setActive(view.id); } })),
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
 const log = createConsole({ id: 'technicalLog', title: 'Compute log' });
@@ -93,6 +93,7 @@ async function ensureViewer() {
     // Keep visualization alive when the worker's WebGPU device is destroyed.
     viewer = new NiiVue({ backend: 'webgl2', isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
     await viewer.attachTo('gl1');
+    toolbar.contrast?.attach(viewer);
     layouts.multiplanar();
     viewer.isLegendVisible = false;
     viewer.createExtensionContext().on('locationChange', event => { $('location').textContent = event.detail.string; });

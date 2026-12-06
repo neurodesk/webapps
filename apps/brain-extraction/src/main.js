@@ -44,7 +44,7 @@ const layouts = {
   render: () => { viewer.sliceType = SLICE_TYPE.RENDER; },
 };
 const toolbar = createViewerToolbar({
-  window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
   views: [
     { id: 'multiplanar', label: '3-Plane', active: true },
     { id: 'axial', label: 'Axial' },
@@ -170,6 +170,7 @@ async function ensureViewer() {
     viewerReady = (async () => {
       viewer = new NiiVue({ isDragDropEnabled: false });
       await viewer.attachTo('gl1');
+      toolbar.contrast?.attach(viewer);
       layouts.multiplanar();
       viewer.isLegendVisible = false;
       editor = createMaskEditor({
@@ -214,6 +215,7 @@ function show(file, stage, { throwOnError = false, overlay = null } = {}) {
     if (revision !== viewRevision) return;
     displayedStage = stage;
     $('gl1').hidden = false;
+    toolbar.contrast?.setAvailable(true);
     $('emptyState').hidden = true;
     $('viewerNotice').hidden = true;
     for (const [index, key] of Object.keys(outputs).entries()) {
@@ -242,6 +244,7 @@ async function importImages(filesSource, signal) {
   source = null;
   ++viewRevision;
   $('gl1').hidden = true;
+  toolbar.contrast?.setAvailable(false);
   $('emptyState').hidden = false;
   $('viewerNotice').hidden = true;
   $('location').textContent = '';

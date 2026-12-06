@@ -47,7 +47,7 @@ const viewerReady = viewer.attachTo("gl1").then(() => {
   viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
   viewer.isLegendVisible = false;
 });
-const toolbar = createViewerToolbar({ window: false, overlay: false, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   viewer.sliceType = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
 });
