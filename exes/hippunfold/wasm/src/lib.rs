@@ -6,10 +6,12 @@ use hippunfold_core::nifti::{
     read_vector_field_2d, read_volume, write_volume, Mat4, NiftiDtype, Volume,
 };
 use hippunfold_core::pipeline::{
-    build_crop_ref as core_build_crop_ref, prep_laynii_rim as core_prep_laynii_rim,
-    prep_noinject_dseg as core_prep_noinject_dseg, run_native_surfaces_and_unfold,
-    run_shape_inject, run_unfoldreg_resample_and_subfields, NativeSurfacesOutput,
+    affine_transform_surface, build_crop_ref as core_build_crop_ref,
+    prep_laynii_rim as core_prep_laynii_rim, prep_noinject_dseg as core_prep_noinject_dseg,
+    run_native_surfaces_and_unfold, run_shape_inject, run_unfoldreg_resample_and_subfields,
+    NativeSurfacesOutput,
 };
+use hippunfold_core::subfields::compute_subfield_volumes;
 use js_sys::{Float32Array, Float64Array, Object, Reflect, Uint32Array, Uint8Array};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -48,20 +50,29 @@ pub fn version() -> String {
 pub fn shape_inject(
     pred_dseg_nii: &[u8],
     tpl_hipp_nii: &[u8],
-    tpl_dentate_nii: &[u8],
+    tpl_dentate_nii: Option<Vec<u8>>,
     smoothing_factor: f64,
+    include_dentate: bool,
 ) -> Result<Object, JsValue> {
     let pred = read_volume(pred_dseg_nii).map_err(err)?;
     let tpl_h = read_volume(tpl_hipp_nii).map_err(err)?;
-    let tpl_d = read_volume(tpl_dentate_nii).map_err(err)?;
-    let out = run_shape_inject(&pred, &tpl_h, &tpl_d, smoothing_factor).map_err(err)?;
+    let tpl_d = match tpl_dentate_nii {
+        Some(ref b) if include_dentate && !b.is_empty() => Some(read_volume(b).map_err(err)?),
+        _ => None,
+    };
+    let out = run_shape_inject(&pred, &tpl_h, tpl_d.as_ref(), smoothing_factor, include_dentate)
+        .map_err(err)?;
 
     let hipp_bytes = write_volume(&out.hipp_dseg, NiftiDtype::U8, true).map_err(err)?;
-    let dentate_bytes = write_volume(&out.dentate_dseg, NiftiDtype::U8, true).map_err(err)?;
 
     let obj = Object::new();
     set_prop(&obj, "hipp_dseg", u8_arr(&hipp_bytes))?;
-    set_prop(&obj, "dentate_dseg", u8_arr(&dentate_bytes))?;
+    if let Some(ref dg) = out.dentate_dseg {
+        let dentate_bytes = write_volume(dg, NiftiDtype::U8, true).map_err(err)?;
+        set_prop(&obj, "dentate_dseg", u8_arr(&dentate_bytes))?;
+    } else {
+        set_prop(&obj, "dentate_dseg", JsValue::NULL)?;
+    }
     set_prop(&obj, "qc_dice", JsValue::from_f64(out.qc_dice))?;
     Ok(obj)
 }
@@ -216,6 +227,35 @@ pub fn build_crop_ref(subfields_orig_nii: &[u8]) -> Result<Vec<u8>, JsValue> {
     let sf = read_volume(subfields_orig_nii).map_err(err)?;
     let crop = core_build_crop_ref(&sf).map_err(err)?;
     write_volume(&crop, NiftiDtype::U8, true).map_err(err)
+}
+
+/// Compute subfield volumes (in mm³) directly from a discrete NIfTI segmentation
+/// (e.g. `space-crop{T1w|T2w}` matching upstream `qc.smk:compute_subfield_volumes`).
+#[wasm_bindgen]
+pub fn compute_subfield_volumes_nifti(dseg_nii: &[u8]) -> Result<String, JsValue> {
+    let vol = read_volume(dseg_nii).map_err(err)?;
+    let rows = compute_subfield_volumes(&vol);
+    let vols: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "label": r.label,
+                "name": r.name,
+                "voxels": r.voxels,
+                "volume_mm3": r.volume_mm3
+            })
+        })
+        .collect();
+    serde_json::to_string(&vols).map_err(|e| err(e.to_string()))
+}
+
+/// Transform a GIFTI `.surf.gii` surface mesh by a 4x4 row-major RAS affine matrix.
+#[wasm_bindgen]
+pub fn transform_surface_affine(surf_gii: &[u8], affine_16: &[f64]) -> Result<Vec<u8>, JsValue> {
+    let surf = read_surface_gifti(surf_gii).map_err(err)?;
+    let aff = parse_mat4(affine_16)?;
+    let out = affine_transform_surface(&surf, &aff);
+    write_surface_gifti(&out).map_err(err)
 }
 
 #[wasm_bindgen]

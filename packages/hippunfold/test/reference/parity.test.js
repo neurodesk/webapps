@@ -180,6 +180,41 @@ test(
         const d = binaryDice(ourSf.data, refSf.data, (v) => Math.round(v) === lbl);
         assert.ok(d >= 0.95, `${hemi}: subfield label ${lbl} Dice ${d.toFixed(4)} < 0.95`);
       }
+
+      // Verify GIFTI AnatomicalStructurePrimary matches upstream HippocampusLeft/Right
+      const midXml = readFileSync(join(outDir, 'midthickness.surf.gii'), 'utf8');
+      const expectedStruct = hemi === 'L' ? 'HippocampusLeft' : 'HippocampusRight';
+      assert.ok(
+        midXml.includes(`<![CDATA[${expectedStruct}]]>`),
+        `${hemi}: expected AnatomicalStructurePrimary ${expectedStruct} in midthickness.surf.gii`,
+      );
+
+      // Verify space-crop subfield volume computation matches upstream volumes.tsv to < 0.01 mm³
+      const cropSfFile = readdirSync(join(REF_DIR, 'anat')).find((f) =>
+        new RegExp(`hemi-${hemi}_space-crop.*desc-subfields_atlas-multihist7sgi_dseg\\.nii\\.gz$`).test(f),
+      );
+      const volsTsvFile = readdirSync(join(REF_DIR, 'anat')).find((f) =>
+        /_desc-subfields_atlas-multihist7sgi_volumes\.tsv$/.test(f),
+      );
+      if (cropSfFile && volsTsvFile) {
+        const volJson = execFileSync(CLI_PATH, ['volumes', join(REF_DIR, 'anat', cropSfFile)], {
+          encoding: 'utf8',
+        });
+        const ourVols = new Map(JSON.parse(volJson).map((r) => [r.name, r.volume_mm3]));
+        const tsvLines = readFileSync(join(REF_DIR, 'anat', volsTsvFile), 'utf8').trim().split('\n');
+        const cols = tsvLines[0].split('\t');
+        const hemiRow = tsvLines.slice(1).map((l) => l.split('\t')).find((r) => r[1] === hemi);
+        assert.ok(hemiRow, `${hemi}: missing row in upstream volumes.tsv`);
+        for (let ci = 2; ci < cols.length; ci++) {
+          const name = cols[ci];
+          const expectedMm3 = Number(hemiRow[ci]);
+          const gotMm3 = ourVols.get(name) ?? 0;
+          assert.ok(
+            Math.abs(gotMm3 - expectedMm3) < 0.01,
+            `${hemi} ${name}: volume mismatch got=${gotMm3} expected=${expectedMm3}`,
+          );
+        }
+      }
     }
   },
 );

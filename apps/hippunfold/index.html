@@ -17,6 +17,10 @@
             <span>Drop NIfTI or DICOM files or folder</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field" id="seriesPickerField" hidden>
+            <label for="seriesPicker">DICOM series</label>
+            <select id="seriesPicker"></select>
+          </div>
         </div>
       </details>
 
@@ -83,7 +87,7 @@
               <label class="nd-check"><input id="runN4" type="checkbox" checked /> N4 bias field correction</label>
               <label class="nd-check"><input id="shapeInjection" type="checkbox" checked /> Template shape injection</label>
               <label class="nd-check"><input id="unfoldReg" type="checkbox" checked /> 2D unfolded atlas registration</label>
-              <label class="nd-check"><input id="includeDentate" type="checkbox" checked /> Reconstruct dentate gyrus</label>
+              <label class="nd-check"><input id="includeDentate" type="checkbox" /> Reconstruct dentate gyrus</label>
             </div>
           </details>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run HippUnfold</button>

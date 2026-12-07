@@ -37,15 +37,21 @@ function niftiFilename(stem, bytes) {
   return `${stem}${isGz ? '.nii.gz' : '.nii'}`;
 }
 
-function formatSubfieldVolumesTsv(rowsByHemi) {
-  const header = ['hemi', 'label', 'name', 'voxels', 'volume_mm3'];
+const SUBFIELD_COLUMNS = ['Sub', 'CA1', 'CA2', 'CA3', 'CA4', 'DG', 'SRLM', 'Cyst'];
+
+/**
+ * Format subfield volumes in upstream HippUnfold v2.4.1 wide TSV schema:
+ * `subject\themi\tSub\tCA1\tCA2\tCA3\tCA4\tDG\tSRLM\tCyst`.
+ */
+export function formatSubfieldVolumesTsv(subjectId, rowsByHemi) {
+  const header = ['subject', 'hemi', ...SUBFIELD_COLUMNS];
   const lines = [header.join('\t')];
   for (const hemi of ['L', 'R']) {
     const rows = rowsByHemi[hemi];
     if (!rows) continue;
-    for (const r of rows) {
-      lines.push([hemi, r.label, r.name, r.voxels, Number(r.volume_mm3).toFixed(4)].join('\t'));
-    }
+    const byName = new Map(rows.map((r) => [r.name, Number(r.volume_mm3 || 0)]));
+    const vals = SUBFIELD_COLUMNS.map((col) => String(byName.get(col) ?? 0));
+    lines.push([subjectId, hemi, ...vals].join('\t'));
   }
   return lines.join('\n') + '\n';
 }
@@ -61,6 +67,7 @@ export async function runHippUnfold({
   imageBytes,
   subjectId = 'sub-01',
   model = 't1w',
+  inputModality = null,
   templateContrast = null,
   hemispheres = ['L', 'R'],
   density = '8k',
@@ -70,7 +77,7 @@ export async function runHippUnfold({
   rigidTemplateReg = false,
   skipTemplateReg = false,
   unfoldReg = true,
-  includeDentate = true,
+  includeDentate = false,
   ensemble = false,
   defaultFold = null,
   executionProviders = ['webgpu', 'wasm'],
@@ -92,7 +99,7 @@ export async function runHippUnfold({
   }
 
   const contrast = templateContrast || (model === 't2w' ? 'T2w' : 'T1w');
-  const modTag = model === 't2w' ? 'T2w' : 'T1w';
+  const modTag = inputModality || (model === 't2w' ? 'T2w' : contrast);
   const folds = foldListForMode(model, ensemble, defaultFold);
   const startTime = Date.now();
   const report = (stage, fraction, message) => {
@@ -134,14 +141,25 @@ export async function runHippUnfold({
   const qcSummary = {
     pipeline_version: PIPELINE_VERSION,
     model,
+    modality: modTag,
     folds,
     density,
     template_contrast: contrast,
     run_n4: runN4,
     shape_injection: shapeInjection,
     unfold_reg: unfoldReg,
+    include_dentate: includeDentate,
+    partial: false,
+    warnings: [],
     hemispheres: {},
   };
+
+  if (includeDentate && !shapeInjection) {
+    const warn = 'Dentate gyrus reconstruction skipped because template shape injection is disabled.';
+    qcSummary.partial = true;
+    qcSummary.warnings.push(warn);
+    onLog?.(`[HippUnfold] Warning: ${warn}`);
+  }
 
   // Process hemispheres serially to keep browser peak memory bounded
   for (let hi = 0; hi < activeHemis.length; hi++) {
@@ -207,21 +225,27 @@ export async function runHippUnfold({
     let hippDsegBytes;
     let dentateDsegBytes = null;
     let shapeInjectDice = null;
+    const runDentateForHemi = includeDentate && shapeInjection;
 
     if (shapeInjection) {
       hProg(0.48, 'Running template shape injection...');
       const tplHipp = await assets.loadAsset(`template:upenn:hipp_${hemi}`, { signal });
-      const tplDentate = await assets.loadAsset(`template:upenn:dentate_${hemi}`, { signal });
-      const si = kernels.wasm.shape_inject(predDsegBytes, tplHipp, tplDentate, shapeInjectionSmoothing);
+      const tplDentate = runDentateForHemi
+        ? await assets.loadAsset(`template:upenn:dentate_${hemi}`, { signal })
+        : null;
+      const si = kernels.wasm.shape_inject(
+        predDsegBytes,
+        tplHipp,
+        tplDentate,
+        shapeInjectionSmoothing,
+        runDentateForHemi,
+      );
       hippDsegBytes = si.hipp_dseg;
-      dentateDsegBytes = includeDentate ? si.dentate_dseg : null;
+      dentateDsegBytes = runDentateForHemi ? si.dentate_dseg : null;
       shapeInjectDice = si.qc_dice;
     } else {
       hProg(0.48, 'Preparing tissue segmentation without shape injection...');
       hippDsegBytes = kernels.wasm.prep_noinject(predDsegBytes, false);
-      if (includeDentate) {
-        dentateDsegBytes = kernels.wasm.prep_noinject(predDsegBytes, true);
-      }
     }
     checkAbort(signal);
 
@@ -241,21 +265,39 @@ export async function runHippUnfold({
     );
     checkAbort(signal);
 
-    // Optional dentate surfaces
-    let dentateSurf = null;
-    if (includeDentate && dentateDsegBytes) {
+    // Optional dentate surfaces (inner/midthickness/outer in native & unfolded space + morphometry)
+    let dentateOut = null;
+    if (runDentateForHemi && dentateDsegBytes) {
       hProg(0.76, 'Computing dentate gyrus coordinates and surfaces...');
       try {
         const dgRim = kernels.wasm.prep_laynii_rim(dentateDsegBytes, true);
         const dgLayers = await kernels.laynii.runLayersAndProfile({ rim: dgRim });
-        dentateSurf = kernels.wasm.native_surfaces_and_unfold(
+        const dgSurf = kernels.wasm.native_surfaces_and_unfold(
           dentateDsegBytes,
           dgLayers.metricEquidist,
           isLeft,
           true,
         );
+        dentateOut = {
+          innerOrig: kernels.wasm.transform_surface_affine(dgSurf.inner, xfmSet.modToCoroblRas),
+          midthicknessOrig: kernels.wasm.transform_surface_affine(dgSurf.midthickness, xfmSet.modToCoroblRas),
+          outerOrig: kernels.wasm.transform_surface_affine(dgSurf.outer, xfmSet.modToCoroblRas),
+          unfoldedInner: dgSurf.unfolded_inner,
+          unfoldedMidthickness: dgSurf.unfolded_midthickness,
+          unfoldedOuter: dgSurf.unfolded_outer,
+          thickness: dgSurf.thickness,
+          curvature: dgSurf.curvature,
+          gyrification: dgSurf.gyrification,
+          coordsAP: dgSurf.coords_ap,
+          coordsPD: dgSurf.coords_pd,
+          vertexCount: dgSurf.vertex_count,
+          faceCount: dgSurf.face_count,
+        };
       } catch (dgErr) {
-        onLog?.(`[HippUnfold] ${hemi}: dentate surface extraction skipped (${dgErr?.message || dgErr})`);
+        const warn = `${hemi}: dentate gyrus reconstruction failed (${dgErr?.message || dgErr})`;
+        qcSummary.partial = true;
+        qcSummary.warnings.push(warn);
+        onLog?.(`[HippUnfold] Warning: ${warn}`);
       }
     }
     checkAbort(signal);
@@ -343,14 +385,15 @@ export async function runHippUnfold({
     );
     const subfieldsCropBytes = sfCropRun.outputs['sf_crop.nii.gz'];
 
-    const vols = JSON.parse(resamp.subfield_volumes_json);
+    // Measure subfield volumes on the native-space 0.2 mm cropped dseg (matching upstream qc.smk:compute_subfield_volumes)
+    const vols = JSON.parse(kernels.wasm.compute_subfield_volumes_nifti(subfieldsCropBytes));
     subfieldVolsByHemi[hemi] = vols;
     qcSummary.hemispheres[hemi] = {
       provider: nnRes.provider,
       shape_injection_dice: shapeInjectDice,
       native_vertices: hippSurf.vertex_count,
       native_faces: hippSurf.face_count,
-      dentate_vertices: dentateSurf?.vertex_count ?? null,
+      dentate_vertices: dentateOut?.vertexCount ?? null,
     };
 
     perHemiOutputs[hemi] = {
@@ -367,14 +410,14 @@ export async function runHippUnfold({
         nativeMidthicknessCorobl: hippSurf.midthickness,
         nativeOuterCorobl: hippSurf.outer,
         nativeUnfold: hippSurf.unfolded_midthickness,
-        dentateMidthicknessCorobl: dentateSurf?.midthickness ?? null,
-        dentateUnfold: dentateSurf?.unfolded_midthickness ?? null,
       },
+      dentate: dentateOut,
       metrics: {
         thickness: resamp.thickness,
         curvature: resamp.curvature,
         gyrification: resamp.gyrification,
         subfieldsLabel: resamp.subfields_label,
+        coordsIO: hippLayers.metricEquidist,
         coordsAP: hippSurf.coords_ap,
         coordsPD: hippSurf.coords_pd,
       },
@@ -383,7 +426,7 @@ export async function runHippUnfold({
   }
 
   qcSummary.elapsed_ms = Date.now() - startTime;
-  const volumesTsv = formatSubfieldVolumesTsv(subfieldVolsByHemi);
+  const volumesTsv = formatSubfieldVolumesTsv(subjectId, subfieldVolsByHemi);
   const qcJson = JSON.stringify(qcSummary, null, 2) + '\n';
 
   report('complete', 1.0, `HippUnfold complete (${(qcSummary.elapsed_ms / 1000).toFixed(1)} s)`);

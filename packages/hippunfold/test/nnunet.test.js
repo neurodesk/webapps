@@ -46,7 +46,7 @@ test('computeSlidingWindowSteps matches nnU-Net v1 step count for 128x256x128 cr
   assert.equal(totalPatches, 8);
 });
 
-test('buildGaussianWeights peaks at center and respects 1e-3 floor', () => {
+test('buildGaussianWeights peaks at integer patch_size//2 center with strictly positive weights', () => {
   const g = buildGaussianWeights([8, 8, 8]);
   assert.equal(g.length, 512);
   let minV = Infinity;
@@ -55,17 +55,87 @@ test('buildGaussianWeights peaks at center and respects 1e-3 floor', () => {
     if (v < minV) minV = v;
     if (v > maxV) maxV = v;
   }
-  assert.ok(maxV > 0.9 && maxV <= 1.0);
-  assert.ok(minV >= maxV / 1e3 - 1e-6);
+  assert.equal(maxV, 1.0);
+  // Center is (4, 4, 4) for len=8
+  assert.equal(g[(4 * 8 + 4) * 8 + 4], 1.0);
+  assert.ok(minV > 0 && minV < 1e-3, `expected unclipped positive corner weight, got ${minV}`);
 });
 
-test('padToMinPatch edge-pads smaller volumes and centers them', () => {
+test('padToMinPatch zero-pads smaller volumes and centers them (matching nnU-Net v1.6.6)', () => {
   const small = new Float32Array(2 * 2 * 2).fill(5);
   const { padded, paddedDims, padBefore } = padToMinPatch(small, [2, 2, 2], [4, 6, 4]);
   assert.deepEqual(paddedDims, [4, 6, 4]);
   assert.deepEqual(padBefore, [1, 2, 1]);
-  assert.equal(padded[0], 5);
-  assert.equal(padded[padded.length - 1], 5);
+  assert.equal(padded[0], 0);
+  assert.equal(padded[padded.length - 1], 0);
+  // Inside centered region: z=1..2, y=2..3, x=1..2
+  assert.equal(padded[(1 * 6 + 2) * 4 + 1], 5);
+  assert.equal(padded[(2 * 6 + 3) * 4 + 2], 5);
+});
+
+test('runNnuNetInference falls back from WebGPU to WASM on runtime session.run() error and disposes tensors', async () => {
+  const dims = [10, 10, 10];
+  const niftiData = new Float32Array(10 * 10 * 10);
+  for (let i = 0; i < niftiData.length; i++) niftiData[i] = i + 1;
+  const [pD, pH, pW] = NNUNET_PATCH_SIZE;
+  const nPatch = pD * pH * pW;
+  let disposedInputs = 0;
+  let disposedOutputs = 0;
+  let releasedSessions = 0;
+
+  const mockOrt = {
+    Tensor: class {
+      constructor(type, data, d) {
+        this.type = type;
+        this.data = data;
+        this.dims = d;
+      }
+      dispose() {
+        disposedInputs++;
+      }
+    },
+    InferenceSession: {
+      async create(modelBytes, opts) {
+        const ep = opts.executionProviders[0];
+        const favoredClass = modelBytes[0];
+        return {
+          inputNames: ['input'],
+          outputNames: ['logits'],
+          async run() {
+            if (ep === 'webgpu') {
+              throw new Error('Simulated WebGPU device lost during run');
+            }
+            const out = new Float32Array(NNUNET_NUM_CLASSES * nPatch);
+            out.fill(4.0, favoredClass * nPatch, (favoredClass + 1) * nPatch);
+            return {
+              logits: {
+                data: out,
+                dispose() {
+                  disposedOutputs++;
+                },
+              },
+            };
+          },
+          async release() {
+            releasedSessions++;
+          },
+        };
+      },
+    },
+  };
+
+  const res = await runNnuNetInference({
+    niftiData,
+    dimsXyz: dims,
+    loadFoldModels: [async () => new Uint8Array([2])],
+    ort: mockOrt,
+    executionProviders: ['webgpu', 'wasm'],
+  });
+  assert.equal(res.provider, 'wasm');
+  assert.equal(res.labels[0], 2);
+  assert.equal(disposedInputs, 2);
+  assert.equal(disposedOutputs, 1);
+  assert.equal(releasedSessions, 2);
 });
 
 test('runNnuNetInference averages folds and respects abort signal with mock ORT', async () => {

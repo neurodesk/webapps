@@ -3,7 +3,6 @@ import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivu
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
-  bindFileDrop,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
@@ -111,8 +110,16 @@ const info = createInfoDialog();
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 let source = null;
+let convertedSeries = [];
 let outputEntries = {};
 let job = null;
+
+function inferInputModality(filename) {
+  if (!filename) return null;
+  if (/(?:^|[_-])T2w(?:[._-]|$)/i.test(filename)) return "T2w";
+  if (/(?:^|[_-])T1w(?:[._-]|$)/i.test(filename)) return "T1w";
+  return null;
+}
 
 function status(message, error = false) {
   $("statusText").textContent = message;
@@ -151,7 +158,7 @@ function setOverlayVisible(visible) {
   overlayToggle.setAttribute("aria-pressed", String(visible));
   if (!viewer || viewer.volumes.length < 2) return;
   for (let i = 1; i < viewer.volumes.length; i++) {
-    viewer.setOpacity(i, visible ? OVERLAY_OPACITY : 0);
+    viewer.setVolume(i, { opacity: visible ? OVERLAY_OPACITY : 0 });
   }
   viewer.drawScene();
 }
@@ -409,6 +416,39 @@ function end(current, message, { success = true, error = false } = {}) {
   return true;
 }
 
+function resetSeriesPicker() {
+  convertedSeries = [];
+  const picker = $("seriesPicker");
+  picker.innerHTML = "";
+  $("seriesPickerField").hidden = true;
+}
+
+async function selectSourceFile(loadedFile) {
+  source = loadedFile;
+  outputEntries = {};
+  activeSurfaceStage = null;
+  results.render({});
+  $("volumeTable").hidden = true;
+  $("outputSection").open = false;
+  $("fileInfo").hidden = false;
+  $("fileInfo").textContent = source.name;
+  $("dropZone").classList.add("has-files");
+  $("emptyState").hidden = true;
+  refreshControls();
+  try {
+    await showVolumeScene();
+  } catch (viewErr) {
+    log.log(`Viewer preview skipped: ${viewErr?.message || viewErr}`, "warn");
+  }
+}
+
+$("seriesPicker").addEventListener("change", () => {
+  const idx = Number($("seriesPicker").value);
+  const picked = convertedSeries[idx];
+  if (!picked || job) return;
+  void selectSourceFile(picked).then(() => status(`${picked.name} selected`));
+});
+
 async function loadFiles(filesPromise, signal) {
   if (job) throw new Error("Another task is running. Cancel or wait before loading a new scan.");
   const current = begin("load", "Loading image…");
@@ -419,6 +459,7 @@ async function loadFiles(filesPromise, signal) {
     current.controller.signal.throwIfAborted();
     if (!rawFiles?.length) throw new Error("No files selected.");
 
+    resetSeriesPicker();
     let loadedFile;
     const isNifti =
       rawFiles.length === 1 && /\.(nii|nii\.gz)$/i.test(rawFiles[0].name);
@@ -433,6 +474,28 @@ async function loadFiles(filesPromise, signal) {
       });
       current.controller.signal.throwIfAborted();
       if (!converted?.length) throw new Error("dcm2niix produced no NIfTI volumes.");
+      if (converted.length > 1) {
+        convertedSeries = converted;
+        const picker = $("seriesPicker");
+        picker.innerHTML = "";
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Choose a converted structural series…";
+        placeholder.selected = true;
+        placeholder.disabled = true;
+        picker.append(placeholder);
+        converted.forEach((f, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(idx);
+          opt.textContent = f.name;
+          picker.append(opt);
+        });
+        $("seriesPickerField").hidden = false;
+        source = null;
+        $("fileInfo").hidden = true;
+        end(current, `${converted.length} DICOM series found — choose a series to unfold`);
+        return null;
+      }
       loadedFile = converted[0];
     }
 
@@ -440,26 +503,7 @@ async function loadFiles(filesPromise, signal) {
     await loadedFile.arrayBuffer();
     current.controller.signal.throwIfAborted();
 
-    source = loadedFile;
-    outputEntries = {};
-    activeSurfaceStage = null;
-    results.render({});
-    $("volumeTable").hidden = true;
-    $("outputSection").open = false;
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = source.name;
-    $("dropZone").classList.add("has-files");
-    $("emptyState").hidden = true;
-
-    // Auto-select model hint from BIDS filename when obvious
-    if (/T2w/i.test(source.name)) $("model").value = "t2w";
-    else if (/T1w/i.test(source.name)) $("model").value = "t1w";
-
-    try {
-      await showVolumeScene();
-    } catch (viewErr) {
-      log.log(`Viewer preview skipped: ${viewErr?.message || viewErr}`, "warn");
-    }
+    await selectSourceFile(loadedFile);
     end(current, `${source.name} loaded`);
     return source;
   } catch (error) {
@@ -493,7 +537,6 @@ $("imageInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (files.length) void importFiles(Promise.resolve(files));
 });
-bindFileDrop($("dropZone"), importFiles);
 
 const exampleControl = createExampleSelector({
   examples,
@@ -501,7 +544,6 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    if (example.model) $("model").value = example.model;
     await loadFiles(Promise.resolve(files), signal);
     assertCurrent();
   },
@@ -517,6 +559,7 @@ function runProcessing(overrides = {}, signal = null) {
     file: source,
     subjectId: subjectPrefixFromFilename(source.name),
     model: overrides.model ?? $("model").value,
+    inputModality: inferInputModality(source.name),
     templateContrast: overrides.templateContrast ?? $("templateContrast").value,
     hemispheres: overrides.hemispheres ?? $("hemispheres").value,
     density: overrides.density ?? $("density").value,
@@ -529,24 +572,56 @@ function runProcessing(overrides = {}, signal = null) {
   };
 
   return new Promise((resolve, reject) => {
+    let settled = false;
     const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     current.worker = worker;
 
-    const onAbort = () => {
-      end(current, "Processing cancelled", { success: false, error: false });
-      reject(new DOMException("Cancelled", "AbortError"));
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      current.controller.signal.removeEventListener("abort", onAbort);
     };
+
+    const settle = (ok, payload, message, endOpts) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      end(current, message, endOpts);
+      if (ok) resolve(payload);
+      else reject(payload);
+    };
+
+    const onAbort = () => {
+      try {
+        worker.postMessage({ type: "cancel" });
+      } catch {
+        // worker may already be terminated
+      }
+      settle(false, new DOMException("Cancelled", "AbortError"), "Processing cancelled", {
+        success: false,
+        error: false,
+      });
+    };
+
+    if (signal?.aborted || current.controller.signal.aborted) {
+      onAbort();
+      return;
+    }
     signal?.addEventListener("abort", onAbort, { once: true });
+    current.controller.signal.addEventListener("abort", onAbort, { once: true });
 
     worker.onmessage = async ({ data }) => {
-      if (job !== current) return;
+      if (settled || job !== current) return;
       if (data.type === "progress") {
         progress.setProgress(data.value ?? 0);
         if (data.message) status(data.message);
       } else if (data.type === "log") {
         log.log(data.message);
+      } else if (data.type === "cancelled") {
+        settle(false, new DOMException("Cancelled", "AbortError"), "Processing cancelled", {
+          success: false,
+          error: false,
+        });
       } else if (data.type === "done") {
-        signal?.removeEventListener("abort", onAbort);
         const built = buildOutputs(data.result);
         outputEntries = built.entries;
         results.render(outputEntries);
@@ -556,24 +631,29 @@ function runProcessing(overrides = {}, signal = null) {
         toolbar.setActive("multiplanar");
         await showVolumeScene();
         const summary = formatVolumeSummary(data.result);
-        end(current, summary ? `Complete · ${summary}` : "HippUnfold complete");
-        resolve({
-          artifacts: built.artifacts,
-          provenance: data.result.qc,
-        });
+        const partialNote = data.result.qc?.partial ? " (partial — see log)" : "";
+        const doneMsg = summary
+          ? `Complete${partialNote} · ${summary}`
+          : `HippUnfold complete${partialNote}`;
+        settle(
+          true,
+          {
+            artifacts: built.artifacts,
+            provenance: data.result.qc,
+          },
+          doneMsg,
+          { success: true, error: false },
+        );
       } else if (data.type === "error") {
-        signal?.removeEventListener("abort", onAbort);
-        end(current, data.message || "HippUnfold failed", { success: false, error: true });
-        reject(new Error(data.message || "HippUnfold failed"));
+        const msg = data.message || "HippUnfold failed";
+        settle(false, new Error(msg), msg, { success: false, error: true });
       }
     };
 
     worker.onerror = (event) => {
-      if (job !== current) return;
-      signal?.removeEventListener("abort", onAbort);
+      if (settled || job !== current) return;
       const msg = event.message || "Worker crashed";
-      end(current, msg, { success: false, error: true });
-      reject(new Error(msg));
+      settle(false, new Error(msg), msg, { success: false, error: true });
     };
 
     worker.postMessage(opts);

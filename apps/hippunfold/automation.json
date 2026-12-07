@@ -100,8 +100,8 @@
         },
         "includeDentate": {
           "type": "boolean",
-          "default": true,
-          "description": "Also reconstruct dentate gyrus surfaces"
+          "default": false,
+          "description": "Also reconstruct dentate gyrus surfaces (requires shape injection)"
         }
       },
       "artifacts": {
@@ -116,7 +116,7 @@
           "type": "neuro:surface",
           "mediaType": "application/x-gifti",
           "minimum": 1,
-          "maximum": 12
+          "maximum": 18
         },
         "volumes": {
           "type": "neuro:table",

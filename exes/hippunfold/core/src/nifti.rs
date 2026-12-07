@@ -353,16 +353,69 @@ impl VectorField3D {
     }
 }
 
+/// Maximum decompressed NIfTI payload allowed (512 MiB) to bound memory in WASM/browser environments.
+pub const MAX_NIFTI_DECOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
+
 pub fn maybe_gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
-        let mut dec = GzDecoder::new(bytes);
+        let dec = GzDecoder::new(bytes);
+        let mut limited = dec.take((MAX_NIFTI_DECOMPRESSED_BYTES + 1) as u64);
         let mut out = Vec::new();
-        dec.read_to_end(&mut out)
+        limited
+            .read_to_end(&mut out)
             .map_err(|e| format!("Failed to gunzip NIfTI: {e}"))?;
+        if out.len() > MAX_NIFTI_DECOMPRESSED_BYTES {
+            return Err(format!(
+                "Decompressed NIfTI exceeds safety limit ({MAX_NIFTI_DECOMPRESSED_BYTES} bytes)"
+            ));
+        }
         Ok(out)
     } else {
+        if bytes.len() > MAX_NIFTI_DECOMPRESSED_BYTES {
+            return Err(format!(
+                "NIfTI input exceeds safety limit ({MAX_NIFTI_DECOMPRESSED_BYTES} bytes)"
+            ));
+        }
         Ok(bytes.to_vec())
     }
+}
+
+/// Per the NIfTI-1 specification, `scl_slope == 0` (or non-finite) disables intensity scaling
+/// completely (`slope = 1`, `inter = 0`) so `scl_inter` is ignored when `scl_slope == 0`.
+fn effective_scaling(hdr: &Nifti1Header) -> (f64, f64) {
+    if hdr.scl_slope.is_finite() && hdr.scl_slope != 0.0 {
+        let inter = if hdr.scl_inter.is_finite() {
+            hdr.scl_inter as f64
+        } else {
+            0.0
+        };
+        (hdr.scl_slope as f64, inter)
+    } else {
+        (1.0, 0.0)
+    }
+}
+
+fn checked_payload_end(vox_offset: usize, count: usize, width: usize) -> Result<usize, String> {
+    let payload_bytes = count
+        .checked_mul(width)
+        .ok_or_else(|| "NIfTI payload size overflow".to_string())?;
+    vox_offset
+        .checked_add(payload_bytes)
+        .ok_or_else(|| "NIfTI vox_offset + payload overflow".to_string())
+}
+
+fn checked_dim_pos(val: i16, name: &str) -> Result<usize, String> {
+    if val <= 0 {
+        return Err(format!("Invalid non-positive NIfTI dimension {name}={val}"));
+    }
+    Ok(val as usize)
+}
+
+fn checked_vox_offset(hdr: &Nifti1Header) -> Result<usize, String> {
+    if !hdr.vox_offset.is_finite() || hdr.vox_offset < 0.0 {
+        return Err(format!("Invalid NIfTI vox_offset {}", hdr.vox_offset));
+    }
+    Ok((hdr.vox_offset as usize).max(348))
 }
 
 pub fn gzip_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -432,29 +485,33 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     if !(2..=7).contains(&ndim) {
         return Err(format!("Invalid NIfTI ndim {ndim}"));
     }
-    let nx = hdr.dim[1].max(1) as usize;
-    let ny = hdr.dim[2].max(1) as usize;
-    let nz = if ndim >= 3 { hdr.dim[3].max(1) as usize } else { 1 };
-    let vox_offset = (hdr.vox_offset as usize).max(348);
+    if ndim >= 4 && hdr.dim[4] > 1 {
+        return Err(format!(
+            "Expected 3D structural NIfTI volume, got 4D volume with {} frames (dim[4]={})",
+            hdr.dim[4], hdr.dim[4]
+        ));
+    }
+    let nx = checked_dim_pos(hdr.dim[1], "dim[1]")?;
+    let ny = checked_dim_pos(hdr.dim[2], "dim[2]")?;
+    let nz = if ndim >= 3 {
+        checked_dim_pos(hdr.dim[3], "dim[3]")?
+    } else {
+        1
+    };
+    let vox_offset = checked_vox_offset(&hdr)?;
     let (width, decode) = hdr.scalar_decoder()?;
-    let n = nx * ny * nz;
-    let end = vox_offset + n * width;
+    let n = nx
+        .checked_mul(ny)
+        .and_then(|xy| xy.checked_mul(nz))
+        .ok_or_else(|| format!("NIfTI dimensions overflow: {nx}x{ny}x{nz}"))?;
+    let end = checked_payload_end(vox_offset, n, width)?;
     if raw.len() < end {
         return Err(format!(
             "Truncated NIfTI payload: expected {end} bytes, got {}",
             raw.len()
         ));
     }
-    let slope = if hdr.scl_slope.is_finite() && hdr.scl_slope != 0.0 {
-        hdr.scl_slope as f64
-    } else {
-        1.0
-    };
-    let inter = if hdr.scl_inter.is_finite() {
-        hdr.scl_inter as f64
-    } else {
-        0.0
-    };
+    let (slope, inter) = effective_scaling(&hdr);
     let mut data = Vec::with_capacity(n);
     for chunk in raw[vox_offset..end].chunks_exact(width) {
         data.push((decode(chunk) * slope + inter) as f32);
@@ -473,34 +530,32 @@ pub fn read_vector_field_3d(bytes: &[u8]) -> Result<VectorField3D, String> {
     }
     let hdr_bytes: &[u8; 348] = raw[0..348].try_into().unwrap();
     let hdr = Nifti1Header::decode(hdr_bytes);
-    let nx = hdr.dim[1].max(1) as usize;
-    let ny = hdr.dim[2].max(1) as usize;
-    let nz = hdr.dim[3].max(1) as usize;
-    let n = nx * ny * nz;
-    let vox_offset = (hdr.vox_offset as usize).max(348);
+    let nx = checked_dim_pos(hdr.dim[1], "dim[1]")?;
+    let ny = checked_dim_pos(hdr.dim[2], "dim[2]")?;
+    let nz = checked_dim_pos(hdr.dim[3], "dim[3]")?;
+    let n = nx
+        .checked_mul(ny)
+        .and_then(|xy| xy.checked_mul(nz))
+        .ok_or_else(|| format!("3D vector NIfTI dimensions overflow: {nx}x{ny}x{nz}"))?;
+    let total_elems = n
+        .checked_mul(3)
+        .ok_or_else(|| "3D vector NIfTI element count overflow".to_string())?;
+    let vox_offset = checked_vox_offset(&hdr)?;
     let (width, decode) = hdr.scalar_decoder()?;
-    let end = vox_offset + n * 3 * width;
+    let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {
         return Err(format!(
             "Truncated 3D vector NIfTI: expected {end} bytes, got {}",
             raw.len()
         ));
     }
-    let slope = if hdr.scl_slope.is_finite() && hdr.scl_slope != 0.0 {
-        hdr.scl_slope as f64
-    } else {
-        1.0
-    };
-    let inter = if hdr.scl_inter.is_finite() {
-        hdr.scl_inter as f64
-    } else {
-        0.0
-    };
+    let (slope, inter) = effective_scaling(&hdr);
     // NIfTI 5D vector field stores all X components, then all Y, then all Z.
-    let mut data = vec![0.0f32; 3 * n];
+    let mut data = vec![0.0f32; total_elems];
+    let comp_bytes = n * width;
     for comp in 0..3 {
-        let base = vox_offset + comp * n * width;
-        for (i, chunk) in raw[base..base + n * width].chunks_exact(width).enumerate() {
+        let base = vox_offset + comp * comp_bytes;
+        for (i, chunk) in raw[base..base + comp_bytes].chunks_exact(width).enumerate() {
             data[3 * i + comp] = (decode(chunk) * slope + inter) as f32;
         }
     }
@@ -518,32 +573,29 @@ pub fn read_vector_field_2d(bytes: &[u8]) -> Result<VectorField2D, String> {
     }
     let hdr_bytes: &[u8; 348] = raw[0..348].try_into().unwrap();
     let hdr = Nifti1Header::decode(hdr_bytes);
-    let nx = hdr.dim[1].max(1) as usize;
-    let ny = hdr.dim[2].max(1) as usize;
-    let n = nx * ny;
-    let vox_offset = (hdr.vox_offset as usize).max(348);
+    let nx = checked_dim_pos(hdr.dim[1], "dim[1]")?;
+    let ny = checked_dim_pos(hdr.dim[2], "dim[2]")?;
+    let n = nx
+        .checked_mul(ny)
+        .ok_or_else(|| format!("2D vector NIfTI dimensions overflow: {nx}x{ny}"))?;
+    let total_elems = n
+        .checked_mul(2)
+        .ok_or_else(|| "2D vector NIfTI element count overflow".to_string())?;
+    let vox_offset = checked_vox_offset(&hdr)?;
     let (width, decode) = hdr.scalar_decoder()?;
-    let end = vox_offset + n * 2 * width;
+    let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {
         return Err(format!(
             "Truncated 2D vector NIfTI: expected {end} bytes, got {}",
             raw.len()
         ));
     }
-    let slope = if hdr.scl_slope.is_finite() && hdr.scl_slope != 0.0 {
-        hdr.scl_slope as f64
-    } else {
-        1.0
-    };
-    let inter = if hdr.scl_inter.is_finite() {
-        hdr.scl_inter as f64
-    } else {
-        0.0
-    };
-    let mut data = vec![0.0f32; 2 * n];
+    let (slope, inter) = effective_scaling(&hdr);
+    let mut data = vec![0.0f32; total_elems];
+    let comp_bytes = n * width;
     for comp in 0..2 {
-        let base = vox_offset + comp * n * width;
-        for (i, chunk) in raw[base..base + n * width].chunks_exact(width).enumerate() {
+        let base = vox_offset + comp * comp_bytes;
+        for (i, chunk) in raw[base..base + comp_bytes].chunks_exact(width).enumerate() {
             data[2 * i + comp] = (decode(chunk) * slope + inter) as f32;
         }
     }
@@ -687,5 +739,45 @@ pub fn write_vector_field_3d(field: &VectorField3D, compress: bool) -> Result<Ve
         gzip_bytes(&out)
     } else {
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scl_slope_zero_disables_scaling_including_intercept() {
+        let vol = Volume {
+            dims: [2, 2, 1],
+            affine: mat4_identity(),
+            data: vec![0.0, 1.0, 2.0, 3.0],
+        };
+        let mut bytes = write_volume(&vol, NiftiDtype::F32, false).unwrap();
+        // Set scl_slope = 0.0 (offset 112) and scl_inter = 7.0 (offset 116)
+        bytes[112..116].copy_from_slice(&0.0f32.to_le_bytes());
+        bytes[116..120].copy_from_slice(&7.0f32.to_le_bytes());
+        let decoded = read_volume(&bytes).unwrap();
+        assert_eq!(decoded.data, vec![0.0, 1.0, 2.0, 3.0]);
+
+        // Non-zero slope applies slope * x + inter
+        bytes[112..116].copy_from_slice(&2.0f32.to_le_bytes());
+        let scaled = read_volume(&bytes).unwrap();
+        assert_eq!(scaled.data, vec![7.0, 9.0, 11.0, 13.0]);
+    }
+
+    #[test]
+    fn read_volume_rejects_4d_volumes() {
+        let vol = Volume {
+            dims: [2, 2, 1],
+            affine: mat4_identity(),
+            data: vec![0.0; 4],
+        };
+        let mut bytes = write_volume(&vol, NiftiDtype::U8, false).unwrap();
+        // Mark dim[0] = 4 and dim[4] = 2
+        bytes[40..42].copy_from_slice(&4i16.to_le_bytes());
+        bytes[48..50].copy_from_slice(&2i16.to_le_bytes());
+        let err = read_volume(&bytes).unwrap_err();
+        assert!(err.contains("4D"), "unexpected error: {err}");
     }
 }

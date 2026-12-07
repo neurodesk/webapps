@@ -3,7 +3,6 @@ export {
   SUPPORTED_DENSITIES,
   SUPPORTED_HEMIS,
   SUPPORTED_MODELS,
-  createAssetLoader,
   foldListForMode,
   indexManifestAssets,
   sha256Hex,
@@ -18,7 +17,12 @@ export {
   preprocessNonZeroZScore,
   runNnuNetInference,
 } from './nnunet.js';
-export { PIPELINE_VERSION, runHippUnfold, upstreamN4BuildArguments } from './pipeline.js';
+export {
+  PIPELINE_VERSION,
+  formatSubfieldVolumesTsv,
+  runHippUnfold,
+  upstreamN4BuildArguments,
+} from './pipeline.js';
 export {
   composeCoronalObliqueTransforms,
   formatItkAffineText,

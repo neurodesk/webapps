@@ -17,6 +17,33 @@ export function build_crop_ref(subfields_orig_nii) {
 }
 
 /**
+ * Compute subfield volumes (in mm³) directly from a discrete NIfTI segmentation
+ * (e.g. `space-crop{T1w|T2w}` matching upstream `qc.smk:compute_subfield_volumes`).
+ * @param {Uint8Array | number[]} dseg_nii
+ * @returns {string}
+ */
+export function compute_subfield_volumes_nifti(dseg_nii) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArray8ToWasm0(dseg_nii, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.compute_subfield_volumes_nifti(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * @param {Uint8Array | number[]} nii
  * @returns {object}
  */
@@ -129,19 +156,21 @@ export function prep_noinject(pred_dseg_nii, is_dentate) {
 /**
  * @param {Uint8Array | number[]} pred_dseg_nii
  * @param {Uint8Array | number[]} tpl_hipp_nii
- * @param {Uint8Array | number[]} tpl_dentate_nii
+ * @param {Uint8Array | number[] | null | undefined} tpl_dentate_nii
  * @param {number} smoothing_factor
+ * @param {boolean} include_dentate
  * @returns {object}
  */
-export function shape_inject(pred_dseg_nii, tpl_hipp_nii, tpl_dentate_nii, smoothing_factor) {
+export function shape_inject(pred_dseg_nii, tpl_hipp_nii, tpl_dentate_nii, smoothing_factor, include_dentate) {
     const val4 = +smoothing_factor;
+    const val5 = +include_dentate;
     let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
         ptr0 = passArray8ToWasm0(pred_dseg_nii, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
         ptr1 = passArray8ToWasm0(tpl_hipp_nii, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = passArray8ToWasm0(tpl_dentate_nii, wasm.__wbindgen_malloc);
+        ptr2 = isLikeNone(tpl_dentate_nii) ? 0 : passArray8ToWasm0(tpl_dentate_nii, wasm.__wbindgen_malloc);
         len2 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
@@ -149,11 +178,38 @@ export function shape_inject(pred_dseg_nii, tpl_hipp_nii, tpl_dentate_nii, smoot
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.shape_inject(ptr0, len0, ptr1, len1, ptr2, len2, val4);
+    const ret = wasm.shape_inject(ptr0, len0, ptr1, len1, ptr2, len2, val4, val5);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Transform a GIFTI `.surf.gii` surface mesh by a 4x4 row-major RAS affine matrix.
+ * @param {Uint8Array | number[]} surf_gii
+ * @param {Float64Array | number[]} affine_16
+ * @returns {Uint8Array}
+ */
+export function transform_surface_affine(surf_gii, affine_16) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(surf_gii, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(affine_16, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.transform_surface_affine(ptr0, len0, ptr1, len1);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
 }
 
 /**

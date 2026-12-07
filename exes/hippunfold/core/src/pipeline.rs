@@ -77,36 +77,41 @@ pub fn dice_for_labels(a: &Volume, b: &Volume, labels: &[i32]) -> f64 {
 
 pub struct ShapeInjectOutput {
     pub hipp_dseg: Volume,
-    pub dentate_dseg: Volume,
+    pub dentate_dseg: Option<Volume>,
     pub affine_ras: Mat4,
     pub warp_ras: VectorField3D,
     pub qc_dice: f64,
 }
 
 /// Complete template shape injection stage matching `shape_inject.smk` + `coords.smk:create_upsampled_coords_ref`.
+/// When `include_dentate` is false, the 0.1 mm dentate crop and template warp are skipped so missing
+/// dentate/HATA labels cannot abort a hippocampal run and peak memory stays bounded.
 pub fn run_shape_inject(
     pred_dseg: &Volume,
     tpl_hipp: &Volume,
-    tpl_dentate: &Volume,
+    tpl_dentate: Option<&Volume>,
     smoothing_factor: f64,
+    include_dentate: bool,
 ) -> Result<ShapeInjectOutput, String> {
     // 1. Resample template hipp tissue to 0.3mm and trim 5 voxels
     let tpl_res = resample_mm(tpl_hipp, [0.3, 0.3, 0.3], Interp::Nearest);
     let tpl_trim = trim_vox(&tpl_res, [5, 5, 5])?;
 
-    // 2. Split and smooth labels_reg at 0.5mm for both subject (fixed) and template (moving)
+    // 2. Split and smooth labels_reg at 0.5mm for both subject (fixed) and template (moving),
+    //    matching strictly by label ID so missing subject labels never misalign channels.
     let subj_split = split_and_smooth_labels(pred_dseg, SHAPE_INJECT_LABELS_REG, [0.5, 0.5, 0.5]);
     let tpl_split = split_and_smooth_labels(&tpl_trim, SHAPE_INJECT_LABELS_REG, [0.5, 0.5, 0.5]);
 
-    // Only keep channels that are non-empty in both subject and template (matches get_image_pairs)
     let mut fixed_refs: Vec<&Volume> = Vec::new();
     let mut moving_refs: Vec<&Volume> = Vec::new();
-    for ((_, s), (_, t)) in subj_split.iter().zip(&tpl_split) {
-        let s_any = s.data.iter().any(|&v| v > 1e-4);
-        let t_any = t.data.iter().any(|&v| v > 1e-4);
-        if s_any && t_any {
-            fixed_refs.push(s);
-            moving_refs.push(t);
+    for (sl, s) in &subj_split {
+        if let Some((_, t)) = tpl_split.iter().find(|(tl, _)| tl == sl) {
+            let s_any = s.data.iter().any(|&v| v > 1e-4);
+            let t_any = t.data.iter().any(|&v| v > 1e-4);
+            if s_any && t_any {
+                fixed_refs.push(s);
+                moving_refs.push(t);
+            }
         }
     }
     if fixed_refs.is_empty() {
@@ -123,17 +128,11 @@ pub fn run_shape_inject(
     };
     let warp_ras = greedy_deformable_ssd(&fixed_refs, &moving_refs, &affine_ras, &params)?;
 
-    // 4. Upsampled coordinate refs for hipp (0.3mm) and dentate (0.1mm)
+    // 4. Upsampled coordinate ref for hipp (0.3mm)
     let hipp_tight = retain_labels(pred_dseg, &[1], 0.0);
     let hipp_ref = resample_mm(&trim_mm(&hipp_tight, [5.0, 5.0, 5.0])?, [0.3, 0.3, 0.3], Interp::Nearest);
 
-    let dg_tight = retain_labels(pred_dseg, &[8, 6], 0.0);
-    let dentate_ref = resample_mm(&trim_mm(&dg_tight, [5.0, 5.0, 5.0])?, [0.1, 0.1, 0.1], Interp::Nearest);
-
-    // 5. Dilate dentate PD src/sink on template before warping (matches dilate_dentate_pd_src_sink.py)
-    let tpl_dg_dilated = dilate_dentate_pd_src_sink(tpl_dentate, 9, 10, 2, 10);
-
-    // 6. Warp templates with -ri LABEL 0.1mm and reinsert subject cyst (label 7) over SRLM (label 2)
+    // 5. Warp hipp template with -ri LABEL 0.1mm and reinsert subject cyst (label 7) over SRLM (label 2)
     let hipp_inject = reslice_label(&hipp_ref, tpl_hipp, &warp_ras, &affine_ras, 0.1)?;
     let hipp_dseg = reinsert_subject_labels(
         &hipp_inject,
@@ -142,13 +141,24 @@ pub fn run_shape_inject(
         SHAPE_INJECT_LABELS_OVERWRITE,
     )?;
 
-    let dentate_inject = reslice_label(&dentate_ref, &tpl_dg_dilated, &warp_ras, &affine_ras, 0.1)?;
-    let dentate_dseg = reinsert_subject_labels(
-        &dentate_inject,
-        pred_dseg,
-        SHAPE_INJECT_LABELS_REINSERT,
-        SHAPE_INJECT_LABELS_OVERWRITE,
-    )?;
+    // 6. Optional dentate (0.1mm) only when explicitly requested
+    let dentate_dseg = if include_dentate {
+        let tpl_dg = tpl_dentate
+            .ok_or_else(|| "Dentate template is required when include_dentate is enabled".to_string())?;
+        let dg_tight = retain_labels(pred_dseg, &[8, 6], 0.0);
+        let dentate_ref =
+            resample_mm(&trim_mm(&dg_tight, [5.0, 5.0, 5.0])?, [0.1, 0.1, 0.1], Interp::Nearest);
+        let tpl_dg_dilated = dilate_dentate_pd_src_sink(tpl_dg, 9, 10, 2, 10);
+        let dentate_inject = reslice_label(&dentate_ref, &tpl_dg_dilated, &warp_ras, &affine_ras, 0.1)?;
+        Some(reinsert_subject_labels(
+            &dentate_inject,
+            pred_dseg,
+            SHAPE_INJECT_LABELS_REINSERT,
+            SHAPE_INJECT_LABELS_OVERWRITE,
+        )?)
+    } else {
+        None
+    };
 
     // 7. QC Dice of GM+DG on pred_dseg grid
     let hipp_on_pred = reslice_identity(pred_dseg, &hipp_dseg, Interp::Nearest)?;
@@ -163,16 +173,82 @@ pub fn run_shape_inject(
     })
 }
 
+/// Fill 3D-enclosed zero holes inside a foreground mask with the nearest non-zero tissue label,
+/// matching upstream `prep_labels_without_inject` hole filling.
+fn fill_enclosed_holes_nearest(vol: &Volume) -> Result<Volume, String> {
+    let [nx, ny, nz] = vol.dims;
+    let n = nx * ny * nz;
+    let mut exterior = vec![false; n];
+    let mut queue = std::collections::VecDeque::new();
+    let idx = |x: usize, y: usize, z: usize| x + nx * (y + ny * z);
+    let is_zero = |i: usize| vol.data[i].round() as i32 == 0;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                if x == 0 || x + 1 == nx || y == 0 || y + 1 == ny || z == 0 || z + 1 == nz {
+                    let i = idx(x, y, z);
+                    if is_zero(i) && !exterior[i] {
+                        exterior[i] = true;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+    }
+    while let Some((x, y, z)) = queue.pop_front() {
+        let nbrs = [
+            (x.wrapping_sub(1), y, z),
+            (x + 1, y, z),
+            (x, y.wrapping_sub(1), z),
+            (x, y + 1, z),
+            (x, y, z.wrapping_sub(1)),
+            (x, y, z + 1),
+        ];
+        for (ux, uy, uz) in nbrs {
+            if ux < nx && uy < ny && uz < nz {
+                let ni = idx(ux, uy, uz);
+                if is_zero(ni) && !exterior[ni] {
+                    exterior[ni] = true;
+                    queue.push_back((ux, uy, uz));
+                }
+            }
+        }
+    }
+    let mut hole_mask = Volume::zeros(vol.dims, vol.affine);
+    let mut has_holes = false;
+    for (i, &is_ext) in exterior.iter().enumerate() {
+        if is_zero(i) && !is_ext {
+            hole_mask.data[i] = 1.0;
+            has_holes = true;
+        }
+    }
+    if !has_holes {
+        return Ok(vol.clone());
+    }
+    let filled = label_gm_with_nearest_subfields(vol, &hole_mask)?;
+    let mut out = vol.clone();
+    for i in 0..n {
+        if hole_mask.data[i] > 0.5 && filled.data[i] > 0.5 {
+            out.data[i] = filled.data[i];
+        }
+    }
+    Ok(out)
+}
+
 /// Prepare non-injected labels (`prep_labels_without_inject` + upsampled coords ref) when shape injection is disabled.
+/// Dentate unfolding is not supported without shape injection because the 9-class nnU-Net models do not predict
+/// dentate PD boundary labels 9 and 10.
 pub fn prep_noinject_dseg(pred_dseg: &Volume, is_dentate: bool) -> Result<Volume, String> {
-    let (tight_lbls, res) = if is_dentate {
-        (&[8, 6][..], [0.1, 0.1, 0.1])
-    } else {
-        (&[1][..], [0.3, 0.3, 0.3])
-    };
-    let tight = retain_labels(pred_dseg, tight_lbls, 0.0);
-    let ref_vol = resample_mm(&trim_mm(&tight, [5.0, 5.0, 5.0])?, res, Interp::Nearest);
-    reslice_identity(&ref_vol, pred_dseg, Interp::Nearest)
+    if is_dentate {
+        return Err(
+            "Dentate gyrus reconstruction requires template shape injection (9-class predictions do not contain dentate PD boundary labels 9 and 10)."
+                .to_string(),
+        );
+    }
+    let tight = retain_labels(pred_dseg, &[1], 0.0);
+    let ref_vol = resample_mm(&trim_mm(&tight, [5.0, 5.0, 5.0])?, [0.3, 0.3, 0.3], Interp::Nearest);
+    let resliced = reslice_identity(&ref_vol, pred_dseg, Interp::Nearest)?;
+    fill_enclosed_holes_nearest(&resliced)
 }
 
 /// Build the LayNii 1/2/3 rim volume (1=sink/pial, 2=src/WM, 3=GM) matching `prep_dseg_for_laynii`.
@@ -204,10 +280,10 @@ pub struct NativeSurfacesOutput {
 fn gifti_structure_meta(is_left: bool, is_dentate: bool, space: &str, secondary: &str) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     let structure = match (is_left, is_dentate) {
-        (true, false) => "CortexLeft",
-        (false, false) => "CortexRight",
-        (true, true) => "HippocampusLeft",
-        (false, true) => "HippocampusRight",
+        (true, false) => "HippocampusLeft",
+        (false, false) => "HippocampusRight",
+        (true, true) => "HippocampusDentateLeft",
+        (false, true) => "HippocampusDentateRight",
     };
     let surf_type = if space == "unfold" { "Flat" } else { "Anatomical" };
     m.insert("AnatomicalStructurePrimary".to_string(), structure.to_string());
@@ -255,7 +331,7 @@ pub fn run_native_surfaces_and_unfold(
     let sp = io_coords.spacing();
     let avg_sp = (sp[0] + sp[1] + sp[2]) / 3.0;
     let mut midthickness = repair_decimate_and_improve(&raw_mid, avg_sp, 10.0, 0.75, true);
-    midthickness.metadata = gifti_structure_meta(is_left, is_dentate, "corobl", "Midthickness");
+    midthickness.metadata = gifti_structure_meta(is_left, is_dentate, "corobl", "MidThickness");
 
     // 2. Inner/outer surface warps via greedy registration of half-thickness masks -> GM mask
     let inner_mask = compute_halfthick_mask(io_coords, &gm_mask, true)?;
@@ -275,10 +351,27 @@ pub fn run_native_surfaces_and_unfold(
     outer.metadata = gifti_structure_meta(is_left, is_dentate, "corobl", "Pial");
 
     // 3. AP/PD boundary terminals from signed distance transforms mapped to midthickness
-    let sdt_ap_src_vol = signed_distance_transform(&label_mask(dseg, ap_src));
-    let sdt_ap_sink_vol = signed_distance_transform(&label_mask(dseg, ap_sink));
-    let sdt_pd_src_vol = signed_distance_transform(&label_mask(dseg, pd_src));
-    let sdt_pd_sink_vol = signed_distance_transform(&label_mask(dseg, pd_sink));
+    let ap_src_mask = label_mask(dseg, ap_src);
+    let ap_sink_mask = label_mask(dseg, ap_sink);
+    let pd_src_mask = label_mask(dseg, pd_src);
+    let pd_sink_mask = label_mask(dseg, pd_sink);
+    for (name, mask, lbls) in [
+        ("AP source", &ap_src_mask, ap_src),
+        ("AP sink", &ap_sink_mask, ap_sink),
+        ("PD source", &pd_src_mask, pd_src),
+        ("PD sink", &pd_sink_mask, pd_sink),
+    ] {
+        if !mask.data.iter().any(|&v| v > 0.0) {
+            return Err(format!(
+                "Missing {name} boundary label(s) {lbls:?} required for {} unfolding",
+                if is_dentate { "dentate gyrus" } else { "hippocampus" }
+            ));
+        }
+    }
+    let sdt_ap_src_vol = signed_distance_transform(&ap_src_mask);
+    let sdt_ap_sink_vol = signed_distance_transform(&ap_sink_mask);
+    let sdt_pd_src_vol = signed_distance_transform(&pd_src_mask);
+    let sdt_pd_sink_vol = signed_distance_transform(&pd_sink_mask);
 
     let sdt_ap_src = volume_to_surface_trilinear(&sdt_ap_src_vol, &midthickness)?;
     let sdt_ap_sink = volume_to_surface_trilinear(&sdt_ap_sink_vol, &midthickness)?;
@@ -312,11 +405,13 @@ pub fn run_native_surfaces_and_unfold(
         true,
     )?;
 
-    // 5. Morphometry: thickness, curvature (on smoothed surface), sGI, and soft-tanh normalization
+    // 5. Morphometry: thickness, curvature (on smoothed surface), sGI, and soft-tanh normalization.
+    //    Scale Laplacian smoothing iterations with vertex count (~V/5000, clamped [10, 40]) so physical
+    //    diffusion radius matches upstream's 10 iterations on a ~5k-vertex mesh (empirical sub-1425 L
+    //    CA4 Dice: 0.956 scaled vs 0.9496 at fixed 10 iterations).
     let thickness = surface_to_surface_3d_distance(&outer, &inner)?;
-    // Scale Laplacian smoothing iterations to match upstream's 10 iterations on a ~5k-vertex mesh
-    // (diffusion radius scales as sqrt(iters) * edge_length, and edge_length ~ 1 / sqrt(V)).
-    let smooth_iters = ((10.0 * (midthickness.points.len() as f64 / 5000.0)).round() as usize).clamp(10, 40);
+    let smooth_iters =
+        ((10.0 * (midthickness.points.len() as f64 / 5000.0)).round() as usize).clamp(10, 40);
     let smoothed_mid = surface_smoothing(&midthickness, 0.8, smooth_iters);
     let curvature = mean_curvature(&smoothed_mid);
     let gyrification = smoothing_gyrification(&midthickness, 1.5, 1.5, 4);
@@ -328,7 +423,7 @@ pub fn run_native_surfaces_and_unfold(
     // 6. Unfold flat surfaces (z = 0.0 inner, 1.25 mid, 2.5 outer) with flipped normals matching update_native_mesh_structure_unfold
     let unfold_mid_raw = rewrite_vertices_to_flat(&midthickness, &coords_ap, &coords_pd, is_left, is_dentate, 1.25);
     let mut unfolded_midthickness = flip_normals(&unfold_mid_raw);
-    unfolded_midthickness.metadata = gifti_structure_meta(is_left, is_dentate, "unfold", "Midthickness");
+    unfolded_midthickness.metadata = gifti_structure_meta(is_left, is_dentate, "unfold", "MidThickness");
     let mut unfolded_inner = set_surface_z_level(&unfolded_midthickness, 0.0);
     unfolded_inner.metadata = gifti_structure_meta(is_left, is_dentate, "unfold", "GrayWhite");
     let mut unfolded_outer = set_surface_z_level(&unfolded_midthickness, 2.5);
@@ -419,7 +514,7 @@ pub fn run_unfoldreg_resample_and_subfields(
     };
 
     // Map atlas vertices -> native vertices (for resampling subject geometry/metrics to atlas density)
-    let native_to_atlas = build_barycentric_map(&unfold_reg_native, atlas_unfold_den);
+    let native_to_atlas = build_barycentric_map(&unfold_reg_native, atlas_unfold_den)?;
     let inner_den_corobl = resample_surface(&native.inner, atlas_unfold_den, &native_to_atlas);
     let mid_den_corobl = resample_surface(&native.midthickness, atlas_unfold_den, &native_to_atlas);
     let outer_den_corobl = resample_surface(&native.outer, atlas_unfold_den, &native_to_atlas);
@@ -442,7 +537,7 @@ pub fn run_unfoldreg_resample_and_subfields(
     };
 
     // Map native vertices -> atlas vertices (for pulling atlas subfields onto native surface)
-    let atlas_to_native = build_barycentric_map(atlas_unfold_den, &unfold_reg_native);
+    let atlas_to_native = build_barycentric_map(atlas_unfold_den, &unfold_reg_native)?;
     let subfields_native_vals = resample_labels(&atlas_subfields_den.values, &atlas_to_native);
 
     // Map native surface subfields into corobl volume via ribbon mapping -> add DG -> nearest GM fill -> combine tissue

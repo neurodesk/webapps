@@ -14,7 +14,6 @@ export async function verifyOffline(page, { download }) {
   await page.locator('#density').selectOption('512');
   await page.locator('#folds').selectOption('1');
   await page.locator('#runN4').uncheck();
-  await page.locator('#includeDentate').uncheck();
 
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('Complete', { timeout: RUN_TIMEOUT_MS });
@@ -26,6 +25,10 @@ export async function verifyOffline(page, { download }) {
 
   const mid = await download('#resultList .nd-volume-toggle[data-stage="surf_mid_R"] .nd-download-btn');
   assert.match(mid.bytes.toString('utf8'), /NIFTI_INTENT_POINTSET/, 'Expected GIFTI native midthickness surface');
+
+  const vols = await download('#resultList .nd-volume-toggle[data-stage="volumes"] .nd-download-btn');
+  const tsv = vols.bytes.toString('utf8');
+  assert.match(tsv, /^subject\themi\tSub\tCA1\tCA2\tCA3\tCA4\tDG\tSRLM\tCyst/m, 'Expected upstream wide volumes.tsv');
 
   const bundle = await download('#resultList .nd-volume-toggle[data-stage="bundle"] .nd-download-btn');
   assert.equal(bundle.bytes[0], 0x50);

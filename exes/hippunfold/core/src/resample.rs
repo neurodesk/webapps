@@ -159,6 +159,8 @@ pub fn metric_to_volume_nearest_vertex(
 #[derive(Clone, Debug)]
 pub struct BarycentricMap {
     pub entries: Vec<([usize; 3], [f64; 3])>,
+    pub fallback_count: usize,
+    pub max_fallback_dist: f64,
 }
 
 fn barycentric_2d(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 3]> {
@@ -176,9 +178,43 @@ fn barycentric_2d(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<
     Some([w0, w1, w2])
 }
 
+fn project_to_triangle_2d(
+    p3: [f64; 3],
+    src_unfold: &SurfaceMesh,
+    f: [usize; 3],
+) -> (f64, ([usize; 3], [f64; 3])) {
+    let a3 = [src_unfold.points[f[0]][0], src_unfold.points[f[0]][1], 0.0];
+    let b3 = [src_unfold.points[f[1]][0], src_unfold.points[f[1]][1], 0.0];
+    let c3 = [src_unfold.points[f[2]][0], src_unfold.points[f[2]][1], 0.0];
+    let q = closest_point_on_triangle(p3, a3, b3, c3);
+    let d2 = (q[0] - p3[0]).powi(2) + (q[1] - p3[1]).powi(2);
+    let w = barycentric_2d([q[0], q[1]], [a3[0], a3[1]], [b3[0], b3[1]], [c3[0], c3[1]])
+        .unwrap_or([1.0, 0.0, 0.0]);
+    let w0 = w[0].clamp(0.0, 1.0);
+    let w1 = w[1].clamp(0.0, 1.0);
+    let w2 = w[2].clamp(0.0, 1.0);
+    let s = (w0 + w1 + w2).max(1e-12);
+    (d2, (f, [w0 / s, w1 / s, w2 / s]))
+}
+
 /// Build a barycentric resampling map from `src_unfold` to `tgt_unfold` (`-bypass-sphere-check BARYCENTRIC`
 /// on flat unfolded surfaces, matching Workbench's barycentric triangle projection in 2D/3D).
-pub fn build_barycentric_map(src_unfold: &SurfaceMesh, tgt_unfold: &SurfaceMesh) -> BarycentricMap {
+pub fn build_barycentric_map(
+    src_unfold: &SurfaceMesh,
+    tgt_unfold: &SurfaceMesh,
+) -> Result<BarycentricMap, String> {
+    if src_unfold.points.is_empty() || src_unfold.faces.is_empty() {
+        return Err("Source unfolded surface has no vertices or faces for barycentric resampling".to_string());
+    }
+    let n_src = src_unfold.points.len();
+    for (fi, f) in src_unfold.faces.iter().enumerate() {
+        if f[0] >= n_src || f[1] >= n_src || f[2] >= n_src {
+            return Err(format!(
+                "Source unfolded surface face {fi} references out-of-range vertex {f:?} (n_points={n_src})"
+            ));
+        }
+    }
+
     // 2D spatial hash over XY bounding boxes of source triangles (unfolded surfaces lie in XY plane).
     let cell = 0.5f64;
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
@@ -197,6 +233,8 @@ pub fn build_barycentric_map(src_unfold: &SurfaceMesh, tgt_unfold: &SurfaceMesh)
     }
 
     let mut entries = Vec::with_capacity(tgt_unfold.points.len());
+    let mut fallback_count = 0usize;
+    let mut max_fallback_dist = 0.0f64;
     for &tp in &tgt_unfold.points {
         let p2 = [tp[0], tp[1]];
         let gx = (p2[0] / cell).floor() as i32;
@@ -220,11 +258,12 @@ pub fn build_barycentric_map(src_unfold: &SurfaceMesh, tgt_unfold: &SurfaceMesh)
             }
         }
 
-        // 2. Fallback: nearest triangle in expanding rings (handles vertices just outside boundary)
+        // 2. Nearest-triangle fallback: expanding spatial-hash rings, then exact global scan if rings miss.
         if found.is_none() {
+            fallback_count += 1;
             let p3 = [tp[0], tp[1], 0.0];
             let mut best_d2 = f64::INFINITY;
-            let mut best_entry = (src_unfold.faces[0], [1.0, 0.0, 0.0]);
+            let mut best_entry: Option<([usize; 3], [f64; 3])> = None;
             for r in 0..=8i32 {
                 let mut hit = false;
                 for dy in -r..=r {
@@ -234,27 +273,12 @@ pub fn build_barycentric_map(src_unfold: &SurfaceMesh, tgt_unfold: &SurfaceMesh)
                         }
                         if let Some(bucket) = grid.get(&(gx + dx, gy + dy)) {
                             for &fi in bucket {
-                                let f = src_unfold.faces[fi];
-                                let a3 = [src_unfold.points[f[0]][0], src_unfold.points[f[0]][1], 0.0];
-                                let b3 = [src_unfold.points[f[1]][0], src_unfold.points[f[1]][1], 0.0];
-                                let c3 = [src_unfold.points[f[2]][0], src_unfold.points[f[2]][1], 0.0];
-                                let q = closest_point_on_triangle(p3, a3, b3, c3);
-                                let d2 = (q[0] - p3[0]).powi(2) + (q[1] - p3[1]).powi(2);
+                                let (d2, entry) =
+                                    project_to_triangle_2d(p3, src_unfold, src_unfold.faces[fi]);
                                 if d2 < best_d2 {
                                     best_d2 = d2;
+                                    best_entry = Some(entry);
                                     hit = true;
-                                    let w = barycentric_2d(
-                                        [q[0], q[1]],
-                                        [a3[0], a3[1]],
-                                        [b3[0], b3[1]],
-                                        [c3[0], c3[1]],
-                                    )
-                                    .unwrap_or([1.0, 0.0, 0.0]);
-                                    let w0 = w[0].clamp(0.0, 1.0);
-                                    let w1 = w[1].clamp(0.0, 1.0);
-                                    let w2 = w[2].clamp(0.0, 1.0);
-                                    let s = (w0 + w1 + w2).max(1e-12);
-                                    best_entry = (f, [w0 / s, w1 / s, w2 / s]);
                                 }
                             }
                         }
@@ -264,13 +288,36 @@ pub fn build_barycentric_map(src_unfold: &SurfaceMesh, tgt_unfold: &SurfaceMesh)
                     break;
                 }
             }
-            found = Some(best_entry);
+            if best_entry.is_none() {
+                for &f in &src_unfold.faces {
+                    let (d2, entry) = project_to_triangle_2d(p3, src_unfold, f);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        best_entry = Some(entry);
+                    }
+                }
+            }
+            let dist = best_d2.sqrt();
+            if dist > max_fallback_dist {
+                max_fallback_dist = dist;
+            }
+            found = best_entry;
         }
 
-        entries.push(found.unwrap());
+        entries.push(found.ok_or_else(|| "Failed to project target vertex onto source mesh".to_string())?);
     }
 
-    BarycentricMap { entries }
+    if max_fallback_dist > 10.0 {
+        return Err(format!(
+            "Unfolded barycentric resampling found vertices far outside the source mesh (max distance {max_fallback_dist:.2} mm across {fallback_count} vertices)"
+        ));
+    }
+
+    Ok(BarycentricMap {
+        entries,
+        fallback_count,
+        max_fallback_dist,
+    })
 }
 
 pub fn resample_surface(
@@ -328,9 +375,8 @@ pub fn resample_labels(src_labels: &[i32], bary: &BarycentricMap) -> Vec<i32> {
         .collect()
 }
 
-/// Ribbon-constrained label-to-volume mapping (`wb_command -label-to-volume-mapping -ribbon-constrained`):
-/// For each triangle prism formed by (inner_face, outer_face), rasterizes voxels inside the prism
-/// using 3x3x3 sub-voxel sampling and assigns the majority label across sub-samples.
+/// Ribbon-bounded label-to-volume mapping: decomposes each (inner_face, outer_face) triangular prism
+/// into 3 tetrahedra, tests voxel centers inside each prism, and assigns the weighted majority label.
 pub fn ribbon_label_to_volume(
     labels: &[i32],
     inner: &SurfaceMesh,

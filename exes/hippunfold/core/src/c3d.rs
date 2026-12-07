@@ -237,9 +237,7 @@ pub fn flip_axes(vol: &Volume, flip_x: bool, flip_y: bool, flip_z: bool) -> Volu
             }
         }
     }
-    // c3d -flip flips voxel data in place while keeping the same physical header (origin/direction)
-    // Wait: verify in M0 whether c3d -flip keeps the header unchanged (YES: c3d -flip flips voxels
-    // relative to the image grid, NOT changing the physical affine!).
+    // c3d -flip reverses voxel order along the requested axes while keeping the physical header unchanged.
     out
 }
 
@@ -591,12 +589,8 @@ pub fn signed_distance_transform(mask: &Volume) -> Volume {
     let bg: Vec<bool> = fg.iter().map(|&b| !b).collect();
     let dist_to_fg = edt_3d(mask.dims, sp, &fg);
     let dist_to_bg = edt_3d(mask.dims, sp, &bg);
-    // Offset by 0.5*min_sp or standard Maurer convention (inside: -(dist_to_bg - 0.5*sp), outside: +(dist_to_fg - 0.5*sp)?
-    // Actually ITK SignedMaurerDistanceMap uses exact voxel-center distance without 0.5 offset:
-    // dist_out = sqrt(d2_to_fg) > 0 for bg voxels, dist_in = -sqrt(d2_to_bg) < 0 for fg voxels (0.5 voxel
-    // shift only happens if InsideIsPositive / SquaredDistance). Wait: in ITK Maurer, a foreground voxel
-    // adjacent to background has distance = -spacing (or -0.5*spacing in c3d). Let's match exact Maurer:
-    // outside voxels: +dist_to_fg; inside voxels: -dist_to_bg.
+    // Matches ITK SignedMaurerDistanceMapImageFilter (SquaredDistance=false, UseImageSpacing=true,
+    // InsideIsPositive=false): background voxels receive +dist_to_fg and foreground voxels receive -dist_to_bg.
     let mut out = Volume::zeros(mask.dims, mask.affine);
     for i in 0..fg.len() {
         out.data[i] = if fg[i] {

@@ -10,6 +10,7 @@ use hippunfold_core::pipeline::{
     build_crop_ref, prep_laynii_rim, prep_noinject_dseg, run_native_surfaces_and_unfold,
     run_shape_inject, run_unfoldreg_resample_and_subfields, NativeSurfacesOutput,
 };
+use hippunfold_core::subfields::compute_subfield_volumes;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
@@ -64,11 +65,18 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             let pred = read_volume(&read_bytes(&args[1])?)?;
             let tpl_h = read_volume(&read_bytes(&args[2])?)?;
-            let tpl_d = read_volume(&read_bytes(&args[3])?)?;
+            let include_dentate = args[3] != "none" && args[5] != "none";
+            let tpl_d = if include_dentate {
+                Some(read_volume(&read_bytes(&args[3])?)?)
+            } else {
+                None
+            };
             let smooth = args.get(7).and_then(|s| s.parse::<f64>().ok()).unwrap_or(1.0);
-            let out = run_shape_inject(&pred, &tpl_h, &tpl_d, smooth)?;
+            let out = run_shape_inject(&pred, &tpl_h, tpl_d.as_ref(), smooth, include_dentate)?;
             write_bytes(&args[4], &write_volume(&out.hipp_dseg, NiftiDtype::U8, true)?)?;
-            write_bytes(&args[5], &write_volume(&out.dentate_dseg, NiftiDtype::U8, true)?)?;
+            if let Some(ref dg) = out.dentate_dseg {
+                write_bytes(&args[5], &write_volume(dg, NiftiDtype::U8, true)?)?;
+            }
             if let Some(warp_path) = args.get(8) {
                 write_bytes(warp_path, &write_vector_field_3d(&out.warp_ras, true)?)?;
             }
@@ -78,7 +86,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let summary = serde_json::json!({
                 "qc_dice": out.qc_dice,
                 "hipp_dims": out.hipp_dseg.dims,
-                "dentate_dims": out.dentate_dseg.dims,
+                "dentate_dims": out.dentate_dseg.as_ref().map(|d| d.dims),
             });
             write_bytes(&args[6], serde_json::to_string_pretty(&summary).unwrap().as_bytes())?;
             println!("{}", serde_json::to_string(&summary).unwrap());
@@ -240,6 +248,23 @@ fn run(args: &[String]) -> Result<(), String> {
             let sf = read_volume(&read_bytes(&args[1])?)?;
             let crop = build_crop_ref(&sf)?;
             write_bytes(&args[2], &write_volume(&crop, NiftiDtype::U8, true)?)?;
+            Ok(())
+        }
+        "volumes" => {
+            if args.len() < 2 {
+                return Err("Usage: volumes <subfields_dseg> [out_json]".to_string());
+            }
+            let vol = read_volume(&read_bytes(&args[1])?)?;
+            let rows = compute_subfield_volumes(&vol);
+            let vols: Vec<serde_json::Value> = rows
+                .iter()
+                .map(|r| serde_json::json!({ "label": r.label, "name": r.name, "voxels": r.voxels, "volume_mm3": r.volume_mm3 }))
+                .collect();
+            let json = serde_json::to_string_pretty(&vols).unwrap();
+            if let Some(out_path) = args.get(2) {
+                write_bytes(out_path, json.as_bytes())?;
+            }
+            println!("{json}");
             Ok(())
         }
         other => Err(format!("Unknown subcommand: {other}")),

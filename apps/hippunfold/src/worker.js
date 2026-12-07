@@ -106,6 +106,8 @@ async function getKernels() {
 
 function createWorkerAssets() {
   const cache = new Map();
+  let lastModelKey = null;
+  let lastModelBytes = null;
   let fetchQueue = Promise.resolve();
 
   async function fetchWithBackoff(url, entry, key, signal) {
@@ -144,16 +146,26 @@ function createWorkerAssets() {
 
   async function loadAsset(key, { signal } = {}) {
     if (cache.has(key)) return cache.get(key);
+    if (key.startsWith("model:") && key === lastModelKey && lastModelBytes) {
+      return lastModelBytes;
+    }
     const entry = manifestMap[key];
     if (!entry) throw new Error(`Unknown HippUnfold asset: ${key}`);
     const url = entry.url || `${manifestJson.base_url}${entry.filename}`;
     // Serialize uncached network fetches to avoid triggering Hugging Face burst rate limits (HTTP 429).
     const run = async () => {
       if (cache.has(key)) return cache.get(key);
+      if (key.startsWith("model:") && key === lastModelKey && lastModelBytes) {
+        return lastModelBytes;
+      }
       log(`Fetching ${entry.filename || key}…`);
       const bytes = await fetchWithBackoff(url, entry, key, signal);
       const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-      if (!key.startsWith("model:")) {
+      if (key.startsWith("model:")) {
+        // Keep only the most recent fold in RAM so L & R share it without holding all 5 folds at once
+        lastModelKey = key;
+        lastModelBytes = u8;
+      } else {
         cache.set(key, u8);
       }
       return u8;
@@ -170,14 +182,47 @@ function createWorkerAssets() {
     }
     return new TextDecoder().decode(bytes);
   }
-  return { loadAsset, loadText };
+  function clearModelCache() {
+    lastModelKey = null;
+    lastModelBytes = null;
+  }
+  return { loadAsset, loadText, clearModelCache };
 }
 
+function collectTransferables(obj, seen = new Set()) {
+  if (!obj || typeof obj !== "object") return [];
+  if (ArrayBuffer.isView(obj)) {
+    const buf = obj.buffer;
+    if (buf instanceof ArrayBuffer && !seen.has(buf)) {
+      seen.add(buf);
+      return [buf];
+    }
+    return [];
+  }
+  const out = [];
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === "object") {
+      out.push(...collectTransferables(val, seen));
+    }
+  }
+  return out;
+}
+
+let activeController = null;
+
 self.onmessage = async ({ data: job }) => {
+  if (job?.type === "cancel") {
+    activeController?.abort();
+    return;
+  }
+  activeController = new AbortController();
+  const { signal } = activeController;
+  const assets = createWorkerAssets();
   try {
     const kernels = await getKernels();
-    const assets = createWorkerAssets();
+    signal.throwIfAborted();
     const imageBytes = new Uint8Array(await job.file.arrayBuffer());
+    signal.throwIfAborted();
     const executionProviders =
       job.backend === "wasm"
         ? ["wasm"]
@@ -191,6 +236,7 @@ self.onmessage = async ({ data: job }) => {
       imageBytes,
       subjectId: job.subjectId,
       model: job.model,
+      inputModality: job.inputModality || null,
       templateContrast: job.model === "synthseg" ? job.templateContrast : null,
       hemispheres,
       density: job.density,
@@ -202,15 +248,25 @@ self.onmessage = async ({ data: job }) => {
       executionProviders,
       kernels,
       assets,
+      signal,
       onProgress: ({ fraction, message }) => progress(fraction, message),
       onLog: log,
     });
 
-    self.postMessage({ type: "done", result });
+    assets.clearModelCache();
+    const transfer = collectTransferables(result);
+    self.postMessage({ type: "done", result }, transfer);
   } catch (error) {
+    assets.clearModelCache();
+    if (error?.name === "AbortError" || signal.aborted) {
+      self.postMessage({ type: "cancelled" });
+      return;
+    }
     self.postMessage({
       type: "error",
       message: error instanceof Error ? error.message : String(error),
     });
+  } finally {
+    activeController = null;
   }
 };

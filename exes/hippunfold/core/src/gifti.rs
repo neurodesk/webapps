@@ -261,7 +261,7 @@ fn parse_metadata(xml: &str) -> BTreeMap<String, String> {
     map
 }
 
-type RawDataArray = (String, String, String, Vec<u8>);
+type RawDataArray = (String, String, String, bool, Vec<u8>);
 
 fn parse_data_arrays(xml: &str) -> Result<Vec<RawDataArray>, String> {
     let mut out = Vec::new();
@@ -280,10 +280,12 @@ fn parse_data_arrays(xml: &str) -> Result<Vec<RawDataArray>, String> {
         let dtype = extract_attr(header, "DataType").unwrap_or_default();
         let encoding = extract_attr(header, "Encoding").unwrap_or_else(|| "GZipBase64Binary".to_string());
         let endian = extract_attr(header, "Endian").unwrap_or_else(|| "LittleEndian".to_string());
+        let column_major =
+            extract_attr(header, "ArrayIndexingOrder").as_deref() == Some("ColumnMajorOrder");
         let (_, body) = extract_tag_body(block, "Data")
             .ok_or_else(|| "Missing <Data> inside GIFTI <DataArray>".to_string())?;
         let raw = decode_data_payload(&encoding, body)?;
-        out.push((intent, dtype, endian, raw));
+        out.push((intent, dtype, endian, column_major, raw));
         cursor = &rest[end_tag + 12..];
     }
     Ok(out)
@@ -334,14 +336,28 @@ fn bytes_to_i32(raw: &[u8], dtype: &str, little: bool) -> Result<Vec<i32>, Strin
     }
 }
 
+const MAX_GIFTI_XML_BYTES: usize = 256 * 1024 * 1024;
+
 fn maybe_gunzip_xml(bytes: &[u8]) -> Result<String, String> {
     if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
-        let mut dec = flate2::read::GzDecoder::new(bytes);
+        let dec = flate2::read::GzDecoder::new(bytes);
+        let mut limited = dec.take((MAX_GIFTI_XML_BYTES + 1) as u64);
         let mut out = String::new();
-        dec.read_to_string(&mut out)
+        limited
+            .read_to_string(&mut out)
             .map_err(|e| format!("Invalid gzipped GIFTI: {e}"))?;
+        if out.len() > MAX_GIFTI_XML_BYTES {
+            return Err(format!(
+                "Decompressed GIFTI exceeds safety limit ({MAX_GIFTI_XML_BYTES} bytes)"
+            ));
+        }
         Ok(out)
     } else {
+        if bytes.len() > MAX_GIFTI_XML_BYTES {
+            return Err(format!(
+                "GIFTI input exceeds safety limit ({MAX_GIFTI_XML_BYTES} bytes)"
+            ));
+        }
         std::str::from_utf8(bytes)
             .map(|s| s.to_string())
             .map_err(|e| format!("Invalid UTF-8 GIFTI: {e}"))
@@ -353,34 +369,80 @@ pub fn read_surface_gifti(bytes: &[u8]) -> Result<SurfaceMesh, String> {
     let xml = xml_owned.as_str();
     let meta = parse_metadata(xml);
     let arrays = parse_data_arrays(xml)?;
-    let mut points = None;
-    let mut faces = None;
-    for (intent, dtype, endian, raw) in arrays {
+    let mut points: Option<Vec<[f64; 3]>> = None;
+    let mut faces: Option<Vec<[usize; 3]>> = None;
+    for (intent, dtype, endian, column_major, raw) in arrays {
         let le = endian != "BigEndian";
         if intent == "NIFTI_INTENT_POINTSET" {
             let floats = bytes_to_f32(&raw, le);
-            points = Some(
+            if !floats.len().is_multiple_of(3) {
+                return Err(format!(
+                    "GIFTI POINTSET length {} is not divisible by 3",
+                    floats.len()
+                ));
+            }
+            let n_pts = floats.len() / 3;
+            let pts = if column_major {
+                (0..n_pts)
+                    .map(|i| {
+                        [
+                            floats[i] as f64,
+                            floats[n_pts + i] as f64,
+                            floats[2 * n_pts + i] as f64,
+                        ]
+                    })
+                    .collect()
+            } else {
                 floats
                     .as_chunks::<3>()
                     .0
                     .iter()
                     .map(|c| [c[0] as f64, c[1] as f64, c[2] as f64])
-                    .collect(),
-            );
+                    .collect()
+            };
+            points = Some(pts);
         } else if intent == "NIFTI_INTENT_TRIANGLE" {
             let ints = bytes_to_i32(&raw, &dtype, le)?;
-            faces = Some(
-                ints.as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|c| [c[0] as usize, c[1] as usize, c[2] as usize])
-                    .collect(),
-            );
+            if !ints.len().is_multiple_of(3) {
+                return Err(format!(
+                    "GIFTI TRIANGLE length {} is not divisible by 3",
+                    ints.len()
+                ));
+            }
+            let n_tri = ints.len() / 3;
+            let mut tris = Vec::with_capacity(n_tri);
+            if column_major {
+                for i in 0..n_tri {
+                    let c = [ints[i], ints[n_tri + i], ints[2 * n_tri + i]];
+                    if c[0] < 0 || c[1] < 0 || c[2] < 0 {
+                        return Err(format!("GIFTI TRIANGLE contains negative vertex index: {c:?}"));
+                    }
+                    tris.push([c[0] as usize, c[1] as usize, c[2] as usize]);
+                }
+            } else {
+                for c in ints.as_chunks::<3>().0 {
+                    if c[0] < 0 || c[1] < 0 || c[2] < 0 {
+                        return Err(format!("GIFTI TRIANGLE contains negative vertex index: {c:?}"));
+                    }
+                    tris.push([c[0] as usize, c[1] as usize, c[2] as usize]);
+                }
+            }
+            faces = Some(tris);
+        }
+    }
+    let points = points.ok_or_else(|| "GIFTI surface missing POINTSET".to_string())?;
+    let faces = faces.ok_or_else(|| "GIFTI surface missing TRIANGLE".to_string())?;
+    let n_pts = points.len();
+    for (fi, f) in faces.iter().enumerate() {
+        if f[0] >= n_pts || f[1] >= n_pts || f[2] >= n_pts {
+            return Err(format!(
+                "GIFTI TRIANGLE face {fi} references out-of-range vertex {f:?} (n_points={n_pts})"
+            ));
         }
     }
     Ok(SurfaceMesh {
-        points: points.ok_or_else(|| "GIFTI surface missing POINTSET".to_string())?,
-        faces: faces.ok_or_else(|| "GIFTI surface missing TRIANGLE".to_string())?,
+        points,
+        faces,
         metadata: meta,
     })
 }
@@ -390,7 +452,7 @@ pub fn read_metric_gifti(bytes: &[u8]) -> Result<MetricGifti, String> {
     let xml = xml_owned.as_str();
     let meta = parse_metadata(xml);
     let arrays = parse_data_arrays(xml)?;
-    let (_, _, endian, raw) = arrays
+    let (_, _, endian, _, raw) = arrays
         .into_iter()
         .next()
         .ok_or_else(|| "GIFTI metric has no DataArray".to_string())?;
@@ -440,7 +502,7 @@ pub fn read_label_gifti(bytes: &[u8]) -> Result<LabelGifti, String> {
         }
     }
     let arrays = parse_data_arrays(xml)?;
-    let (_, dtype, endian, raw) = arrays
+    let (_, dtype, endian, _, raw) = arrays
         .into_iter()
         .next()
         .ok_or_else(|| "GIFTI label has no DataArray".to_string())?;

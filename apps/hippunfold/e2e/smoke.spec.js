@@ -102,6 +102,161 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
 });
 
+test("loading an example preserves the user-selected model", async ({ page }) => {
+  const example = examples[0];
+  await page.goto("/");
+  await page.locator("#model").selectOption("synthseg");
+  await expect(page.locator("#templateContrastField")).toBeVisible();
+  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
+  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60_000 });
+  await expect(page.locator("#model")).toHaveValue("synthseg");
+  await expect(page.locator("#templateContrastField")).toBeVisible();
+});
+
+test("footer cancel settles an active WebMCP automation run and permits restart", async ({ page }) => {
+  await page.addInitScript(() => {
+    const OrigWorker = window.Worker;
+    window.__workerStarts = 0;
+    window.__workerTerminations = 0;
+    window.Worker = class ControlledWorker {
+      constructor(url, opts) {
+        if (!String(url).includes("worker")) return new OrigWorker(url, opts);
+        window.__workerStarts++;
+      }
+      postMessage() {
+        // Stay running until cancelled from footer
+      }
+      terminate() {
+        window.__workerTerminations++;
+      }
+    };
+  });
+  await page.goto("/");
+  // Build minimal valid 3D NIfTI-1 in page context
+  const startOutcome = await page.evaluate(async () => {
+    const makeTinyNifti = () => {
+      const buf = new ArrayBuffer(352 + 8);
+      const dv = new DataView(buf);
+      dv.setInt32(0, 348, true);
+      dv.setInt16(40, 3, true);
+      dv.setInt16(42, 2, true);
+      dv.setInt16(44, 2, true);
+      dv.setInt16(46, 2, true);
+      dv.setInt16(70, 2, true);
+      dv.setInt16(72, 8, true);
+      dv.setFloat32(80, 1, true);
+      dv.setFloat32(84, 1, true);
+      dv.setFloat32(88, 1, true);
+      dv.setFloat32(108, 352, true);
+      new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+      return new File([buf], "sub-test_T1w.nii", { type: "application/octet-stream" });
+    };
+    window.__makeTinyNifti = makeTinyNifti;
+    const auto = window.neurodeskAutomation;
+    if (!auto) return { missing: true };
+    await auto.adopt("image", [makeTinyNifti()]);
+    const res = await auto.dispatch("start", {
+      operation: "unfold",
+      parameters: { hemispheres: "R", runN4: false },
+    });
+    return { started: res.state === "running", runId: res.runId };
+  });
+  expect(startOutcome.started).toBe(true);
+  await page.waitForFunction(() => window.__workerStarts === 1);
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#cancelButton").click();
+  // Automation must settle out of running state and allow an immediate restart
+  await page.waitForFunction(() => window.neurodeskAutomation.running() === false, { timeout: 5_000 });
+  const terms = await page.evaluate(() => window.__workerTerminations);
+  expect(terms).toBeGreaterThanOrEqual(1);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  const restart = await page.evaluate(async () => {
+    const auto = window.neurodeskAutomation;
+    await auto.adopt("image", [window.__makeTinyNifti()]);
+    const res = await auto.dispatch("start", {
+      operation: "unfold",
+      parameters: { hemispheres: "R", runN4: false },
+    });
+    return { restarted: res.state === "running" };
+  });
+  expect(restart.restarted).toBe(true);
+  await page.waitForFunction(() => window.__workerStarts === 2);
+  await page.locator("#cancelButton").click();
+  await page.waitForFunction(() => window.neurodeskAutomation.running() === false, { timeout: 5_000 });
+});
+
+test("overlay toggle updates both aria-pressed and NiiVue volume opacity without errors", async ({ page }) => {
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  await page.addInitScript(() => {
+    const OrigWorker = window.Worker;
+    window.Worker = class OverlayMockWorker {
+      constructor(url, opts) {
+        if (!String(url).includes("worker")) return new OrigWorker(url, opts);
+      }
+      postMessage(opts) {
+        opts.file.arrayBuffer().then((ab) => {
+          const bytes = new Uint8Array(ab);
+          const dummyGii = new TextEncoder().encode("<?xml version=\"1.0\"?><GIFTI/>");
+          const result = {
+            subjectId: "sub-test",
+            modality: "T1w",
+            density: "512",
+            volumesTsv: "subject\themi\tSub\tCA1\tCA2\tCA3\tCA4\tDG\tSRLM\tCyst\nsub-test\tR\t10\t20\t0\t0\t0\t0\t0\t0\n",
+            qcJson: "{\"pipeline_version\":\"2.4.1\"}\n",
+            qc: { pipeline_version: "2.4.1" },
+            hemispheres: {
+              R: {
+                subfieldsOrig: bytes,
+                subfieldsCrop: bytes,
+                subfieldVolumes: [{ label: 1, name: "Sub", voxels: 10, volume_mm3: 10 }],
+                surfaces: { innerOrig: dummyGii, midthicknessOrig: dummyGii, outerOrig: dummyGii, unfold: dummyGii },
+                metrics: { thickness: dummyGii, curvature: dummyGii, gyrification: dummyGii, subfieldsLabel: dummyGii },
+              },
+            },
+          };
+          this.onmessage?.({ data: { type: "done", result } });
+        });
+      }
+      terminate() {}
+    };
+  });
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const buf = new ArrayBuffer(352 + 8);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, 2, true);
+    dv.setInt16(44, 2, true);
+    dv.setInt16(46, 2, true);
+    dv.setInt16(70, 2, true);
+    dv.setInt16(72, 8, true);
+    dv.setFloat32(80, 1, true);
+    dv.setFloat32(84, 1, true);
+    dv.setFloat32(88, 1, true);
+    dv.setFloat32(108, 352, true);
+    new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+    new Uint8Array(buf, 352, 8).fill(1);
+    const dt = new DataTransfer();
+    dt.items.add(new File([buf], "sub-test_T1w.nii"));
+    const input = document.getElementById("imageInput");
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Complete", { timeout: 15_000 });
+  const overlayBtn = page.getByRole("button", { name: "Overlay", exact: true });
+  await expect(overlayBtn).toBeVisible();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
+  await overlayBtn.click();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "false");
+  await overlayBtn.click();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
+  expect(pageErrors).toEqual([]);
+});
+
 test("@heavy full browser unfolding produces verified surfaces, subfields, and BIDS ZIP", async ({ page }) => {
   test.setTimeout(900_000);
   const pageErrors = [];
@@ -118,7 +273,7 @@ test("@heavy full browser unfolding produces verified surfaces, subfields, and B
   await page.locator("#density").selectOption("512");
   await page.locator("#folds").selectOption("1");
   await page.locator("#runN4").uncheck();
-  await page.locator("#includeDentate").uncheck();
+  await expect(page.locator("#includeDentate")).not.toBeChecked();
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Complete", { timeout: 840_000 });
@@ -167,11 +322,43 @@ test("@heavy full browser unfolding produces verified surfaces, subfields, and B
   expect(unf.filename).toMatch(/space-unfold.*midthickness\.surf\.gii$/);
   expect(unf.bytes.toString("utf8")).toContain("NIFTI_INTENT_TRIANGLE");
 
+  const sfCrop = await downloadStage("subfields_crop_R");
+  const sfCropRaw = gunzipSync(sfCrop.bytes);
+  expect(sfCropRaw.readInt32LE(0)).toBe(348);
+
   const vols = await downloadStage("volumes");
   const tsv = vols.bytes.toString("utf8");
-  expect(tsv).toContain("Sub");
-  expect(tsv).toContain("CA1");
-  expect(tsv).toContain("DG");
+  const tsvLines = tsv.trim().split("\n");
+  expect(tsvLines[0]).toBe("subject\themi\tSub\tCA1\tCA2\tCA3\tCA4\tDG\tSRLM\tCyst");
+  const cols = tsvLines[1].split("\t");
+  expect(cols[1]).toBe("R");
+  // Verify reported volumes match the downloaded 0.2 mm space-crop subfield NIfTI mask directly
+  const voxOff = Math.max(348, sfCropRaw.readFloatLE(108));
+  const nx = sfCropRaw.readInt16LE(42);
+  const ny = sfCropRaw.readInt16LE(44);
+  const nz = sfCropRaw.readInt16LE(46);
+  const px = sfCropRaw.readFloatLE(80);
+  const py = sfCropRaw.readFloatLE(84);
+  const pz = sfCropRaw.readFloatLE(88);
+  const voxVol = px * py * pz;
+  const datatype = sfCropRaw.readInt16LE(70);
+  const counts = new Array(9).fill(0);
+  const totalVox = nx * ny * nz;
+  for (let i = 0; i < totalVox; i++) {
+    let v = 0;
+    if (datatype === 2) v = sfCropRaw[voxOff + i];
+    else if (datatype === 4) v = sfCropRaw.readInt16LE(voxOff + i * 2);
+    else if (datatype === 8) v = sfCropRaw.readInt32LE(voxOff + i * 4);
+    else if (datatype === 16) v = Math.round(sfCropRaw.readFloatLE(voxOff + i * 4));
+    else if (datatype === 64) v = Math.round(sfCropRaw.readDoubleLE(voxOff + i * 8));
+    else if (datatype === 512) v = sfCropRaw.readUInt16LE(voxOff + i * 2);
+    if (v >= 1 && v <= 8) counts[v]++;
+  }
+  for (let lbl = 1; lbl <= 8; lbl++) {
+    const expectedMm3 = counts[lbl] * voxVol;
+    const reportedMm3 = Number(cols[1 + lbl]);
+    expect(Math.abs(reportedMm3 - expectedMm3)).toBeLessThan(0.5);
+  }
 
   const zip = await downloadStage("bundle");
   expect(zip.filename).toMatch(/\.zip$/);
@@ -192,7 +379,6 @@ test("@slow 5-fold ensemble runs via automation contract", async ({ page }) => {
   await page.locator("#density").selectOption("512");
   await page.locator("#folds").selectOption("5");
   await page.locator("#runN4").uncheck();
-  await page.locator("#includeDentate").uncheck();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Complete", { timeout: 1_700_000 });
   const dlPromise = page.waitForEvent("download");

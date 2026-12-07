@@ -69,11 +69,24 @@ impl CsrMatrix {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct CgResult {
+    pub x: Vec<f64>,
+    pub iterations: usize,
+    pub converged: bool,
+    pub rel_residual: f64,
+}
+
 /// Jacobi-preconditioned Conjugate Gradient solver for SPD sparse systems Ax = b.
-pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<f64> {
+pub fn solve_cg_spd_status(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> CgResult {
     let n = a.n;
     if n == 0 {
-        return Vec::new();
+        return CgResult {
+            x: Vec::new(),
+            iterations: 0,
+            converged: true,
+            rel_residual: 0.0,
+        };
     }
     let diag = a.diag();
     let inv_d: Vec<f64> = diag
@@ -83,7 +96,12 @@ pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<
 
     let b_norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
     if b_norm < 1e-18 {
-        return vec![0.0; n];
+        return CgResult {
+            x: vec![0.0; n],
+            iterations: 0,
+            converged: true,
+            rel_residual: 0.0,
+        };
     }
 
     let mut x = vec![0.0; n];
@@ -92,8 +110,12 @@ pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<
     let mut p = z.clone();
     let mut ap = vec![0.0; n];
     let mut rz_old: f64 = r.iter().zip(&z).map(|(a, b)| a * b).sum();
+    let mut iterations = 0usize;
+    let mut converged = false;
+    let mut rel_residual = 1.0f64;
 
-    for _ in 0..max_iter {
+    for iter in 0..max_iter {
+        iterations = iter + 1;
         a.matvec(&p, &mut ap);
         let pap: f64 = p.iter().zip(&ap).map(|(a, b)| a * b).sum();
         if pap <= 1e-30 {
@@ -106,7 +128,9 @@ pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<
             r[i] -= alpha * ap[i];
             r_norm2 += r[i] * r[i];
         }
-        if r_norm2.sqrt() <= tol * b_norm {
+        rel_residual = r_norm2.sqrt() / b_norm;
+        if rel_residual <= tol {
+            converged = true;
             break;
         }
         let mut rz_new = 0.0;
@@ -123,7 +147,16 @@ pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<
         }
         rz_old = rz_new;
     }
-    x
+    CgResult {
+        x,
+        iterations,
+        converged,
+        rel_residual,
+    }
+}
+
+pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<f64> {
+    solve_cg_spd_status(a, b, tol, max_iter).x
 }
 
 /// Cotangent Laplacian stiffness matrix with optional negative edge weight clamping (`laplace_beltrami.py` & `gyrification.py`).
@@ -494,7 +527,7 @@ fn monotone_free_arcs(
 fn solve_dirichlet(
     lap: &CsrMatrix,
     boundary: &HashMap<usize, f64>,
-) -> Vec<f64> {
+) -> Result<Vec<f64>, String> {
     let n = lap.n;
     let mut free_map = vec![usize::MAX; n];
     let mut free_indices = Vec::new();
@@ -510,7 +543,7 @@ fn solve_dirichlet(
         sol[i] = v;
     }
     if nf == 0 {
-        return sol;
+        return Ok(sol);
     }
 
     let diag = lap.diag();
@@ -532,11 +565,21 @@ fn solve_dirichlet(
         }
     }
     let free_lap = CsrMatrix::from_triplets(nf, &triplets);
-    let free_sol = solve_cg_spd(&free_lap, &rhs, 1e-12, (nf * 4).max(5000));
-    for (fi, &r) in free_indices.iter().enumerate() {
-        sol[r] = free_sol[fi];
+    let cg = solve_cg_spd_status(&free_lap, &rhs, 1e-12, (nf * 4).max(5000));
+    if !cg.converged && cg.rel_residual > 1e-4 {
+        return Err(format!(
+            "Laplace-Beltrami CG solver failed to converge after {} iterations (relative residual {:.3e})",
+            cg.iterations, cg.rel_residual
+        ));
     }
-    sol
+    for (fi, &r) in free_indices.iter().enumerate() {
+        let v = cg.x[fi];
+        if !v.is_finite() {
+            return Err("Laplace-Beltrami CG solver produced non-finite coordinate".to_string());
+        }
+        sol[r] = v;
+    }
+    Ok(sol)
 }
 
 /// Full HippUnfold v2.4.1 Laplace-Beltrami coordinate solve (`laplace_beltrami.py`):
@@ -549,20 +592,32 @@ pub fn solve_laplace_beltrami(
     monotone_boundary: bool,
 ) -> Result<Vec<f32>, String> {
     let n = points.len();
+    if n == 0 || faces.is_empty() {
+        return Err("Cannot solve Laplace-Beltrami on an empty surface mesh".to_string());
+    }
     let lap = cotangent_laplacian(points, faces, clamp_negative);
     let mut bc: HashMap<usize, f64> = HashMap::new();
     let mut src_mask = vec![false; n];
     let mut sink_mask = vec![false; n];
+    let mut src_count = 0usize;
+    let mut sink_count = 0usize;
     for (i, &lbl) in src_sink_mask.iter().enumerate() {
         if lbl == 1 {
             bc.insert(i, 0.0);
             src_mask[i] = true;
+            src_count += 1;
         } else if lbl == 2 {
             bc.insert(i, 1.0);
             sink_mask[i] = true;
+            sink_count += 1;
         }
     }
-    let mut coords = solve_dirichlet(&lap, &bc);
+    if src_count == 0 || sink_count == 0 {
+        return Err(format!(
+            "Laplace-Beltrami missing boundary terminals (src={src_count}, sink={sink_count})"
+        ));
+    }
+    let mut coords = solve_dirichlet(&lap, &bc)?;
 
     if monotone_boundary {
         let bset: HashSet<usize> = (0..n).collect();
@@ -575,7 +630,7 @@ pub fn solve_laplace_beltrami(
             for (&v, &val) in &bc {
                 bc2.insert(v, val);
             }
-            coords = solve_dirichlet(&lap, &bc2);
+            coords = solve_dirichlet(&lap, &bc2)?;
         }
     }
 

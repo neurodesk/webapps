@@ -88,11 +88,15 @@ export function createAnts2D({ createModule, wasmBinary, onLog }) {
 
       const exitCode = mod.callMain(args);
       if (exitCode !== 0) {
+        modulePromise = null;
         throw new Error(`antsRegistration 2D failed with exit code ${exitCode}`);
       }
       const warp = new Uint8Array(FS.readFile(`${prefix}1Warp.nii.gz`));
       const inverseWarp = new Uint8Array(FS.readFile(`${prefix}1InverseWarp.nii.gz`));
       return { warp, inverseWarp };
+    } catch (err) {
+      modulePromise = null;
+      throw err;
     } finally {
       rmTree(FS, work);
     }

@@ -25,8 +25,9 @@ All 15 checkpoints (3 models × 5 folds) were exported via `packages/hippunfold/
 | **SynthSeg v0.2** (`Task203_synthseg`) | R | **0.999813** | **0.999852** | Fold 1 | 0.9160 / 0.8709 | PASS |
 
 Notes:
+- T1w was validated on both hemispheres (`L` & `R`); T2w and SynthSeg v0.2 were validated on the right hemisphere (`R`).
 - Left-hemisphere inference confirmed **no flip** before nnU-Net (`fg = 0.999965`), because `corobl_ref_L.nii.gz` already places left hippocampus in canonical coronal-oblique coordinates.
-- Default single-fold settings (`DEFAULT_FOLD_BY_MODEL`) select the empirically strongest fold per model (`t1w: 2`, `t2w: 3`, `synthseg: 1`); the full 5-fold ensemble is selectable in Advanced settings.
+- Default single-fold fast browser mode (`DEFAULT_FOLD_BY_MODEL`: `t1w: 2`, `t2w: 3`, `synthseg: 1`, empirically ranked on `sub-1425`) trades a small Dice drop for a 5× speedup and 58.4 MiB download; the full 5-fold upstream ensemble is selectable in Advanced settings.
 
 ## 2. Registration, Shape Injection & LayNii Laminar Parity (`sub-1425_T1w`)
 
@@ -62,17 +63,18 @@ Notes:
 | `den-8k` thickness (`MAE`, `r`) | `0.120 mm`, **`r = 0.9640`** | `0.147 mm`, **`r = 0.9486`** | Soft-tanh normalized `5*tanh(X/5)` |
 | `den-8k` curvature (`MAE`, `r`) | `0.043`, `r = 0.8352` | `0.041`, **`r = 0.9070`** | Taubin/Rusinkiewicz normal-projection curvature |
 | `den-8k` gyrification sGI (`MAE`, `r`) | `0.012`, **`r = 0.9433`** | `0.008`, **`r = 0.9891`** | Boundary-pinned heat-smoothed area ratio |
-| `den-8k` midthickness vertex-to-vertex | **`0.296 mm`** | `0.442 mm` | Includes stochastic 2D ANTs SyN MI sampling variance |
+| `den-8k` midthickness vertex-to-vertex | **`0.296 mm`** | `0.442 mm` | Includes 2D ANTs SyN MI metric differences between native curvature/sGI and upstream Workbench |
 | Subfields (`Sub / CA1 / CA4 / DG / SRLM / Cyst` Dice) | `0.979 / 0.975 / 0.956 / 0.962 / 1.000 / 1.000` | `0.967 / 0.970 / 0.960 / 0.972 / 1.000 / 1.000` | All FG Dice = **`1.0000`** |
 | Subfields (`CA2 / CA3` Dice, narrow transition bands) | `0.755 / 0.835` | `0.819 / 0.856` | Volume diff L: `+1.1% / -0.5%` |
+| `space-crop` `volumes.tsv` (`hippunfold-cli volumes`) | **`< 0.01 mm³`** max diff | **`< 0.01 mm³`** max diff | Exact voxel-volume parity with upstream `qc.smk` on `space-cropT1w` |
 
 ## 4. Browser Bundle & Download Sizes
 
-- `hippunfold_wasm_bg.wasm`: `673 KB` (`256 KB` gzip)
+- `hippunfold_wasm_bg.wasm`: `680 KB` (`258 KB` gzip)
 - `niftyreg.wasm`: `1.80 MB` (`481 KB` gzip)
 - `laynii.wasm`: `291 KB` (`105 KB` gzip)
 - `n4-bias.wasm`: `8.44 MB` (`2.48 MB` gzip)
 - `ants2d.wasm`: `11.36 MB` (`3.22 MB` gzip)
 - `hmc-registration.wasm`: `15.22 MB` (`3.86 MB` gzip)
 - `ort-wasm-simd-threaded.asyncify.wasm`: `25.75 MB` (`6.37 MB` gzip)
-- Per-run model download: `58.4 MiB` (1-fold default) or `292 MiB` (5-fold ensemble), cached in persistent browser storage.
+- Per-run model download: `58.4 MiB` (1-fold fast default) or `292 MiB` (5-fold ensemble), persisted via `@neurodesk/webapp-components/worker` `fetchModel` content-addressed Cache Storage (`neurodesk-verified-assets-v1`) on HTTP(S) origins.
