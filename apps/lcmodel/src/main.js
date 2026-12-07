@@ -27,6 +27,7 @@ import examples from "../examples.json" with { type: "json" };
 import { APP } from "./config.js";
 import { basisLibrary } from "@neurodesk/lcmodel/library";
 import { rankBases, assessBasis, hasBasisMacromolecules } from "@neurodesk/lcmodel/basis-select";
+import { expandArchives } from "@neurodesk/lcmodel/archives";
 import { sortInputs, textHead, parseControl } from "@neurodesk/lcmodel/inputs";
 import { spectrumSvg, fitSeries, metaboliteSeries } from "@neurodesk/lcmodel/spectrum-plot";
 import { STATUS, fileStem, groupCsvLong, groupCsvWide, metaboliteNames } from "@neurodesk/lcmodel/group";
@@ -70,14 +71,14 @@ import { createTissuePanel } from "./tissue-panel.js";
 import { createWorkerSession } from "./worker-session.js";
 
 const $ = (id) => document.getElementById(id);
-const VERSIONS = Object.freeze(reportVersions(`LCModel web app ${APP.version}`));
+const VERSIONS = Object.freeze(reportVersions(`MR-spectroscopy web app ${APP.version}`));
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
   viewer: "#viewer",
   status: "#status",
-  title: "LCModel",
-  subtitle: "FID-A preprocessing and LCModel fitting",
+  title: "MR-spectroscopy",
+  subtitle: "FID-A preprocessing, LCModel and QUEST fitting",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
@@ -185,7 +186,7 @@ toolbar.actions.append(...tissue.viewControls);
 $("resultList").before(...tissue.outputControls);
 
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open("About LCModel", $("aboutContent"));
+$("aboutBtn").onclick = () => info.open("About MR-spectroscopy", $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const library = basisLibrary(manifest);
@@ -272,7 +273,7 @@ function runJob(job, transfer = []) {
   return ensureWorker().run(job, transfer);
 }
 
-/** The shared pipeline's engine: FID-A and LCModel in the worker. */
+/** The shared pipeline's engine: FID-A, LCModel and QUEST in the worker. */
 const engine = {
   async process(k, options) {
     await ensureLoaded();
@@ -283,6 +284,7 @@ const engine = {
     return runJob({ type: "processFmrs", dataset: k, options });
   },
   fit: (request) => runJob({ type: "fit", ...request }),
+  fitTimeDomain: (request) => runJob({ type: "fitTimeDomain", ...request }),
 };
 
 function cancelWorker() {
@@ -297,7 +299,11 @@ function cancelWorker() {
 async function ensureLoaded() {
   if (input?.kind !== "fida" || !input.stale) return;
   progress.setIndeterminate("Reading the data again…");
-  const payload = await Promise.all(input.sources.map(async (s) => ({ name: s.name, bytes: await s.file.arrayBuffer() })));
+  const read = await readSources(input.sources);
+  const payload = read.map((s) => ({
+    name: s.name,
+    bytes: s.bytes.buffer.slice(s.bytes.byteOffset, s.bytes.byteOffset + s.bytes.byteLength),
+  }));
   const loaded = await runJob({ type: "load", files: payload, options: input.loadOptions }, payload.map((f) => f.bytes));
   if (loaded.error) throw new Error(loaded.error);
   if (loaded.datasets.length !== input.datasets.length) throw new Error("The files changed since they were loaded. Load them again.");
@@ -474,12 +480,73 @@ function abortable(promise, signal) {
 }
 
 async function readSources(sources, signal) {
-  return Promise.all(sources.map(async ({ name, file }) => {
+  // Archive-derived entries share one underlying `.zip` File; expand each archive
+  // once while preserving the exact original ordering of `sources`.
+  const archiveCache = new Map();
+  for (const s of sources) {
+    if (!s.archiveEntry || !s.archiveName) continue;
+    let byArchive = archiveCache.get(s.file);
+    if (!byArchive) {
+      byArchive = new Map();
+      archiveCache.set(s.file, byArchive);
+    }
+    if (!byArchive.has(s.archiveName)) byArchive.set(s.archiveName, null);
+  }
+  for (const [file, byArchive] of archiveCache) {
     signal?.throwIfAborted();
     const bytes = new Uint8Array(await abortable(file.arrayBuffer(), signal));
     signal?.throwIfAborted();
-    return { name, bytes, head: textHead(bytes), file };
-  }));
+    const head = textHead(bytes);
+    for (const archiveName of byArchive.keys()) {
+      const expanded = expandArchives([{ name: archiveName, bytes, head, file }]);
+      byArchive.set(archiveName, new Map(expanded.map((item) => [item.name, item])));
+    }
+  }
+  const directPending = [];
+  const slots = new Array(sources.length);
+  for (let i = 0; i < sources.length; i += 1) {
+    const s = sources[i];
+    if (s.archiveEntry && s.archiveName) {
+      const item = archiveCache.get(s.file)?.get(s.archiveName)?.get(s.name);
+      slots[i] = item ? [item] : [];
+    } else {
+      directPending.push({ index: i, source: s });
+    }
+  }
+  if (directPending.length) {
+    const rawDirect = await Promise.all(directPending.map(async ({ index, source: { name, file } }) => {
+      signal?.throwIfAborted();
+      const bytes = new Uint8Array(await abortable(file.arrayBuffer(), signal));
+      signal?.throwIfAborted();
+      return { name, bytes, head: textHead(bytes), file, _slot: index };
+    }));
+    const expandedAll = expandArchives(rawDirect);
+    for (const item of expandedAll) {
+      const slot = item._slot;
+      delete item._slot;
+      if (!slots[slot]) slots[slot] = [];
+      slots[slot].push(item);
+    }
+  }
+  return slots.flat();
+}
+
+/** Map staged water option filenames (including `.zip` archives) to expanded source names. */
+function resolveWaterOptions(options, expandedInputs) {
+  if (!options?.water?.length) return options;
+  const byArchive = new Map();
+  for (const item of expandedInputs) {
+    if (!item.archiveName) continue;
+    if (!byArchive.has(item.archiveName)) byArchive.set(item.archiveName, []);
+    byArchive.get(item.archiveName).push(item.name);
+  }
+  return {
+    ...options,
+    water: options.water.map((entry) => ({
+      ...entry,
+      files: (entry.files ?? []).flatMap((name) => byArchive.get(name) ?? [name]),
+    })),
+  };
 }
 
 function stageWaterFiles(targetPath, files) {
@@ -609,7 +676,7 @@ function residentSpectraFiles() {
   if (!input) return [];
   if (input.kind === "fida") {
     const waterNames = new Set((input.loadOptions?.water ?? []).flatMap((w) => w.files ?? []));
-    return input.sources.filter((s) => !waterNames.has(s.name)).map((s) => s.file).filter(Boolean);
+    return [...new Set(input.sources.filter((s) => !waterNames.has(s.name)).map((s) => s.file).filter(Boolean))];
   }
   return [...(input.rawFiles ?? []), ...(input.bundledWaterFile ? [input.bundledWaterFile] : [])];
 }
@@ -786,13 +853,18 @@ async function loadFiles(request, signal) {
       let inputs;
       if (assignment) {
         inputs = await readSources(assignment.sources, importSignal);
+        assignment = { ...assignment, options: resolveWaterOptions(assignment.options, inputs) };
       } else if (pairedWater?.length) {
         const restored = buildRestoredWaterAssignment(
-          sorted.other.map(({ name, file }) => ({ name, file })),
+          sorted.other.map(({ name, file, archiveEntry, archiveName }) => ({
+            name,
+            file,
+            ...(archiveEntry ? { archiveEntry, archiveName } : {}),
+          })),
           pairedWater,
         );
-        restoredWaterOptions = restored.options;
         inputs = await readSources(restored.sources, importSignal);
+        restoredWaterOptions = resolveWaterOptions(restored.options, inputs);
       } else {
         inputs = sorted.other;
       }
@@ -801,6 +873,7 @@ async function loadFiles(request, signal) {
         candidate.session.terminate();
         assignment = waterSources(files);
         inputs = await readSources(assignment.sources, importSignal);
+        assignment = { ...assignment, options: resolveWaterOptions(assignment.options, inputs) };
         candidate = await stageFida(inputs, importSignal, assignment.options);
         water = true;
       }
@@ -828,16 +901,18 @@ async function loadFiles(request, signal) {
           acceptedOpts.push({ targetPath: tp, files: added.map((s) => s.name) });
         }
         const mergedSources = [...assignment.metabSources, ...prevWaterSources, ...acceptedAdded];
-        const mergedOptions = { water: [...keptPrev, ...acceptedOpts] };
-        if (keptPrev.length > 0) {
+        const rawMergedOptions = { water: [...keptPrev, ...acceptedOpts] };
+        const hasZipWater = assignment.files.some((f) => /\.zip$/i.test(f.name));
+        if (keptPrev.length > 0 || hasZipWater) {
           candidate.session.terminate();
           finalSources = await readSources(mergedSources, importSignal);
-          candidate = await stageFida(finalSources, importSignal, mergedOptions);
+          finalOptions = resolveWaterOptions(rawMergedOptions, finalSources);
+          candidate = await stageFida(finalSources, importSignal, finalOptions);
           loaded = candidate.loaded;
         } else {
           finalSources = mergedSources;
+          finalOptions = rawMergedOptions;
         }
-        finalOptions = mergedOptions;
       }
       const imageNames = new Set((loaded.images ?? []).flatMap((image) => image.files));
       images = loaded.images ?? [];
@@ -845,7 +920,13 @@ async function loadFiles(request, signal) {
       if (loaded.datasets.length) {
         const next = {
           ...fidaInput(loaded),
-          sources: finalSources.filter((s) => !imageNames.has(s.name)).map(({ name, file }) => ({ name, file })),
+          sources: finalSources
+            .filter((s) => !imageNames.has(s.name))
+            .map(({ name, file, archiveEntry, archiveName }) => ({
+              name,
+              file,
+              ...(archiveEntry ? { archiveEntry, archiveName } : {}),
+            })),
           loadOptions: finalOptions,
         };
         if (assignment) {
@@ -924,10 +1005,16 @@ async function loadFiles(request, signal) {
       $("driftCorrection").checked = settings.preprocessing.driftCorrection;
       $("phaseReference").checked = settings.preprocessing.phaseAndReference;
       $("metabRelax").checked = p.metaboliteRelaxation ?? true;
+      $("fitMethod").value = settings.fitMethod;
       $("mmModel").value = settings.mmModel;
       $("lineBroadening").value = settings.lineBroadening;
       $("simulateMm").checked = settings.simulateMacromolecules;
       $("baselineStiffness").value = settings.baselineStiffness ?? "";
+      $("questBackground").value = settings.quest.background;
+      $("questTruncationMs").value = String(settings.quest.truncationMs);
+      $("questRemoveWater").checked = settings.quest.removeWater;
+      $("questMaxShiftPpm").value = String(settings.quest.maxShiftPpm);
+      $("questMaxDampHz").value = String(settings.quest.maxDampHz);
       $("fmrsMode").value = "off";
       undoSessionState = null;
       updateFmrsControls();
@@ -995,7 +1082,8 @@ async function loadFiles(request, signal) {
         if (p.dwellTimeMs) $("dwellInput").value = String(p.dwellTimeMs);
       }
       $("fileInfo").hidden = false;
-      $("fileInfo").textContent = input.kind === "raw" ? input.name : input.sources.length > 6 ? `${input.sources.length} files` : input.sources.map((s) => s.file.name).join(", ");
+      const sourceNames = input.kind === "fida" ? [...new Set(input.sources.map((s) => s.file.name))] : [];
+      $("fileInfo").textContent = input.kind === "raw" ? input.name : sourceNames.length > 6 ? `${sourceNames.length} files` : sourceNames.join(", ");
       $("dropZone").classList.add("has-files");
       $("emptyState").textContent = datasetCount() > 1 ? "Data loaded. Check the basis set, then fit all datasets." : "Data loaded. Check the basis set, then preprocess and fit.";
       $("emptyState").hidden = false;
@@ -1025,11 +1113,16 @@ async function loadFiles(request, signal) {
       showBasisAdvice();
     }
     if (automation) {
+      if (p.fitMethod === "quest" && isEdited()) {
+        throw new Error("QUEST time-domain fitting supports unedited spectra only; switch to LCModel for MEGA-PRESS difference spectra.");
+      }
+      if (p.fitMethod) $("fitMethod").value = p.fitMethod;
       const range = defaultRangeText(input.index);
       $("ppmStart").value = String(p.ppmStart ?? range[0]);
       $("ppmEnd").value = String(p.ppmEnd ?? range[1]);
       if (!$("waterScaling").disabled) $("waterScaling").checked = p.waterScaling ?? true;
       if (!$("ecc").disabled) $("ecc").checked = p.eddyCurrentCorrection ?? true;
+      showMacromoleculeModel();
     }
     if (anatomy.kind === "clear") tissue.reset();
     if (anatomy.warning) log.log(anatomy.warning, "warning");
@@ -1249,6 +1342,14 @@ function showDataset() {
 function showMacromoleculeModel() {
   const suppressed = library.find((b) => b.id === $("basisSelect").value)?.mmSuppressed === true;
   const edited = Boolean(input && isEdited());
+  const questOpt = $("fitMethod").querySelector('option[value="quest"]');
+  if (questOpt) questOpt.disabled = edited;
+  $("fitMethodHint").hidden = !edited;
+  if (edited && $("fitMethod").value === "quest") $("fitMethod").value = "lcmodel";
+  const isQuest = $("fitMethod").value === "quest";
+  $("lcmodelOnlySettings").hidden = isQuest;
+  $("questOnlySettings").hidden = !isQuest;
+  $("questTruncationField").hidden = $("questBackground").value !== "subtract";
   $("mmModelField").hidden = !edited;
   // MEGA-PRESS keeps LCModel's own line-broadening prior (fitDataset).
   $("lineBroadening").disabled = edited;
@@ -1368,7 +1469,14 @@ function fitSettings() {
   const fields = [$("ppmStart").value, $("ppmEnd").value];
   const sd = Number($("badSd").value);
   const dk = Number($("baselineStiffness").value);
+  const parseNonNeg = (id, fallback) => {
+    const raw = $(id).value.trim();
+    if (!raw) return fallback;
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : fallback;
+  };
   return {
+    fitMethod: $("fitMethod").value || "lcmodel",
     preprocessing: {
       removeBadAverages: $("removeBad").checked,
       badAverageSd: sd > 0 ? sd : undefined,
@@ -1382,6 +1490,13 @@ function fitSettings() {
     lineBroadening: $("lineBroadening").value,
     simulateMacromolecules: $("simulateMm").checked,
     baselineStiffness: dk > 0 ? dk : null,
+    quest: {
+      background: $("questBackground").value || "subtract",
+      truncationMs: parseNonNeg("questTruncationMs", 25),
+      removeWater: $("questRemoveWater").checked,
+      maxShiftPpm: parseNonNeg("questMaxShiftPpm", 0.05),
+      maxDampHz: parseNonNeg("questMaxDampHz", 5),
+    },
   };
 }
 
@@ -1806,8 +1921,10 @@ function showResults(next = "fit") {
   renderConcentrations();
   const s = fit.coord.summary;
   const name = datasetCount() > 1 ? datasetLabel(input.index) : null;
+  const methodLabel = fit.method === "quest" ? "QUEST" : null;
+  const diagLabel = fit.method === "quest" ? "QUEST notes" : "LCModel messages";
   $("fitSummary").hidden = false;
-  $("fitSummary").textContent = [name, s.fwhmPpm != null && `FWHM ${s.fwhmPpm} ppm`, s.snr != null && `S/N ${s.snr}`, s.shiftPpm != null && `shift ${s.shiftPpm} ppm`, fit.coord.diagnostics.length && `${fit.coord.diagnostics.length} LCModel messages`].filter(Boolean).join(" · ");
+  $("fitSummary").textContent = [name, methodLabel, s.fwhmPpm != null && `FWHM ${s.fwhmPpm} ppm`, s.snr != null && `S/N ${s.snr}`, s.shiftPpm != null && `shift ${s.shiftPpm} ppm`, fit.coord.diagnostics.length && `${fit.coord.diagnostics.length} ${diagLabel}`].filter(Boolean).join(" · ");
   setViewEnabled("fit", true);
   setViewEnabled("metabolites", fit.coord.metabolites.length > 0);
   setViewEnabled("preprocessing", Boolean(processed));
@@ -2050,8 +2167,9 @@ function showView(id) {
     plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: metaboliteSeries(fit.coord), range, gaps: fit.coord.gaps, height: 560, ariaLabel: "Fitted metabolite spectra" });
     $("plotLabel").textContent = "Each fitted metabolite's contribution, largest at the bottom";
   } else if (fit) {
-    plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: fitSeries(fit.coord), range, gaps: fit.coord.gaps, ariaLabel: "LCModel fit: data, fit, baseline and residual" });
-    $("plotLabel").textContent = `Data (grey), LCModel fit (coloured), baseline (dashed), residual (top)${fit.coord.gaps.length ? "; shaded: not fitted" : ""}`;
+    const label = fit.method === "quest" ? "QUEST fit" : "LCModel fit";
+    plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: fitSeries(fit.coord), range, gaps: fit.coord.gaps, ariaLabel: `${label}: data, fit, baseline and residual` });
+    $("plotLabel").textContent = `Data (grey), ${label} (coloured), baseline (dashed), residual (top)${fit.coord.gaps.length ? "; shaded: not fitted" : ""}`;
   } else {
     plot.replaceChildren();
     $("plotLabel").textContent = "";
@@ -2372,6 +2490,8 @@ $("basisSelect").addEventListener("change", () => {
   showBasisAdvice();
   showMacromoleculeModel();
 });
+$("fitMethod").addEventListener("change", showMacromoleculeModel);
+$("questBackground").addEventListener("change", showMacromoleculeModel);
 $("mmModel").addEventListener("change", showMacromoleculeModel);
 $("datasetSelect").addEventListener("change", () => selectDataset(Number($("datasetSelect").value), { keepView: true }));
 groupShow.addEventListener("change", renderGroup);
@@ -2474,6 +2594,7 @@ async function fitGroupOperation(context) {
     artifacts,
     measurements: { datasets: groupMeasurements(records) },
     provenance: {
+      fitMethod: settings.fitMethod,
       basisSelection: outcome.plan.mode,
       basisNote: outcome.plan.description,
       lineBroadening: settings.lineBroadening,

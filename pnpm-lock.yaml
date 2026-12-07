@@ -2838,6 +2838,9 @@ importers:
       '@niivue/dcm2niix':
         specifier: 1.4.20261029
         version: 1.4.20261029
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
     devDependencies:
       jsdom:
         specifier: 24.1.3

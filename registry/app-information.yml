@@ -1352,14 +1352,16 @@ apps:
 
   lcmodel:
     about:
-      - This app quantifies metabolites in single-voxel MR spectroscopy. Raw data are preprocessed with FID-A's automatic pipelines (coil combination, removal of bad averages, spectral registration, ISIS combination for SPECIAL, phasing and referencing) and fitted with LCModel. Both are Rust ports compiled to WebAssembly and run locally. On LCModel's own test case the port writes the same .TABLE and .COORD numbers as the Fortran; the FID-A port agrees with FID-A in GNU Octave to within 10^-5 Hz in drift estimates.
-      - The included basis sets were simulated with FID-A for PRESS, STEAM, semi-LASER, SPECIAL and MEGA-PRESS at 1.5, 3 and 7 T, some with real refocusing pulse shapes across the voxel; the app recommends the one that matches the data's field strength, sequence and echo time, and accepts your own .BASIS file.
+      - MR-spectroscopy quantifies metabolites in single-voxel MR spectroscopy. Raw data are preprocessed with FID-A's automatic pipelines (coil combination, removal of bad averages, spectral registration, ISIS combination for SPECIAL, phasing and referencing) and fitted either in the frequency domain with LCModel or in the time domain with QUEST (modeled on jMRUI's QUEST and AQSES). All modules run as Rust code compiled to WebAssembly locally in the browser. On LCModel's own test case the port writes the same .TABLE and .COORD numbers as the Fortran; the FID-A port agrees with FID-A in GNU Octave to within 10^-5 Hz in drift estimates.
+      - Time-domain QUEST fits the complex FID directly against the same .BASIS library with variable projection (bounded Levenberg-Marquardt over global phase, shift, Voigt damping and bounded per-metabolite shift and damping deviations, with non-negative amplitudes), Klose eddy-current correction, HLSVD residual-water removal, Subtract-QUEST HSVD background handling, AQSES-style frequency-selective weighting, Fisher-information CRLBs and LCModel-compatible water scaling. It is an independent Rust implementation validated on synthetic truth, Monte Carlo CRLB coverage and real scans; numerical parity with jMRUI is not claimed, and MEGA-PRESS remains LCModel-only.
+      - The included basis sets were simulated with FID-A for PRESS, STEAM, semi-LASER, SPECIAL and MEGA-PRESS at 1.5, 3 and 7 T, some with real refocusing pulse shapes across the voxel; the app recommends the one that matches the data's field strength, sequence and echo time, and accepts your own .BASIS file. Bruker ParaVision folders and .zip archives pair metabolite and water scans automatically.
       - Unedited fits widen LCModel's line-broadening prior (DESDT2 2, RFWBAS 80). With the narrow-line simulated basis sets, LCModel's defaults scale water-referenced concentrations 8-15 % low; the widened prior recovers synthetic spectra of known concentration and agrees with an independent fitter (spant). LCModel's own priors stay one setting away.
       - In GABA-edited MEGA-PRESS the fit separates GABA from co-edited macromolecules (MM3co) with a soft constraint to the macromolecule peak at 0.915 ppm, following Zöllner et al. (2022). GABA+ (GABA + MM3co) is robust; the split between GABA and MM3co rests on the model's assumptions.
       - With a T1 image from the same session, MindMap segments it in the browser, the voxel is placed from the spectroscopy header and drawn on the T1, and concentrations are corrected for the voxel's grey matter, white matter and CSF as in Gasparovic et al. 2006, with Osprey's constants.
       - For functional MRS (fMRS), unaveraged multi-transient unedited acquisitions can be binned into sliding windows, event blocks or condition-pooled spectra from a BIDS events.tsv or CSV schedule while preserving transient timestamps and sharing a single compatible water reference (including Siemens OnlyRFoff scans). Optional BOLD linewidth matching equalises bin linewidths via exponential broadening before fitting, LCModel settings expose empirical macromolecule fitting (nsimul=0) and baseline stiffness (dkntmn), and the Time course view reports QC trajectories, windowed temporal GLMs and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024, with Newey-West HAC standard errors conditional on the grand-mean templates).
     packages:
-      - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: linear-combination model fitting }
+      - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
+      - { name: QUEST time-domain fitter (Rust), url: https://github.com/neurodesk/webapps/tree/main/exes/tdfit, role: time-domain QUEST/Subtract-QUEST fitting with AQSES frequency selection }
       - { name: FID-A (Rust port), url: https://github.com/CIC-methods/FID-A, role: preprocessing, file readers and basis-set simulation }
       - { name: MindMap (@brainchop/core), url: https://www.npmjs.com/package/@brainchop/core, role: grey matter, white matter and CSF partial-volume maps of the T1 }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: T1 viewer with the voxel overlay }
@@ -1371,6 +1373,34 @@ apps:
         doi: 10.1002/mrm.1910300604
         url: https://pubmed.ncbi.nlm.nih.gov/8139448/
         code: https://github.com/schorschinho/LCModel
+      - group: Quantification
+        title: QUEST (time-domain quantitation)
+        reference: "Ratiney H, Coenradie Y, Cavassila S, van Ormondt D, Graveron-Demilly D. Time-domain quantitation of 1H short echo-time signals: background accommodation. MAGMA. 2004;16(6):284-296."
+        doi: 10.1007/s10334-004-0037-9
+      - group: Quantification
+        title: QUEST (metabolite and background accommodation)
+        reference: "Ratiney H, Sdika M, Coenradie Y, Cavassila S, van Ormondt D, Graveron-Demilly D. Time-domain semi-parametric estimation based on a metabolite basis set. NMR Biomed. 2005;18(1):1-13."
+        doi: 10.1002/nbm.895
+      - group: Quantification
+        title: AQSES (frequency-selective time-domain fitting)
+        reference: "Poullet JB, Sima DM, Simonetti AW, De Neuter B, Vanhamme L, Lemmerling P, Van Huffel S. An automated quantitation of short echo time MRS spectra in an open source software environment: AQSES. NMR Biomed. 2007;20(5):493-504."
+        doi: 10.1002/nbm.1128
+      - group: Quantification
+        title: jMRUI
+        reference: "Stefan D, Di Cesare F, Andrasescu A, et al. Quantitation of magnetic resonance spectroscopy signals: the jMRUI software package. Meas Sci Technol. 2009;20(10):104035."
+        doi: 10.1088/0957-0233/20/10/104035
+      - group: Preprocessing and simulation
+        title: Eddy-current correction (Klose)
+        reference: "Klose U. In vivo proton spectroscopy in presence of eddy currents. Magn Reson Med. 1990;14(1):26-30."
+        doi: 10.1002/mrm.1910140104
+      - group: Preprocessing and simulation
+        title: HSVD time-domain decomposition
+        reference: "Barkhuijsen H, de Beer R, van Ormondt D. Improved algorithm for noniterative time-domain model fitting to exponentially damped magnetic resonance signals. J Magn Reson. 1987;73(3):553-557."
+        doi: 10.1016/0022-2364(87)90023-0
+      - group: Preprocessing and simulation
+        title: HLSVD residual water removal
+        reference: "Pijnappel WWF, van den Boogaart A, de Beer R, van Ormondt D. SVD-based quantification of magnetic resonance signals. J Magn Reson. 1992;97(1):122-134."
+        doi: 10.1016/0022-2364(92)90254-6
       - group: Preprocessing and simulation
         title: FID-A
         reference: "Simpson R, Devenyi GA, Jezzard P, Hennessy TJ, Near J. Advanced processing and simulation of MRS data using the FID appliance (FID-A)-An open source, MATLAB-based toolkit. Magn Reson Med. 2017;77(1):23-33."

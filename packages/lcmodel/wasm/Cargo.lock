@@ -67,6 +67,7 @@ dependencies = [
  "fida",
  "lcmodel",
  "serde_json",
+ "tdfit",
 ]
 
 [[package]]
@@ -216,6 +217,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tdfit"
+version = "0.1.0"
+dependencies = [
+ "fida",
+ "num-complex",
+ "rustfft",
+ "serde_json",
 ]
 
 [[package]]

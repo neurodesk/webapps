@@ -61,3 +61,30 @@ test("LCModel's own prior, the LCModel defaults option, scales 13 % low with the
   if (!basis) return;
   assertChecks(assessSynthetic("lcmodel", await fitSynthetic(basis, "lcmodel")));
 });
+
+test("QUEST time-domain fitting recovers the water-scaled synthetic concentrations", async (t) => {
+  const basis = await basisOrSkip(t);
+  if (!basis) return;
+  const { raw, h2o, deltat, hzpppm } = syntheticSpectrum(basis);
+  const lcm = await loadLcmodel(await readFile(new URL("../src/lcmodel.wasm", import.meta.url)));
+  const res = lcm.fitTimeDomain({
+    raw,
+    h2o,
+    basis,
+    hzpppm,
+    deltat,
+    ppmStart: 4.0,
+    ppmEnd: 0.2,
+    ecc: false,
+    removeWater: false,
+    background: "none",
+    truncationMs: 0,
+    maxShiftPpm: 0.05,
+    maxDampHz: 5,
+  });
+  assert.equal(res.error ?? null, null, res.error);
+  const cr = res.rows.find((r) => r.name === "Cr+PCr")?.concentration;
+  const naa = res.rows.find((r) => r.name === "NAA+NAAG")?.concentration;
+  assert.ok(Math.abs(cr - 8) / 8 < 0.05, `QUEST Cr+PCr=${cr} (want 8 ± 5%)`);
+  assert.ok(Math.abs(naa - 10) / 10 < 0.05, `QUEST NAA+NAAG=${naa} (want 10 ± 5%)`);
+});

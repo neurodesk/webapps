@@ -1355,6 +1355,7 @@ export function fitDynamicSpectralGlm({
   trS = 1,
   baselineCondition = null,
   alignmentTolerance = 0.25,
+  method = "lcmodel",
 }) {
   const hasComplex = Boolean(dynamic?.spectraRe?.length && dynamic?.spectraIm?.length && dynamic?.meanRe?.length && dynamic?.meanIm?.length);
   const hasLegacy = Boolean(dynamic?.spectra?.length && dynamic?.meanSpectrum?.length);
@@ -1374,8 +1375,13 @@ export function fitDynamicSpectralGlm({
   const T = spectraRe.length;
   if (T < 4) return null;
 
-  const shiftPpm = Number.isFinite(grandCoord.summary?.shiftPpm) ? grandCoord.summary.shiftPpm : 0;
-  const degPerPpm = Number.isFinite(grandCoord.summary?.phase1DegPerPpm) ? grandCoord.summary.phase1DegPerPpm : 0;
+  const isQuest = method === "quest";
+  // LCModel's .COORD ppm axis is shifted by Data shift (`summary.shiftPpm`) relative to FID-A,
+  // whereas QUEST's `coord.ppm` is already on the acquired FID-A ppm axis and dephases with
+  // `-phi1 * (ppm - 2.01)` (opposite sign to LCModel's `+degPerPpm * ppm`).
+  const shiftPpm = !isQuest && Number.isFinite(grandCoord.summary?.shiftPpm) ? grandCoord.summary.shiftPpm : 0;
+  const rawDegPerPpm = Number.isFinite(grandCoord.summary?.phase1DegPerPpm) ? grandCoord.summary.phase1DegPerPpm : 0;
+  const degPerPpm = isQuest ? -rawDegPerPpm : rawDegPerPpm;
 
   const dynMin = Math.min(...dynamic.ppm);
   const dynMax = Math.max(...dynamic.ppm);

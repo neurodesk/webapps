@@ -45,6 +45,13 @@ export async function loadLcmodel(source, { onProgress = () => {} } = {}) {
     run(request) {
       return call(wasm.lcmodel_run, { fdate: "", ...request });
     },
+    /**
+     * Run QUEST time-domain fitting on an LCModel `.RAW` spectrum and `.BASIS` set.
+     * @param {{raw: string, basis: string, h2o?: string|null, hzpppm?: number, deltat?: number, ppmStart?: number, ppmEnd?: number, scaleWater?: boolean, ecc?: boolean, background?: "subtract"|"none", truncationMs?: number, removeWater?: boolean, maxShiftPpm?: number, maxDampHz?: number}} request
+     */
+    fitTimeDomain(request) {
+      return call(wasm.tdfit_run, request);
+    },
     /** Forget added files, loaded datasets and results. */
     reset() {
       wasm.mrs_reset();

@@ -1,7 +1,7 @@
 {
   "repository": "neurodesk/webapps",
   "tagPrefix": "lcmodel-v",
-  "displayName": "LCModel",
+  "displayName": "MR-spectroscopy",
   "app": "lcmodel",
   "run": "meas.dat meas_water.dat results",
   "readme": {

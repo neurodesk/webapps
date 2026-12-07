@@ -10,7 +10,7 @@ test("app boots on the workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#viewer")).toBeVisible();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(page.locator("#basisSelect option")).toHaveCount(26);
+  await expect(page.locator("#basisSelect option")).toHaveCount(27);
 });
 
 test("shared app bar owns information actions and theme", async ({ page }) => {
@@ -101,6 +101,54 @@ test("the GE PRESS phantom goes through FID-A and the recommended basis set", as
   expect(report.conjugated).toBe(true);
 });
 
+test("the Bruker 7 T PRESS example fits with LCModel and QUEST time-domain fitting", async ({ page }) => {
+  test.setTimeout(300000);
+  await page.goto("/");
+  await selectExample(page, "bruker-press-7t");
+  await expect(page.locator("#datasetSummary")).toContainText("PRESS");
+  await expect(page.locator("#datasetSummary")).toContainText("with water");
+  await expect(page.locator("#basisSelect")).toHaveValue("press-7t-te11");
+  await expect(page.locator("#basisAdvice")).toHaveClass(/success/);
+  await expect(page.locator("#waterScaling")).toBeChecked();
+
+  // LCModel frequency-domain fit
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
+  await expect(page.locator("#concHeader")).toHaveText("Conc. (mM)");
+  const lcmNaa = Number(await concentration(page, "NAA+NAAG"));
+  const lcmCr = Number(await concentration(page, "Cr+PCr"));
+  expect(lcmNaa).toBeGreaterThan(5);
+  expect(lcmNaa).toBeLessThan(11);
+  expect(lcmCr).toBeGreaterThan(4);
+  expect(lcmCr).toBeLessThan(10);
+
+  // Switch to QUEST time-domain fitting
+  await page.locator("#fitMethod").selectOption("quest");
+  await page.locator("#fitSettings > summary").click();
+  await expect(page.locator("#questOnlySettings")).toBeVisible();
+  await expect(page.locator("#lcmodelOnlySettings")).toBeHidden();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
+  await expect(page.locator("#fitSummary")).toContainText("QUEST");
+  await expect(page.locator("#concHeader")).toHaveText("Conc. (mM)");
+  const questNaa = Number(await concentration(page, "NAA+NAAG"));
+  const questCr = Number(await concentration(page, "Cr+PCr"));
+  expect(questNaa).toBeGreaterThan(4.5);
+  expect(questNaa).toBeLessThan(11);
+  expect(questCr).toBeGreaterThan(4);
+  expect(questCr).toBeLessThan(10);
+
+  const curvesDownload = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "QUEST fit curves" }).getByRole("button", { name: "Download" }).click();
+  const curvesCsv = readFileSync(await (await curvesDownload).path(), "utf8");
+  expect(curvesCsv.split("\n")[0]).toMatch(/^ppm,data,fit,background,residual(?:,|$)/);
+
+  const paramsDownload = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "QUEST fit parameters" }).getByRole("button", { name: "Download" }).click();
+  const paramsJson = JSON.parse(readFileSync(await (await paramsDownload).path(), "utf8"));
+  expect(paramsJson.background).toBe("subtract");
+});
+
 test("the Siemens SPECIAL example preprocesses and fits (178 MB download)", async ({ page }) => {
   test.skip(!process.env.LCMODEL_E2E_LARGE, "set LCMODEL_E2E_LARGE=1 to download the 178 MB twix example");
   test.setTimeout(900000);
@@ -179,6 +227,9 @@ test("the Philips MEGA-PRESS example is detected as edited and fits GABA", async
   await expect(page.locator("#datasetSummary")).toContainText("160 averages");
   await expect(page.locator("#basisSelect")).toHaveValue("megapress-3t-te68-diff");
   await expect(page.locator("#ppmEnd")).toHaveValue("0.5");
+  await expect(page.locator("#fitMethod")).toHaveValue("lcmodel");
+  await expect(page.locator("#fitMethod option[value='quest']")).toBeDisabled();
+  await expect(page.locator("#fitMethodHint")).toBeVisible();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
   await expect(page.locator("#ratioHeader")).toHaveText("/NAA+NAAG");

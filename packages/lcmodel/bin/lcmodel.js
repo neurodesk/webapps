@@ -14,12 +14,13 @@ const HELP = `Usage: lcmodel SPECTRUM [WATER ...] OUTPUT_DIR [options]
        lcmodel self-check
 
 Preprocesses single-voxel MR spectroscopy with FID-A and fits it with LCModel
-6.3-1N, as the LCModel web app does. Give the raw files (Siemens twix .dat,
-Siemens RDA, Siemens DICOM, GE P-file, Philips SDAT/SPAR, NIfTI-MRS, Bruker),
-folders of them, or an LCModel .RAW (with its .H2O and an LCMODL control file),
-then a new output directory. Water references pair with their spectra as in
-the app. Several datasets (each subject's folder) are fitted one after the other
-into a group table.
+6.3-1N or time-domain QUEST, as the MR-spectroscopy web app does. Give the raw
+files (Siemens twix .dat, Siemens RDA, Siemens DICOM, GE P-file, Philips
+SDAT/SPAR, NIfTI-MRS, Bruker folders or .zip archives), folders of them, or an
+LCModel .RAW (with its .H2O and an LCMODL control file), then a new output
+directory. Water references pair with their spectra as in the app. Several
+datasets (each subject's folder) are fitted one after the other into a group
+table.
 
 Settings:
 ${settingsHelp}
@@ -37,8 +38,9 @@ ${settingsHelp}
   -h, --help                      Show this help
 
 Writes the web app's downloads, named after the dataset: <name>_concentrations.csv,
-<name>_report.html, <name>.table, <name>.coord, <name>.RAW, <name>.control and,
-when they apply, <name>.H2O, <name>_edit_off.RAW, <name>_fida.json and the
+<name>_report.html, <name>.table, <name>.coord, <name>.RAW, <name>.control
+(or <name>_quest_curves.csv and <name>_quest_parameters.json for --fit-method quest)
+and, when they apply, <name>.H2O, <name>_edit_off.RAW, <name>_fida.json and the
 tissue-corrected table and its inputs. A group adds lcmodel_group.csv and
 lcmodel_group_wide.csv. OUTPUT_DIR must be new or empty. The library basis sets
 are checked by size and SHA-256 on every load.`;

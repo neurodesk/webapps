@@ -6831,6 +6831,22 @@
       "kind": "example",
       "license": "CC0-1.0",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/basis/press-7t-te11.basis.gz": {
+      "sha256": "85ec0cc9b44ee8e78ecf2ee975fed77085f1f7a3b1bebc945cccc66da82f7157",
+      "bytes": 933101,
+      "contentType": "application/gzip",
+      "kind": "model",
+      "license": "BSD-3-Clause",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip": {
+      "sha256": "a9e83d0def37674ca738db4b64da0af5633246e56bc91025a3c312a1439507ef",
+      "bytes": 1756184,
+      "contentType": "application/zip",
+      "kind": "example",
+      "license": "BSD-3-Clause",
+      "dependencies": []
     }
   },
   "apps": {
@@ -7499,7 +7515,9 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2a18766f2c4b5c9086e3512cd6f2a56841da9a4f/lcmodel/examples/nifti-mrs-press/sub-01_PRESS_35.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2a18766f2c4b5c9086e3512cd6f2a56841da9a4f/lcmodel/examples/nifti-mrs-press/sub-01_PRESS_35_water.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b181b231d9e7686b364e78995efdce9768a57438/lcmodel/examples/siemens-steam/steam7t.dat",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b181b231d9e7686b364e78995efdce9768a57438/lcmodel/examples/siemens-steam/steam7t_w.dat"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b181b231d9e7686b364e78995efdce9768a57438/lcmodel/examples/siemens-steam/steam7t_w.dat",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/basis/press-7t-te11.basis.gz"
     ],
     "elastix": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/moving/t1_brain.nii.gz",

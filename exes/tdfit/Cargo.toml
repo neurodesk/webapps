@@ -1,0 +1,17 @@
+[package]
+name = "tdfit"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+description = "Time-domain MRS basis-set quantification (jMRUI QUEST / Subtract-QUEST with AQSES frequency selection)"
+
+[dependencies]
+fida = { path = "../fida" }
+num-complex = "0.4"
+rustfft = "6"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+opt-level = 3
+
+[workspace]

@@ -17,6 +17,7 @@ on:
       - '.github/workflows/lcmodel-native.yml'
       - 'exes/lcmodel/**'
       - 'exes/fida/**'
+      - 'exes/tdfit/**'
       - 'packages/lcmodel/**'
       - 'models/lcmodel.manifest.json'
       - 'apps/lcmodel/**'
@@ -29,6 +30,7 @@ on:
       - 'exes/node-cli/**'
       - 'exes/lcmodel/**'
       - 'exes/fida/**'
+      - 'exes/tdfit/**'
       - 'packages/lcmodel/**'
       - 'models/lcmodel.manifest.json'
       - 'apps/lcmodel/**'
@@ -94,12 +96,14 @@ jobs:
         run: cargo test --release --manifest-path exes/lcmodel/Cargo.toml
       - name: FID-A port
         run: cargo test --release --manifest-path exes/fida/Cargo.toml
+      - name: QUEST time-domain fitter
+        run: cargo test --release --manifest-path exes/tdfit/Cargo.toml
       - name: WebAssembly builds
         run: |
           cargo build --release --target wasm32-unknown-unknown --lib --manifest-path exes/fida/Cargo.toml
           cargo build --release --target wasm32-unknown-unknown --manifest-path packages/lcmodel/wasm/Cargo.toml
-      - name: Committed WebAssembly module matches native LCModel
-        run: node --test packages/lcmodel/test/lcmodel-wasm.test.js
+      - name: Committed WebAssembly module matches native LCModel and QUEST
+        run: node --test packages/lcmodel/test/lcmodel-wasm.test.js packages/lcmodel/test/quest.test.js
 
   fida-reference:
     needs: gate

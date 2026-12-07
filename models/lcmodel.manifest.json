@@ -549,6 +549,22 @@
         "NAAG"
       ],
       "mmSuppressed": true
+    },
+    {
+      "id": "press-7t-te11",
+      "label": "PRESS, 7 T, TE 11.12 ms",
+      "sequence": "PRESS",
+      "fieldT": 7.05,
+      "hzpppm": 300.168,
+      "teMs": 11.12,
+      "file": "basis/press-7t-te11.basis.gz",
+      "simulation": {
+        "te1_ms": 5.56,
+        "te2_ms": 5.56,
+        "points": 8192,
+        "bandwidth_Hz": 8000,
+        "linewidth_Hz": 2.0
+      }
     }
   ],
   "metabolites": [
@@ -709,6 +725,12 @@
       "filename": "basis/megapress-3t-te80-mmsup-diff.basis.gz",
       "bytes": 332555,
       "sha256": "b3ab20bc2a8b3a13dbac8b76739387999243d2cd083151285b63f671ccaa93e4"
+    },
+    {
+      "filename": "basis/press-7t-te11.basis.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/basis/press-7t-te11.basis.gz",
+      "bytes": 933101,
+      "sha256": "85ec0cc9b44ee8e78ecf2ee975fed77085f1f7a3b1bebc945cccc66da82f7157"
     }
   ],
   "examples": [
@@ -863,6 +885,13 @@
       "bytes": 3682624,
       "sha256": "5d4ac6d386d106c56914ef35d06330fa4bf13b32be53afd470f328f48375ae04",
       "license": "CC-BY-4.0"
+    },
+    {
+      "filename": "examples/bruker-press-7t/bruker-press-7t.zip",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip",
+      "bytes": 1756184,
+      "sha256": "a9e83d0def37674ca738db4b64da0af5633246e56bc91025a3c312a1439507ef",
+      "license": "BSD-3-Clause"
     }
   ],
   "repository": "neurodeskorg/webapps",

@@ -907,12 +907,13 @@ apps:
       browser_test: true
       release: true
   - id: lcmodel
-    path: lcmodel
+    path: mr-spectroscopy
+    former_paths: [lcmodel]
     catalog: neuro
-    title: LCModel
-    description: Measure brain metabolites from single-voxel MRS.
+    title: MR-spectroscopy
+    description: Fit single-voxel MR spectra with LCModel or QUEST.
     categories: [spectroscopy]
-    keywords: [MRS, spectroscopy, metabolites, LCModel, FID-A, MEGA-PRESS, GABA, NAA, basis set, twix, SPAR/SDAT, P-file]
+    keywords: [MRS, spectroscopy, metabolites, LCModel, QUEST, time-domain, FID-A, MEGA-PRESS, GABA, NAA, basis set, twix, SPAR/SDAT, P-file, Bruker, ParaVision]
     anatomy: [brain]
     modalities: [mrs]
     inputs: [dicom, nifti, mrs-raw]
