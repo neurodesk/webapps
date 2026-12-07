@@ -16,7 +16,7 @@
           "formats": [
             "gii"
           ],
-          "description": "GIfTI surface time series, one file per run",
+          "description": "GIfTI surface time series, one file per run (single hemisphere or paired lh/rh bilateral runs)",
           "minimum": 1
         },
         "roi": {
@@ -25,9 +25,9 @@
           "formats": [
             "label"
           ],
-          "description": "Optional FreeSurfer .label restricting the analysis",
+          "description": "Optional FreeSurfer .label restricting the analysis (one label, or paired lh/rh labels for bilateral runs)",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 2
         },
         "surfaces": {
           "source": "files",
@@ -293,7 +293,7 @@
           "formats": [
             "gii"
           ],
-          "description": "GIfTI surface time series, one file per run",
+          "description": "GIfTI surface time series, one file per run (single hemisphere or paired lh/rh bilateral runs)",
           "minimum": 1
         },
         "roi": {
@@ -302,9 +302,9 @@
           "formats": [
             "label"
           ],
-          "description": "Optional FreeSurfer .label restricting the analysis",
+          "description": "Optional FreeSurfer .label restricting the analysis (one label, or paired lh/rh labels for bilateral runs)",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 2
         },
         "surfaces": {
           "source": "files",

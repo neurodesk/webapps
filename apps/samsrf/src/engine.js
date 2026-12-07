@@ -18,6 +18,10 @@
 import {
   arithmeticReference,
   buildMapFiles,
+  combineLabels,
+  combineMeshes,
+  combinePreprocessed,
+  combineScalars,
   createInspector as createSamsrfInspector,
   createJob as createSamsrfJob,
   createNiftiRunAccumulator,
@@ -35,6 +39,8 @@ import {
   isNiftiVolume3D,
   losslessName,
   mmToVoxel,
+  nvertLhFromFaces,
+  pairHemisphereRuns,
   parseNiftiHeader,
   polarAndEccentricity,
   readApertures,
@@ -52,6 +58,7 @@ import {
   readOldSchoolHrf,
   RunAccumulator,
   sameNiftiGrid,
+  splitMaps,
   subjectHrfKernel,
   validateVolumeDescriptor,
   version as coreVersion,
@@ -61,9 +68,11 @@ import {
   writeFloat32Nifti,
   writeLossless,
 } from "@neurodesk/samsrf";
-import { isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+import { hemisphereOf, isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 
 export {
+  combineMeshes,
+  combineScalars,
   decompressNifti,
   exportConvention,
   formatTimecourseCsv,
@@ -73,11 +82,13 @@ export {
   isNiftiTimeSeries,
   isNiftiVolume3D,
   mmToVoxel,
+  nvertLhFromFaces,
   parseNiftiHeader,
   polarAndEccentricity,
   readNiftiHeaderFromFile,
   readNiftiScalar,
   sameNiftiGrid,
+  splitMaps,
   validateVolumeDescriptor,
   volumeDescriptor,
   voxelToIndex,
@@ -194,8 +205,12 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
     throw new Error("Cannot mix volumetric NIfTI runs with surface GIfTI runs in one analysis.");
   }
   const volumetric = niftiCount > 0;
+  const bilateralPair = !volumetric && Boolean(inputs.partnerRuns?.length);
   if (volumetric && inputs.analysis === "cf") {
     throw new Error("Connective fields require cortical surface GIfTI runs, not volumetric NIfTI runs.");
+  }
+  if (bilateralPair && inputs.analysis === "cf") {
+    throw new Error("Connective fields require single-hemisphere cortical surface runs (lh or rh), not bilateral pairs.");
   }
   if (volumetric && inputs.roi && !isNiftiName(inputs.roi.name)) {
     throw new Error(`${inputs.roi.name}: volumetric NIfTI runs require a 3D NIfTI ROI mask (.nii or .nii.gz), not a FreeSurfer label.`);
@@ -205,26 +220,33 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
   }
   const hemisphere = volumetric
     ? "vol"
-    : resolveHemisphere([
-      ...inputs.runs.map(file => file.name),
-      inputs.roi?.name,
-      inputs.seed?.name,
-      inputs.template?.name,
-      ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
-    ], { required: inputs.analysis === "cf" });
+    : bilateralPair
+      ? "bi"
+      : resolveHemisphere([
+        ...inputs.runs.map(file => file.name),
+        inputs.roi?.name,
+        inputs.seed?.name,
+        inputs.template?.name,
+        ...Object.values(inputs.surfaces ?? {}).map(file => file.name),
+      ], { required: inputs.analysis === "cf" });
   await init();
   const started = Date.now();
   const precision = inputs.model.Data_Precision === "single" ? "single" : "double";
   let hrfLine = null;
   let subjectHrfMeta = null;
   const inputRecords = inputs.runs.map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
+  if (bilateralPair) {
+    for (const file of inputs.partnerRuns) inputRecords.push(inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
+  }
   if (inputs.roi) inputRecords.push(inputRecord({ role: "roi", name: inputs.roi.name, bytes: inputs.roi.bytes.byteLength }));
+  if (bilateralPair && inputs.partnerRoi) inputRecords.push(inputRecord({ role: "roi", name: inputs.partnerRoi.name, bytes: inputs.partnerRoi.bytes.byteLength }));
 
   let roi = null;
   let seed = null;
   let data;
   let volume = null;
   let backgroundBytes = null;
+  let nvertLh = null;
   if (volumetric) {
     let mask = null;
     if (inputs.roi) {
@@ -247,6 +269,51 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
     data = accumulator.finish();
     volume = data.volume;
     backgroundBytes = data.mean ? writeFloat32Nifti(data.mean, volume, { viewerSafe: true }) : null;
+  } else if (bilateralPair) {
+    pairHemisphereRuns(inputs.runs, inputs.partnerRuns);
+    let lhRoi = null;
+    let rhRoi = null;
+    let combinedRoi = null;
+    if (inputs.roi && inputs.partnerRoi) {
+      const sideA = hemisphereOf(inputs.roi.name);
+      const sideB = hemisphereOf(inputs.partnerRoi.name);
+      if (sideA === "rh" && sideB === "lh") {
+        lhRoi = readLabel(inputs.partnerRoi);
+        rhRoi = readLabel(inputs.roi);
+      } else if (sideA === "lh" && sideB === "rh") {
+        lhRoi = readLabel(inputs.roi);
+        rhRoi = readLabel(inputs.partnerRoi);
+      } else {
+        throw new Error(`Bilateral ROI labels must pair lh and rh (got ${inputs.roi.name} and ${inputs.partnerRoi.name}).`);
+      }
+    } else if (inputs.roi) {
+      const side = hemisphereOf(inputs.roi.name);
+      if (side === "lh" || side === "rh") {
+        throw new Error(`Bilateral analysis requires both lh and rh ROI labels (got ${inputs.roi.name} only), or one unprefixed combined ROI.`);
+      }
+      combinedRoi = readLabel(inputs.roi);
+      if (!combinedRoi.length) throw new Error(`${inputs.roi.name}: ROI label selects 0 vertices.`);
+    } else if (inputs.partnerRoi) {
+      throw new Error(`Bilateral analysis requires both lh and rh ROI labels (got ${inputs.partnerRoi.name} only), or one unprefixed combined ROI.`);
+    }
+    const lhData = preprocess(
+      inputs.runs,
+      combinedRoi
+        ? (lhCount) => {
+          lhRoi = Uint32Array.from(combinedRoi.filter((v) => v < lhCount));
+          rhRoi = Uint32Array.from(combinedRoi.filter((v) => v >= lhCount).map((v) => v - lhCount));
+          return lhRoi;
+        }
+        : lhRoi,
+      { ...inputs, precision, arithmeticReference: reference },
+    );
+    const rhData = preprocess(inputs.partnerRuns, rhRoi, { ...inputs, precision, arithmeticReference: reference });
+    data = combinePreprocessed(lhData, rhData);
+    nvertLh = data.nvertLh;
+    if (lhRoi || rhRoi) {
+      roi = combineLabels(lhRoi ?? [], rhRoi ?? [], data.nvertLh, data.nvertRh);
+      if (!roi.length) throw new Error(`${inputs.roi?.name ?? "ROI"}: ROI label selects 0 vertices.`);
+    }
   } else {
     roi = inputs.roi ? readLabel(inputs.roi) : null;
     seed = inputs.analysis === "cf" && inputs.seed ? readLabel(inputs.seed) : null;
@@ -263,6 +330,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
     globalSignal: data.globalSignal ?? undefined,
     totalVertices: data.totalVertices,
     ...(volume ? { volume } : {}),
+    ...(nvertLh !== null ? { nvertLh } : {}),
   };
   if (inputs.analysis === "cf") {
     if (requireGeometry && (!inputs.template || !seed || !inputs.surfaces?.area)) {
@@ -312,7 +380,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
       }
     }
   }
-  return { spec, space, volume, backgroundBytes, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
+  return { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
 }
 
 /**
@@ -321,7 +389,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
  * @returns {Promise<Job>}
  */
 export async function createJob(inputs, onProgress) {
-  const { spec, space, volume, backgroundBytes, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
+  const { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
   const unitWord = space === "volume" ? "voxels" : "vertices";
   const unitSingular = space === "volume" ? "voxel" : "vertex";
 
@@ -337,6 +405,7 @@ export async function createJob(inputs, onProgress) {
     space,
     volume,
     backgroundBytes,
+    nvertLh,
     units: job.vertexCount,
     vertexCount: data.totalVertices,
     outName: `${hemisphere}_${job.modelName}${job.outSuffix}`,
@@ -344,6 +413,7 @@ export async function createJob(inputs, onProgress) {
     coreVersion: coreVersion(),
     options: {
       hemisphere,
+      ...(nvertLh !== null ? { nvertLh } : {}),
       normalise: inputs.normalise ? "zscore" : "none",
       combine: inputs.average ? "average" : "concatenate",
     },
@@ -393,15 +463,44 @@ export async function mergeShards(job, shards) {
   if (derived) {
     rows.push({ name: "Polar", values: Float32Array.from(derived.polar) }, { name: "Eccentricity", values: Float32Array.from(derived.eccentricity) });
   }
-  const exported = isVolume
-    ? exportNiis(maps, job.outName, job.volume, null, job.exportConvention)
-    : exportGiis(maps, job.outName, null, job.exportConvention);
-  const mapFiles = buildMapFiles(job.outName, maps.values, exported, isVolume ? "nii" : "gii");
-  const mapOfFile = new Map(Object.entries(mapFiles).map(([mapName, fileName]) => [fileName, mapName]));
-  const files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
+  const hasSplitBi = !isVolume && job.hemisphere === "bi" && Number.isInteger(job.nvertLh) && job.nvertLh > 0 && job.nvertLh < vertices;
+  let exported;
+  let mapFiles;
+  let files;
+  if (isVolume) {
+    exported = exportNiis(maps, job.outName, job.volume, null, job.exportConvention);
+    mapFiles = buildMapFiles(job.outName, maps.values, exported, "nii");
+    const mapOfFile = new Map(Object.entries(mapFiles).map(([mapName, fileName]) => [fileName, mapName]));
+    files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
+  } else if (hasSplitBi) {
+    // Match SamSrfAnalysis + samsrf_hemi_srfs: export separate lh_ and rh_ GIfTIs alongside bi_ lossless.
+    const split = splitMaps(maps, job.nvertLh);
+    const lhPrefix = job.outName.replace(/^bi_/i, "lh_");
+    const rhPrefix = job.outName.replace(/^bi_/i, "rh_");
+    const lhExp = exportGiis(split.lh, lhPrefix, null, job.exportConvention);
+    const rhExp = exportGiis(split.rh, rhPrefix, null, job.exportConvention);
+    const lhMapFiles = buildMapFiles(lhPrefix, maps.values, lhExp, "gii");
+    const rhMapFiles = buildMapFiles(rhPrefix, maps.values, rhExp, "gii");
+    mapFiles = {
+      ...Object.fromEntries(Object.entries(lhMapFiles).map(([mapName, fileName]) => [`lh:${mapName}`, fileName])),
+      ...Object.fromEntries(Object.entries(rhMapFiles).map(([mapName, fileName]) => [`rh:${mapName}`, fileName])),
+    };
+    const mapOfFile = new Map([
+      ...Object.entries(lhMapFiles).map(([mapName, fileName]) => [fileName, mapName]),
+      ...Object.entries(rhMapFiles).map(([mapName, fileName]) => [fileName, mapName]),
+    ]);
+    exported = [...lhExp, ...rhExp];
+    files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
+  } else {
+    exported = exportGiis(maps, job.outName, null, job.exportConvention);
+    mapFiles = buildMapFiles(job.outName, maps.values, exported, "gii");
+    const mapOfFile = new Map(Object.entries(mapFiles).map(([mapName, fileName]) => [fileName, mapName]));
+    files = exported.map(({ name, bytes }) => ({ name, bytes, map: mapOfFile.get(name) }));
+  }
   return {
     outName: job.outName,
     hemisphere: job.hemisphere,
+    nvertLh: job.nvertLh ?? null,
     space: job.space ?? "surface",
     volume: job.volume ?? null,
     backgroundBytes: job.backgroundBytes ?? null,
@@ -468,24 +567,56 @@ function readLabel(file) {
 }
 
 /** Combine the runs as samsrf_gii2srf does, one run in WebAssembly memory at a time. */
-function preprocess(runs, keep, { normalise, average, precision, arithmeticReference: reference }) {
+function preprocess(runs, keepOrSelector, { normalise, average, precision, arithmeticReference: reference }) {
   let accumulator = null;
+  let resolvedKeep = null;
+  let emptySideMeta = null;
   try {
     for (const file of runs) {
       const run = fromFile(file, readGiftiRun);
       try {
-        accumulator ??= new RunAccumulator(run.vertices, keep, {
-          normalise: normalise ? "zscore" : "none",
-          combine: average ? "average" : "concatenate",
-          noiseCeiling: true,
-          globalSignal: true,
-          precision,
-          arithmeticReference: reference,
-        });
-        fromFile(file, () => accumulator.pushRun(run));
+        if (resolvedKeep === null && !accumulator && !emptySideMeta) {
+          resolvedKeep = typeof keepOrSelector === "function" ? keepOrSelector(run.vertices) : keepOrSelector;
+          if (resolvedKeep && resolvedKeep.length === 0) {
+            emptySideMeta = { totalVertices: run.vertices, volumes: run.volumes, runs: 0 };
+          }
+        }
+        if (emptySideMeta) {
+          if (run.vertices !== emptySideMeta.totalVertices) {
+            throw new Error(`${file.name}: vertex count ${run.vertices} differs from ${emptySideMeta.totalVertices}.`);
+          }
+          if (average && run.volumes !== emptySideMeta.volumes) {
+            throw new Error(`${file.name}: volume count ${run.volumes} differs from ${emptySideMeta.volumes}.`);
+          }
+          emptySideMeta.runs += 1;
+          if (!average && emptySideMeta.runs > 1) emptySideMeta.volumes += run.volumes;
+        } else {
+          accumulator ??= new RunAccumulator(run.vertices, resolvedKeep, {
+            normalise: normalise ? "zscore" : "none",
+            combine: average ? "average" : "concatenate",
+            noiseCeiling: true,
+            globalSignal: true,
+            precision,
+            arithmeticReference: reference,
+          });
+          fromFile(file, () => accumulator.pushRun(run));
+        }
       } finally {
         run.free();
       }
+    }
+    if (emptySideMeta) {
+      return {
+        kept: new Uint32Array(0),
+        totalVertices: emptySideMeta.totalVertices,
+        runs: emptySideMeta.runs,
+        volumes: emptySideMeta.volumes,
+        vertices: 0,
+        data: new Float64Array(0),
+        noiseCeiling: emptySideMeta.runs >= 2 ? new Float64Array(0) : null,
+        globalSignal: null,
+        arithmeticReference: reference,
+      };
     }
     return accumulator.finish();
   } finally {

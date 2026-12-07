@@ -320,6 +320,8 @@ export function createInspector(initialSpec, merged, meta = {}) {
   const arithmeticReference = meta.arithmeticReference ?? merged.arithmeticReference ?? model?.Arithmetic_Reference ?? 'current';
   const mapsPrecision = meta.mapsPrecision ?? 'float64';
   const hemisphere = meta.hemisphere ?? meta.options?.hemisphere ?? null;
+  const rawNvertLh = meta.nvertLh ?? meta.options?.nvertLh ?? spec?.nvertLh ?? null;
+  const nvertLh = Number.isInteger(rawNvertLh) && rawNvertLh > 0 && rawNvertLh < vertices ? rawNvertLh : null;
   const volume = meta.volume ?? merged.volume ?? initialSpec?.volume ?? null;
   const space = meta.space ?? (volume || hemisphere === 'vol' ? 'volume' : 'surface');
 
@@ -1181,6 +1183,9 @@ export function createInspector(initialSpec, merged, meta = {}) {
     if (hemisphere && other.hemisphere && hemisphere !== 'srf' && other.hemisphere !== 'srf' && hemisphere !== other.hemisphere) {
       throw new Error(`Cannot compare opposite hemispheres (${hemisphere} vs ${other.hemisphere}).`);
     }
+    if (nvertLh !== null && other.nvertLh !== null && other.nvertLh !== undefined && nvertLh !== other.nvertLh) {
+      throw new Error(`Cannot compare bilateral results with different LH/RH vertex splits (${nvertLh}/${vertices - nvertLh} vs ${other.nvertLh}/${other.vertexCount - other.nvertLh}).`);
+    }
     const myUnit = rowUnit(analysis, rowName);
     const otherUnit = other.rowUnit ? other.rowUnit(rowName) : rowUnit(other.analysis, rowName);
     if (myUnit !== otherUnit) {
@@ -1232,6 +1237,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
   return {
     analysis,
     hemisphere,
+    nvertLh,
     space,
     volume,
     vertexCount: vertices,

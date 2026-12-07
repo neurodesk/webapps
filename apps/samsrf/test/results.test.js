@@ -17,7 +17,14 @@ import {
   writeFloat32Nifti,
   writeLossless,
 } from "@neurodesk/samsrf/node";
-import { matFile } from "../../../packages/samsrf/test/fixtures.js";
+import { giftiRun, matFile } from "../../../packages/samsrf/test/fixtures.js";
+import { splitMaps } from "@neurodesk/samsrf/bilateral";
+import {
+  createJob as createEngineJob,
+  mergeShards as mergeEngineShards,
+  prepareSpec,
+  runShard as runEngineShard,
+} from "../src/engine.js";
 import { isOutputGiftiName, isOutputMapName, loadSavedResultEntries } from "../src/results.js";
 
 function tinyRcBundle() {
@@ -278,4 +285,206 @@ test("isOutputMapName and loadSavedResultEntries support volumetric 3D NIfTI out
     loadSavedResultEntries([{ name: "sub-01_T1w.nii", bytes: writeFloat32Nifti(new Float32Array(4), volume) }]),
     /No SamSrf NIfTI result maps found/,
   );
+});
+
+test("loadSavedResultEntries supports bilateral ZIP archives, split lossless synthesis, and paired loose lh/rh GIfTIs", async () => {
+  const ap = readApertures(matFile({ ApFrm: { dims: [2, 2, 16], data: Array.from({ length: 64 }, (_, i) => Number(i % 5 === 0)) } }), "mat");
+  const apertures = ap.serialize();
+  ap.free();
+  const model = { Name: "BiSaved", TR: 1, Scaling_Factor: 1, Hrf: 1, Aperture_File: "ap" };
+  const nvertLh = 3;
+  const nvertRh = 2;
+  const total = nvertLh + nvertRh;
+  const courses = Float64Array.from({ length: total * 16 }, (_, i) => Math.sin(i * 0.4 + 0.1));
+  const spec = {
+    kind: "rc",
+    model: JSON.stringify(model),
+    apertures,
+    data: { volumes: 16, vertices: Uint32Array.of(0, 1, 2, 3, 4), courses, arithmeticReference: "current" },
+    totalVertices: total,
+  };
+  const job = createJob(spec);
+  let merged;
+  let stem;
+  try {
+    merged = runJob(job, 1);
+    stem = `${job.modelName}${job.outSuffix}`;
+  } finally {
+    job.free();
+  }
+  const biPrefix = `bi_${stem}`;
+  const { lh, rh } = splitMaps(merged.maps, nvertLh);
+  const lhGiis = exportGiis(lh, `lh_${stem}`);
+  const rhGiis = exportGiis(rh, `rh_${stem}`);
+  const splitGiis = [...lhGiis, ...rhGiis];
+  const losslessBytes = writeLossless(merged, { precision: "double" });
+  const digest = createHash("sha256").update(losslessBytes).digest("hex");
+  const modelBytes = new TextEncoder().encode(serializeModelJson(model));
+  const mapFiles = {
+    ...Object.fromEntries(Object.entries(buildMapFiles(`lh_${stem}`, merged.maps.values, lhGiis)).map(([k, v]) => [`lh:${k}`, v])),
+    ...Object.fromEntries(Object.entries(buildMapFiles(`rh_${stem}`, merged.maps.values, rhGiis)).map(([k, v]) => [`rh:${k}`, v])),
+  };
+  const provenance = buildAnalysisProvenance({
+    interface: "web",
+    version: "0.8.20261207",
+    core: "0.1.0",
+    analysis: "rc",
+    prefix: biPrefix,
+    model,
+    precision: "double",
+    exportConvention: "samsrf-10.4",
+    arithmeticReference: "current",
+    options: { hemisphere: "bi", nvertLh, normalise: "zscore", combine: "average" },
+    inputs: [{ role: "run", name: "lh_r1.gii", bytes: 10 }, { role: "run", name: "rh_r1.gii", bytes: 10 }],
+    vertices: total,
+    analysedVertices: total,
+    maps: merged.maps.values,
+    mapFiles,
+    outputs: splitGiis.map((g) => g.name),
+    lossless: { file: losslessName(biPrefix), sha256: digest },
+    wallTimeSeconds: 0.1,
+  });
+  const provBytes = new TextEncoder().encode(`${JSON.stringify(provenance, null, 2)}\n`);
+  const zipBytes = zipSync({
+    ...Object.fromEntries(splitGiis.map(({ name, bytes }) => [name, bytes])),
+    [losslessName(biPrefix)]: losslessBytes,
+    [modelFileName(biPrefix)]: modelBytes,
+    [provenanceFileName(biPrefix)]: provBytes,
+  });
+
+  // 1. Bilateral ZIP reload keeps nvertLh and split GIfTIs.
+  const fromZip = await loadSavedResultEntries([{ name: `${biPrefix}_maps.zip`, bytes: zipBytes }]);
+  assert.equal(fromZip.hemisphere, "bi");
+  assert.equal(fromZip.nvertLh, nvertLh);
+  assert.equal(fromZip.vertexCount, total);
+  assert.equal(fromZip.integrityVerified, true);
+
+  // 2. Lossless + provenance synthesizes both lh_* and rh_* GIfTIs.
+  const losslessAndProv = await loadSavedResultEntries([
+    { name: losslessName(biPrefix), bytes: losslessBytes },
+    { name: provenanceFileName(biPrefix), bytes: provBytes },
+  ]);
+  assert.equal(losslessAndProv.hemisphere, "bi");
+  assert.equal(losslessAndProv.nvertLh, nvertLh);
+  assert.ok(losslessAndProv.entries.some((e) => e.name.startsWith("lh_") && e.name.endsWith("_r^2.gii")));
+  assert.ok(losslessAndProv.entries.some((e) => e.name.startsWith("rh_") && e.name.endsWith("_r^2.gii")));
+
+  // 3. Loose paired lh_* + rh_* GIfTIs concatenate into bilateral result with unequal LH/RH vertex counts.
+  const fromLoose = await loadSavedResultEntries(splitGiis);
+  assert.equal(fromLoose.hemisphere, "bi");
+  assert.equal(fromLoose.nvertLh, nvertLh);
+  assert.equal(fromLoose.vertexCount, total);
+  assert.equal(fromLoose.outName, biPrefix);
+
+  // 4. Missing one hemisphere's map row is rejected clearly.
+  await assert.rejects(
+    loadSavedResultEntries([...lhGiis, rhGiis[0]]),
+    /missing the RH/,
+  );
+
+  // 5. Mixing lh_*_lossless.bin with rh_* GIfTIs is rejected as mixed prefixes.
+  await assert.rejects(
+    loadSavedResultEntries([
+      { name: "lh_BiSaved_Rcp_lossless.bin", bytes: losslessBytes },
+      rhGiis[0],
+    ]),
+    /multiple prefixes/,
+  );
+
+  // 6. Unprefixed surface result keeps hemisphere "srf" (not null).
+  const unprefixed = await loadSavedResultEntries([{ name: "custom_r^2.gii", bytes: lhGiis[0].bytes }]);
+  assert.equal(unprefixed.hemisphere, "srf");
+});
+
+test("bilateral engine mergeShards round-trips custom Param_Names and enforces bilateral ROI rules", async () => {
+  const apBytes = matFile({ ApFrm: { dims: [2, 2, 16], data: Array.from({ length: 64 }, (_, i) => Number(i % 5 === 0)) } });
+  const lhRun = giftiRun([
+    Array.from({ length: 16 }, (_, t) => Math.sin(t * 0.5) + 2),
+    Array.from({ length: 16 }, (_, t) => Math.cos(t * 0.4) + 2),
+    Array.from({ length: 16 }, (_, t) => Math.sin(t * 0.7) + 2),
+  ]);
+  const rhRun = giftiRun([
+    Array.from({ length: 16 }, (_, t) => Math.cos(t * 0.5) + 2),
+    Array.from({ length: 16 }, (_, t) => Math.sin(t * 0.3) + 2),
+  ]);
+  const model = {
+    Name: "CustomBi",
+    TR: 1,
+    Scaling_Factor: 1,
+    Hrf: 0,
+    Aperture_File: "aps",
+    Prf_Function: "@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
+    Param_Names: ["x0", "y0", "CustomWidth"],
+    Scaled_Param: [1, 1, 1],
+    Only_Positive: [0, 0, 1],
+    Param1: [-0.4, 0.4],
+    Param2: [-0.4, 0.4],
+    Param3: [0.4],
+    Coarse_Fit_Only: true,
+  };
+  const baseInputs = {
+    analysis: "prf",
+    model,
+    runs: [{ name: "lh_r1.gii", bytes: lhRun }],
+    partnerRuns: [{ name: "rh_r1.gii", bytes: rhRun }],
+    apertures: { name: "aps.mat", bytes: apBytes },
+    roi: null,
+    partnerRoi: null,
+    surfaces: {},
+    normalise: true,
+    average: true,
+  };
+
+  // Lone rh.V1.label must be rejected in prepareSpec (prevents RH-local indices mapping to LH data on replay).
+  const rhOnlyLabel = new TextEncoder().encode("#!ascii\n1\n0 0 0 0 0\n");
+  await assert.rejects(
+    prepareSpec({ ...baseInputs, roi: { name: "rh.V1.label", bytes: rhOnlyLabel } }, { requireGeometry: false }),
+    /requires both lh and rh ROI labels/,
+  );
+
+  // Unprefixed combined ROI selecting only LH vertices (empty RH side) succeeds cleanly.
+  const lhOnlyCombined = new TextEncoder().encode("#!ascii\n2\n0 0 0 0 0\n2 0 0 0 0\n");
+  const lhOnlyPrep = await prepareSpec({ ...baseInputs, roi: { name: "combined_roi.label", bytes: lhOnlyCombined } }, { requireGeometry: false });
+  assert.equal(lhOnlyPrep.nvertLh, 3);
+  assert.deepEqual([...lhOnlyPrep.spec.roi], [0, 2]);
+
+  // Real engine mergeShards writes both lh:* and rh:* mapFiles and round-trips CustomWidth loose with & without provenance.
+  const engineJob = await createEngineJob(baseInputs);
+  const shard = await runEngineShard(engineJob, 0, engineJob.units);
+  const out = await mergeEngineShards(engineJob, [shard]);
+  assert.equal(out.nvertLh, 3);
+  assert.ok(out.mapFiles["lh:CustomWidth"]);
+  assert.ok(out.mapFiles["rh:CustomWidth"]);
+  const prov = buildAnalysisProvenance({
+    interface: "web",
+    version: "0.8.20261207",
+    core: out.coreVersion,
+    analysis: "prf",
+    prefix: out.outName,
+    model,
+    precision: out.precision,
+    exportConvention: out.exportConvention,
+    arithmeticReference: out.arithmeticReference,
+    options: out.options,
+    inputs: out.inputs,
+    vertices: out.vertexCount,
+    analysedVertices: out.analysedVertices,
+    maps: out.rawMaps,
+    mapFiles: out.mapFiles,
+    outputs: out.files.map((f) => f.name),
+    lossless: { file: out.lossless.name, sha256: null },
+    wallTimeSeconds: 0.1,
+  });
+  const provBytes = new TextEncoder().encode(`${JSON.stringify(prov, null, 2)}\n`);
+  const giiEntries = out.files.map(({ name, bytes }) => ({ name, bytes }));
+
+  const looseWithProv = await loadSavedResultEntries([...giiEntries, { name: provenanceFileName(out.outName), bytes: provBytes }]);
+  assert.equal(looseWithProv.hemisphere, "bi");
+  assert.equal(looseWithProv.nvertLh, 3);
+  assert.ok(looseWithProv.maps.has("CustomWidth"));
+
+  const looseNoProv = await loadSavedResultEntries(giiEntries);
+  assert.equal(looseNoProv.hemisphere, "bi");
+  assert.equal(looseNoProv.nvertLh, 3);
+  assert.ok(looseNoProv.maps.has("customwidth") || looseNoProv.maps.has("CustomWidth"));
 });

@@ -165,6 +165,22 @@
         </div>
       </details>
 
+      <details class="nd-sidebar-section" id="colourSection">
+        <summary class="nd-section-title">Colours</summary>
+        <div class="nd-section-content">
+          <div id="schemeField"></div>
+          <label class="nd-check"><input id="reverseScheme" type="checkbox" /> Reverse active scheme</label>
+          <div class="nd-row">
+            <label class="nd-check"><input id="mirrorPolar" type="checkbox" checked /> Mirror polar wheel by hemisphere</label>
+            <span class="nd-info-icon" tabindex="0" aria-label="About hemisphere polar wheel mirroring">i<span class="nd-info-tooltip">Mirrors right-hemisphere polar angles (θ → 180° − θ) so symmetric contralateral visual-field locations share the same colours in both hemispheres.</span></span>
+          </div>
+          <div class="nd-row">
+            <button id="saveColours" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Save defaults</button>
+            <button id="resetColours" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset</button>
+          </div>
+        </div>
+      </details>
+
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
@@ -175,6 +191,7 @@
         <p id="emptyState" class="nd-viewer-empty">Drop a SamSrf data folder anywhere, or choose an example.</p>
         <section id="inspectReport" class="nd-viewer-report" aria-label="SamSrf inspection plots" hidden></section>
       </div>
+      <div id="colourLegend" class="nd-viewer-legend" hidden></div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
     </main>
 
@@ -187,7 +204,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>SamSrf maps population receptive fields (pRFs) on the cortical surface or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps on a cortical surface or in multiplanar volume slices. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
+      <p>SamSrf maps population receptive fields (pRFs) on single-hemisphere or bilateral cortical surfaces or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps with SamSrf's colour-vision-friendly palettes, hemisphere-mirrored polar wheels, and custom colour schemes. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
     </template>
     <template id="privacyContent"><p>Your data are processed in this browser and are never uploaded.</p></template>
 

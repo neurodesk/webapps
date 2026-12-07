@@ -332,3 +332,40 @@ test("volumetric mode renders viewer-safe overlay, syncs crosshair in world mm, 
   assert.equal(viewer.hasVolume, false);
   assert.equal(nv.volumes.length, 0);
 });
+
+test("bilateral surface pairs assemble with SamSrf x-shifts, expose nvertLh, and register dynamic colormaps", async () => {
+  const nv = new FakeNiiVue();
+  const addedCmaps = new Map();
+  nv.addColormap = (name, points) => {
+    const canonical = name[0].toUpperCase() + name.slice(1);
+    addedCmaps.set(canonical, points);
+    return canonical;
+  };
+  const viewer = createSurfaceViewer("gl1", nv);
+  const lhFile = new File([freeSurferSurface(INFLATED, FACES)], "lh.inflated");
+  const rhFile = new File([freeSurferSurface(WHITE, FACES)], "rh.inflated");
+  const lhCurv = new File([freeSurferCurv([-0.5, 0.5, -0.5, 0.5])], "lh.curv");
+  const rhCurv = new File([freeSurferCurv([0.2, -0.2, 0.2, -0.2])], "rh.curv");
+
+  const ok = await viewer.showSurface(lhFile, lhCurv, {
+    partnerMesh: rhFile,
+    partnerCurvature: rhCurv,
+    role: "inflated",
+  });
+  assert.equal(ok, true);
+  assert.equal(viewer.isBilateral, true);
+  assert.equal(viewer.nvertLh, 4);
+  assert.equal(viewer.vertexCount, 8);
+  assert.equal(viewer.partnerSurfaceFile, rhFile);
+
+  // Inflated x-shift is -50 on LH and +50 on RH.
+  const pos = [...nv.meshes[0].positions];
+  assert.equal(pos[0], INFLATED[0] - 50);
+  assert.equal(pos[4 * 3], WHITE[0] + 50);
+
+  // Dynamic colormap registration uses canonical name returned by NiiVue.
+  const customCmap = { R: [0, 255], G: [0, 128], B: [255, 0], A: [255, 255], I: [0, 255] };
+  await viewer.showMap(new Float32Array(8).fill(1.5), "samsrf-custom", 0.9, customCmap);
+  assert.ok(addedCmaps.has("Samsrf-custom"));
+  assert.equal(nv.meshes[0].layers.length, 2);
+});

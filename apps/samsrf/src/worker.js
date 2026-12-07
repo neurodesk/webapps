@@ -20,7 +20,7 @@ const handlers = {
   prepare: async ({ inputs }) => (job = await createJob(inputs, progress())),
   prepareInspect: async ({ inputs }) => {
     const prepared = await prepareSpec(inputs, { requireGeometry: false });
-    return { spec: prepared.spec, hemisphere: prepared.hemisphere, space: prepared.space, volume: prepared.volume, backgroundBytes: prepared.backgroundBytes };
+    return { spec: prepared.spec, hemisphere: prepared.hemisphere, nvertLh: prepared.nvertLh, space: prepared.space, volume: prepared.volume, backgroundBytes: prepared.backgroundBytes };
   },
   job: async (message) => {
     job = message.job;

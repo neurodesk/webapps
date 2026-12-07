@@ -57,8 +57,9 @@ import {
 } from "./models.js";
 import {
   classifyFile,
-  displaySurface,
+  displaySurfaceSpec,
   emptyInputs,
+  hasBilateralRuns,
   inputSpace,
   mergeInputs,
   missingInputs,
@@ -68,7 +69,20 @@ import {
   sortFiles,
 } from "./inputs.js";
 import { compareRunNames, isSubjectHrf, isSubjectHrfFile, subjectHrfName } from "@neurodesk/samsrf/inputs";
-import { countShown, encodeOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle } from "./display.js";
+import { countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle } from "./display.js";
+import {
+  MAX_SCHEME_FILE_BYTES,
+  activeSchemeForKind,
+  applyColourDefaults,
+  defaultColourState,
+  isColourJsonObject,
+  loadPersistedColourState,
+  parseColourSchemeFile,
+  savePersistedColourState,
+  schemesForKind,
+  serializeColourSettings,
+} from "./colour-schemes.js";
+import { paintColorRamp, paintPolarWheel } from "./legend.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -99,7 +113,8 @@ const opacityControl = document.createElement("label");
 opacityControl.className = "nd-opacity-control";
 opacityControl.append("Opacity", opacity);
 
-const SURFACE_VIEWS = new Set(["medial", "lateral", "posterior", "ventral"]);
+const UNILATERAL_VIEWS = new Set(["medial", "lateral", "posterior", "ventral"]);
+const BILATERAL_VIEWS = new Set(["posterior", "ventral", "dorsal", "left", "right"]);
 const VOLUME_VIEWS = new Set(["multiplanar", "axial", "coronal", "sagittal"]);
 
 const toolbar = createViewerToolbar({
@@ -108,6 +123,9 @@ const toolbar = createViewerToolbar({
     { id: "lateral", label: "Lateral" },
     { id: "posterior", label: "Posterior" },
     { id: "ventral", label: "Ventral" },
+    { id: "dorsal", label: "Dorsal" },
+    { id: "left", label: "Left" },
+    { id: "right", label: "Right" },
     { id: "multiplanar", label: "Multiplanar" },
     { id: "axial", label: "Axial" },
     { id: "coronal", label: "Coronal" },
@@ -116,11 +134,12 @@ const toolbar = createViewerToolbar({
   ],
   window: false,
   overlay: false,
-  colormap: false,
+  colormap: true,
   download: false,
   screenshot: false,
   actions: [thresholdControl, opacityControl],
 });
+const colormapSelect = toolbar.control("colormapSelect");
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true, channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }] });
 $("viewer").append(log);
@@ -137,15 +156,17 @@ let activeTab = "medial";
 
 function setToolbarMode(mode) {
   const isVolume = mode === "volume";
+  const allowed = mode === "volume" ? VOLUME_VIEWS : mode === "bilateral" ? BILATERAL_VIEWS : UNILATERAL_VIEWS;
   for (const button of toolbar.querySelectorAll("[data-view]")) {
     const id = button.dataset.view;
-    if (SURFACE_VIEWS.has(id)) button.hidden = isVolume;
-    else if (VOLUME_VIEWS.has(id)) button.hidden = !isVolume;
+    if (id === "inspect") continue;
+    button.hidden = !allowed.has(id);
   }
   const vertexLabel = $("vertexInputLabel");
   if (vertexLabel) vertexLabel.textContent = isVolume ? "Voxel" : "Vertex";
-  if (isVolume && SURFACE_VIEWS.has(view)) view = "multiplanar";
-  if (!isVolume && VOLUME_VIEWS.has(view)) view = "medial";
+  if (!allowed.has(view)) {
+    view = mode === "volume" ? "multiplanar" : mode === "bilateral" ? "posterior" : "medial";
+  }
   if (activeTab !== "inspect") {
     activeTab = view;
     toolbar.setActive(activeTab);
@@ -159,10 +180,12 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   const inspecting = activeTab === "inspect";
   $("inspectReport").hidden = !inspecting;
   if (inspecting) {
+    $("colourLegend").hidden = true;
     renderInspect();
   } else {
     view = activeTab;
     viewer.setView(view, hemisphere());
+    updateLegendVisibility();
   }
 });
 
@@ -198,11 +221,32 @@ let compareLoadSeq = 0;
 let inspectDirty = true;
 /** The load or run in progress, cancelled by the status bar's ×. */
 let busy = null;
-let shownSurface = { mesh: null, curv: null };
+let shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null };
+let colourState = loadPersistedColourState();
+let colourImportSeq = 0;
+let lastLegendSpec = null;
 
 const analysis = () => $("analysis").value;
 const presetId = () => $("preset").value;
-const hemisphere = () => hemisphereOf([...inputs.runs, ...Object.values(inputs.surfaces)].map((file) => file.name));
+const hemisphere = () => {
+  if (viewer.isBilateral) return "bi";
+  if (viewer.surfaceFile) {
+    const displayed = hemisphereOf(viewer.surfaceFile.name);
+    if (displayed) return displayed;
+  }
+  if (hasBilateralRuns(inputs) || result?.hemisphere === "bi") return "bi";
+  return hemisphereOf([
+    ...inputs.runs,
+    ...(inputs.partner?.runs ?? []),
+    ...Object.values(inputs.surfaces),
+    ...Object.values(inputs.partner?.surfaces ?? {}),
+  ].map((file) => file.name));
+};
+const activeNvertLh = () => result?.nvertLh ?? viewer.nvertLh ?? null;
+const activeMapKind = () => {
+  const shownName = result?.shown ? result.mapOf.get(result.shown) : null;
+  return shownName ? mapKind(shownName) : "polar";
+};
 
 // ---- Input fields ----
 
@@ -232,11 +276,21 @@ const fields = {
   model: field("model", { kind: "model", accept: ".json", text: "Load a model JSON", label: "Choose a SamSrf model JSON file" }),
   results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless, GIfTI or NIfTI maps)" }),
   compare: field("compare", { kind: "dataset", multiple: true, text: "Compare with second results (optional)", label: "Choose a second SamSrf result set to compare" }),
+  scheme: field("scheme", { kind: "metadata", accept: ".csv,.txt,.tsv,.lut,.cmap,.clut,.json", text: "Load custom scheme (.csv, .lut, .json)", label: "Choose a custom colour scheme or SamSrf_defaults.json" }),
 };
 const FIELD_TEXT = Object.fromEntries(Object.entries(fields).map(([slot, element]) => [slot, element.getAttribute("text")]));
 
 function slotText(slot) {
-  if (slot === "runs") return inputs.runs.length ? `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"}` : null;
+  if (slot === "runs") {
+    if (hasBilateralRuns(inputs)) {
+      return `${inputs.runs.length} LH + ${inputs.partner.runs.length} RH run${inputs.runs.length === 1 ? "" : "s"} (bilateral)`;
+    }
+    return inputs.runs.length ? `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"}` : null;
+  }
+  if (slot === "roi") {
+    if (inputs.roi && inputs.partner?.roi) return `${inputs.roi.name} + ${inputs.partner.roi.name}`;
+    return inputs.roi?.name ?? null;
+  }
   if (slot === "area") return inputs.surfaces.area?.name ?? null;
   if (slot === "white") return inputs.surfaces.white?.name ?? null;
   return inputs[slot]?.name ?? null;
@@ -248,8 +302,9 @@ function renderInputs() {
     fields[slot].setText(text ?? FIELD_TEXT[slot]);
     fields[slot].setHasFiles(Boolean(text));
   }
-  $("runsInfo").hidden = !inputs.runs.length;
-  $("runsInfo").textContent = inputs.runs.map((file) => file.name).join(", ");
+  const allRuns = [...inputs.runs, ...(inputs.partner?.runs ?? [])];
+  $("runsInfo").hidden = !allRuns.length;
+  $("runsInfo").textContent = allRuns.map((file) => file.name).join(", ");
   model = withInputNames(model, analysis(), inputs);
   renderModel();
 }
@@ -356,6 +411,10 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
       if (ignored.length) status(`Not used: ${ignored.join(", ")}`, { error: true });
       return;
     }
+    if (filled.scheme) {
+      await loadColourFile(filled.scheme, generation);
+      if (!isCurrentImport(slotKey, token, generation)) return;
+    }
     if (filled.model) await loadModelFile(filled.model, generation);
     if (!isCurrentImport(slotKey, token, generation)) return;
     await setInputs(mergeInputs(inputs, filled));
@@ -374,10 +433,15 @@ function previewProblem() {
   }
   const committedMesh = viewer.surfaceFile;
   if (!committedMesh) return null;
-  const hemiConflict = previewHemisphereConflict(result.hemisphere, committedMesh);
+  const committedPartner = viewer.partnerSurfaceFile;
+  const hemiConflict = previewHemisphereConflict(result.hemisphere, committedMesh, committedPartner);
   if (hemiConflict) return hemiConflict;
   if (viewer.vertexCount !== result.vertexCount) {
-    return `The maps have ${result.vertexCount} vertices but ${committedMesh.name} has ${viewer.vertexCount}.`;
+    const meshName = committedPartner ? `${committedMesh.name} + ${committedPartner.name}` : committedMesh.name;
+    return `The maps have ${result.vertexCount} vertices but ${meshName} has ${viewer.vertexCount}.`;
+  }
+  if (result.hemisphere === "bi" && result.nvertLh !== null && viewer.nvertLh !== null && result.nvertLh !== viewer.nvertLh) {
+    return `The bilateral maps have ${result.nvertLh} LH + ${result.vertexCount - result.nvertLh} RH vertices, but the displayed surface has ${viewer.nvertLh} LH + ${viewer.vertexCount - viewer.nvertLh} RH.`;
   }
   return null;
 }
@@ -389,7 +453,7 @@ function canViewResult() {
 }
 
 async function showVolumeBackground(bytes, name, descriptor) {
-  shownSurface = { mesh: null, curv: null };
+  shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null };
   const preferredView = VOLUME_VIEWS.has(view) ? view : "multiplanar";
   const ok = await viewer.showVolume(bytes, name, descriptor, preferredView);
   if (ok) {
@@ -397,6 +461,46 @@ async function showVolumeBackground(bytes, name, descriptor) {
     updateEmptyState();
   }
   return ok;
+}
+
+async function syncDisplaySurface(preferHemisphere = null) {
+  const spec = displaySurfaceSpec(inputs, preferHemisphere);
+  const unchanged = spec.mesh === shownSurface.mesh
+    && spec.partnerMesh === shownSurface.partnerMesh
+    && spec.curv === shownSurface.curv
+    && spec.partnerCurv === shownSurface.partnerCurv
+    && spec.role === shownSurface.role;
+  if (unchanged) return { ok: true, spec, error: null };
+  shownSurface = {
+    mesh: spec.mesh,
+    partnerMesh: spec.partnerMesh,
+    curv: spec.curv,
+    partnerCurv: spec.partnerCurv,
+    role: spec.role,
+  };
+  try {
+    const committed = await viewer.showSurface(spec.mesh, spec.curv, {
+      partnerMesh: spec.partnerMesh,
+      partnerCurvature: spec.partnerCurv,
+      role: spec.role ?? "mesh",
+    });
+    if (!committed) return { ok: false, spec, error: null };
+    if (spec.mesh) setToolbarMode(spec.bilateral ? "bilateral" : "surface");
+    viewer.setView(view, spec.bilateral ? "bi" : hemisphere());
+    updateEmptyState();
+    if (spec.mesh) {
+      const label = spec.partnerMesh ? `${spec.mesh.name} + ${spec.partnerMesh.name}` : spec.mesh.name;
+      const curvLabel = spec.curv && spec.partnerCurv
+        ? `${spec.curv.name} + ${spec.partnerCurv.name}`
+        : (spec.curv?.name ?? spec.partnerCurv?.name ?? null);
+      log.log(`Showing ${label}${curvLabel ? ` shaded by ${curvLabel}` : ""}`, "info", "technical");
+    }
+    return { ok: true, spec, error: null };
+  } catch (error) {
+    shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null };
+    updateEmptyState();
+    return { ok: true, spec, error: `The surface could not be shown: ${error.message}` };
+  }
 }
 
 async function setInputs(next) {
@@ -418,23 +522,16 @@ async function setInputs(next) {
   if (!keepResult) clearResult();
   renderInputs();
   const volumeActive = inputSpace(next) === "volume" || (keepResult && result?.space === "volume");
-  const mesh = volumeActive ? null : displaySurface(inputs.surfaces);
-  const curv = volumeActive ? null : (inputs.surfaces.curv ?? null);
+  const preferHemi = keepResult && result && result.hemisphere !== "bi" && result.hemisphere !== "srf" && result.hemisphere !== "vol"
+    ? result.hemisphere
+    : null;
   let surfaceError = null;
-  if (!volumeActive && (mesh !== shownSurface.mesh || curv !== shownSurface.curv)) {
-    shownSurface = { mesh, curv };
-    try {
-      // A later change of the inputs replaced this surface; that change shows and reports its own.
-      if (!(await viewer.showSurface(mesh, curv))) return;
-      if (mesh) setToolbarMode("surface");
-      viewer.setView(view, hemisphere());
-      updateEmptyState();
-      if (mesh) log.log(`Showing ${mesh.name}${curv ? ` shaded by ${curv.name}` : ""}`, "info", "technical");
-    } catch (error) {
-      shownSurface = { mesh: null, curv: null };
-      updateEmptyState();
-      surfaceError = `The surface could not be shown: ${error.message}`;
-    }
+  let activeSpec = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null, bilateral: false };
+  if (!volumeActive) {
+    const sync = await syncDisplaySurface(preferHemi);
+    if (!sync.ok) return;
+    activeSpec = sync.spec;
+    surfaceError = sync.error;
   }
   const scientificChanged = result?.source === "loaded"
     ? !sameScientificInputs(previous, next, result.analysis, result.model ?? model)
@@ -444,6 +541,7 @@ async function setInputs(next) {
     const mismatch = !surfaceError ? previewProblem() : null;
     if (mismatch) {
       $("location").textContent = "";
+      $("colourLegend").hidden = true;
       surfaceError = mismatch;
     } else {
       const target = result.shown ?? [...result.mapOf].find(([, name]) => name === mapOrder([...result.mapOf.values()])[0])?.[0];
@@ -452,7 +550,7 @@ async function setInputs(next) {
           await showMap(target);
         } catch (error) {
           $("location").textContent = "";
-          surfaceError = `The map could not be shown on ${mesh?.name ?? "the surface"}: ${error.message}`;
+          surfaceError = `The map could not be shown on ${activeSpec.mesh?.name ?? "the surface"}: ${error.message}`;
         }
       }
     }
@@ -464,9 +562,9 @@ async function setInputs(next) {
         void revertLoadedInspectorToMapsOnly(result);
       }
     }
-  } else if (!surfaceError && mesh) {
+  } else if (!surfaceError && activeSpec.mesh) {
     const hemi = scientificHemisphere(kind, model, inputs);
-    surfaceError = previewHemisphereConflict(hemi, mesh);
+    surfaceError = previewHemisphereConflict(hemi, activeSpec.mesh, activeSpec.partnerMesh);
   }
   updateEmptyState();
   updateRunButton();
@@ -500,6 +598,12 @@ fields.results.onFiles((filesPromise) => {
 fields.compare.onFiles((filesPromise) => {
   const generation = inputGeneration;
   void filesPromise.then((files) => loadCompareResultsFiles(files, generation)).catch((error) => {
+    if (generation === inputGeneration) status(error.message, { error: true });
+  });
+});
+fields.scheme.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  void filesPromise.then(([file]) => loadColourFile(file, generation)).catch((error) => {
     if (generation === inputGeneration) status(error.message, { error: true });
   });
 });
@@ -602,13 +706,253 @@ function editModel(change) {
 }
 
 async function loadModelFile(file, generation = inputGeneration) {
+  const seq = ++colourImportSeq;
   const text = await file.text();
   if (generation !== inputGeneration || busy) return;
+  try {
+    const maybeJson = JSON.parse(text);
+    if (isColourJsonObject(maybeJson)) {
+      if (seq !== colourImportSeq) return;
+      if (file.size > MAX_SCHEME_FILE_BYTES) {
+        throw new Error(`${file.name}: colour file is too large (max 2 MB).`);
+      }
+      await applyColourText(file.name, text);
+      return;
+    }
+  } catch (error) {
+    if (/colour file is too large|Unknown colour scheme|NiiVue colormap|no def_cmap_/i.test(error?.message ?? "")) throw error;
+    // Let parseModel report invalid JSON.
+  }
   const parsed = parseModel(text, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));
   status(`Model ${parsed.Name} loaded from ${file.name}`);
 }
+
+// ---- Colour schemes & legend ----
+
+const SCHEME_GROUP_LABELS = Object.freeze({
+  samsrf: "SamSrf",
+  surfannotate: "SurfAnnotate",
+  classic: "Classic",
+  custom: "Custom",
+});
+
+function syncColourControls() {
+  const kind = activeMapKind();
+  const active = activeSchemeForKind(colourState, kind);
+  const available = schemesForKind(colourState, kind);
+  const byGroup = new Map();
+  for (const scheme of available) {
+    const key = scheme.group ?? "custom";
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(scheme);
+  }
+  const groups = [];
+  for (const groupKey of ["samsrf", "surfannotate", "classic", "custom"]) {
+    const items = byGroup.get(groupKey);
+    if (!items?.length) continue;
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = SCHEME_GROUP_LABELS[groupKey] ?? groupKey;
+    for (const item of items) {
+      optgroup.append(new Option(item.label, item.id, false, item.id === active.id));
+    }
+    groups.push(optgroup);
+  }
+  if (colormapSelect) {
+    colormapSelect.replaceChildren(...groups);
+    colormapSelect.value = active.id;
+  }
+  $("reverseScheme").checked = Boolean(active.reverse);
+  $("mirrorPolar").checked = Boolean(colourState.mirrorPolar);
+}
+
+function updateLegendVisibility() {
+  const el = $("colourLegend");
+  el.hidden = !lastLegendSpec || activeTab === "inspect" || !result || !canViewResult();
+}
+
+function paintCanvas(canvas, imageData) {
+  canvas.width = imageData.width;
+  canvas.height = imageData.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const img = ctx.createImageData(imageData.width, imageData.height);
+  img.data.set(imageData.data);
+  ctx.putImageData(img, 0, 0);
+}
+
+function formatTick(value, kind) {
+  const rounded = Number(value.toPrecision(3));
+  return kind === "eccentricity" || kind === "signed" ? `${rounded}°` : `${rounded}`;
+}
+
+function renderLegend(spec) {
+  lastLegendSpec = spec;
+  const el = $("colourLegend");
+  el.replaceChildren();
+  if (!spec) {
+    el.hidden = true;
+    return;
+  }
+  const header = document.createElement("div");
+  header.className = "nd-viewer-legend-header";
+  const title = document.createElement("span");
+  title.className = "nd-viewer-legend-title";
+  title.textContent = `${spec.label} — ${spec.scheme.label}${spec.scheme.reverse ? " (reversed)" : ""}`;
+  const note = document.createElement("span");
+  header.append(title, note);
+  el.append(header);
+
+  if (spec.kind === "polar") {
+    const isBi = spec.hemisphere === "bi";
+    const hasSplit = Number.isInteger(spec.nvertLh) && spec.nvertLh > 0;
+    const mirrored = Boolean(colourState.mirrorPolar);
+    note.textContent = !mirrored
+      ? "Unmirrored"
+      : isBi
+        ? (hasSplit ? "Mirrored LH / RH" : "Bilateral (split unknown · unmirrored)")
+        : spec.hemisphere === "rh"
+          ? "Right hemisphere (mirrored)"
+          : "Left hemisphere";
+    const swatches = document.createElement("div");
+    swatches.className = "nd-viewer-legend-swatches";
+    const addWheel = (side, caption) => {
+      const chip = document.createElement("span");
+      chip.className = "nd-viewer-legend-chip";
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", caption);
+      paintCanvas(canvas, paintPolarWheel(spec.scheme.rgba, 52, { side }));
+      const text = document.createElement("span");
+      text.textContent = caption;
+      chip.append(canvas, text);
+      swatches.append(chip);
+    };
+    if (isBi && mirrored && hasSplit) {
+      addWheel("lh", "LH (+90° up, 0° right)");
+      addWheel("rh", "RH (+90° up, ±180° left)");
+    } else if (mirrored && spec.hemisphere === "rh") {
+      addWheel("rh", "RH (+90° up, ±180° left)");
+    } else {
+      addWheel("lh", "+90° up, 0° right, −90° down");
+    }
+    el.append(swatches);
+  } else {
+    const [low, high] = spec.window;
+    const mid = (low + high) / 2;
+    note.textContent = spec.scheme.cvdSafe ? "CVD-friendly" : "";
+    const ramp = document.createElement("canvas");
+    ramp.className = "nd-viewer-legend-ramp";
+    ramp.setAttribute("role", "img");
+    ramp.setAttribute("aria-label", `${spec.label} colour scale from ${formatTick(low, spec.kind)} to ${formatTick(high, spec.kind)}`);
+    paintCanvas(ramp, paintColorRamp(spec.scheme.rgba, 256, 10));
+    const ticks = document.createElement("div");
+    ticks.className = "nd-viewer-legend-ticks";
+    for (const val of [low, mid, high]) {
+      const span = document.createElement("span");
+      span.textContent = formatTick(val, spec.kind);
+      ticks.append(span);
+    }
+    el.append(ramp, ticks);
+  }
+  updateLegendVisibility();
+}
+
+async function applyColourText(fileName, text) {
+  const parsed = parseColourSchemeFile(fileName, text);
+  if (parsed.kind === "defaults") {
+    colourState = applyColourDefaults(colourState, parsed);
+    savePersistedColourState(colourState);
+    fields.scheme.setText(fileName);
+    fields.scheme.setHasFiles(true);
+    syncColourControls();
+    if (result?.shown && canViewResult()) await showMap();
+    status(`Loaded colour defaults from ${fileName}`);
+    return;
+  }
+  const kind = activeMapKind();
+  const nextCustom = Object.assign(Object.create(null), colourState.custom);
+  nextCustom[parsed.scheme.id] = parsed.scheme;
+  colourState = {
+    ...colourState,
+    custom: nextCustom,
+    byKind: {
+      ...colourState.byKind,
+      [kind]: { id: parsed.scheme.id, reverse: false },
+    },
+  };
+  savePersistedColourState(colourState);
+  fields.scheme.setText(fileName);
+  fields.scheme.setHasFiles(true);
+  syncColourControls();
+  if (result?.shown && canViewResult()) await showMap();
+  const warn = kind === "polar" && parsed.seamDelta > 24 ? " · note: endpoints differ (non-cyclic seam)" : "";
+  status(`Loaded colour scheme "${parsed.scheme.label}"${warn}`);
+}
+
+async function loadColourFile(file, generation = inputGeneration) {
+  if (file.size > MAX_SCHEME_FILE_BYTES) {
+    throw new Error(`${file.name}: colour file is too large (max 2 MB).`);
+  }
+  const seq = ++colourImportSeq;
+  const text = await file.text();
+  if (seq !== colourImportSeq || generation !== inputGeneration || busy) return;
+  await applyColourText(file.name, text);
+}
+
+toolbar.addEventListener("nd-colormap-change", ({ detail }) => {
+  colourImportSeq += 1;
+  const kind = activeMapKind();
+  colourState = {
+    ...colourState,
+    byKind: {
+      ...colourState.byKind,
+      [kind]: { id: detail.value, reverse: kind === "polar" && detail.value === "romao" },
+    },
+  };
+  savePersistedColourState(colourState);
+  syncColourControls();
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+});
+
+$("reverseScheme").addEventListener("change", () => {
+  colourImportSeq += 1;
+  const kind = activeMapKind();
+  const current = activeSchemeForKind(colourState, kind);
+  colourState = {
+    ...colourState,
+    byKind: {
+      ...colourState.byKind,
+      [kind]: { id: current.id, reverse: $("reverseScheme").checked },
+    },
+  };
+  savePersistedColourState(colourState);
+  syncColourControls();
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+});
+
+$("mirrorPolar").addEventListener("change", () => {
+  colourImportSeq += 1;
+  colourState = { ...colourState, mirrorPolar: $("mirrorPolar").checked };
+  savePersistedColourState(colourState);
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+});
+
+$("saveColours").addEventListener("click", () => {
+  downloadFile(new File([serializeColourSettings(colourState)], "SamSrf_defaults.json", { type: "application/json" }));
+});
+
+$("resetColours").addEventListener("click", () => {
+  colourImportSeq += 1;
+  colourState = defaultColourState();
+  savePersistedColourState(colourState);
+  fields.scheme.setText(FIELD_TEXT.scheme);
+  fields.scheme.setHasFiles(false);
+  syncColourControls();
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+  status("Colour schemes reset to SamSrf defaults");
+});
 
 $("analysis").addEventListener("change", () => {
   fillPresets();
@@ -714,6 +1058,9 @@ function clearResult() {
   resultsLoadSeq += 1;
   if (!result && !inspector && !viewer.hasVolume) return;
   result = null;
+  lastLegendSpec = null;
+  $("colourLegend").hidden = true;
+  $("colourLegend").replaceChildren();
   results.render({});
   $("downloadAll").disabled = true;
   $("location").textContent = "";
@@ -722,6 +1069,7 @@ function clearResult() {
     void viewer.showVolume(null);
     setToolbarMode("surface");
   }
+  syncColourControls();
   updateEmptyState();
   void viewer.showMap(null);
 }
@@ -760,6 +1108,7 @@ function renderInspect({ force = false } = {}) {
       r2Threshold: Number(threshold.value),
       comparison: inspectComparison,
       compareMap: inspectCompareMap,
+      nvertLh: activeNvertLh(),
     });
   } catch (error) {
     lastTimecourse = null;
@@ -777,9 +1126,15 @@ function selectVertex(vertex, { reportToLocation = false } = {}) {
     const params = inspector.parameters(clamped);
     const r2Val = inspector.rawR2Name ? params.values[inspector.rawR2Name] : NaN;
     const r2Text = Number.isFinite(r2Val) ? r2Val.toFixed(3) : "—";
+    const splitLh = activeNvertLh();
+    const bilateralSide = inspector.space !== "volume" && Number.isInteger(splitLh) && splitLh > 0 && splitLh < inspector.vertexCount
+      ? (clamped < splitLh ? `LH #${clamped + 1}` : `RH #${clamped - splitLh + 1}`)
+      : null;
     const unitLabel = inspector.space === "volume" && params.ijk
       ? `Voxel ${clamped} (${params.ijk.join(", ")})`
-      : `Vertex ${clamped} (MATLAB #${params.matlabIndex})`;
+      : bilateralSide
+        ? `Vertex ${clamped} (${bilateralSide})`
+        : `Vertex ${clamped} (MATLAB #${params.matlabIndex})`;
     $("location").textContent = `${unitLabel}${inspector.rawR2Name ? ` · R² = ${r2Text}` : ""}${Number.isFinite(params.values.Polar) ? ` · Polar ${params.values.Polar.toFixed(1)}°` : ""}${Number.isFinite(params.values.Eccentricity) ? ` · Ecc ${params.values.Eccentricity.toFixed(2)}°` : ""}`;
   }
   renderInspect();
@@ -836,6 +1191,7 @@ function loadedInspectorMeta(targetResult) {
     analysis: targetResult.analysis,
     model: targetResult.model,
     hemisphere: targetResult.hemisphere,
+    nvertLh: targetResult.nvertLh ?? null,
     space: targetResult.space ?? "surface",
     volume: targetResult.volume ?? null,
     exportConvention: targetResult.exportConvention,
@@ -871,7 +1227,16 @@ async function attachTimeSeriesToLoadedResult() {
     progress.setProgress(0.2, "Preprocessing runs for Inspect…");
   }
   try {
-    const jobData = await jobInputs(kind, targetResult.model, { ...inputs, runs: [...inputs.runs], surfaces: { ...inputs.surfaces } }, normalise, average);
+    const jobData = await jobInputs(kind, targetResult.model, {
+      ...inputs,
+      runs: [...inputs.runs],
+      surfaces: { ...inputs.surfaces },
+      partner: {
+        runs: [...(inputs.partner?.runs ?? [])],
+        roi: inputs.partner?.roi ?? null,
+        surfaces: { ...(inputs.partner?.surfaces ?? {}) },
+      },
+    }, normalise, average);
     controller.signal.throwIfAborted();
     const { spec, hemisphere: runHemi, space: runSpace, volume: runVolume, backgroundBytes } = await prepareInspection(jobData, { signal: controller.signal });
     controller.signal.throwIfAborted();
@@ -900,6 +1265,12 @@ async function attachTimeSeriesToLoadedResult() {
       await revertLoadedInspectorToMapsOnly(targetResult);
       if (!busy) progress.reset();
       status(`Runs are ${runHemi}, but ${targetResult.outName} is ${targetResult.hemisphere}; time series not attached.`, { error: true, channel: "analysis" });
+      return;
+    }
+    if (targetSpace !== "volume" && targetResult.nvertLh !== null && Number.isInteger(spec.nvertLh) && spec.nvertLh !== targetResult.nvertLh) {
+      await revertLoadedInspectorToMapsOnly(targetResult);
+      if (!busy) progress.reset();
+      status(`Runs have ${spec.nvertLh} LH + ${spec.totalVertices - spec.nvertLh} RH vertices, but ${targetResult.outName} has ${targetResult.nvertLh} LH + ${targetResult.vertexCount - targetResult.nvertLh} RH; time series not attached.`, { error: true, channel: "analysis" });
       return;
     }
     if (targetSpace === "volume" && backgroundBytes && runVolume) {
@@ -946,6 +1317,7 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   const committedResult = {
     analysis: loaded.analysis,
     hemisphere: loaded.hemisphere,
+    nvertLh: loaded.nvertLh ?? null,
     space: loaded.space ?? "surface",
     volume: loaded.volume ?? null,
     normalise: loaded.provenance?.options?.normalise ? loaded.provenance.options.normalise !== "none" : true,
@@ -991,10 +1363,17 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
       log.log(`Volume preview unavailable: ${error.message}`, "error", "technical");
     }
     if (stale() || result !== committedResult) return;
-  } else if (viewer.hasVolume) {
-    await viewer.showVolume(null);
-    setToolbarMode("surface");
-    if (stale() || result !== committedResult) return;
+  } else {
+    if (viewer.hasVolume) {
+      await viewer.showVolume(null);
+      setToolbarMode("surface");
+      if (stale() || result !== committedResult) return;
+    }
+    const preferHemi = committedResult.hemisphere !== "bi" && committedResult.hemisphere !== "srf"
+      ? committedResult.hemisphere
+      : null;
+    const sync = await syncDisplaySurface(preferHemi);
+    if (!sync.ok || stale() || result !== committedResult) return;
   }
   renderResult();
   updateEmptyState();
@@ -1032,6 +1411,7 @@ async function loadCompareResultsFiles(files, generation = inputGeneration) {
     analysis: loaded.analysis,
     model: loaded.model,
     hemisphere: loaded.hemisphere,
+    nvertLh: loaded.nvertLh ?? null,
     space: loaded.space ?? "surface",
     volume: loaded.volume ?? null,
     exportConvention: loaded.exportConvention,
@@ -1063,18 +1443,46 @@ let drawing = Promise.resolve();
 /** Draw a result map on the surface with the current threshold. stage is the map's file name. */
 function showMap(stage = result?.shown) {
   const draw = drawing.then(async () => {
-    if (!result || !stage) return;
-    const name = result.mapOf.get(stage);
+    const targetResult = result;
+    if (!targetResult || !stage) return;
+    const name = targetResult.mapOf.get(stage);
     if (!name) return;
-    result.shown = stage;
-    const values = result.maps.get(name);
+    targetResult.shown = stage;
+    syncColourControls();
+    const values = targetResult.maps.get(name);
     const r2 = r2Values();
     const level = Number(threshold.value);
-    const style = mapStyle(name, values, { r2, threshold: level, scalingFactor: result.model?.Scaling_Factor ?? model.Scaling_Factor });
-    await viewer.showMap(encodeOverlay(values, r2, level, style.window), style.colormap, Number(opacity.value));
-    if (selectedVertex !== null && canViewResult()) await viewer.showMarker(selectedVertex);
+    const style = mapStyle(name, values, {
+      r2,
+      threshold: level,
+      scalingFactor: targetResult.model?.Scaling_Factor ?? model.Scaling_Factor,
+      colourState,
+    });
+    const effectiveHemi = targetResult.hemisphere === "srf" || !targetResult.hemisphere ? hemisphere() : targetResult.hemisphere;
+    const splitLh = activeNvertLh();
+    const encoded = style.kind === "polar"
+      ? encodePolarOverlay(values, r2, level, {
+        hemisphere: effectiveHemi,
+        nvertLh: splitLh,
+        mirror: colourState.mirrorPolar,
+      })
+      : encodeOverlay(values, r2, level, style.window);
+    await viewer.showMap(encoded, style.colormap, Number(opacity.value), style.scheme.cmap);
+    if (result !== targetResult || !result) return;
+    if (selectedVertex !== null && canViewResult()) {
+      await viewer.showMarker(selectedVertex);
+      if (result !== targetResult || !result) return;
+    }
+    renderLegend({
+      kind: style.kind,
+      label: mapLabel(name),
+      window: style.window,
+      scheme: style.scheme,
+      hemisphere: effectiveHemi,
+      nvertLh: splitLh,
+    });
     const [low, high] = style.window.map((value) => Number(value.toPrecision(3)));
-    const unitWord = result.space === "volume" ? "voxels" : "vertices";
+    const unitWord = targetResult.space === "volume" ? "voxels" : "vertices";
     $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(r2, level)} ${unitWord} with R² > ${level.toFixed(2)}`;
   });
   // A failed draw rejects its own caller but must not block the draws queued after it.
@@ -1117,8 +1525,11 @@ function renderResult() {
   for (const file of files) {
     const name = result.mapOf.get(file.name);
     let description = file.name;
-    if (name) description = mapLabel(name);
-    else if (file.name === result.lossless.file) description = LOSSLESS_LABEL;
+    if (name) {
+      const side = result.hemisphere === "bi" ? hemisphereOf(file.name) : null;
+      const sideTag = side === "lh" ? " (LH)" : side === "rh" ? " (RH)" : "";
+      description = `${mapLabel(name)}${sideTag}`;
+    } else if (file.name === result.lossless.file) description = LOSSLESS_LABEL;
     else if (file.name === result.modelFile) description = MODEL_LABEL;
     else if (file.name === result.provenanceFile) description = PROVENANCE_LABEL;
     rows[file.name] = { description, file, viewable: Boolean(name) && canViewResult() };
@@ -1153,8 +1564,10 @@ async function jobInputs(kind, submittedModel, submittedInputs, normalise, avera
     analysis: kind,
     model: structuredClone(submittedModel),
     runs: await Promise.all(submittedInputs.runs.map(named)),
+    partnerRuns: await Promise.all((submittedInputs.partner?.runs ?? []).map(named)),
     apertures: kind === "cf" ? null : await named(submittedInputs.apertures),
     roi: await named(submittedInputs.roi),
+    partnerRoi: await named(submittedInputs.partner?.roi ?? null),
     surfaces,
     template: kind === "cf" ? await named(submittedInputs.template) : null,
     seed: kind === "cf" ? await named(submittedInputs.seed) : null,
@@ -1176,7 +1589,16 @@ function setBusy(controller) {
 async function runSelected(signal) {
   const kind = analysis();
   const submittedModel = structuredClone(model);
-  const submittedInputs = { ...inputs, runs: [...inputs.runs], surfaces: { ...inputs.surfaces } };
+  const submittedInputs = {
+    ...inputs,
+    runs: [...inputs.runs],
+    surfaces: { ...inputs.surfaces },
+    partner: {
+      runs: [...(inputs.partner?.runs ?? [])],
+      roi: inputs.partner?.roi ?? null,
+      surfaces: { ...(inputs.partner?.surfaces ?? {}) },
+    },
+  };
   const normalise = $("normalise").checked;
   const average = $("combine").value === "average";
   const missing = missingInputs(kind, submittedModel, submittedInputs);
@@ -1193,7 +1615,10 @@ async function runSelected(signal) {
   const started = performance.now();
   progress.begin(`${ANALYSES[kind].label}…`);
   progress.setCancellable(true);
-  log.log(`${ANALYSES[kind].label}: model ${submittedModel.Name}, ${submittedInputs.runs.length} runs (${average ? "averaged" : "concatenated"}${normalise ? ", detrended and z-scored" : ""})`, "info", "analysis");
+  const runDesc = submittedInputs.partner.runs.length
+    ? `${submittedInputs.runs.length} LH + ${submittedInputs.partner.runs.length} RH runs (bilateral)`
+    : `${submittedInputs.runs.length} runs`;
+  log.log(`${ANALYSES[kind].label}: model ${submittedModel.Name}, ${runDesc} (${average ? "averaged" : "concatenated"}${normalise ? ", detrended and z-scored" : ""})`, "info", "analysis");
   log.log(`${ENGINE.name} on ${workerCount()} workers`, "info", "technical");
   try {
     const output = await runAnalysis(await jobInputs(kind, submittedModel, submittedInputs, normalise, average), {
@@ -1238,6 +1663,7 @@ async function runSelected(signal) {
     result = {
       analysis: kind,
       hemisphere: output.hemisphere,
+      nvertLh: output.nvertLh ?? null,
       space: output.space ?? "surface",
       volume: output.volume ?? null,
       backgroundBytes: output.backgroundBytes ?? null,
@@ -1281,6 +1707,7 @@ async function runSelected(signal) {
       analysis: kind,
       model: submittedModel,
       hemisphere: output.hemisphere,
+      nvertLh: output.nvertLh ?? null,
       space: result.space,
       volume: result.volume,
       exportConvention: output.exportConvention,
@@ -1388,11 +1815,22 @@ function automationOperation(kind) {
     if (typeof parameters.average === "boolean") $("combine").value = parameters.average ? "average" : "concatenate";
     if (given.model?.length) await loadModelFile(given.model[0]);
     const next = emptyInputs();
-    next.runs = [...given.runs];
-    for (const slot of ["apertures", "roi", "template", "seed"]) next[slot] = given[slot]?.[0] ?? null;
+    const sortedRuns = sortFiles(given.runs ?? []).filled;
+    if (sortedRuns.partner?.runs?.length) {
+      next.runs = sortedRuns.runs ?? [];
+      next.partner.runs = sortedRuns.partner.runs;
+    } else {
+      next.runs = [...given.runs];
+    }
+    const sortedRoi = sortFiles(given.roi ?? []).filled;
+    next.roi = sortedRoi.roi ?? given.roi?.[0] ?? null;
+    if (sortedRoi.partner?.roi) next.partner.roi = sortedRoi.partner.roi;
+    for (const slot of ["apertures", "template", "seed"]) next[slot] = given[slot]?.[0] ?? null;
     if (kind !== "cf") next.subjectHrf = given.subjectHrf?.[0] ?? null;
     if (next.subjectHrf && !isSubjectHrfFile(next.subjectHrf.name)) throw new Error(`${next.subjectHrf.name}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
-    next.surfaces = sortFiles(given.surfaces ?? []).filled.surfaces ?? {};
+    const sortedSurfaces = sortFiles(given.surfaces ?? []).filled;
+    next.surfaces = sortedSurfaces.surfaces ?? {};
+    next.partner.surfaces = sortedSurfaces.partner?.surfaces ?? {};
     await setInputs(next);
     return runSelected(signal);
   };
@@ -1423,6 +1861,7 @@ window.addEventListener("pagehide", (event) => {
 });
 
 fillPresets();
+syncColourControls();
 renderInputs();
 renderInspect({ force: true });
 updateRunButton();

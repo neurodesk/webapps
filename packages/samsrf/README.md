@@ -25,14 +25,7 @@ accumulator.free();
 
 ## Status
 
-The port covers `SamSrfAnalysis` for GIfTI cortical surface input and 4D NIfTI
-volumetric input (`prf` and `rc`; `cf` remains surface-only): the file readers
-and writers, NIfTI-1 volumetric I/O and export (`@neurodesk/samsrf/nifti`),
-apertures, model specifications, the MATLAB expression subset that model files
-use, the pRF profile functions, HRFs, time-series preprocessing, GIfTI and 3D
-NIfTI export, and the three analyses (`samsrf_fit_prf`, `samsrf_revcor_prf`,
-`samsrf_revcor_cf`) behind `createJob`. The options each analysis does not
-support are listed under [Analyses](#analyses).
+The port covers `SamSrfAnalysis` for single-hemisphere and bilateral GIfTI cortical surface input (`@neurodesk/samsrf/bilateral`) and 4D NIfTI volumetric input (`prf` and `rc`; `cf` remains single-hemisphere surface-only): the file readers and writers, bilateral mesh/scalar/label/run assembly (`samsrf_bilat_srf` convention), NIfTI-1 volumetric I/O and export (`@neurodesk/samsrf/nifti`), apertures, model specifications, the MATLAB expression subset that model files use, the pRF profile functions, HRFs, time-series preprocessing, GIfTI and 3D NIfTI export, and the three analyses (`samsrf_fit_prf`, `samsrf_revcor_prf`, `samsrf_revcor_cf`) behind `createJob`. The options each analysis does not support are listed under [Analyses](#analyses).
 
 ## Arithmetic reference
 

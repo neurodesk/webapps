@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   classifyFile,
   displaySurface,
+  displaySurfaceSpec,
   emptyInputs,
+  hasBilateralRuns,
   inputSpace,
   mergeInputs,
   missingInputs,
@@ -86,7 +88,8 @@ test("a model that names a subject HRF fit needs that file, and a folder brings 
 
 test("folder drops reject ambiguous single-file inputs before choosing anatomy", () => {
   for (const [names, slot] of [
-    [["lh.white", "rh.white"], "white file"],
+    [["lh.a.white", "lh.b.white"], "white file"],
+    [["lh.area", "rh.area"], "area file"],
     [["lh_benson.gii", "rh_benson.gii"], "template map"],
     [["a.label", "b.label"], "ROI mask or label"],
     [["a.json", "b.json"], "model JSON"],
@@ -96,7 +99,80 @@ test("folder drops reject ambiguous single-file inputs before choosing anatomy",
   ]) {
     assert.throws(() => sortFiles(names.map(file)), { message: `Choose one ${slot}: ${names[0]} and ${names[1]} are ambiguous.` });
   }
-  assert.throws(() => sortFiles(["lh_run.gii", "rh_run.gii"].map(file)), /different hemispheres/);
+  assert.throws(() => sortFiles(["lh_run1.gii", "rh_other.gii"].map(file)), /Bilateral runs do not match/);
+});
+
+test("bilateral folder drops pair lh/rh runs, ROIs, and display surfaces, and block CF", () => {
+  const { filled, ignored } = sortFiles([
+    "lh_uBars1.gii",
+    "rh_uBars1.gii",
+    "lh_uBars2.gii",
+    "rh_uBars2.gii",
+    "lh.V123.label",
+    "rh.V123.label",
+    "lh.inflated",
+    "rh.inflated",
+    "lh.curv",
+    "rh.curv",
+    "aps_Bars.mat",
+    "custom_wheel.csv",
+  ].map(file));
+  assert.deepEqual(ignored, []);
+  assert.deepEqual(filled.runs.map((f) => f.name), ["lh_uBars1.gii", "lh_uBars2.gii"]);
+  assert.deepEqual(filled.partner.runs.map((f) => f.name), ["rh_uBars1.gii", "rh_uBars2.gii"]);
+  assert.equal(filled.roi.name, "lh.V123.label");
+  assert.equal(filled.partner.roi.name, "rh.V123.label");
+  assert.equal(filled.surfaces.inflated.name, "lh.inflated");
+  assert.equal(filled.partner.surfaces.inflated.name, "rh.inflated");
+  assert.equal(filled.surfaces.curv.name, "lh.curv");
+  assert.equal(filled.partner.surfaces.curv.name, "rh.curv");
+  assert.equal(filled.scheme.name, "custom_wheel.csv");
+
+  const state = mergeInputs(emptyInputs(), filled);
+  assert.equal(hasBilateralRuns(state), true);
+  assert.equal(scientificHemisphere("prf", {}, state), "bi");
+  assert.deepEqual(missingInputs("prf", {}, state), []);
+  assert.deepEqual(missingInputs("rc", {}, state), []);
+  assert.match(missingInputs("cf", {}, state).join(", "), /single-hemisphere/);
+
+  const biSpec = displaySurfaceSpec(state);
+  assert.equal(biSpec.bilateral, true);
+  assert.equal(biSpec.mesh.name, "lh.inflated");
+  assert.equal(biSpec.partnerMesh.name, "rh.inflated");
+  assert.equal(biSpec.role, "inflated");
+  assert.equal(displaySurfaceSpec(state, "lh").bilateral, false);
+  assert.equal(displaySurfaceSpec(state, "lh").mesh.name, "lh.inflated");
+  assert.equal(displaySurfaceSpec(state, "rh").mesh.name, "rh.inflated");
+
+  assert.equal(previewHemisphereConflict("bi", file("lh.inflated"), file("rh.inflated")), null);
+  assert.equal(previewHemisphereConflict("bi", file("bi.inflated")), null);
+  assert.match(previewHemisphereConflict("bi", file("lh.inflated")), /bilateral/);
+  assert.match(previewHemisphereConflict("lh", file("lh.inflated"), file("rh.inflated")), /bilateral display surfaces/);
+
+  // Stray non-colour CSVs (e.g. exported Inspect time series) are ignored rather than breaking drops,
+  // and SamSrf_defaults.json coexists cleanly with a model JSON.
+  const mixedDrop = sortFiles([
+    "lh_uBars1.gii",
+    "aps_Bars.mat",
+    "pRF_Gaussian.json",
+    "SamSrf_defaults.json",
+    "bi_BiPRF_v1_timeseries.csv",
+    "events.csv",
+  ].map(file));
+  assert.deepEqual(mixedDrop.ignored, ["bi_BiPRF_v1_timeseries.csv", "events.csv"]);
+  assert.equal(mixedDrop.filled.model.name, "pRF_Gaussian.json");
+  assert.equal(mixedDrop.filled.scheme.name, "SamSrf_defaults.json");
+
+  // Mismatched bilateral ROI names are rejected.
+  assert.throws(() => sortFiles(["lh.V1.label", "rh.V2.label"].map(file)), /Bilateral ROI labels do not match/);
+
+  // Unpaired rh.curv is never attached to an lh-only mesh.
+  const lhOnlyWithExtraCurv = mergeInputs(emptyInputs(), sortFiles(["lh.inflated", "lh.curv", "rh.curv"].map(file)).filled);
+  const spec = displaySurfaceSpec(lhOnlyWithExtraCurv);
+  assert.equal(spec.mesh.name, "lh.inflated");
+  assert.equal(spec.partnerMesh, null);
+  assert.equal(spec.curv.name, "lh.curv");
+  assert.equal(spec.partnerCurv, null);
 });
 
 test("inputs can switch hemispheres one slot at a time, with Run blocked until consistent", () => {
