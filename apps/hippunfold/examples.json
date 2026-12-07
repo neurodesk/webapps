@@ -4,7 +4,9 @@
     "label": "OpenNeuro ds002168 T1w (sub-1425)",
     "description": "High-resolution 3T T1w structural MRI from OpenNeuro ds002168 (CC0).",
     "expectedResult": "Bilateral hippocampal subfields, native/unfolded GIFTI surfaces, morphometry maps, and regional volumes.",
-    "model": "t1w",
+    "parameters": {
+      "model": "t1w"
+    },
     "files": [
       {
         "role": "image",
@@ -20,7 +22,9 @@
     "label": "OpenNeuro ds002168 T2w (sub-1425)",
     "description": "High-resolution 3T T2w structural MRI from OpenNeuro ds002168 (CC0).",
     "expectedResult": "Bilateral hippocampal subfields, native/unfolded GIFTI surfaces, morphometry maps, and regional volumes.",
-    "model": "t2w",
+    "parameters": {
+      "model": "t2w"
+    },
     "files": [
       {
         "role": "image",

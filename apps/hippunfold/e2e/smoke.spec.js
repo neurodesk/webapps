@@ -267,6 +267,41 @@ test("overlay toggle updates both aria-pressed and NiiVue volume opacity without
   expect(pageErrors).toEqual([]);
 });
 
+test("importing multiple series opens the series picker, clears prior results, and loads the chosen series", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const makeTinyNifti = (name) => {
+      const buf = new ArrayBuffer(352 + 8);
+      const dv = new DataView(buf);
+      dv.setInt32(0, 348, true);
+      dv.setInt16(40, 3, true);
+      dv.setInt16(42, 2, true);
+      dv.setInt16(44, 2, true);
+      dv.setInt16(46, 2, true);
+      dv.setInt16(70, 2, true);
+      dv.setInt16(72, 8, true);
+      dv.setFloat32(80, 1, true);
+      dv.setFloat32(84, 1, true);
+      dv.setFloat32(88, 1, true);
+      dv.setFloat32(108, 352, true);
+      new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+      new Uint8Array(buf, 352, 8).fill(1);
+      return new File([buf], name);
+    };
+    const dt = new DataTransfer();
+    dt.items.add(makeTinyNifti("series_A_T1w.nii"));
+    dt.items.add(makeTinyNifti("series_B_T2w.nii"));
+    const input = document.getElementById("imageInput");
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await expect(page.locator("#seriesPickerField")).toBeVisible();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await page.locator("#seriesPicker").selectOption("1");
+  await expect(page.locator("#fileInfo")).toContainText("series_B_T2w.nii");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});
+
 test("@heavy full browser unfolding produces verified surfaces, subfields, and BIDS ZIP", async ({ page }) => {
   test.setTimeout(900_000);
   const pageErrors = [];

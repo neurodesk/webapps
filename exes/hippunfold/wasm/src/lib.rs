@@ -56,12 +56,20 @@ pub fn shape_inject(
 ) -> Result<Object, JsValue> {
     let pred = read_volume(pred_dseg_nii).map_err(err)?;
     let tpl_h = read_volume(tpl_hipp_nii).map_err(err)?;
-    let tpl_d = match tpl_dentate_nii {
-        Some(ref b) if include_dentate && !b.is_empty() => Some(read_volume(b).map_err(err)?),
-        _ => None,
+    let mut dentate_decode_warn: Option<String> = None;
+    let (tpl_d, run_dentate) = match tpl_dentate_nii {
+        Some(ref b) if include_dentate && !b.is_empty() => match read_volume(b) {
+            Ok(v) => (Some(v), true),
+            Err(e) => {
+                dentate_decode_warn = Some(format!("Dentate template decode failed ({e})"));
+                (None, false)
+            }
+        },
+        _ => (None, include_dentate),
     };
-    let out = run_shape_inject(&pred, &tpl_h, tpl_d.as_ref(), smoothing_factor, include_dentate)
+    let out = run_shape_inject(&pred, &tpl_h, tpl_d.as_ref(), smoothing_factor, run_dentate)
         .map_err(err)?;
+    let dentate_warning = dentate_decode_warn.or(out.dentate_warning);
 
     let hipp_bytes = write_volume(&out.hipp_dseg, NiftiDtype::U8, true).map_err(err)?;
 
@@ -73,7 +81,7 @@ pub fn shape_inject(
     } else {
         set_prop(&obj, "dentate_dseg", JsValue::NULL)?;
     }
-    if let Some(ref warn) = out.dentate_warning {
+    if let Some(ref warn) = dentate_warning {
         set_prop(&obj, "dentate_warning", JsValue::from_str(warn))?;
     } else {
         set_prop(&obj, "dentate_warning", JsValue::NULL)?;

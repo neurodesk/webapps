@@ -477,48 +477,41 @@ async function loadFiles(filesPromise, signal) {
     if (!rawFiles?.length) throw new Error("No files selected.");
 
     resetSeriesPicker();
-    let loadedFile;
-    const isNifti =
+    const isSingleNifti =
       rawFiles.length === 1 && /\.(nii|nii\.gz)$/i.test(rawFiles[0].name);
-    if (isNifti) {
-      loadedFile = rawFiles[0];
-    } else {
+    if (!isSingleNifti) {
       status("Converting DICOM files with dcm2niix…");
-      const files = await readImageFiles(rawFiles);
-      current.controller.signal.throwIfAborted();
-      const converted = await runDcm2niix(files, {
-        onLog: (m) => log.log(m),
-      });
-      current.controller.signal.throwIfAborted();
-      if (!converted?.length) throw new Error("dcm2niix produced no NIfTI volumes.");
-      if (converted.length > 1) {
-        convertedSeries = converted;
-        const picker = $("seriesPicker");
-        picker.innerHTML = "";
-        const placeholder = document.createElement("option");
-        placeholder.value = "";
-        placeholder.textContent = "Choose a converted structural series…";
-        placeholder.selected = true;
-        placeholder.disabled = true;
-        picker.append(placeholder);
-        converted.forEach((f, idx) => {
-          const opt = document.createElement("option");
-          opt.value = String(idx);
-          opt.textContent = f.name;
-          picker.append(opt);
-        });
-        $("seriesPickerField").hidden = false;
-        source = null;
-        clearLoadedResults();
-        $("fileInfo").hidden = true;
-        $("dropZone").classList.remove("has-files");
-        $("emptyState").hidden = false;
-        await showVolumeScene();
-        end(current, `${converted.length} DICOM series found — choose a series to unfold`);
-        return null;
-      }
-      loadedFile = converted[0];
     }
+    const converted = await readImageFiles(rawFiles, { signal: current.controller.signal });
+    current.controller.signal.throwIfAborted();
+    if (!converted?.length) throw new Error("No readable NIfTI or DICOM volumes found.");
+    if (converted.length > 1) {
+      convertedSeries = converted;
+      const picker = $("seriesPicker");
+      picker.innerHTML = "";
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choose a converted structural series…";
+      placeholder.selected = true;
+      placeholder.disabled = true;
+      picker.append(placeholder);
+      converted.forEach((f, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = f.name;
+        picker.append(opt);
+      });
+      $("seriesPickerField").hidden = false;
+      source = null;
+      clearLoadedResults();
+      $("fileInfo").hidden = true;
+      $("dropZone").classList.remove("has-files");
+      $("emptyState").hidden = false;
+      await showVolumeScene();
+      end(current, `${converted.length} series found — choose a series to unfold`);
+      return null;
+    }
+    const loadedFile = converted[0];
 
     if (!loadedFile.size) throw new Error("Selected image file is empty.");
     await loadedFile.arrayBuffer();
@@ -565,12 +558,13 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-    if (example.model && $("model").value !== "synthseg") {
-      $("model").value = example.model;
+    const exampleModel = example.parameters?.model ?? example.model;
+    if (exampleModel && $("model").value !== "synthseg") {
+      $("model").value = exampleModel;
       refreshControls();
     }
+    await loadFiles(Promise.resolve(files), signal);
+    assertCurrent();
   },
 });
 $("exampleControl").append(exampleControl);

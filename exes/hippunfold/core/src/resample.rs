@@ -588,17 +588,17 @@ mod tests {
 
     #[test]
     fn barycentric_fallback_scans_globally_when_closer_triangle_lies_outside_ring_8() {
-        // Target point at (0.0, 0.0):
-        // - Triangle 0 sits at diagonal corner (4.0, 4.0) inside ring 8 (distance ~5.657 mm)
-        // - Triangle 1 sits at (4.01, 0.0) just outside ring 8 (distance 4.01 mm < 5.657 mm)
+        // Target point at (0.0, 0.0) in cell (0, 0) with cell = 0.5 mm:
+        // - Triangle 0 sits at diagonal corner (4.0, 4.0) inside ring 8 (cell (8, 8), distance ~5.657 mm)
+        // - Triangle 1 sits at (4.51, 0.0) strictly outside ring 8 (cell (9, 0), distance 4.51 mm < 5.657 mm)
         let src = SurfaceMesh {
             points: vec![
                 [4.0, 4.0, 0.0],
                 [4.2, 4.0, 0.0],
                 [4.0, 4.2, 0.0],
-                [4.01, 0.0, 0.0],
-                [4.21, 0.0, 0.0],
-                [4.01, 0.2, 0.0],
+                [4.51, 0.0, 0.0],
+                [4.71, 0.0, 0.0],
+                [4.51, 0.2, 0.0],
             ],
             faces: vec![[0, 1, 2], [3, 4, 5]],
             metadata: BTreeMap::new(),
@@ -612,8 +612,8 @@ mod tests {
         assert_eq!(map.fallback_count, 1);
         assert_eq!(map.entries[0].0, [3, 4, 5], "expected closer triangle outside ring 8");
         assert!(
-            (map.max_fallback_dist - 4.01).abs() < 1e-6,
-            "expected fallback dist 4.01, got {}",
+            (map.max_fallback_dist - 4.51).abs() < 1e-6,
+            "expected fallback dist 4.51, got {}",
             map.max_fallback_dist
         );
     }
