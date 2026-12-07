@@ -36,10 +36,27 @@ $release = @(Get-ChildItem (Join-Path $work 'release') -Directory)
 if ($release.Count -ne 1) { throw "Expected one folder in $Archive" }
 $name = $release[0].Name
 
+function Invoke-WithRetry([string]$Description, [scriptblock]$Action, [int]$MaxAttempts = 5, [int]$BaseDelaySeconds = 5) {
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        try {
+            & $Action
+            return
+        } catch {
+            if ($attempt -eq $MaxAttempts) { throw }
+            $delay = $BaseDelaySeconds * $attempt
+            "$Description failed (attempt $attempt/$MaxAttempts): $($_.Exception.Message); retrying in $delay s"
+            if ($delay -gt 0) { Start-Sleep -Seconds $delay }
+        }
+    }
+}
+
 $installerPath = Join-Path $work 'vc_redist_2019.x64.exe'
-Invoke-WebRequest $pins.vc2019.url -OutFile $installerPath
-$installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($installerHash -ne $pins.vc2019.sha256) { throw 'Visual C++ 2019 installer SHA256 mismatch' }
+Invoke-WithRetry 'Download Visual C++ 2019 installer' {
+    if (Test-Path -LiteralPath $installerPath) { Remove-Item -LiteralPath $installerPath -Force }
+    Invoke-WebRequest -Uri $pins.vc2019.url -OutFile $installerPath -TimeoutSec 120
+    $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($installerHash -ne $pins.vc2019.sha256) { throw 'Visual C++ 2019 installer SHA256 mismatch' }
+}
 $vc2019 = (Get-Item $installerPath).VersionInfo.FileVersion
 if ($vc2019 -ne $pins.vc2019.version) { throw "Expected Visual C++ $($pins.vc2019.version), got $vc2019" }
 Copy-Item (Join-Path $PSScriptRoot 'clean-windows-self-check.ps1') $work
@@ -54,8 +71,10 @@ if ($service.Status -ne 'Running') {
 }
 docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}})'
 if ($LASTEXITCODE -ne 0) { throw 'The Docker daemon is not reachable' }
-docker pull $image
-if ($LASTEXITCODE -ne 0) { throw "docker pull $image failed" }
+Invoke-WithRetry "docker pull $image" {
+    docker pull $image
+    if ($LASTEXITCODE -ne 0) { throw "docker pull $image failed (exit $LASTEXITCODE)" }
+}
 
 function Invoke-Clean([string]$Title, [string]$Folder, [string[]]$Switches) {
     "=== $Title ($image)"
