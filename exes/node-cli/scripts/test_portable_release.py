@@ -735,5 +735,69 @@ class VisualCppRuntimeTests(unittest.TestCase):
             imports = portable_release.pe_imports(binding.read_bytes())
             self.assertTrue(imports & portable_release.VC_RUNTIME_DLLS, f"{binding} imports {sorted(imports)}")
 
+    @unittest.skipUnless(sys.platform == "win32", "clean Windows scripts run in pwsh on Windows")
+    def test_clean_windows_scripts_parse_and_retry_transient_failures(self):
+        scripts_dir = pathlib.Path(__file__).resolve().parent
+        verify = scripts_dir / "verify_clean_windows.ps1"
+        self_check = scripts_dir / "clean-windows-self-check.ps1"
+        driver = """
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+foreach ($path in @($env:VERIFY_SCRIPT, $env:SELF_CHECK_SCRIPT)) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+    if ($errors.Count -ne 0) {
+        throw "PowerShell parse errors in ${path}: $($errors -join '; ')"
+    }
+    if ($path -eq $env:VERIFY_SCRIPT) {
+        $retryAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-WithRetry'
+        }, $true)
+        if ($null -eq $retryAst) { throw 'Invoke-WithRetry was not found' }
+        Invoke-Expression $retryAst.Extent.Text
+    }
+}
+$calls = 0
+Invoke-WithRetry 'transient download' {
+    $script:calls++
+    if ($script:calls -lt 3) { throw 'The response ended prematurely. (ResponseEnded)' }
+} -MaxAttempts 4 -BaseDelaySeconds 0
+if ($calls -ne 3) { throw "Expected 3 attempts, got $calls" }
+
+$exhausted = 0
+$threw = $false
+try {
+    Invoke-WithRetry 'permanent failure' {
+        $script:exhausted++
+        throw 'permanent error'
+    } -MaxAttempts 3 -BaseDelaySeconds 0
+} catch {
+    $threw = $_.Exception.Message -eq 'permanent error'
+}
+if (-not $threw -or $exhausted -ne 3) {
+    throw "Expected rethrow after 3 attempts (threw=$threw, attempts=$exhausted)"
+}
+'PASS'
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            driver_path = pathlib.Path(temporary) / "driver.ps1"
+            driver_path.write_text(driver, encoding="utf8")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(driver_path)],
+                env={
+                    **os.environ,
+                    "VERIFY_SCRIPT": str(verify),
+                    "SELF_CHECK_SCRIPT": str(self_check),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+        self.assertIn("retrying in 0 s", result.stdout)
+        self.assertIn("PASS", result.stdout)
+
 if __name__ == "__main__":
     unittest.main()
