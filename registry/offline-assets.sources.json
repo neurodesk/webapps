@@ -9097,6 +9097,126 @@
         "sha256": "04388976a0e51b6e2c950ed63ab0470e9dcd55e20fa7494c2ccbfb76ccf315ef",
         "license": "CC0-1.0"
       }
+    ],
+    "aria-report": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_FLAIR.nii.gz",
+        "sha256": "ebc5e8ef726cdb3da8add78959a14759eb0937b4755725b920c3436a501bb41c",
+        "bytes": 5419859,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_FLAIR.nii.gz",
+        "sha256": "45afe4d17b8f571e63a549b9dad5e19977621a617bad32527f9bdbdecd623b93",
+        "bytes": 5210605,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_T2starw.nii.gz",
+        "sha256": "9a12b00b36f00b39b3b968c48e3bda37dd4b7a86d99e933ade3a3b68211ebb1d",
+        "bytes": 5062829,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_T2starw.nii.gz",
+        "sha256": "5ed733b883aa9e538df254eccdec1c0378f8574b881c27dcfd700d93293f75c1",
+        "bytes": 5165989,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-02_echo-4_T2starw.nii.gz",
+        "sha256": "a24a93ff7f0ed28cbcbe492e7b558c2097f00a1e55cfa448193ded40ae93d74d",
+        "bytes": 11955633,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_echo-4_T2starw.nii.gz",
+        "sha256": "fb7a554f0b979e2c66f09e91b2c18f48ed28f331f0923b89c70e0516a16c3152",
+        "bytes": 11367312,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_FLAIR.nii.gz",
+        "sha256": "cacd61f4249bb8968a53abe7463da22cb9b33346db672e4337ddac75455e196d",
+        "bytes": 5262291,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d16b3a04f7b7799420bbcd4ab3c7890b11d7f700/white-matter-lesions/examples/MSLesSeg_P57_T1_FLAIR.nii.gz",
+        "sha256": "179472456b8591364c0a1d4912d95c69e2b5743c87a9397aa9409fb58436f70c",
+        "bytes": 1827303,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold0.onnx",
+        "sha256": "f6ebe6d9eeadb29fe256af50dfd961bfa8d41649fbe3c3caa75a9e50b6de37d0",
+        "bytes": 18789635,
+        "kind": "model",
+        "license": "CC-BY-NC-SA-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold1.onnx",
+        "sha256": "c4bd2ca3760ab94a158d412b420745f64247e5a385044976587387be6ff521f6",
+        "bytes": 18789635,
+        "kind": "model",
+        "license": "CC-BY-NC-SA-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold2.onnx",
+        "sha256": "6e62cd3151601d1809d2509e72f8dacf3f501f8d7e3a0a7b71e0fd96d08bf94f",
+        "bytes": 18789635,
+        "kind": "model",
+        "license": "CC-BY-NC-SA-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold3.onnx",
+        "sha256": "cf187cc02cbbd2a47ebaf6e9576dc230ee47fcfd1572c91895467717198b54c4",
+        "bytes": 18789635,
+        "kind": "model",
+        "license": "CC-BY-NC-SA-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold4.onnx",
+        "sha256": "4285b00128a181de9650e92136371442be2e4ad3da0755fe825ddb7337863b52",
+        "bytes": 18789635,
+        "kind": "model",
+        "license": "CC-BY-NC-SA-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/synthstrip-browser.onnx",
+        "sha256": "dc9e11999b58d7949d77ddf1b2ed2910df66f8725c078a6b46ae08b8ebcc2800",
+        "bytes": 10296357,
+        "kind": "model",
+        "license": "Apache-2.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee0b2a1d563bec6821398d1ceaa0a474934d5013/white-matter-lesions/models/flames-fold0.onnx",
+        "sha256": "fe21c42078aa462091a5a553b7d2608bde0836647ab7866e1bad376744bcd0ec",
+        "bytes": 61642305,
+        "kind": "model",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1ab3106044c0b60d5f4636a1603b59f627239530/tumour-report/atlases/mni_icbm152_t1_brain.nii.gz",
+        "sha256": "1be621a123861858f4157055093f88fc387669fe35d286495afbe801a406f6e4",
+        "bytes": 5077119,
+        "kind": "model",
+        "license": "ICBM152 copyright notice of the Montreal Neurological Institute"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1ab3106044c0b60d5f4636a1603b59f627239530/tumour-report/atlases/mni_lateralisation.nii.gz",
+        "sha256": "09a3233d2570782c749b8eab94cc63ef0e8741b224149a03ad3692e392dcca3a",
+        "bytes": 243001,
+        "kind": "model",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1ab3106044c0b60d5f4636a1603b59f627239530/tumour-report/atlases/mni_lobes.nii.gz",
+        "sha256": "d00dbb3646191cf3258528d259690699d501f1acdd36ed6ab2fa380337f2384b",
+        "bytes": 297957,
+        "kind": "model",
+        "license": "BSD-2-Clause"
+      }
     ]
   },
   "exclusions": [],

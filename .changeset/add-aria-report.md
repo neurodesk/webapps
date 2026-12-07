@@ -1,0 +1,6 @@
+---
+"aria-report": minor
+"@neurodesk/aria-report": minor
+---
+
+Add ARIA Report (`aria-report`) and `@neurodesk/aria-report` for browser-local research monitoring and quantification of Amyloid-Related Imaging Abnormalities (ARIA-E on FLAIR and ARIA-H microhemorrhages and cortical superficial siderosis candidates on T2*-GRE/SWI): longitudinal Greedy rigid registration, SynthStrip brain masking, SHIVA-CMB v5 WebGPU/WASM 3D ResUnet microbleed segmentation (CC BY-NC-SA 4.0 weights), optional FLAMeS white-matter lesion filtering, MNI ICBM152 lobe localization, FDA US Prescribing Information Table 5 (Leqembi / Kisunla) and Barkhof ARIA-E Grand Total Score (BGTS) interactive review, and synchronized pseudonymous JSON, Markdown, TSV, and NIfTI exports.

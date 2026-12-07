@@ -1,0 +1,46 @@
+{
+  "name": "@neurodesk/aria-report",
+  "version": "0.1.20261207",
+  "description": "Open-source ARIA-E and ARIA-H MRI monitoring, SHIVA-CMB microbleed segmentation, longitudinal FLAIR change detection, and FDA/Barkhof grading for browsers and Node.js",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./grade": "./src/grade.js",
+    "./normalise": "./src/normalise.js",
+    "./longitudinal": "./src/longitudinal.js",
+    "./microbleeds": "./src/microbleeds.js",
+    "./siderosis": "./src/siderosis.js",
+    "./location": "./src/location.js",
+    "./results": "./src/results.js",
+    "./assets": "./src/assets.js",
+    "./manifest": "./model.manifest.json"
+  },
+  "files": [
+    "src",
+    "model.manifest.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js"
+  },
+  "dependencies": {
+    "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/synthsr": "workspace:*",
+    "@neurodesk/synthstrip": "workspace:*",
+    "@neurodesk/tumour-report": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/white-matter-lesions": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/aria-report"
+  }
+}

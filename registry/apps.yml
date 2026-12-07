@@ -2387,3 +2387,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: aria-report
+    path: aria-report
+    catalog: neuro
+    title: ARIA Report
+    description: ARIA-E and ARIA-H monitoring on FLAIR and T2*/SWI MRI.
+    categories: [segmentation, lesion-mapping]
+    keywords: [ARIA, ARIA-E, ARIA-H, amyloid, Alzheimer, microhemorrhage, microbleed, superficial siderosis, FLAIR, SWI, T2star, SHIVA-CMB, FLAMeS, Barkhof]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/aria-report.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

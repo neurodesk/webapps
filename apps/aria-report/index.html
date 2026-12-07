@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ARIA Report — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input scans</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" data-appends multiple aria-label="Choose follow-up and baseline FLAIR or T2*/SWI NIfTI or DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop FLAIR and T2*/SWI scans (NIfTI or DICOM)</span>
+          </label>
+          <div id="fileRoles" hidden></div>
+          <button id="clearFilesButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear scans</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="analysisSection" open>
+        <summary class="nd-section-title">ARIA analysis</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="referenceLabel">Grading scale
+              <span class="nd-info-icon" tabindex="0" aria-label="About the ARIA grading reference">i<span class="nd-info-tooltip">Applies FDA US Prescribing Information Table 5 radiographic severity rules (Leqembi or Kisunla). Thresholds are identical; Kisunla counts new focal superficial siderosis areas when longitudinal.</span></span>
+            </label>
+            <select id="referenceLabel">
+              <option value="leqembi">FDA Table 5 (Leqembi)</option>
+              <option value="kisunla">FDA Table 5 (Kisunla)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Options</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="cmbFolds">SHIVA-CMB ensemble
+                  <span class="nd-info-icon" tabindex="0" aria-label="About SHIVA-CMB ensemble folds">i<span class="nd-info-tooltip">Number of SHIVA-CMB v5 3D ResUnet folds averaged for microhemorrhage detection (CC BY-NC-SA 4.0, research use only). One fold is fastest; five folds is the full ensemble.</span></span>
+                </label>
+                <select id="cmbFolds">
+                  <option value="1">1 fold (fast)</option>
+                  <option value="3">3 folds</option>
+                  <option value="5">5 folds (full ensemble)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="cmbThreshold">Microbleed threshold
+                  <span class="nd-info-icon" tabindex="0" aria-label="About microbleed probability threshold">i<span class="nd-info-tooltip">SHIVA-CMB probability threshold (default 0.50; publication also evaluated 0.40 for higher sensitivity).</span></span>
+                </label>
+                <input id="cmbThreshold" type="number" min="0.1" max="0.95" step="0.05" value="0.50" />
+              </div>
+              <div class="nd-field">
+                <label for="ariaEZThreshold">FLAIR change Z threshold
+                  <span class="nd-info-icon" tabindex="0" aria-label="About longitudinal FLAIR change threshold">i<span class="nd-info-tooltip">Robust Z-score threshold for positive follow-up minus baseline FLAIR intensity change inside the joint brain mask.</span></span>
+                </label>
+                <input id="ariaEZThreshold" type="number" min="1.5" max="5.0" step="0.25" value="2.50" />
+              </div>
+              <label class="nd-check"><input id="useFlamesWmh" type="checkbox" /> FLAMeS white-matter lesion filter
+                <span class="nd-info-icon" tabindex="0" aria-label="About FLAMeS white-matter lesion filter">i<span class="nd-info-tooltip">Optional FLAMeS model (trained on MS lesions, not ARIA-E). Off by default; filters chronic WMH longitudinally or overlays single-timepoint FLAIR WMH.</span></span>
+              </label>
+              <label class="nd-check"><input id="computeMniLocation" type="checkbox" checked /> MNI lobe localization
+                <span class="nd-info-icon" tabindex="0" aria-label="About MNI lobe localization">i<span class="nd-info-tooltip">Registers follow-up anatomy to MNI ICBM152 2009a with Greedy affine NMI to label hemisphere and cortical lobe for each finding.</span></span>
+              </label>
+              <div class="nd-field">
+                <label for="backend">Processing</label>
+                <select id="backend">
+                  <option value="auto">Automatic</option>
+                  <option value="wasm">CPU</option>
+                </select>
+                <p class="nd-hint">Automatic uses WebGPU when hardware limits allow.</p>
+              </div>
+            </div>
+          </details>
+
+          <p id="modeHint" class="nd-hint">Load follow-up FLAIR and/or T2*-GRE/SWI scans.</p>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run ARIA analysis</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <p id="resultNotice" class="nd-message info" hidden></p>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop FLAIR or T2*/SWI scans anywhere, or choose an example.</p>
+        <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
+        <section id="resultsReport" class="nd-viewer-report" aria-label="ARIA Report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Images are processed locally in this browser and are never uploaded. Neural network weights (SHIVA-CMB v5, SynthStrip, optional FLAMeS) and MNI atlases are downloaded from Hugging Face, verified against pinned SHA-256 checksums, and cached locally. Exported reports use pseudonymous filenames and omit DICOM patient identifiers.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
