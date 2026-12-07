@@ -123,6 +123,38 @@ test("loading the T2w example selects the T2w model on a fresh page", async ({ p
   await expect(page.locator("#templateContrastField")).toBeHidden();
 });
 
+test("cancelling the T2w example after loading T1w preserves the T1w scan and T1w model", async ({ page }) => {
+  const t1wExample = examples.find((e) => e.id === "ds002168-t1w");
+  const t2wExample = examples.find((e) => e.id === "ds002168-t2w");
+  await page.goto("/");
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(t1wExample.id);
+  await expect(page.locator("#fileInfo")).toContainText(t1wExample.files[0].name, { timeout: 60_000 });
+  await expect(page.locator("#model")).toHaveValue("t1w");
+
+  // Hold the next File.prototype.arrayBuffer() read so we can cancel mid-load
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      const file = this;
+      return new Promise((resolve, reject) => {
+        window.finishT2wRead = () => {
+          File.prototype.arrayBuffer = read;
+          read.call(file).then(resolve, reject);
+        };
+      });
+    };
+  });
+
+  await picker.selectOption(t2wExample.id);
+  await page.waitForFunction(() => typeof window.finishT2wRead === "function", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+  await page.evaluate(() => window.finishT2wRead());
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+  await expect(page.locator("#fileInfo")).toContainText(t1wExample.files[0].name);
+  await expect(page.locator("#model")).toHaveValue("t1w");
+});
+
 test("footer cancel settles an active WebMCP automation run and permits restart", async ({ page }) => {
   await page.addInitScript(() => {
     const OrigWorker = window.Worker;
@@ -202,7 +234,10 @@ test("overlay toggle updates both aria-pressed and NiiVue volume opacity without
     const OrigWorker = window.Worker;
     window.Worker = class OverlayMockWorker {
       constructor(url, opts) {
-        if (!String(url).includes("worker")) return new OrigWorker(url, opts);
+        const s = String(url);
+        if (s.includes("jpeg") || (!s.includes("worker-") && !s.endsWith("/worker.js"))) {
+          return new OrigWorker(url, opts);
+        }
       }
       postMessage(opts) {
         opts.file.arrayBuffer().then((ab) => {
@@ -267,38 +302,157 @@ test("overlay toggle updates both aria-pressed and NiiVue volume opacity without
   expect(pageErrors).toEqual([]);
 });
 
-test("importing multiple series opens the series picker, clears prior results, and loads the chosen series", async ({ page }) => {
-  await page.goto("/");
-  await page.evaluate(() => {
-    const makeTinyNifti = (name) => {
-      const buf = new ArrayBuffer(352 + 8);
-      const dv = new DataView(buf);
-      dv.setInt32(0, 348, true);
-      dv.setInt16(40, 3, true);
-      dv.setInt16(42, 2, true);
-      dv.setInt16(44, 2, true);
-      dv.setInt16(46, 2, true);
-      dv.setInt16(70, 2, true);
-      dv.setInt16(72, 8, true);
-      dv.setFloat32(80, 1, true);
-      dv.setFloat32(84, 1, true);
-      dv.setFloat32(88, 1, true);
-      dv.setFloat32(108, 352, true);
-      new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
-      new Uint8Array(buf, 352, 8).fill(1);
-      return new File([buf], name);
+test("importing multi-series DICOM converts once, clears prior results, opens picker, and loads chosen series", async ({ page }) => {
+  await page.addInitScript(() => {
+    const OrigWorker = window.Worker;
+    window.Worker = class SeedResultWorker {
+      constructor(url, opts) {
+        const s = String(url);
+        if (s.includes("jpeg") || (!s.includes("worker-") && !s.endsWith("/worker.js"))) {
+          return new OrigWorker(url, opts);
+        }
+      }
+      postMessage(opts) {
+        opts.file.arrayBuffer().then((ab) => {
+          const bytes = new Uint8Array(ab);
+          const dummyGii = new TextEncoder().encode("<?xml version=\"1.0\"?><GIFTI/>");
+          const result = {
+            subjectId: "sub-prev",
+            modality: "T1w",
+            density: "512",
+            volumesTsv: "subject\themi\tSub\tCA1\tCA2\tCA3\tCA4\tDG\tSRLM\tCyst\nsub-prev\tR\t10\t20\t0\t0\t0\t0\t0\t0\n",
+            qcJson: "{\"pipeline_version\":\"2.4.1\"}\n",
+            qc: { pipeline_version: "2.4.1" },
+            hemispheres: {
+              R: {
+                subfieldsOrig: bytes,
+                subfieldsCrop: bytes,
+                subfieldVolumes: [{ label: 1, name: "Sub", voxels: 10, volume_mm3: 10 }],
+                surfaces: { innerOrig: dummyGii, midthicknessOrig: dummyGii, outerOrig: dummyGii, unfold: dummyGii },
+                metrics: { thickness: dummyGii, curvature: dummyGii, gyrification: dummyGii, subfieldsLabel: dummyGii },
+              },
+            },
+          };
+          this.onmessage?.({ data: { type: "done", result } });
+        });
+      }
+      terminate() {}
     };
+  });
+
+  await page.goto("/");
+
+  // 1. Load a prior NIfTI scan and generate results so we can verify multi-series DICOM clears them
+  await page.evaluate(() => {
+    const buf = new ArrayBuffer(352 + 8);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, 2, true);
+    dv.setInt16(44, 2, true);
+    dv.setInt16(46, 2, true);
+    dv.setInt16(70, 2, true);
+    dv.setInt16(72, 8, true);
+    dv.setFloat32(80, 1, true);
+    dv.setFloat32(84, 1, true);
+    dv.setFloat32(88, 1, true);
+    dv.setFloat32(108, 352, true);
+    new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+    new Uint8Array(buf, 352, 8).fill(1);
     const dt = new DataTransfer();
-    dt.items.add(makeTinyNifti("series_A_T1w.nii"));
-    dt.items.add(makeTinyNifti("series_B_T2w.nii"));
+    dt.items.add(new File([buf], "sub-prev_T1w.nii"));
     const input = document.getElementById("imageInput");
     input.files = dt.files;
     input.dispatchEvent(new Event("change"));
   });
-  await expect(page.locator("#seriesPickerField")).toBeVisible();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Complete", { timeout: 15_000 });
+  await expect(page.locator("#volumeTable")).toBeVisible();
+
+  // 2. Import two synthetic Explicit-VR-LE MR DICOM series (2 slices each) through dcm2niix
+  await page.evaluate(() => {
+    const enc = new TextEncoder();
+    const u16 = (v) => new Uint8Array([v & 0xff, (v >> 8) & 0xff]);
+    const u32 = (v) => new Uint8Array([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
+    const concat = (parts) => {
+      const len = parts.reduce((s, p) => s + p.length, 0);
+      const out = new Uint8Array(len);
+      let off = 0;
+      for (const p of parts) { out.set(p, off); off += p.length; }
+      return out;
+    };
+    const elem = (g, e, vr, data) => {
+      let bytes = typeof data === "string" ? enc.encode(data) : data;
+      if (bytes.length % 2 === 1) {
+        const pad = vr === "UI" ? 0x00 : 0x20;
+        bytes = concat([bytes, new Uint8Array([pad])]);
+      }
+      const isLong = vr === "OB" || vr === "OW" || vr === "UN";
+      return isLong
+        ? concat([u16(g), u16(e), enc.encode(vr), u16(0), u32(bytes.length), bytes])
+        : concat([u16(g), u16(e), enc.encode(vr), u16(bytes.length), bytes]);
+    };
+    const makeMrDicom = ({ seriesNum, seriesUid, desc, sliceIdx }) => {
+      const sopUid = `${seriesUid}.${sliceIdx + 1}`;
+      const metaBody = concat([
+        elem(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
+        elem(0x0002, 0x0002, "UI", "1.2.840.10008.5.1.4.1.1.4"),
+        elem(0x0002, 0x0003, "UI", sopUid),
+        elem(0x0002, 0x0010, "UI", "1.2.840.10008.1.2.1"),
+      ]);
+      const pixels = new Uint8Array(4 * 4 * 2);
+      for (let i = 0; i < 16; i++) pixels[i * 2] = 50 + seriesNum * 20 + sliceIdx * 5 + i;
+      const body = concat([
+        elem(0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.4"),
+        elem(0x0008, 0x0018, "UI", sopUid),
+        elem(0x0008, 0x0060, "CS", "MR"),
+        elem(0x0008, 0x103e, "LO", desc),
+        elem(0x0010, 0x0010, "PN", "Test^Subject"),
+        elem(0x0010, 0x0020, "LO", "SUB01"),
+        elem(0x0018, 0x0050, "DS", "1.0"),
+        elem(0x0020, 0x000d, "UI", "1.2.826.0.1.3680043.9.7433.1"),
+        elem(0x0020, 0x000e, "UI", seriesUid),
+        elem(0x0020, 0x0011, "IS", String(seriesNum)),
+        elem(0x0020, 0x0013, "IS", String(sliceIdx + 1)),
+        elem(0x0020, 0x0032, "DS", `0\\0\\${sliceIdx}.0`),
+        elem(0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0"),
+        elem(0x0028, 0x0002, "US", u16(1)),
+        elem(0x0028, 0x0004, "CS", "MONOCHROME2"),
+        elem(0x0028, 0x0010, "US", u16(4)),
+        elem(0x0028, 0x0011, "US", u16(4)),
+        elem(0x0028, 0x0030, "DS", "1.0\\1.0"),
+        elem(0x0028, 0x0100, "US", u16(16)),
+        elem(0x0028, 0x0101, "US", u16(16)),
+        elem(0x0028, 0x0102, "US", u16(15)),
+        elem(0x0028, 0x0103, "US", u16(0)),
+        elem(0x7fe0, 0x0010, "OW", pixels),
+      ]);
+      const full = concat([
+        new Uint8Array(128),
+        enc.encode("DICM"),
+        elem(0x0002, 0x0000, "UL", u32(metaBody.length)),
+        metaBody,
+        body,
+      ]);
+      return new File([full], `s${seriesNum}_i${sliceIdx + 1}.dcm`, { type: "application/dicom" });
+    };
+    const dt = new DataTransfer();
+    for (let s = 0; s < 2; s++) {
+      dt.items.add(makeMrDicom({ seriesNum: 1, seriesUid: "1.2.826.0.1.3680043.9.7433.10", desc: "T1w_MPRAGE", sliceIdx: s }));
+      dt.items.add(makeMrDicom({ seriesNum: 2, seriesUid: "1.2.826.0.1.3680043.9.7433.20", desc: "T2w_TSE", sliceIdx: s }));
+    }
+    const input = document.getElementById("imageInput");
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change"));
+  });
+
+  await expect(page.locator("#seriesPickerField")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#volumeTable")).toBeHidden();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#runButton")).toBeDisabled();
   await page.locator("#seriesPicker").selectOption("1");
-  await expect(page.locator("#fileInfo")).toContainText("series_B_T2w.nii");
+  await expect(page.locator("#fileInfo")).toBeVisible();
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 

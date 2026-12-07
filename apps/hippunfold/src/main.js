@@ -438,8 +438,11 @@ function clearLoadedResults() {
   $("outputSection").open = false;
 }
 
-async function selectSourceFile(loadedFile) {
+async function selectSourceFile(loadedFile, { exampleModel = null } = {}) {
   source = loadedFile;
+  if (exampleModel && $("model").value !== "synthseg") {
+    $("model").value = exampleModel;
+  }
   clearLoadedResults();
   $("fileInfo").hidden = false;
   $("fileInfo").textContent = source.name;
@@ -466,7 +469,7 @@ $("seriesPicker").addEventListener("change", async () => {
   }
 });
 
-async function loadFiles(filesPromise, signal) {
+async function loadFiles(filesPromise, signal, { exampleModel = null } = {}) {
   if (job) throw new Error("Another task is running. Cancel or wait before loading a new scan.");
   const current = begin("load", "Loading image…");
   const abort = () => current.controller.abort();
@@ -480,7 +483,7 @@ async function loadFiles(filesPromise, signal) {
     const isSingleNifti =
       rawFiles.length === 1 && /\.(nii|nii\.gz)$/i.test(rawFiles[0].name);
     if (!isSingleNifti) {
-      status("Converting DICOM files with dcm2niix…");
+      status("Reading image files…");
     }
     const converted = await readImageFiles(rawFiles, { signal: current.controller.signal });
     current.controller.signal.throwIfAborted();
@@ -517,7 +520,7 @@ async function loadFiles(filesPromise, signal) {
     await loadedFile.arrayBuffer();
     current.controller.signal.throwIfAborted();
 
-    await selectSourceFile(loadedFile);
+    await selectSourceFile(loadedFile, { exampleModel });
     end(current, `${source.name} loaded`);
     return source;
   } catch (error) {
@@ -558,12 +561,9 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    const exampleModel = example.parameters?.model ?? example.model;
-    if (exampleModel && $("model").value !== "synthseg") {
-      $("model").value = exampleModel;
-      refreshControls();
-    }
-    await loadFiles(Promise.resolve(files), signal);
+    await loadFiles(Promise.resolve(files), signal, {
+      exampleModel: example.parameters?.model ?? null,
+    });
     assertCurrent();
   },
 });
