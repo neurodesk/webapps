@@ -1,0 +1,34 @@
+[
+  {
+    "id": "ds002168-t1w",
+    "label": "OpenNeuro ds002168 T1w (sub-1425)",
+    "description": "High-resolution 3T T1w structural MRI from OpenNeuro ds002168 (CC0).",
+    "expectedResult": "Bilateral hippocampal subfields, native/unfolded GIFTI surfaces, morphometry maps, and regional volumes.",
+    "model": "t1w",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-1425_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/examples/sub-1425_T1w.nii.gz",
+        "sha256": "4d969bd73c794c80924d5ab7a27452fe7f177f200e1992fb442507ba30e33e16",
+        "bytes": 11030266
+      }
+    ]
+  },
+  {
+    "id": "ds002168-t2w",
+    "label": "OpenNeuro ds002168 T2w (sub-1425)",
+    "description": "High-resolution 3T T2w structural MRI from OpenNeuro ds002168 (CC0).",
+    "expectedResult": "Bilateral hippocampal subfields, native/unfolded GIFTI surfaces, morphometry maps, and regional volumes.",
+    "model": "t2w",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-1425_T2w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/examples/sub-1425_T2w.nii.gz",
+        "sha256": "d87265ff112ff1ff9db8cb9c32cc63c3839e5eb445db224b2d6a4c1c5a6ba803",
+        "bytes": 12049877
+      }
+    ]
+  }
+]

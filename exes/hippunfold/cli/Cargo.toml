@@ -1,0 +1,11 @@
+[package]
+name = "hippunfold-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native parity-test CLI harness for hippunfold-core"
+
+[dependencies]
+hippunfold-core = { path = "../core" }
+serde_json = "1"

@@ -44,6 +44,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/elastix': 'elastix',
   '@neurodesk/fireants': 'fireants',
   '@neurodesk/greedy': 'greedy',
+  '@neurodesk/hippunfold': 'hippunfold',
   '@neurodesk/histo2mri': 'histo2mri',
   '@neurodesk/hmc': 'hmc',
   '@neurodesk/lcmodel': 'lcmodel',

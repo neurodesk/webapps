@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 2,
+  "app": "hippunfold",
+  "title": "HippUnfold",
+  "description": "Unfold the hippocampus and dentate gyrus into native and flat surfaces, morphometry, and subfields.",
+  "defaultOperation": "unfold",
+  "operations": {
+    "unfold": {
+      "title": "Unfold hippocampus",
+      "description": "Generate hippocampal subfield volumes, inner/midthickness/outer native and unfolded GIFTI surfaces, morphometry maps, and regional volume tables.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "One structural MRI volume (T1w, T2w, or other contrast)",
+          "source": "files",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "t1w",
+            "t2w",
+            "synthseg"
+          ],
+          "default": "t1w",
+          "description": "Tissue segmentation model (T1w, T2w, or contrast-agnostic SynthSeg)"
+        },
+        "templateContrast": {
+          "type": "string",
+          "enum": [
+            "T1w",
+            "T2w"
+          ],
+          "default": "T1w",
+          "description": "CITI168 template contrast used for initial registration when model is synthseg"
+        },
+        "hemispheres": {
+          "type": "string",
+          "enum": [
+            "both",
+            "L",
+            "R"
+          ],
+          "default": "both",
+          "description": "Hemispheres to unfold"
+        },
+        "density": {
+          "type": "string",
+          "enum": [
+            "512",
+            "2k",
+            "8k",
+            "18k"
+          ],
+          "default": "8k",
+          "description": "Output surface mesh vertex density"
+        },
+        "folds": {
+          "type": "integer",
+          "enum": [
+            1,
+            5
+          ],
+          "default": 1,
+          "description": "Single best fold (fast) or 5-fold nnU-Net ensemble"
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "webgpu",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Requested ONNX inference backend; WebGPU falls back to WASM CPU"
+        },
+        "runN4": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply N4 bias field correction before registration"
+        },
+        "shapeInjection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply template shape injection to regularize tissue topology"
+        },
+        "unfoldReg": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply 2D unfolded SyN registration to the multihist7sgi atlas"
+        },
+        "includeDentate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also reconstruct dentate gyrus surfaces"
+        }
+      },
+      "artifacts": {
+        "subfields": {
+          "type": "neuro:mask",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 2,
+          "space": "native"
+        },
+        "surfaces": {
+          "type": "neuro:surface",
+          "mediaType": "application/x-gifti",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "volumes": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "qc": {
+          "type": "neuro:report",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

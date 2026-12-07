@@ -1237,6 +1237,49 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/hippunfold:
+    dependencies:
+      '@neurodesk/hippunfold':
+        specifier: workspace:*
+        version: link:../../packages/hippunfold
+      '@neurodesk/hmc-registration':
+        specifier: workspace:*
+        version: link:../../packages/hmc-registration
+      '@neurodesk/laynii':
+        specifier: workspace:*
+        version: link:../../packages/laynii
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../../packages/n4
+      '@neurodesk/niftyreg':
+        specifier: workspace:*
+        version: link:../../packages/niftyreg
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.33
+        version: 1.0.0-rc.33
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/histo2mri:
     dependencies:
       '@neurodesk/greedy':
@@ -2830,6 +2873,24 @@ importers:
 
   packages/greedy: {}
 
+  packages/hippunfold:
+    dependencies:
+      '@neurodesk/hmc-registration':
+        specifier: workspace:*
+        version: link:../hmc-registration
+      '@neurodesk/laynii':
+        specifier: workspace:*
+        version: link:../laynii
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../n4
+      '@neurodesk/niftyreg':
+        specifier: workspace:*
+        version: link:../niftyreg
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+
   packages/histo2mri:
     dependencies:
       '@neurodesk/greedy':
@@ -2986,6 +3047,8 @@ importers:
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
   packages/neuromorph: {}
+
+  packages/niftyreg: {}
 
   packages/nii2tvx: {}
 
@@ -12895,7 +12958,7 @@ snapshots:
       '@lukeed/uuid': 2.0.1
       '@ungap/structured-clone': 1.3.3
       array-equal: 1.0.2
-      fflate: 0.8.2
+      fflate: 0.8.3
       gl-matrix: 3.4.4
       nifti-reader-js: 0.8.0
       zarrita: 0.5.4
