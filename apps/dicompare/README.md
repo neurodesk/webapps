@@ -61,12 +61,12 @@ dicompare provides reusable JavaScript modules for adding DICOM protocol validat
 ### Quick start
 
 ```js
-import { DicompareController } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareController.js';
-import { DicompareReportRenderer } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareReportRenderer.js';
+import { DicompareController } from 'https://astewartau.github.io/dicompare-web/embed/DicompareController.js';
+import { DicompareReportRenderer } from 'https://astewartau.github.io/dicompare-web/embed/DicompareReportRenderer.js';
 
 // 1. Create controller with your schema
 const controller = new DicompareController({
-  schemaUrl: 'https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json',
+  schemaUrl: 'https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json',
   updateOutput: (msg) => console.log(msg)
 });
 
@@ -92,9 +92,44 @@ const printWindow = window.open('', '_blank');
 printWindow.document.write(printHtml);
 ```
 
+### Checking only some acquisitions
+
+`runValidation()` checks every acquisition in the files. To check only some, either pass a filter:
+
+```js
+// A list of protocol names, or a predicate (acquisition) => boolean
+const results = await controller.runValidation(onProgress, {
+  acquisitions: (acq) => acq.protocolName.includes('QSM')
+});
+```
+
+or analyze and validate in two steps, choosing in between:
+
+```js
+const acquisitions = await controller.analyze(fileInput.files, onProgress);
+const chosen = acquisitions.filter((acq) => acq.protocolName.includes('QSM'));
+const { complianceResults, schema } = await controller.validate(chosen, { onProgress });
+renderer.render(container, { acquisitions: chosen, complianceResults, schema });
+```
+
+### Controller API
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `new DicompareController({ schemaUrl?, workerUrl?, updateOutput? })` | | `schemaUrl` is needed unless every `validate()` call passes its own `schema`. `workerUrl` defaults to the worker next to the module. |
+| `retainDicomFiles(files)` | `Promise<void>` | Keep DICOM files for later analysis. |
+| `retainGradientFiles(files)` | `Promise<void>` | (Optional) Keep `.dvs` / `.bvec` / `.bval` files; attached to the acquisitions during analysis. |
+| `analyze(files?, onProgress?)` | `Promise<Acquisition[]>` | Analyze the files (or the retained ones if `files` is omitted) into acquisitions, each with a `protocolName`. Starts the worker if needed. |
+| `validate(acquisitions, { schema?, schemaAcquisitionIndex?, onProgress? })` | `Promise<{ complianceResults, schema }>` | Validate the given acquisitions. `schema` is an object or JSON string (default: the one at `schemaUrl`); `schemaAcquisitionIndex` picks the schema acquisition to check against (default `0`). One `complianceResults` entry per acquisition, in order. |
+| `runValidation(onProgress?, { acquisitions?, schema?, schemaAcquisitionIndex? })` | `Promise<{ acquisitions, complianceResults, schema }>` | `analyze()` then `validate()`. `acquisitions` filters by protocol name list or predicate; the returned `acquisitions` are the checked ones. |
+| `loadSchema()` | `Promise<Object>` | The parsed schema at `schemaUrl` (cached). |
+| `getVersions(onProgress?)` | `Promise<{ python, dicompare }>` | Python and dicompare versions in the worker. Starts the worker if needed. |
+| `ensureInitialized(onProgress?)` | `Promise<void>` | Start the worker and load Pyodide and dicompare ahead of time. |
+| `hasFiles()`, `hasCachedResults()`, `getCachedResults()`, `clearFiles()`, `terminate()` | | Retained-file and cache helpers, and worker shutdown. |
+
 ### Embed files
 
-All files are served from `https://webapps.neurodesk.org/dicompare/embed/`:
+All files are served from `https://astewartau.github.io/dicompare-web/embed/`:
 
 | File | Description |
 |------|-------------|
@@ -105,11 +140,11 @@ All files are served from `https://webapps.neurodesk.org/dicompare/embed/`:
 
 ### Available schemas
 
-Schemas from the [dicompare schema library](https://webapps.neurodesk.org/dicompare) are served at `https://webapps.neurodesk.org/dicompare/schemas/`. See [`public/schemas/index.json`](public/schemas/index.json) for the full list. Examples:
+Schemas from the [dicompare schema library](https://webapps.neurodesk.org/dicompare) are served at `https://astewartau.github.io/dicompare-web/schemas/`. See [`public/schemas/index.json`](public/schemas/index.json) for the full list. Examples:
 
-- `https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json`
-- `https://webapps.neurodesk.org/dicompare/schemas/SeedSeg_Prostate_T1w_v1.0.json`
-- `https://webapps.neurodesk.org/dicompare/schemas/hcp_schema.json`
+- `https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json`
+- `https://astewartau.github.io/dicompare-web/schemas/SeedSeg_Prostate_T1w_v1.0.json`
+- `https://astewartau.github.io/dicompare-web/schemas/hcp_schema.json`
 
 Authoring or reviewing a schema for the library? See the
 [schema authoring best practices](docs/schema-best-practices.md).

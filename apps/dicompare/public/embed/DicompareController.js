@@ -5,10 +5,10 @@
  * See: https://github.com/neurodesk/webapps/tree/main/apps/dicompare
  *
  * Usage:
- *   import { DicompareController } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareController.js';
+ *   import { DicompareController } from 'https://astewartau.github.io/dicompare-web/embed/DicompareController.js';
  *
  *   const controller = new DicompareController({
- *     schemaUrl: 'https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json',
+ *     schemaUrl: 'https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json',
  *     updateOutput: (msg) => console.log(msg)
  *   });
  *
@@ -19,6 +19,11 @@
  *   const results = await controller.runValidation((p) => {
  *     console.log(`${p.percentage}% - ${p.currentOperation}`);
  *   });
+ *
+ *   // Or in two steps, checking only some acquisitions
+ *   const acquisitions = await controller.analyze(fileInput.files);
+ *   const qsm = acquisitions.filter(a => a.protocolName.includes('QSM'));
+ *   const { complianceResults, schema } = await controller.validate(qsm);
  */
 
 // The worker sits next to this module, wherever it is hosted.
@@ -27,16 +32,13 @@ const DEFAULT_WORKER_URL = new URL('./dicompare-worker.js', import.meta.url).hre
 export class DicompareController {
   /**
    * @param {Object} options
-   * @param {string} options.schemaUrl - URL or path to the dicompare schema JSON
+   * @param {string} [options.schemaUrl] - URL or path to the dicompare schema JSON.
+   *   Required unless every validate() call passes its own schema.
    * @param {string} [options.workerUrl] - URL to dicompare-worker.js (default: next to this module)
    * @param {function} [options.updateOutput] - Callback for status messages
    */
   constructor(options = {}) {
-    if (!options.schemaUrl) {
-      throw new Error('DicompareController requires a schemaUrl option');
-    }
-
-    this.schemaUrl = options.schemaUrl;
+    this.schemaUrl = options.schemaUrl || null;
     this.workerUrl = options.workerUrl || DEFAULT_WORKER_URL;
     this.updateOutput = options.updateOutput || console.log;
 
@@ -58,6 +60,11 @@ export class DicompareController {
 
     // Bundled schema content (loaded on first use)
     this.schemaContent = null;
+    // Parsed schema of the last runValidation()
+    this.schema = null;
+
+    // { python, dicompare } once the worker has initialized
+    this.versions = null;
   }
 
   /**
@@ -171,8 +178,22 @@ export class DicompareController {
         throw err;
       });
     }
-    await this.initializationPromise;
+    const versions = await this.initializationPromise;
+    this.versions = {
+      python: versions?.pyodide ?? null,
+      dicompare: versions?.dicompare ?? null
+    };
     this.initialized = true;
+  }
+
+  /**
+   * Python and dicompare versions running in the worker. Initializes the
+   * worker first if needed.
+   * @returns {Promise<{ python: string, dicompare: string }>}
+   */
+  async getVersions(onProgress) {
+    await this.ensureInitialized(onProgress);
+    return { ...this.versions };
   }
 
   /**
@@ -191,14 +212,25 @@ export class DicompareController {
     return {
       acquisitions: this.acquisitions,
       complianceResults: this.complianceResults,
-      schema: this.schemaContent ? JSON.parse(this.schemaContent) : null
+      schema: this.schema
     };
   }
 
   // --- Schema loading ---
 
+  /**
+   * Fetch and parse the schema at schemaUrl (cached after the first call).
+   * @returns {Promise<Object>} The parsed schema
+   */
+  async loadSchema() {
+    return JSON.parse(await this._loadSchema());
+  }
+
   async _loadSchema() {
     if (this.schemaContent) return this.schemaContent;
+    if (!this.schemaUrl) {
+      throw new Error('No schema: pass schemaUrl to the constructor or a schema to validate()');
+    }
     const response = await fetch(this.schemaUrl, { headers: { Accept: 'application/json' } });
     if (!response.ok) {
       throw new Error(`Failed to load schema from ${this.schemaUrl} (HTTP ${response.status})`);
@@ -220,28 +252,30 @@ export class DicompareController {
   // --- Main validation flow ---
 
   /**
-   * Run the full validation pipeline:
-   * 1. Initialize Pyodide (if needed)
-   * 2. Analyze DICOM files -> acquisitions
-   * 3. Validate each acquisition against schema
-   * @param {function} onProgress - Progress callback({ percentage, currentOperation })
-   * @returns {Promise<{ acquisitions, complianceResults, schema }>}
+   * Analyze DICOM files into acquisitions, without validating them.
+   * Initializes the worker if needed, and attaches retained diffusion
+   * gradient files to the acquisitions.
+   * @param {File[]} [files] - DICOM files. If given, they replace the retained
+   *   files (as retainDicomFiles); if omitted, the retained files are used.
+   * @param {function} [onProgress] - Progress callback({ percentage, currentOperation })
+   * @returns {Promise<Object[]>} Acquisitions, each with a protocolName
    */
-  async runValidation(onProgress) {
+  async analyze(files, onProgress) {
+    if (files) await this.retainDicomFiles(files);
     if (this.dicomFiles.length === 0) {
       throw new Error('No DICOM files available for validation');
     }
 
-    // Phase 1: Initialize Pyodide (0-30%)
+    // Initialize Pyodide (0-40%)
     this.updateOutput('Initializing Python runtime for DICOM validation...');
     await this.ensureInitialized((p) => {
       onProgress?.({
-        percentage: Math.round(p.percentage * 0.3),
+        percentage: Math.round(p.percentage * 0.4),
         currentOperation: p.currentOperation
       });
     });
 
-    // Phase 2: Analyze files (30-70%)
+    // Analyze files (40-100%)
     this.updateOutput(`Analyzing ${this.dicomFiles.length} DICOM files...`);
     const fileNames = this.dicomFiles.map(f => f.name);
     const fileContents = this.dicomFiles.map(f => f.data.slice(0)); // Copy for transfer
@@ -250,51 +284,77 @@ export class DicompareController {
       { type: 'analyzeFiles', payload: { fileNames, fileContents } },
       (p) => {
         onProgress?.({
-          percentage: 30 + Math.round(p.percentage * 0.4),
+          percentage: 40 + Math.round(p.percentage * 0.6),
           currentOperation: p.currentOperation || 'Analyzing DICOM files...'
         });
       }
     );
 
     // Extract acquisitions from result
-    const acquisitions = analysisResult.acquisitions || analysisResult;
-    const acquisitionList = typeof acquisitions === 'object' && !Array.isArray(acquisitions)
-      ? Object.entries(acquisitions).map(([name, data]) => ({ ...data, protocolName: name }))
-      : Array.isArray(acquisitions) ? acquisitions : [];
-
-    this.acquisitions = acquisitionList;
+    const raw = analysisResult.acquisitions || analysisResult;
+    let acquisitions = typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.entries(raw).map(([name, data]) => ({ ...data, protocolName: name }))
+      : Array.isArray(raw) ? raw : [];
 
     // Attach diffusion gradient files (if provided) so shell/direction
     // descriptors are present before validation.
-    if (this.gradientFiles.length > 0 && this.acquisitions.length > 0) {
+    if (this.gradientFiles.length > 0 && acquisitions.length > 0) {
       this.updateOutput(`Attaching ${this.gradientFiles.length} diffusion gradient file(s)...`);
       const gradResult = await this._sendRequest({
         type: 'attachGradientFiles',
-        payload: { acquisitions: this.acquisitions, files: this.gradientFiles }
+        payload: { acquisitions, files: this.gradientFiles }
       });
       if (gradResult && Array.isArray(gradResult.acquisitions)) {
-        this.acquisitions = gradResult.acquisitions;
+        acquisitions = gradResult.acquisitions;
       }
       if (gradResult && gradResult.unmatched && gradResult.unmatched.length > 0) {
         this.updateOutput(`Note: gradient file(s) not matched to an acquisition: ${gradResult.unmatched.join(', ')}`);
       }
     }
 
-    // Phase 3: Validate against schema (70-100%)
-    const schemaContent = await this._loadSchema();
+    this.acquisitions = acquisitions;
+    this.complianceResults = null;
+    onProgress?.({ percentage: 100, currentOperation: 'Analysis complete' });
+    return acquisitions;
+  }
+
+  /**
+   * Validate acquisitions (from analyze()) against a schema.
+   * @param {Object[]} acquisitions - Acquisitions to check, e.g. a subset of analyze()'s result
+   * @param {Object} [options]
+   * @param {Object|string} [options.schema] - Schema object or JSON string
+   *   (default: the schema at schemaUrl)
+   * @param {number} [options.schemaAcquisitionIndex=0] - Which schema
+   *   acquisition to validate against
+   * @param {function} [options.onProgress] - Progress callback({ percentage, currentOperation })
+   * @returns {Promise<{ complianceResults, schema }>} One complianceResults
+   *   entry per acquisition, in the same order
+   */
+  async validate(acquisitions, options = {}) {
+    const { schemaAcquisitionIndex = 0, onProgress } = options;
+    await this.ensureInitialized();
+
+    let schemaContent;
+    if (options.schema === undefined || options.schema === null) {
+      schemaContent = await this._loadSchema();
+    } else {
+      schemaContent = typeof options.schema === 'string'
+        ? options.schema
+        : JSON.stringify(options.schema);
+    }
     const schema = JSON.parse(schemaContent);
     const schemaName = schema.name || 'protocol schema';
 
     this.updateOutput(`Validating against ${schemaName}...`);
-    onProgress?.({ percentage: 70, currentOperation: `Validating against ${schemaName}...` });
+    onProgress?.({ percentage: 0, currentOperation: `Validating against ${schemaName}...` });
 
-    this.complianceResults = [];
-
-    for (let i = 0; i < this.acquisitions.length; i++) {
-      const acq = this.acquisitions[i];
+    const complianceResults = [];
+    for (let i = 0; i < acquisitions.length; i++) {
+      const acq = acquisitions[i];
+      const acquisitionName = acq.protocolName || `Acquisition ${i + 1}`;
       onProgress?.({
-        percentage: 70 + Math.round(((i + 1) / this.acquisitions.length) * 30),
-        currentOperation: `Validating ${acq.protocolName || `acquisition ${i + 1}`}...`
+        percentage: Math.round(((i + 1) / acquisitions.length) * 100),
+        currentOperation: `Validating ${acquisitionName}...`
       });
 
       try {
@@ -303,31 +363,70 @@ export class DicompareController {
           payload: {
             acquisition: acq,
             schemaContent,
-            acquisitionIndex: 0
+            acquisitionIndex: schemaAcquisitionIndex
           }
         });
-        this.complianceResults.push({
-          acquisitionName: acq.protocolName || `Acquisition ${i + 1}`,
+        complianceResults.push({
+          acquisitionName,
           results: Array.isArray(results) ? results : []
         });
       } catch (err) {
-        console.error(`Validation error for ${acq.protocolName}:`, err);
-        this.complianceResults.push({
-          acquisitionName: acq.protocolName || `Acquisition ${i + 1}`,
-          results: [],
-          error: err.message
-        });
+        console.error(`Validation error for ${acquisitionName}:`, err);
+        complianceResults.push({ acquisitionName, results: [], error: err.message });
       }
     }
+
+    return { complianceResults, schema };
+  }
+
+  /**
+   * Run the full validation pipeline:
+   * 1. Initialize Pyodide (if needed)
+   * 2. Analyze DICOM files -> acquisitions
+   * 3. Validate each acquisition (or the chosen ones) against the schema
+   * @param {function} [onProgress] - Progress callback({ percentage, currentOperation })
+   * @param {Object} [options]
+   * @param {string[]|function} [options.acquisitions] - Check only these
+   *   acquisitions: a list of protocol names, or a predicate (acquisition) => boolean
+   * @param {Object|string} [options.schema] - As for validate()
+   * @param {number} [options.schemaAcquisitionIndex=0] - As for validate()
+   * @returns {Promise<{ acquisitions, complianceResults, schema }>} acquisitions
+   *   holds only the checked acquisitions, matching complianceResults
+   */
+  async runValidation(onProgress, options = {}) {
+    // Analyze (0-70%)
+    const all = await this.analyze(undefined, (p) => {
+      onProgress?.({
+        percentage: Math.round(p.percentage * 0.7),
+        currentOperation: p.currentOperation
+      });
+    });
+
+    const filter = options.acquisitions;
+    const selected = !filter ? all
+      : typeof filter === 'function' ? all.filter(filter)
+      : all.filter(a => filter.includes(a.protocolName));
+
+    // Validate (70-100%)
+    const { complianceResults, schema } = await this.validate(selected, {
+      schema: options.schema,
+      schemaAcquisitionIndex: options.schemaAcquisitionIndex,
+      onProgress: (p) => {
+        onProgress?.({
+          percentage: 70 + Math.round(p.percentage * 0.3),
+          currentOperation: p.currentOperation
+        });
+      }
+    });
+
+    this.acquisitions = selected;
+    this.complianceResults = complianceResults;
+    this.schema = schema;
 
     onProgress?.({ percentage: 100, currentOperation: 'Complete' });
     this.updateOutput('dicompare validation complete.');
 
-    return {
-      acquisitions: this.acquisitions,
-      complianceResults: this.complianceResults,
-      schema
-    };
+    return { acquisitions: selected, complianceResults, schema };
   }
 
   /**
@@ -349,6 +448,7 @@ export class DicompareController {
       this.worker = null;
       this.initialized = false;
       this.initializationPromise = null;
+      this.versions = null;
       this.pendingRequests.clear();
     }
     if (this._workerBlobUrl) {

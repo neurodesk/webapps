@@ -9,7 +9,11 @@
  * of imports and sync the mirror when it changes (a package test enforces it).
  *
  * Usage:
+<<<<<<< monorepo
  *   import { DicompareReportRenderer } from '@neurodesk/webapp-components/ui';
+=======
+ *   import { DicompareReportRenderer } from 'https://astewartau.github.io/dicompare-web/embed/DicompareReportRenderer.js';
+>>>>>>> upstream
  *
  *   const renderer = new DicompareReportRenderer();
  *   renderer.render(containerElement, { acquisitions, complianceResults, schema });
@@ -527,7 +531,10 @@ export class DicompareReportRenderer {
           </tr>`;
         }).join('');
 
-        rulesHtml += `<h2>Validation Rules</h2>
+        const rulesHeading = complianceResults.length > 1
+          ? `Validation Rules: ${this._escapeHtml(compliance.acquisitionName || `Acquisition ${i + 1}`)}`
+          : 'Validation Rules';
+        rulesHtml += `<h2>${rulesHeading}</h2>
           <table>
             <thead><tr><th style="width: 25%">Rule</th><th style="width: 45%">Description</th><th style="width: 30%">Status</th></tr></thead>
             <tbody>${rows}</tbody>
@@ -589,6 +596,7 @@ export class DicompareReportRenderer {
     return `<!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8">
   <title>${this._escapeHtml(schemaName)} - dicompare Report</title>
   <style>${this._getPrintStyles()}</style>
 </head>
@@ -604,7 +612,7 @@ export class DicompareReportRenderer {
   <h2>Fields</h2>
   ${fieldsHtml || '<p>No field checks available.</p>'}
   ${uncheckedHtml}
-  <div class="print-date">Generated on ${new Date().toLocaleDateString()} by dicompare</div>
+  <div class="print-date">Generated on ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} by dicompare</div>
 </body>
 </html>`;
   }

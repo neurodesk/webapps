@@ -370,7 +370,7 @@ apps:
     runtime: react-vite
     model_manifest: null
     asset_manifest_schema: null
-    source: astewartau/dicompare-web@a1125277d3b4af86daa18435e395d6d53d15ad60
+    source: astewartau/dicompare-web@2ce90209da0db0d060ac5977baf7444a595a1f08
     license: MIT
     maintainers: [astewartau]
     support_status: active
