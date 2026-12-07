@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "app": "aria-report",
+  "license": "CC-BY-NC-SA-4.0",
+  "preprocessing_contract": {
+    "source": "packages/aria-report/src/microbleeds.js",
+    "grid": "Native 3D scalar T2*-GRE or SWI magnitude NIfTI reoriented to canonical RAS, resampled to 1 x 1 x 1 mm isotropic (linear), cropped to 160 x 214 x 176 around brain-mask center of mass (top-Z safety margin 5), then reverse-cropped and linearly resampled back to native grid",
+    "layout": "NHWC float32 [1, 160, 214, 176, 1] in C-order (X, Y, Z)",
+    "normalization": "Clamp < 0 to 0, divide by 99th percentile inside brain mask, clamp to 1.3, divide by 1.3 into [0, 1]",
+    "prediction": "SHIVA-CMB v5 (ResUnet3D-8.7.2-1.5) single full-volume pass per fold averaged across 1, 3 or 5 folds; threshold 0.5, 26-connected components >= 2 voxels"
+  },
+  "assets": [
+    {
+      "id": "shiva-cmb-v5-fold0",
+      "kind": "model",
+      "filename": "shiva-cmb-v5-fold0.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold0.onnx",
+      "bytes": 18789635,
+      "sha256": "f6ebe6d9eeadb29fe256af50dfd961bfa8d41649fbe3c3caa75a9e50b6de37d0",
+      "input_shape": [1, 160, 214, 176, 1],
+      "source_archive_sha256": "049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839",
+      "tf_parity_mean_abs_diff": 7.255e-8,
+      "tf_parity_p9999_abs_diff": 2.664e-15,
+      "source_url": "https://github.com/pboutinaud/SHIVA_CMB",
+      "license": "CC-BY-NC-SA-4.0"
+    },
+    {
+      "id": "shiva-cmb-v5-fold1",
+      "kind": "model",
+      "filename": "shiva-cmb-v5-fold1.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold1.onnx",
+      "bytes": 18789635,
+      "sha256": "c4bd2ca3760ab94a158d412b420745f64247e5a385044976587387be6ff521f6",
+      "input_shape": [1, 160, 214, 176, 1],
+      "source_archive_sha256": "049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839",
+      "source_url": "https://github.com/pboutinaud/SHIVA_CMB",
+      "license": "CC-BY-NC-SA-4.0"
+    },
+    {
+      "id": "shiva-cmb-v5-fold2",
+      "kind": "model",
+      "filename": "shiva-cmb-v5-fold2.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold2.onnx",
+      "bytes": 18789635,
+      "sha256": "6e62cd3151601d1809d2509e72f8dacf3f501f8d7e3a0a7b71e0fd96d08bf94f",
+      "input_shape": [1, 160, 214, 176, 1],
+      "source_archive_sha256": "049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839",
+      "source_url": "https://github.com/pboutinaud/SHIVA_CMB",
+      "license": "CC-BY-NC-SA-4.0"
+    },
+    {
+      "id": "shiva-cmb-v5-fold3",
+      "kind": "model",
+      "filename": "shiva-cmb-v5-fold3.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold3.onnx",
+      "bytes": 18789635,
+      "sha256": "cf187cc02cbbd2a47ebaf6e9576dc230ee47fcfd1572c91895467717198b54c4",
+      "input_shape": [1, 160, 214, 176, 1],
+      "source_archive_sha256": "049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839",
+      "source_url": "https://github.com/pboutinaud/SHIVA_CMB",
+      "license": "CC-BY-NC-SA-4.0"
+    },
+    {
+      "id": "shiva-cmb-v5-fold4",
+      "kind": "model",
+      "filename": "shiva-cmb-v5-fold4.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/shiva-cmb-v5-fold4.onnx",
+      "bytes": 18789635,
+      "sha256": "4285b00128a181de9650e92136371442be2e4ad3da0755fe825ddb7337863b52",
+      "input_shape": [1, 160, 214, 176, 1],
+      "source_archive_sha256": "049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839",
+      "source_url": "https://github.com/pboutinaud/SHIVA_CMB",
+      "license": "CC-BY-NC-SA-4.0"
+    }
+  ],
+  "source_commit": "pboutinaud/SHIVA_CMB v5 (SWI-CMB.zip, sha256 049b195db23129917bf55e587739e645b70e9346bd0aeb032aa351aa8e212839)",
+  "graph_optimization": "Mixed float16 compute promoted to float32 while storing weights >=1024 elements as float16 with Cast to float32; 7 asymmetric stride-2 3D Conv pads rewritten with ConstantOfShape+Concat; 14 3D ConvTranspose nodes rewritten to WebGPU-safe polyphase Conv + depth-to-space. Built by packages/aria-report/scripts/export_shiva_cmb.py.",
+  "repository": "neurodeskorg/webapps",
+  "revision": "af8a31737588a1b4e5faa89c44a04084c94d98f7",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/models/"
+}

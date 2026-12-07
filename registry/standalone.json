@@ -3495,6 +3495,13 @@
           "digest": "sha256:e114030fa493d9fa14b10919bbc3f6fed9fe664510b7bf59439faa59fcf3131c"
         }
       ]
+    },
+    "aria-report": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

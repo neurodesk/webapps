@@ -1,0 +1,26 @@
+@neurodesk/aria-report
+Copyright 2026 Neurodesk contributors
+
+This package's source code is licensed under the Apache License, Version 2.0.
+
+Third-party model weights and scientific assets fetched at runtime carry their
+own licenses:
+
+1. SHIVA-CMB v5 cerebral microbleed segmentation weights (shiva-cmb-v5-fold0..4.onnx)
+   - Upstream: Philippe Boutinaud (Fealinx) & GIN laboratory (UMR5293, Univ. Bordeaux / CEA / CNRS)
+   - Repository: https://github.com/pboutinaud/SHIVA_CMB
+   - Publication: Tsuchida et al., Scientific Reports 14:30901 (2024), doi:10.1038/s41598-024-81870-5
+   - License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
+   - Restriction: Research use only. Inferences must not be used for clinical purposes.
+
+2. FLAMeS white-matter lesion segmentation weights (reused via @neurodesk/white-matter-lesions)
+   - License: CC-BY-4.0 (trained on multiple sclerosis FLAIR lesions, not ARIA-E)
+
+3. SynthStrip brain extraction weights (reused via @neurodesk/synthstrip)
+   - License: Apache-2.0 (pinned in registry/offline-assets.sources.json)
+
+4. MNI ICBM152 2009a template and cortical lobe / lateralisation atlases (reused via @neurodesk/tumour-report)
+   - License: ICBM152 copyright notice (MNI) and BSD-2-Clause (Raidionics RADS)
+
+Research use only. Not a medical device. Automated candidates require expert
+radiologist review and must not be used for clinical diagnosis or treatment decisions.

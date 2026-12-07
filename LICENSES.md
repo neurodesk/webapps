@@ -9,6 +9,15 @@ such as `openads` carry non-commercial academic/non-profit research terms). The
 canonical source commit and declared licence for each app are recorded in
 `registry/apps.yml`.
 
+- `apps/aria-report` and `packages/aria-report`: Apache-2.0 (`apps/aria-report/LICENSE`,
+  `packages/aria-report/LICENSE`, `packages/aria-report/NOTICE`); the five
+  SHIVA-CMB v5 3D ResUnet microhemorrhage ONNX folds (`shiva-cmb-v5-fold0..4.onnx`)
+  fetched at runtime and bundled in offline releases are a WebGPU/WASM ONNX
+  adaptation of `pboutinaud/SHIVA_CMB` v5 (Tsuchida et al. 2024) redistributed
+  under **CC BY-NC-SA 4.0** (non-commercial research use only; attribution and
+  license terms accompany the weights on Hugging Face and in
+  `models/aria-report.manifest.json`). Optional FLAMeS weights are CC-BY-4.0,
+  SynthStrip is Apache-2.0, and the OpenNeuro `ds007522` example scans are CC0.
 - `apps/calmar` and `packages/calmar`: MIT (`apps/calmar/LICENSE`,
   `packages/calmar/LICENSE`, `packages/calmar/NOTICE`); third-party models,
   atlases, and connectivity packs retain their own manifest terms. The CT
@@ -175,6 +184,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | --- | --- | --- |
 | `apps/ants` | `Apache-2.0` | `packages/ants/LICENSE`, `packages/ants/NOTICE` |
 | `apps/ants-denoise` | `Apache-2.0` | `packages/ants-denoise/LICENSE`, `packages/ants-denoise/NOTICE` |
+| `apps/aria-report` | `Apache-2.0` | `packages/aria-report/LICENSE`, `packages/aria-report/NOTICE` |
 | `apps/aurora` | `Apache-2.0` | `packages/aurora/LICENSE`, `packages/aurora/NOTICE` |
 | `apps/bison` | `Apache-2.0` | `packages/bison/LICENSE`, `packages/bison/NOTICE` |
 | `apps/blastct` | `Apache-2.0` | `packages/blastct/LICENSE`, `packages/blastct/NOTICE` |
@@ -233,6 +243,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | --- | --- | --- |
 | `packages/ants` | `Apache-2.0` | `packages/ants/LICENSE`, `packages/ants/NOTICE` |
 | `packages/ants-denoise` | `Apache-2.0` | `packages/ants-denoise/LICENSE`, `packages/ants-denoise/NOTICE` |
+| `packages/aria-report` | `Apache-2.0` | `packages/aria-report/LICENSE`, `packages/aria-report/NOTICE` |
 | `packages/aurora` | `Apache-2.0` | `packages/aurora/LICENSE`, `packages/aurora/NOTICE` |
 | `packages/bison` | `Apache-2.0` | `packages/bison/LICENSE`, `packages/bison/NOTICE` |
 | `packages/blastct` | `Apache-2.0` | `packages/blastct/LICENSE`, `packages/blastct/NOTICE` |

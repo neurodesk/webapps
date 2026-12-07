@@ -111,6 +111,22 @@ const REQUIRED_METHODS = {
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',
   ],
+  'aria-report': [
+    '10.1038/s41598-024-81870-5',
+    '10.1101/2025.05.19.25327707',
+    '10.1038/s41592-020-01008-z',
+    '10.3174/ajnr.A7586',
+    '10.3174/ajnr.A3475',
+    'accessdata.fda.gov/drugsatfda_docs/label/2026/761375s001lbl.pdf',
+    'accessdata.fda.gov/drugsatfda_docs/label/2025/761248s004lbl.pdf',
+    '10.1016/j.neuroimage.2022.119474',
+    'sites.google.com/view/greedyreg/about',
+    '10.1016/j.neuroimage.2010.07.033',
+    '10.18112/openneuro.ds007522.v3.0.2',
+    'onnxruntime.ai',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
