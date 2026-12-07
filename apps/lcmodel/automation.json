@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "app": "lcmodel",
-  "title": "LCModel",
-  "description": "Preprocess single-voxel MR spectroscopy with FID-A and quantify metabolites with LCModel.",
+  "title": "MR-spectroscopy",
+  "description": "Preprocess single-voxel MR spectroscopy with FID-A and quantify metabolites with LCModel or QUEST time-domain fitting.",
   "defaultOperation": "fit",
   "operations": {
     "fit": {
       "title": "Preprocess and fit",
-      "description": "FID-A preprocessing of raw spectroscopy data (or an LCModel .RAW as is), then an LCModel fit with a library or supplied basis set; optionally tissue-corrected concentrations from a T1 segmentation or given fractions.",
+      "description": "FID-A preprocessing of raw spectroscopy data (or an LCModel .RAW as is), then quantification with LCModel or QUEST time-domain fitting using a library or supplied basis set; optionally tissue-corrected concentrations from a T1 segmentation or given fractions.",
       "mode": "batch",
       "inputs": {
         "spectra": {
@@ -24,7 +24,7 @@
             "lcmodel-raw",
             "lcmodel-control"
           ],
-          "description": "One acquisition with its water reference: raw files, a DICOM folder, or an LCModel .RAW/.H2O pair.",
+          "description": "One acquisition with its water reference: raw files, a DICOM or Bruker folder (or .zip archive), or an LCModel .RAW/.H2O pair.",
           "minimum": 1,
           "maximum": 512
         },
@@ -82,9 +82,54 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "edited": {
           "type": "boolean",
@@ -214,13 +259,13 @@
         "table": {
           "type": "file:lcmodel-table",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 1
         },
         "coord": {
           "type": "file:lcmodel-coord",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 1
         },
         "raw": {
@@ -232,7 +277,19 @@
         "control": {
           "type": "file:lcmodel-control",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fitCurves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fitParameters": {
+          "type": "file:quest-parameters",
+          "mediaType": "application/json",
+          "minimum": 0,
           "maximum": 1
         },
         "h2o": {
@@ -373,9 +430,54 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "edited": {
           "type": "boolean",
@@ -556,9 +658,54 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "fmrsMode": {
           "type": "string",

@@ -34,6 +34,11 @@ for (const [page, route, expected] of [
   ['neuro', '/dicom2vid/', '/mri2vid/'],
   ['neuro', '/dicom2vid/index.html?x=1#about', '/mri2vid/index.html?x=1#about'],
   ['all', '/dicom2vid/index.html?x=1#about', '/mri2vid/index.html?x=1#about'],
+  ['neuro', '/lcmodel', '/mr-spectroscopy'],
+  ['neuro', '/lcmodel/', '/mr-spectroscopy/'],
+  ['neuro', '/lcmodel/index.html?x=1#about', '/mr-spectroscopy/index.html?x=1#about'],
+  ['all', '/lcmodel/index.html?x=1#about', '/mr-spectroscopy/index.html?x=1#about'],
+  ['msk', '/lcmodel/x', 'https://webapps.neurodesk.org/mr-spectroscopy/x'],
   ['neuro', '/musclemap/', 'https://mskapps.sciget.org/musclemap/'],
   ['neuro', '/musclemap/?x=1#y', 'https://mskapps.sciget.org/musclemap/?x=1#y'],
   ['neuro', '/musclemap', 'https://mskapps.sciget.org/musclemap'],
@@ -70,7 +75,7 @@ test('every app outside a catalogue redirects to its home host', () => {
       }
     }
   }
-  assert.deepEqual(movedAppRoutes(registry), { dicom2vid: '/mri2vid' });
+  assert.deepEqual(movedAppRoutes(registry), { dicom2vid: '/mri2vid', lcmodel: '/mr-spectroscopy' });
 });
 
 test('each 404 page names its catalogue and loads dicompare routing only where dicompare is served', () => {

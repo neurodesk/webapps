@@ -14,6 +14,7 @@ import manifest from "../model.manifest.json" with { type: "json" };
 import PARAMETERS from "./parameters.json" with { type: "json" };
 import { STATUS, fileStem, groupCsvLong, groupCsvWide } from "./group.js";
 import { parseEventsText } from "./fmrs.js";
+import { expandArchives } from "./archives.js";
 import { parseControl, sortInputs, textHead } from "./inputs.js";
 import { lcmodelError } from "./lcmodel-io.js";
 import { basisLibrary } from "./library.js";
@@ -182,6 +183,13 @@ async function createEngine(files, { basisOptions, onProgress }) {
       if (result.error) throw new Error(lcmodelError(result.error, result.outputs));
       return result;
     },
+    async fitTimeDomain({ basis, request }) {
+      const text = basis.library ? await libraryBasisText(basis.library, basisOptions) : basis.text;
+      onProgress("Fitting in time domain (QUEST)", 0.35);
+      const result = lcm.fitTimeDomain({ ...request, basis: text });
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
   };
 }
 
@@ -260,10 +268,19 @@ export async function readInputs(paths) {
     if (names.has(file.name)) throw new Error(`Two inputs are named ${file.name}; give the folders that hold them instead.`);
     names.add(file.name);
   }
-  return Promise.all(files.map(async ({ name, path }) => {
+  const loaded = await Promise.all(files.map(async ({ name, path }) => {
     const bytes = new Uint8Array(await readFile(path));
     return { name, bytes, head: textHead(bytes) };
   }));
+  const expanded = expandArchives(loaded);
+  const expandedNames = new Set();
+  for (const item of expanded) {
+    if (expandedNames.has(item.name)) {
+      throw new Error(`Two inputs expand to the same path ${item.name}; rename one of the archives or folders.`);
+    }
+    expandedNames.add(item.name);
+  }
+  return expanded;
 }
 
 /** A user's own .BASIS file, gzipped or not. */

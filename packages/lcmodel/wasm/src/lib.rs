@@ -62,6 +62,21 @@ pub unsafe extern "C" fn lcmodel_run(ptr: *const u8, len: usize) {
     reply(serde_json::json!({ "outputs": result.outputs, "stdout": result.stdout, "error": result.error }));
 }
 
+/// Run QUEST time-domain fitting on the JSON request at `ptr`/`len`; the reply
+/// is at `reply_ptr()`/`reply_len()` until the next call.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable byte range.
+#[no_mangle]
+pub unsafe extern "C" fn tdfit_run(ptr: *const u8, len: usize) {
+    let bytes = std::slice::from_raw_parts(ptr, len);
+    let request: serde_json::Value = match serde_json::from_slice(bytes) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("bad QUEST request: {e}") })),
+    };
+    reply(tdfit::run_quest_json(&request));
+}
+
 // ---------------------------------------------------------------------------
 // FID-A: files are added one by one (the bytes are copied once into wasm
 // memory), loaded together (so metabolite and water files pair up), then a

@@ -1,12 +1,15 @@
-# LCModel
+# MR-spectroscopy
 
-Single-voxel MR spectroscopy in the browser: FID-A preprocessing and LCModel
-fitting, both as Rust ports compiled to WebAssembly (`packages/lcmodel`).
+Single-voxel MR spectroscopy in the browser: FID-A preprocessing with
+frequency-domain LCModel or time-domain QUEST fitting, compiled to WebAssembly
+(`packages/lcmodel`). Served at `/mr-spectroscopy/` with `/lcmodel/`
+redirecting via `former_paths`.
 
 * Input: Siemens twix, GE P-files, Siemens RDA and DICOM, Philips SPAR/SDAT,
-  NIfTI-MRS, Bruker, or an already processed LCModel `.RAW` (with an optional
-  `.H2O`, control file and `.BASIS`). Files are detected and paired with their
-  water reference by `exes/fida/src/io/detect.rs`.
+  NIfTI-MRS, Bruker ParaVision folders or `.zip` archives, or an already
+  processed LCModel `.RAW` (with an optional `.H2O`, control file and `.BASIS`).
+  Files are detected and paired with their water reference by
+  `exes/fida/src/io/detect.rs`.
   To add a reference separately, open **Water reference** and select the
   unsuppressed scan with its companion header. It applies to the selected
   dataset. Session folders can contain anatomical NIfTI or DICOM alongside
@@ -80,9 +83,18 @@ fitting, both as Rust ports compiled to WebAssembly (`packages/lcmodel`).
   `lineBroadening: "lcmodel"`) matches other LCModel analyses and reproduces
   LCModel's test case exactly. The control file, the provenance, the report and
   the group CSV record the prior used.
+* Time-domain fitting (QUEST, `exes/tdfit`): optional alternative to LCModel
+  for unedited single-voxel spectra, modeled on jMRUI's QUEST/AQSES. Uses the
+  same `.BASIS` library, Klose eddy-current correction, HLSVD water removal,
+  Subtract-QUEST HSVD background estimation, frequency-selective weighting over
+  the selected ppm range, Fisher-information CRLBs and LCModel-compatible water
+  scaling. Outputs `<stem>_quest_curves.csv`, `<stem>_quest_parameters.json`,
+  `<stem>_concentrations.csv` and `<stem>_report.html`. MEGA-PRESS remains
+  LCModel-only.
 * Output: fit, metabolite and preprocessing plots (`src/spectrum-plot.js`), the
   concentration table, and downloads of the concentrations (.csv), LCModel's
-  `.table`/`.coord`, the `.RAW`/`.H2O`, the control file and FID-A's report.
+  `.table`/`.coord` (or QUEST's curves/parameters), the `.RAW`/`.H2O`, the
+  control file and FID-A's report.
 * Report: LCModel's PostScript page is not ported (`lps=0`); `src/report.js`
   writes a self-contained HTML report per fit instead (inline SVG plots, its own
   print CSS, no external resources): fit, concentration table with %SD above

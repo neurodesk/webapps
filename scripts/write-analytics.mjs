@@ -178,11 +178,16 @@ export function appHosts(registry, app) {
   return [...new Set([...hosts, registry.site.domain])];
 }
 
+// Current and former path prefixes for one app (keeps historical GA4 visits after a rename).
+export function appPathPrefixes(app) {
+  return [...new Set([app.path, ...(app.former_paths ?? [])])].map((path) => `/${path}/`);
+}
+
 // The visits to a set of apps on every host that counts them.
 export function appsFilter(registry, apps) {
   return dimensionFilter({
     hostName: [...new Set(apps.flatMap((app) => appHosts(registry, app)))],
-    pagePathPrefixes: apps.map((app) => `/${app.path}/`),
+    pagePathPrefixes: [...new Set(apps.flatMap((app) => appPathPrefixes(app)))],
   });
 }
 
@@ -203,9 +208,10 @@ export async function collectAnalytics({ registry, propertyId, serviceAccount })
   }
   const apps = [];
   for (const app of registry.apps) {
+    const prefixes = appPathPrefixes(app);
     const appMetrics = await metricsForFilter(context, dimensionFilter({
       hostName: appHosts(registry, app),
-      pagePathPrefix: `/${app.path}/`,
+      ...(prefixes.length === 1 ? { pagePathPrefix: prefixes[0] } : { pagePathPrefixes: prefixes }),
     }));
     apps.push({
       id: app.id,

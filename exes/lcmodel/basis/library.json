@@ -336,6 +336,17 @@
       "thk_cm": 2,
       "fov_cm": 3,
       "grid": 32
+    },
+    {
+      "id": "press-7t-te11",
+      "sequence": "PRESS",
+      "field_T": 7.05,
+      "te_ms": 11.12,
+      "te1_ms": 5.56,
+      "te2_ms": 5.56,
+      "points": 8192,
+      "bandwidth_Hz": 8000,
+      "linewidth_Hz": 2.0
     }
   ],
   "mega": [

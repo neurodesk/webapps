@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { strToU8, zipSync } from "fflate";
+import { expandArchives } from "../src/archives.js";
 import { classifyText, parseControl, parseRaw, sortInputs, textHead } from "../src/inputs.js";
 
 const native = new URL("../../../exes/lcmodel/tests/data/test_lcm/", import.meta.url);
@@ -41,4 +43,53 @@ test("sorts dropped files and pairs water by name", () => {
   assert.equal(sorted.other.length, 1);
   assert.equal(textHead(new Uint8Array([0, 0, 0, 0, 0, 1, 2])), "");
   assert.equal(textHead(new TextEncoder().encode(" $NMID")), " $NMID");
+});
+
+test("expands multi-directory zip archives, skips macOS metadata, and rejects unsafe paths", () => {
+  const archive = zipSync({
+    "press/acqp": strToU8("##$BF1=300.3\n"),
+    "press/method": strToU8("##$Method=PRESS\n"),
+    "press_w/acqp": strToU8("##$BF1=300.3\n"),
+    "__MACOSX/press/._acqp": strToU8("ignored"),
+    "press/.DS_Store": strToU8("ignored"),
+  }, { level: 0 });
+  const expanded = expandArchives([
+    { name: "bruker-press-7t.zip", bytes: archive, head: "" },
+    { name: "extra.raw", bytes: strToU8(" $NMID\n $END\n"), head: " $NMID\n $END\n" },
+  ]);
+  assert.deepEqual(expanded.map((f) => f.name), [
+    "bruker-press-7t/press/acqp",
+    "bruker-press-7t/press/method",
+    "bruker-press-7t/press_w/acqp",
+    "extra.raw",
+  ]);
+  assert.equal(expanded[0].head, "##$BF1=300.3\n");
+
+  // Two distinct subject zips with identical internal `press/` folders stay separate.
+  const twoSubjects = expandArchives([
+    { name: "sub01.zip", bytes: archive, head: "" },
+    { name: "sub02.zip", bytes: archive, head: "" },
+  ]);
+  assert.ok(twoSubjects.some((f) => f.name === "sub01/press/acqp"));
+  assert.ok(twoSubjects.some((f) => f.name === "sub02/press/acqp"));
+  assert.equal(new Set(twoSubjects.map((f) => f.name)).size, twoSubjects.length);
+
+  // Batch size cap applies cumulatively across multiple archives.
+  const half = zipSync({ "a.bin": new Uint8Array(600) }, { level: 0 });
+  assert.throws(
+    () => expandArchives([
+      { name: "one.zip", bytes: half, head: "" },
+      { name: "two.zip", bytes: half, head: "" },
+    ], { maxBytes: 1000 }),
+    /size limit/i,
+  );
+
+  const traversal = zipSync({ "../escape.txt": strToU8("bad") }, { level: 0 });
+  assert.throws(() => expandArchives([{ name: "bad.zip", bytes: traversal, head: "" }]), /unsafe path/i);
+
+  const abs = zipSync({ "/etc/passwd": strToU8("bad") }, { level: 0 });
+  assert.throws(() => expandArchives([{ name: "abs.zip", bytes: abs, head: "" }]), /absolute path/i);
+
+  const capped = zipSync({ "a.bin": new Uint8Array(2048) }, { level: 0 });
+  assert.throws(() => expandArchives([{ name: "big.zip", bytes: capped, head: "" }], { maxBytes: 1024 }), /size limit/i);
 });

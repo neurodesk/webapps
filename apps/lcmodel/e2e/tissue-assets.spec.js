@@ -24,13 +24,13 @@ test("MindMap loads its unchanged CPU runtime inside the app scope without host 
   const scratch = await mkdtemp(join(tmpdir(), "lcmodel-runtime-"));
   let site;
   try {
-    await cp(new URL("../dist/", import.meta.url), join(scratch, "lcmodel"), { recursive: true });
+    await cp(new URL("../dist/", import.meta.url), join(scratch, "mr-spectroscopy"), { recursive: true });
     site = await serveSite(scratch, { isolationHeaders: false });
     const requests = [];
     page.context().on("request", request => {
       if (request.url().includes("/brainchop/")) requests.push(request.url());
     });
-    await page.goto(`${site.origin}/lcmodel/`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${site.origin}/mr-spectroscopy/`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller !== null);
     const runtimeUrl = new URL(`${runtimePath}brainchop-mindmap.js`, page.url()).href;
     const loaded = await page.evaluate(async url => {
@@ -59,7 +59,7 @@ test("MindMap loads its unchanged CPU runtime inside the app scope without host 
     expect(loaded).toEqual({ isolated: true, callable: true });
     expect(requests.some(url => url.endsWith("brainchop-mindmap.wasm"))).toBe(true);
     for (const url of requests) {
-      expect(isUrlWithinServiceWorkerScope(`${site.origin}/lcmodel/coi-serviceworker.js`, url)).toBe(true);
+      expect(isUrlWithinServiceWorkerScope(`${site.origin}/mr-spectroscopy/coi-serviceworker.js`, url)).toBe(true);
     }
   } finally {
     await site?.close();

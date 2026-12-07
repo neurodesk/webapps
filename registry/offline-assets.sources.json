@@ -3745,6 +3745,20 @@
         "bytes": 3682624,
         "kind": "example",
         "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip",
+        "sha256": "a9e83d0def37674ca738db4b64da0af5633246e56bc91025a3c312a1439507ef",
+        "bytes": 1756184,
+        "kind": "example",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/basis/press-7t-te11.basis.gz",
+        "sha256": "85ec0cc9b44ee8e78ecf2ee975fed77085f1f7a3b1bebc945cccc66da82f7157",
+        "bytes": 933101,
+        "kind": "model",
+        "license": "BSD-3-Clause"
       }
     ],
     "elastix": [

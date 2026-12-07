@@ -49,6 +49,11 @@ self.onmessage = async ({ data: job }) => {
       reportProgress("Fitting with LCModel", 0.35);
       result = lcm.run({ control: job.control, files, fdate: job.fdate });
       if (result.error) throw new Error(lcmodelError(result.error, result.outputs));
+    } else if (job.type === "fitTimeDomain") {
+      const basis = job.basis.library ? await basisText(job.basis.library) : job.basis.text;
+      reportProgress("Fitting in time domain (QUEST)", 0.35);
+      result = lcm.fitTimeDomain({ ...job.request, basis });
+      if (result.error) throw new Error(result.error);
     } else {
       throw new Error(`Unknown job ${job.type}`);
     }
