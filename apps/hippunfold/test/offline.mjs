@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 
-const RUN_TIMEOUT_MS = 15 * 60 * 1000;
-
 export async function verifyOffline(page, { download }) {
   await page.locator('select[data-neurodesk-example]').selectOption('ds002168-t1w');
   await expect(page.locator('#fileInfo')).toContainText('sub-1425_T1w.nii.gz', { timeout: 120_000 });
@@ -16,7 +14,7 @@ export async function verifyOffline(page, { download }) {
   await page.locator('#runN4').uncheck();
 
   await page.locator('#runButton').click();
-  await expect(page.locator('#statusText')).toContainText('Complete', { timeout: RUN_TIMEOUT_MS });
+  await expect(page.locator('#statusText')).toContainText('Complete', { timeout: 15 * 60 * 1000 });
   await expect(page.locator('#volumeTable tbody tr')).toHaveCount(8);
 
   const sf = await download('#resultList .nd-volume-toggle[data-stage="subfields_R"] .nd-download-btn');

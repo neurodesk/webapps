@@ -213,7 +213,7 @@ export async function runNnuNetInference({
 
   const nVoxPad = nD * nH * nW;
   const probAcc = new Float32Array(NNUNET_NUM_CLASSES * nVoxPad);
-  const foldProb = new Float32Array(NNUNET_NUM_CLASSES * nVoxPad);
+  let foldProb = null;
   const patchBuf = new Float32Array(pD * pH * pW);
   const exps = new Float32Array(NNUNET_NUM_CLASSES);
   const nPatchVox = pD * pH * pW;
@@ -230,7 +230,16 @@ export async function runNnuNetInference({
     for (let epIdx = 0; epIdx < remainingProviders.length && !foldDone; epIdx++) {
       const ep = remainingProviders[epIdx];
       let session = null;
-      foldProb.fill(0);
+      const canFallback = epIdx + 1 < remainingProviders.length;
+      let targetProb;
+      if (canFallback) {
+        if (!foldProb) foldProb = new Float32Array(NNUNET_NUM_CLASSES * nVoxPad);
+        else foldProb.fill(0);
+        targetProb = foldProb;
+      } else {
+        foldProb = null;
+        targetProb = probAcc;
+      }
       try {
         session = await ort.InferenceSession.create(modelBytes, {
           executionProviders: [ep],
@@ -284,7 +293,7 @@ export async function runNnuNetInference({
                   }
                   const scale = w / (expSum || 1);
                   for (let c = 0; c < NNUNET_NUM_CLASSES; c++) {
-                    foldProb[c * nVoxPad + oIdx] += exps[c] * scale;
+                    targetProb[c * nVoxPad + oIdx] += exps[c] * scale;
                   }
                 }
               }
@@ -306,11 +315,14 @@ export async function runNnuNetInference({
           });
         }
 
-        // Fold succeeded — accumulate into ensemble total and lock remaining providers to this or later fallbacks
-        for (let i = 0; i < probAcc.length; i++) {
-          probAcc[i] += foldProb[i];
+        // Fold succeeded — merge scratch buffer if used and lock remaining providers
+        if (canFallback) {
+          for (let i = 0; i < probAcc.length; i++) {
+            probAcc[i] += targetProb[i];
+          }
         }
         remainingProviders = remainingProviders.slice(epIdx);
+        if (remainingProviders.length <= 1) foldProb = null;
         foldDone = true;
       } catch (e) {
         if (e?.name === 'AbortError' || signal?.aborted) {
@@ -319,7 +331,11 @@ export async function runNnuNetInference({
         lastErr = e;
       } finally {
         if (session && typeof session.release === 'function') {
-          await session.release();
+          try {
+            await session.release();
+          } catch {
+            // Ignore cleanup failure so fallback providers can still run
+          }
         }
       }
     }

@@ -485,11 +485,13 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     if !(2..=7).contains(&ndim) {
         return Err(format!("Invalid NIfTI ndim {ndim}"));
     }
-    if ndim >= 4 && hdr.dim[4] > 1 {
-        return Err(format!(
-            "Expected 3D structural NIfTI volume, got 4D volume with {} frames (dim[4]={})",
-            hdr.dim[4], hdr.dim[4]
-        ));
+    for d in 4..=(ndim as usize).min(7) {
+        if hdr.dim[d] > 1 {
+            return Err(format!(
+                "Expected 3D structural NIfTI volume, got {}D volume with dim[{d}]={}",
+                ndim, hdr.dim[d]
+            ));
+        }
     }
     let nx = checked_dim_pos(hdr.dim[1], "dim[1]")?;
     let ny = checked_dim_pos(hdr.dim[2], "dim[2]")?;
@@ -779,5 +781,21 @@ mod tests {
         bytes[48..50].copy_from_slice(&2i16.to_le_bytes());
         let err = read_volume(&bytes).unwrap_err();
         assert!(err.contains("4D"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn read_volume_rejects_5d_vector_volumes() {
+        let vol = Volume {
+            dims: [2, 2, 2],
+            affine: mat4_identity(),
+            data: vec![0.0; 8],
+        };
+        let mut bytes = write_volume(&vol, NiftiDtype::U8, false).unwrap();
+        // Mark dim[0] = 5, dim[4] = 1, dim[5] = 3 (5D vector field)
+        bytes[40..42].copy_from_slice(&5i16.to_le_bytes());
+        bytes[48..50].copy_from_slice(&1i16.to_le_bytes());
+        bytes[50..52].copy_from_slice(&3i16.to_le_bytes());
+        let err = read_volume(&bytes).unwrap_err();
+        assert!(err.contains("5D") && err.contains("dim[5]=3"), "unexpected error: {err}");
     }
 }

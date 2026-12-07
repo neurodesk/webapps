@@ -78,6 +78,7 @@ pub fn dice_for_labels(a: &Volume, b: &Volume, labels: &[i32]) -> f64 {
 pub struct ShapeInjectOutput {
     pub hipp_dseg: Volume,
     pub dentate_dseg: Option<Volume>,
+    pub dentate_warning: Option<String>,
     pub affine_ras: Mat4,
     pub warp_ras: VectorField3D,
     pub qc_dice: f64,
@@ -141,23 +142,39 @@ pub fn run_shape_inject(
         SHAPE_INJECT_LABELS_OVERWRITE,
     )?;
 
-    // 6. Optional dentate (0.1mm) only when explicitly requested
-    let dentate_dseg = if include_dentate {
-        let tpl_dg = tpl_dentate
-            .ok_or_else(|| "Dentate template is required when include_dentate is enabled".to_string())?;
-        let dg_tight = retain_labels(pred_dseg, &[8, 6], 0.0);
-        let dentate_ref =
-            resample_mm(&trim_mm(&dg_tight, [5.0, 5.0, 5.0])?, [0.1, 0.1, 0.1], Interp::Nearest);
-        let tpl_dg_dilated = dilate_dentate_pd_src_sink(tpl_dg, 9, 10, 2, 10);
-        let dentate_inject = reslice_label(&dentate_ref, &tpl_dg_dilated, &warp_ras, &affine_ras, 0.1)?;
-        Some(reinsert_subject_labels(
-            &dentate_inject,
-            pred_dseg,
-            SHAPE_INJECT_LABELS_REINSERT,
-            SHAPE_INJECT_LABELS_OVERWRITE,
-        )?)
+    // 6. Optional dentate (0.1mm) only when explicitly requested.
+    //    Dentate crop/warp failure is isolated as a warning so a missing dentate/HATA mask
+    //    never aborts an otherwise valid hippocampal reconstruction.
+    let (dentate_dseg, dentate_warning) = if include_dentate {
+        match tpl_dentate {
+            None => (
+                None,
+                Some("Dentate template missing; dentate gyrus reconstruction skipped".to_string()),
+            ),
+            Some(tpl_dg) => {
+                let dg_tight = retain_labels(pred_dseg, &[8, 6], 0.0);
+                match trim_mm(&dg_tight, [5.0, 5.0, 5.0]).and_then(|trimmed| {
+                    let dentate_ref = resample_mm(&trimmed, [0.1, 0.1, 0.1], Interp::Nearest);
+                    let tpl_dg_dilated = dilate_dentate_pd_src_sink(tpl_dg, 9, 10, 2, 10);
+                    let dentate_inject =
+                        reslice_label(&dentate_ref, &tpl_dg_dilated, &warp_ras, &affine_ras, 0.1)?;
+                    reinsert_subject_labels(
+                        &dentate_inject,
+                        pred_dseg,
+                        SHAPE_INJECT_LABELS_REINSERT,
+                        SHAPE_INJECT_LABELS_OVERWRITE,
+                    )
+                }) {
+                    Ok(dg) => (Some(dg), None),
+                    Err(e) => (
+                        None,
+                        Some(format!("Dentate gyrus shape injection skipped ({e})")),
+                    ),
+                }
+            }
+        }
     } else {
-        None
+        (None, None)
     };
 
     // 7. QC Dice of GM+DG on pred_dseg grid
@@ -167,14 +184,16 @@ pub fn run_shape_inject(
     Ok(ShapeInjectOutput {
         hipp_dseg,
         dentate_dseg,
+        dentate_warning,
         affine_ras,
         warp_ras,
         qc_dice,
     })
 }
 
-/// Fill 3D-enclosed zero holes inside a foreground mask with the nearest non-zero tissue label,
-/// matching upstream `prep_labels_without_inject` hole filling.
+/// Fill 3D-enclosed zero holes inside a foreground mask using ONLY non-terminal hippocampal tissue
+/// labels (`1`=GM, `2`=SRLM, `8`=DG) as candidates so hole filling can never synthesize false AP/PD
+/// boundary terminals (`3`, `4`, `5`, `6`, `9`, `10`).
 fn fill_enclosed_holes_nearest(vol: &Volume) -> Result<Volume, String> {
     let [nx, ny, nz] = vol.dims;
     let n = nx * ny * nz;
@@ -225,7 +244,11 @@ fn fill_enclosed_holes_nearest(vol: &Volume) -> Result<Volume, String> {
     if !has_holes {
         return Ok(vol.clone());
     }
-    let filled = label_gm_with_nearest_subfields(vol, &hole_mask)?;
+    let tissue_only = retain_labels(vol, &[1, 2, 8], 0.0);
+    if !tissue_only.data.iter().any(|&v| v > 0.5) {
+        return Ok(vol.clone());
+    }
+    let filled = label_gm_with_nearest_subfields(&tissue_only, &hole_mask)?;
     let mut out = vol.clone();
     for i in 0..n {
         if hole_mask.data[i] > 0.5 && filled.data[i] > 0.5 {
@@ -580,4 +603,61 @@ pub fn run_unfoldreg_resample_and_subfields(
 /// Build cropped original-space reference grid (`crop_res=0.2mm`, `crop_box=256x256x256`).
 pub fn build_crop_ref(subfields_orig: &Volume) -> Result<Volume, String> {
     create_crop_ref(subfields_orig, [0.2, 0.2, 0.2], [256, 256, 256])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nifti::mat4_identity;
+
+    #[test]
+    fn hole_fill_uses_only_non_terminal_tissue_labels() {
+        // Build a 5x5x5 volume with a shell of label 5 (AP source terminal) surrounding an enclosed
+        // zero voxel at (2, 2, 2), plus GM (label 1) farther out at (0, 2, 2).
+        // Hole filling must NEVER synthesize label 5 inside the enclosed hole.
+        let mut vol = Volume::zeros([5, 5, 5], mat4_identity());
+        for z in 1..=3 {
+            for y in 1..=3 {
+                for x in 1..=3 {
+                    if !(x == 2 && y == 2 && z == 2) {
+                        vol.set(x, y, z, 5.0);
+                    }
+                }
+            }
+        }
+        vol.set(0, 2, 2, 1.0);
+
+        let filled = fill_enclosed_holes_nearest(&vol).unwrap();
+        assert_eq!(
+            filled.get(2, 2, 2) as i32,
+            1,
+            "enclosed hole must fill from tissue label 1, not boundary terminal 5"
+        );
+    }
+
+    #[test]
+    fn shape_inject_isolates_missing_dentate_labels_as_warning() {
+        // Minimal volume with hippocampal GM (1) and SRLM (2) only — no dentate labels 6 or 8.
+        let mut pred = Volume::zeros([12, 12, 12], mat4_identity());
+        let mut tpl = Volume::zeros([12, 12, 12], mat4_identity());
+        for z in 4..8 {
+            for y in 4..8 {
+                for x in 4..8 {
+                    pred.set(x, y, z, 1.0);
+                    tpl.set(x, y, z, 1.0);
+                }
+            }
+        }
+        pred.set(5, 5, 5, 2.0);
+        tpl.set(5, 5, 5, 2.0);
+        let tpl_dg = tpl.clone();
+
+        let out = run_shape_inject(&pred, &tpl, Some(&tpl_dg), 1.0, true).unwrap();
+        assert!(out.dentate_dseg.is_none());
+        assert!(
+            out.dentate_warning.as_deref().unwrap_or("").contains("Dentate"),
+            "expected dentate warning, got {:?}",
+            out.dentate_warning
+        );
+    }
 }

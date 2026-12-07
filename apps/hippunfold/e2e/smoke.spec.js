@@ -102,7 +102,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
 });
 
-test("loading an example preserves the user-selected model", async ({ page }) => {
+test("loading an example preserves a contrast-agnostic SynthSeg selection", async ({ page }) => {
   const example = examples[0];
   await page.goto("/");
   await page.locator("#model").selectOption("synthseg");
@@ -111,6 +111,16 @@ test("loading an example preserves the user-selected model", async ({ page }) =>
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60_000 });
   await expect(page.locator("#model")).toHaveValue("synthseg");
   await expect(page.locator("#templateContrastField")).toBeVisible();
+});
+
+test("loading the T2w example selects the T2w model on a fresh page", async ({ page }) => {
+  const t2wExample = examples.find((e) => e.id === "ds002168-t2w");
+  await page.goto("/");
+  await expect(page.locator("#model")).toHaveValue("t1w");
+  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(t2wExample.id);
+  await expect(page.locator("#fileInfo")).toContainText(t2wExample.files[0].name, { timeout: 60_000 });
+  await expect(page.locator("#model")).toHaveValue("t2w");
+  await expect(page.locator("#templateContrastField")).toBeHidden();
 });
 
 test("footer cancel settles an active WebMCP automation run and permits restart", async ({ page }) => {

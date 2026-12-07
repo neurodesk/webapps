@@ -243,6 +243,9 @@ async function showVolumeScene(overlayStage = null) {
         await nv.loadVolumes(vols);
         toolbar.contrast?.setAvailable?.(true);
         if (vols.length >= 2) centerCrosshairOnOverlay(nv);
+      } else {
+        while (nv.volumes.length) await nv.removeVolume(0);
+        toolbar.contrast?.setAvailable?.(false);
       }
       overlayToggle.hidden = vols.length < 2;
       $("surfaceOverlayField").hidden = true;
@@ -352,6 +355,9 @@ const results = createResultList({
       viewMode = "multiplanar";
       toolbar.setActive("multiplanar");
       void showVolumeScene(stage);
+    } else if (entry.kind === "metric" && entry.surfaceStage && outputEntries[entry.surfaceStage]) {
+      $("surfaceOverlay").value = entry.overlayKey;
+      void showSurfaceScene(entry.surfaceStage, false);
     } else {
       downloadFile(entry.file);
     }
@@ -381,6 +387,7 @@ function refreshControls() {
   const busy = job !== null;
   exampleControl.setDisabled(busy);
   $("imageInput").disabled = busy;
+  $("seriesPicker").disabled = busy;
   $("model").disabled = busy;
   $("templateContrast").disabled = busy;
   $("hemispheres").disabled = busy;
@@ -423,13 +430,17 @@ function resetSeriesPicker() {
   $("seriesPickerField").hidden = true;
 }
 
-async function selectSourceFile(loadedFile) {
-  source = loadedFile;
+function clearLoadedResults() {
   outputEntries = {};
   activeSurfaceStage = null;
   results.render({});
   $("volumeTable").hidden = true;
   $("outputSection").open = false;
+}
+
+async function selectSourceFile(loadedFile) {
+  source = loadedFile;
+  clearLoadedResults();
   $("fileInfo").hidden = false;
   $("fileInfo").textContent = source.name;
   $("dropZone").classList.add("has-files");
@@ -442,11 +453,17 @@ async function selectSourceFile(loadedFile) {
   }
 }
 
-$("seriesPicker").addEventListener("change", () => {
+$("seriesPicker").addEventListener("change", async () => {
   const idx = Number($("seriesPicker").value);
   const picked = convertedSeries[idx];
   if (!picked || job) return;
-  void selectSourceFile(picked).then(() => status(`${picked.name} selected`));
+  const current = begin("load", `Loading ${picked.name}…`);
+  try {
+    await selectSourceFile(picked);
+    end(current, `${picked.name} selected`);
+  } catch (err) {
+    end(current, err?.message || "Failed to load selected series", { success: false, error: true });
+  }
 });
 
 async function loadFiles(filesPromise, signal) {
@@ -492,7 +509,11 @@ async function loadFiles(filesPromise, signal) {
         });
         $("seriesPickerField").hidden = false;
         source = null;
+        clearLoadedResults();
         $("fileInfo").hidden = true;
+        $("dropZone").classList.remove("has-files");
+        $("emptyState").hidden = false;
+        await showVolumeScene();
         end(current, `${converted.length} DICOM series found — choose a series to unfold`);
         return null;
       }
@@ -546,6 +567,10 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     await loadFiles(Promise.resolve(files), signal);
     assertCurrent();
+    if (example.model && $("model").value !== "synthseg") {
+      $("model").value = example.model;
+      refreshControls();
+    }
   },
 });
 $("exampleControl").append(exampleControl);
@@ -669,7 +694,10 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     unfold: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
+      const loaded = await loadFiles(Promise.resolve(inputs.image), signal);
+      if (!loaded) {
+        throw new Error("Multiple DICOM series found; supply a single structural series.");
+      }
       return runProcessing(parameters || {}, signal);
     },
   },

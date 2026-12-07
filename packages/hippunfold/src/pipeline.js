@@ -230,19 +230,36 @@ export async function runHippUnfold({
     if (shapeInjection) {
       hProg(0.48, 'Running template shape injection...');
       const tplHipp = await assets.loadAsset(`template:upenn:hipp_${hemi}`, { signal });
-      const tplDentate = runDentateForHemi
-        ? await assets.loadAsset(`template:upenn:dentate_${hemi}`, { signal })
-        : null;
+      let tplDentate = null;
+      let runDentateInject = runDentateForHemi;
+      if (runDentateForHemi) {
+        try {
+          tplDentate = await assets.loadAsset(`template:upenn:dentate_${hemi}`, { signal });
+        } catch (dgLoadErr) {
+          if (dgLoadErr?.name === 'AbortError' || signal?.aborted) throw dgLoadErr;
+          runDentateInject = false;
+          const warn = `${hemi}: dentate template fetch failed (${dgLoadErr?.message || dgLoadErr})`;
+          qcSummary.partial = true;
+          qcSummary.warnings.push(warn);
+          onLog?.(`[HippUnfold] Warning: ${warn}`);
+        }
+      }
       const si = kernels.wasm.shape_inject(
         predDsegBytes,
         tplHipp,
         tplDentate,
         shapeInjectionSmoothing,
-        runDentateForHemi,
+        runDentateInject,
       );
       hippDsegBytes = si.hipp_dseg;
-      dentateDsegBytes = runDentateForHemi ? si.dentate_dseg : null;
+      dentateDsegBytes = runDentateInject ? si.dentate_dseg : null;
       shapeInjectDice = si.qc_dice;
+      if (si.dentate_warning) {
+        const warn = `${hemi}: ${si.dentate_warning}`;
+        qcSummary.partial = true;
+        qcSummary.warnings.push(warn);
+        onLog?.(`[HippUnfold] Warning: ${warn}`);
+      }
     } else {
       hProg(0.48, 'Preparing tissue segmentation without shape injection...');
       hippDsegBytes = kernels.wasm.prep_noinject(predDsegBytes, false);
@@ -294,6 +311,7 @@ export async function runHippUnfold({
           faceCount: dgSurf.face_count,
         };
       } catch (dgErr) {
+        if (dgErr?.name === 'AbortError' || signal?.aborted) throw dgErr;
         const warn = `${hemi}: dentate gyrus reconstruction failed (${dgErr?.message || dgErr})`;
         qcSummary.partial = true;
         qcSummary.warnings.push(warn);

@@ -87,6 +87,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 "qc_dice": out.qc_dice,
                 "hipp_dims": out.hipp_dseg.dims,
                 "dentate_dims": out.dentate_dseg.as_ref().map(|d| d.dims),
+                "dentate_warning": out.dentate_warning,
             });
             write_bytes(&args[6], serde_json::to_string_pretty(&summary).unwrap().as_bytes())?;
             println!("{}", serde_json::to_string(&summary).unwrap());

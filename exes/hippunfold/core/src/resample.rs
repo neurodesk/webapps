@@ -258,14 +258,15 @@ pub fn build_barycentric_map(
             }
         }
 
-        // 2. Nearest-triangle fallback: expanding spatial-hash rings, then exact global scan if rings miss.
+        // 2. Nearest-triangle fallback: expanding spatial-hash rings, then exact global scan unless
+        //    ring search proved no triangle outside the searched rings can be closer.
         if found.is_none() {
             fallback_count += 1;
             let p3 = [tp[0], tp[1], 0.0];
             let mut best_d2 = f64::INFINITY;
             let mut best_entry: Option<([usize; 3], [f64; 3])> = None;
+            let mut proven_optimal = false;
             for r in 0..=8i32 {
-                let mut hit = false;
                 for dy in -r..=r {
                     for dx in -r..=r {
                         if r > 0 && dx.abs() < r && dy.abs() < r {
@@ -278,17 +279,18 @@ pub fn build_barycentric_map(
                                 if d2 < best_d2 {
                                     best_d2 = d2;
                                     best_entry = Some(entry);
-                                    hit = true;
                                 }
                             }
                         }
                     }
                 }
-                if hit && ((r as f64) * cell).powi(2) > best_d2 {
+                // Any triangle outside ring r lies in a cell at distance >= r * cell from p2.
+                if best_entry.is_some() && ((r as f64) * cell).powi(2) >= best_d2 {
+                    proven_optimal = true;
                     break;
                 }
             }
-            if best_entry.is_none() {
+            if !proven_optimal {
                 for &f in &src_unfold.faces {
                     let (d2, entry) = project_to_triangle_2d(p3, src_unfold, f);
                     if d2 < best_d2 {
@@ -578,4 +580,41 @@ pub fn ribbon_metric_to_volume(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn barycentric_fallback_scans_globally_when_closer_triangle_lies_outside_ring_8() {
+        // Target point at (0.0, 0.0):
+        // - Triangle 0 sits at diagonal corner (4.0, 4.0) inside ring 8 (distance ~5.657 mm)
+        // - Triangle 1 sits at (4.01, 0.0) just outside ring 8 (distance 4.01 mm < 5.657 mm)
+        let src = SurfaceMesh {
+            points: vec![
+                [4.0, 4.0, 0.0],
+                [4.2, 4.0, 0.0],
+                [4.0, 4.2, 0.0],
+                [4.01, 0.0, 0.0],
+                [4.21, 0.0, 0.0],
+                [4.01, 0.2, 0.0],
+            ],
+            faces: vec![[0, 1, 2], [3, 4, 5]],
+            metadata: BTreeMap::new(),
+        };
+        let tgt = SurfaceMesh {
+            points: vec![[0.0, 0.0, 0.0]],
+            faces: vec![],
+            metadata: BTreeMap::new(),
+        };
+        let map = build_barycentric_map(&src, &tgt).unwrap();
+        assert_eq!(map.fallback_count, 1);
+        assert_eq!(map.entries[0].0, [3, 4, 5], "expected closer triangle outside ring 8");
+        assert!(
+            (map.max_fallback_dist - 4.01).abs() < 1e-6,
+            "expected fallback dist 4.01, got {}",
+            map.max_fallback_dist
+        );
+    }
 }

@@ -196,24 +196,24 @@ test(
       const volsTsvFile = readdirSync(join(REF_DIR, 'anat')).find((f) =>
         /_desc-subfields_atlas-multihist7sgi_volumes\.tsv$/.test(f),
       );
-      if (cropSfFile && volsTsvFile) {
-        const volJson = execFileSync(CLI_PATH, ['volumes', join(REF_DIR, 'anat', cropSfFile)], {
-          encoding: 'utf8',
-        });
-        const ourVols = new Map(JSON.parse(volJson).map((r) => [r.name, r.volume_mm3]));
-        const tsvLines = readFileSync(join(REF_DIR, 'anat', volsTsvFile), 'utf8').trim().split('\n');
-        const cols = tsvLines[0].split('\t');
-        const hemiRow = tsvLines.slice(1).map((l) => l.split('\t')).find((r) => r[1] === hemi);
-        assert.ok(hemiRow, `${hemi}: missing row in upstream volumes.tsv`);
-        for (let ci = 2; ci < cols.length; ci++) {
-          const name = cols[ci];
-          const expectedMm3 = Number(hemiRow[ci]);
-          const gotMm3 = ourVols.get(name) ?? 0;
-          assert.ok(
-            Math.abs(gotMm3 - expectedMm3) < 0.01,
-            `${hemi} ${name}: volume mismatch got=${gotMm3} expected=${expectedMm3}`,
-          );
-        }
+      assert.ok(cropSfFile, `${hemi}: missing upstream space-crop subfields dseg in ${REF_DIR}/anat`);
+      assert.ok(volsTsvFile, `${hemi}: missing upstream volumes.tsv in ${REF_DIR}/anat`);
+      const volJson = execFileSync(CLI_PATH, ['volumes', join(REF_DIR, 'anat', cropSfFile)], {
+        encoding: 'utf8',
+      });
+      const ourVols = new Map(JSON.parse(volJson).map((r) => [r.name, r.volume_mm3]));
+      const tsvLines = readFileSync(join(REF_DIR, 'anat', volsTsvFile), 'utf8').trim().split('\n');
+      const cols = tsvLines[0].split('\t');
+      const hemiRow = tsvLines.slice(1).map((l) => l.split('\t')).find((r) => r[1] === hemi);
+      assert.ok(hemiRow, `${hemi}: missing row in upstream volumes.tsv`);
+      for (let ci = 2; ci < cols.length; ci++) {
+        const name = cols[ci];
+        const expectedMm3 = Number(hemiRow[ci]);
+        const gotMm3 = ourVols.get(name) ?? 0;
+        assert.ok(
+          Math.abs(gotMm3 - expectedMm3) < 0.01,
+          `${hemi} ${name}: volume mismatch got=${gotMm3} expected=${expectedMm3}`,
+        );
       }
     }
   },

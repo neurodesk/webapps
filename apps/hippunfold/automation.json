@@ -116,7 +116,13 @@
           "type": "neuro:surface",
           "mediaType": "application/x-gifti",
           "minimum": 1,
-          "maximum": 18
+          "maximum": 16
+        },
+        "metrics": {
+          "type": "neuro:surface",
+          "mediaType": "application/x-gifti",
+          "minimum": 1,
+          "maximum": 14
         },
         "volumes": {
           "type": "neuro:table",

@@ -73,6 +73,11 @@ pub fn shape_inject(
     } else {
         set_prop(&obj, "dentate_dseg", JsValue::NULL)?;
     }
+    if let Some(ref warn) = out.dentate_warning {
+        set_prop(&obj, "dentate_warning", JsValue::from_str(warn))?;
+    } else {
+        set_prop(&obj, "dentate_warning", JsValue::NULL)?;
+    }
     set_prop(&obj, "qc_dice", JsValue::from_f64(out.qc_dice))?;
     Ok(obj)
 }
@@ -195,19 +200,6 @@ pub fn unfoldreg_resample_and_subfields(
     )
     .map_err(err)?;
 
-    let vols: Vec<serde_json::Value> = res
-        .subfield_volumes
-        .iter()
-        .map(|r| {
-            serde_json::json!({
-                "label": r.label,
-                "name": r.name,
-                "voxels": r.voxels,
-                "volume_mm3": r.volume_mm3
-            })
-        })
-        .collect();
-
     let obj = Object::new();
     set_prop(&obj, "inner_orig", u8_arr(&write_surface_gifti(&res.inner_den_orig).map_err(err)?))?;
     set_prop(&obj, "midthickness_orig", u8_arr(&write_surface_gifti(&res.mid_den_orig).map_err(err)?))?;
@@ -218,7 +210,6 @@ pub fn unfoldreg_resample_and_subfields(
     set_prop(&obj, "gyrification", u8_arr(&write_metric_gifti(&res.gyrification_den).map_err(err)?))?;
     set_prop(&obj, "subfields_label", u8_arr(&write_label_gifti(&res.subfields_den_label).map_err(err)?))?;
     set_prop(&obj, "subfields_corobl", u8_arr(&write_volume(&res.subfields_corobl, NiftiDtype::U8, true).map_err(err)?))?;
-    set_prop(&obj, "subfield_volumes_json", JsValue::from_str(&serde_json::to_string(&vols).unwrap()))?;
     Ok(obj)
 }
 

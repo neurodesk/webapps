@@ -130,6 +130,7 @@ canonical source commit and declared licence for each app are recorded in
   (Apache-2.0, BSD-3-Clause) and the sdc command line. Its archives bundle the SyN-SDC prior with its
   notices: sdcflows' distortion atlas (CC-BY-4.0, Treiber et al. 2016) and affine (Apache-2.0), and the
   MNI152NLin2009cAsym template under its own licence
+- `packages/niftyreg`: BSD-3-Clause (`packages/niftyreg/LICENSE`, `packages/niftyreg/NOTICE`), compiled from upstream NiftyReg (`reg_aladin`) in single-threaded WebAssembly
 - `packages/niimath`: BSD-2-Clause (`packages/niimath/LICENSE`); niimath attribution in `packages/niimath/NOTICE`
 - `apps/me-ica`: LGPL-2.1-only (`apps/me-ica/LICENSE`, `apps/me-ica/NOTICE`), as the `@niivue/meica` package it ships (LGPL-2.1-only, from
   https://github.com/niivue/meica-rs; a port of tedana, LGPL-2.1, and mapca and GIFT, GPL-2.0,
@@ -272,6 +273,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/mri2vid` | `BSD-3-Clause` | `packages/mri2vid/LICENSE`, `packages/mri2vid/NOTICE` |
 | `packages/n4` | `Apache-2.0 AND MPL-2.0` | `packages/n4/LICENSE`, `packages/n4/NOTICE` |
 | `packages/neuromorph` | `Apache-2.0` | `packages/neuromorph/LICENSE`, `packages/neuromorph/NOTICE` |
+| `packages/niftyreg` | `BSD-3-Clause` | `packages/niftyreg/LICENSE`, `packages/niftyreg/NOTICE` |
 | `packages/nii2tvx` | `BSD-2-Clause` | `packages/nii2tvx/LICENSE`, `packages/nii2tvx/NOTICE` |
 | `packages/niimath` | `BSD-2-Clause` | `packages/niimath/LICENSE`, `packages/niimath/NOTICE` |
 | `packages/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |

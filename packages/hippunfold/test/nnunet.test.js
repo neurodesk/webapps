@@ -187,3 +187,58 @@ test('runNnuNetInference averages folds and respects abort signal with mock ORT'
   assert.equal(res.labels[0], 3);
   assert.equal(res.labels[res.labels.length - 1], 3);
 });
+
+test('runNnuNetInference still falls back to WASM when WebGPU session.release() also rejects', async () => {
+  const dims = [8, 8, 8];
+  const niftiData = new Float32Array(8 * 8 * 8);
+  for (let i = 0; i < niftiData.length; i++) niftiData[i] = i + 1;
+  const [pD, pH, pW] = NNUNET_PATCH_SIZE;
+  const nPatch = pD * pH * pW;
+  const attemptedProviders = [];
+
+  const mockOrt = {
+    Tensor: class {
+      constructor(type, data, d) {
+        this.type = type;
+        this.data = data;
+        this.dims = d;
+      }
+      dispose() {}
+    },
+    InferenceSession: {
+      async create(modelBytes, opts) {
+        const ep = opts.executionProviders[0];
+        attemptedProviders.push(ep);
+        const favoredClass = modelBytes[0];
+        return {
+          inputNames: ['input'],
+          outputNames: ['logits'],
+          async run() {
+            if (ep === 'webgpu') {
+              throw new Error('Simulated WebGPU run failure');
+            }
+            const out = new Float32Array(NNUNET_NUM_CLASSES * nPatch);
+            out.fill(4.0, favoredClass * nPatch, (favoredClass + 1) * nPatch);
+            return { logits: { data: out, dispose() {} } };
+          },
+          async release() {
+            if (ep === 'webgpu') {
+              throw new Error('Simulated WebGPU release failure');
+            }
+          },
+        };
+      },
+    },
+  };
+
+  const res = await runNnuNetInference({
+    niftiData,
+    dimsXyz: dims,
+    loadFoldModels: [async () => new Uint8Array([4])],
+    ort: mockOrt,
+    executionProviders: ['webgpu', 'wasm'],
+  });
+  assert.deepEqual(attemptedProviders, ['webgpu', 'wasm']);
+  assert.equal(res.provider, 'wasm');
+  assert.equal(res.labels[0], 4);
+});

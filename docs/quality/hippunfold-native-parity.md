@@ -68,6 +68,8 @@ Notes:
 | Subfields (`CA2 / CA3` Dice, narrow transition bands) | `0.755 / 0.835` | `0.819 / 0.856` | Volume diff L: `+1.1% / -0.5%` |
 | `space-crop` `volumes.tsv` (`hippunfold-cli volumes`) | **`< 0.01 mm³`** max diff | **`< 0.01 mm³`** max diff | Exact voxel-volume parity with upstream `qc.smk` on `space-cropT1w` |
 
+Note: Opt-in dentate gyrus reconstruction (`includeDentate: false` by default to keep browser memory bounded) exports all seven native/unfolded surfaces and morphometry maps in the BIDS ZIP, result list, and WebMCP artifacts (covered by `apps/hippunfold/test/outputs.test.js`), and isolates template fetch, crop, or meshing failures into `qc.partial` warnings without aborting hippocampal outputs.
+
 ## 4. Browser Bundle & Download Sizes
 
 - `hippunfold_wasm_bg.wasm`: `680 KB` (`258 KB` gzip)

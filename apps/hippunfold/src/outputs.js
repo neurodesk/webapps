@@ -125,8 +125,14 @@ export function buildOutputs(result) {
 
     const hLow = hemi.toLowerCase();
     artifacts.push({ id: `subfields-${hLow}`, role: "subfields", file: sfOrigFile });
+    artifacts.push({ id: `inner-${hLow}`, role: "surfaces", file: innerFile });
     artifacts.push({ id: `midthickness-${hLow}`, role: "surfaces", file: midFile });
+    artifacts.push({ id: `outer-${hLow}`, role: "surfaces", file: outerFile });
     artifacts.push({ id: `unfold-${hLow}`, role: "surfaces", file: unfoldFile });
+    artifacts.push({ id: `thickness-${hLow}`, role: "metrics", file: thickFile });
+    artifacts.push({ id: `curvature-${hLow}`, role: "metrics", file: curvFile });
+    artifacts.push({ id: `gyrification-${hLow}`, role: "metrics", file: gyrFile });
+    artifacts.push({ id: `subfields-label-${hLow}`, role: "metrics", file: lblFile });
 
     if (h.dentate) {
       const dgMidName = `${sub}_hemi-${hemi}_space-${mod}_den-native_label-dentate_midthickness.surf.gii`;
@@ -174,6 +180,30 @@ export function buildOutputs(result) {
         hemi,
         overlayFiles: dgOverlays,
       };
+      entries[`dentate_thickness_${hemi}`] = {
+        description: `${hemi} dentate thickness`,
+        file: dgThickFile,
+        kind: "metric",
+        hemi,
+        surfaceStage: `dentate_mid_${hemi}`,
+        overlayKey: "thickness",
+      };
+      entries[`dentate_curvature_${hemi}`] = {
+        description: `${hemi} dentate curvature`,
+        file: dgCurvFile,
+        kind: "metric",
+        hemi,
+        surfaceStage: `dentate_mid_${hemi}`,
+        overlayKey: "curvature",
+      };
+      entries[`dentate_gyrification_${hemi}`] = {
+        description: `${hemi} dentate gyrification`,
+        file: dgGyrFile,
+        kind: "metric",
+        hemi,
+        surfaceStage: `dentate_mid_${hemi}`,
+        overlayKey: "gyrification",
+      };
 
       zipFiles[`${sub}/surf/${dgMidName}`] = toUint8(h.dentate.midthicknessOrig);
       zipFiles[`${sub}/surf/${dgInnerName}`] = toUint8(h.dentate.innerOrig);
@@ -183,8 +213,13 @@ export function buildOutputs(result) {
       zipFiles[`${sub}/surf/${dgCurvName}`] = toUint8(h.dentate.curvature);
       zipFiles[`${sub}/surf/${dgGyrName}`] = toUint8(h.dentate.gyrification);
 
+      artifacts.push({ id: `dentate-inner-${hLow}`, role: "surfaces", file: dgInnerFile });
       artifacts.push({ id: `dentate-midthickness-${hLow}`, role: "surfaces", file: dgMidFile });
+      artifacts.push({ id: `dentate-outer-${hLow}`, role: "surfaces", file: dgOuterFile });
       artifacts.push({ id: `dentate-unfold-${hLow}`, role: "surfaces", file: dgUnfoldFile });
+      artifacts.push({ id: `dentate-thickness-${hLow}`, role: "metrics", file: dgThickFile });
+      artifacts.push({ id: `dentate-curvature-${hLow}`, role: "metrics", file: dgCurvFile });
+      artifacts.push({ id: `dentate-gyrification-${hLow}`, role: "metrics", file: dgGyrFile });
     }
   }
 

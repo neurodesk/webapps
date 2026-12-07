@@ -54,8 +54,23 @@ test("buildOutputs produces BIDS-named files, dentate exports, artifacts, and a 
   assert.ok(entries.dentate_inner_L.file.name.includes("label-dentate_inner"));
   assert.ok(entries.dentate_outer_L.file.name.includes("label-dentate_outer"));
   assert.ok(entries.dentate_unfold_L.file.name.includes("space-unfold_den-native_label-dentate"));
+  assert.ok(entries.dentate_thickness_L.file.name.includes("label-dentate_thickness.shape.gii"));
+  assert.ok(entries.dentate_curvature_L.file.name.includes("label-dentate_curvature.shape.gii"));
+  assert.ok(entries.dentate_gyrification_L.file.name.includes("label-dentate_gyrification.shape.gii"));
   assert.equal(zipFile.name, "sub-1425_hippunfold.zip");
   assert.ok(zipFile.size > 100);
-  assert.equal(artifacts.length, 7);
+  const artifactIds = new Set(artifacts.map((a) => a.id));
+  for (const id of [
+    "dentate-inner-l",
+    "dentate-midthickness-l",
+    "dentate-outer-l",
+    "dentate-unfold-l",
+    "dentate-thickness-l",
+    "dentate-curvature-l",
+    "dentate-gyrification-l",
+  ]) {
+    assert.ok(artifactIds.has(id), `Expected WebMCP artifact ${id}`);
+  }
+  assert.equal(artifacts.length, 18);
   assert.equal(formatVolumeSummary(result), "L: 810 mm³");
 });
