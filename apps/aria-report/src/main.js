@@ -300,7 +300,6 @@ function rebuildExplicitRoleMap() {
 function refreshRoleUI() {
   assignedRoles = assignRoles(loadedEntries, explicitRoleMap);
   const container = $('fileRoles');
-  container.replaceChildren();
   container.hidden = loadedEntries.length === 0;
   $('clearFilesButton').hidden = loadedEntries.length === 0;
   $('clearFilesButton').disabled = busy;
@@ -309,46 +308,63 @@ function refreshRoleUI() {
     el.disabled = busy;
   }
 
-  loadedEntries.forEach((entry, idx) => {
-    const currentRole = Object.entries(assignedRoles).find(([, i]) => i === idx)?.[0] || '';
-    const select = createElement(
-      'select',
-      { 'aria-label': `Role for ${entry.name}` },
-      [
-        createElement('option', { value: '', text: 'Unused' }),
-        ...ROLES.map(({ role, label }) => {
-          const opt = createElement('option', { value: role, text: label });
-          if (role === currentRole) opt.selected = true;
-          return opt;
-        }),
-      ],
-    );
-    select.disabled = busy;
-    select.addEventListener('change', () => {
-      if (busy) return;
-      importRevision++;
-      const chosen = select.value;
-      if (!chosen) {
-        entry.explicitRole = 'unused';
-      } else {
-        // Enforce 1-to-1: clear any other entry currently explicitly bound to `chosen`
-        loadedEntries.forEach((other, otherIdx) => {
-          if (otherIdx !== idx && other.explicitRole === chosen) {
-            other.explicitRole = null;
-          }
-        });
-        entry.explicitRole = chosen;
+  const sameEntries = container.children.length === loadedEntries.length
+    && loadedEntries.every((entry, idx) => container.children[idx]?._entry === entry);
+
+  if (sameEntries) {
+    // Update existing <select> controls in place so keyboard focus and DOM listeners stay intact
+    loadedEntries.forEach((_entry, idx) => {
+      const currentRole = Object.entries(assignedRoles).find(([, i]) => i === idx)?.[0] || '';
+      const select = container.children[idx].querySelector('select');
+      if (select) {
+        select.value = currentRole;
+        select.disabled = busy;
       }
-      rebuildExplicitRoleMap();
-      clearResults();
-      refreshRoleUI();
     });
-    const row = createElement('div', { className: 'nd-field' }, [
-      createElement('label', { text: entry.name }),
-      select,
-    ]);
-    container.append(row);
-  });
+  } else {
+    container.replaceChildren();
+    loadedEntries.forEach((entry, idx) => {
+      const currentRole = Object.entries(assignedRoles).find(([, i]) => i === idx)?.[0] || '';
+      const select = createElement(
+        'select',
+        { 'aria-label': `Role for ${entry.name}` },
+        [
+          createElement('option', { value: '', text: 'Unused' }),
+          ...ROLES.map(({ role, label }) => {
+            const opt = createElement('option', { value: role, text: label });
+            if (role === currentRole) opt.selected = true;
+            return opt;
+          }),
+        ],
+      );
+      select.disabled = busy;
+      select.addEventListener('change', () => {
+        if (busy) return;
+        importRevision++;
+        const chosen = select.value;
+        if (!chosen) {
+          entry.explicitRole = 'unused';
+        } else {
+          // Enforce 1-to-1: clear any other entry currently explicitly bound to `chosen`
+          loadedEntries.forEach((other, otherIdx) => {
+            if (otherIdx !== idx && other.explicitRole === chosen) {
+              other.explicitRole = null;
+            }
+          });
+          entry.explicitRole = chosen;
+        }
+        rebuildExplicitRoleMap();
+        clearResults();
+        refreshRoleUI();
+      });
+      const row = createElement('div', { className: 'nd-field' }, [
+        createElement('label', { text: entry.name }),
+        select,
+      ]);
+      row._entry = entry;
+      container.append(row);
+    });
+  }
 
   $('modeHint').textContent = describeMode(assignedRoles);
   $('runButton').disabled = busy || !canRunAnalysis(assignedRoles);
