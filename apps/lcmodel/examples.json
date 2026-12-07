@@ -343,5 +343,27 @@
         "spectrum": "spectra"
       }
     }
+  },
+  {
+    "id": "siemens-mrsi-slaser-3t",
+    "label": "Siemens 2D semi-LASER MRSI 3 T, TE 40 ms (in vivo)",
+    "description": "Human 2D chemical shift imaging (CSI) from the CHBH sLASER MRSI dataset (Zenodo 7701228, CC-BY-4.0): 16 × 16 × 1 NIfTI-MRS grid at 3 T (10 × 10 × 15 mm), TE 40 ms, TR 2000 ms. 4.0 MB.",
+    "expectedResult": "Auto-mask selects brain voxels inside the 16 × 16 grid; QUEST fits each voxel with the 3 T semi-LASER TE 40 ms basis, renders interactive metabolite and %SD maps (NAA+NAAG/Cr+PCr, GPC+PCh/Cr+PCr), and exports NIfTI maps, CSV and HTML report.",
+    "files": [
+      {
+        "role": "spectrum",
+        "name": "sub-01_run-1_mrsi.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz",
+        "sha256": "5fda4041ecc52cd555c43d9b745dac802a6fc3ac57e500a00192c5c2f2c5ae82",
+        "license": "CC-BY-4.0",
+        "bytes": 4042637
+      }
+    ],
+    "automation": {
+      "operation": "fit-mrsi",
+      "roles": {
+        "spectrum": "spectra"
+      }
+    }
   }
 ]

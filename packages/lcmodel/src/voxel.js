@@ -174,3 +174,127 @@ export function tissueFractions(weights, maps, { unlabelled = "csf" } = {}) {
   const fwm = (wm * scale) / w;
   return { gm: fgm, wm: fwm, csf: Math.max(0, 1 - fgm - fwm), coverage: all / w };
 }
+
+/**
+ * Bounded-region tissue fraction evaluation without allocating a full-volume weight array.
+ * Used for placement sensitivity perturbations and per-voxel MRSI tissue lookup.
+ */
+export function sampleVoxelFractions(voxelAffine, image, maps, { samples = 4, unlabelled = "csf" } = {}) {
+  const [nx, ny, nz] = image.dims;
+  const imageAffine = toRows(image.affine);
+  const box = toRows(voxelAffine);
+  const toBox = multiply4(invert4(box), imageAffine);
+  const toImage = multiply4(invert4(imageAffine), box);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const cx of [-0.5, 0.5]) for (const cy of [-0.5, 0.5]) for (const cz of [-0.5, 0.5]) {
+    const p = apply4(toImage, [cx, cy, cz]);
+    for (let k = 0; k < 3; k += 1) {
+      lo[k] = Math.min(lo[k], p[k]);
+      hi[k] = Math.max(hi[k], p[k]);
+    }
+  }
+  const range = (k, n) => [Math.max(0, Math.floor(lo[k] - 1)), Math.min(n - 1, Math.ceil(hi[k] + 1))];
+  const [x0, x1] = range(0, nx);
+  const [y0, y1] = range(1, ny);
+  const [z0, z1] = range(2, nz);
+  const offsets = Array.from({ length: samples }, (_, s) => (s + 0.5) / samples - 0.5);
+  const col = (c) => [toBox[0][c], toBox[1][c], toBox[2][c]];
+  const [ex, ey, ez] = [col(0), col(1), col(2)];
+  const total = samples ** 3;
+  let gm = 0;
+  let wm = 0;
+  let csf = 0;
+  let wSum = 0;
+  for (let z = z0; z <= z1; z += 1) {
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const c = apply4(toBox, [x, y, z]);
+        let inside = 0;
+        for (const dz of offsets) {
+          for (const dy of offsets) {
+            const bx = c[0] + ey[0] * dy + ez[0] * dz;
+            const by = c[1] + ey[1] * dy + ez[1] * dz;
+            const bz = c[2] + ey[2] * dy + ez[2] * dz;
+            for (const dx of offsets) {
+              inside += sampleAxisWeight(bx + ex[0] * dx)
+                * sampleAxisWeight(by + ex[1] * dx)
+                * sampleAxisWeight(bz + ex[2] * dx);
+            }
+          }
+        }
+        if (!inside) continue;
+        const w = inside / total;
+        const idx = x + nx * (y + ny * z);
+        wSum += w;
+        gm += w * maps.gm[idx];
+        wm += w * maps.wm[idx];
+        csf += w * maps.csf[idx];
+      }
+    }
+  }
+  const all = gm + wm + csf;
+  if (!(wSum > 0) || !(all > 0)) return null;
+  if (unlabelled === "exclude") return { gm: gm / all, wm: wm / all, csf: csf / all, coverage: all / wSum };
+  const scale = all > wSum ? wSum / all : 1;
+  const fgm = (gm * scale) / wSum;
+  const fwm = (wm * scale) / wSum;
+  return { gm: fgm, wm: fwm, csf: Math.max(0, 1 - fgm - fwm), coverage: all / wSum };
+}
+
+/**
+ * Translate an oblique voxel box by `±deltaMm` along world RL (x), AP (y), SI (z)
+ * on the already-computed MindMap partial-volume maps to obtain the 3x3 Jacobian
+ * G[t][axis] = df_t / d(world_mm_axis) and simplex-preserving covariance
+ * Sigma_f = placementSdMm^2 * G * G^T (satisfying Sigma_f * 1 = 0).
+ */
+export function measurePlacementSensitivity(voxelAffine, image, maps, {
+  deltaMm = 1.0,
+  placementSdMm = 1.0,
+  samples = 4,
+  unlabelled = "csf",
+} = {}) {
+  const base = toRows(voxelAffine);
+  const delta = Math.max(0.1, Number(deltaMm) || 1.0);
+  const sdMm = Math.max(0, Number(placementSdMm) || 0);
+  const shiftBox = (axis, amount) => {
+    const m = base.map((r) => r.slice());
+    m[axis][3] += amount;
+    return m;
+  };
+  const keys = ["gm", "wm", "csf"];
+  const axes = ["RL", "AP", "SI"];
+  const G = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const shifts = {};
+  const missingAxes = [];
+  for (let a = 0; a < 3; a += 1) {
+    const plus = sampleVoxelFractions(shiftBox(a, delta), image, maps, { samples, unlabelled });
+    const minus = sampleVoxelFractions(shiftBox(a, -delta), image, maps, { samples, unlabelled });
+    shifts[axes[a]] = { plus, minus };
+    if (!plus || !minus) {
+      missingAxes.push(axes[a]);
+      continue;
+    }
+    for (let t = 0; t < 3; t += 1) {
+      G[t][a] = (plus[keys[t]] - minus[keys[t]]) / (2 * delta);
+    }
+  }
+  const sd2 = sdMm * sdMm;
+  const covariance = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      covariance[i][j] = sd2 * (G[i][0] * G[j][0] + G[i][1] * G[j][1] + G[i][2] * G[j][2]);
+    }
+  }
+  return {
+    deltaMm: delta,
+    placementSdMm: sdMm,
+    jacobian: G,
+    covariance,
+    shifts,
+    missingAxes,
+    method: missingAxes.length
+      ? `±${delta} mm world-axis voxel-box shift on MindMap maps (σ_pos = ${sdMm} mm; ${missingAxes.join(", ")} shifted outside volume)`
+      : `±${delta} mm world-axis voxel-box shift on MindMap partial-volume maps (σ_pos = ${sdMm} mm)`,
+  };
+}

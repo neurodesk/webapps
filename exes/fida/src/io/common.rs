@@ -393,6 +393,51 @@ pub fn maybe_gunzip(b: &[u8]) -> Res<std::borrow::Cow<'_, [u8]>> {
     }
 }
 
+/// Read a gzip stream (or raw bytes) with a hard upper bound enforced *during*
+/// decompression so gzip bombs cannot allocate beyond `max_bytes`.
+pub fn maybe_gunzip_bounded(b: &[u8], max_bytes: usize) -> Res<std::borrow::Cow<'_, [u8]>> {
+    if b.len() >= 2 && b[0] == 0x1f && b[1] == 0x8b {
+        use std::io::Read;
+        let mut out = Vec::new();
+        let limit = (max_bytes as u64).saturating_add(1);
+        flate2::read::MultiGzDecoder::new(b)
+            .take(limit)
+            .read_to_end(&mut out)
+            .map_err(|e| format!("This file looks gzip-compressed but could not be decompressed: {e}"))?;
+        if out.len() > max_bytes {
+            return Err(format!(
+                "Uncompressed file exceeds the {:.0} MB safety limit.",
+                max_bytes as f64 / (1024.0 * 1024.0)
+            ));
+        }
+        Ok(std::borrow::Cow::Owned(out))
+    } else {
+        if b.len() > max_bytes {
+            return Err(format!(
+                "File is {:.1} MB, exceeding the {:.0} MB safety limit.",
+                b.len() as f64 / (1024.0 * 1024.0),
+                max_bytes as f64 / (1024.0 * 1024.0)
+            ));
+        }
+        Ok(std::borrow::Cow::Borrowed(b))
+    }
+}
+
+/// Decompress at most `max_bytes` from the start of a gzip stream (or slice
+/// raw bytes) for header sniffing without inflating the full payload.
+pub fn maybe_gunzip_prefix(b: &[u8], max_bytes: usize) -> Res<std::borrow::Cow<'_, [u8]>> {
+    if b.len() >= 2 && b[0] == 0x1f && b[1] == 0x8b {
+        use std::io::Read;
+        let mut out = Vec::with_capacity(max_bytes.min(4096));
+        let mut dec = flate2::read::GzDecoder::new(b).take(max_bytes as u64);
+        dec.read_to_end(&mut out)
+            .map_err(|e| format!("This file looks gzip-compressed but could not be decompressed: {e}"))?;
+        Ok(std::borrow::Cow::Owned(out))
+    } else {
+        Ok(std::borrow::Cow::Borrowed(&b[..b.len().min(max_bytes)]))
+    }
+}
+
 /// Split text into lines the way MATLAB `fgets` returns them (keeping the
 /// terminating `\n`).
 pub fn fgets_lines(text: &str) -> Vec<&str> {

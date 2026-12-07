@@ -4,6 +4,7 @@
 //!   reply    {"outputs": {"name": "text"}, "stdout": "...", "error": null | "..."}
 //! LCModel's inputs (control, .RAW, .H2O, .BASIS) and outputs are all text.
 
+pub mod mrsi;
 pub mod session;
 
 use std::cell::RefCell;
@@ -59,7 +60,13 @@ pub unsafe extern "C" fn lcmodel_run(ptr: *const u8, len: usize) {
         .unwrap_or_default();
     let refs: Vec<(&str, &[u8])> = files.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
     let result = lcmodel::run_lcmodel(control, &refs, fdate);
-    reply(serde_json::json!({ "outputs": result.outputs, "stdout": result.stdout, "error": result.error }));
+    reply(serde_json::json!({
+        "outputs": result.outputs,
+        "stdout": result.stdout,
+        "error": result.error,
+        "stdErrors": result.std_errors,
+        "concentrations": result.concentrations,
+    }));
 }
 
 /// Run QUEST time-domain fitting on the JSON request at `ptr`/`len`; the reply
@@ -102,7 +109,9 @@ fn report_progress(text: &str, fraction: f32) {
 thread_local! {
     static FILES: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     static DATASETS: RefCell<Vec<session::Dataset>> = const { RefCell::new(Vec::new()) };
+    static MRSI_GRIDS: RefCell<Vec<mrsi::MrsGridEntry>> = const { RefCell::new(Vec::new()) };
     static PROCESSED: RefCell<Option<session::Processed>> = const { RefCell::new(None) };
+    static PREPARED_BASIS: RefCell<Option<tdfit::PreparedBasis>> = const { RefCell::new(None) };
 }
 
 /// Drop added files, loaded datasets and results.
@@ -110,7 +119,9 @@ thread_local! {
 pub extern "C" fn mrs_reset() {
     FILES.with(|f| f.borrow_mut().clear());
     DATASETS.with(|d| d.borrow_mut().clear());
+    MRSI_GRIDS.with(|m| m.borrow_mut().clear());
     PROCESSED.with(|p| *p.borrow_mut() = None);
+    PREPARED_BASIS.with(|b| *b.borrow_mut() = None);
 }
 
 /// Take ownership of a buffer from `alloc` as the file `name`.
@@ -146,11 +157,13 @@ pub unsafe extern "C" fn mrs_load_with_options(ptr: *const u8, len: usize) {
 fn load_added_files(options: &serde_json::Value) {
     let files = FILES.with(|f| std::mem::take(&mut *f.borrow_mut()));
     let refs: Vec<(String, &[u8])> = files.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
-    let (datasets, summary) = session::load_with_options(&refs, options);
+    let (datasets, mrsi_grids, summary) = session::load_with_mrsi(&refs, options);
     drop(refs);
     drop(files);
     DATASETS.with(|d| *d.borrow_mut() = datasets);
+    MRSI_GRIDS.with(|m| *m.borrow_mut() = mrsi_grids);
     PROCESSED.with(|p| *p.borrow_mut() = None);
+    PREPARED_BASIS.with(|b| *b.borrow_mut() = None);
     reply(summary);
 }
 
@@ -212,4 +225,157 @@ pub unsafe extern "C" fn mrs_process_fmrs(ptr: *const u8, len: usize) {
         Ok(value) => reply(value),
         Err(e) => reply(serde_json::json!({ "error": e })),
     }
+}
+
+/// Paired delete-group jackknife replicates (`full` vs `frozen`) for a loaded
+/// unedited dataset. Request: {"dataset": i, "groups": 8, "options": {...}}.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn mrs_jackknife_transients(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid jackknife request: {e}") })),
+    };
+    let index = req["dataset"].as_u64().unwrap_or(0) as usize;
+    let groups = req["groups"].as_u64().unwrap_or(8) as usize;
+    let opts = session::Options::from_json(&req["options"]);
+    let result = DATASETS.with(|d| {
+        let d = d.borrow();
+        let ds = d.get(index).ok_or_else(|| "No such dataset; load the files again.".to_string())?;
+        session::jackknife_transients(ds, &opts, groups, &mut report_progress, &|| false)
+    });
+    match result {
+        Ok(value) => reply(value),
+        Err(e) => reply(serde_json::json!({ "error": e })),
+    }
+}
+
+/// Apply optional spatial Hamming filter and recompute MRSI auto-mask.
+/// Request: {"grid": i, "options": {"spatialHamming": false, "useVoi": true, ...}}.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn mrsi_prepare(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid MRSI prepare request: {e}") })),
+    };
+    let index = req["grid"].as_u64().unwrap_or(0) as usize;
+    let res = MRSI_GRIDS.with(|m| {
+        let mut m = m.borrow_mut();
+        let entry = m.get_mut(index).ok_or_else(|| "No such MRSI grid; load the files again.".to_string())?;
+        Ok::<_, String>(entry.prepare(&req["options"]))
+    });
+    PREPARED_BASIS.with(|b| *b.borrow_mut() = None);
+    match res {
+        Ok(val) => reply(val),
+        Err(e) => reply(serde_json::json!({ "error": e })),
+    }
+}
+
+/// Extract one MRSI voxel `(x, y, z)` as `.RAW` (+ optional `.H2O`) and preview trace.
+/// Request: {"grid": i, "x": x, "y": y, "z": z}.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn mrsi_pack_voxel(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid MRSI pack request: {e}") })),
+    };
+    let index = req["grid"].as_u64().unwrap_or(0) as usize;
+    let x = req["x"].as_u64().unwrap_or(0) as usize;
+    let y = req["y"].as_u64().unwrap_or(0) as usize;
+    let z = req["z"].as_u64().unwrap_or(0) as usize;
+    let include_spectrum = req["includeSpectrum"].as_bool().unwrap_or(false);
+    let res = MRSI_GRIDS.with(|m| {
+        let m = m.borrow();
+        let entry = m.get(index).ok_or_else(|| "No such MRSI grid; load the files again.".to_string())?;
+        entry.pack_voxel(x, y, z, include_spectrum)
+    });
+    match res {
+        Ok(val) => reply(val),
+        Err(e) => reply(serde_json::json!({ "error": e })),
+    }
+}
+
+/// Fast raw spectrum trace and QC metrics for one MRSI voxel `(x, y, z)`.
+/// Request: {"grid": i, "x": x, "y": y, "z": z}.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn mrsi_voxel_spectrum(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid MRSI voxel request: {e}") })),
+    };
+    let index = req["grid"].as_u64().unwrap_or(0) as usize;
+    let x = req["x"].as_u64().unwrap_or(0) as usize;
+    let y = req["y"].as_u64().unwrap_or(0) as usize;
+    let z = req["z"].as_u64().unwrap_or(0) as usize;
+    let res = MRSI_GRIDS.with(|m| {
+        let m = m.borrow();
+        let entry = m.get(index).ok_or_else(|| "No such MRSI grid; load the files again.".to_string())?;
+        entry.voxel_spectrum(x, y, z)
+    });
+    match res {
+        Ok(val) => reply(val),
+        Err(e) => reply(serde_json::json!({ "error": e })),
+    }
+}
+
+/// Prepare and cache a resampled QUEST basis set + coarse-search matrices in
+/// this WASM instance for fast multi-voxel MRSI fitting.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn tdfit_init_basis(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid QUEST basis init request: {e}") })),
+    };
+    match tdfit::prepare_basis_json(&req) {
+        Ok(prepared) => {
+            let summary = serde_json::json!({
+                "ok": true,
+                "basisId": prepared.basis.id,
+                "metabolites": prepared.basis.metabolites.len(),
+                "nunfil": prepared.n,
+                "deltat": prepared.dt,
+                "hzpppm": prepared.hzpppm,
+            });
+            PREPARED_BASIS.with(|b| *b.borrow_mut() = Some(prepared));
+            reply(summary);
+        }
+        Err(error) => {
+            PREPARED_BASIS.with(|b| *b.borrow_mut() = None);
+            reply(serde_json::json!({ "error": error }));
+        }
+    }
+}
+
+/// Fit one voxel with QUEST against the basis cached by `tdfit_init_basis`.
+///
+/// # Safety
+/// `ptr`/`len` must describe a readable JSON byte range.
+#[no_mangle]
+pub unsafe extern "C" fn tdfit_fit_prepared(ptr: *const u8, len: usize) {
+    let req: serde_json::Value = match serde_json::from_slice(std::slice::from_raw_parts(ptr, len)) {
+        Ok(v) => v,
+        Err(e) => return reply(serde_json::json!({ "error": format!("Invalid QUEST voxel request: {e}") })),
+    };
+    let out = PREPARED_BASIS.with(|b| {
+        let b = b.borrow();
+        match b.as_ref() {
+            Some(prepared) => tdfit::run_quest_prepared_json(prepared, &req),
+            None => serde_json::json!({ "error": "QUEST basis is not initialized; call tdfit_init_basis first." }),
+        }
+    });
+    reply(out);
 }

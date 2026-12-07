@@ -347,6 +347,15 @@
       "points": 8192,
       "bandwidth_Hz": 8000,
       "linewidth_Hz": 2.0
+    },
+    {
+      "id": "slaser-3t-te40",
+      "sequence": "sLASER",
+      "field_T": 3.0,
+      "te_ms": 40,
+      "points": 8192,
+      "bandwidth_Hz": 6000,
+      "linewidth_Hz": 1.5
     }
   ],
   "mega": [

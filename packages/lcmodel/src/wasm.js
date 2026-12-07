@@ -78,6 +78,30 @@ export async function loadLcmodel(source, { onProgress = () => {} } = {}) {
     processFmrs(dataset, options = {}) {
       return call(wasm.mrs_process_fmrs, { dataset, options });
     },
+    /** Paired delete-group jackknife replicates (`full` vs `frozen`) for preprocessing error propagation. */
+    jackknifeTransients(dataset, options = {}, groups = 8) {
+      return call(wasm.mrs_jackknife_transients, { dataset, options, groups });
+    },
+    /** Apply optional spatial Hamming filter and recompute MRSI auto-mask. */
+    prepareMrsi(grid, options = {}) {
+      return call(wasm.mrsi_prepare, { grid, options });
+    },
+    /** Extract one MRSI voxel (x, y, z) as .RAW / .H2O and optional preview trace. */
+    packMrsiVoxel(grid, x, y, z, { includeSpectrum = false } = {}) {
+      return call(wasm.mrsi_pack_voxel, { grid, x, y, z, includeSpectrum });
+    },
+    /** Fast raw spectrum trace + QC metrics for one MRSI voxel (x, y, z). */
+    mrsiVoxelSpectrum(grid, x, y, z) {
+      return call(wasm.mrsi_voxel_spectrum, { grid, x, y, z });
+    },
+    /** Prepare and cache a QUEST basis set + coarse-search matrices in this WASM instance. */
+    initQuestBasis(request) {
+      return call(wasm.tdfit_init_basis, request);
+    },
+    /** Fit one voxel with QUEST against the previously initialized basis set. */
+    fitTimeDomainPrepared(request) {
+      return call(wasm.tdfit_fit_prepared, request);
+    },
   };
 }
 

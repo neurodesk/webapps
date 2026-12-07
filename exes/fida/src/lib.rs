@@ -8,6 +8,7 @@
 //! (see tests/ and validation/).
 
 pub mod io;
+pub mod mrsi;
 pub mod ops;
 pub mod spectra;
 

@@ -54,6 +54,25 @@ self.onmessage = async ({ data: job }) => {
       reportProgress("Fitting in time domain (QUEST)", 0.35);
       result = lcm.fitTimeDomain({ ...job.request, basis });
       if (result.error) throw new Error(result.error);
+    } else if (job.type === "jackknifeTransients") {
+      result = lcm.jackknifeTransients(job.dataset, job.options, job.groups ?? 8);
+      if (result.error) throw new Error(result.error);
+    } else if (job.type === "prepareMrsi") {
+      result = lcm.prepareMrsi(job.grid ?? 0, job.options ?? {});
+      if (result.error) throw new Error(result.error);
+    } else if (job.type === "packMrsiVoxel") {
+      result = lcm.packMrsiVoxel(job.grid ?? 0, job.x, job.y, job.z, { includeSpectrum: Boolean(job.includeSpectrum) });
+      if (result.error) throw new Error(result.error);
+    } else if (job.type === "mrsiVoxelSpectrum") {
+      result = lcm.mrsiVoxelSpectrum(job.grid ?? 0, job.x, job.y, job.z);
+      if (result.error) throw new Error(result.error);
+    } else if (job.type === "initQuestBasis") {
+      const basis = job.basis.library ? await basisText(job.basis.library) : job.basis.text;
+      result = lcm.initQuestBasis({ ...job.request, basis });
+      if (result.error) throw new Error(result.error);
+    } else if (job.type === "fitTimeDomainPrepared") {
+      result = lcm.fitTimeDomainPrepared(job.request);
+      if (result.error) throw new Error(result.error);
     } else {
       throw new Error(`Unknown job ${job.type}`);
     }

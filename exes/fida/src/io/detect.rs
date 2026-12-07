@@ -21,7 +21,7 @@
 //! * GE P-files carry their own water frames, and some twix sequences
 //!   (CMRR / Columbia sLASER) their own water scans.
 
-use super::common::{maybe_gunzip, Res};
+use super::common::Res;
 use super::geometry::{self, Voxel};
 use crate::spectra::Spectra;
 use std::collections::{HashMap, HashSet};
@@ -1051,7 +1051,10 @@ pub fn load_all(files: &[NamedFile], opts: &LoadOptions) -> (Detection, Vec<(Res
 /// Decompress-aware check used by callers that want to know whether a file
 /// is gzip-compressed NIfTI before reading it all.
 pub fn looks_like_nifti(bytes: &[u8]) -> bool {
-    is_nifti(bytes) || maybe_gunzip(bytes).map(|b| is_nifti(&b)).unwrap_or(false)
+    is_nifti(bytes)
+        || crate::io::common::maybe_gunzip_prefix(bytes, 544)
+            .map(|b| is_nifti(&b))
+            .unwrap_or(false)
 }
 
 #[cfg(test)]

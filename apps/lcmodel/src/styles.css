@@ -28,3 +28,10 @@
 .lcm-group tr[aria-current="true"] > * { background: var(--nd-color-surface-elevated); }
 .lcm-group .lcm-uncertain { color: var(--nd-color-text-dim); }
 .lcm-group .lcm-error { color: var(--nd-color-error); white-space: normal; }
+.lcm-budget-chart { margin: var(--nd-space-sm) 0; max-width: 640px; }
+.lcm-budget-svg { display: block; width: 100%; height: auto; color: var(--nd-color-text); }
+.lcm-mrsi-controls { margin-bottom: var(--nd-space-sm); flex-wrap: wrap; }
+.lcm-mrsi-layout { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: var(--nd-space-md); align-items: start; margin-bottom: var(--nd-space-md); }
+.lcm-mrsi-map-pane canvas { display: block; cursor: pointer; border: 1px solid var(--nd-color-border); image-rendering: pixelated; }
+.lcm-mrsi-inspector { min-width: 0; }
+@media (max-width: 720px) { .lcm-mrsi-layout { grid-template-columns: 1fr; } }
