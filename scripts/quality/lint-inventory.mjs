@@ -27,6 +27,9 @@ export const exclusions = {
   'apps/brainchomp/public/brainchomp/brainchomp-gpu.js': 'Generated Emscripten glue from neuroneural/brainchomp-lib.',
   'apps/brainchomp/vendor/brainchomp/index.js': 'Vendored third-party brainchomp-lib bundle, upstream-owned.',
   'packages/brainchomp/wasm/brainchomp.js': 'Generated Emscripten glue from neuroneural/brainchomp-lib.',
+  'packages/niftyreg/wasm/niftyreg.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',
+  'packages/hippunfold/ants2d/wasm/ants2d.mjs': 'Generated Emscripten glue, rebuilt by ants2d/scripts/build.sh in that package.',
+  'packages/hippunfold/wasm/hippunfold_wasm.js': 'Generated wasm-bindgen glue, rebuilt by the hippunfold wasm build script.',
 };
 
 export function sourceInventory(cwd) {

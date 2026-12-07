@@ -3760,3 +3760,84 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  hippunfold:
+    about:
+      - "HippUnfold (v2.4.1) segments the hippocampus and dentate gyrus from a structural MRI, constructs laminar (IO), anterior-posterior (AP), and proximal-distal (PD) intrinsic coordinates, generates native and unfolded GIFTI surfaces (inner, midthickness, outer), computes thickness, curvature, and smoothing-based gyrification (sGI), and parcellates subfields via the multihist7sgi histological atlas."
+      - "Ships all three published 3D nnU-Net v1 models (T1w HCP1200, T2w HCP1200, and contrast-agnostic SynthSeg v0.2), with all five folds mirrored and available. Single-fold inference runs by default for fast browser turnaround (~59 MB download); the five-fold ensemble matches upstream HippUnfold v2.4.1."
+      - "Runs entirely in this browser via WebGPU / WebAssembly (ONNX Runtime Web, NiftyReg, ANTs N4 & 2D SyN, LayNii, and clean-room Rust geometry/meshing/Laplace-Beltrami/GIFTI kernels). Outputs are research estimates; verify alignment and surface topology on your data."
+    packages:
+      - name: HippUnfold v2.4.1 (browser WebAssembly port)
+        url: https://github.com/khanlab/hippunfold
+        role: hippocampal unfolding, surface morphometry, and subfield parcellation
+      - name: ONNX Runtime Web
+        url: https://onnxruntime.ai
+        role: 3D nnU-Net tissue segmentation (T1w, T2w, SynthSeg v0.2) on WebGPU or CPU
+      - name: NiftyReg (WebAssembly)
+        url: https://github.com/KCL-BMEIS/niftyreg
+        role: affine and rigid registration (reg_aladin) to the CITI168 template
+      - name: ANTs (WebAssembly)
+        url: https://github.com/ANTsX/ANTs
+        role: N4 bias field correction, 3D resampling (antsApplyTransforms), and 2D unfolded SyN registration
+      - name: LayNii (WebAssembly)
+        url: https://github.com/layerfMRI/LAYNII
+        role: equidistant laminar (IO) coordinate estimation (LN2_LAYERS)
+      - name: hippunfold-core (Rust / WebAssembly)
+        url: https://github.com/neurodesk/webapps
+        role: clean-room meshing, Laplace-Beltrami unfolding, sGI, multi-channel SSD shape injection, GIFTI I/O, and subfield mapping
+      - name: dcm2niix (WebAssembly)
+        url: https://github.com/rordenlab/dcm2niix
+        role: DICOM to NIfTI conversion
+      - name: NiiVue
+        url: https://github.com/niivue/niivue
+        role: 3D volume, native surface, and unfolded flatmap viewer
+    citations:
+      - group: Hippocampal unfolding
+        title: HippUnfold
+        reference: "DeKraker J, Haast RAM, Yousif MD, Karat B, Lau JC, Köhler S, Khan AR. Automated hippocampal unfolding for morphometry and subfield segmentation with HippUnfold. eLife. 2022;11:e77945."
+        doi: 10.7554/eLife.77945
+        code: https://github.com/khanlab/hippunfold
+      - group: Hippocampal unfolding
+        title: Hippocampal unfolding method
+        reference: "DeKraker J, Ferko KM, Lau JC, Köhler S, Khan AR. Unfolding the hippocampus: An intrinsic coordinate system for subfield segmentations and quantitative mapping. NeuroImage. 2018;167:408–418."
+        doi: 10.1016/j.neuroimage.2017.11.054
+      - group: Tissue segmentation
+        title: nnU-Net
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nature Methods. 2021;18(2):203–211."
+        doi: 10.1038/s41592-020-01008-z
+        code: https://github.com/MIC-DKFZ/nnUNet
+      - group: Laminar coordinates
+        title: LayNii
+        reference: "Huber L, Poser BA, Bandettini PA, Arora K, Wagstyl K, Cho S, Goense J, Nothnagel N, Morgan AT, van den Hurk J, Müller AK, Reynolds RC, Glen DR, Goebel R, Gulban OF. LayNii: A software suite for layer-fMRI. NeuroImage. 2021;237:118091."
+        doi: 10.1016/j.neuroimage.2021.118091
+        code: https://github.com/layerfMRI/LAYNII
+      - group: Registration and preprocessing
+        title: NiftyReg
+        reference: "Modat M, Ridgway GR, Taylor ZA, Lehmann M, Barnes J, Hawkes DJ, Fox NC, Ourselin S. Fast free-form deformation using graphics processing units. Computer Methods and Programs in Biomedicine. 2010;98(3):278–284."
+        doi: 10.1016/j.cmpb.2009.09.002
+        code: https://github.com/KCL-BMEIS/niftyreg
+      - group: Registration and preprocessing
+        title: N4ITK bias field correction
+        reference: "Tustison NJ, Avants BB, Cook PA, Zheng Y, Egan A, Yushkevich PA, Gee JC. N4ITK: improved N3 bias correction. IEEE Transactions on Medical Imaging. 2010;29(6):1310–1320."
+        doi: 10.1109/TMI.2010.2046908
+      - group: Registration and preprocessing
+        title: ANTs SyN
+        reference: "Avants BB, Epstein CL, Grossman M, Gee JC. Symmetric diffeomorphic image registration with cross-correlation: Evaluating automated labeling of elderly and neurodegenerative brain. Medical Image Analysis. 2008;12(1):26–41."
+        doi: 10.1016/j.media.2007.06.004
+        code: https://github.com/ANTsX/ANTs
+      - group: Registration and preprocessing
+        title: Greedy registration
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+      - group: Runtime
+        title: ONNX Runtime Web
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

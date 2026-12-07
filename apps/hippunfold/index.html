@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HippUnfold — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input MRI</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop NIfTI or DICOM files or folder</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field" id="seriesPickerField" hidden>
+            <label for="seriesPicker">DICOM series</label>
+            <select id="seriesPicker"></select>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Unfolding</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="model">Model
+              <span class="nd-info-icon" tabindex="0" aria-label="About segmentation models">i<span class="nd-info-tooltip">Choose T1w or T2w for matching structural MRI, or Contrast-agnostic (SynthSeg v0.2) for other contrasts or clinical protocols.</span></span>
+            </label>
+            <select id="model">
+              <option value="t1w">T1w (HCP1200)</option>
+              <option value="t2w">T2w (HCP1200)</option>
+              <option value="synthseg">Contrast-agnostic (SynthSeg v0.2)</option>
+            </select>
+          </div>
+          <div class="nd-field" id="templateContrastField" hidden>
+            <label for="templateContrast">Template contrast
+              <span class="nd-info-icon" tabindex="0" aria-label="About template contrast">i<span class="nd-info-tooltip">CITI168 template contrast used for initial affine alignment before coronal-oblique cropping.</span></span>
+            </label>
+            <select id="templateContrast">
+              <option value="T1w">T1w template</option>
+              <option value="T2w">T2w template</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="hemispheres">Hemispheres</label>
+            <select id="hemispheres">
+              <option value="both">Both (L &amp; R)</option>
+              <option value="L">Left only</option>
+              <option value="R">Right only</option>
+            </select>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="density">Surface density
+                  <span class="nd-info-icon" tabindex="0" aria-label="About surface density">i<span class="nd-info-tooltip">Vertex density of output GIFTI surfaces and vertex morphometry maps resampled via the multihist7sgi atlas.</span></span>
+                </label>
+                <select id="density">
+                  <option value="512">2mm (512)</option>
+                  <option value="2k">1mm (2k)</option>
+                  <option value="8k" selected>0.5mm (8k, default)</option>
+                  <option value="18k">0.3mm (18k)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="folds">Folds
+                  <span class="nd-info-icon" tabindex="0" aria-label="About model folds">i<span class="nd-info-tooltip">Single fold downloads ~59 MB and runs 5× faster. Five-fold ensemble downloads all five folds (~295 MB) matching upstream HippUnfold v2.4.1.</span></span>
+                </label>
+                <select id="folds">
+                  <option value="1">Single fold (fast)</option>
+                  <option value="5">Five-fold ensemble</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="backend">Inference backend</label>
+                <select id="backend">
+                  <option value="auto">Automatic (WebGPU / CPU)</option>
+                  <option value="wasm">CPU (WebAssembly)</option>
+                </select>
+              </div>
+              <label class="nd-check"><input id="runN4" type="checkbox" checked /> N4 bias field correction</label>
+              <label class="nd-check"><input id="shapeInjection" type="checkbox" checked /> Template shape injection</label>
+              <label class="nd-check"><input id="unfoldReg" type="checkbox" checked /> 2D unfolded atlas registration</label>
+              <label class="nd-check"><input id="includeDentate" type="checkbox" /> Reconstruct dentate gyrus</label>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run HippUnfold</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div class="nd-field" id="surfaceOverlayField" hidden>
+            <label for="surfaceOverlay">Surface overlay</label>
+            <select id="surfaceOverlay">
+              <option value="subfields">Subfields</option>
+              <option value="thickness">Thickness (mm)</option>
+              <option value="curvature">Curvature</option>
+              <option value="gyrification">Gyrification (sGI)</option>
+            </select>
+          </div>
+          <table id="volumeTable" class="nd-data-table" aria-label="Subfield volumes" hidden><tbody></tbody></table>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Hippocampus volume and surface viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Load a structural MRI or choose an example.</p>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Images are processed locally in this browser and are never uploaded. HippUnfold models, templates, and the multihist7sgi surface atlas are downloaded once and cached in browser storage.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

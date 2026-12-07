@@ -139,6 +139,8 @@ export const provisioners = {
   // matches GitHub's Linux runners.
   fireants: { env: ['FIREANTS_BROWSER_REFERENCE'], provision: async () => ({ FIREANTS_BROWSER_REFERENCE: 'check' }) },
   greedy: flag('GREEDY_LIVE_DATA'),
+  // HippUnfold e2e tests fetch and verify pinned example, template, and ONNX fold assets from Hugging Face / offline cache.
+  hippunfold: { env: [], provision: async () => ({}) },
   // The browser reference fits all 14 cases of packages/lcmodel/validation/reference.mjs, about 5 min.
   lcmodel: { env: ['LCMODEL_E2E_LARGE', 'LCMODEL_BROWSER_REFERENCE'], provision: async () => ({ LCMODEL_E2E_LARGE: '1', LCMODEL_BROWSER_REFERENCE: 'check' }) },
   // MedSAM2 e2e tests fetch and verify their own pinned example and ONNX models in apps/medsam2/e2e/fixtures.mjs;

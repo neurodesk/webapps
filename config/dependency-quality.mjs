@@ -17,6 +17,9 @@ export const generatedSources = {
   'apps/brainchomp/public/brainchomp/': 'Committed Emscripten glue from neuroneural/brainchomp-lib.',
   'apps/brainchomp/vendor/brainchomp/': 'Vendored brainchomp-lib browser runtime bundle.',
   'packages/brainchomp/wasm/brainchomp.js': 'Committed Emscripten glue from neuroneural/brainchomp-lib.',
+  'packages/hippunfold/wasm/hippunfold_wasm.js': 'Committed wasm-bindgen glue.',
+  'packages/hippunfold/ants2d/wasm/ants2d.mjs': 'Committed Emscripten glue.',
+  'packages/niftyreg/wasm/niftyreg.mjs': 'Committed Emscripten glue.',
 };
 
 export function isGenerated(path) {

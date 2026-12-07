@@ -2413,3 +2413,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: hippunfold
+    path: hippunfold
+    catalog: neuro
+    title: HippUnfold
+    description: Hippocampal unfolding, surfaces, and subfield segmentation.
+    categories: [segmentation]
+    keywords: [hippocampus, subfields, unfolding, surfaces, morphometry, T1w, T2w, SynthSeg, GIFTI, CA1, CA2, CA3, CA4, DG, subiculum]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/hippunfold.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: khanlab/hippunfold@817119d8
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

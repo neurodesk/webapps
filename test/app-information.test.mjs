@@ -127,6 +127,19 @@ const REQUIRED_METHODS = {
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',
   ],
+  hippunfold: [
+    '10.7554/eLife.77945',
+    '10.1016/j.neuroimage.2017.11.054',
+    '10.1038/s41592-020-01008-z',
+    '10.1016/j.neuroimage.2021.118091',
+    '10.1016/j.cmpb.2009.09.002',
+    '10.1109/TMI.2010.2046908',
+    '10.1016/j.media.2007.06.004',
+    'sites.google.com/view/greedyreg/about',
+    'onnxruntime.ai',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

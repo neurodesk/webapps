@@ -9217,6 +9217,344 @@
         "kind": "model",
         "license": "BSD-2-Clause"
       }
+    ],
+    "hippunfold": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t1w-fold0.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "b54a40a92abea373a08a53b2e812b59aa1155d51fc51d8dadbb04cc423bdcb9f",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t1w-fold1.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "fbda35a3b3b08ae691e190b9aa04883722ef17a93a39826b6f412ebef7100088",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t1w-fold2.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "b19a7c0b7549bf84dd594e5037a1813a3f487c8772629a331c249e45d05eeb39",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t1w-fold3.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "13c5c7639e781e94ccae566701611f42ba1283bb77ee6c8d64f551f0b4fcafc0",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t1w-fold4.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "1d01e05303b5172e5cfe29607d431e29513c1919a8bbe80e220db88399df5f39",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t2w-fold0.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "6ef0863984c5139d2557b440f8d1b40d6a25d23069de94a6b44e7910e4ebea62",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t2w-fold1.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "ab46f9af0636f8d0030eaa64918d03030b2f495933e4ae08e5349f28dd6bf512",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t2w-fold2.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "5696f2ec89d595c956d0ef0bbb67d7d6200da224b79441d430873c6c688dc3cd",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t2w-fold3.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "95321b19a8917f16e5220dc3efd83a7b4d27a21997d4f063302f2bbd297e44cd",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-t2w-fold4.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "1917f90c1eeea28a509478715f2d42e86057e4dba503d7feccc3051cefa9d210",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-synthseg-fold0.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "cb51a9e6f5d0d4eeddca6dca081be1d0cdd074b1199341e36baf97181f4aac94",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-synthseg-fold1.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "5201aaba29f1e1865d0fdbea29fb23c7b83deae686115a839df36f371cc9959d",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-synthseg-fold2.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "449e5dee9af47a68d24e534fffb7d0a2abb48a8dd48c097f1146c856bead94d4",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-synthseg-fold3.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "364b6675d77b3d5c3c3c0fee50b6c1a6ffa9d09de4dfa118922d45138fccef20",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/models/hippunfold-synthseg-fold4.onnx",
+        "kind": "model",
+        "bytes": 61219332,
+        "sha256": "108d96fb72d147321698a446251280a87403653159b1de69071215c51c6f3300",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/CITI168/T1w_head_700um.nii.gz",
+        "kind": "template",
+        "bytes": 8332075,
+        "sha256": "d1bcb8b873c88b1d3d14f7f5761d776c91aeda37326986ee4a79a0a6fb43e2fa",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/CITI168/T2w_head_700um.nii.gz",
+        "kind": "template",
+        "bytes": 38800521,
+        "sha256": "39bef46124c57dc664ef471192c8a3040e3feae0e953b40b01cdc9ab8fd2df6b",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/templates/CITI168/CoronalOblique_rigid.txt.gz",
+        "kind": "template",
+        "bytes": 159,
+        "sha256": "5d488ea1681380d4822d4f889b95c45d7679a2cc023120eddbb930004512fe44",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/CITI168/corobl_ref_L.nii.gz",
+        "kind": "template",
+        "bytes": 28714,
+        "sha256": "cb1894042d84fc9be70ab8d0eca11ed6cab4d9425033fd0ec68ffa06dd97a3a0",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/CITI168/corobl_ref_R.nii.gz",
+        "kind": "template",
+        "bytes": 30928,
+        "sha256": "6d51fc5db37ba74fc7393404dc429f17651bfb3e6ca1921db8edd981e6082512",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/upenn/tpl-upenn_hemi-L_desc-hipptissue_dseg.nii.gz",
+        "kind": "template",
+        "bytes": 106382,
+        "sha256": "cf375130440d8169df706cb76fe30555186a40646e3bcb51782dea55f6d6f6c5",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/upenn/tpl-upenn_hemi-L_desc-dentatetissue_dseg.nii.gz",
+        "kind": "template",
+        "bytes": 109793,
+        "sha256": "8d3bff0e5fc6204924878c2ca487e3b6d40dca80a9ab1e1f4e3d329ad42bfa5d",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/upenn/tpl-upenn_hemi-R_desc-hipptissue_dseg.nii.gz",
+        "kind": "template",
+        "bytes": 72618,
+        "sha256": "ac31f04bced70a5a464492b81ab1319e095b13795ee288ba41b2bd4c3e196bc4",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/templates/upenn/tpl-upenn_hemi-R_desc-dentatetissue_dseg.nii.gz",
+        "kind": "template",
+        "bytes": 110968,
+        "sha256": "0e5a066ae694dac5ff492c90a5d8809600ee874d5ce346514952ad3d16689251",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold_den-512_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 5731,
+        "sha256": "77adf98edd9382d0cd467b7251f493c9e6ec4714107f8f430338eae8b220733b",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_den-512_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1325,
+        "sha256": "6ca3c2623f42f61c3efe511ad982d320e1be40c83ccd0cb6ab8eefc243c1528a",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold_den-2k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 19632,
+        "sha256": "c83cf8990d265b43b75733e80bac55d84d16f056e561d7a3c0672d86d49fe19d",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_den-2k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1394,
+        "sha256": "1e9a20e90889e996f8cdb51176943507c36e25eca3ffb7b710f63d6749a83ffa",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold_den-8k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 74102,
+        "sha256": "9ed3dc0b09a93960eabaed5e903157e7a530a5ea904d15335de1a8c9339fe8bb",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_den-8k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1498,
+        "sha256": "486d3945dbb93bb3224633491e08d1ad67c4ee92267fcc103de8bd1b382b1c4d",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold_den-18k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 182380,
+        "sha256": "a36a85984571e297fb365aa950bd63fd54be6e3d15f0d124b2add026709e5ce2",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_den-18k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1655,
+        "sha256": "b89cf46e0210c6683226825cb4390367f4fc8b46a7070c69a8aeb47d39178294",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold2d_label-hipp_curvature.nii.gz",
+        "kind": "template",
+        "bytes": 60648,
+        "sha256": "c97c5317f3edb4cf6aed346b0486c9b3386fc0b1f2523de1c1f701d6776889c5",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold2d_label-hipp_thickness.nii.gz",
+        "kind": "template",
+        "bytes": 133022,
+        "sha256": "eee30cb580b2edf669ba19523fe87357dfa2c6ead2e796516ff641b7d3676dd2",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-L_space-unfold2d_label-hipp_gyrification.nii.gz",
+        "kind": "template",
+        "bytes": 125528,
+        "sha256": "a1e3903f45ace2516f7e89a4dd7aa51e77fded39bc45d8ae353c67b90c803c69",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-512_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 5637,
+        "sha256": "fb2a558c65173c0e33fdb0d8e586428c1eaae65dd832281c589380a64460240b",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_den-512_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1325,
+        "sha256": "c4789ee528986587b8a530b38be719afe770661041ba49748fa046e1000b1374",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-2k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 19631,
+        "sha256": "7fcc5a4aed1665598580d4a156ba43a5a88193d8e0692c128f3b92771aa216c3",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_den-2k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1395,
+        "sha256": "2908e2b17872f97146ac14bb8044936f7d9fead613914ea698fadffa1ac6efc3",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-8k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 73904,
+        "sha256": "ace247fcc98fac9075d2d3c20adb557ea32e6144cc8e22f07feabefebdf0faf2",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_den-8k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1502,
+        "sha256": "337fbdf10db65f733df9b337ec31c25b081967be192e40f60c36a74217c804cd",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-18k_label-hipp_midthickness.surf.gii.gz",
+        "kind": "template",
+        "bytes": 182363,
+        "sha256": "ffae2edd0d6c275f3e834f23794d45e33d78ae29979a41303f5c0cf22e8c668b",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_den-18k_label-hipp_dseg.label.gii.gz",
+        "kind": "template",
+        "bytes": 1656,
+        "sha256": "20a1196c0f9d06f9f6a97a68f59884d139892bd76d82644e864e9ffa256902c3",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold2d_label-hipp_curvature.nii.gz",
+        "kind": "template",
+        "bytes": 60729,
+        "sha256": "18208e040683a94017d44159219ddd64ec8963f9242fdc3c89e5d503111c4313",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold2d_label-hipp_thickness.nii.gz",
+        "kind": "template",
+        "bytes": 133395,
+        "sha256": "d69dca4ea6392bc6c38172bc9ad0b5000040dc97414692d23d99b54c8dbd1923",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold2d_label-hipp_gyrification.nii.gz",
+        "kind": "template",
+        "bytes": 125820,
+        "sha256": "2f48e59b9b46318e420a1f6403a3d9886b48f69c270ed16b0da9b5b441fe22d8",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/examples/sub-1425_T1w.nii.gz",
+        "kind": "example",
+        "bytes": 11030266,
+        "sha256": "4d969bd73c794c80924d5ab7a27452fe7f177f200e1992fb442507ba30e33e16",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/301fd1a9934cfbd1bebd688d956fdcff2a59dc1b/hippunfold/examples/sub-1425_T2w.nii.gz",
+        "kind": "example",
+        "bytes": 12049877,
+        "sha256": "d87265ff112ff1ff9db8cb9c32cc63c3839e5eb445db224b2d6a4c1c5a6ba803",
+        "license": "CC0-1.0"
+      }
     ]
   },
   "exclusions": [],

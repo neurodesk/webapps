@@ -22,6 +22,7 @@ export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({
   fireants: 22 * 60 * 1000,
   gliomoda: 34 * 60 * 1000,
   greedy: 22 * 60 * 1000,
+  hippunfold: 21 * 60 * 1000,
   hmc: 22 * 60 * 1000,
   'me-ica': 14 * 60 * 1000,
   n4: 16 * 60 * 1000,
