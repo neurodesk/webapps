@@ -302,7 +302,7 @@ test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 5
     {
       name: 'retry-after-ms: 0 (varying adversarial jitter)',
       headersForCall: () => ({ 'retry-after-ms': '0' }),
-      makeRandom: () => sequence([0.05, 0.1, 0.95, 0.95, 0.0, 1.0, 0.15, 0.9]),
+      makeRandom: () => sequence([0.5, 0, 0.5, 0, 0.36, 0, 0.36, 0, 1, 0]),
     },
   ];
 
