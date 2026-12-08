@@ -3875,3 +3875,72 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  limbstack:
+    builders: Built by the Neurodesk team for the Wu Tsai Human Performance Alliance / University of Auckland multi-stack musculoskeletal MRI workflow (acquisition and reference scripts by Manuela Zimmer et al.).
+    packages:
+      - { name: "@neurodesk/limbstack", url: https://github.com/neurodesk/webapps/tree/main/packages/limbstack, role: world-space multi-stack stitching, dual-echo UTE dES, WLS diffusion tensor fitting, Stejskal-Tanner synthesis and deterministic Tensor_Det tractography }
+      - { name: MuscleMap (ONNX Runtime Web), url: https://github.com/MuscleMap/MuscleMap, role: deep-learning lower-leg and forearm muscle segmentation }
+      - { name: PyHySCO 0.0.4 (WebAssembly port), url: https://github.com/EmoryMLIP/PyHySCO, role: reverse phase-encoding susceptibility distortion field estimation (GPL-3.0) }
+      - { name: shoreline (Rust and WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/dwi/shoreline, role: motion, eddy-current and susceptibility correction with b-vector rotation }
+      - { name: Greedy (WebAssembly), url: https://github.com/pyushkevich/greedy, role: multimodal rigid and affine NMI registration of UTE and DTI stacks to FSE }
+      - { name: MRtrix mrdegibbs (WebAssembly port), url: https://github.com/MRtrix3/mrtrix3, role: local subvoxel-shift Gibbs-ringing removal }
+      - { name: Patch2Self (WebAssembly port), url: https://github.com/dipy/dipy, role: optional self-supervised diffusion MRI denoising }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: browser neural-network inference (WebGPU and WebAssembly) }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 2D/3D medical image and tractogram viewer }
+    citations:
+      - group: Musculoskeletal UTE & tendon imaging
+        title: Dual-echo UTE divided echo subtraction (dES)
+        reference: "Cornfeld D, Condron P, Newburn G, Kwon E, Tayebi M, Scadeng M, Holdsworth SJ, Bydder GM. Ultra-High Contrast MRI: Using Divided Subtracted Inversion Recovery (dSIR) and Divided Echo Subtraction (dES) Sequences to Study the Brain and Musculoskeletal System. Bioengineering. 2024;11(5):441."
+        doi: 10.3390/bioengineering11050441
+      - group: Muscle segmentation
+        title: MuscleMap
+        reference: "McKay MJ, Weber KA 2nd, Wesselink EO, et al. MuscleMap: An Open-Source, Community-Supported Consortium for Whole-Body Quantitative MRI of Muscle. Journal of Imaging. 2024;10(11):262."
+        doi: 10.3390/jimaging10110262
+        code: https://github.com/MuscleMap/MuscleMap
+      - group: Diffusion tensor & tractography
+        title: Diffusion tensor MRI (DTI)
+        reference: "Basser PJ, Mattiello J, LeBihan D. MR diffusion tensor spectroscopy and imaging. Biophysical Journal. 1994;66(1):259–267."
+        doi: 10.1016/S0006-3495(94)80775-1
+      - group: Diffusion tensor & tractography
+        title: MRtrix3 (Tensor_Det & mrdegibbs)
+        reference: "Tournier JD, Smith R, Raffelt D, et al. MRtrix3: A fast, flexible and open software framework for medical image processing and visualisation. NeuroImage. 2019;202:116137."
+        doi: 10.1016/j.neuroimage.2019.116137
+        code: https://github.com/MRtrix3/mrtrix3
+      - group: Preprocessing & distortion correction
+        title: Gibbs-ringing removal
+        reference: "Kellner E, Dhital B, Kiselev VG, Reisert M. Gibbs-ringing artifact removal based on local subvoxel-shifts. Magnetic Resonance in Medicine. 2016;76(5):1574–1581."
+        doi: 10.1002/mrm.26054
+      - group: Preprocessing & distortion correction
+        title: Patch2Self DWI denoising
+        reference: "Fadnavis S, Batson J, Garyfallidis E. Patch2Self: Denoising Diffusion MRI with Self-Supervised Learning. Advances in Neural Information Processing Systems. 2020;33."
+        url: https://arxiv.org/abs/2011.01355
+        code: https://github.com/dipy/dipy
+      - group: Preprocessing & distortion correction
+        title: PyHySCO susceptibility distortion correction
+        reference: "Julian A, Ruthotto L. PyHySCO: GPU-enabled susceptibility artifact distortion correction in seconds. arXiv:2403.10706. 2024."
+        url: https://arxiv.org/abs/2403.10706
+        code: https://github.com/EmoryMLIP/PyHySCO
+      - group: Preprocessing & distortion correction
+        title: Off-resonance, eddy-current and motion correction
+        reference: "Andersson JLR, Sotiropoulos SN. An integrated approach to correction for off-resonance effects and subject movement in diffusion MR imaging. NeuroImage. 2016;125:1063–1078."
+        doi: 10.1016/j.neuroimage.2015.10.019
+      - group: Registration
+        title: Greedy registration
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+        code: https://github.com/pyushkevich/greedy
+      - group: Runtime
+        title: ONNX Runtime Web
+        reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

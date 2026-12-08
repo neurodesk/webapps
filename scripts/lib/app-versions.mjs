@@ -49,6 +49,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/hmc': 'hmc',
   '@neurodesk/lcmodel': 'lcmodel',
   '@neurodesk/lightsheet-atlas': 'lightsheet-atlas',
+  '@neurodesk/limbstack': 'limbstack',
   '@neurodesk/microscope-qc': 'microscope-qc',
   '@neurodesk/musclemap': 'musclemap',
   '@neurodesk/n4': 'n4',

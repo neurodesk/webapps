@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LimbStack MRI — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Study inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" data-neurodesk-folder multiple aria-label="Choose limb MRI files, folder, DICOM or ZIP archive" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop FSE, UTE, DTI stacks, folder or ZIP</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <details class="nd-sidebar-section" id="extraInputs">
+            <summary class="nd-section-title">Masks &amp; transforms</summary>
+            <div class="nd-section-content">
+              <div id="segFieldSlot"></div>
+              <div id="transformFieldSlot"></div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="bodyPart">Anatomy</label>
+            <select id="bodyPart">
+              <option value="leg">Lower leg (knee to ankle)</option>
+              <option value="arm">Arm / forearm</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="segmentationMode">Muscle labels
+              <span class="nd-info-icon" tabindex="0" aria-label="About muscle segmentation">i<span class="nd-info-tooltip">Uses uploaded muscle masks when supplied, or downloads and runs MuscleMap (whole-body v1.4 covers all 11 lower-leg muscles) locally in your browser.</span></span>
+            </label>
+            <select id="segmentationMode">
+              <option value="auto">Uploaded labels, else MuscleMap</option>
+              <option value="musclemap-wholebody">MuscleMap whole-body v1.4 (11 leg muscles)</option>
+              <option value="musclemap-leg">MuscleMap leg compartments v0.0</option>
+              <option value="musclemap-forearm">MuscleMap forearm v0.0</option>
+              <option value="uploaded">Uploaded labels only</option>
+              <option value="none">Skip segmentation &amp; tractography</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="stitchSettings">
+            <summary class="nd-section-title">Stitching</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="blendMode">Overlap blend</label>
+                  <select id="blendMode">
+                    <option value="linear">Linear cross-fade</option>
+                    <option value="upper">Upper stack</option>
+                    <option value="lower">Lower stack</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="acqMatrix">FSE matrix <small>px</small></label>
+                  <input id="acqMatrix" type="number" min="32" max="1024" step="16" value="256" />
+                </div>
+              </div>
+              <label class="nd-check"><input id="scaleFse" type="checkbox" checked /> Match FSE seam intensity</label>
+              <label class="nd-check"><input id="scaleDti" type="checkbox" checked /> Match DTI b0 seam intensity</label>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="dtiSettings">
+            <summary class="nd-section-title">Diffusion &amp; registration</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="registrationMode">UTE / DTI to FSE alignment</label>
+                <select id="registrationMode">
+                  <option value="rigid">Rigid NMI (Greedy)</option>
+                  <option value="affine">Affine NMI (Greedy)</option>
+                  <option value="none">Header alignment only</option>
+                </select>
+              </div>
+              <label class="nd-check">
+                <input id="optDegibbs" type="checkbox" checked />
+                <span>Gibbs unringing (mrdegibbs)
+                  <span class="nd-info-icon" tabindex="0" aria-label="About Gibbs unringing">i<span class="nd-info-tooltip">Removes truncation ringing via subvoxel shifts. Disable if strong partial Fourier (PFF) artefacts appear.</span></span>
+                </span>
+              </label>
+              <label class="nd-check"><input id="optSdcEddy" type="checkbox" checked /> Susceptibility &amp; eddy (PyHySCO + Shoreline)</label>
+              <label class="nd-check"><input id="optDenoise" type="checkbox" /> Patch2Self denoising (&ge;10 DWIs)</label>
+              <label class="nd-check"><input id="optJointTensor" type="checkbox" checked /> Joint AP+PA tensor fit</label>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="tractSettings">
+            <summary class="nd-section-title">Fibre tractography</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="optTrack" type="checkbox" checked /> Track muscle fibres (Tensor_Det)</label>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="faCutoff">FA cutoff</label>
+                  <input id="faCutoff" type="number" min="0.02" max="0.6" step="0.02" value="0.10" />
+                </div>
+                <div class="nd-field">
+                  <label for="maxAngle">Max angle <small>deg</small></label>
+                  <input id="maxAngle" type="number" min="15" max="90" step="5" value="60" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="trackScale">Track count</label>
+                <select id="trackScale">
+                  <option value="0.25">Fast preview (25%)</option>
+                  <option value="0.5" selected>Balanced (50%)</option>
+                  <option value="1">Workshop standard (100%)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Process limb stacks</button>
+          <button id="retrackButton" class="nd-btn nd-btn-secondary" type="button" hidden>Re-run tractography</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+          <button id="downloadAllButton" class="nd-btn nd-btn-secondary" type="button" hidden>Download bundle (.zip)</button>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Limb MRI viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop limb MRI stacks or a ZIP archive anywhere, or choose an example.</p>
+        <section id="reportView" class="nd-viewer-report" hidden aria-label="Quantitative muscle report">
+          <div class="nd-report-controls">
+            <span id="reportSummary"></span>
+            <button id="downloadCsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download CSV</button>
+            <button id="downloadTsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download TSV</button>
+          </div>
+          <div id="seamNotes" class="nd-report-notes"></div>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table" id="metricsTable">
+              <thead>
+                <tr>
+                  <th>ROI</th>
+                  <th>Muscle</th>
+                  <th>Vol (mL)</th>
+                  <th>DTI (%)</th>
+                  <th>FA</th>
+                  <th>MD (10&#8315;&#179;)</th>
+                  <th>AD (10&#8315;&#179;)</th>
+                  <th>RD (10&#8315;&#179;)</th>
+                  <th>Tracts</th>
+                  <th>Len med (mm)</th>
+                  <th>IQR (mm)</th>
+                  <th>Angle (&deg;)</th>
+                  <th>UTE dES</th>
+                </tr>
+              </thead>
+              <tbody id="metricsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div id="legendBar" class="nd-viewer-legend" hidden></div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>&times;</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p><strong>LimbStack MRI</strong> processes multi-stack musculoskeletal MRI acquisitions (FSE anatomy, dual-echo UTE tendon imaging, and reverse phase-encoded AP/PA DTI) completely locally in your browser. It stitches overlapping slabs in world RAS space, computes divided echo subtraction (dES) tendon maps, corrects diffusion distortions and eddy currents, fits diffusion tensors onto a common gradient table, segments muscles with MuscleMap or uploaded labels, and tracks per-muscle deterministic fibres (.tck, .vtk, .trx).</p>
+      <p>Coordinate-aware resampling resolves opposite X-handedness (UTE RAS vs FSE LAS) and reversed Z-slice storage in exported masks automatically. Manual 3D Slicer ITK transforms (.mat / .tfm) are composed into stack affines prior to stitching. Muscle labels can be inspected and edited directly in the viewer before re-running tractography.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All MRI volumes, gradients, segmentations, and fibre tracts are processed locally inside your browser using WebAssembly and WebGPU/ONNX Runtime. No scan data is ever uploaded to a server. Choosing a built-in example or MuscleMap model downloads only the public, checksum-verified asset from its pinned mirror.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

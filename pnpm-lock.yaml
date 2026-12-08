@@ -1430,6 +1430,55 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/limbstack:
+    dependencies:
+      '@neurodesk/degibbs':
+        specifier: workspace:*
+        version: link:../../packages/degibbs
+      '@neurodesk/dwidenoise':
+        specifier: workspace:*
+        version: link:../../packages/dwidenoise
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/limbstack':
+        specifier: workspace:*
+        version: link:../../packages/limbstack
+      '@neurodesk/musclemap':
+        specifier: workspace:*
+        version: link:../../packages/musclemap
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/sdc':
+        specifier: workspace:*
+        version: link:../../packages/sdc
+      '@neurodesk/shoreline':
+        specifier: workspace:*
+        version: link:../../packages/shoreline
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.33
+        version: 1.0.0-rc.33
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/me-ica:
     dependencies:
       '@neurodesk/webapp-components':
@@ -2979,6 +3028,15 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+
+  packages/limbstack:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   packages/microscope-qc:
     dependencies:

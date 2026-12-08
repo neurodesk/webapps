@@ -1,0 +1,600 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  classifyStudy,
+  combineApPaDwi,
+  computeDes,
+  fitDiffusionTensor,
+  formatMetricsTable,
+  itkLpsParamsToRasForward,
+  mat4Det3,
+  mat4Invert,
+  mat4Multiply,
+  normalizeStem,
+  parseBval,
+  parseBvec,
+  parseNiftiBuffer,
+  parseSlicerTransform,
+  polarRotation3x3,
+  resampleFseToAcqMatrix,
+  resampleVolumeToGrid,
+  rotateBvecs,
+  runLimbStackPipeline,
+  stitchStacks,
+  synthesizeDwiFromTensor,
+  trackMuscleFibers,
+  writeNiftiBuffer,
+  writeTck,
+  writeTrx,
+  writeVtkPolyData,
+} from "../src/index.js";
+import { buildSyntheticLimbPhantom } from "../validation/generate-phantom.mjs";
+
+function loadPhantomAsItems(files) {
+  const sidecars = new Map();
+  const bvals = new Map();
+  const bvecs = new Map();
+  const textDec = new TextDecoder();
+
+  for (const f of files) {
+    const stem = normalizeStem(f.name);
+    if (f.name.endsWith(".json")) sidecars.set(stem, JSON.parse(textDec.decode(f.bytes)));
+    else if (f.name.endsWith(".bval")) bvals.set(stem, parseBval(textDec.decode(f.bytes)));
+    else if (f.name.endsWith(".bvec")) bvecs.set(stem, parseBvec(textDec.decode(f.bytes)));
+  }
+
+  const items = [];
+  for (const f of files) {
+    if (!/\.nii(\.gz)?$/i.test(f.name)) continue;
+    const stem = normalizeStem(f.name);
+    items.push({
+      name: f.name,
+      volume: parseNiftiBuffer(f.bytes),
+      sidecar: sidecars.get(stem) ?? null,
+      bval: bvals.get(stem) ?? null,
+      bvec: bvecs.get(stem) ?? null,
+    });
+  }
+  return items;
+}
+
+test("NIfTI roundtrip preserves dims, LAS/RAS affines, qform/sform, and float32 payloads", () => {
+  const affine = new Float64Array([
+    -0.75, 0, 0, 99.5,
+    0, 0.75, 0, -125.1,
+    0, 0, -5.0, 203.376,
+    0, 0, 0, 1,
+  ]);
+  const data = new Float32Array(8 * 6 * 4);
+  for (let i = 0; i < data.length; i++) data[i] = (i - 50) * 0.25;
+  const buf = writeNiftiBuffer({ dims: [8, 6, 4], affine, data, datatype: "float32", compress: true });
+  const parsed = parseNiftiBuffer(buf);
+
+  assert.deepEqual(parsed.dims, [8, 6, 4]);
+  assert.equal(parsed.sformCode, 1);
+  assert.equal(parsed.qformCode, 1);
+  for (let i = 0; i < 16; i++) {
+    assert.ok(Math.abs(parsed.affine[i] - affine[i]) < 1e-4, `affine[${i}] mismatch`);
+  }
+  for (let i = 0; i < data.length; i++) {
+    assert.ok(Math.abs(parsed.data[i] - data[i]) < 1e-5);
+  }
+});
+
+test("world-space resampling resolves simultaneous UTE X-flip and Mask negative-Z flip without array flips", () => {
+  // Mask in LAS with negative Z (matching Mask3.nii.gz)
+  const maskAffine = new Float64Array([
+    -1, 0, 0, 7,
+    0, 1, 0, 0,
+    0, 0, -5, 15,
+    0, 0, 0, 1,
+  ]);
+  const maskData = new Float32Array(8 * 8 * 4);
+  // Set a unique asymmetric voxel at RAS (x=5, y=3, z=5) -> mask voxel i=2, j=3, k=2
+  maskData[2 * 64 + 3 * 8 + 2] = 1;
+
+  // Target UTE in RAS with positive X and positive Z (matching Tendon_Leg3_e1.nii.gz)
+  const uteGrid = {
+    dims: [8, 8, 4],
+    affine: new Float64Array([
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 5, 0,
+      0, 0, 0, 1,
+    ]),
+  };
+
+  const res = resampleVolumeToGrid({ dims: [8, 8, 4], affine: maskAffine, data: maskData }, uteGrid, {
+    interpolation: "nearest",
+  });
+  // In UTE RAS grid, RAS (5, 3, 5) is voxel (i=5, j=3, k=1)
+  assert.equal(res.data[1 * 64 + 3 * 8 + 5], 1);
+  let total = 0;
+  for (const v of res.data) total += v;
+  assert.equal(total, 1, "exactly one voxel must map onto RAS (5,3,5)");
+});
+
+test("FSE antialiased downsampling preserves physical FOV center and half-voxel origin shift", () => {
+  const affine = new Float64Array([
+    -0.5, 0, 0, 31.75,
+    0, 0.5, 0, -31.75,
+    0, 0, 5.0, 10.0,
+    0, 0, 0, 1,
+  ]);
+  const data = new Float32Array(64 * 64 * 4).fill(100);
+  const res = resampleFseToAcqMatrix({ dims: [64, 64, 4], affine, data }, 32);
+  assert.deepEqual(res.dims, [32, 32, 4]);
+  assert.ok(Math.abs(res.affine[0] - (-1.0)) < 1e-6);
+  assert.ok(Math.abs(res.affine[5] - 1.0) < 1e-6);
+  // Half-voxel origin shift: 31.75 + (-0.5) * 0.5 = 31.50
+  assert.ok(Math.abs(res.affine[3] - 31.5) < 1e-6);
+  assert.ok(Math.abs(res.affine[7] - (-31.5)) < 1e-6);
+  assert.ok(Math.abs(res.data[0] - 100) < 1e-4);
+});
+
+test("polar decomposition extracts pure rotation from sheared affine and rejects reflection", () => {
+  const theta = Math.PI / 4;
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  // Pure rotation R * anisotropic scale/shear S
+  const R = [c, -s, 0, s, c, 0, 0, 0, 1];
+  const S = [1.2, 0.15, 0, 0.15, 0.9, 0, 0, 0, 1.05];
+  const A = new Float64Array(9);
+  for (let r = 0; r < 3; r++) {
+    for (let col = 0; col < 3; col++) {
+      A[r * 3 + col] = R[r * 3] * S[col] + R[r * 3 + 1] * S[3 + col] + R[r * 3 + 2] * S[6 + col];
+    }
+  }
+  const Rrec = polarRotation3x3(A);
+  // Verify orthogonality R^T R = I and det = +1
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const dot = Rrec[i] * Rrec[j] + Rrec[3 + i] * Rrec[3 + j] + Rrec[6 + i] * Rrec[6 + j];
+      assert.ok(Math.abs(dot - (i === j ? 1 : 0)) < 1e-10);
+    }
+  }
+  assert.throws(() => polarRotation3x3([-1, 0, 0, 0, 1, 0, 0, 0, 1]), /reflection/i);
+});
+
+test("ITK Slicer LPS affine transform converts accurately to forward RAS with off-center rotation", () => {
+  // Pure 90-deg rotation around Z in LPS about fixed center c=[10, 20, 30] with translation t=[2, -4, 6]
+  const params = [0, -1, 0, 1, 0, 0, 0, 0, 1, 2, -4, 6];
+  const fixed = [10, 20, 30];
+  const fwd = itkLpsParamsToRasForward(params, fixed);
+  assert.ok(Math.abs(mat4Det3(fwd) - 1) < 1e-10);
+
+  // Also test text ITK .tfm parser
+  const tfm = `#Insight Transform File V1.0
+Transform: AffineTransform_double_3_3
+Parameters: ${params.join(" ")}
+FixedParameters: ${fixed.join(" ")}
+`;
+  const parsed = parseSlicerTransform(new TextEncoder().encode(tfm), "Transform3.tfm");
+  assert.equal(parsed.format, "itk-tfm");
+  for (let i = 0; i < 16; i++) {
+    assert.ok(Math.abs(parsed.forwardRas[i] - fwd[i]) < 1e-10);
+  }
+});
+
+test("bvec rotation under 90-degree RAS rotation matches rotated tensor phantom", () => {
+  // LAS affine (det < 0)
+  const lasAffine = new Float64Array([
+    -2, 0, 0, 20,
+    0, 2, 0, -20,
+    0, 0, 5, 0,
+    0, 0, 0, 1,
+  ]);
+  // 90-degree rotation around +Z in RAS: (x, y, z) -> (-y, x, z)
+  const rotZ90 = new Float64Array([
+    0, -1, 0, 0,
+    1, 0, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+  // Start with a vector along +X in RAS: in LAS FSL bvec that is [-1, 0, 0]
+  const bvals = [0, 500];
+  const bvecs = [[0, -1], [0, 0], [0, 0]];
+  const rotated = rotateBvecs(bvecs, bvals, rotZ90, lasAffine, lasAffine);
+  // After +90 deg around Z in RAS, +X_ras -> +Y_ras, which in LAS FSL bvec is [0, 1, 0]!
+  assert.ok(Math.abs(rotated[0][1]) < 1e-10);
+  assert.ok(Math.abs(rotated[1][1] - 1) < 1e-10);
+  assert.ok(Math.abs(rotated[2][1]) < 1e-10);
+  // b0 stays [0, 0, 0]
+  assert.deepEqual([rotated[0][0], rotated[1][0], rotated[2][0]], [0, 0, 0]);
+});
+
+test("synthetic 3-stack limb phantom passes classification, stitching, UTE dES, DTI fit/synthesis, tractography, and metrics", async () => {
+  const { files, groundTruth } = buildSyntheticLimbPhantom();
+  // Deliberately shuffle input order to prove classification never relies on filename order!
+  const shuffled = [...files].reverse();
+  const items = loadPhantomAsItems(shuffled);
+  const study = classifyStudy(items);
+
+  assert.equal(study.bodyPart, "leg");
+  assert.equal(study.acqMatrix, 32);
+  assert.equal(study.counts.stacks, 3);
+  assert.equal(study.counts.fse, 3);
+  assert.equal(study.counts.utePairs, 2);
+  assert.equal(study.counts.dwiPairs, 3);
+  assert.equal(study.counts.bodyMasks, 3);
+  assert.equal(study.counts.hasSegmentation, true);
+
+  const out = await runLimbStackPipeline(study, {
+    blendMode: "linear",
+    scaleFseIntensity: true,
+    scaleDtiIntensity: true,
+    labelScheme: "workshop-leg",
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    jointApPaTensor: true,
+    runTractography: true,
+    trackScale: 0.05, // 50 tracts GM, 150 tracts SOL
+    faCutoff: 0.1,
+  });
+
+  // 1. FSE stitched geometry and intensity gain recovery
+  assert.deepEqual(out.fseNative.dims, [64, 64, groundTruth.expectedStitchedSlices]);
+  assert.deepEqual(out.fseResampled.dims, [32, 32, groundTruth.expectedStitchedSlices]);
+  assert.equal(out.fseSeams.length, 2);
+  assert.equal(out.fseSeams[0].overlapSlices, 3);
+  assert.ok(Math.abs(out.fseSeams[0].gainFactor - groundTruth.expectedSeams[0].gainFactor) < 0.02);
+  assert.ok(Math.abs(out.fseSeams[1].gainFactor - groundTruth.expectedSeams[1].gainFactor) < 0.02);
+  assert.ok(out.fseSeams[0].correlation > 0.99);
+
+  // 2. UTE dES stitched geometry and tendon dES accuracy
+  assert.deepEqual(out.uteDes.dims, [32, 32, groundTruth.expectedUteSlices]);
+  // Check peak tendon dES (should be ~0.619)
+  let maxDes = -1;
+  for (const v of out.uteDes.data) if (v > maxDes) maxDes = v;
+  assert.ok(Math.abs(maxDes - groundTruth.expectedTendonDes) < 0.03, `peak dES ${maxDes} vs ${groundTruth.expectedTendonDes}`);
+
+  // 3. Stitched DTI dimensions (2 AP b0 + 2 PA b0 + 12 AP + 6 PA = 22 volumes, 36 slices)
+  assert.deepEqual(out.dtiStitched.dims, [24, 24, groundTruth.expectedStitchedSlices, 22]);
+  assert.equal(out.dtiBvals.length, 22);
+  assert.equal(out.dtiBvecs[0].length, 22);
+
+  // 4. Muscle metrics & deterministic tractography
+  assert.equal(out.metrics.length, 2);
+  const gm = out.metrics.find((m) => m.code === "GM");
+  const sol = out.metrics.find((m) => m.code === "SOL");
+  assert.ok(gm && sol);
+  assert.ok(Math.abs(gm.meanFA - groundTruth.expectedMuscleFA) < 0.04, `GM FA ${gm.meanFA}`);
+  assert.ok(Math.abs(sol.meanFA - groundTruth.expectedMuscleFA) < 0.04, `SOL FA ${sol.meanFA}`);
+  assert.ok(Math.abs(gm.meanMD - groundTruth.expectedMuscleMD) < 0.1, `GM MD ${gm.meanMD}`);
+  assert.ok(gm.tractCount >= 10, `expected GM tracts, got ${gm.tractCount}`);
+  assert.ok(sol.tractCount >= 20, `expected SOL tracts, got ${sol.tractCount}`);
+
+  // Verify TCK, VTK, TRX serialization on real tracked streamlines
+  const gmTracts = out.tracts.find((t) => t.roi.code === "GM");
+  const tck = writeTck(gmTracts.streamlines, { roi: "GM" });
+  assert.ok(new TextDecoder().decode(tck.subarray(0, 14)).startsWith("mrtrix tracks"));
+  const vtk = new TextDecoder().decode(writeVtkPolyData(gmTracts.streamlines));
+  assert.ok(vtk.includes("DATASET POLYDATA") && vtk.includes(`LINES ${gmTracts.streamlines.length}`));
+  const trx = writeTrx(gmTracts.streamlines, out.dtiStitched);
+  assert.equal(trx[0], 0x50); // ZIP magic 'PK'
+  assert.equal(trx[1], 0x4b);
+
+  // Verify CSV report export
+  const csv = formatMetricsTable(out.metrics);
+  assert.ok(csv.includes("ROI,Muscle") && csv.includes("GM,Medial Gastrocnemius") && csv.includes("SOL,Soleus"));
+});
+
+test("stitchStacks handles gaps and single-slice overlaps without NaN", () => {
+  const mkVol = (z0, val) => ({
+    dims: [4, 4, 4],
+    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, z0, 0, 0, 0, 1]),
+    data: new Float32Array(64).fill(val),
+  });
+  // Gap of 2 slices: stack 1 at z=[30..45], stack 2 at z=[0..15] -> gap at z=20, 25
+  const gapRes = stitchStacks([{ volume: mkVol(30, 10) }, { volume: mkVol(0, 20) }]);
+  assert.deepEqual(gapRes.volume.dims, [4, 4, 10]);
+  assert.equal(gapRes.seams[0].gapSlices, 2);
+  assert.equal(gapRes.volume.data[4 * 16], 0); // gap slice is zero
+  assert.equal(gapRes.coverage.data[4 * 16], 0); // gap coverage is zero
+
+  // Single-slice overlap: stack 1 at z=[15..30], stack 2 at z=[0..15] -> 1 shared slice at z=15
+  const singleRes = stitchStacks([{ volume: mkVol(15, 10) }, { volume: mkVol(0, 10) }]);
+  assert.deepEqual(singleRes.volume.dims, [4, 4, 7]);
+  assert.equal(singleRes.seams[0].overlapSlices, 1);
+  assert.ok(Number.isFinite(singleRes.volume.data[3 * 16]));
+  assert.ok(Math.abs(singleRes.volume.data[3 * 16] - 10) < 1e-4);
+
+  // Single stack preserves validMask
+  const mask = new Uint8Array(64).fill(0);
+  mask[0] = 1;
+  const onlyRes = stitchStacks([{ volume: mkVol(0, 5), validMask: mask }]);
+  assert.ok(onlyRes.validMask instanceof Uint8Array);
+  assert.equal(onlyRes.validMask[0], 1);
+  assert.equal(onlyRes.validMask[1], 0);
+
+  // Mismatched 4D frame counts throw
+  const vol4a = { dims: [2, 2, 2, 3], affine: mkVol(0, 1).affine, data: new Float32Array(24) };
+  const vol4b = { dims: [2, 2, 2, 2], affine: mkVol(5, 1).affine, data: new Float32Array(16) };
+  assert.throws(() => stitchStacks([{ volume: vol4a }, { volume: vol4b }]), /mismatched frame counts/i);
+
+  // Contained slab (Z=10..15 inside Z=0..25) preserves union origin at Z=0 and Z=0 sample
+  const outer = { dims: [2, 2, 6], affine: mkVol(0, 10).affine, data: new Float32Array(24).fill(10) };
+  outer.data[0] = 42;
+  const inner = { dims: [2, 2, 2], affine: mkVol(10, 10).affine, data: new Float32Array(8).fill(10) };
+  const contained = stitchStacks([{ volume: outer }, { volume: inner }], { scaleIntensity: false });
+  assert.equal(contained.volume.dims[2], 6);
+  assert.equal(contained.volume.affine[11], 0);
+  assert.equal(contained.volume.data[0], 42);
+
+  // Fractional Z offset (42.4 mm with dz=5 mm) resamples onto the reference lattice with 0 mm world-Z error
+  const lower = { dims: [2, 2, 4], affine: mkVol(0, 100).affine, data: new Float32Array(16).fill(100) };
+  const upper = { dims: [2, 2, 4], affine: mkVol(42.4, 100).affine, data: new Float32Array(16).fill(100) };
+  const frac = stitchStacks([{ volume: upper }, { volume: lower }], { scaleIntensity: false });
+  // Upper slab slice 0 lies on the exact 42.4 mm plane (z = z0 + k * 5), never rounded to 40.0 mm
+  const upperK = Math.round((42.4 - frac.volume.affine[11]) / 5);
+  assert.ok(Math.abs(frac.volume.affine[11] + upperK * 5 - 42.4) < 1e-6);
+  assert.ok(frac.seams[0].resampled === true);
+});
+
+test("sheared affine identity rotateBvecs is exact, and 20-deg rotated + descending-Z DTI recover accurate V1", async () => {
+  // 1. Identity transform under a sheared affine must leave bvecs invariant
+  const sheared = new Float64Array([
+    -2, 0.35, 0.1, 10,
+    0.2, 2, -0.15, -5,
+    0, 0.1, 5, 0,
+    0, 0, 0, 1,
+  ]);
+  const identity = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const bvals = [0, 500, 500];
+  const bvecs = [[0, 0.6, 0], [0, 0.8, 0.6], [0, 0, 0.8]];
+  const idRot = rotateBvecs(bvecs, bvals, identity, sheared, sheared);
+  for (let a = 0; a < 3; a++) {
+    for (let k = 0; k < 3; k++) {
+      assert.ok(Math.abs(idRot[a][k] - bvecs[a][k]) < 1e-11, `axis ${a} frame ${k}`);
+    }
+  }
+
+  // 2. Descending-Z (-dz) single-stack DTI with known oblique fibre (0.677, 0.287, 0.677) in RAS
+  const { bvecsRasToFsl, bvecsFslToRas, fitDiffusionTensor, synthesizeDwiFromTensor } = await import("../src/dti.js");
+  const negZAffine = new Float64Array([
+    -2, 0, 0, 12,
+    0, 2, 0, -12,
+    0, 0, -5, 30, // descending Z!
+    0, 0, 0, 1,
+  ]);
+  const dirsRas = [
+    [0, 0, 0],
+    [1, 0, 0], [0, 1, 0], [0, 0, 1],
+    [0.7071, 0.7071, 0], [0.7071, 0, 0.7071], [0, 0.7071, 0.7071],
+    [-0.7071, 0.7071, 0], [-0.7071, 0, 0.7071], [0, -0.7071, 0.7071],
+  ];
+  const simBvals = dirsRas.map((_, i) => (i === 0 ? 0 : 500));
+  const simRasBvecs = [dirsRas.map((d) => d[0]), dirsRas.map((d) => d[1]), dirsRas.map((d) => d[2])];
+  const simFslBvecs = bvecsRasToFsl(simRasBvecs, simBvals, negZAffine);
+
+  // Build synthetic tensor aligned with trueRas = [0.677, 0.287, 0.677] (normalized)
+  const vLen = Math.hypot(0.677, 0.287, 0.677);
+  const trueRas = [0.677 / vLen, 0.287 / vLen, 0.677 / vLen];
+  // Express trueRas in negZAffine's FSL basis to generate signals
+  const trueFslCols = bvecsRasToFsl([[trueRas[0]], [trueRas[1]], [trueRas[2]]], [500], negZAffine);
+  const vf = [trueFslCols[0][0], trueFslCols[1][0], trueFslCols[2][0]];
+  const lPar = 2.0e-3;
+  const lPerp = 0.7e-3;
+  const dxx = lPerp + (lPar - lPerp) * vf[0] * vf[0];
+  const dxy = (lPar - lPerp) * vf[0] * vf[1];
+  const dxz = (lPar - lPerp) * vf[0] * vf[2];
+  const dyy = lPerp + (lPar - lPerp) * vf[1] * vf[1];
+  const dyz = (lPar - lPerp) * vf[1] * vf[2];
+  const dzz = lPerp + (lPar - lPerp) * vf[2] * vf[2];
+
+  const nx = 6, ny = 6, nz = 6, volSize = nx * ny * nz;
+  const tensorData = new Float32Array(volSize * 6);
+  const b0Data = new Float32Array(volSize).fill(1000);
+  for (let i = 0; i < volSize; i++) {
+    tensorData[0 * volSize + i] = dxx;
+    tensorData[1 * volSize + i] = dxy;
+    tensorData[2 * volSize + i] = dxz;
+    tensorData[3 * volSize + i] = dyy;
+    tensorData[4 * volSize + i] = dyz;
+    tensorData[5 * volSize + i] = dzz;
+  }
+  const dwiNegZ = synthesizeDwiFromTensor({
+    tensorVol: { dims: [nx, ny, nz, 6], affine: negZAffine, data: tensorData },
+    b0Vol: { dims: [nx, ny, nz], affine: negZAffine, data: b0Data },
+    targetBvals: simBvals,
+    targetBvecs: simFslBvecs,
+  });
+
+  const studyNegZ = classifyStudy([{ name: "DTI_AP_Leg1.nii.gz", volume: dwiNegZ, bval: simBvals, bvec: simFslBvecs }]);
+  const outNegZ = await runLimbStackPipeline(studyNegZ, {
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  const centerIdx = 3 * nx * ny + 3 * nx + 3;
+  const recV1Fsl = [
+    [outNegZ.tensor.v1.data[0 * volSize + centerIdx]],
+    [outNegZ.tensor.v1.data[1 * volSize + centerIdx]],
+    [outNegZ.tensor.v1.data[2 * volSize + centerIdx]],
+  ];
+  const recV1RasCols = bvecsFslToRas(recV1Fsl, [500], outNegZ.dtiStitched.affine);
+  const recV1Ras = [recV1RasCols[0][0], recV1RasCols[1][0], recV1RasCols[2][0]];
+  const cosAngle = Math.abs(recV1Ras[0] * trueRas[0] + recV1Ras[1] * trueRas[1] + recV1Ras[2] * trueRas[2]);
+  assert.ok(cosAngle > 0.999, `Descending-Z V1 recovery mismatch: cos=${cosAngle}, got=${recV1Ras}`);
+
+  // 3. Stack rotated by 20 degrees via Slicer transform must preserve true fibre direction across stitch
+  const rad = (20 * Math.PI) / 180;
+  const rot20 = new Float64Array([
+    Math.cos(rad), -Math.sin(rad), 0, 0,
+    Math.sin(rad), Math.cos(rad), 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+  const posZAffine = new Float64Array([-2, 0, 0, 12, 0, 2, 0, -12, 0, 0, 5, 0, 0, 0, 0, 1]);
+  const posZAffine2 = new Float64Array([-2, 0, 0, 12, 0, 2, 0, -12, 0, 0, 5, 15, 0, 0, 0, 1]);
+  const fsl1 = bvecsRasToFsl(simRasBvecs, simBvals, posZAffine);
+  // Pre-rotate true fibre by -20 deg in stack 2 so after +20 deg Slicer transform it matches trueRas!
+  const unrotRas = [
+    Math.cos(-rad) * trueRas[0] - Math.sin(-rad) * trueRas[1],
+    Math.sin(-rad) * trueRas[0] + Math.cos(-rad) * trueRas[1],
+    trueRas[2],
+  ];
+  const mkDwiForRas = (aff, rasDir) => {
+    const fDir = bvecsRasToFsl([[rasDir[0]], [rasDir[1]], [rasDir[2]]], [500], aff);
+    const f = [fDir[0][0], fDir[1][0], fDir[2][0]];
+    const td = new Float32Array(volSize * 6);
+    for (let i = 0; i < volSize; i++) {
+      td[0 * volSize + i] = lPerp + (lPar - lPerp) * f[0] * f[0];
+      td[1 * volSize + i] = (lPar - lPerp) * f[0] * f[1];
+      td[2 * volSize + i] = (lPar - lPerp) * f[0] * f[2];
+      td[3 * volSize + i] = lPerp + (lPar - lPerp) * f[1] * f[1];
+      td[4 * volSize + i] = (lPar - lPerp) * f[1] * f[2];
+      td[5 * volSize + i] = lPerp + (lPar - lPerp) * f[2] * f[2];
+    }
+    return synthesizeDwiFromTensor({
+      tensorVol: { dims: [nx, ny, nz, 6], affine: aff, data: td },
+      b0Vol: { dims: [nx, ny, nz], affine: aff, data: b0Data },
+      targetBvals: simBvals,
+      targetBvecs: bvecsRasToFsl(simRasBvecs, simBvals, aff),
+    });
+  };
+  const dwiS1 = mkDwiForRas(posZAffine, trueRas);
+  const dwiS2 = mkDwiForRas(posZAffine2, unrotRas);
+  const studyRot = classifyStudy(
+    [
+      { name: "DTI_AP_Leg1.nii.gz", volume: dwiS1, bval: simBvals, bvec: fsl1 },
+      { name: "DTI_AP_Leg2.nii.gz", volume: dwiS2, bval: simBvals, bvec: fsl1 },
+    ],
+    [{ name: "Leg2.mat", forwardRas: rot20 }],
+  );
+  const outRot = await runLimbStackPipeline(studyRot, {
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  // Sample inside stack 2's non-overlap superior slices
+  const topK = outRot.dtiStitched.dims[2] - 2;
+  const stVolSize = nx * ny * outRot.dtiStitched.dims[2];
+  const topIdx = topK * nx * ny + 3 * nx + 3;
+  const rV1 = bvecsFslToRas(
+    [
+      [outRot.tensor.v1.data[0 * stVolSize + topIdx]],
+      [outRot.tensor.v1.data[1 * stVolSize + topIdx]],
+      [outRot.tensor.v1.data[2 * stVolSize + topIdx]],
+    ],
+    [500],
+    outRot.dtiStitched.affine,
+  );
+  const cosRot = Math.abs(rV1[0][0] * trueRas[0] + rV1[1][0] * trueRas[1] + rV1[2][0] * trueRas[2]);
+  assert.ok(cosRot > 0.995, `20-deg rotated stack V1 off: cos=${cosRot}`);
+});
+
+test("missing PA polarity in a slab synthesizes consistent common frames with zero NaNs", async () => {
+  const { files } = buildSyntheticLimbPhantom();
+  const withoutMidPa = files.filter((f) => !f.name.includes("6dir_PA_Leg2"));
+  const items = loadPhantomAsItems(withoutMidPa);
+  const study = classifyStudy(items);
+  const out = await runLimbStackPipeline(study, {
+    labelScheme: "workshop-leg",
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  assert.equal(out.dtiStitched.dims[3], 22);
+  assert.equal(out.dtiBvals.length, 22);
+  for (let i = 0; i < out.dtiStitched.data.length; i++) {
+    assert.ok(Number.isFinite(out.dtiStitched.data[i]), `non-finite sample at ${i}`);
+  }
+  assert.ok(out.warnings.some((w) => /PA polarity missing/i.test(w)));
+});
+
+test("UTE computeDes marks out-of-FOV echo-2 voxels invalid rather than dES=1", () => {
+  const aff1 = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const aff2 = new Float64Array([1, 0, 0, 3, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); // shifted by +3 mm in X
+  const e1 = { dims: [6, 6, 4], affine: aff1, data: new Float32Array(144).fill(200) };
+  const e2 = { dims: [6, 6, 4], affine: aff2, data: new Float32Array(144).fill(100) };
+  const mask = { dims: [6, 6, 4], affine: aff1, data: new Float32Array(144).fill(1) };
+  const out = computeDes({ e1, e2, bodyMask: mask });
+  // Voxel i=0 (x=0 mm) is outside e2 (which starts at x=3 mm) -> MUST be invalid (validMask=0, des=0), NOT 1.0!
+  assert.equal(out.validMask[0], 0);
+  assert.equal(out.desVolume.data[0], 0);
+  // Voxel i=4 (x=4 mm) is inside both -> valid, dES = (200-100)/(200+100) = 1/3
+  const inIdx = 1 * 36 + 2 * 6 + 4;
+  assert.equal(out.validMask[inIdx], 1);
+  assert.ok(Math.abs(out.desVolume.data[inIdx] - 1 / 3) < 1e-4);
+});
+
+test("arm muscle masks, bilateral MuscleMap L/R ROIs, generic integer labels, and full-ROI DTI coverage work accurately", async () => {
+  const { extractMuscleRois } = await import("../src/muscles.js");
+  const { computeMuscleMetrics } = await import("../src/metrics.js");
+
+  const aff = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const mkMask = () => ({ dims: [6, 6, 6], affine: aff, data: new Float32Array(216).fill(0).map((_, i) => (i < 40 ? 1 : 0)) });
+
+  // 1. Arm masks (ECR, FCU, BR) stay distinct named ROIs and never become body masks
+  const armStudy = classifyStudy([
+    { name: "ECR.nii.gz", volume: mkMask(), roleHint: "segmentation" },
+    { name: "FCU.nii.gz", volume: mkMask(), roleHint: "segmentation" },
+    { name: "BR.nii.gz", volume: mkMask() }, // even without roleHint!
+  ]);
+  assert.equal(armStudy.segmentation.muscleMasks.length, 3);
+  assert.equal(armStudy.counts.bodyMasks, 0);
+  const armRois = extractMuscleRois({ muscleMasks: armStudy.segmentation.muscleMasks });
+  assert.deepEqual(armRois.map((r) => r.code).sort(), ["BR", "ECR", "FCU"]);
+
+  // 2. Bilateral WholeBody v1.4 labels separate Left (8141) and Right (8142)
+  const biData = new Float32Array(216);
+  biData.fill(8141, 0, 30);
+  biData.fill(8142, 30, 60);
+  const biRois = extractMuscleRois({ labelMapVolume: { dims: [6, 6, 6], affine: aff, data: biData } });
+  assert.deepEqual(biRois.map((r) => r.code), ["GM_L", "GM_R"]);
+
+  // 3. Generic integer labels (1, 3) stay ROI1/ROI3 unless workshop-leg is explicitly chosen
+  const genData = new Float32Array(216);
+  genData.fill(1, 0, 30);
+  genData.fill(3, 30, 60);
+  const genRois = extractMuscleRois({ labelMapVolume: { dims: [6, 6, 6], affine: aff, data: genData } });
+  assert.deepEqual(genRois.map((r) => r.code), ["ROI1", "ROI3"]);
+
+  // 4. Anatomical DTI coverage denominator reflects partial FOV overlap (50%, not 100%)
+  const anatData = new Float32Array(10 * 1 * 1).fill(1); // x = 0..9 (10 voxels)
+  const anatVol = { dims: [10, 1, 1], affine: aff, data: anatData };
+  const dtiVol = { dims: [5, 1, 1], affine: aff, data: new Float32Array(5).fill(0.4) }; // only x = 0..4!
+  const dtiMask = { dims: [5, 1, 1], affine: aff, data: new Float32Array(5).fill(1) };
+  const tensorStub = {
+    fa: dtiVol,
+    md: dtiVol,
+    ad: dtiVol,
+    rd: dtiVol,
+    validMask: new Uint8Array(5).fill(1),
+  };
+  const m = computeMuscleMetrics({
+    roi: { code: "ROI1", name: "Region 1", source: "test" },
+    anatomicalMaskVol: anatVol,
+    dtiRoiMaskVol: dtiMask,
+    tensorResult: tensorStub,
+  });
+  assert.ok(Math.abs(m.dtiCoveragePct - 50) < 1e-6, `expected 50% coverage, got ${m.dtiCoveragePct}`);
+});
+
+test("writeTck handles 1000 streamlines across offset digit boundaries without hanging and writeVtkPolyData emits SPACE=RAS", () => {
+  const lines = Array.from({ length: 1000 }, (_, i) => new Float32Array([i, 1, 2, i + 1, 3, 4]));
+  const tck = writeTck(lines, { roi: "SOL", fa_cutoff: 0.1 });
+  const textHead = new TextDecoder().decode(tck.subarray(0, 200));
+  const match = textHead.match(/file: \. (\d+)\nEND\n/);
+  assert.ok(match, "TCK header must contain decimal file offset");
+  assert.ok(!match[1].startsWith("0"), "TCK offset must not have leading zeros");
+  const offset = Number(match[1]);
+  assert.equal(offset % 4, 0);
+  const view = new DataView(tck.buffer, tck.byteOffset + offset);
+  // First coordinate of first streamline
+  assert.equal(view.getFloat32(0, true), 0);
+  assert.equal(view.getFloat32(4, true), 1);
+  // NaN separator after 2 points (6 floats = 24 bytes)
+  assert.ok(Number.isNaN(view.getFloat32(24, true)));
+  // Terminal Inf triplet at end
+  const lastFloatOff = tck.byteLength - offset - 12;
+  assert.equal(view.getFloat32(lastFloatOff, true), Infinity);
+
+  const vtk = new TextDecoder().decode(writeVtkPolyData(lines.slice(0, 2), "Test Tracts"));
+  assert.ok(vtk.split("\n")[1].includes("SPACE=RAS"), "VTK header line 2 must declare SPACE=RAS");
+});

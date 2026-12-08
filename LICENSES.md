@@ -29,6 +29,12 @@ canonical source commit and declared licence for each app are recorded in
   `packages/vesselboost/LICENSE`, `packages/vesselboost/NOTICE`); QSM.rs and Rust
   third-party notices are under `packages/vesselboost/preprocessing/`, and
   pretrained model weights retain their manifest terms
+- `apps/limbstack`: `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT`
+  because the browser bundle integrates Greedy (`Apache-2.0`), Shoreline
+  (`Apache-2.0 AND BSD-3-Clause`), PyHySCO (`GPL-3.0-or-later`), Patch2Self
+  (`BSD-3-Clause`), MRtrix `mrdegibbs` (`MPL-2.0`), MuscleMap (`MIT`), and
+  dcm2niix (`BSD-3-Clause`); `packages/limbstack` (pure scientific core without
+  bundled WASM/ONNX engines) is MIT (`packages/limbstack/LICENSE`)
 - `apps/spinalcordtoolbox`: MIT (`apps/spinalcordtoolbox/LICENSE`,
   `apps/spinalcordtoolbox/NOTICE`) for the web
   application AND LGPL-3.0-only for the vendored upstream Spinal Cord Toolbox
@@ -212,6 +218,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/laynii` | `BSD-3-Clause` | `packages/laynii/LICENSE`, `packages/laynii/NOTICE` |
 | `apps/lcmodel` | `BSD-3-Clause` | `packages/lcmodel/LICENSE`, `packages/lcmodel/NOTICE` |
 | `apps/lightsheet-atlas` | `Apache-2.0 AND BSD-3-Clause` | `packages/lightsheet-atlas/LICENSE`, `apps/lightsheet-atlas/NOTICE` |
+| `apps/limbstack` | `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT` | `packages/limbstack/LICENSE` |
 | `apps/me-ica` | `LGPL-2.1-only` | `apps/me-ica/LICENSE`, `apps/me-ica/NOTICE` |
 | `apps/medsam2` | `Apache-2.0` | `apps/medsam2/LICENSE`, `apps/medsam2/NOTICE` |
 | `apps/mri2vid` | `BSD-3-Clause` | `apps/mri2vid/LICENSE`, `apps/mri2vid/NOTICE` |
