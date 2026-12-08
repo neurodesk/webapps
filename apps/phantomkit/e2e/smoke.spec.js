@@ -492,3 +492,268 @@ test('cancelling during image reading prevents a late commit and permits retry',
   await picker.selectOption(example.id);
   await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
 });
+
+test('raw 4D DWI with bval/bvec computes ADC/FA maps, b0-diff SNR, PVP temperature, and Rayleigh SNR/CNR', async ({ context, page }) => {
+  const spiritVials = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'Noise'];
+  const header = {
+    dims: [21, 4, 2, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  };
+  const nvox = 21 * 4 * 2;
+  const makeVialMask = (xIdx) => {
+    const data = new Uint8Array(nvox);
+    for (let z = 0; z < 2; z += 1) {
+      for (let y = 0; y < 4; y += 1) {
+        data[xIdx + y * 21 + z * 84] = 1;
+      }
+    }
+    return Buffer.from(writeUint8Nifti(header, data, 1));
+  };
+
+  await context.route(/SPIRIT_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('SPIRIT_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(writeFloat32Nifti(header, new Float32Array(nvox).fill(100))) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = Math.max(0, spiritVials.indexOf(match[1]));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeVialMask(idx) });
+    }
+    return route.continue();
+  });
+
+  // 8-volume 4D DWI: 2 b0 + 6 b=1000 directions
+  const bvals = [0, 0, 1000, 1000, 1000, 1000, 1000, 1000];
+  const dirs = [[0, 0, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
+  const bvalBuf = Buffer.from(bvals.join(' '));
+  const bvecBuf = Buffer.from([0, 1, 2].map((ax) => dirs.map((d) => d[ax]).join(' ')).join('\n'));
+
+  const dwi4d = new Float32Array(nvox * bvals.length);
+  for (let t = 0; t < bvals.length; t += 1) {
+    const b = bvals[t];
+    const [gx, gy, gz] = dirs[t];
+    const norm = Math.hypot(gx, gy, gz) || 1;
+    const ux = gx / norm;
+    const uy = gy / norm;
+    const uz = gz / norm;
+    for (let z = 0; z < 2; z += 1) {
+      for (let y = 0; y < 4; y += 1) {
+        for (let x = 0; x < 21; x += 1) {
+          const v = x + y * 21 + z * 84;
+          const vial = spiritVials[x];
+          if (vial === 'Noise') {
+            dwi4d[t * nvox + v] = 5 + ((y + z + t) % 2) * 3;
+            continue;
+          }
+          const adc = vial === 'E' ? 0.001817 : vial === 'F' ? 0.001616 : 0.0012;
+          const jitter = t === 1 ? ((y + z) % 2 === 0 ? 4 : -4) : 0;
+          dwi4d[t * nvox + v] = 800 * Math.exp(-b * adc * (ux * ux + uy * uy + uz * uz || (b > 0 ? 1 : 0))) + jitter;
+        }
+      }
+    }
+  }
+  const dwiHdr = { ...header, dims: [21, 4, 2, bvals.length] };
+  const dwiNii = Buffer.from(writeFloat32Nifti(dwiHdr, dwi4d, [21, 4, 2, bvals.length]));
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#analyticsEngine').selectOption('js');
+  await page.locator('#rayleighCorrection').check();
+
+  await page.locator('#imageInput').setInputFiles([
+    { name: 'SPIRIT_dwi.nii', mimeType: 'application/octet-stream', buffer: dwiNii },
+    { name: 'SPIRIT_dwi.bval', mimeType: 'text/plain', buffer: bvalBuf },
+    { name: 'SPIRIT_dwi.bvec', mimeType: 'text/plain', buffer: bvecBuf },
+  ]);
+  await expect(page.locator('#fileInfo')).toContainText('1 DWI', { timeout: 15000 });
+  await expect(page.locator('#dwiShellField')).toBeVisible();
+
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 30000 });
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="computed_adc"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="computed_fa"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="snr_cnr"]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.locator('#report')).toContainText('dti-wlls');
+  await expect(page.locator('#report')).toContainText('20.');
+  await expect(page.locator('#snrCnrSection')).toBeVisible();
+  await expect(page.locator('#diffSnrPairSelect')).toBeVisible();
+});
+
+test('vendor map comparison, Measure/Error-bar toggles, and standalone HTML report with multi-session longitudinal tracking', async ({ context, page }) => {
+  const spiritVials = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'Noise'];
+  const header = {
+    dims: [21, 4, 2, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  };
+  const nvox = 21 * 4 * 2;
+  const makeVialMask = (xIdx) => {
+    const data = new Uint8Array(nvox);
+    for (let z = 0; z < 2; z += 1) {
+      for (let y = 0; y < 4; y += 1) data[xIdx + y * 21 + z * 84] = 1;
+    }
+    return Buffer.from(writeUint8Nifti(header, data, 1));
+  };
+  const makeContrast = (fn) => {
+    const data = new Float32Array(nvox);
+    for (let z = 0; z < 2; z += 1) {
+      for (let y = 0; y < 4; y += 1) {
+        for (let x = 0; x < 21; x += 1) data[x + y * 21 + z * 84] = fn(spiritVials[x], y);
+      }
+    }
+    return Buffer.from(writeFloat32Nifti(header, data));
+  };
+
+  await context.route(/SPIRIT_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('SPIRIT_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeContrast(() => 100) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeVialMask(Math.max(0, spiritVials.indexOf(match[1]))) });
+    }
+    return route.continue();
+  });
+
+  const tes = [20, 60, 120, 200];
+  const files = [
+    { name: 'SPIRIT_MPRAGE.nii', mimeType: 'application/octet-stream', buffer: makeContrast((v) => (v === 'Noise' ? 5 : 400)) },
+    ...tes.map((te) => ({
+      name: `t2_se_TE_${te}.nii`,
+      mimeType: 'application/octet-stream',
+      buffer: makeContrast((v, y) => (v === 'Noise' ? 3 + (y % 2) : 600 * Math.exp(-te / (v === 'A' ? 80 : 120)))),
+    })),
+    {
+      name: 'vendor_T2_map.nii',
+      mimeType: 'application/octet-stream',
+      buffer: makeContrast((v) => (v === 'Noise' ? 0 : v === 'A' ? 84 : 126)),
+    },
+  ];
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#analyticsEngine').selectOption('js');
+  await page.locator('#imageInput').setInputFiles(files);
+  await expect(page.locator('#fileInfo')).toContainText('1 vendor', { timeout: 15000 });
+  await page.locator('#scanDateInput').fill('2026-01-15');
+
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 30000 });
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="vendor_compare"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="qa_report_html"]')).toBeVisible();
+
+  // Download standalone HTML report and verify embedded phantomkit-data JSON
+  const htmlDownloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="qa_report_html"] .nd-download-btn').click();
+  const htmlContent = readFileSync(await (await htmlDownloadPromise).path(), 'utf8');
+  expect(htmlContent).toContain('id="phantomkit-data"');
+  expect(htmlContent).toContain('phantomkit_qa_report');
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.locator('#vendorCompareSection')).toBeVisible();
+  await expect(page.locator('#vendorCompareSection')).toContainText('vendor_T2_map.nii');
+
+  // Exercise Measure (Median) and Error bars (IQR) controls
+  await page.locator('#reportMeasureSelect').selectOption('median');
+  await page.locator('#reportErrSelect').selectOption('iqr');
+  await expect(page.locator('#report')).toContainText('median measure');
+  await expect(page.locator('#report')).toContainText('error bars: iqr');
+
+  // Load a second upstream-format HTML report into the longitudinal tracker and verify drift + CSV export
+  const upstreamHtml = Buffer.from(
+    `<html><body><script id="phantomkit-data" type="application/json">${JSON.stringify({
+      type: 'maps_te',
+      phantom: 'SPIRIT',
+      scan_date: '2026-03-15',
+      session_name: 'Mar_2026_Upstream',
+      fit_results: [
+        { Vial: 'A', T2_ms: 88.0, T2_se_ms: 0.4 },
+        { Vial: 'B', T2_ms: 125.0, T2_se_ms: 0.6 },
+      ],
+    })}</script></body></html>`,
+  );
+  await page.locator('#longitudinalSection > summary').click();
+  await page.locator('#longitudinalInput').setInputFiles({
+    name: 'T2_mapping_Mar.html',
+    mimeType: 'text/html',
+    buffer: upstreamHtml,
+  });
+  await expect(page.locator('#longitudinalMetricSelect')).toBeVisible();
+  await page.locator('#longitudinalMetricSelect').selectOption('T2');
+  await expect(page.locator('#longitudinalSection')).toContainText('2 session(s)');
+  await expect(page.locator('#longitudinalSection')).toContainText('+10.0%');
+
+  const longCsvPromise = page.waitForEvent('download');
+  await page.locator('#downloadLongitudinalCsvBtn').click();
+  const longCsv = readFileSync(await (await longCsvPromise).path(), 'utf8');
+  expect(longCsv).toContain('T2,A,2,2');
+});
+
+test('cancelling an active QA run restores controls and permits immediate retry', async ({ context, page }) => {
+  const petVials = ['A', 'B', 'C', 'D', 'E'];
+  const header = {
+    dims: [8, 8, 6, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  };
+  const nvox = 8 * 8 * 6;
+  const makeMask = (idx) => {
+    const d = new Uint8Array(nvox);
+    d[idx] = 1;
+    d[idx + 8] = 1;
+    return Buffer.from(writeUint8Nifti(header, d, 1));
+  };
+  let releaseTemplate = null;
+  let templateCalls = 0;
+  await context.route(/PET_ImageTemplate\.nii\.gz$|ImageTemplate_mask\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, async (route) => {
+    const url = route.request().url();
+    if (url.endsWith('PET_ImageTemplate.nii.gz')) {
+      templateCalls += 1;
+      if (templateCalls === 1) {
+        await new Promise((resolve) => {
+          releaseTemplate = resolve;
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(writeFloat32Nifti(header, new Float32Array(nvox).fill(100))) });
+    }
+    if (url.endsWith('ImageTemplate_mask.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(writeUint8Nifti(header, new Uint8Array(nvox).fill(1), 1)) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeMask(Math.max(0, petVials.indexOf(match[1]))) });
+    }
+    return route.continue();
+  });
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('PET');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#imageInput').setInputFiles({
+    name: 'PET_cancel_retry.nii',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(writeFloat32Nifti(header, new Float32Array(nvox).fill(120))),
+  });
+  await page.locator('#runButton').click();
+  await expect(page.locator('#cancelButton')).toBeVisible({ timeout: 10000 });
+  await page.locator('#cancelButton').click();
+  releaseTemplate?.();
+  await expect(page.locator('#statusText')).toContainText('cancelled', { ignoreCase: true, timeout: 10000 });
+  await expect(page.locator('#runButton')).toBeEnabled();
+
+  // Retry immediately after cancellation and confirm full completion
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('PET QA complete', { timeout: 30000 });
+});

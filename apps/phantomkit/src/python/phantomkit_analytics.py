@@ -181,21 +181,24 @@ def fit_t2_te(te_values: list[float], vial_series: list[dict], seed: int = 42) -
             popt, pcov, _ = best
             s0_fit, t2_fit = float(popt[0]), float(popt[1])
             r2 = calc_r2(y, mono_exp(x, *popt))
-            if not np.all(np.isfinite(pcov)) or not np.isfinite(t2_fit) or t2_fit <= 0 or not np.isfinite(r2):
+            needs_cov = len(x) > 2
+            cov_valid = bool(np.all(np.isfinite(pcov)))
+            if (needs_cov and not cov_valid) or not np.isfinite(t2_fit) or t2_fit <= 0 or not np.isfinite(r2):
                 results.append({"vial": vial, "status": "failed", "reason": "Unidentifiable or rank-deficient T2 fit."})
                 continue
-            t2_se = _finite_or_none(np.sqrt(pcov[1, 1])) if pcov[1, 1] >= 0 else None
+            t2_se = _finite_or_none(np.sqrt(pcov[1, 1])) if (cov_valid and pcov[1, 1] >= 0) else None
             y_fit = mono_exp(x_fit, *popt)
             ci_lower = ci_upper = None
-            try:
-                samples = rng.multivariate_normal(popt, pcov, 200)
-                valid_s = [s for s in samples if s[1] > 1e-3]
-                if len(valid_s) >= 10:
-                    preds = np.array([mono_exp(x_fit, *s) for s in valid_s])
-                    ci_lower = np.percentile(preds, 2.5, axis=0).tolist()
-                    ci_upper = np.percentile(preds, 97.5, axis=0).tolist()
-            except Exception:
-                pass
+            if cov_valid:
+                try:
+                    samples = rng.multivariate_normal(popt, pcov, 200)
+                    valid_s = [s for s in samples if s[1] > 1e-3]
+                    if len(valid_s) >= 10:
+                        preds = np.array([mono_exp(x_fit, *s) for s in valid_s])
+                        ci_lower = np.percentile(preds, 2.5, axis=0).tolist()
+                        ci_upper = np.percentile(preds, 97.5, axis=0).tolist()
+                except Exception:
+                    pass
             results.append({
                 "vial": vial,
                 "status": "ok",
@@ -358,7 +361,17 @@ def run_analytics_json(payload_json: str) -> str:
     calibration = payload["calibration"]
 
     t1_fits = fit_t1_ir(ir["times"], ir["vials"]) if ir and len(ir.get("times", [])) >= 3 else []
+    t1_fits_median = (
+        fit_t1_ir(ir["times"], [{**v, "means": v.get("medians") or v["means"]} for v in ir["vials"]])
+        if ir and len(ir.get("times", [])) >= 3
+        else []
+    )
     t2_fits = fit_t2_te(te["times"], te["vials"]) if te and len(te.get("times", [])) >= 2 else []
+    t2_fits_median = (
+        fit_t2_te(te["times"], [{**v, "means": v.get("medians") or v["means"]} for v in te["vials"]])
+        if te and len(te.get("times", [])) >= 2
+        else []
+    )
     temperature = (
         estimate_temperatures(phantom, adc["vials"], calibration)
         if adc and adc.get("vials")
@@ -368,6 +381,8 @@ def run_analytics_json(payload_json: str) -> str:
     return json.dumps({
         "engine": "pyodide-scipy",
         "t1Fits": t1_fits,
+        "t1FitsMedian": t1_fits_median,
         "t2Fits": t2_fits,
+        "t2FitsMedian": t2_fits_median,
         "temperature": temperature,
     })

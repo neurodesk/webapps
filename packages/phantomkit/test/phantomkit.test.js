@@ -2,18 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   PHANTOMS,
+  RAYLEIGH_CORRECTION_FACTOR,
   UPSTREAM_COMMIT,
+  buildLongitudinalCsv,
+  buildLongitudinalTrend,
   buildMriRigidArgs,
   buildPetMovingMask,
   buildPetRigidArgs,
   buildQaReportJson,
   buildRelaxometryCsv,
+  buildSessionComparison,
   buildSessionPlan,
+  buildSnrCnrCsv,
+  buildStandaloneHtmlReport,
   buildTemperatureCsv,
+  buildVendorCompareCsv,
+  buildVendorComparison,
   buildVialLabelColormap,
   buildVialStatsCsv,
+  classifyDwiShells,
   classifySeries,
   combineVialMasks,
+  computeB0DiffSnr,
+  computeErrorBounds,
+  computeSnrCnr,
   decodeNifti,
   decodeNiftiHeader,
   detectAdcUnit,
@@ -21,16 +33,26 @@ import {
   estimateTemperature,
   extract3dVolume,
   extractVialStats,
+  fitDiffusionTensorVolume,
   fitT1InversionRecovery,
   fitT2SpinEcho,
+  getDiffusionFormulations,
   getPhantomSpec,
   gzipBytes,
   invRecModel,
   loadCalibrationReference,
   monoExpModel,
   padSingleSliceVolume,
+  parseBvals,
+  parseBvecs,
+  parsePhantomKitReportDocument,
   regridLabelsNearest,
+  renderCalibrationCurvesSvg,
+  renderLongitudinalSvg,
   renderRelaxometryCurveSvg,
+  renderSeriesLineSvg,
+  renderSessionCompareSvg,
+  renderVendorComparisonSvg,
   renderVialComparisonSvg,
   runJsAnalytics,
   writeFloat32Nifti,
@@ -96,9 +118,13 @@ test('session classifier prefers dcm2niix sidecar TI/TE over filename regex and 
   const adc = classifySeries('dwi_ADC_map.nii.gz');
   assert.equal(adc.role, 'adc');
 
-  // Quantitative parametric T1/T2 maps must NOT be classified as IR/TE acquisitions.
-  assert.equal(classifySeries('vendor_T1_map_001.nii.gz').role, 'contrast');
-  assert.equal(classifySeries('vendor_T2_map_002.nii.gz').role, 'contrast');
+  // Quantitative parametric T1/T2 maps classify as vendor comparison maps, NOT IR/TE acquisitions.
+  assert.equal(classifySeries('vendor_T1_map_001.nii.gz').role, 'vendor_t1');
+  assert.equal(classifySeries('vendor_T2_map_002.nii.gz').role, 'vendor_t2');
+  assert.equal(classifySeries('vendor_ADC_map.nii.gz').role, 'vendor_adc');
+  assert.equal(classifySeries('dti_FA.nii.gz').role, 'fa');
+  assert.equal(classifySeries('T1_VFA_FA_5.nii.gz').role, 'reference');
+  assert.equal(classifySeries('ep2d_diff.nii.gz', null, 'SPIRIT', { bvals: [0, 0, 1000, 1000] }).role, 'dwi');
 
   // SeriesDescription supplies TI/TE when filename lacks timing tokens.
   const fromDesc = classifySeries('series_007.nii.gz', { SeriesDescription: 'SE_IR_TI_750' });
@@ -244,13 +270,20 @@ test('T1 IR and T2 MESE curve fits recover synthetic parameters and report faile
   assert.ok(Math.abs(t2Fits[0].T2_ms - t2True) < 0.2, `Expected T2 ~82, got ${t2Fits[0].T2_ms}`);
   assert.ok(t2Fits[0].R2 > 0.9999);
 
-  // Unidentifiable cases: duplicate acquisition times and flat/all-zero signal MUST fail.
+  // Unidentifiable cases: duplicate acquisition times, null values, and flat/all-zero signal MUST fail.
   const dupTe = fitT2SpinEcho([20, 20], [{ vial: 'DUP', means: [500, 480] }]);
   assert.equal(dupTe[0].status, 'failed');
+  const nullTe = fitT2SpinEcho([20, 60], [{ vial: 'NULL', means: [500, null] }]);
+  assert.equal(nullTe[0].status, 'failed');
   const zeroTe = fitT2SpinEcho([20, 60, 120], [{ vial: 'ZERO', means: [0, 0, 0] }]);
   assert.equal(zeroTe[0].status, 'failed');
   const flatIr = fitT1InversionRecovery([100, 500, 1500], [{ vial: 'FLAT', means: [42, 42, 42] }]);
   assert.equal(flatIr[0].status, 'failed');
+  // Valid 2-echo T2 (dof=0) returns identifiable point estimate with null SE/CI (matching Python).
+  const twoEcho = fitT2SpinEcho([20, 50], [{ vial: 'TWO', means: [100, 50] }]);
+  assert.equal(twoEcho[0].status, 'ok');
+  assert.ok(Math.abs(twoEcho[0].T2_ms - 30 / Math.LN2) < 0.1);
+  assert.equal(twoEcho[0].T2_se_ms, null);
 });
 
 test('ADC temperature calibration inverts PVP calibration curves across mm^2/s, 10^-3, and vendor 10^-6 mm^2/s units', () => {
@@ -335,4 +368,296 @@ test('registration args, SVG charts, and CSV/JSON exports emit valid provenance 
     analytics,
   }));
   assert.equal(json.upstream.commit, UPSTREAM_COMMIT);
+});
+
+test('raw 4D DWI 2-pass WLLS DTI recovers exact ADC, FA, AD, RD, mono-exponential fallback, and b0-diff SNR', async () => {
+  const bvals = parseBvals('0 0 1000 1000 1000 1000 1000 1000 2000 2000 2000 2000 2000 2000');
+  const dirs = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [1, 1, 0],
+    [1, 0, 1],
+    [0, 1, 1],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [1, 1, 0],
+    [1, 0, 1],
+    [0, 1, 1],
+  ];
+  const bvecText = [0, 1, 2].map((axis) => dirs.map((d) => d[axis]).join(' ')).join('\n');
+  const bvecs = parseBvecs(bvecText);
+  const shells = classifyDwiShells(bvals);
+  assert.deepEqual(shells.b0Indices, [0, 1]);
+  assert.deepEqual(shells.shells.map((s) => s.bValue), [1000, 2000]);
+
+  const nx = 4;
+  const ny = 4;
+  const nz = 2;
+  const nvox = nx * ny * nz;
+  const nVols = bvals.length;
+  const data = new Float32Array(nvox * nVols);
+  const labels = new Uint8Array(nvox);
+
+  for (let k = 0; k < nz; k += 1) {
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) {
+        const v = i + j * nx + k * nx * ny;
+        const iso = i < 2;
+        labels[v] = iso ? 1 : 2;
+        const [dxx, dyy, dzz] = iso ? [0.001817, 0.001817, 0.001817] : [0.002, 0.0005, 0.0005];
+        for (let t = 0; t < nVols; t += 1) {
+          const b = bvals[t];
+          const [gx, gy, gz] = bvecs[t];
+          const atten = b * (dxx * gx * gx + dyy * gy * gy + dzz * gz * gz);
+          const b0Jitter = t === 1 && iso ? ((i + j + k) % 2 === 0 ? 2 : -2) : 0;
+          data[t * nvox + v] = 1000 * Math.exp(-atten) + b0Jitter;
+        }
+      }
+    }
+  }
+
+  const hdr = makeHeader([nx, ny, nz, nVols]);
+  const decoded = await decodeNifti(writeFloat32Nifti(hdr, data, [nx, ny, nz, nVols]));
+
+  const fullFit = fitDiffusionTensorVolume(decoded, bvals, bvecs, { shellFilter: 'all' });
+  assert.equal(fullFit.method, 'dti-wlls');
+  assert.equal(fullFit.fittedVoxels, nvox);
+  assert.ok(Math.abs(fullFit.adcData[0] - 0.001817) < 1e-5, `Expected iso ADC 0.001817, got ${fullFit.adcData[0]}`);
+  assert.ok(fullFit.faData[0] < 0.01, `Expected iso FA ~0, got ${fullFit.faData[0]}`);
+
+  const anisoIdx = 2;
+  const expectedFa = Math.sqrt((1.5 * ((0.002 - 0.001) ** 2 + 2 * (0.0005 - 0.001) ** 2)) / (0.002 ** 2 + 2 * 0.0005 ** 2));
+  assert.ok(Math.abs(fullFit.adcData[anisoIdx] - 0.001) < 1e-5);
+  assert.ok(Math.abs(fullFit.adData[anisoIdx] - 0.002) < 1e-5);
+  assert.ok(Math.abs(fullFit.rdData[anisoIdx] - 0.0005) < 1e-5);
+  assert.ok(Math.abs(fullFit.faData[anisoIdx] - expectedFa) < 1e-4);
+
+  const shellFit = fitDiffusionTensorVolume(decoded, bvals, null, { shellFilter: '1000' });
+  assert.equal(shellFit.method, 'mono-exponential-wlls');
+  assert.equal(shellFit.shell, 'b1000');
+  assert.equal(shellFit.faData, null, 'Scalar mono-exponential fallback must not publish all-zero FA');
+  assert.equal(shellFit.faNifti, null);
+  assert.ok(Math.abs(shellFit.adcData[0] - 0.001817) < 1e-5);
+
+  // Coplanar 9-direction gradient set in an oblique plane MUST be detected as rank-deficient via QR.
+  const coplanarBvals = [0, ...new Array(9).fill(1000)];
+  const coplanarBvecs = [
+    [0, 0, 0],
+    ...Array.from({ length: 9 }, (_, k) => {
+      const a = (k / 9) * Math.PI;
+      const vx = Math.cos(a);
+      const vy = Math.sin(a) * Math.SQRT1_2;
+      const vz = Math.sin(a) * Math.SQRT1_2;
+      return [vx, vy, vz];
+    }),
+  ];
+  const copData = new Float32Array(nvox * 10);
+  for (let t = 0; t < 10; t += 1) {
+    copData.fill(t === 0 ? 1000 : 200, t * nvox, (t + 1) * nvox);
+  }
+  // Make voxel 0 have zero DW signal so its fit fails -> must be NaN, not 0!
+  for (let t = 1; t < 10; t += 1) copData[t * nvox + 0] = 0;
+  const copDec = await decodeNifti(writeFloat32Nifti(makeHeader([nx, ny, nz, 10]), copData, [nx, ny, nz, 10]));
+  const copFit = fitDiffusionTensorVolume(copDec, coplanarBvals, coplanarBvecs);
+  assert.equal(copFit.method, 'mono-exponential-wlls');
+  assert.equal(copFit.faData, null);
+  assert.ok(Number.isNaN(copFit.adcData[0]), 'Unfitted voxel must be NaN, never 0');
+  assert.equal(copFit.fittedVoxels, nvox - 1);
+
+  const diffSnr = computeB0DiffSnr(decoded, labels, ['E', 'F'], bvals);
+  assert.equal(diffSnr.n_b0, 2);
+  assert.ok(Math.abs(diffSnr.pairs['0_1'][0] - 500 * Math.SQRT2) < 0.1);
+});
+
+test('Rayleigh SNR, pairwise CNR, and all 7 error-bar variants match upstream definitions', () => {
+  const seriesStats = [
+    {
+      name: 'TE_20',
+      totalVolumes: 1,
+      volumeIndex: 0,
+      rows: [
+        { vial: 'A', count: 16, mean: 200, std: 8, median: 198, min: 185, max: 215, p25: 194, p75: 205, mean_mad: 6, median_mad: 5 },
+        { vial: 'B', count: 16, mean: 120, std: 4, median: 119, min: 110, max: 130, p25: 116, p75: 123, mean_mad: 3, median_mad: 2.5 },
+        { vial: 'Noise', count: 16, mean: 5, std: 4, median: 4.5, min: 1, max: 12, p25: 3, p75: 7, mean_mad: 2, median_mad: 2 },
+      ],
+    },
+  ];
+  const raw = computeSnrCnr(seriesStats, { rayleighCorrection: false });
+  assert.equal(raw.snr[0][0], 50);
+  assert.equal(raw.cnr.A.B[0], 20);
+
+  const ray = computeSnrCnr(seriesStats, { rayleighCorrection: true });
+  assert.ok(Math.abs(ray.snr[0][0] - 50 * RAYLEIGH_CORRECTION_FACTOR) < 1e-9);
+
+  const row = seriesStats[0].rows[0];
+  assert.deepEqual(computeErrorBounds(row, 'mean', 'sd'), { y: 200, yMin: 192, yMax: 208 });
+  assert.deepEqual(computeErrorBounds(row, 'mean', 'se'), { y: 200, yMin: 198, yMax: 202 });
+  assert.deepEqual(computeErrorBounds(row, 'mean', '2se'), { y: 200, yMin: 196, yMax: 204 });
+  assert.deepEqual(computeErrorBounds(row, 'median', 'mad'), { y: 198, yMin: 193, yMax: 203 });
+  assert.deepEqual(computeErrorBounds(row, 'mean', 'iqr'), { y: 200, yMin: 194, yMax: 205 });
+  assert.deepEqual(computeErrorBounds(row, 'mean', 'minmax'), { y: 200, yMin: 185, yMax: 215 });
+  assert.deepEqual(computeErrorBounds(row, 'max', 'sd'), { y: 215, yMin: null, yMax: null });
+
+  const csv = buildSnrCnrCsv(ray, { vials: ['A'], pairs: { '0_1': [42.5] } });
+  assert.ok(csv.includes('SNR,TE_20,A'));
+  assert.ok(csv.includes('CNR,TE_20,A vs B,20'));
+  assert.ok(csv.includes('b0_diff_SNR,b0_0_1,A,42.5'));
+});
+
+test('Vendor comparison, Mean+Median fits, multi-session Group Mean, longitudinal drift, and standalone HTML round-trip', () => {
+  const tes = [20, 40, 80, 160];
+  const analytics = runJsAnalytics({
+    phantom: 'SPIRIT',
+    te: {
+      times: tes,
+      vials: [
+        { vial: 'A', means: tes.map((t) => monoExpModel(t, 500, 60)), medians: tes.map((t) => monoExpModel(t, 500, 62)) },
+        { vial: 'B', means: tes.map((t) => monoExpModel(t, 500, 120)), medians: tes.map((t) => monoExpModel(t, 500, 118)) },
+      ],
+    },
+  });
+  assert.ok(Math.abs(analytics.t2Fits[0].T2_ms - 60) < 0.2);
+  assert.ok(Math.abs(analytics.t2FitsMedian[0].T2_ms - 62) < 0.2);
+
+  const t2Comp = buildVendorComparison({
+    phantom: 'SPIRIT',
+    mapType: 'T2',
+    phantomkitFits: analytics.t2Fits,
+    phantomkitFitsMedian: analytics.t2FitsMedian,
+    vendorSeriesList: [
+      {
+        name: 'Siemens_T2map.nii.gz',
+        rows: [
+          { vial: 'A', count: 50, mean: 63, median: 63, std: 2 },
+          { vial: 'B', count: 50, mean: 114, median: 114, std: 3 },
+        ],
+      },
+    ],
+    referenceTemp: 20,
+  });
+  assert.equal(t2Comp.vendors[0].nCommonVials, 2);
+  assert.ok(Math.abs(t2Comp.vendors[0].perVial.find((r) => r.vial === 'A').pctDiff - 5) < 0.5);
+  assert.ok(buildVendorCompareCsv([t2Comp]).includes('Siemens_T2map.nii.gz'));
+
+  const adcComp = buildVendorComparison({
+    phantom: 'SPIRIT',
+    mapType: 'ADC',
+    phantomkitRows: [
+      { vial: 'E', count: 40, mean: 0.001817, median: 0.001817, std: 0.00002 },
+      { vial: 'F', count: 40, mean: 0.001616, median: 0.001616, std: 0.00002 },
+    ],
+    vendorSeriesList: [
+      {
+        name: 'Vendor_ADC_1e6.nii.gz',
+        rows: [
+          { vial: 'E', count: 40, mean: 1850, median: 1850, std: 20 },
+          { vial: 'F', count: 40, mean: 1620, median: 1620, std: 20 },
+        ],
+      },
+    ],
+    referenceTemp: 20,
+  });
+  assert.equal(adcComp.vendors[0].detectedUnit, '10^-6 mm^2/s');
+  assert.equal(adcComp.vendors[0].nCommonVials, 2);
+  const adcRowE = adcComp.vendors[0].perVial.find((r) => r.vial === 'E');
+  assert.ok(Math.abs(adcRowE.phantomkitMean - 1.817) < 1e-4, `Expected PhantomKit ADC 1.817, got ${adcRowE.phantomkitMean}`);
+  assert.ok(Math.abs(adcRowE.vendorMean - 1.85) < 1e-4);
+  assert.ok(Math.abs(adcRowE.delta - 0.033) < 1e-4);
+  assert.ok(Number.isFinite(adcRowE.pctDiff) && Number.isFinite(adcRowE.pkRefPctDiff) && Number.isFinite(adcRowE.vendorRefPctDiff));
+  assert.ok(Number.isFinite(adcComp.vendors[0].meanBias));
+  assert.ok(Number.isFinite(adcComp.vendors[0].pearsonR));
+
+  // Formula injection neutralization in CSV exports (string starting with '=' prefixed with "'", numbers preserved)
+  const formulaCsv = buildVialStatsCsv([{ name: '=HYPERLINK("bad")', role: 'reference', rows: [{ vial: 'A', count: 10, mean: -5.5, std: 1 }] }]);
+  assert.ok(formulaCsv.includes("'=HYPERLINK"));
+  assert.ok(formulaCsv.includes(',-5.5,'));
+
+  // Longitudinal ADC import from vialStats without a temperature block (uses scaleTo1e3) + undated drift guard
+  const undatedAdcJson = buildQaReportJson({
+    phantom: 'SPIRIT',
+    appVersion: '0.1.20261208',
+    analyticsEngine: 'none',
+    registrationMode: 'skip',
+    registrationPreset: 'fast',
+    scanDate: null,
+    referenceSeries: 'Undated_ADC',
+    referenceTemperatureC: 20,
+    seriesPlan: { items: [{ name: 'ADC.nii', relativePath: 'ADC.nii', role: 'adc', isReference: true, paramMs: null, paramSource: 'none' }] },
+    seriesStats: [{ name: 'ADC.nii', role: 'adc', rows: [{ vial: 'E', count: 20, mean: 0.0018, std: 0.0001 }] }],
+    analytics: { engine: 'none', t1Fits: [], t2Fits: [], temperature: { estimates: [], consensus: null } },
+  });
+  const parsedUndatedAdc = parsePhantomKitReportDocument(undatedAdcJson, 'undated_adc.json');
+  assert.equal(parsedUndatedAdc.dateStr, null, 'Undated report must never inherit execution.timestamp');
+  assert.ok(Math.abs(parsedUndatedAdc.metrics.ADC.vals.E - 1.8) < 1e-6);
+  const undatedTrend = buildLongitudinalTrend([parsedUndatedAdc, { ...parsedUndatedAdc, id: 'u2', metrics: { ADC: { vals: { E: 2.2 }, se: {}, vials: ['E'] } } }], { metric: 'ADC' });
+  assert.equal(undatedTrend.driftByVial.E.slopePerMonth, null, 'Undated sessions must never fabricate drift slope');
+  assert.equal(undatedTrend.driftByVial.E.pctChange, null);
+
+  // Upstream Python HTML with bare NaN tokens and [2, null] multi-volume arrays
+  const nanUpstreamHtml = `<html><body><script id="phantomkit-data" type="application/json">{"type":"vial_intensity","phantom":"SPIRIT","contrast_mode":"adc","scan_date":"2026-04-01","vials":["E","F"],"means":[[2.0, null], NaN],"stds":[0.1, NaN]}</script></body></html>`;
+  const parsedNan = parsePhantomKitReportDocument(nanUpstreamHtml, 'adc_nan.html');
+  assert.equal(parsedNan.metrics.ADC.vals.E, 2.0, '[2.0, null] must average only finite values, not coerce null to 0');
+  assert.equal(parsedNan.metrics.ADC.vals.F, undefined);
+
+  // Upstream PET HTML with no numeric values must be rejected cleanly
+  assert.throws(
+    () => parsePhantomKitReportDocument('<script id="phantomkit-data" type="application/json">{"type":"pet_vial_activity","phantom":"PET","vials":["A","B"]}</script>', 'empty_pet.html'),
+    /no numeric vial measurements/i,
+  );
+
+  const report1Json = buildQaReportJson({
+    phantom: 'SPIRIT',
+    appVersion: '0.1.20261208',
+    analyticsEngine: 'js',
+    registrationMode: 'skip',
+    registrationPreset: 'fast',
+    scanDate: '2026-01-15',
+    referenceSeries: 'Jan_Session',
+    referenceTemperatureC: 20,
+    seriesPlan: { items: [{ name: 'Jan_Session', relativePath: 'Jan_Session', role: 'reference', isReference: true, paramMs: null, paramSource: 'none' }] },
+    seriesStats: [],
+    analytics,
+  });
+  const html1 = buildStandaloneHtmlReport({ reportJson: report1Json, title: 'Jan QA' });
+  const parsed1 = parsePhantomKitReportDocument(html1, 'jan_report.html');
+  assert.equal(parsed1.dateStr, '2026-01-15');
+  assert.ok(Math.abs(parsed1.metrics.T2.vals.A - 60) < 0.2);
+
+  const upstreamHtml = `<html><body><script id="phantomkit-data" type="application/json">${JSON.stringify({
+    type: 'maps_te',
+    phantom: 'SPIRIT',
+    scan_date: '2026-03-15',
+    session_name: 'Mar_Upstream',
+    fit_results: [
+      { Vial: 'A', T2_ms: 66.0, T2_se_ms: 0.5 },
+      { Vial: 'B', T2_ms: 124.0, T2_se_ms: 1.0 },
+    ],
+  })}</script></body></html>`;
+  const parsed2 = parsePhantomKitReportDocument(upstreamHtml, 'T2_mapping.html');
+  assert.equal(parsed2.sourceFormat, 'upstream-html');
+  assert.equal(parsed2.dateStr, '2026-03-15');
+
+  const sessionComp = buildSessionComparison([parsed1, parsed2], { metric: 'T2', selectedIndices: [0, 1], referenceTemp: 20 });
+  assert.ok(Math.abs(sessionComp.groupMean.A - 63) < 0.2);
+
+  const trend = buildLongitudinalTrend([parsed1, parsed2], { metric: 'T2', referenceTemp: 20 });
+  assert.ok(trend.driftByVial.A.pctChange > 9 && trend.driftByVial.A.pctChange < 11);
+  assert.ok(trend.driftByVial.A.slopePerMonth > 2.5);
+  assert.ok(buildLongitudinalCsv(trend).includes('T2,A,2'));
+
+  const svgs = [
+    renderCalibrationCurvesSvg({ formulations: getDiffusionFormulations() }),
+    renderSeriesLineSvg({ labels: ['TE20', 'TE80'], values: [12, 8] }),
+    renderVendorComparisonSvg(t2Comp),
+    renderSessionCompareSvg(sessionComp),
+    renderLongitudinalSvg(trend),
+  ];
+  for (const svg of svgs) {
+    assert.ok(svg.startsWith('<svg'), 'Expected SVG markup');
+    assert.ok(!/#[0-9a-f]{3,8}\b/i.test(svg), 'SVG charts must contain zero hardcoded colour literals');
+  }
 });

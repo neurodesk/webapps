@@ -3897,6 +3897,14 @@ apps:
         title: SciPy
         reference: "Virtanen P, Gommers R, Oliphant TE, et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. Nature Methods. 2020;17(3):261–272."
         doi: 10.1038/s41592-019-0686-2
+      - group: Diffusion tensor estimation
+        title: Iterative weighted linear least squares DTI
+        reference: "Veraart J, Sijbers J, Sunaert S, Leemans A, Jeurissen B. Weighted linear least squares estimation of diffusion MRI parameters: strengths, limitations, and pitfalls. NeuroImage. 2013;81:335–346."
+        doi: 10.1016/j.neuroimage.2013.05.028
+      - group: Signal-to-noise ratio
+        title: Magnitude MRI SNR and difference method
+        reference: "Dietrich O, Raya JG, Reeder SB, Reiser MF, Schoenberg SO. Measurement of signal-to-noise ratios in MR images: influence of multichannel coils, parallel imaging, and reconstruction filters. Journal of Magnetic Resonance Imaging. 2007;26(2):375–385."
+        doi: 10.1002/jmri.20969
       - group: Runtime
         title: Pyodide
         reference: "Pyodide Contributors. Pyodide: Python distribution for the browser and Node.js based on WebAssembly [Computer software]."

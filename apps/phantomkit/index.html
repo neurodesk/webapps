@@ -12,9 +12,9 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" data-neurodesk-folder multiple aria-label="Choose NIfTI or DICOM files" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" data-neurodesk-folder multiple aria-label="Choose NIfTI, DICOM, bval, bvec, or JSON files" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop NIfTI or DICOM files or folder</span>
+            <span>Drop NIfTI, DICOM, or DWI files</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
           <div id="sessionActions" hidden>
@@ -65,13 +65,31 @@
               </div>
               <div class="nd-field">
                 <label for="analyticsEngine">Fitting engine
-                  <span class="nd-info-icon" tabindex="0" aria-label="About fitting engines">i<span class="nd-info-tooltip">Runs upstream PhantomKit SciPy curve fitting (T1 IR, T2 MESE) and Brent polynomial temperature inversion in Pyodide v0.26.4, with a verified built-in JavaScript fallback.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About fitting engines">i<span class="nd-info-tooltip">Runs upstream PhantomKit SciPy curve fitting (T1 IR, T2 MESE, mean and median) and Brent polynomial temperature inversion in Pyodide v0.26.4, with a verified built-in JavaScript fallback.</span></span>
                 </label>
                 <select id="analyticsEngine">
                   <option value="auto" selected>Pyodide SciPy (JS fallback)</option>
                   <option value="pyodide">Pyodide SciPy only</option>
                   <option value="js">Built-in JavaScript</option>
                 </select>
+              </div>
+              <div class="nd-field" id="dwiShellField" hidden>
+                <label for="dwiShellSelect">DWI b-value shell
+                  <span class="nd-info-icon" tabindex="0" aria-label="About DWI shell selection">i<span class="nd-info-tooltip">Fit iterative WLLS diffusion tensor (ADC and FA) across all b-value shells or restrict to a single common shell plus b0 volumes (b ≤ 10 s/mm²).</span></span>
+                </label>
+                <select id="dwiShellSelect">
+                  <option value="all" selected>All shells</option>
+                </select>
+              </div>
+              <div class="nd-field" id="rayleighField">
+                <label class="nd-check">
+                  <input id="rayleighCorrection" type="checkbox" />
+                  <span>Rayleigh SNR factor (×0.655)</span>
+                </label>
+              </div>
+              <div class="nd-field">
+                <label for="scanDateInput">Scan date <small>longitudinal</small></label>
+                <input id="scanDateInput" type="date" />
               </div>
               <div class="nd-field" id="petThresholdField" hidden>
                 <label for="petMaskThreshold">PET mask threshold <small>0–1</small></label>
@@ -120,12 +138,12 @@
 
     <template id="aboutContent">
       <p>PhantomKit automates quantitative MRI and PET scanner quality assurance for the Gold Standard Phantom 120E, SPIRIT MRI phantom, and NEMA PET phantom directly in the browser.</p>
-      <p><strong>Alignment and ROI extraction.</strong> DICOM folders are converted locally with dcm2niix in WebAssembly, preserving BIDS JSON sidecars for InversionTime (TI) and EchoTime (TE). Reference scans are rigidly aligned to the pinned phantom template using ANTs 2.6.2 (3D float32, deterministic seed 42; masked mutual information for PET), and the pairwise-disjoint labeled vial atlas is propagated into scanner space via the inverse affine transform and nearest-neighbor regridding. Curated built-in examples use upstream Apache-2.0 phantom reference volumes as self-registration smoke demonstrations because no separate public multi-contrast phantom acquisition is bundled upstream.</p>
-      <p><strong>Relaxometry and calibration.</strong> When multi-TI inversion recovery, multi-TE spin echo, or ADC maps are included in the session, adapted T1 magnitude inversion-recovery fitting, T2 mono-exponential decay fitting (bounded multi-start TRF with deterministic seed 42), and PVP ADC temperature inversion run in Pyodide (NumPy and SciPy), with a built-in JavaScript fallback. ADC units are detected per series across mm²/s, 10⁻³ mm²/s, and vendor 10⁻⁶ mm²/s maps. Always visually inspect the labeled vial overlay in the viewer before accepting quantitative QA metrics.</p>
-      <p><strong>Limits.</strong> Raw diffusion preprocessing with MRtrix3 MP-PCA denoising and FSL topup/eddy is not run in-browser; supply pre-computed or scanner ADC maps for temperature calibration, or use the upstream PhantomKit container for full DWI preprocessing.</p>
+      <p><strong>Alignment, DWI tensor fitting, and ROI extraction.</strong> DICOM folders and NIfTI sessions are imported locally with dcm2niix in WebAssembly, pairing anonymized BIDS JSON sidecars (InversionTime, EchoTime) and FSL .bval/.bvec files. Raw 4D DWI acquisitions with b0 volumes (b ≤ 10 s/mm²) are fitted voxel-wise with iterative weighted log-linear least squares (WLLS, after Veraart et al. 2013) to export ADC and FA maps (with automatic isotropic mono-exponential WLLS ADC fallback when gradients are absent or rank-deficient) plus b0-pair difference SNR. Reference scans are rigidly aligned to the pinned phantom template using ANTs 2.6.2 (3D float32, deterministic seed 42; masked mutual information for PET), and the pairwise-disjoint labeled vial atlas is propagated into scanner space via inverse affine and nearest-neighbor regridding.</p>
+      <p><strong>Relaxometry, calibration, vendor comparison, and longitudinal tracking.</strong> Multi-TI inversion recovery and multi-TE spin echo series are fitted independently for Mean and Median measures (bounded multi-start TRF with deterministic seed 42 and 95% CI bands), and PVP ADC temperature inversion runs in Pyodide (NumPy and SciPy) with a verified built-in JavaScript fallback. The Report tab includes Measure (Mean/Median/Max) and Error-bar (±SD, ±SE, ±2 SE, ±MAD, IQR, Min–Max, None) toggles, Rayleigh SNR and pairwise CNR on raw signal contrasts, vendor parametric map comparison (ADC, T1, T2 without interpolating vendor maps), multi-session Group Mean comparison, longitudinal drift tracking from exported JSON or upstream HTML reports (set Scan date in Advanced settings for anonymized DICOMs), and static offline HTML snapshot export.</p>
+      <p><strong>Limits.</strong> Full MRtrix3 MP-PCA denoising, FSL topup/eddy distortion correction, and separate T1-to-DWI coregistration are not run in-browser (cross-series propagation assumes shared scanner coordinates); use the upstream PhantomKit container for full multi-step DWI preprocessing.</p>
     </template>
     <template id="privacyContent">
-      <p>Images and DICOM files are processed locally in this browser and are never uploaded. Phantom templates and example scans are downloaded from pinned upstream commits on GitHub, and optional SciPy relaxometry and calibration routines run locally in Pyodide loaded from jsDelivr.</p>
+      <p>Images, DICOM files, and longitudinal QA reports are processed locally in this browser and are never uploaded. Phantom templates and example scans are downloaded from pinned upstream commits on Hugging Face and GitHub, and optional SciPy relaxometry and calibration routines run locally in Pyodide loaded from jsDelivr.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

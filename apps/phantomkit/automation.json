@@ -69,6 +69,20 @@
           "type": "number",
           "default": 0.15,
           "description": "Normalized foreground threshold for PET masked mutual-information registration."
+        },
+        "rayleighCorrection": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply the 0.655 Rayleigh magnitude-MRI correction factor to SNR."
+        },
+        "dwiShell": {
+          "type": "string",
+          "default": "all",
+          "description": "DWI b-value shell filter ('all' or numeric b-value in s/mm^2)."
+        },
+        "scanDate": {
+          "type": "string",
+          "description": "Optional ISO scan date (YYYY-MM-DD) recorded for longitudinal tracking."
         }
       },
       "artifacts": {
@@ -79,6 +93,18 @@
           "maximum": 1
         },
         "warped_reference": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "computed_adc": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "computed_fa": {
           "type": "neuro:volume",
           "mediaType": "application/gzip",
           "minimum": 0,
@@ -108,9 +134,27 @@
           "minimum": 0,
           "maximum": 1
         },
+        "snr_cnr": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vendor_compare": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
         "qa_report": {
           "type": "file:json",
           "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "qa_report_html": {
+          "type": "file:html",
+          "mediaType": "text/html",
           "minimum": 1,
           "maximum": 1
         }

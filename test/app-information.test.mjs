@@ -144,6 +144,8 @@ const REQUIRED_METHODS = {
     'github.com/Australian-Imaging-Service/phantomkit',
     '10.1016/j.neuroimage.2010.09.025',
     '10.1038/s41592-019-0686-2',
+    '10.1016/j.neuroimage.2013.05.028',
+    '10.1002/jmri.20969',
     'pyodide.org',
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',

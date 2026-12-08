@@ -138,17 +138,17 @@ function levenbergMarquardt2(fn, x, y, p0, options = {}) {
     j01 += j0 * j1;
     j11 += j1 * j1;
   }
-  const dof = Math.max(1, n - 2);
-  const s2 = cost / dof;
+  const dof = n - 2;
   const det = j00 * j11 - j01 * j01;
   let pcov = null;
-  if (Number.isFinite(det) && det > 1e-24) {
+  if (dof > 0 && Number.isFinite(det) && det > 1e-24) {
+    const s2 = cost / dof;
     pcov = [
       [(j11 / det) * s2, (-j01 / det) * s2],
       [(-j01 / det) * s2, (j00 / det) * s2],
     ];
   }
-  return { popt: [p0v, p1v], pcov, cost };
+  return { popt: [p0v, p1v], pcov, cost, dof };
 }
 
 function buildCurveAndCi(fn, xMax, popt, pcov, seed = 42, samplesCount = 200) {
@@ -197,10 +197,14 @@ function buildCurveAndCi(fn, xMax, popt, pcov, seed = 42, samplesCount = 200) {
   return { xFit, yFit, ciLower, ciUpper };
 }
 
-function validateFitInputs(x, y, minDistinctTimes) {
-  if (x.length < minDistinctTimes || x.length !== y.length) {
+function validateFitInputs(x, rawY, minDistinctTimes) {
+  if (!Array.isArray(rawY) || x.length < minDistinctTimes || x.length !== rawY.length) {
     return `Insufficient points (need >= ${minDistinctTimes}).`;
   }
+  if (rawY.some((v) => v == null || v === '')) {
+    return 'Missing signal value.';
+  }
+  const y = rawY.map(Number);
   if (x.some((v) => !Number.isFinite(v) || v <= 0) || y.some((v) => !Number.isFinite(v))) {
     return 'Non-finite acquisition time or signal value.';
   }
@@ -223,12 +227,12 @@ export function fitT1InversionRecovery(tiValues, vialSeries, options = {}) {
   const results = [];
 
   for (const { vial, means, stds } of vialSeries) {
-    const y = means.map(Number);
-    const invalid = validateFitInputs(x, y, 3);
+    const invalid = validateFitInputs(x, means, 3);
     if (invalid) {
       results.push({ vial, status: 'failed', reason: invalid });
       continue;
     }
+    const y = means.map(Number);
     try {
       // Multi-start over plausible T1 initial guesses to avoid local minima around the null crossing.
       const s0Guess = Math.max(...y) || y[y.length - 1] || 1;
@@ -275,12 +279,12 @@ export function fitT2SpinEcho(teValues, vialSeries, options = {}) {
   const results = [];
 
   for (const { vial, means, stds } of vialSeries) {
-    const y = means.map(Number);
-    const invalid = validateFitInputs(x, y, 2);
+    const invalid = validateFitInputs(x, means, 2);
     if (invalid) {
       results.push({ vial, status: 'failed', reason: invalid });
       continue;
     }
+    const y = means.map(Number);
     try {
       const s0Guess = y[0] > 0 ? y[0] : Math.max(...y) || 1;
       const t2Guesses = [20, 100, 300];
@@ -294,11 +298,13 @@ export function fitT2SpinEcho(teValues, vialSeries, options = {}) {
       const [s0Fit, t2Fit] = best.popt;
       const yPred = x.map((te) => monoExpModel(te, s0Fit, t2Fit));
       const r2 = calcR2(y, yPred);
-      if (!best.pcov || !Number.isFinite(t2Fit) || t2Fit <= 0 || !Number.isFinite(r2)) {
+      // When n == 2 (dof == 0), allow an exact point estimate with null SE/CI, matching Python.
+      const needsCov = x.length > 2;
+      if ((needsCov && !best.pcov) || !Number.isFinite(t2Fit) || t2Fit <= 0 || !Number.isFinite(r2)) {
         results.push({ vial, status: 'failed', reason: 'Unidentifiable or rank-deficient T2 fit.' });
         continue;
       }
-      const t2Se = Number.isFinite(best.pcov[1][1]) && best.pcov[1][1] >= 0
+      const t2Se = best.pcov && Number.isFinite(best.pcov[1][1]) && best.pcov[1][1] >= 0
         ? Math.sqrt(best.pcov[1][1])
         : null;
       const curve = buildCurveAndCi(monoExpModel, xMax, best.popt, best.pcov, seed);
@@ -598,12 +604,28 @@ export function estimatePhantomTemperatures(phantomId, vialAdcRows, options = {}
 export function runJsAnalytics(payload) {
   const { phantom, ir, te, adc } = payload;
   const t1Fits = ir && ir.times?.length >= 3 ? fitT1InversionRecovery(ir.times, ir.vials) : [];
+  const t1FitsMedian =
+    ir && ir.times?.length >= 3
+      ? fitT1InversionRecovery(
+          ir.times,
+          ir.vials.map((v) => ({ ...v, means: v.medians || v.means })),
+        )
+      : [];
   const t2Fits = te && te.times?.length >= 2 ? fitT2SpinEcho(te.times, te.vials) : [];
+  const t2FitsMedian =
+    te && te.times?.length >= 2
+      ? fitT2SpinEcho(
+          te.times,
+          te.vials.map((v) => ({ ...v, means: v.medians || v.means })),
+        )
+      : [];
   const temperature = adc && adc.vials?.length ? estimatePhantomTemperatures(phantom, adc.vials) : { estimates: [], consensus: null };
   return {
     engine: 'js',
     t1Fits,
+    t1FitsMedian,
     t2Fits,
+    t2FitsMedian,
     temperature,
   };
 }

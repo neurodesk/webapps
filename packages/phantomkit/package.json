@@ -14,8 +14,11 @@
     "./session": "./src/session.js",
     "./nifti": "./src/nifti.js",
     "./stats": "./src/stats.js",
+    "./dwi": "./src/dwi.js",
     "./registration-args": "./src/registration-args.js",
     "./fitting": "./src/fitting.js",
+    "./vendor-compare": "./src/vendor-compare.js",
+    "./longitudinal": "./src/longitudinal.js",
     "./charts": "./src/charts.js",
     "./exports": "./src/exports.js"
   },
@@ -25,6 +28,6 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/index.js && node --check src/phantoms.js && node --check src/calibration.js && node --check src/session.js && node --check src/nifti.js && node --check src/stats.js && node --check src/registration-args.js && node --check src/fitting.js && node --check src/charts.js && node --check src/exports.js"
+    "lint": "node --check src/index.js && node --check src/phantoms.js && node --check src/calibration.js && node --check src/session.js && node --check src/nifti.js && node --check src/stats.js && node --check src/dwi.js && node --check src/registration-args.js && node --check src/fitting.js && node --check src/vendor-compare.js && node --check src/longitudinal.js && node --check src/charts.js && node --check src/exports.js"
   }
 }

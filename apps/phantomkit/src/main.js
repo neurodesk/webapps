@@ -13,25 +13,35 @@ import {
 } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { createNiivueAdapter, registerAppAutomation, registerViewer } from '@neurodesk/webapp-components/automation';
-import { readImageSeries, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
+import { readDiffusionSeries, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import {
   SERIES_ROLES,
   buildQaReportJson,
   buildRelaxometryCsv,
   buildSessionPlan,
+  buildSnrCnrCsv,
+  buildStandaloneHtmlReport,
   buildTemperatureCsv,
+  buildVendorCompareCsv,
+  buildVendorComparison,
   buildVialLabelColormap,
   buildVialStatsCsv,
+  classifyDwiShells,
   decodeNiftiHeader,
   getCalibrationBundle,
   getPhantomSpec,
   gunzipBytes,
   loadCalibrationReference,
+  normalizeQaReportObject,
+  parseBvals,
+  parseBvecs,
+  parsePhantomKitReportDocument,
+  parseStrictCalendarDate,
   runJsAnalytics,
   stripNiftiExtension,
 } from '@neurodesk/phantomkit';
 import { APP } from './config.js';
-import { renderPhantomReport } from './report-view.js';
+import { buildReportSectionsHtml, renderPhantomReport } from './report-view.js';
 import examples from '../examples.json';
 
 const $ = (id) => document.getElementById(id);
@@ -63,7 +73,7 @@ let overlayVisible = true;
 let loadedSession = [];
 let loadedSourceFiles = [];
 let sessionPlan = null;
-let currentRun = false;
+let activeQaRunToken = null;
 let activeRunToken = 0;
 let lastOutput = null;
 let loadingController = null;
@@ -72,6 +82,39 @@ let activePyodideWorker = null;
 let activeJobReject = null;
 let jobSeq = 0;
 
+const multiSessionState = {
+  importedSessions: [],
+  metric: 'T1',
+  selectedSessionIds: null,
+  selectedVial: 'ALL',
+  sectionOpen: null,
+};
+
+function isQaRunning() {
+  return activeQaRunToken !== null;
+}
+
+function restoreIdleControls() {
+  $('runButton').disabled = loadedSession.length === 0 || isQaRunning() || Boolean(loadingController);
+  $('imageInput').disabled = isQaRunning() || Boolean(loadingController);
+  $('phantomSelect').disabled = isQaRunning();
+  exampleControl.setDisabled(isQaRunning() || Boolean(loadingController));
+  if (!isQaRunning() && !loadingController) {
+    progress.setCancellable(false);
+  }
+}
+
+function getCombinedMultiSessions() {
+  const list = [];
+  if (lastOutput?.normalizedSession) {
+    list.push(lastOutput.normalizedSession);
+  }
+  for (const s of multiSessionState.importedSessions) {
+    list.push(s);
+  }
+  return list;
+}
+
 function setViewerView(viewId) {
   currentView = viewId;
   const isReport = viewId === 'report';
@@ -79,6 +122,7 @@ function setViewerView(viewId) {
   $('gl1').hidden = isReport;
   if (isReport) {
     $('emptyState').hidden = true;
+    renderReportView();
   } else {
     $('emptyState').hidden = loadedSession.length > 0;
     if (viewerReady) {
@@ -166,19 +210,49 @@ function updatePhantomControls() {
   const isPet = phantomId === 'PET';
   $('petThresholdField').hidden = !isPet;
   $('tempField').hidden = isPet;
+  $('rayleighField').hidden = isPet;
 
-  const ref = loadCalibrationReference(phantomId, 'T1') || loadCalibrationReference(phantomId, 'ADC');
-  if (ref?.temperatures?.length) {
+  const tempSet = new Set();
+  let defaultTemp = '20';
+  for (const metric of ['T1', 'T2', 'ADC']) {
+    const ref = loadCalibrationReference(phantomId, metric);
+    if (ref?.defaultTemp != null && defaultTemp === '20') defaultTemp = String(ref.defaultTemp);
+    for (const t of ref?.temperatures || []) tempSet.add(String(t));
+  }
+  const temps = Array.from(tempSet).sort((a, b) => Number(a) - Number(b));
+  if (temps.length) {
     const prev = $('referenceTemp').value;
     $('referenceTemp').replaceChildren();
-    for (const t of ref.temperatures) {
+    for (const t of temps) {
       const opt = document.createElement('option');
-      opt.value = String(t);
+      opt.value = t;
       opt.textContent = `${t} °C`;
       $('referenceTemp').append(opt);
     }
-    $('referenceTemp').value = ref.temperatures.map(String).includes(prev) ? prev : ref.defaultTemp;
+    $('referenceTemp').value = temps.includes(prev) ? prev : defaultTemp;
   }
+}
+
+function updateDwiShellControls() {
+  const dwiItems = (sessionPlan?.items || []).filter((i) => i.role === 'dwi' && Array.isArray(i.bvals) && i.bvals.length >= 2);
+  if (!dwiItems.length) {
+    $('dwiShellField').hidden = true;
+    $('dwiShellSelect').replaceChildren(new Option('All shells', 'all', true, true));
+    return;
+  }
+  // Offer only b-value shells common to ALL loaded DWI series (plus 'all') so no series aborts on a missing shell.
+  let commonShells = null;
+  for (const item of dwiItems) {
+    const itemShells = new Set(classifyDwiShells(item.bvals).shells.map((s) => s.bValue));
+    commonShells = commonShells === null ? itemShells : new Set([...commonShells].filter((b) => itemShells.has(b)));
+  }
+  const prev = $('dwiShellSelect').value || 'all';
+  $('dwiShellSelect').replaceChildren(new Option('All shells', 'all'));
+  for (const b of Array.from(commonShells || []).sort((a, bVal) => a - bVal)) {
+    $('dwiShellSelect').append(new Option(`b = ${b} s/mm²`, String(b)));
+  }
+  $('dwiShellSelect').value = Array.from($('dwiShellSelect').options).some((o) => o.value === prev) ? prev : 'all';
+  $('dwiShellField').hidden = false;
 }
 
 function renderSeriesEditor() {
@@ -247,6 +321,7 @@ function refreshPlanFromEdits({ resetRoles = false } = {}) {
   if (!loadedSession.length) {
     sessionPlan = null;
     $('seriesList').replaceChildren();
+    updateDwiShellControls();
     return;
   }
   const overrides = resetRoles ? new Map() : new Map((sessionPlan?.items || []).map((i) => [i.id, i]));
@@ -263,6 +338,7 @@ function refreshPlanFromEdits({ resetRoles = false } = {}) {
     }),
     $('phantomSelect').value,
   );
+  updateDwiShellControls();
   renderSeriesEditor();
   if (sessionPlan.warnings.length) {
     $('seriesConfigSection').open = true;
@@ -298,12 +374,66 @@ async function displayVolumesInViewer(baseFile, overlayFile = null, phantomId = 
   }
 }
 
+function computeVendorComparisonsForOutput(output) {
+  const comps = [];
+  const temp = output.referenceTemperatureC;
+  const activeMeasure = output.measure === 'median' ? 'median' : 'mean';
+  const vendorAdc = output.seriesStats.filter((s) => s.role === 'vendor_adc' && s.volumeIndex === 0);
+  const vendorT1 = output.seriesStats.filter((s) => s.role === 'vendor_t1' && s.volumeIndex === 0);
+  const vendorT2 = output.seriesStats.filter((s) => s.role === 'vendor_t2' && s.volumeIndex === 0);
+
+  if (vendorAdc.length) {
+    const pkAdc = output.seriesStats.find((s) => s.role === 'adc' && s.volumeIndex === 0);
+    const comp = buildVendorComparison({
+      phantom: output.phantom,
+      mapType: 'ADC',
+      phantomkitRows: pkAdc?.rows || null,
+      phantomkitComputed: Boolean(pkAdc?.computed),
+      vendorSeriesList: vendorAdc,
+      referenceTemp: temp,
+      measure: activeMeasure,
+    });
+    if (comp) comps.push(comp);
+  }
+  if (vendorT1.length) {
+    const comp = buildVendorComparison({
+      phantom: output.phantom,
+      mapType: 'T1',
+      phantomkitFits: output.analytics.t1Fits,
+      phantomkitFitsMedian: output.analytics.t1FitsMedian,
+      vendorSeriesList: vendorT1,
+      referenceTemp: temp,
+      measure: activeMeasure,
+    });
+    if (comp) comps.push(comp);
+  }
+  if (vendorT2.length) {
+    const comp = buildVendorComparison({
+      phantom: output.phantom,
+      mapType: 'T2',
+      phantomkitFits: output.analytics.t2Fits,
+      phantomkitFitsMedian: output.analytics.t2FitsMedian,
+      vendorSeriesList: vendorT2,
+      referenceTemp: temp,
+      measure: activeMeasure,
+    });
+    if (comp) comps.push(comp);
+  }
+  return comps;
+}
+
 function buildResultMapForOutput(output) {
   const resultMap = {
     vial_overlay: { description: `Vial atlas overlay (${output.phantom})`, file: output.artifacts.vial_overlay },
   };
   if (output.artifacts.warped_reference) {
     resultMap.warped_reference = { description: 'Registered scan (template space)', file: output.artifacts.warped_reference };
+  }
+  if (output.artifacts.computed_adc) {
+    resultMap.computed_adc = { description: 'Computed DWI ADC map (NIfTI)', file: output.artifacts.computed_adc };
+  }
+  if (output.artifacts.computed_fa) {
+    resultMap.computed_fa = { description: 'Computed DWI FA map (NIfTI)', file: output.artifacts.computed_fa };
   }
   resultMap.vial_stats = { description: 'Per-vial ROI statistics (CSV)', file: output.artifacts.vial_stats };
   if (output.artifacts.t1_fits) {
@@ -315,22 +445,38 @@ function buildResultMapForOutput(output) {
   if (output.artifacts.temperature) {
     resultMap.temperature = { description: 'ADC temperature estimates (CSV)', file: output.artifacts.temperature };
   }
+  if (output.artifacts.snr_cnr) {
+    resultMap.snr_cnr = { description: 'SNR, b0-diff SNR & CNR (CSV)', file: output.artifacts.snr_cnr };
+  }
+  if (output.artifacts.vendor_compare) {
+    resultMap.vendor_compare = { description: 'Vendor map comparison (CSV)', file: output.artifacts.vendor_compare };
+  }
   resultMap.qa_report = { description: 'Complete QA report (JSON)', file: output.artifacts.qa_report };
+  resultMap.qa_report_html = { description: 'Static QA snapshot (HTML)', file: output.artifacts.qa_report_html };
   return resultMap;
 }
 
-function refreshTemperatureDependentArtifacts(output) {
+function refreshReportDerivedArtifacts(output) {
   const tempKey = String(output.referenceTemperatureC);
   const t1Ref = loadCalibrationReference(output.phantom, 'T1');
   const t2Ref = loadCalibrationReference(output.phantom, 'T2');
   const stem = output.stem;
 
-  output.artifacts.t1_fits = output.analytics.t1Fits?.length
-    ? new File([buildRelaxometryCsv(output.analytics.t1Fits, 'T1', t1Ref?.valuesByTemp?.[tempKey])], `${stem}_${output.phantom}_t1_fits.csv`, { type: 'text/csv' })
+  output.vendorComparisons = computeVendorComparisonsForOutput(output);
+
+  const activeT1 = output.measure === 'median' && output.analytics.t1FitsMedian?.length ? output.analytics.t1FitsMedian : output.analytics.t1Fits;
+  const activeT2 = output.measure === 'median' && output.analytics.t2FitsMedian?.length ? output.analytics.t2FitsMedian : output.analytics.t2Fits;
+
+  output.artifacts.t1_fits = activeT1?.length
+    ? new File([buildRelaxometryCsv(activeT1, 'T1', t1Ref?.valuesByTemp?.[tempKey])], `${stem}_${output.phantom}_t1_fits.csv`, { type: 'text/csv' })
     : null;
-  output.artifacts.t2_fits = output.analytics.t2Fits?.length
-    ? new File([buildRelaxometryCsv(output.analytics.t2Fits, 'T2', t2Ref?.valuesByTemp?.[tempKey])], `${stem}_${output.phantom}_t2_fits.csv`, { type: 'text/csv' })
+  output.artifacts.t2_fits = activeT2?.length
+    ? new File([buildRelaxometryCsv(activeT2, 'T2', t2Ref?.valuesByTemp?.[tempKey])], `${stem}_${output.phantom}_t2_fits.csv`, { type: 'text/csv' })
     : null;
+  output.artifacts.vendor_compare = output.vendorComparisons.length
+    ? new File([buildVendorCompareCsv(output.vendorComparisons)], `${stem}_${output.phantom}_vendor_compare.csv`, { type: 'text/csv' })
+    : null;
+
   const reportJson = buildQaReportJson({
     phantom: output.phantom,
     appVersion: APP.version,
@@ -338,16 +484,34 @@ function refreshTemperatureDependentArtifacts(output) {
     registrationMode: output.registrationMode,
     registrationPreset: output.registrationPreset,
     petMaskThreshold: output.petMaskThreshold,
+    rayleighCorrection: output.rayleighCorrection,
+    scanDate: output.scanDate,
     referenceSeries: output.refFile?.name || null,
     referenceTemperatureC: output.referenceTemperatureC,
     seriesPlan: output.planSnapshot,
     seriesStats: output.seriesStats,
     analytics: output.analytics,
+    dwiSummary: output.dwiSummary,
+    snrCnr: output.snrCnr,
+    diffSnr: output.diffSnr,
+    vendorComparisons: output.vendorComparisons,
     warnings: output.warnings,
   });
   output.artifacts.qa_report = new File([reportJson], `${stem}_${output.phantom}_qa_report.json`, {
     type: 'application/json',
   });
+  output.normalizedSession = normalizeQaReportObject(JSON.parse(reportJson), output.artifacts.qa_report.name);
+
+  const trustedSectionsHtml = buildReportSectionsHtml(output);
+  const htmlDoc = buildStandaloneHtmlReport({
+    reportJson,
+    title: `PhantomKit QA Snapshot — ${output.phantom} (${stem})`,
+    trustedSectionsHtml,
+  });
+  output.artifacts.qa_report_html = new File([htmlDoc], `${stem}_${output.phantom}_qa_report.html`, {
+    type: 'text/html',
+  });
+
   results.render(buildResultMapForOutput(output));
 }
 
@@ -368,6 +532,13 @@ const results = createResultList({
       }
       return;
     }
+    if ((stage === 'computed_adc' || stage === 'computed_fa') && result?.file && lastOutput) {
+      setViewerView('multiplanar');
+      overlayVisible = true;
+      await displayVolumesInViewer(result.file, lastOutput.artifacts.vial_overlay, lastOutput.phantom, stage);
+      setStatus(`Viewing ${result.file.name} with vial overlay`);
+      return;
+    }
     if (stage === 'warped_reference' && result?.file) {
       setViewerView('multiplanar');
       await displayVolumesInViewer(result.file, null, null, 'warped');
@@ -380,11 +551,97 @@ const results = createResultList({
   onDownload: (_stage, result) => downloadFile(result.file),
 });
 
+function renderReportView() {
+  const combinedSessions = getCombinedMultiSessions();
+  const refTempRaw = lastOutput?.referenceTemperatureC ?? ($('referenceTemp').value !== '' ? Number($('referenceTemp').value) : 20);
+  renderPhantomReport($('report'), lastOutput, {
+    multiSessionState: {
+      sessions: combinedSessions,
+      metric: multiSessionState.metric,
+      selectedSessionIds: multiSessionState.selectedSessionIds,
+      selectedVial: multiSessionState.selectedVial,
+      referenceTemp: refTempRaw,
+      sectionOpen: multiSessionState.sectionOpen,
+    },
+    onTempChange: (temp) => {
+      if (!lastOutput) return;
+      lastOutput.referenceTemperatureC = temp;
+      $('referenceTemp').value = String(temp);
+      refreshReportDerivedArtifacts(lastOutput);
+      renderReportView();
+    },
+    onSeriesChange: (idx) => {
+      if (!lastOutput) return;
+      lastOutput.selectedSeriesIdx = idx;
+      renderReportView();
+    },
+    onMeasureChange: (measure) => {
+      if (!lastOutput) return;
+      lastOutput.measure = measure;
+      refreshReportDerivedArtifacts(lastOutput);
+      renderReportView();
+    },
+    onErrModeChange: (errMode) => {
+      if (!lastOutput) return;
+      lastOutput.errMode = errMode;
+      refreshReportDerivedArtifacts(lastOutput);
+      renderReportView();
+    },
+    onCnrChange: (v1, v2) => {
+      if (!lastOutput) return;
+      lastOutput.cnrVial1 = v1;
+      lastOutput.cnrVial2 = v2;
+      renderReportView();
+    },
+    onDiffPairChange: (pairKey) => {
+      if (!lastOutput) return;
+      lastOutput.diffPairKey = pairKey;
+      renderReportView();
+    },
+    onLoadHistoryFiles: async (files) => {
+      let added = 0;
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const parsed = parsePhantomKitReportDocument(text, file.name);
+          multiSessionState.importedSessions.push(parsed);
+          if (multiSessionState.selectedSessionIds instanceof Set) {
+            multiSessionState.selectedSessionIds.add(parsed.id);
+          }
+          added += 1;
+        } catch (err) {
+          log.log(`Skipped ${file.name}: ${err?.message || err}`, 'warning');
+        }
+      }
+      if (added > 0) {
+        multiSessionState.sectionOpen = true;
+        setStatus(`Loaded ${added} QA report(s) for multi-session & longitudinal analysis`);
+        renderReportView();
+      } else {
+        setStatus('No valid PhantomKit JSON or HTML reports found', true);
+      }
+    },
+    onHistoryStateChange: (patch, { rerender = true } = {}) => {
+      Object.assign(multiSessionState, patch);
+      if (rerender) renderReportView();
+    },
+    onClearHistory: () => {
+      multiSessionState.importedSessions = [];
+      multiSessionState.selectedSessionIds = null;
+      renderReportView();
+      setStatus('Cleared imported longitudinal reports');
+    },
+    onDownloadLongitudinalCsv: (csvText, metric) => {
+      downloadFile(new File([csvText], `phantomkit_longitudinal_${metric}.csv`, { type: 'text/csv' }));
+    },
+  });
+}
+
 function clearResults() {
   lastOutput = null;
   results.render();
   $('outputSection').open = false;
-  renderPhantomReport($('report'), null);
+  renderReportView();
 }
 
 function clearSession({ cancelPending = true } = {}) {
@@ -395,13 +652,14 @@ function clearSession({ cancelPending = true } = {}) {
   loadedSourceFiles = [];
   sessionPlan = null;
   viewerDisplayKind = 'base';
+  $('scanDateInput').value = '';
   clearResults();
   $('fileInfo').hidden = true;
   $('fileInfo').textContent = '';
   $('sessionActions').hidden = true;
   $('dropZone').classList.remove('has-files');
-  $('runButton').disabled = true;
   $('seriesList').replaceChildren();
+  updateDwiShellControls();
   $('emptyState').hidden = currentView === 'report';
   if (viewerReady) {
     try {
@@ -409,6 +667,7 @@ function clearSession({ cancelPending = true } = {}) {
     } catch { /* ignore */ }
   }
   $('imageInput').dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending } }));
+  restoreIdleControls();
   progress.reset('Drag and drop files');
   setStatus('Drag and drop files');
 }
@@ -422,7 +681,7 @@ function inferPhantomFromNames(items) {
 }
 
 async function loadSessionFiles(filesPromise, { signal, phantomOverride = null } = {}) {
-  if (currentRun) {
+  if (isQaRunning()) {
     activeRunToken += 1;
     cancelActiveWork();
   }
@@ -435,9 +694,7 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
   signal?.addEventListener('abort', onAbort, { once: true });
   loadingController = controller;
   const loadToken = ++activeRunToken;
-  $('imageInput').disabled = true;
-  exampleControl.setDisabled(true);
-  $('runButton').disabled = true;
+  restoreIdleControls();
   progress.begin('Importing phantom session…', { cancellable: true });
   setStatus('Importing phantom session…');
 
@@ -445,10 +702,10 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
     const rawFiles = Array.from(await filesPromise);
     controller.signal.throwIfAborted();
     if (!rawFiles.length) {
-      throw new Error('Choose one or more NIfTI or DICOM files.');
+      throw new Error('Choose one or more NIfTI, DICOM, or DWI files.');
     }
 
-    const seriesList = await readImageSeries(rawFiles, {
+    const seriesList = await readDiffusionSeries(rawFiles, {
       signal: controller.signal,
       anonymizeSidecar: true,
     });
@@ -459,11 +716,29 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
 
     const decodedEntries = [];
     for (let i = 0; i < seriesList.length; i += 1) {
-      const { image, sidecar } = seriesList[i];
+      const { image, sidecar, bval, bvec } = seriesList[i];
       const rawBytes = new Uint8Array(await image.arrayBuffer());
       controller.signal.throwIfAborted();
       const inflated = await gunzipBytes(rawBytes);
       const header = decodeNiftiHeader(inflated);
+
+      let bvals = null;
+      let bvecs = null;
+      if (bval) {
+        try {
+          bvals = parseBvals(await bval.text());
+        } catch (err) {
+          log.log(`Ignoring malformed bval for ${image.name}: ${err.message}`, 'warning');
+        }
+      }
+      if (bvec) {
+        try {
+          bvecs = parseBvecs(await bvec.text());
+        } catch (err) {
+          log.log(`Ignoring malformed bvec for ${image.name}: ${err.message}`, 'warning');
+        }
+      }
+
       decodedEntries.push({
         id: `series-${i}`,
         file: image,
@@ -471,6 +746,8 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
         relativePath: image.webkitRelativePath || image.name,
         bytes: rawBytes,
         sidecar,
+        bvals,
+        bvecs,
         dims: header.dims,
         pixdim: header.pixdim.slice(1, 4).map((v) => Number(v.toFixed(3))),
       });
@@ -489,7 +766,10 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
     loadedSession = decodedEntries;
     loadedSourceFiles = rawFiles;
     sessionPlan = buildSessionPlan(loadedSession, $('phantomSelect').value);
+    // Clear any stale scan date from a previous session; populate only from the new session's sidecar.
+    $('scanDateInput').value = sessionPlan.scanDate || '';
     clearResults();
+    updateDwiShellControls();
     renderSeriesEditor();
 
     const ref = sessionPlan.reference || sessionPlan.items[0];
@@ -499,7 +779,9 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
     ];
     if (sessionPlan.irSeries.length) summaryParts.push(`${sessionPlan.irSeries.length} IR`);
     if (sessionPlan.teSeries.length) summaryParts.push(`${sessionPlan.teSeries.length} TE`);
+    if (sessionPlan.dwiSeries.length) summaryParts.push(`${sessionPlan.dwiSeries.length} DWI`);
     if (sessionPlan.adcSeries.length) summaryParts.push(`${sessionPlan.adcSeries.length} ADC`);
+    if (sessionPlan.vendorSeries.length) summaryParts.push(`${sessionPlan.vendorSeries.length} vendor`);
 
     $('fileInfo').textContent = summaryParts.join(' · ');
     $('fileInfo').hidden = false;
@@ -522,12 +804,11 @@ async function loadSessionFiles(filesPromise, { signal, phantomOverride = null }
     return loadedSession;
   } finally {
     signal?.removeEventListener('abort', onAbort);
-    loadingController = null;
-    $('imageInput').disabled = false;
-    exampleControl.setDisabled(false);
-    $('runButton').disabled = loadedSession.length === 0 || currentRun;
+    if (loadingController === controller) {
+      loadingController = null;
+    }
     progress.stopTimer();
-    progress.setCancellable(false);
+    restoreIdleControls();
   }
 }
 
@@ -546,20 +827,20 @@ function runImagingWorker(payload) {
         progress.setProgress(msg.fraction);
         $('statusText').textContent = msg.message;
       } else if (msg.type === 'result' && msg.id === id) {
-        activeImagingWorker = null;
-        activeJobReject = null;
+        if (activeImagingWorker === worker) activeImagingWorker = null;
+        if (activeJobReject === reject) activeJobReject = null;
         worker.terminate();
         resolve(msg.result);
       } else if (msg.type === 'error' && msg.id === id) {
-        activeImagingWorker = null;
-        activeJobReject = null;
+        if (activeImagingWorker === worker) activeImagingWorker = null;
+        if (activeJobReject === reject) activeJobReject = null;
         worker.terminate();
         reject(new Error(msg.error));
       }
     };
     worker.onerror = (err) => {
-      activeImagingWorker = null;
-      activeJobReject = null;
+      if (activeImagingWorker === worker) activeImagingWorker = null;
+      if (activeJobReject === reject) activeJobReject = null;
       worker.terminate();
       reject(new Error(err.message || 'Phantom imaging worker failed.'));
     };
@@ -580,7 +861,7 @@ function runPyodideWorker(payload) {
     const cleanup = () => {
       worker.onmessage = null;
       worker.onerror = null;
-      activeJobReject = null;
+      if (activeJobReject === reject) activeJobReject = null;
     };
     worker.onmessage = (event) => {
       const msg = event.data || {};
@@ -592,14 +873,14 @@ function runPyodideWorker(payload) {
       } else if (msg.type === 'error' && msg.id === id) {
         cleanup();
         worker.terminate();
-        activePyodideWorker = null;
+        if (activePyodideWorker === worker) activePyodideWorker = null;
         reject(new Error(msg.error));
       }
     };
     worker.onerror = (err) => {
       cleanup();
       worker.terminate();
-      activePyodideWorker = null;
+      if (activePyodideWorker === worker) activePyodideWorker = null;
       reject(new Error(err.message || 'Pyodide analytics worker failed.'));
     };
     worker.postMessage({ type: 'analyze', id, payload });
@@ -608,6 +889,7 @@ function runPyodideWorker(payload) {
 
 function cancelActiveWork() {
   loadingController?.abort();
+  activeQaRunToken = null;
   if (activeImagingWorker) {
     activeImagingWorker.terminate();
     activeImagingWorker = null;
@@ -623,10 +905,10 @@ function cancelActiveWork() {
     err.name = 'AbortError';
     reject(err);
   }
+  restoreIdleControls();
 }
 
 function buildAnalyticsInput(phantomId, seriesStats) {
-  // Guard: exclude 4D volumes (ambiguous per-frame timing) and unconfirmed ambiguous times from relaxometry fits.
   const eligible = (role) =>
     seriesStats
       .filter((s) => s.role === role && s.totalVolumes === 1 && !s.ambiguous && Number.isFinite(s.paramMs) && s.paramMs > 0)
@@ -647,6 +929,7 @@ function buildAnalyticsInput(phantomId, seriesStats) {
       vials: vialNames.map((vial) => ({
         vial,
         means: entries.map((e) => e.rows.find((r) => r.vial.toUpperCase() === vial.toUpperCase())?.mean ?? NaN),
+        medians: entries.map((e) => e.rows.find((r) => r.vial.toUpperCase() === vial.toUpperCase())?.median ?? NaN),
         stds: entries.map((e) => e.rows.find((r) => r.vial.toUpperCase() === vial.toUpperCase())?.std ?? NaN),
       })),
     };
@@ -661,34 +944,24 @@ function buildAnalyticsInput(phantomId, seriesStats) {
   };
 }
 
-function renderReportFromLastOutput() {
-  if (!lastOutput) return;
-  renderPhantomReport($('report'), lastOutput, {
-    onTempChange: (temp) => {
-      lastOutput.referenceTemperatureC = temp;
-      $('referenceTemp').value = String(temp);
-      refreshTemperatureDependentArtifacts(lastOutput);
-      renderReportFromLastOutput();
-    },
-    onSeriesChange: (idx) => {
-      lastOutput.selectedSeriesIdx = idx;
-      renderReportFromLastOutput();
-    },
-  });
-}
-
 async function runPhantomQa() {
-  if (!loadedSession.length || currentRun) return null;
+  if (!loadedSession.length || isQaRunning()) return null;
 
-  // Capture an immutable snapshot of session state and settings so mid-run UI changes cannot mix sessions.
   refreshPlanFromEdits();
   const runToken = ++activeRunToken;
+  activeQaRunToken = runToken;
+
   const phantomId = $('phantomSelect').value;
   const registrationMode = $('registrationMode').value;
   const registrationPreset = $('registrationPreset').value;
   const analyticsEnginePref = $('analyticsEngine').value;
   const petMaskThreshold = Number($('petMaskThreshold').value) || 0.15;
-  const referenceTemperatureC = Number($('referenceTemp').value) || 20;
+  const referenceTemperatureC = $('referenceTemp').value !== '' ? Number($('referenceTemp').value) : 20;
+  const rayleighCorrection = Boolean($('rayleighCorrection').checked);
+  const dwiShell = $('dwiShellSelect').value || 'all';
+  const rawDate = $('scanDateInput').value.trim();
+  const validatedDate = rawDate ? parseStrictCalendarDate(rawDate)?.dateStr || null : sessionPlan.scanDate || null;
+
   const planSnapshot = {
     ...sessionPlan,
     items: sessionPlan.items.map((item) => ({ ...item })),
@@ -704,16 +977,14 @@ async function runPhantomQa() {
       role: item.role,
       ambiguous: Boolean(item.ambiguous),
       paramMs: item.paramMs,
+      bvals: loaded.bvals || null,
+      bvecs: loaded.bvecs || null,
       bytes: loaded.bytes,
     };
   });
   const spec = getPhantomSpec(phantomId);
 
-  currentRun = true;
-  $('runButton').disabled = true;
-  $('imageInput').disabled = true;
-  $('phantomSelect').disabled = true;
-  exampleControl.setDisabled(true);
+  restoreIdleControls();
   progress.begin(`Running ${spec.id} phantom QA…`, { cancellable: true });
   setStatus(`Running ${spec.id} phantom QA…`);
 
@@ -725,6 +996,8 @@ async function runPhantomQa() {
       registrationMode,
       registrationPreset,
       petMaskThreshold,
+      rayleighCorrection,
+      dwiShell,
       referenceIndex: refIndex,
       series: seriesSnapshot,
     });
@@ -735,7 +1008,9 @@ async function runPhantomQa() {
     let analytics = {
       engine: 'none',
       t1Fits: [],
+      t1FitsMedian: [],
       t2Fits: [],
+      t2FitsMedian: [],
       temperature: { estimates: [], consensus: null, detectedUnit: null, scaleTo1e3: 1 },
     };
 
@@ -773,12 +1048,22 @@ async function runPhantomQa() {
     const warpedRefFile = imagingResult.warpedReferenceGz
       ? new File([imagingResult.warpedReferenceGz], `${stem}_in_${spec.id}_template.nii.gz`, { type: 'application/gzip' })
       : null;
+    const computedAdcFile = imagingResult.computedAdcGz
+      ? new File([imagingResult.computedAdcGz], `${stem}_${spec.id}_computed_ADC.nii.gz`, { type: 'application/gzip' })
+      : null;
+    const computedFaFile = imagingResult.computedFaGz
+      ? new File([imagingResult.computedFaGz], `${stem}_${spec.id}_computed_FA.nii.gz`, { type: 'application/gzip' })
+      : null;
     const statsCsvFile = new File([buildVialStatsCsv(imagingResult.seriesStats)], `${stem}_${spec.id}_vial_stats.csv`, {
       type: 'text/csv',
     });
     const tempCsvFile = analytics.temperature?.estimates?.length
       ? new File([buildTemperatureCsv(analytics.temperature.estimates)], `${stem}_${spec.id}_adc_temperature.csv`, { type: 'text/csv' })
       : null;
+    const snrCnrCsvFile =
+      imagingResult.snrCnr || imagingResult.diffSnr
+        ? new File([buildSnrCnrCsv(imagingResult.snrCnr, imagingResult.diffSnr)], `${stem}_${spec.id}_snr_cnr.csv`, { type: 'text/csv' })
+        : null;
 
     const output = {
       phantom: spec.id,
@@ -787,27 +1072,47 @@ async function runPhantomQa() {
       registrationMode,
       registrationPreset,
       petMaskThreshold,
+      rayleighCorrection,
+      scanDate: validatedDate,
       planSnapshot,
       seriesStats: imagingResult.seriesStats,
+      dwiSummary: imagingResult.dwiSummary || null,
+      snrCnr: imagingResult.snrCnr || null,
+      diffSnr: imagingResult.diffSnr || null,
+      vendorComparisons: [],
       analytics,
       referenceTemperatureC,
       selectedSeriesIdx: 0,
+      measure: 'mean',
+      errMode: 'sd',
+      cnrVial1: null,
+      cnrVial2: null,
+      diffPairKey: null,
       warnings: runWarnings,
+      normalizedSession: null,
       artifacts: {
         vial_overlay: vialOverlayFile,
         warped_reference: warpedRefFile,
+        computed_adc: computedAdcFile,
+        computed_fa: computedFaFile,
         vial_stats: statsCsvFile,
         t1_fits: null,
         t2_fits: null,
         temperature: tempCsvFile,
+        snr_cnr: snrCnrCsvFile,
+        vendor_compare: null,
         qa_report: null,
+        qa_report_html: null,
       },
     };
     lastOutput = output;
-    refreshTemperatureDependentArtifacts(output);
+    refreshReportDerivedArtifacts(output);
+    if (multiSessionState.selectedSessionIds instanceof Set && output.normalizedSession) {
+      multiSessionState.selectedSessionIds.add(output.normalizedSession.id);
+    }
 
     $('outputSection').open = true;
-    renderReportFromLastOutput();
+    renderReportView();
 
     overlayVisible = true;
     await displayVolumesInViewer(refEntrySnapshot.file, vialOverlayFile, spec.id, 'overlay');
@@ -826,14 +1131,11 @@ async function runPhantomQa() {
     setStatus(error.message || 'Phantom QA failed', true);
     throw error;
   } finally {
-    if (runToken === activeRunToken) {
-      currentRun = false;
-      $('runButton').disabled = loadedSession.length === 0;
-      $('imageInput').disabled = false;
-      $('phantomSelect').disabled = false;
-      exampleControl.setDisabled(false);
-      progress.setCancellable(false);
+    if (activeQaRunToken === runToken) {
+      activeQaRunToken = null;
     }
+    progress.stopTimer();
+    restoreIdleControls();
   }
 }
 
@@ -892,6 +1194,7 @@ $('runButton').onclick = () => {
 };
 
 updatePhantomControls();
+renderReportView();
 
 registerAppAutomation({
   app: APP.id,
@@ -904,7 +1207,7 @@ registerAppAutomation({
       };
       signal?.addEventListener('abort', onAbort, { once: true });
       try {
-        if (currentRun) {
+        if (isQaRunning()) {
           activeRunToken += 1;
           cancelActiveWork();
         }
@@ -917,14 +1220,30 @@ registerAppAutomation({
         if (parameters.referenceTemp != null) $('referenceTemp').value = String(parameters.referenceTemp);
         if (parameters.analyticsEngine) $('analyticsEngine').value = parameters.analyticsEngine;
         if (parameters.petMaskThreshold != null) $('petMaskThreshold').value = String(parameters.petMaskThreshold);
+        if (parameters.rayleighCorrection != null) $('rayleighCorrection').checked = Boolean(parameters.rayleighCorrection);
 
-        // Preserve paired DICOM/BIDS sidecars returned by automation input preparation.
         const pairedSidecars = inputDetails?.images?.sidecars || [];
         const allFiles = [...inputs.images, ...pairedSidecars];
         await loadSessionFiles(Promise.resolve(allFiles), {
           signal,
           phantomOverride: parameters.phantom || null,
         });
+        // Apply explicit WebMCP scanDate and validated dwiShell AFTER loadSessionFiles so they always win.
+        if (parameters.scanDate != null) {
+          const parsedDate = parseStrictCalendarDate(parameters.scanDate);
+          if (!parsedDate) {
+            throw new Error(`Invalid scanDate "${parameters.scanDate}"; expected YYYY-MM-DD.`);
+          }
+          $('scanDateInput').value = parsedDate.dateStr;
+        }
+        if (parameters.dwiShell != null) {
+          const requested = String(parameters.dwiShell);
+          const validOptions = Array.from($('dwiShellSelect').options).map((o) => o.value);
+          if (!validOptions.includes(requested)) {
+            throw new Error(`Invalid dwiShell "${requested}"; available: ${validOptions.join(', ')}.`);
+          }
+          $('dwiShellSelect').value = requested;
+        }
         signal?.throwIfAborted();
         const output = await runPhantomQa();
         if (!output) {
