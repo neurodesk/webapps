@@ -342,7 +342,7 @@ apps:
     runtime: static-esm
     model_manifest: models/seedseg.manifest.json
     asset_manifest_schema: scientific-assets-v1
-    source: astewartau/prostate@c60b3e4ba1b944815dbfc2cf79a71b3490aad37c
+    source: astewartau/prostate@8d4a6124c59011b199290969911605170d9800a3
     license: MIT
     maintainers: [astewartau]
     support_status: active
