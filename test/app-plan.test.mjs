@@ -2383,7 +2383,7 @@ test('a runtime manifest change selects the apps that stage its files and the si
     for (const app of registry.apps) assert.ok(!reaches(app, file), `${app.id} reaches ${file}`);
   }
   for (const file of filesNaming(String.raw`runtime-assets(/|['"]\s*,\s*['"])manifest\.json`)) {
-    if (RUNTIME_MANIFEST_READERS.includes(file) || composite.has(file) || file === planner || file.startsWith('test/') || file === 'knip.config.mjs') continue;
+    if (RUNTIME_MANIFEST_READERS.includes(file) || composite.has(file) || file === planner || file.startsWith('test/') || file === 'knip.config.mjs' || file === '.github/renovate.json') continue;
     if (/^\.github\/workflows\/(?!ci\.yml$)/.test(file)) continue;
     const app = file.match(/^apps\/([^/]+)\//)?.[1];
     if (app) {
@@ -2844,6 +2844,7 @@ function unexpectedExemptPathReads(entries) {
   const exemptRef = /\.github\/aw\b|\.github['"],\s*['"]aw['"]|\b(?:AGENTS|AGENT|CLAUDE)\.md\b/;
   const allowedMetadata = (file) => /^apps\/[^/]+\/upstream\.json$/.test(file)
     || file === 'apps/spinalcordtoolbox/.specify/init-options.json'
+    || file === '.github/renovate.json'
     || file === 'scripts/lib/app-plan.mjs'
     || file === 'scripts/lib/app-plan-shadow.mjs'
     || file.startsWith('test/');
