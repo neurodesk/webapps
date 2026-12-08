@@ -639,4 +639,55 @@ fn low_average_scans_succeed_across_all_pipelines_and_align_multi_average_water(
     let took = op_takeaverages(&s_singleton_coil, &[0, 1]).unwrap();
     assert_eq!(took.sz, vec![16, 2, 2]);
     assert_eq!(took.dims, Dims { t: 1, coils: 0, averages: 2, sub_specs: 3, extras: 0 });
+
+    // Multi-coil PRESS, SPECIAL (water without subspectra), MEGA-PRESS, and fMRS with an already
+    // coil-combined (1-coil, including singleton coil axis) water reference fall back to
+    // metabolite-derived coil weights; a non-1 coil-count mismatch still returns an error.
+    let raw_mc = press_raw(&[(0.0, 0.0), (0.5, 5.0), (-0.4, -4.0), (0.2, 2.0)], 4, 0.005);
+    let mut w_singleton_coil = spectra(
+        fid(&[(4.65, 50.0, 0.05)]),
+        vec![N, 1],
+        Dims { t: 1, coils: 2, ..Default::default() },
+        1,
+        1,
+    );
+    w_singleton_coil.flags.averaged = true;
+    let r_1c = run_pressproc_auto(&raw_mc, Some(&w_singleton_coil), &PressOptions::default(), &mut |_, _| {}, &|| false).unwrap();
+    assert!(!r_1c.report.coils.from_water);
+    let w_out = r_1c.outw.as_ref().unwrap();
+    assert!(w_out.flags.addedrcvrs && w_out.dims.coils == 0);
+    assert!(r_1c.report.warnings.iter().any(|w| w.contains("already coil-combined")));
+
+    let w_wrong = water_raw(&[(0.0, 0.0)], 2);
+    assert!(run_pressproc_auto(&raw_mc, Some(&w_wrong), &PressOptions::default(), &mut |_, _| {}, &|| false).is_err());
+
+    let sp_mc = special_raw(2, 4, &[(0.0, 0.0), (0.5, 5.0)], false);
+    let r_sp = run_specialproc_auto(&sp_mc, Some(&w_singleton_coil), &SpecialOptions::default(), &mut |_, _| {}, &|| false).unwrap();
+    assert!(!r_sp.report.coils.from_water);
+    assert!(r_sp.outw.as_ref().is_some_and(|w| w.flags.addedrcvrs && w.dims.coils == 0));
+    assert!(r_sp.report.warnings.iter().any(|w| w.contains("already coil-combined")));
+    assert!(run_specialproc_auto(&sp_mc, Some(&w_wrong), &SpecialOptions::default(), &mut |_, _| {}, &|| false).is_err());
+
+    let mp_mc = megapress_raw(2, 4, &[(0.0, 0.0), (0.5, 5.0)]);
+    let r_mp = run_megapressproc_auto(&mp_mc, Some(&w_singleton_coil), &MegaOptions::default(), &mut |_, _| {}, &|| false).unwrap();
+    assert!(!r_mp.report.coils.from_water);
+    assert!(r_mp.outw.as_ref().is_some_and(|w| w.flags.addedrcvrs && w.dims.coils == 0));
+    assert!(r_mp.report.warnings.iter().any(|w| w.contains("already coil-combined")));
+    assert!(run_megapressproc_auto(&mp_mc, Some(&w_wrong), &MegaOptions::default(), &mut |_, _| {}, &|| false).is_err());
+
+    let fmrs_opts = fida::ops::fmrs::FmrsOptions {
+        bins: vec![fida::ops::fmrs::FmrsBinSpec {
+            id: "b1".into(),
+            label: "All".into(),
+            condition: None,
+            indices: vec![0, 1, 2, 3],
+            start_time_s: 0.0,
+            end_time_s: 8.0,
+        }],
+        ..Default::default()
+    };
+    let r_fmrs = fida::ops::fmrs::run_fmrs_preprocess(&raw_mc, Some(&w_singleton_coil), &fmrs_opts, &mut |_, _| {}, &|| false).unwrap();
+    assert!(r_fmrs.water.as_ref().is_some_and(|w| w.flags.addedrcvrs && w.dims.coils == 0));
+    assert!(r_fmrs.warnings.iter().any(|w| w.contains("already coil-combined")));
+    assert!(fida::ops::fmrs::run_fmrs_preprocess(&raw_mc, Some(&w_wrong), &fmrs_opts, &mut |_, _| {}, &|| false).is_err());
 }

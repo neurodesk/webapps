@@ -21,7 +21,7 @@ use super::coils::{op_addrcvrs, op_getcoilcombos, CoilCombos, CoilMode};
 use super::ecc::op_ecc;
 use super::pipeline::{CoilOptions, CoilReport, DriftDomain, DriftOptions, DriftReport, RmBadOptions, RmBadPass, RmBadReport, CANCELLED};
 use super::quality::{op_get_lw, op_get_snr};
-use super::util::{median, polyfit};
+use super::util::{median, polyfit, squeeze_axis};
 use crate::spectra::{fftshift, Spectra};
 
 /// One temporal window or condition bin to build from original 0-based
@@ -462,9 +462,9 @@ pub fn run_fmrs_preprocess(
     let mut warnings = Vec::new();
     let raw_coils = if raw.dims.coils > 0 { raw.size(raw.dims.coils) } else { 1 };
     let has_coils = raw_coils > 1;
+    let w_coils = raww.map_or(0, |w| if w.dims.coils > 0 { w.size(w.dims.coils) } else { 1 });
     if let Some(w) = raww {
-        let w_coils = if w.dims.coils > 0 { w.size(w.dims.coils) } else { 1 };
-        if w_coils != raw_coils {
+        if w_coils != raw_coils && !(has_coils && w_coils == 1) {
             return Err(format!(
                 "Water reference has {w_coils} receive channels but the metabolite scan has {raw_coils}."
             ));
@@ -480,16 +480,28 @@ pub fn run_fmrs_preprocess(
     progress("Combining receiver channels", 0.0);
     let (mut out_cc, outw_cc, coils_report) = if has_coils {
         let co = &opts.coils;
+        let from_water = raww.is_some() && w_coils == raw_coils;
         let (cc, outw_cc) = match raww {
-            Some(w) => {
+            Some(w) if w_coils == raw_coils => {
                 let cc = op_getcoilcombos(w, co.point, co.mode)?;
                 let r = op_addrcvrs(w, co.point, co.mode, Some(&cc), false)?;
                 (cc, Some(r.out))
             }
+            Some(w) => {
+                warnings.push("The water reference is already coil-combined; coil phases and weights were taken from the averaged metabolite data (water-scaled concentrations may be biased if the water reference used different coil-combination scaling).".into());
+                let mut combined_w = w.clone();
+                if combined_w.dims.coils > 0 && combined_w.size(combined_w.dims.coils) == 1 {
+                    let (sz, dims) = squeeze_axis(&combined_w.sz, combined_w.dims, combined_w.dims.coils);
+                    combined_w.sz = sz;
+                    combined_w.dims = dims;
+                }
+                combined_w.flags.addedrcvrs = true;
+                (op_getcoilcombos(&op_averaging(raw), co.point, co.mode)?, Some(combined_w))
+            }
             None => (op_getcoilcombos(&op_averaging(raw), co.point, co.mode)?, None),
         };
         let r = op_addrcvrs(raw, co.point, co.mode, Some(&cc), false)?;
-        (r.out, outw_cc, Some(coil_report(&r.coilcombos, raww.is_some())))
+        (r.out, outw_cc, Some(coil_report(&r.coilcombos, from_water)))
     } else {
         // Already coil-combined (e.g. NIfTI-MRS, DICOM, SDAT): mark addedrcvrs so
         // op_rmbadaverages and spectral registration can operate on its transients.
