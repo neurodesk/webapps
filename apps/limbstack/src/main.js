@@ -579,21 +579,26 @@ async function showResultInViewer(artifact) {
 
   try {
     await clearMeshes();
+    nv.setClipPlanes?.([]);
     if (artifact.kind === "base" || artifact.kind === "volume") {
       const file = new File([artifact.bytes], artifact.filename);
       await nv.loadVolumes([{ url: file, name: file.name }]);
     } else if (artifact.kind === "tracts") {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
-      await nv.loadVolumes([{ url: baseFile, name: baseFile.name }]);
+      await nv.loadVolumes([{ url: baseFile, name: baseFile.name, opacity: 1 }]);
       const meshes = lastResult.tractOverlays.map((tr) => {
         const meshFile = new File([tr.tckBytes], `${tr.code}.tck`);
+        const rgba = [...tr.color, 255];
         return {
           url: meshFile,
           name: meshFile.name,
-          color: [tr.color[0] / 255, tr.color[1] / 255, tr.color[2] / 255, 1],
+          rgba255: rgba,
+          tractOptions: { colorBy: "fixed", fixedColor: rgba },
         };
       });
       if (meshes.length) await nv.loadMeshes(meshes);
+      nv.setClipPlanes?.([[0.0, 180, 0]]);
+      nv.volumeIllumination = 0.5;
       nv.sliceType = SLICE_TYPE.RENDER;
     } else if (artifact.kind === "labels") {
       // Build a 1..K display label volume with exact per-ROI RGB LUT so high MuscleMap IDs (8101..8222)
@@ -877,8 +882,9 @@ const results = createResultList({
         : prepareEditableLabels(entry.artifact);
       activeMaskEditMap = editToOrig;
 
-      setViewerMode(activeView === "report" ? "coronal" : activeView);
+      setViewerMode(activeView === "report" || activeView === "render" ? "multiplanar" : activeView);
       await clearMeshes();
+      nv.setClipPlanes?.([]);
       await nv.loadVolumes([
         { url: baseFile, name: baseFile.name },
         { url: editFile, name: editFile.name, colormap: "roi_i256", isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.55 },
