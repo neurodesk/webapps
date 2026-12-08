@@ -1,12 +1,16 @@
 const DEFAULT_MAX_RETRY_WINDOW_MS = 55_000;
 const DEFAULT_MAX_RETRIES = 6;
 const DEFAULT_INITIAL_DELAY_MS = 4_000;
-const DEFAULT_MAX_DELAY_MS = 16_000;
+const DEFAULT_MAX_DELAY_MS = 14_000;
 const DEFAULT_BACKOFF_FACTOR = 2;
+// Matches ai SDK's getRetryDelayInMs threshold (ms < 60_000), above which
+// Retry-After headers are ignored by the outer SDK retry loop.
+const AI_SDK_MAX_RETRY_AFTER_MS = 60_000;
+const NUMERIC_HEADER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
 
 /** @param {number} status */
 export function isRetryableNeurodeskStatus(status) {
-  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+  return status === 408 || status === 429 || (status >= 500 && status <= 599 && status !== 501 && status !== 505);
 }
 
 /**
@@ -17,18 +21,21 @@ export function isRetryableNeurodeskStatus(status) {
 export function parseRetryAfterMs(headers, now = Date.now) {
   if (!headers) return undefined;
   const retryAfterMs = headers.get('retry-after-ms');
-  if (retryAfterMs !== null) {
-    const parsed = Number.parseFloat(retryAfterMs);
+  if (retryAfterMs !== null && NUMERIC_HEADER_RE.test(retryAfterMs)) {
+    const parsed = Number(retryAfterMs);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;
   }
   const retryAfter = headers.get('retry-after');
   if (retryAfter !== null) {
-    const seconds = Number.parseFloat(retryAfter);
-    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
-    const target = Date.parse(retryAfter);
-    if (Number.isFinite(target)) {
-      const delta = target - now();
-      if (delta >= 0) return delta;
+    if (NUMERIC_HEADER_RE.test(retryAfter)) {
+      const seconds = Number(retryAfter);
+      if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    } else {
+      const target = Date.parse(retryAfter);
+      if (Number.isFinite(target)) {
+        const delta = target - now();
+        if (delta >= 0) return delta;
+      }
     }
   }
   return undefined;
@@ -37,6 +44,7 @@ export function parseRetryAfterMs(headers, now = Date.now) {
 /**
  * @param {number} ms
  * @param {AbortSignal | null | undefined} signal
+ * @returns {Promise<void>}
  */
 function abortableSleep(ms, signal) {
   if (signal?.aborted) {
@@ -50,7 +58,7 @@ function abortableSleep(ms, signal) {
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
-      resolve();
+      resolve(undefined);
     }, ms);
     signal?.addEventListener('abort', onAbort, { once: true });
   });
@@ -76,17 +84,26 @@ function isReplayableRequest(input, init) {
 }
 
 /**
- * Wraps fetch to absorb transient 408/429/5xx and transport blips from
- * llm.neurodesk.org within a bounded window per AI SDK attempt. Keeping the
- * retry window below e2e's 120s stall guard leaves room for a slow completion
- * once the provider recovers, while composing with e2e's 5 outer SDK retries
- * (~6 minutes total outage tolerance across a single model call).
+ * @param {{ attempt: number, delayMs: number, status?: number, error?: unknown }} info
+ */
+function defaultOnRetry(info) {
+  const reason = info.status !== undefined ? `HTTP ${info.status}` : 'transport error';
+  console.warn(`[neurodesk-fetch] retry ${info.attempt} after ${reason}; waiting ${info.delayMs}ms`);
+}
+
+/**
+ * Wraps fetch to absorb transient 408/429/5xx (excluding 501/505) and transport
+ * blips from llm.neurodesk.org within a bounded window per AI SDK attempt.
+ * Starting the last retry at or before 55s leaves at least ~65s before e2e's
+ * 120s stall guard cuts an in-flight completion, while composing with e2e's 5
+ * outer SDK retries (~5–6 minutes total outage tolerance on agent.act steps).
  *
  * @param {{
  *   baseFetch?: typeof fetch,
  *   sleep?: (ms: number, signal?: AbortSignal | null) => Promise<void>,
  *   now?: () => number,
  *   random?: () => number,
+ *   onRetry?: (info: { attempt: number, delayMs: number, status?: number, error?: unknown }) => void,
  *   maxRetryWindowMs?: number,
  *   maxRetries?: number,
  *   initialDelayMs?: number,
@@ -101,6 +118,7 @@ export function createNeurodeskFetch(options = {}) {
     sleep = abortableSleep,
     now = Date.now,
     random = Math.random,
+    onRetry = defaultOnRetry,
     maxRetryWindowMs = DEFAULT_MAX_RETRY_WINDOW_MS,
     maxRetries = DEFAULT_MAX_RETRIES,
     initialDelayMs = DEFAULT_INITIAL_DELAY_MS,
@@ -139,9 +157,21 @@ export function createNeurodeskFetch(options = {}) {
       const elapsed = Math.max(0, now() - startedAt);
       const retryAfterMs = response ? parseRetryAfterMs(response.headers, now) : undefined;
       const baseDelay = Math.min(maxDelayMs, initialDelayMs * (backoffFactor ** attempt));
-      const delayMs = retryAfterMs !== undefined
-        ? Math.round(retryAfterMs + random() * 1000)
-        : Math.round(baseDelay * (0.75 + 0.5 * random()));
+      const minBackoffMs = Math.round(baseDelay * (0.75 + 0.5 * random()));
+      let delayMs = minBackoffMs;
+      if (retryAfterMs !== undefined) {
+        const hintedDelayMs = Math.round(retryAfterMs + random() * 1000);
+        const remaining = maxRetryWindowMs - elapsed;
+        if (retryAfterMs >= AI_SDK_MAX_RETRY_AFTER_MS && attempt === 0 && remaining >= minBackoffMs) {
+          // The AI SDK ignores Retry-After >= 60s; wait a jittered share of our
+          // inner window once so long hints do not collapse outage tolerance to 62s.
+          const jitteredWindow = Math.round(remaining * (0.85 + 0.15 * random()));
+          delayMs = Math.min(remaining, Math.max(minBackoffMs, Math.min(hintedDelayMs, jitteredWindow)));
+        } else {
+          // Never let a short Retry-After shrink below jittered exponential backoff.
+          delayMs = Math.max(minBackoffMs, hintedDelayMs);
+        }
+      }
 
       if (attempt >= maxRetries || elapsed + delayMs > maxRetryWindowMs) {
         if (response) return response;
@@ -152,6 +182,11 @@ export function createNeurodeskFetch(options = {}) {
         await response.body?.cancel().catch(() => undefined);
       }
       attempt += 1;
+      onRetry({
+        attempt,
+        delayMs,
+        ...(response ? { status: response.status } : { error: networkError }),
+      });
       await sleep(delayMs, signal);
     }
   };
@@ -168,7 +203,7 @@ export function neurodeskRequest(body) {
       if (!message || typeof message !== 'object' || !('content' in message) || !Array.isArray(message.content)) return message;
       return {
         ...message,
-        content: message.content.filter((part) =>
+        content: message.content.filter((/** @type {unknown} */ part) =>
           !(part && typeof part === 'object' && 'type' in part && part.type === 'image_url')),
       };
     }) : body.messages,

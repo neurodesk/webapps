@@ -35,27 +35,30 @@ test('Neurodesk requests remove screenshots while preserving semantic text and t
   assert.deepEqual(body, original);
 });
 
-test('retryable Neurodesk statuses cover timeouts, rate limits, and 5xx responses only', () => {
+test('retryable Neurodesk statuses cover timeouts, rate limits, and transient 5xx responses only', () => {
   for (const status of [408, 429, 500, 502, 503, 504, 522]) {
     assert.equal(isRetryableNeurodeskStatus(status), true, `expected ${status} to be retryable`);
   }
-  for (const status of [200, 204, 302, 400, 401, 403, 404, 422]) {
+  for (const status of [200, 204, 302, 400, 401, 403, 404, 422, 501, 505]) {
     assert.equal(isRetryableNeurodeskStatus(status), false, `expected ${status} not to be retryable`);
   }
 });
 
-test('parseRetryAfterMs honors retry-after-ms, delta seconds, and HTTP dates', () => {
+test('parseRetryAfterMs honors retry-after-ms, delta seconds, and HTTP dates while rejecting malformed values', () => {
   const now = () => Date.parse('2026-12-08T04:40:00Z');
   assert.equal(parseRetryAfterMs(new Headers({ 'retry-after-ms': '2500' }), now), 2500);
   assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': '12' }), now), 12_000);
   assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': 'Tue, 08 Dec 2026 04:40:15 GMT' }), now), 15_000);
   assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': 'Tue, 08 Dec 2026 04:39:50 GMT' }), now), undefined);
+  assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': '2junk' }), now), undefined);
+  assert.equal(parseRetryAfterMs(new Headers({ 'retry-after-ms': '2500ms' }), now), undefined);
+  assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': '-5' }), now), undefined);
   assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': 'not-a-date' }), now), undefined);
   assert.equal(parseRetryAfterMs(new Headers(), now), undefined);
 });
 
 test('neurodeskFetch passes healthy and non-retryable responses straight through without sleeping', async () => {
-  for (const status of [200, 400, 401, 403, 404, 422]) {
+  for (const status of [200, 400, 401, 403, 404, 422, 501, 505]) {
     let calls = 0;
     const sleeps = [];
     const wrapped = createNeurodeskFetch({
@@ -64,6 +67,7 @@ test('neurodeskFetch passes healthy and non-retryable responses straight through
         return new Response(`status-${status}`, { status });
       },
       sleep: async (ms) => { sleeps.push(ms); },
+      onRetry: () => { throw new Error('should not log retry'); },
     });
     const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
     assert.equal(calls, 1);
@@ -77,6 +81,7 @@ test('neurodeskFetch retries transient 5xx and network errors until the provider
   let clock = 0;
   let calls = 0;
   const sleeps = [];
+  const logged = [];
   let cancelledBodies = 0;
 
   const make500 = () => {
@@ -101,14 +106,21 @@ test('neurodeskFetch retries transient 5xx and network errors until the provider
     },
     now: () => clock,
     random: () => 0.5,
+    onRetry: (info) => { logged.push(info); },
   });
 
   const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true });
   assert.equal(calls, 4);
-  assert.deepEqual(sleeps, [4000, 8000, 16000]);
+  assert.deepEqual(sleeps, [4000, 8000, 14000]);
   assert.equal(cancelledBodies, 1);
+  assert.equal(logged.length, 3);
+  assert.deepEqual(logged.map(entry => ({ attempt: entry.attempt, delayMs: entry.delayMs, status: entry.status })), [
+    { attempt: 1, delayMs: 4000, status: 500 },
+    { attempt: 2, delayMs: 8000, status: undefined },
+    { attempt: 3, delayMs: 14000, status: 502 },
+  ]);
 });
 
 test('neurodeskFetch stops within its retry window and preserves the final error response body for the AI SDK', async () => {
@@ -127,18 +139,19 @@ test('neurodeskFetch stops within its retry window and preserves the final error
     },
     now: () => clock,
     random: () => 0.5,
+    onRetry: () => {},
     maxRetryWindowMs: 55_000,
   });
 
   const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), { error: { message: 'Internal Server Error' } });
-  assert.equal(calls, 5);
-  assert.deepEqual(sleeps, [4000, 8000, 16000, 16000]);
+  assert.equal(calls, 6);
+  assert.deepEqual(sleeps, [4000, 8000, 14000, 14000, 14000]);
   assert.ok(clock <= 55_000, `expected retries to stay within 55s window, elapsed ${clock}ms`);
 });
 
-test('neurodeskFetch honors Retry-After when it fits the window and delegates longer waits to the AI SDK', async () => {
+test('neurodeskFetch honors Retry-After when it fits the window and delegates longer waits under 60s to the AI SDK', async () => {
   let clock = 0;
   let calls = 0;
   const sleeps = [];
@@ -155,6 +168,7 @@ test('neurodeskFetch honors Retry-After when it fits the window and delegates lo
     },
     now: () => clock,
     random: () => 0,
+    onRetry: () => {},
     maxRetryWindowMs: 55_000,
   });
 
@@ -166,45 +180,58 @@ test('neurodeskFetch honors Retry-After when it fits the window and delegates lo
   assert.equal(await response.text(), 'still busy');
 });
 
-test('neurodeskFetch caps retries even when Retry-After is zero', async () => {
+test('neurodeskFetch floors Retry-After at exponential backoff and caps retries', async () => {
+  let clock = 0;
   let calls = 0;
+  const sleeps = [];
   const wrapped = createNeurodeskFetch({
     baseFetch: async () => {
       calls += 1;
       return new Response('retry now', { status: 503, headers: { 'retry-after': '0' } });
     },
-    sleep: async () => {},
-    now: () => 0,
-    random: () => 0,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    now: () => clock,
+    random: () => 0.5,
+    onRetry: () => {},
     maxRetries: 3,
   });
 
   const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' });
   assert.equal(calls, 4);
+  assert.deepEqual(sleeps, [4000, 8000, 14000]);
   assert.equal(response.status, 503);
 });
 
-test('neurodeskFetch aborts immediately while backing off and never retries aborted requests', async () => {
-  const controller = new AbortController();
-  let calls = 0;
-  const wrapped = createNeurodeskFetch({
-    baseFetch: async () => {
-      calls += 1;
-      return new Response('Internal Server Error', { status: 500 });
-    },
-    initialDelayMs: 30_000,
-    maxRetryWindowMs: 55_000,
-    random: () => 0.5,
-  });
+test('neurodeskFetch aborts immediately while backing off with custom and default abort reasons', async () => {
+  for (const abortWithReason of [true, false]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const wrapped = createNeurodeskFetch({
+      baseFetch: async () => {
+        calls += 1;
+        return new Response('Internal Server Error', { status: 500 });
+      },
+      initialDelayMs: 30_000,
+      maxRetryWindowMs: 55_000,
+      random: () => 0.5,
+      onRetry: () => {},
+    });
 
-  const pending = wrapped('https://llm.neurodesk.org/openai/chat/completions', {
-    method: 'POST',
-    body: '{}',
-    signal: controller.signal,
-  });
-  setTimeout(() => controller.abort(new Error('step cancelled')), 20);
-  await assert.rejects(pending, /step cancelled/);
-  assert.equal(calls, 1);
+    const pending = wrapped('https://llm.neurodesk.org/openai/chat/completions', {
+      method: 'POST',
+      body: '{}',
+      signal: controller.signal,
+    });
+    setTimeout(() => {
+      if (abortWithReason) controller.abort(new Error('step cancelled'));
+      else controller.abort();
+    }, 20);
+    await assert.rejects(pending, abortWithReason ? /step cancelled/ : (error) => error?.name === 'AbortError');
+    assert.equal(calls, 1);
+  }
 });
 
 test('neurodeskFetch rethrows persistent network errors once the retry window is spent', async () => {
@@ -218,6 +245,7 @@ test('neurodeskFetch rethrows persistent network errors once the retry window is
     sleep: async (ms) => { clock += ms; },
     now: () => clock,
     random: () => 0.5,
+    onRetry: () => {},
     maxRetryWindowMs: 15_000,
   });
 
@@ -228,22 +256,25 @@ test('neurodeskFetch rethrows persistent network errors once the retry window is
   assert.equal(calls, 3);
 });
 
-test('neurodeskFetch does not retry non-replayable stream request bodies', async () => {
-  let calls = 0;
-  const wrapped = createNeurodeskFetch({
-    baseFetch: async () => {
-      calls += 1;
-      return new Response('error', { status: 500 });
-    },
-    sleep: async () => { throw new Error('should not sleep'); },
-  });
+test('neurodeskFetch does not retry non-replayable stream or Request bodies', async () => {
+  for (const [input, init] of [
+    ['https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: new ReadableStream() }],
+    [new Request('https://llm.neurodesk.org/openai/chat/completions', { method: 'POST', body: '{}' }), undefined],
+  ]) {
+    let calls = 0;
+    const wrapped = createNeurodeskFetch({
+      baseFetch: async () => {
+        calls += 1;
+        return new Response('error', { status: 500 });
+      },
+      sleep: async () => { throw new Error('should not sleep'); },
+      onRetry: () => { throw new Error('should not log retry'); },
+    });
 
-  const response = await wrapped('https://llm.neurodesk.org/openai/chat/completions', {
-    method: 'POST',
-    body: new ReadableStream(),
-  });
-  assert.equal(calls, 1);
-  assert.equal(response.status, 500);
+    const response = await wrapped(input, init);
+    assert.equal(calls, 1);
+    assert.equal(response.status, 500);
+  }
 });
 
 test('e2e.config.ts wires neurodeskFetch into the OpenAI-compatible Neurodesk provider', async () => {
@@ -252,55 +283,96 @@ test('e2e.config.ts wires neurodeskFetch into the OpenAI-compatible Neurodesk pr
   assert.match(configSource, /\bfetch:\s*neurodeskFetch\b/);
 });
 
-test('createOpenAICompatible composes neurodeskFetch retries with AI SDK outer retries', async () => {
-  let calls = 0;
-  let seenBody;
-  const provider = createOpenAICompatible({
-    name: 'neurodesk',
-    baseURL: 'https://llm.neurodesk.org/openai',
-    apiKey: 'test-fixture-only',
-    supportsStructuredOutputs: true,
-    transformRequestBody: neurodeskRequest,
-    fetch: createNeurodeskFetch({
-      baseFetch: async (_url, init) => {
-        calls += 1;
-        seenBody = JSON.parse(String(init?.body ?? '{}'));
-        if (calls <= 6) {
-          return new Response(
-            JSON.stringify({ error: { message: 'Internal Server Error' } }),
-            { status: 500, headers: { 'content-type': 'application/json', 'retry-after-ms': '1' } },
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            id: 'chatcmpl-test',
-            object: 'chat.completion',
-            created: 1733632800,
-            model: 'neurodesk',
-            choices: [{
-              index: 0,
-              message: { role: 'assistant', content: 'recovered' },
-              finish_reason: 'stop',
-            }],
-            usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      },
-      sleep: async () => {},
-      now: () => 0,
-      random: () => 0,
-      maxRetries: 2,
-    }),
-  });
+test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 500 outage across Retry-After modes', async () => {
+  const scenarios = [
+    { name: 'no Retry-After header', headers: {}, randomValue: 0.5 },
+    { name: 'Retry-After: 60 (ignored by AI SDK)', headers: { 'retry-after': '60' }, randomValue: 0.5 },
+    { name: 'retry-after-ms: 0 (random=0)', headers: { 'retry-after-ms': '0' }, randomValue: 0 },
+    { name: 'retry-after-ms: 0 (random=0.5)', headers: { 'retry-after-ms': '0' }, randomValue: 0.5 },
+    { name: 'retry-after-ms: 0 (random=1)', headers: { 'retry-after-ms': '0' }, randomValue: 1 },
+  ];
 
-  const result = await generateText({
-    model: provider.chatModel('neurodesk'),
-    prompt: 'Ping',
-    maxRetries: 2,
-  });
+  const outageDurationMs = 243_000;
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
 
-  assert.equal(result.text, 'recovered');
-  assert.equal(calls, 7);
-  assert.equal(seenBody.max_tokens, 8192);
+  for (const scenario of scenarios) {
+    let virtualClock = 0;
+    let calls = 0;
+    let seenBody;
+    let nextTimerId = 1;
+    const activeTimers = new Set();
+
+    // Advance virtual time immediately for AI SDK's internal retry delays while
+    // running the real @ai-sdk/openai-compatible + ai retryWithExponentialBackoff code.
+    globalThis.setTimeout = /** @type {typeof setTimeout} */ ((fn, delay = 0, ...args) => {
+      const id = nextTimerId++;
+      activeTimers.add(id);
+      queueMicrotask(() => {
+        if (!activeTimers.delete(id)) return;
+        virtualClock += Math.max(0, Number(delay) || 0);
+        if (typeof fn === 'function') fn(...args);
+      });
+      return /** @type {any} */ (id);
+    });
+    globalThis.clearTimeout = /** @type {typeof clearTimeout} */ ((id) => {
+      activeTimers.delete(/** @type {any} */ (id));
+    });
+
+    try {
+      const provider = createOpenAICompatible({
+        name: 'neurodesk',
+        baseURL: 'https://llm.neurodesk.org/openai',
+        apiKey: 'test-fixture-only',
+        supportsStructuredOutputs: true,
+        transformRequestBody: neurodeskRequest,
+        fetch: createNeurodeskFetch({
+          baseFetch: async (_url, init) => {
+            calls += 1;
+            virtualClock += 100;
+            seenBody = JSON.parse(String(init?.body ?? '{}'));
+            if (virtualClock < outageDurationMs) {
+              return new Response(
+                JSON.stringify({ error: { message: 'Internal Server Error' } }),
+                { status: 500, headers: { 'content-type': 'application/json', ...scenario.headers } },
+              );
+            }
+            return new Response(
+              JSON.stringify({
+                id: 'chatcmpl-test',
+                object: 'chat.completion',
+                created: 1733632800,
+                model: 'neurodesk',
+                choices: [{
+                  index: 0,
+                  message: { role: 'assistant', content: 'recovered' },
+                  finish_reason: 'stop',
+                }],
+                usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          },
+          sleep: async (ms) => { virtualClock += ms; },
+          now: () => virtualClock,
+          random: () => scenario.randomValue,
+          onRetry: () => {},
+        }),
+      });
+
+      const result = await generateText({
+        model: provider.chatModel('neurodesk'),
+        prompt: 'Ping',
+        maxRetries: 5,
+      });
+
+      assert.equal(result.text, 'recovered', scenario.name);
+      assert.ok(virtualClock >= outageDurationMs, `${scenario.name}: expected recovery after ${outageDurationMs}ms, got ${virtualClock}ms`);
+      assert.ok(calls <= 36, `${scenario.name}: too many requests (${calls}) during 243s outage`);
+      assert.equal(seenBody.max_tokens, 8192, scenario.name);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    }
+  }
 });
