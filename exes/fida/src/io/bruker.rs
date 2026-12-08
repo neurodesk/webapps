@@ -509,7 +509,10 @@ pub fn load(files: &[(String, &[u8])], raw: bool, leftshift: usize) -> Res<Bruke
                     (NdArray::new(v, vec![n, 1]), Dims { t: 1, coils: 0, averages: 0, sub_specs: 0, extras: 0 }, true)
                 } else {
                     let a = reshape_cols(v, ra_ref, "reference averages")?;
-                    if a.dim(0) != fids_raw.dim(0) {
+                    // ParaVision 5's `fid.ref` is read as int16 (matching FID-A's
+                    // `io_loadspec_bruk.m`), so its reshaped length can be twice
+                    // the metabolite FID length; only enforce point parity on PV 6/7/360.
+                    if !pv5 && a.dim(0) != fids_raw.dim(0) {
                         return Err(format!(
                             "The Bruker reference FID ({} points) does not match the spectrum ({} points).",
                             a.dim(0),
@@ -807,5 +810,30 @@ mod tests {
         assert!(jcamp_array(&bad, "$PVM_RefScan=").is_none());
         let overflow = Text::new("##$PVM_RefScan=( 2, 2 )\n@999999*(0)\n");
         assert!(jcamp_array(&overflow, "$PVM_RefScan=").is_none());
+    }
+
+    #[test]
+    fn pv5_fid_ref_int16_length_preserves_fida_parity() {
+        let np = 128usize;
+        let na = 2usize;
+        let acqp = b"##$ACQ_sw_version=( 65 )\n<PV 5.1>\n##$GRPDLY=68\n##$BF1=300\n";
+        let method = format!(
+            "##$Method=PRESS\n##$PVM_EchoTime=11.12\n##$PVM_RepetitionTime=3000\n\
+             ##$PVM_DigNp={np}\n##$PVM_DigSw=4006.41\n##$PVM_NAverages={na}\n\
+             ##$PVM_EncUseMultiRec=No\n##$PVM_EncNReceivers=1\n"
+        );
+        // PV 5.1 fid.raw: int32 complex -> np * na * 8 bytes.
+        // PV 5.1 fid.ref: same byte size read as int16 by FID-A -> 2*np complex points per average.
+        let fid_raw = vec![0u8; np * na * 8];
+        let fid_ref = vec![0u8; np * na * 8];
+        let files = vec![
+            ("acqp".to_string(), &acqp[..]),
+            ("method".to_string(), method.as_bytes()),
+            ("fid.raw".to_string(), fid_raw.as_slice()),
+            ("fid.ref".to_string(), fid_ref.as_slice()),
+        ];
+        let res = load(&files, true, 68).expect("PV 5.1 fid.ref with 2*np int16 complex points");
+        assert_eq!(res.out.sz, vec![np, na]);
+        assert_eq!(res.ref_scan.as_ref().unwrap().sz, vec![2 * np, na]);
     }
 }
