@@ -598,3 +598,72 @@ test("writeTck handles 1000 streamlines across offset digit boundaries without h
   const vtk = new TextDecoder().decode(writeVtkPolyData(lines.slice(0, 2), "Test Tracts"));
   assert.ok(vtk.split("\n")[1].includes("SPACE=RAS"), "VTK header line 2 must declare SPACE=RAS");
 });
+
+test("semi-automatic limb compartment body mask auto-generates from FSE without Mask1..3 and honors manual editedBodyMask override", async () => {
+  const { files } = buildSyntheticLimbPhantom();
+  // Strip uploaded Mask1..3 files so pipeline must auto-generate body mask from FSE
+  const noMasks = files.filter((f) => !/^Mask\d/i.test(f.name));
+  const items = loadPhantomAsItems(noMasks);
+  const study = classifyStudy(items);
+  assert.equal(study.counts.bodyMasks, 0);
+
+  const outAuto = await runLimbStackPipeline(study, {
+    labelScheme: "workshop-leg",
+    bodyMaskMode: "auto",
+    bodyMaskThreshold: 0.25,
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  assert.equal(outAuto.bodyMaskSource, "auto-fse-otsu");
+  assert.ok(outAuto.bodyMask, "auto-generated bodyMask must be emitted");
+  const maskOnCount = outAuto.bodyMask.data.reduce((s, v) => s + (v > 0.5 ? 1 : 0), 0);
+  const totalVoxels = outAuto.bodyMask.data.length;
+  assert.ok(maskOnCount > totalVoxels * 0.1 && maskOnCount < totalVoxels * 0.9, `unexpected body mask fraction ${maskOnCount}/${totalVoxels}`);
+  // Corner voxel (background air) must be zero in body mask, UTE dES, and synthetic DTI FA
+  assert.equal(outAuto.bodyMask.data[0], 0);
+  assert.equal(outAuto.uteDes.data[0], 0);
+  assert.equal(outAuto.tensor.fa.data[0], 0);
+
+  // bodyMaskMode: "generate" overrides uploaded Mask1..3
+  const fullStudy = classifyStudy(loadPhantomAsItems(files));
+  assert.equal(fullStudy.counts.bodyMasks, 3);
+  const outGen = await runLimbStackPipeline(fullStudy, {
+    labelScheme: "workshop-leg",
+    bodyMaskMode: "generate",
+    bodyMaskThreshold: 0.25,
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  assert.equal(outGen.bodyMaskSource, "auto-fse-otsu");
+
+  // Manual editedBodyMask override zeroes out the inferior half of the limb in both UTE dES and DTI FA
+  const editedData = new Uint8Array(outAuto.bodyMask.data.length);
+  const [nx, ny, nz] = outAuto.bodyMask.dims;
+  const halfZ = Math.floor(nz / 2);
+  for (let k = halfZ; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = k * nx * ny + j * nx + i;
+        editedData[idx] = outAuto.bodyMask.data[idx] > 0.5 ? 1 : 0;
+      }
+    }
+  }
+  const outEdited = await runLimbStackPipeline(fullStudy, {
+    labelScheme: "workshop-leg",
+    editedBodyMask: { dims: outAuto.bodyMask.dims.slice(0, 3), affine: outAuto.bodyMask.affine, data: editedData },
+    registrationMode: "none",
+    degibbs: false,
+    sdcAndEddy: false,
+    runTractography: false,
+  });
+  assert.equal(outEdited.bodyMaskSource, "manual-edited");
+  // Inferior slice (k = 0) of FA should be completely zeroed out by editedBodyMask
+  const [dnx, dny] = outEdited.tensor.fa.dims;
+  let infFaSum = 0;
+  for (let i = 0; i < dnx * dny; i++) infFaSum += outEdited.tensor.fa.data[i];
+  assert.equal(infFaSum, 0, "manual editedBodyMask must mask out inferior DTI slices");
+});

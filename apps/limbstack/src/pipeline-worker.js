@@ -519,6 +519,21 @@ function serializeOutputs(out) {
       { kind: "base", dims: out.fseResampled.dims.slice(0, 3), affine: Array.from(out.fseResampled.affine) },
     );
   }
+  if (out.bodyMask) {
+    const srcLabel = out.bodyMaskSource === "manual-edited"
+      ? "edited"
+      : out.bodyMaskSource === "uploaded"
+        ? "uploaded"
+        : "auto";
+    pushArtifact(
+      "body-mask",
+      "body-mask",
+      "limb_body_mask.nii.gz",
+      `Limb body mask (${srcLabel})`,
+      writeNiftiBuffer({ dims: out.bodyMask.dims, affine: out.bodyMask.affine, data: out.bodyMask.data, datatype: "uint8" }),
+      { kind: "mask", editable: true, dims: out.bodyMask.dims.slice(0, 3), affine: Array.from(out.bodyMask.affine) },
+    );
+  }
   if (out.uteDes) {
     pushArtifact(
       "ute-des",
@@ -830,11 +845,16 @@ self.onmessage = async ({ data: msg }) => {
       const labelScheme = msg.options.labelScheme ?? "generic";
       lastLabelScheme = labelScheme;
 
+      const editedBodyMask = msg.editedBodyMaskBuffer
+        ? parseNiftiBuffer(new Uint8Array(msg.editedBodyMaskBuffer))
+        : null;
+
       const engines = createEngines();
       const out = await runLimbStackPipeline(
         study,
         {
           ...msg.options,
+          editedBodyMask,
           labelScheme,
           runSegmentation,
           muscleMapModel,

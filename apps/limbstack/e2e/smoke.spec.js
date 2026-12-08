@@ -39,18 +39,31 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#statusText")).toContainText("Done", { timeout: 120_000 });
     await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
 
-    // Verify LabelLegend rendered color swatches for GM and SOL
+    // Verify LabelLegend rendered color swatches for GM and SOL and NiiVue viewer loaded output
     await expect(page.locator("#legendBar .nd-legend-swatch")).toHaveCount(2);
+    await expect(page.locator("#emptyState")).toBeHidden();
 
-    // Verify all expected output stages exist
-    for (const stage of ["fse-stitched", "fse-resampled", "ute-des", "dti-stitched", "fa", "md", "labels", "tracts", "metrics"]) {
+    // Verify all expected output stages exist (including editable limb compartment body mask)
+    for (const stage of ["fse-stitched", "fse-resampled", "body-mask", "ute-des", "dti-stitched", "fa", "md", "labels", "tracts", "metrics"]) {
       await expect(page.locator(`#resultList .nd-volume-toggle[data-stage="${stage}"]`)).toBeVisible();
     }
+    // Exercise NiiVue 1.0 rendering across mask, labels, overlay, and 3D tract layers
+    for (const stage of ["body-mask", "labels", "ute-des", "fa", "tracts"]) {
+      await page.locator(`#resultList .nd-volume-toggle[data-stage="${stage}"] .nd-view-btn`).click();
+    }
+    const editButtons = page.locator("#resultList").getByRole("button", { name: "Edit" });
+    await expect(editButtons).toHaveCount(2);
+    // Open the built-in MaskEditor on the limb body mask and cancel cleanly
+    await editButtons.first().click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
 
-    // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently
+    // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently or viewer render errors
     const logText = await page.locator("#technicalLog").textContent();
     expect(logText).not.toContain("SDC/Eddy skipped");
     expect(logText).not.toContain("eddy.rotated_bvecs");
+    expect(logText).not.toContain("Viewer render warning");
 
     // Switch to Report tab and confirm GM & SOL quantitative metrics
     await page.locator('.nd-view-tab[data-view="report"]').click();
