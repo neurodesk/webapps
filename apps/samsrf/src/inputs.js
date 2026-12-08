@@ -1,9 +1,10 @@
 // The input slots of a SamSrf session and how a dropped file finds its slot.
 // Pure: no DOM, so the rules are unit-tested under Node.
-import { compareRunNames, hemisphereOf, isNiftiFile, isSubjectHrf, isSubjectHrfFile, resolveHemisphere } from "@neurodesk/samsrf/inputs";
+import { compareRunNames, hemisphereOf, isNiftiFile, isSubjectHrf, isSubjectHrfFile, isVertexHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 import { hemisphereStem, pairHemisphereRuns } from "@neurodesk/samsrf/bilateral";
 import { sameNiftiGrid } from "@neurodesk/samsrf/nifti";
 import { isOutputMapName, resultPrefixOf } from "./results.js";
+import { seedMappingProblems } from "./seeds.js";
 
 /** @typedef {'white' | 'pial' | 'inflated' | 'sphere' | 'mesh' | 'curv' | 'area'} SurfaceRole */
 /** @typedef {'runs' | 'apertures' | 'roi' | 'surfaces' | 'template' | 'seed' | 'subjectHrf' | 'model' | 'results' | 'scheme'} Slot */
@@ -36,6 +37,10 @@ export function emptyInputs() {
     template: null,
     seed: null,
     subjectHrf: null,
+    vertexHrf: null,
+    seedSource: null,
+    seedExtraMaps: new Map(),
+    seedMapping: {},
   };
 }
 
@@ -414,6 +419,20 @@ export function missingInputs(analysis, model, inputs) {
   } else {
     if (!inputs.apertures) missing.push("apertures");
     if (isSubjectHrf(model.Hrf) && !inputs.subjectHrf) missing.push(`the subject HRF ${model.Hrf}.mat`);
+    if (isVertexHrf(model.Hrf) && !inputs.vertexHrf) missing.push("vertex-wise HRF maps");
+    if (analysis === "prf") {
+      const hasSeedInput = Boolean(inputs.seedSource || inputs.seedExtraMaps?.size);
+      const modelSeedsNamed = typeof model.Seed_Fine_Fit === "string" && model.Seed_Fine_Fit.trim() !== "";
+      if (hasSeedInput || modelSeedsNamed) {
+        if (model.Coarse_Fit_Only) {
+          missing.push("Coarse fit only turned off (cannot combine with fine-fit seeds)");
+        } else if (!hasSeedInput) {
+          missing.push(`seed maps (${model.Seed_Fine_Fit})`);
+        } else {
+          missing.push(...seedMappingProblems(model, inputs.seedSource, inputs.seedMapping, inputs.seedExtraMaps));
+        }
+      }
+    }
   }
   if (space !== "volume" && !hasBilateralRuns(inputs) && hemi === null) {
     missing.push("matching hemispheres (replace conflicting files or clear inputs)");
@@ -433,7 +452,16 @@ export function sameScientificInputs(a, b, analysis, model) {
     if (Number(model.Smoothing) > 0 && a.surfaces.white !== b.surfaces.white) return false;
     return true;
   }
-  return a.apertures === b.apertures && a.subjectHrf === b.subjectHrf;
+  const vertexHrfSame = !isVertexHrf(model?.Hrf) || a.vertexHrf === b.vertexHrf;
+  if (analysis === "prf") {
+    return a.apertures === b.apertures
+      && a.subjectHrf === b.subjectHrf
+      && vertexHrfSame
+      && a.seedSource === b.seedSource
+      && a.seedExtraMaps === b.seedExtraMaps
+      && a.seedMapping === b.seedMapping;
+  }
+  return a.apertures === b.apertures && a.subjectHrf === b.subjectHrf && vertexHrfSame;
 }
 
 export { hemisphereStem };

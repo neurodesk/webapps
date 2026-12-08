@@ -38,6 +38,7 @@ from compare_web_cli import (Inventory, matlab_execution, matlab_results, sha256
 MAGIC = b'SAMSRFLX'
 FORMAT = 'samsrf-lossless-maps'
 VERSION = 1
+SUPPORTED_VERSIONS = (1, 2)
 PREAMBLE = 16
 # Analysed vertices are uint32 indices, so no surface has more.
 MAX_VERTICES = 2 ** 32 - 1
@@ -48,21 +49,45 @@ def lossless_name(stem):
     return f'{stem}_lossless.bin'
 
 
-def write_lossless(real, values, precision, reference, imaginary=None, raw_values=(), raw=None, analysed=None):
+def write_lossless(real, values, precision, reference, imaginary=None, raw_values=(), raw=None, analysed=None, vertex_hrf_values=None, vertex_hrf=None):
     """The bytes writeLossless writes for these arrays (rows x vertices). The tests write fixtures with it
     and hold it to the package's writer."""
     real = numpy.ascontiguousarray(real, '<f8')
-    header = json.dumps({'format': FORMAT, 'version': VERSION, 'precision': precision,
-                         'arithmeticReference': reference, 'vertices': real.shape[1], 'values': list(values),
-                         'imaginary': imaginary is not None, 'raw': list(raw_values),
-                         'analysed': None if analysed is None else len(analysed)},
-                        separators=(',', ':'), ensure_ascii=False).encode()
+    version = 2 if vertex_hrf is not None else VERSION
+    header_obj = {'format': FORMAT, 'version': version, 'precision': precision,
+                  'arithmeticReference': reference, 'vertices': real.shape[1], 'values': list(values),
+                  'imaginary': imaginary is not None, 'raw': list(raw_values),
+                  'analysed': None if analysed is None else len(analysed)}
+    if vertex_hrf is not None:
+        header_obj['vertexHrf'] = list(vertex_hrf_values or ('RLat', 'ULat', 'RDisp', 'UDisp', 'AmpRat'))
+    header = json.dumps(header_obj, separators=(',', ':'), ensure_ascii=False).encode()
     header += b' ' * ((8 - (PREAMBLE + len(header)) % 8) % 8)
-    sections = [real, imaginary, raw if len(raw_values) else None]
+    sections = [real, imaginary, raw if len(raw_values) else None, vertex_hrf if vertex_hrf is not None else None]
     payload = b''.join(numpy.ascontiguousarray(section, '<f8').tobytes() for section in sections if section is not None)
     if analysed is not None:
         payload += numpy.asarray(analysed, '<u4').tobytes()
-    return MAGIC + struct.pack('<II', VERSION, len(header)) + header + payload
+    return MAGIC + struct.pack('<II', version, len(header)) + header + payload
+
+
+def _valid_vertex_hrf_names(value):
+    if not isinstance(value, list) or len(value) != 5 or not all(isinstance(item, str) for item in value):
+        return False
+    slots = set()
+    for row in value:
+        lower = row.lower()
+        if lower == 'rlat':
+            slots.add(0)
+        elif lower == 'ulat':
+            slots.add(1)
+        elif lower == 'rdisp':
+            slots.add(2)
+        elif lower == 'udisp':
+            slots.add(3)
+        elif lower in ('amprat', 'r/u', 'r_u'):
+            slots.add(4)
+        else:
+            return False
+    return len(slots) == 5
 
 
 def read_lossless(data):
@@ -71,7 +96,7 @@ def read_lossless(data):
     if len(data) < PREAMBLE or data[:8] != MAGIC:
         raise Inventory('not a SamSrf lossless file')
     version, length = struct.unpack_from('<II', data, 8)
-    if version != VERSION:
+    if version not in SUPPORTED_VERSIONS:
         raise Inventory(f'unsupported lossless version {version}')
     if (PREAMBLE + length) % 8 or PREAMBLE + length > len(data):
         raise Inventory('the lossless header length is invalid')
@@ -81,30 +106,38 @@ def read_lossless(data):
         raise Inventory(f'the lossless header is not JSON ({error})') from error
     names = lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)
     count = lambda value: type(value) is int and value >= 0
-    if (not isinstance(header, dict) or header.get('format') != FORMAT or type(header.get('version')) is not int or header['version'] != VERSION
+    vertex_hrf_names = header.get('vertexHrf') if isinstance(header, dict) else None
+    if (not isinstance(header, dict) or header.get('format') != FORMAT or type(header.get('version')) is not int or header['version'] != version
             or 'analysed' not in header
             or header.get('precision') not in cli_plan.PRECISIONS or not isinstance(header.get('arithmeticReference'), str)
             or not count(header.get('vertices')) or not 1 <= header['vertices'] <= MAX_VERTICES or not names(header.get('values'))
             or not isinstance(header.get('imaginary'), bool) or not names(header.get('raw'))
-            or not (header.get('analysed') is None or count(header['analysed']))):
+            or not (header.get('analysed') is None or count(header['analysed']))
+            or (version == 1 and vertex_hrf_names is not None)
+            or (version == 2 and not _valid_vertex_hrf_names(vertex_hrf_names))):
         raise Inventory('the lossless header does not describe a SamSrf map set')
     vertices, rows, raw_rows = header['vertices'], len(header['values']), len(header['raw'])
+    hrf_rows = len(vertex_hrf_names) if vertex_hrf_names is not None else 0
     sizes = [8 * rows * vertices, 8 * rows * vertices if header['imaginary'] else 0, 8 * raw_rows * vertices,
-             4 * (header['analysed'] or 0)]
+             8 * hrf_rows * vertices, 4 * (header['analysed'] or 0)]
     if PREAMBLE + length + sum(sizes) != len(data):
         raise Inventory('the lossless file length does not match its header')
     offset = PREAMBLE + length
     arrays = []
-    for size, dtype in zip(sizes, ('<f8', '<f8', '<f8', '<u4')):
+    for size, dtype in zip(sizes, ('<f8', '<f8', '<f8', '<f8', '<u4')):
         arrays.append(numpy.frombuffer(data, dtype=dtype, count=size // numpy.dtype(dtype).itemsize, offset=offset))
         offset += size
-    real, imaginary, raw, analysed = arrays
-    return {'precision': header['precision'], 'arithmeticReference': header['arithmeticReference'],
-            'vertices': vertices, 'values': header['values'], 'rawValues': header['raw'],
-            'real': real.reshape(rows, vertices),
-            'imaginary': imaginary.reshape(rows, vertices) if header['imaginary'] else None,
-            'raw': raw.reshape(raw_rows, vertices),
-            'analysed': None if header['analysed'] is None else analysed.astype(numpy.int64)}
+    real, imaginary, raw, vertex_hrf, analysed = arrays
+    out = {'precision': header['precision'], 'arithmeticReference': header['arithmeticReference'],
+           'vertices': vertices, 'values': header['values'], 'rawValues': header['raw'],
+           'real': real.reshape(rows, vertices),
+           'imaginary': imaginary.reshape(rows, vertices) if header['imaginary'] else None,
+           'raw': raw.reshape(raw_rows, vertices),
+           'analysed': None if header['analysed'] is None else analysed.astype(numpy.int64)}
+    if vertex_hrf_names is not None:
+        out['vertexHrfValues'] = vertex_hrf_names
+        out['vertexHrf'] = vertex_hrf.reshape(hrf_rows, vertices)
+    return out
 
 
 def check_header(lossless, run, labels, roi, vertices, reference):

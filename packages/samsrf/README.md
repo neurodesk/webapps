@@ -201,13 +201,16 @@ The file is little-endian:
 | Offset | Content |
 | --- | --- |
 | 0 | `SAMSRFLX` (8 ASCII bytes) |
-| 8 | Format version, uint32 (1) |
+| 8 | Format version, uint32 (1, or 2 when `vertexHrf` is present) |
 | 12 | Header length `H`, uint32; `16 + H` is a multiple of 8 |
 | 16 | UTF-8 JSON header, padded with spaces to `H` bytes |
 | 16 + H | The sections below, in this order, with nothing after them |
 
 The header is `{"format":"samsrf-lossless-maps","version":1,"precision",
-"arithmeticReference","vertices","values","imaginary","raw","analysed"}`:
+"arithmeticReference","vertices","values","imaginary","raw","analysed"}` (plus
+optional `"volume"` for volumetric runs, and `"version":2` with
+`"vertexHrf":["RLat","ULat","RDisp","UDisp","AmpRat"]` when vertex-wise HRF
+maps were supplied; without `vertexHrf` the file stays byte-identical to v1):
 `precision` is `double` or `single` (single results are float32 values held
 as float64), `values` the `Srf.Values` row names, `imaginary` whether the
 imaginary section follows, `raw` the `Srf.Raw_Data` row names (`[]` without
@@ -218,7 +221,9 @@ The sections:
    vertex (`data[row * vertices + vertex]`, as `maps.data`).
 2. Imaginary parts, the same shape, only when `imaginary` is true.
 3. `Srf.Raw_Data`: float64, `raw.length x vertices`.
-4. The analysed vertices, 0-based uint32, `analysed` of them.
+4. `vertexHrf` (version 2 only): float64, `5 x vertices` (`RLat`, `ULat`,
+   `RDisp`, `UDisp`, `AmpRat`).
+5. The analysed vertices, 0-based uint32, `analysed` of them.
 
 Typed arrays are copied as bytes, never through a JavaScript number, so a
 NaN keeps its bits. `validation/matlab/lossless.py` reads the format
@@ -229,7 +234,7 @@ MATLAB execution.
 
 | Signature | Description |
 | --- | --- |
-| `createJob(spec, onProgress?) → Job` | Prepares an analysis (for `prf`, the search space: `onProgress(done, total)` reports grid points). `spec` is `{ kind: 'prf' \| 'rc' \| 'cf', model: string, apertures?: Uint8Array /* Apertures.serialize() */, hrf?: Float64Array \| 'fit' \| 'none', data: { volumes, vertices: Uint32Array, courses: Float64Array /* vertex-major */ }, roi?: Uint32Array, noiseCeiling?: Float64Array, globalSignal?: Float64Array, seed?: { vertices: Uint32Array, template: { values: string[], vertices, data: Float64Array } }, surface?: { vertices: Float64Array, faces: Uint32Array }, area?: Float64Array, seedFineFit?: { values, data }, totalVertices: number }`. `data.vertices` are the vertices with a time course (0-based, any order); `roi` is `mver` in label order (default: every kept vertex) and must be a subset of them; `noiseCeiling` is per kept vertex; `globalSignal` is per volume (`cf` with `Global_Signal_Correction`); `seed` (cf) is the seed label in file order and the template maps over every vertex (`readBensonTemplate`); `surface` is needed for `Smoothing`; `area` (cf) is `Srf.Area` over every vertex; `seedFineFit` (prf) replaces the coarse fit with `R^2` and parameter rows over every vertex. `hrf` overrides the model's HRF, for file-backed kernels. |
+| `createJob(spec, onProgress?) → Job` | Prepares an analysis (for `prf`, the search space: `onProgress(done, total)` reports grid points). `spec` is `{ kind: 'prf' \| 'rc' \| 'cf', model: string, apertures?: Uint8Array /* Apertures.serialize() */, hrf?: Float64Array \| 'fit' \| 'none', vertexHrf?: { values: string[], vertices, data: Float64Array }, data: { volumes, vertices: Uint32Array, courses: Float64Array /* vertex-major */ }, roi?: Uint32Array, noiseCeiling?: Float64Array, globalSignal?: Float64Array, seed?: { vertices: Uint32Array, template: { values: string[], vertices, data: Float64Array } }, surface?: { vertices: Float64Array, faces: Uint32Array }, area?: Float64Array, seedFineFit?: { values, data }, totalVertices: number }`. `data.vertices` are the vertices with a time course (0-based, any order); `roi` is `mver` in label order (default: every kept vertex) and must be a subset of them; `noiseCeiling` is per kept vertex; `globalSignal` is per volume (`cf` with `Global_Signal_Correction`); `seed` (cf) is the seed label in file order and the template maps over every vertex (`readBensonTemplate`); `surface` is needed for `Smoothing`; `area` (cf) is `Srf.Area` over every vertex; `seedFineFit` (prf) replaces the coarse fit with `R^2` and parameter rows over every vertex; `vertexHrf` (prf and rc) supplies per-vertex double-gamma HRF rows (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, accepting legacy `R/U`). `hrf` overrides the model's HRF for single-kernel file-backed fits. |
 | `job.vertexCount` | `length(mver)`: the vertices the job analyses. |
 | `job.analysed` | Those vertices, in label order. |
 | `job.values` | `Srf.Values` of the per-vertex rows (before the noise ceiling and `nR^2`). |
@@ -252,9 +257,11 @@ What each analysis implements, and the SamSrf options the job refuses with
   `Hrf = Inf` (the five HRF parameters appended, seeded with SPM's canonical),
   `Compressive_Nonlinearity`, `Fine_Fit_Threshold`, the bad-fit filter with
   `Only_Positive` 1 and -1, `Replace_Bad_Fits`, `Aperture_Mean_Response`,
-  `Noise_Ceiling_Threshold`, `Seed_Fine_Fit` (as maps), the betas, the noise
-  ceiling row and `samsrf_normr2`. Not supported: `Smoothed_Coarse_Fit`,
-  vertex-wise HRF files and the pRF-from-CF analysis (`SeedRoi` in a pRF model).
+  `Noise_Ceiling_Threshold`, `Seed_Fine_Fit` (as maps), vertex-wise HRF maps
+  (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, with legacy `R/U` alias), the
+  betas, the noise ceiling row and `samsrf_normr2`. Not supported:
+  `Smoothed_Coarse_Fit` and the pRF-from-CF analysis (`SeedRoi` in a pRF
+  model).
 - **`rc`** (`samsrf_revcor_prf`): the convolved pixel regressors, the profile
   `[Y 1] \ X`, peak, `Fwhm`, `Beta`, `R^2`, `Allow_Negative_Peaks`, the convex
   hull (`Prf_Function = 0`, `Convex_Hull_Threshold`) and the 2D model fit
@@ -352,7 +359,9 @@ after `--runs` up to the next option is a run. The other options:
 | `--seed FILE`, `--template FILE` | Seed label and Benson template GIfTI; required by `cf`. |
 | `--surf DIR` | Reads `<hemisphere>.white` (for `Smoothing`) and `<hemisphere>.area` (for `cf`) from a FreeSurfer `surf` folder. `--white FILE` and `--area FILE` name them one by one. |
 | `--hemisphere NAME` | `lh`, `rh`, `bi` or `srf`. Inferred from matching FreeSurfer or BIDS names across runs, labels, template and anatomy. CF requires `lh` or `rh`; conflicting names are rejected. |
-| `--hrf FILE` | The subject HRF fit (`hrf_*.mat` holding `fP`) that the model's `Hrf` names, for `prf` and `rc`: `Hrf: "hrf_fit"` reads `hrf_fit.mat`. The kernel is `hrf.oldSchool(TR, fP)`, as the web app builds it, so the maps equal the app's. The command line refuses a file not named `hrf_*.mat`, a model whose `Hrf` names a fit without `--hrf`, `--hrf` with a model whose `Hrf` names none or another file, and `--hrf` with `cf`; a missing file, a file that is not a MAT file, and an `fP` that is missing or not four values stop the run before it reads the runs. It does not look for the file next to the model, and vertex-wise HRF maps (an `Hrf` naming any other file) stay refused. |
+| `--hrf FILE ...` | Either a subject HRF fit (`hrf_*.mat` holding `fP`, e.g. `Hrf: "hrf_fit"` reads `hrf_fit.mat`, kernel `hrf.oldSchool(TR, fP)`) or vertex-wise HRF parameter maps (`.zip`, `_lossless.bin`, `.gii` or 3D `.nii` holding `RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, accepting legacy `R/U`), for `prf` and `rc`. Refused for `cf`, and held strictly to `model.Hrf`. |
+| `--seed-maps FILE ...` | Prefit parameter maps (`.zip`, `_lossless.bin`, `.gii` or 3D `.nii`) for `Seed_Fine_Fit`; `prf` only (surface or volume). |
+| `--seed-map NAME=SPEC` | Override one `Seed_Fine_Fit` parameter (e.g. `Surround=Sigma*2`, `Delta=0.5`, `Theta=@lh_theta.gii`, or `Exponent=default`); repeatable, `prf` only. Intentional divergence from pinned MATLAB `samsrf_fit_prf.m`: under CSS + `Hrf: "Inf"`, the port accepts a complete `base + Exponent + 5 HRF` (`n + 6`) seed vector as supplied (MATLAB checks row count before adding HRF names and appends an extra exponent) and refuses ambiguous `n + 5` rows. |
 | `--no-normalise` | Keeps each run as it is (`samsrf_gii2srf` with normalisation off); default detrend and z-score. |
 | `--concatenate` | Concatenates the runs; default average, with the noise ceiling for two or more runs. |
 | `--shards N` | Splits the vertices over N worker threads, each with its own module. The maps do not depend on N. |

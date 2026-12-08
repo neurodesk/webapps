@@ -146,11 +146,31 @@ test('the writer and the reader refuse anything but the documented layout', () =
   magic[0] = 0x58;
   assert.throws(() => samsrf.readLossless(magic), /not a SamSrf lossless file/);
   const version = good.slice();
-  version[8] = 2;
-  assert.throws(() => samsrf.readLossless(version), /unsupported version 2/);
+  version[8] = 3;
+  assert.throws(() => samsrf.readLossless(version), /unsupported version 3/);
   const header = good.slice();
   header[12] += 1;
   assert.throws(() => samsrf.readLossless(header), /header length is invalid/);
+});
+
+test('lossless v2 round-trips vertex-wise HRF maps without altering v1 bytes when absent', () => {
+  const original = merged();
+  const v1 = samsrf.writeLossless(original, { precision: 'double' });
+  assert.equal(new DataView(v1.buffer, v1.byteOffset, v1.byteLength).getUint32(8, true), 1);
+  const vertexHrf = {
+    values: [...samsrf.VERTEX_HRF_PARAMS],
+    vertices: 5,
+    data: Float64Array.from(Array.from({ length: 25 }, (_, i) => (i % 5 === 0 ? 0 : 1 + i * 0.25))),
+  };
+  const v2 = samsrf.writeLossless(original, { precision: 'double', vertexHrf });
+  assert.equal(new DataView(v2.buffer, v2.byteOffset, v2.byteLength).getUint32(8, true), 2);
+  const read = samsrf.readLossless(v2);
+  assert.deepEqual(read.vertexHrf.values, vertexHrf.values);
+  assert.equal(read.vertexHrf.vertices, 5);
+  assert.deepEqual(bitsOf(read.vertexHrf.data), bitsOf(vertexHrf.data));
+  assert.deepEqual(bitsOf(read.maps.data), bitsOf(original.maps.data));
+  assert.deepEqual([...read.analysed], [...original.analysed]);
+  assert.deepEqual(samsrf.writeLossless(read, { precision: read.precision }), v2);
 });
 
 test('losslessName names the file beside the GIfTI maps', () => {

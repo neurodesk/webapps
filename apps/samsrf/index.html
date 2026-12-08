@@ -58,11 +58,19 @@
           </div>
           <div class="nd-field" id="hrfField">
             <label for="hrf">HRF
-              <span class="nd-info-icon" tabindex="0" aria-label="About the HRF">i<span class="nd-info-tooltip">To use a subject's HRF fit, drop its hrf_*.mat file (SamSrf's fP) or load a model JSON whose Hrf names it.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the HRF">i<span class="nd-info-tooltip">Choose a canonical HRF, fit a 5-parameter double-gamma HRF with the pRF, drop a subject hrf_*.mat fit, or supply vertex-wise HRF maps (RLat, ULat, RDisp, UDisp, AmpRat).</span></span>
             </label>
             <select id="hrf"></select>
           </div>
           <div id="subjectHrfField" hidden></div>
+          <div id="vertexHrfControl" class="nd-field" hidden>
+            <div id="vertexHrfField"></div>
+            <div class="nd-row">
+              <button id="useLastVertexHrf" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Use last results</button>
+              <button id="clearVertexHrf" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear HRF</button>
+            </div>
+            <p id="vertexHrfInfo" class="nd-file-info" hidden></p>
+          </div>
           <div class="nd-field">
             <label for="combine">Runs</label>
             <select id="combine">
@@ -71,6 +79,19 @@
             </select>
           </div>
           <label class="nd-check"><input id="normalise" type="checkbox" checked /> Detrend and z-score each run</label>
+          <details class="nd-sidebar-section" id="seedSection" data-analysis="prf">
+            <summary class="nd-section-title">Fine-fit seeds</summary>
+            <div class="nd-section-content">
+              <div id="seedMapsField"></div>
+              <div class="nd-row">
+                <button id="useLastSeedBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Use last results</button>
+                <button id="clearSeedBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear seeds</button>
+              </div>
+              <p id="seedSourceInfo" class="nd-file-info" hidden></p>
+              <div id="seedMappingRows" class="nd-field" hidden></div>
+              <div id="extraSeedField" hidden></div>
+            </div>
+          </details>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">

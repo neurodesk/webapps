@@ -356,7 +356,7 @@ class LosslessDownloads(Base):
             (write_lossless(real, labels, 'double', 'current', analysed=ROI[:-1]), 'analysed vertices'),
             (write_lossless(real, labels, 'double', 'current'), 'analysed vertices'),
             (b'SAMSRFLX' + struct.pack('<II', 1, 0), 'header is not JSON'),
-            (b'SAMSRFLX' + struct.pack('<II', 2, 0), 'unsupported lossless version 2'),
+            (b'SAMSRFLX' + struct.pack('<II', 3, 0), 'unsupported lossless version 3'),
         )
         for data, message in cases:
             with self.subTest(message=message):

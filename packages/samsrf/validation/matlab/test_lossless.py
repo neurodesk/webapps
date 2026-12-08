@@ -84,13 +84,25 @@ class Format(unittest.TestCase):
         length = struct.unpack_from('<I', data, 12)[0]
         cases = ((data[:-1], 'length does not match'), (data + b'\0', 'length does not match'),
                  (b'X' + data[1:], 'not a SamSrf lossless file'),
-                 (data[:8] + struct.pack('<I', 2) + data[12:], 'unsupported lossless version 2'),
+                 (data[:8] + struct.pack('<I', 3) + data[12:], 'unsupported lossless version 3'),
                  (data[:12] + struct.pack('<I', length + 1) + data[16:], 'header length is invalid'),
                  (data.replace(b'"precision":"double"', b'"precision":"triple"'), 'does not describe'))
         for damaged, message in cases:
             with self.subTest(message=message):
                 with self.assertRaisesRegex(Inventory, message):
                     lossless.read_lossless(damaged)
+
+    def test_v2_vertex_hrf_round_trips_and_refuses_malformed_headers(self):
+        real = numpy.array([[0.9, 0.8], [1.0, -1.0]], '<f8')
+        vh = numpy.array([[6.0, 5.5], [16.0, 15.0], [1.0, 1.1], [1.0, 1.2], [6.0, 5.0]], '<f8')
+        data = lossless.write_lossless(real, ['R^2', 'x0'], 'double', 'current', analysed=[0, 1], vertex_hrf=vh)
+        read = lossless.read_lossless(data)
+        self.assertEqual(read['vertexHrfValues'], ['RLat', 'ULat', 'RDisp', 'UDisp', 'AmpRat'])
+        self.assertEqual(read['vertexHrf'].tolist(), vh.tolist())
+        # Malformed v2 header with invalid row name or missing vertexHrf is refused.
+        bad = lossless.write_lossless(real, ['R^2', 'x0'], 'double', 'current', vertex_hrf_values=['A', 'B', 'C', 'D', 'E'], vertex_hrf=vh)
+        with self.assertRaisesRegex(Inventory, 'does not describe'):
+            lossless.read_lossless(bad)
 
     def test_a_header_the_package_reader_refuses_is_refused_here(self):
         data = package_bytes(self.CASE)

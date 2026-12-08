@@ -1,10 +1,11 @@
 // File helpers for Node. Importing this module loads the WebAssembly synchronously.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { isNiftiFile, isSubjectHrfFile, resolveHemisphere } from './inputs.js';
 import {
   RunAccumulator,
+  extractVertexHrfMaps,
   initSync,
   isGzipped,
   preprocessNiftiRuns,
@@ -15,8 +16,10 @@ import {
   readFreeSurferLabel,
   readFreeSurferSurface,
   readGiftiRun,
+  readMapSet,
   readNiftiMask,
   readOldSchoolHrf,
+  readSingleScalarMap,
   subjectHrfKernel,
 } from './index.js';
 
@@ -73,6 +76,109 @@ export function readNiftiMaskFile(path) {
 
 export function readLabelFile(path) {
   return fromFile(path, readFreeSurferLabel);
+}
+
+function decompressNiftiNode(bytes) {
+  return isGzipped(bytes) ? new Uint8Array(gunzipSync(bytes)) : bytes;
+}
+
+/**
+ * Minimal synchronous ZIP reader using `node:zlib.inflateRawSync` (stored method 0 and deflate
+ * method 8), keeping `@neurodesk/samsrf` free of runtime npm dependencies.
+ */
+export function unzipSyncNode(bytes) {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      const commentLen = view.getUint16(i + 20, true);
+      if (i + 22 + commentLen === buf.length) {
+        eocd = i;
+        break;
+      }
+    }
+  }
+  if (eocd < 0) throw new Error('missing ZIP end-of-central-directory record');
+  const entryCount = view.getUint16(eocd + 10, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw new Error('ZIP64 archives are not supported');
+  }
+  if (cdOffset + cdSize > eocd) {
+    throw new Error('truncated ZIP central directory');
+  }
+  const decoder = new TextDecoder('utf-8');
+  const files = {};
+  let cursor = cdOffset;
+  for (let i = 0; i < entryCount; i += 1) {
+    if (cursor + 46 > buf.length || view.getUint32(cursor, true) !== 0x02014b50) {
+      throw new Error('corrupt ZIP central directory entry');
+    }
+    const flags = view.getUint16(cursor + 8, true);
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const nameLen = view.getUint16(cursor + 28, true);
+    const extraLen = view.getUint16(cursor + 30, true);
+    const commentLen = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(buf.subarray(cursor + 46, cursor + 46 + nameLen));
+    cursor += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/')) continue;
+    if ((flags & 1) !== 0) throw new Error(`encrypted ZIP entry ${name} is not supported`);
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error(`ZIP64 entry ${name} is not supported`);
+    }
+    if (Object.hasOwn(files, name)) throw new Error(`duplicate ZIP entry ${name}`);
+    if (localOffset + 30 > buf.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+      throw new Error(`corrupt ZIP local header for ${name}`);
+    }
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > buf.length) throw new Error(`truncated ZIP entry ${name}`);
+    const payload = buf.subarray(dataStart, dataEnd);
+    if (method === 0) {
+      if (payload.length !== uncompressedSize) throw new Error(`ZIP entry ${name} size mismatch`);
+      files[name] = new Uint8Array(payload);
+    } else if (method === 8) {
+      const inflated = inflateRawSync(payload, { maxOutputLength: Math.max(1, uncompressedSize) });
+      if (inflated.length !== uncompressedSize) throw new Error(`ZIP entry ${name} uncompressed size mismatch`);
+      files[name] = new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength);
+    } else {
+      throw new Error(`unsupported ZIP compression method ${method} for ${name}`);
+    }
+  }
+  return files;
+}
+
+/** Reads a SamSrf map set (`.zip`, `_lossless.bin`, `.gii`, or `.nii`/`.nii.gz`) from file paths. */
+export async function readMapSetFiles(paths) {
+  const list = Array.isArray(paths) ? paths : [paths];
+  const entries = list.map((path) => {
+    const raw = readFileSync(path);
+    return { name: path, bytes: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) };
+  });
+  return readMapSet(entries, { decompressNifti: decompressNiftiNode, unzip: unzipSyncNode });
+}
+
+/** Reads a single scalar map file (or paired bilateral LH+RH GIfTIs) from file path(s). */
+export async function readSingleScalarMapFiles(paths) {
+  const list = Array.isArray(paths) ? paths : [paths];
+  const entries = list.map((path) => {
+    const raw = readFileSync(path);
+    return { name: path, bytes: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) };
+  });
+  return readSingleScalarMap(entries, { decompressNifti: decompressNiftiNode, unzip: unzipSyncNode });
+}
+
+/** Reads and validates the 5 canonical vertex-wise HRF maps from file path(s). */
+export async function readVertexHrfFiles(paths) {
+  return extractVertexHrfMaps(await readMapSetFiles(paths));
 }
 
 /** The four fP values of a subject's old-school HRF fit, a file named hrf_*.mat as SamSrf names it. */
@@ -224,15 +330,17 @@ export function readAnalysisInputs({
 
 /**
  * The `createJob` spec for `kind` on `readAnalysisInputs` output; `roi` overrides the ROI label. A subject
- * HRF fit becomes the kernel `hrf.oldSchool(TR, fP)`, as the web app builds it.
+ * HRF fit becomes the kernel `hrf.oldSchool(TR, fP)`, as the web app builds it; optional `seedFineFit`
+ * and `vertexHrf` map tables are passed through directly.
  */
-export function analysisSpec(inputs, kind, model, { roi = inputs.roi } = {}) {
+export function analysisSpec(inputs, kind, model, { roi = inputs.roi, seedFineFit = inputs.seedFineFit ?? null, vertexHrf = inputs.vertexHrf ?? null } = {}) {
   const text = typeof model === 'string' ? model : JSON.stringify(model);
   return {
     kind,
     model: text,
     apertures: inputs.apertures ?? undefined,
-    hrf: inputs.subjectHrf ? subjectHrfKernel(JSON.parse(text), inputs.subjectHrf) : undefined,
+    hrf: !vertexHrf && inputs.subjectHrf ? subjectHrfKernel(JSON.parse(text), inputs.subjectHrf) : undefined,
+    vertexHrf: vertexHrf ?? undefined,
     data: inputs.data,
     roi,
     noiseCeiling: inputs.noiseCeiling,
@@ -240,6 +348,7 @@ export function analysisSpec(inputs, kind, model, { roi = inputs.roi } = {}) {
     seed: inputs.seed && inputs.template ? { vertices: inputs.seed, template: inputs.template } : null,
     surface: inputs.surface,
     area: inputs.area,
+    seedFineFit: seedFineFit ?? undefined,
     totalVertices: inputs.totalVertices,
   };
 }

@@ -100,7 +100,8 @@ test("a custom HRF kernel is not displayed as the de Haas preset", () => {
 test("an Hrf of hrf_* names a subject HRF fit, which follows the file given for it", () => {
   assert.equal(hrfValue("hrf_custom"), "subject");
   assert.equal(hrfValue("HRF_custom"), "subject");
-  assert.equal(hrfValue("lh_hrf_fits"), "custom", "SamSrf reads other names as vertex-wise HRF maps");
+  assert.equal(hrfValue("lh_hrf_fits"), "vertex", "SamSrf reads other names as vertex-wise HRF maps");
+  assert.equal(hrfValue(hrfModel("vertex")), "vertex");
   const given = { apertures: { name: "aps_Bars.mat" }, subjectHrf: { name: "hrf_sub01.mat" } };
   for (const analysis of ["prf", "rc"]) {
     assert.equal(withInputNames({ Name: "pRF", Hrf: "hrf_custom" }, analysis, given).Hrf, "hrf_sub01");

@@ -66,6 +66,28 @@
           "minimum": 0,
           "maximum": 1
         },
+        "vertexHrf": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": [
+            "zip",
+            "bin",
+            "gii"
+          ],
+          "description": "Optional vertex-wise HRF parameter maps (.zip, _lossless.bin or .gii holding RLat, ULat, RDisp, UDisp, AmpRat)",
+          "minimum": 0
+        },
+        "seedMaps": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": [
+            "zip",
+            "bin",
+            "gii"
+          ],
+          "description": "Optional prefit parameter maps (.zip, _lossless.bin or .gii) for Seed_Fine_Fit",
+          "minimum": 0
+        },
         "model": {
           "source": "files",
           "type": "neuro:model",
@@ -109,9 +131,18 @@
             "0",
             "[]",
             "1",
-            "Inf"
+            "Inf",
+            "vertex"
           ],
-          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1) or fitted (Inf)"
+          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1), fitted (Inf) or vertex-wise maps (vertex)"
+        },
+        "seedMap": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Parameter seed mapping rule (NAME=SPEC, e.g. Surround=Sigma*2, Delta=0.5, or Exponent=default)"
+          },
+          "description": "Optional Seed_Fine_Fit parameter overrides (NAME=SPEC, e.g. Surround=Sigma*2 or Delta=0.5)"
         },
         "normalise": {
           "type": "boolean",
@@ -197,6 +228,28 @@
           "minimum": 0,
           "maximum": 1
         },
+        "vertexHrf": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "zip",
+            "bin",
+            "nifti"
+          ],
+          "description": "Optional voxel-wise HRF parameter maps (.zip, _lossless.bin or 3D NIfTI holding RLat, ULat, RDisp, UDisp, AmpRat)",
+          "minimum": 0
+        },
+        "seedMaps": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "zip",
+            "bin",
+            "nifti"
+          ],
+          "description": "Optional prefit parameter maps (.zip, _lossless.bin or 3D NIfTI) for Seed_Fine_Fit",
+          "minimum": 0
+        },
         "model": {
           "source": "files",
           "type": "neuro:model",
@@ -240,9 +293,18 @@
             "0",
             "[]",
             "1",
-            "Inf"
+            "Inf",
+            "vertex"
           ],
-          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1) or fitted (Inf)"
+          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1), fitted (Inf) or voxel-wise maps (vertex)"
+        },
+        "seedMap": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Parameter seed mapping rule (NAME=SPEC, e.g. Surround=Sigma*2, Delta=0.5, or Exponent=default)"
+          },
+          "description": "Optional Seed_Fine_Fit parameter overrides (NAME=SPEC, e.g. Surround=Sigma*2 or Delta=0.5)"
         },
         "normalise": {
           "type": "boolean",
@@ -343,6 +405,17 @@
           "minimum": 0,
           "maximum": 1
         },
+        "vertexHrf": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": [
+            "zip",
+            "bin",
+            "gii"
+          ],
+          "description": "Optional vertex-wise HRF parameter maps (.zip, _lossless.bin or .gii holding RLat, ULat, RDisp, UDisp, AmpRat)",
+          "minimum": 0
+        },
         "model": {
           "source": "files",
           "type": "neuro:model",
@@ -379,9 +452,10 @@
             "0",
             "[]",
             "1",
-            "Inf"
+            "Inf",
+            "vertex"
           ],
-          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1) or fitted (Inf)"
+          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1), fitted (Inf) or vertex-wise maps (vertex)"
         },
         "normalise": {
           "type": "boolean",
@@ -467,6 +541,17 @@
           "minimum": 0,
           "maximum": 1
         },
+        "vertexHrf": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "zip",
+            "bin",
+            "nifti"
+          ],
+          "description": "Optional voxel-wise HRF parameter maps (.zip, _lossless.bin or 3D NIfTI holding RLat, ULat, RDisp, UDisp, AmpRat)",
+          "minimum": 0
+        },
         "model": {
           "source": "files",
           "type": "neuro:model",
@@ -503,9 +588,10 @@
             "0",
             "[]",
             "1",
-            "Inf"
+            "Inf",
+            "vertex"
           ],
-          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1) or fitted (Inf)"
+          "description": "HRF: SPM canonical (0), de Haas canonical ([]), none (1), fitted (Inf) or voxel-wise maps (vertex)"
         },
         "normalise": {
           "type": "boolean",

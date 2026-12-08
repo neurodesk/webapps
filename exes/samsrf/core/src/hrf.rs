@@ -135,7 +135,8 @@ pub enum ErrfunHrf {
 }
 
 /// An HRF ready for the analyses: resolved from the model spec and the TR. File-backed
-/// specs are resolved by the caller (it owns file access) and passed in as `Vector`.
+/// specs are resolved by the caller (it owns file access) and passed in as `Kernel` or
+/// `VertexWise`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolvedHrf {
     Kernel(Vec<f64>),
@@ -143,6 +144,91 @@ pub enum ResolvedHrf {
     None,
     /// `Hrf = Inf`
     Fit,
+    /// Per-vertex double-gamma HRF parameters `[RLat, ULat, RDisp, UDisp, AmpRat]`
+    /// (`samsrf_extract_hrf_fits`).
+    VertexWise(VertexHrf),
+}
+
+/// The five HRF parameters `samsrf_extract_hrf_fits` extracts per vertex (with `R/U` accepted as
+/// legacy alias for `AmpRat`).
+pub const VERTEX_HRF_PARAMS: [&str; 5] = ["RLat", "ULat", "RDisp", "UDisp", "AmpRat"];
+
+/// Per-vertex double-gamma HRF parameters stored in full-space vertex order (`maps.vertices`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VertexHrf {
+    rows: [usize; 5],
+    maps: crate::mapset::Maps,
+}
+
+impl VertexHrf {
+    /// Extracts the five HRF parameter rows (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat` or `R/U`)
+    /// case-insensitively from `maps`, requiring every row to be present and unambiguous.
+    pub fn from_maps(maps: crate::mapset::Maps) -> Result<Self> {
+        let mut indices: [Option<usize>; 5] = [None; 5];
+        for (idx, name) in maps.values.iter().enumerate() {
+            let slot = if name.eq_ignore_ascii_case("RLat") {
+                Some(0)
+            } else if name.eq_ignore_ascii_case("ULat") {
+                Some(1)
+            } else if name.eq_ignore_ascii_case("RDisp") {
+                Some(2)
+            } else if name.eq_ignore_ascii_case("UDisp") {
+                Some(3)
+            } else if name.eq_ignore_ascii_case("AmpRat") || name.eq_ignore_ascii_case("R/U") {
+                Some(4)
+            } else {
+                None
+            };
+            if let Some(slot) = slot {
+                if indices[slot].is_some() {
+                    return Err(Error::Model(format!("Duplicate vertex-wise HRF parameter row: {}", VERTEX_HRF_PARAMS[slot])));
+                }
+                indices[slot] = Some(idx);
+            }
+        }
+        if indices.iter().all(Option::is_none) {
+            return Err(Error::Model("This data file does not contain HRF fits!".into()));
+        }
+        let missing: Vec<&str> = VERTEX_HRF_PARAMS
+            .iter()
+            .enumerate()
+            .filter_map(|(i, name)| indices[i].is_none().then_some(*name))
+            .collect();
+        if !missing.is_empty() {
+            return Err(Error::Model(format!("Vertex-wise HRF maps are missing required rows: {}", missing.join(", "))));
+        }
+        Ok(Self {
+            rows: [
+                indices[0].unwrap(),
+                indices[1].unwrap(),
+                indices[2].unwrap(),
+                indices[3].unwrap(),
+                indices[4].unwrap(),
+            ],
+            maps,
+        })
+    }
+
+    pub fn vertices(&self) -> usize {
+        self.maps.vertices
+    }
+
+    pub fn params_at(&self, vertex: usize) -> [f64; 5] {
+        [
+            self.maps.row(self.rows[0])[vertex],
+            self.maps.row(self.rows[1])[vertex],
+            self.maps.row(self.rows[2])[vertex],
+            self.maps.row(self.rows[3])[vertex],
+            self.maps.row(self.rows[4])[vertex],
+        ]
+    }
+
+    /// `samsrf_doublegamma(tr, [RLat, ULat, RDisp, UDisp, AmpRat])` for `vertex`.
+    /// Zero/unfitted parameters propagate NaN identically to upstream `samsrf_extract_hrf_fits`.
+    pub fn kernel_at(&self, tr: f64, vertex: usize) -> Vec<f64> {
+        let params = self.params_at(vertex);
+        doublegamma(tr, &params)
+    }
 }
 
 /// Resolves the specs that need no file: canonical, de Haas, none, fit and vectors.

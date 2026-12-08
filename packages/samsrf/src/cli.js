@@ -5,27 +5,35 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { isNiftiFile, isSubjectHrf, isSubjectHrfFile, resolveHemisphere, subjectHrfName } from './inputs.js';
+import { isNiftiFile, isSubjectHrf, isSubjectHrfFile, isVertexHrf, resolveHemisphere, subjectHrfName } from './inputs.js';
 export { hemisphereOf } from './inputs.js';
 import {
   Apertures,
   analysisSpec,
+  autoSeedMapping,
   buildAnalysisProvenance,
   buildMapFiles,
+  buildSeedMatrix,
   createJob,
   exportGiis,
   exportNiis,
   exportConvention,
+  fineParamNames,
   inputRecord,
   losslessName,
   modelFileName,
+  parseSeedMapSpec,
   predictTimecourse,
   prfProfile,
   provenanceFileName,
   readAnalysisInputs,
+  readMapSetFiles,
+  readSingleScalarMapFiles,
+  readVertexHrfFiles,
   runJob,
   serializeModelJson,
   shardRanges,
+  validateMapSetGeometry,
   version as coreVersion,
   writeLossless,
 } from './node.js';
@@ -65,8 +73,14 @@ Inputs:
   --area FILE            Vertex areas (lh.area), for cf
   --hemisphere NAME      Hemisphere (lh, rh, bi, srf or vol); inferred from input
                          names/format when omitted (vol for NIfTI runs)
-  --hrf FILE             Subject HRF fit (hrf_*.mat holding fP) that the model's
-                         Hrf names, e.g. Hrf "hrf_fit" reads hrf_fit.mat; prf and rc
+  --hrf FILE ...         Subject HRF fit (hrf_*.mat holding fP) or vertex-wise HRF
+                         maps (.zip, _lossless.bin, .gii or .nii holding RLat, ULat,
+                         RDisp, UDisp, AmpRat); prf and rc
+  --seed-maps FILE ...   Prefit parameter maps (.zip, _lossless.bin, .gii or .nii)
+                         for Seed_Fine_Fit; prf only (surface or volume)
+  --seed-map NAME=SPEC   Override one Seed_Fine_Fit parameter (for example
+                         Surround=Sigma*2, Delta=0.5, Theta=@lh_theta.gii, or
+                         Exponent=default); repeatable, prf only
 
 Preprocessing (samsrf_gii2srf / samsrf_vol2mat):
   --no-normalise         Keep the raw time series (SamSrf -norm off); default
@@ -94,28 +108,49 @@ const OPTIONS = {
   white: { type: 'string' },
   area: { type: 'string' },
   hemisphere: { type: 'string' },
-  hrf: { type: 'string' },
+  hrf: { type: 'string', multiple: true },
+  'seed-maps': { type: 'string', multiple: true },
+  'seed-map': { type: 'string', multiple: true },
   'no-normalise': { type: 'boolean' },
   concatenate: { type: 'boolean' },
   shards: { type: 'string' },
   'cache-dir': { type: 'string' },
 };
 
+function isMapFilePath(path) {
+  const lower = String(path ?? '').split(/[\\/]/).pop().toLowerCase();
+  return lower.endsWith('.zip')
+    || lower.endsWith('_lossless.bin')
+    || lower.endsWith('_provenance.json')
+    || lower.endsWith('.gii')
+    || lower.endsWith('.nii')
+    || lower.endsWith('.nii.gz');
+}
+
 /**
- * Parses the arguments after the executable. File names that follow --runs belong to it up to the next
- * option, so `--runs lh_uBars*.gii` works. Returns { command, ... }; throws on any usage error.
+ * Parses the arguments after the executable. File names that follow --runs, --hrf or --seed-maps
+ * belong to that option up to the next option, so `--runs lh_uBars*.gii` works.
+ * Returns { command, ... }; throws on any usage error.
  */
 export function parseCommandLine(argv) {
   const { values, tokens } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, tokens: true, strict: true });
   const positionals = [];
   const runs = [];
+  const hrfFiles = [];
+  const seedMaps = [];
+  const seedMapSpecs = [];
   let previous = null;
   for (const token of tokens) {
     if (token.kind === 'option') {
       previous = token.name;
       if (token.name === 'runs') runs.push(token.value);
+      else if (token.name === 'hrf') hrfFiles.push(token.value);
+      else if (token.name === 'seed-maps') seedMaps.push(token.value);
+      else if (token.name === 'seed-map') seedMapSpecs.push(token.value);
     } else if (token.kind === 'positional') {
       if (previous === 'runs') runs.push(token.value);
+      else if (previous === 'hrf' && isMapFilePath(token.value) && !(hrfFiles.length === 1 && isSubjectHrfFile(hrfFiles[0]))) hrfFiles.push(token.value);
+      else if (previous === 'seed-maps' && isMapFilePath(token.value)) seedMaps.push(token.value);
       else positionals.push(token.value);
     } else {
       previous = null;
@@ -126,7 +161,7 @@ export function parseCommandLine(argv) {
   const [command] = positionals;
   if (values['cache-dir'] !== undefined && command !== 'download-models') throw new Error('--cache-dir only applies to download-models.');
   if (command === 'self-check' || command === 'download-models') {
-    if (positionals.length !== 1 || runs.length) throw new Error(`${command} does not accept arguments.`);
+    if (positionals.length !== 1 || runs.length || hrfFiles.length || seedMaps.length || seedMapSpecs.length) throw new Error(`${command} does not accept arguments.`);
     return { command, cacheDir: values['cache-dir'] ?? null };
   }
   if (command === undefined) throw new Error('Give an analysis (prf, rc or cf), a model file and an output directory. Use --help for options.');
@@ -135,8 +170,23 @@ export function parseCommandLine(argv) {
   if (runs.length === 0) throw new Error('Give the functional runs with --runs.');
   if (command !== 'cf' && values.apertures === undefined) throw new Error(`${command} needs --apertures.`);
   if (command === 'cf' && (values.seed === undefined || values.template === undefined)) throw new Error('cf needs --seed and --template.');
-  if (command === 'cf' && values.hrf !== undefined) throw new Error('--hrf applies to prf and rc: connective fields have no HRF.');
-  if (values.hrf !== undefined && !isSubjectHrfFile(values.hrf)) throw new Error(`${values.hrf}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
+  if (command === 'cf' && hrfFiles.length > 0) throw new Error('--hrf applies to prf and rc: connective fields have no HRF.');
+  if (command !== 'prf' && (seedMaps.length > 0 || seedMapSpecs.length > 0)) throw new Error('--seed-maps and --seed-map apply only to prf.');
+  for (const spec of seedMapSpecs) parseSeedMapSpec(spec);
+
+  let subjectHrf = null;
+  let vertexHrf = [];
+  if (hrfFiles.length > 0) {
+    const allMaps = hrfFiles.every(isMapFilePath);
+    if (hrfFiles.length === 1 && isSubjectHrfFile(hrfFiles[0])) {
+      subjectHrf = hrfFiles[0];
+    } else if (allMaps) {
+      vertexHrf = hrfFiles;
+    } else {
+      const bad = hrfFiles.find((file) => !isSubjectHrfFile(file) && !isMapFilePath(file)) ?? hrfFiles[0];
+      throw new Error(`${bad}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
+    }
+  }
   if (values.surf !== undefined && (values.white !== undefined || values.area !== undefined)) throw new Error('Give either --surf or --white and --area, not both.');
   if (values.hemisphere && !/^[A-Za-z0-9_-]+$/.test(values.hemisphere)) throw new Error(`--hemisphere must be a plain name such as lh or rh, not ${JSON.stringify(values.hemisphere)}.`);
   const niftiCount = runs.filter(isNiftiFile).length;
@@ -168,10 +218,13 @@ export function parseCommandLine(argv) {
     roi: values.roi ?? null,
     apertures: values.apertures ?? null,
     seed: values.seed ?? null,
+    seedMaps,
+    seedMapSpecs,
     template: values.template ?? null,
     white: values.surf === undefined ? values.white ?? null : join(values.surf, `${hemisphere}.white`),
     area: values.surf === undefined ? values.area ?? null : join(values.surf, `${hemisphere}.area`),
-    subjectHrf: values.hrf ?? null,
+    subjectHrf,
+    vertexHrf,
     hemisphere,
     normalise: values['no-normalise'] ? 'none' : 'zscore',
     combine: values.concatenate ? 'concatenate' : 'average',
@@ -190,12 +243,16 @@ function readModel(path) {
   }
 }
 
-// SamSrf loads the fit an hrf_* Hrf names; the command line takes it from --hrf and holds the two to each other.
-function checkSubjectHrf(path, model, subjectHrf) {
-  const named = isSubjectHrf(model.Hrf);
-  if (named && subjectHrf === null) throw new Error(`${path}: Hrf ${model.Hrf} names a subject HRF fit: give it with --hrf ${model.Hrf}.mat.`);
-  if (!named && subjectHrf !== null) throw new Error(`${path}: --hrf gives a subject HRF fit, but the model's Hrf is ${JSON.stringify(model.Hrf ?? null)}: set Hrf to "${subjectHrfName(subjectHrf)}" to use it.`);
-  if (named && model.Hrf !== subjectHrfName(subjectHrf)) throw new Error(`${path}: Hrf ${model.Hrf} names ${model.Hrf}.mat, but --hrf gives ${subjectHrfName(subjectHrf)}.mat.`);
+// SamSrf loads the fit an hrf_* or vertex-wise Hrf names; the command line holds model.Hrf and --hrf to each other.
+function checkHrf(path, model, subjectHrf, vertexHrf) {
+  const namedSubject = isSubjectHrf(model.Hrf);
+  const namedVertex = isVertexHrf(model.Hrf);
+  const hasVertex = Array.isArray(vertexHrf) && vertexHrf.length > 0;
+  if (namedSubject && subjectHrf === null) throw new Error(`${path}: Hrf ${model.Hrf} names a subject HRF fit: give it with --hrf ${model.Hrf}.mat.`);
+  if (!namedSubject && subjectHrf !== null) throw new Error(`${path}: --hrf gives a subject HRF fit, but the model's Hrf is ${JSON.stringify(model.Hrf ?? null)}: set Hrf to "${subjectHrfName(subjectHrf)}" to use it.`);
+  if (namedSubject && model.Hrf !== subjectHrfName(subjectHrf)) throw new Error(`${path}: Hrf ${model.Hrf} names ${model.Hrf}.mat, but --hrf gives ${subjectHrfName(subjectHrf)}.mat.`);
+  if (namedVertex && !hasVertex) throw new Error(`${path}: Hrf ${model.Hrf} names vertex-wise HRF maps: give them with --hrf <maps>.`);
+  if (!namedVertex && hasVertex) throw new Error(`${path}: --hrf gives vertex-wise HRF maps, but the model's Hrf is ${JSON.stringify(model.Hrf ?? null)}: set Hrf to a map name (not hrf_*) to use them.`);
 }
 
 // Checked before the analysis and created after it, so a failed run leaves nothing behind.
@@ -231,18 +288,34 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
   const started = performance.now();
   const model = readModel(options.model);
   const convention = exportConvention(model.json.Export_Convention);
-  if (options.kind !== 'cf') checkSubjectHrf(options.model, model.json, options.subjectHrf ?? null);
+  const vertexHrfPaths = options.vertexHrf ?? [];
+  const seedMapPaths = options.seedMaps ?? [];
+  const seedMapSpecs = options.seedMapSpecs ?? [];
+  if (options.kind !== 'cf') checkHrf(options.model, model.json, options.subjectHrf ?? null, vertexHrfPaths);
+  if (options.kind === 'prf' && typeof model.json.Seed_Fine_Fit === 'string' && model.json.Seed_Fine_Fit.trim() !== '' && seedMapPaths.length === 0 && seedMapSpecs.length === 0) {
+    throw new Error(`${options.model}: Seed_Fine_Fit names ${model.json.Seed_Fine_Fit}, but no --seed-maps or --seed-map options were given.`);
+  }
   checkOutput(options.output);
   log(`Reading and preprocessing ${options.runs.length} run${options.runs.length === 1 ? '' : 's'}`);
   const useWhite = options.kind === 'cf' && Number(model.json.Smoothing) > 0;
   const activeWhite = useWhite ? options.white : null;
   const activeArea = options.kind === 'cf' ? options.area : null;
+  const parsedSeedOverrides = seedMapSpecs.map(parseSeedMapSpec);
+  const extraSeedPaths = parsedSeedOverrides
+    .filter(({ entry }) => entry.mode === 'file')
+    .map(({ entry }) => entry.path);
   const inputFiles = [
     ...options.runs.map((path) => ['run', path]),
     ['roi', options.roi],
     ...(options.kind === 'cf'
       ? [['seed', options.seed], ['template', options.template], ['area', activeArea], ['white', activeWhite]]
-      : [['apertures', options.apertures], ['subjectHrf', options.subjectHrf ?? null]]),
+      : [
+        ['apertures', options.apertures],
+        ['subjectHrf', options.subjectHrf ?? null],
+        ...vertexHrfPaths.map((path) => ['vertexHrf', path]),
+        ...seedMapPaths.map((path) => ['seedMap', path]),
+        ...extraSeedPaths.map((path) => ['seedExtraMap', path]),
+      ]),
   ].filter(([, path]) => path !== null);
   const inputs = readAnalysisInputs({
     ...options,
@@ -251,12 +324,54 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
     precision: model.json.Data_Precision === 'single' ? 'single' : 'double',
     arithmeticReference: model.json.Arithmetic_Reference,
   });
+  const targetGeometry = {
+    space: inputs.space,
+    vertices: inputs.totalVertices,
+    hemisphere: options.hemisphere,
+    volume: inputs.volume,
+  };
+  let vertexHrf = null;
+  let vertexHrfMeta = null;
+  if (vertexHrfPaths.length > 0) {
+    vertexHrf = await readVertexHrfFiles(vertexHrfPaths);
+    validateMapSetGeometry(vertexHrf, targetGeometry, 'Vertex-wise HRF maps');
+    vertexHrfMeta = { label: vertexHrf.label, files: vertexHrfPaths.map((p) => p.split(/[\\/]/).pop()), rows: vertexHrf.values };
+  }
+  let seedFineFit = null;
+  let seedFineFitMeta = null;
+  if (seedMapPaths.length > 0 || parsedSeedOverrides.length > 0) {
+    const seedMapSet = seedMapPaths.length > 0 ? await readMapSetFiles(seedMapPaths) : null;
+    if (seedMapSet) validateMapSetGeometry(seedMapSet, targetGeometry, 'Seed maps');
+    const extraMaps = new Map();
+    for (const path of extraSeedPaths) {
+      if (!extraMaps.has(path)) {
+        const single = await readSingleScalarMapFiles(path);
+        validateMapSetGeometry(single, targetGeometry, `Seed map ${path}`);
+        extraMaps.set(path, single);
+      }
+    }
+    const validParams = new Set(fineParamNames(model.json).all);
+    const mapping = autoSeedMapping(model.json, seedMapSet?.values ?? []);
+    for (const { param, entry } of parsedSeedOverrides) {
+      if (!validParams.has(param)) {
+        throw new Error(`--seed-map ${param}: unknown parameter for ${model.json.Name ?? 'model'} (expected one of ${[...validParams].join(', ')}).`);
+      }
+      mapping[param] = entry;
+    }
+    seedFineFit = buildSeedMatrix(model.json, seedMapSet, mapping, { extraMaps, target: targetGeometry });
+    seedFineFitMeta = {
+      source: seedMapSet?.label ?? null,
+      files: [...seedMapPaths, ...extraSeedPaths].map((p) => p.split(/[\\/]/).pop()),
+      rows: seedFineFit.values,
+      mapping,
+    };
+  }
   // Hashed beside the read, not after the fit, so a file replaced during a long run cannot be the one named.
   const inputHashes = inputFiles.map(([role, path]) => {
     const bytes = readFileSync(path);
     return inputRecord({ role, name: path.split(/[\\/]/).pop(), bytes: bytes.byteLength, path, sha256: sha256(bytes) });
   });
-  const spec = analysisSpec(inputs, options.kind, model.text);
+  const spec = analysisSpec(inputs, options.kind, model.text, { seedFineFit, vertexHrf });
   log(options.kind === 'prf' ? 'Generating the search space' : `Preparing the ${options.kind} analysis`);
   let job;
   try {
@@ -282,7 +397,7 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
     const files = isVolume
       ? exportNiis(merged.maps, prefix, inputs.volume, null, convention)
       : exportGiis(merged.maps, prefix, null, convention);
-    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision, volume: inputs.volume }) };
+    const lossless = { name: losslessName(prefix), bytes: writeLossless(merged, { precision, volume: inputs.volume, vertexHrf }) };
     const modelName = modelFileName(prefix);
     const modelBytes = new TextEncoder().encode(serializeModelJson(model.json));
     mkdirSync(options.output, { recursive: true });
@@ -310,6 +425,8 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
       outputs: files.map(({ name }) => name),
       lossless: { file: lossless.name, sha256: sha256(lossless.bytes) },
       subjectHrf,
+      vertexHrf: vertexHrfMeta,
+      seedFineFit: seedFineFitMeta,
       space: isVolume ? 'volume' : null,
       volume: inputs.volume,
       wallTimeSeconds: Number(((performance.now() - started) / 1000).toFixed(1)),

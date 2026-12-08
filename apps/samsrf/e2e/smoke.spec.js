@@ -681,9 +681,10 @@ test("a subject HRF fit must be named hrf_*.mat; a malformed fit or a vertex-wis
   await expect(page.locator("#statusText")).toHaveClass(/error/);
   await expect(page.locator("#downloadAll")).toBeDisabled();
   await setHrf("lh_hrf_fits");
-  await expect(page.locator("#hrf")).toHaveValue("custom");
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toHaveText("model: Hrf lh_hrf_fits is a vertex-wise HRF fit map: the caller must load it", { timeout: 300000 });
+  await expect(page.locator("#hrf")).toHaveValue("vertex");
+  await expect(page.locator("#vertexHrfControl")).toBeVisible();
+  await expect(page.locator("#runHint")).toHaveText("Needs vertex-wise HRF maps");
+  await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#downloadAll")).toBeDisabled();
 });
 

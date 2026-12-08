@@ -37,12 +37,25 @@ export function compareRunNames(a, b) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
 
+/** Whether a model's Hrf requests concurrent 5-parameter HRF fitting ("Inf", "Infinity", any case, or Infinity). */
+export function isFitHrf(hrf) {
+  if (hrf === Infinity) return true;
+  if (typeof hrf !== 'string') return false;
+  return /^inf(?:inity)?$/i.test(hrf.trim());
+}
+
 /**
  * SamSrf reads an Hrf that starts with hrf_ (any case, as the engine's model parser does) as the name
- * of a subject's old-school HRF fit, hrf_*.mat holding fP; any other name is a vertex-wise HRF map.
+ * of a subject's old-school HRF fit, hrf_*.mat holding fP; any other non-empty string (except Inf/Infinity)
+ * is a vertex-wise HRF map.
  */
 export function isSubjectHrf(hrf) {
   return typeof hrf === 'string' && /^hrf_/i.test(hrf);
+}
+
+/** Whether a model's Hrf field names a vertex-wise HRF fit map (non-empty string, neither hrf_* nor Inf/Infinity). */
+export function isVertexHrf(hrf) {
+  return typeof hrf === 'string' && hrf.trim() !== '' && !isFitHrf(hrf) && !isSubjectHrf(hrf);
 }
 
 /** Whether a file name (or path) is a subject HRF fit: hrf_*.mat. */

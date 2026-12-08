@@ -4,15 +4,15 @@
 //! (`fminsearch` or `samsrf_hookejeeves` on `prf_errfun`), SamSrf's bad-fit filter and
 //! the GLM betas. `merge` appends the noise ceiling and `samsrf_normr2`.
 //!
-//! Not supported (the job refuses them): `Smoothed_Coarse_Fit`, vertex-wise HRF files
-//! and the pRF-from-CF analysis (`SeedRoi` in a pRF model).
+//! Not supported (the job refuses them): `Smoothed_Coarse_Fit` and the pRF-from-CF
+//! analysis (`SeedRoi` in a pRF model).
 
 use crate::apertures::Apertures;
 use crate::css;
 use num_complex::Complex64;
 use crate::error::{Error, Result};
 use crate::expr::Value;
-use crate::hrf::{self, ErrfunHrf, ResolvedHrf};
+use crate::hrf::{self, ErrfunHrf, ResolvedHrf, VertexHrf};
 use crate::model::{FineFit, PrfModel};
 use crate::optim::{self, FminsearchOptions};
 use crate::precision::{self, Precision};
@@ -34,6 +34,9 @@ pub struct Prepared {
     /// The kernel the coarse fit convolves with (`[1]` for `Hrf = 1`).
     pub coarse_hrf: Vec<f64>,
     pub fitting_hrf: bool,
+    /// Optional per-vertex HRF parameters used in the fine fit and final GLM beta step
+    /// (`samsrf_fit_prf` lines 273–276, 442–447, 557–559).
+    pub vertex_hrf: Option<VertexHrf>,
     /// The search space, or `None` when the fine fit is seeded.
     pub search: Option<SearchSpace>,
     /// Convolved predictions, centred and scaled to unit norm, one per grid point
@@ -61,10 +64,16 @@ impl Prepared {
             return Err(Error::Shape("Mismatch between length of apertures and data!".into()));
         }
         let fitting_hrf = matches!(hrf, ResolvedHrf::Fit);
-        let coarse_hrf = match hrf {
-            ResolvedHrf::Kernel(kernel) => kernel.clone(),
-            ResolvedHrf::None => vec![1.0],
-            ResolvedHrf::Fit => hrf::spm_canonical(model.tr),
+        let (coarse_hrf, vertex_hrf) = match hrf {
+            ResolvedHrf::Kernel(kernel) => (kernel.clone(), None),
+            ResolvedHrf::None => (vec![1.0], None),
+            ResolvedHrf::Fit => (hrf::spm_canonical(model.tr), None),
+            // Upstream samsrf_fit_prf.m:276 uses SPM canonical for coarse fit and only assigns
+            // HrfFits for fine fitting (Coarse_Fit_Only leaves coarse_hrf = SPM canonical).
+            ResolvedHrf::VertexWise(vh) => (
+                hrf::spm_canonical(model.tr),
+                if model.coarse_fit_only { None } else { Some(vh.clone()) },
+            ),
         };
         let mut xy_points = apertures.scaled_xy(model.scaling_factor);
         if model.aperture_mean_response {
@@ -130,6 +139,7 @@ impl Prepared {
             xy_points,
             coarse_hrf,
             fitting_hrf,
+            vertex_hrf,
             search,
             normalised,
             volumes,
@@ -221,6 +231,10 @@ impl Prepared {
     /// R^2, Beta and Baseline with their imaginary parts in `Srf.Data`; every other
     /// fit's rows are real.
     pub fn fit_vertex(&self, y: &[f64], pimg: &[f64], rimg: f64, coarse_prediction: Option<&[f64]>) -> Result<Vec<Complex64>> {
+        self.fit_vertex_at(y, pimg, rimg, coarse_prediction, 0)
+    }
+
+    pub fn fit_vertex_at(&self, y: &[f64], pimg: &[f64], rimg: f64, coarse_prediction: Option<&[f64]>, vertex: usize) -> Result<Vec<Complex64>> {
         let model = &self.model;
         if model.coarse_fit_only {
             let (beta, baseline) = match coarse_prediction {
@@ -234,16 +248,26 @@ impl Prepared {
             return Ok(row.into_iter().map(|value| Complex64::new(value, 0.0)).collect());
         }
         let mut seeds = pimg.to_vec();
-        if model.compressive_nonlinearity && seeds.len() < self.fine_names.len() {
-            seeds.push(1.0);
-        }
-        if self.fitting_hrf && seeds.len() < self.fine_names.len() {
-            seeds.extend_from_slice(&HRF_SEEDS);
+        let base_len = model.param_names.len();
+        if seeds.len() != self.fine_names.len() {
+            if model.compressive_nonlinearity && seeds.len() == base_len {
+                seeds.push(1.0);
+            }
+            if self.fitting_hrf && seeds.len() == self.fine_names.len().saturating_sub(HRF_SEEDS.len()) {
+                seeds.extend_from_slice(&HRF_SEEDS);
+            }
         }
         if seeds.len() != self.fine_names.len() {
             return Err(Error::Shape(format!("{} seed parameters for {} fitted parameters", seeds.len(), self.fine_names.len())));
         }
-        let errfun_hrf = if self.fitting_hrf { ErrfunHrf::Fit { tr: model.tr } } else { ErrfunHrf::Kernel(self.coarse_hrf.clone()) };
+        let fine_kernel = self.vertex_hrf.as_ref().map(|vh| vh.kernel_at(model.tr, vertex));
+        let errfun_hrf = if self.fitting_hrf {
+            ErrfunHrf::Fit { tr: model.tr }
+        } else if let Some(kernel) = &fine_kernel {
+            ErrfunHrf::Kernel(kernel.clone())
+        } else {
+            ErrfunHrf::Kernel(self.coarse_hrf.clone())
+        };
         let (mut fp, mut fr) = if rimg >= model.fine_fit_threshold {
             let mut failure: Option<Error> = None;
             let mut errfun = |p: &[f64]| match prf::errfun_with_reference(&model.prf_function, &self.apertures, &self.xy_points, &errfun_hrf, p, y, model.downsample_predictions, model.compressive_nonlinearity, model.data_precision, model.css_convention, model.arithmetic_reference) {
@@ -333,7 +357,13 @@ impl Prepared {
         let real = |(beta, baseline): (f64, f64)| (Complex64::new(beta, 0.0), Complex64::new(baseline, 0.0));
         let (beta, baseline) = match prediction {
             Some(fx) => {
-                let kernel = if self.fitting_hrf { hrf::doublegamma(model.tr, &fp[fp.len() - 5..]) } else { self.coarse_hrf.clone() };
+                let kernel = if self.fitting_hrf {
+                    hrf::doublegamma(model.tr, &fp[fp.len() - 5..])
+                } else if let Some(kernel) = fine_kernel {
+                    kernel
+                } else {
+                    self.coarse_hrf.clone()
+                };
                 if let Some(exponent) = legacy_exponent {
                     let fx = css::predict(&fx, exponent, &kernel, model.downsample_predictions);
                     css::fit_betas_with_reference(&fx, y, model.data_precision, model.arithmetic_reference)

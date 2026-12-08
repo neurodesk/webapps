@@ -1,10 +1,23 @@
 // SamSrf's readers, models, HRFs, pRF functions and preprocessing on one WebAssembly
 // module, for browsers and Node. README.md documents every export.
 import wasmInit, * as core from '../wasm/samsrf_wasm.js';
-import { isSubjectHrf } from './inputs.js';
+import { isSubjectHrf, isVertexHrf } from './inputs.js';
 
 export { Apertures, Run } from '../wasm/samsrf_wasm.js';
-export { LOSSLESS_FORMAT, LOSSLESS_VERSION, losslessName, readLossless, writeLossless } from './lossless.js';
+export { isFitHrf, isSubjectHrf, isVertexHrf } from './inputs.js';
+export { LOSSLESS_FORMAT, LOSSLESS_VERSION, LOSSLESS_VERTEX_HRF_VERSION, losslessName, readLossless, writeLossless } from './lossless.js';
+export {
+  DEFAULT_HRF_SEEDS,
+  VERTEX_HRF_PARAMS,
+  autoSeedMapping,
+  buildSeedMatrix,
+  extractVertexHrfMaps,
+  fineParamNames,
+  parseSeedMapSpec,
+  readMapSet,
+  readSingleScalarMap,
+  validateMapSetGeometry,
+} from './mapsets.js';
 export {
   PROVENANCE_FORMAT,
   PROVENANCE_VERSION,
@@ -296,7 +309,7 @@ function checkMaps(name, maps, totalVertices) {
 }
 
 function validateJobSpec(spec) {
-  const { kind, model, apertures, hrf: hrfInput, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec ?? {};
+  const { kind, model, apertures, hrf: hrfInput, vertexHrf, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec ?? {};
   check(ANALYSES.includes(kind), `kind must be one of ${ANALYSES.join(', ')}`);
   check(typeof model === 'string', 'model must be the model JSON text');
   parseModel(kind, model);
@@ -307,6 +320,11 @@ function validateJobSpec(spec) {
   }
   if (hrfInput !== undefined) {
     check(isFloat64(hrfInput) || hrfInput === 'fit' || hrfInput === 'none', "hrf must be a Float64Array kernel, 'fit' or 'none'");
+  }
+  if (vertexHrf !== undefined && vertexHrf !== null) {
+    check(kind !== 'cf', 'vertexHrf applies to prf and rc, not cf');
+    check(hrfInput === undefined, 'cannot pass both hrf and vertexHrf');
+    checkMaps('vertexHrf', vertexHrf, totalVertices);
   }
   const { volumes, vertices, courses } = data ?? {};
   check(Number.isInteger(volumes) && volumes > 0, 'data.volumes must be a positive integer');
@@ -388,10 +406,16 @@ export class Job {
 
 export function createJob(spec, onProgress) {
   validateJobSpec(spec);
-  const { kind, model, apertures, hrf: hrfInput, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec;
+  const { kind, model, apertures, hrf: hrfInput, vertexHrf, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec;
   let hrfMode = 'model';
   let hrfKernel;
-  if (hrfInput === 'fit' || hrfInput === 'none') {
+  let vertexHrfValues;
+  let vertexHrfData;
+  if (vertexHrf !== undefined && vertexHrf !== null) {
+    hrfMode = 'vertexMaps';
+    vertexHrfValues = vertexHrf.values;
+    vertexHrfData = vertexHrf.data;
+  } else if (hrfInput === 'fit' || hrfInput === 'none') {
     hrfMode = hrfInput;
   } else if (hrfInput !== undefined) {
     hrfMode = 'kernel';
@@ -420,6 +444,8 @@ export function createJob(spec, onProgress) {
     totalVertices,
     onProgress ?? undefined,
     arithmeticReference(data.arithmeticReference),
+    vertexHrfValues,
+    vertexHrfData,
   );
   return new Job(inner);
 }
