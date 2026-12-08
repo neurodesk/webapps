@@ -2465,3 +2465,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: phantomkit
+    path: phantomkit
+    catalog: neuro
+    title: PhantomKit
+    description: MRI and PET phantom QA, relaxometry and calibration.
+    categories: [quality-control]
+    keywords: [phantom, QA, quality assurance, SPIRIT, 120E, PET, NEMA, T1, T2, ADC, relaxometry, calibration, PhantomKit]
+    anatomy: [whole-body]
+    modalities: [mri, pet]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: Australian-Imaging-Service/phantomkit@22aae4e1df118824ce66e9b4803070d164155763
+    license: Apache-2.0 AND BSD-3-Clause AND MPL-2.0
+    maintainers: [neurodesk]
+    support_status: active
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

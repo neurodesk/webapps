@@ -3944,3 +3944,59 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  phantomkit:
+    packages:
+      - { name: PhantomKit, url: https://github.com/Australian-Imaging-Service/phantomkit, role: phantom templates, relaxometry fitting and calibration reference data }
+      - { name: ANTs 2.6.2 (WebAssembly), url: https://github.com/ANTsX/ANTs, role: rigid template registration, T1-to-DWI coregistration, N4 bias correction and inverse-affine vial atlas resampling }
+      - { name: DIPY 1.12.1 Patch2Self (WebAssembly port), url: https://github.com/dipy/dipy, role: optional DWI denoising (BSD-3-Clause) }
+      - { name: MRtrix3 mrdegibbs and dwibiascorrect ants (WebAssembly port), url: https://github.com/MRtrix3/mrtrix3, role: optional Gibbs-ringing removal and DWI N4 bias-correction procedure (MPL-2.0) }
+      - { name: Pyodide (NumPy and SciPy), url: https://pyodide.org, role: browser Python runtime for nonlinear curve fitting and temperature calibration }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion and BIDS sidecar extraction }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image and labeled vial atlas viewer }
+    citations:
+      - group: Phantom quality assurance
+        title: PhantomKit
+        reference: "Close TG, McCloskey H, D'Souza A. PhantomKit: Tools to extract metrics from MRI and PET acquisitions of physical phantoms. Australian Imaging Service [Computer software]."
+        url: https://github.com/Australian-Imaging-Service/phantomkit
+      - group: Registration
+        title: ANTs registration
+        reference: "Avants BB, Tustison NJ, Song G, Cook PA, Klein A, Gee JC. A reproducible evaluation of ANTs similarity metric performance in brain image registration. NeuroImage. 2011;54(3):2033–2044."
+        doi: 10.1016/j.neuroimage.2010.09.025
+        code: https://github.com/ANTsX/ANTs
+      - group: DWI preprocessing
+        title: Patch2Self
+        reference: "Fadnavis S, Batson J, Garyfallidis E. Patch2Self: Denoising Diffusion MRI with Self-Supervised Learning. Advances in Neural Information Processing Systems 33 (NeurIPS 2020). 2020."
+        url: https://arxiv.org/abs/2011.01355
+      - group: DWI preprocessing
+        title: Local subvoxel shifts
+        reference: "Kellner E, Dhital B, Kiselev VG, Reisert M. Gibbs-ringing artifact removal based on local subvoxel-shifts. Magnetic Resonance in Medicine. 2016;76(5):1574–1581."
+        doi: 10.1002/mrm.26054
+      - group: DWI preprocessing
+        title: N4 bias field correction
+        reference: "Tustison NJ, Avants BB, Cook PA, et al. N4ITK: improved N3 bias correction. IEEE Transactions in Medical Imaging. 2010;29(6):1310–1320."
+        doi: 10.1109/TMI.2010.2046908
+      - group: Relaxometry and calibration
+        title: SciPy
+        reference: "Virtanen P, Gommers R, Oliphant TE, et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. Nature Methods. 2020;17(3):261–272."
+        doi: 10.1038/s41592-019-0686-2
+      - group: Diffusion tensor estimation
+        title: Iterative weighted linear least squares DTI
+        reference: "Veraart J, Sijbers J, Sunaert S, Leemans A, Jeurissen B. Weighted linear least squares estimation of diffusion MRI parameters: strengths, limitations, and pitfalls. NeuroImage. 2013;81:335–346."
+        doi: 10.1016/j.neuroimage.2013.05.028
+      - group: Signal-to-noise ratio
+        title: Magnitude MRI SNR and difference method
+        reference: "Dietrich O, Raya JG, Reeder SB, Reiser MF, Schoenberg SO. Measurement of signal-to-noise ratios in MR images: influence of multichannel coils, parallel imaging, and reconstruction filters. Journal of Magnetic Resonance Imaging. 2007;26(2):375–385."
+        doi: 10.1002/jmri.20969
+      - group: Runtime
+        title: Pyodide
+        reference: "Pyodide Contributors. Pyodide: Python distribution for the browser and Node.js based on WebAssembly [Computer software]."
+        url: https://pyodide.org
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

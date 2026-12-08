@@ -15,7 +15,7 @@ test('n4 and sdc share one N4 binary while each keeps its pthread module', async
   assert.equal(family.files[0].sha256, checksum, 'rebuild of packages/n4 must update the n4-wasm pin');
   const runtime = `_runtime/${family.target}/n4-bias.wasm`;
   assert.equal(createHash('sha256').update(await readFile(join(dist, runtime))).digest('hex'), checksum);
-  for (const app of ['n4', 'sdc']) {
+  for (const app of ['n4', 'phantomkit', 'sdc']) {
     await assert.rejects(access(join(dist, app, 'n4/n4-bias.wasm')), { code: 'ENOENT' }, `${app}: app copy remains`);
     const glue = await readFile(join(dist, app, 'n4/n4-bias.mjs'), 'utf8');
     assert.ok(glue.includes(`new URL("../../${runtime}",import.meta.url)`), `${app}: the module must load the shared binary`);

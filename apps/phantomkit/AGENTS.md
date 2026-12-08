@@ -1,0 +1,23 @@
+# PhantomKit Webapp Instructions
+
+- **Upstream pin:** `Australian-Imaging-Service/phantomkit` commit `22aae4e1df118824ce66e9b4803070d164155763` (Apache-2.0). Never point at mutable branch URLs (`main`/`master`).
+- **Two-worker memory boundary:** Keep all NIfTI volumes, DICOM conversions (`readDiffusionSeries`), browser-native DWI preprocessing (`gradcheck`, `@neurodesk/dwidenoise` Patch2Self, `@neurodesk/degibbs` mrdegibbs, `@neurodesk/n4` ANTs N4), 4D DWI WLLS fitting (`fitDiffusionTensorVolume`), ANTs 2.6.2 WASM rigid registration and T1-to-DWI coregistration (`@neurodesk/registration`), vial mask resampling, and per-vial ROI extraction inside `src/workers/phantom-worker.js`. Only small JSON per-vial summary tables and calibration tables may cross into `src/workers/pyodide-worker.js`.
+- **NIfTI & ROI stats invariants:**
+  - `scl_slope === 0` must disable scaling (do not apply `scl_inter`); normalize non-mm `xyzt_units & 0x07` to mm; derived/padded headers clear `qform_code = 0` and write `sform` in mm so ITK and JS never disagree on orientation or origin.
+  - Singleton ROIs keep `std: NaN` (sample ddof=1 matching MRtrix3 `mrstats`), and the `Noise` ROI keeps `snr: null`.
+  - Parametric maps (`adc`, `fa`, `vendor_adc`, `vendor_t1`, `vendor_t2`) never compute noise-ROI `SNR`/`CNR`; `computeSnrCnr` runs on raw signal contrasts only and keys lookups by `seriesKeys` (`id:volumeIndex`).
+- **Disjoint vial masks & zero-overlap failure:** The 25 `120E` vials, 21 `SPIRIT` vials, and 5 `PET` vials are pairwise disjoint; `combineVialMasks` enforces this invariant and fails loudly on overlap. `phantom-worker.js` must throw loudly when zero non-noise vials overlap the reference scan.
+- **DWI WLLS invariants:**
+  - `fitDiffusionTensorVolume` uses column-pivoted Householder QR with relative rank tolerance (rejecting coplanar/rank-deficient gradient tables), empirical `S²` WLLS pass 1 + 2 iterative `S_hat²` refinements (after Veraart et al. 2013), `b0Threshold = 10`, writes `NaN` for unfitted voxels, throws if `fittedVoxels === 0`, and exports `FA` only for full-rank tensor fits (`dti-wlls`).
+  - Browser UI exports `computed_adc` (and `computed_fa` for full-rank DTI) NIfTIs; `ad`/`rd`/`b0_mean` remain available in `@neurodesk/phantomkit`.
+- **Relaxometry, calibration, vendor compare & longitudinal invariants:**
+  - Keep `src/python/phantomkit_analytics.py` and `packages/phantomkit/src/fitting.js` synchronized on Mean+Median fitting, input validation (rejecting `null`, duplicate times, flat/non-positive signal), 2-echo `dof === 0` handling (`T2_se_ms: null`), series-level ADC unit detection (`scaleTo1e3` across `mm^2/s`, `10^-3`, `10^-6 mm^2/s`), and deterministic seed `42`.
+  - Allow 4D IR/TE series in fitting only when explicit per-frame `paramTimesMs` match `dims[3]` (from BIDS `InversionTimes`/`EchoTimes` arrays or comma-separated manual entry); exclude unconfirmed ambiguous or untimed 4D series while preserving per-frame ROI stats.
+  - Vendor maps (`vendor_adc`, `vendor_t1`, `vendor_t2`) use nearest-neighbor regridded vial masks (never interpolating vendor maps) and per-series ADC scaling.
+  - Keep acquisition `scanDate` strictly separate from report `timestamp`; never default `scanDate` to today or fabricate drift slopes from undated sessions.
+  - Self-contained interactive offline HTML report (`qa_report.html`) embeds an offline Measure/Error-bar/Series explorer plus `type: "phantomkit_qa_report"` JSON for re-import into the Neurodesk PhantomKit webapp (upstream `compare_plots.py` reads per-metric HTML types `vial_intensity`/`maps_ir`/`maps_te`, which our importer also reads).
+- **Concurrency, WebMCP & shell invariants:**
+  - Capture immutable run snapshots and track `activeQaRunToken`/`activeRunToken` so mid-run UI changes or cancellations never mix sessions or leave controls permanently disabled.
+  - Forward paired WebMCP `inputDetails.images.sidecars` into `loadSessionFiles`, apply explicit WebMCP `scanDate` and validated `dwiShell` after import, regenerate exports whenever temperature/measure/error-bar settings change, stage runtime files via `scripts/copy-runtime.mjs`, and rely on the shared shell drop (`bindPageDrop` + `nd-files`) with no custom drop handlers.
+- **Registration presets:** MRI uses `REGISTRATION_PRESETS` (`1000x500x250x0` standard / `200x100x50x0` fast); PET uses `PET_REGISTRATION_PRESETS` (`1000x500x250x100` standard / `200x100x50x20` fast, `-u 1`, `-x [fixedMask, movingMask]`). Always pass `--float 1 --random-seed 42`.
+- **Styling:** Keep `src/styles.css` token-only (`--nd-color-*`, zero colour literals, within the 40-line vocabulary budget) and use `.nd-check` for checkboxes.

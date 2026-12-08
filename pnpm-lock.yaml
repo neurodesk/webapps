@@ -1784,6 +1784,40 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/phantomkit:
+    dependencies:
+      '@neurodesk/degibbs':
+        specifier: workspace:*
+        version: link:../../packages/degibbs
+      '@neurodesk/dwidenoise':
+        specifier: workspace:*
+        version: link:../../packages/dwidenoise
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../../packages/n4
+      '@neurodesk/phantomkit':
+        specifier: workspace:*
+        version: link:../../packages/phantomkit
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../../packages/registration
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.14
+        version: 1.0.0-rc.14
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
   apps/pipeline-builder:
     dependencies:
       '@neurodesk/webapp-components':
@@ -3184,6 +3218,8 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+
+  packages/phantomkit: {}
 
   packages/pipeline-drivers:
     devDependencies:
