@@ -12,8 +12,9 @@
 
 const OFFLINE = navigator.userAgent.includes('NeurodeskOffline/1');
 const PYODIDE_CDN = OFFLINE ? new URL('/_offline/python/', self.location.origin).href : 'https://cdn.jsdelivr.net/pyodide/v0.27.0/full/';
-// Version updated automatically by the version-bump GitHub Action on release
-const DICOMPARE_PACKAGE = 'dicompare==0.11.1';
+// Copied from DICOMPARE_VERSION in src/version.ts by the version-bump GitHub
+// Action on release. Bump it there; the action does not check PyPI.
+const DICOMPARE_PACKAGE = 'dicompare==0.12.0';
 
 let pyodide = null;
 

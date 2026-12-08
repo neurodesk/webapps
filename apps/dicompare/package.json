@@ -119,7 +119,8 @@
         "AppImage",
         "deb"
       ],
-      "category": "Science"
+      "category": "Science",
+      "maintainer": "Ashley Stewart <9957135+astewartau@users.noreply.github.com>"
     },
     "deb": {
       "maintainer": "Neurodesk <mail.neurodesk@gmail.com>"

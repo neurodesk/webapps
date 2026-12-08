@@ -245,10 +245,10 @@
       "bytes": 43180
     },
     {
-      "name": "dicompare-0.11.1-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
-      "sha256": "b1d9ff53eabba5791c7b9a3a3da16ed4ebcb0e0f435924687992db49b5ac76e8",
-      "bytes": 396689
+      "name": "dicompare-0.12.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
+      "sha256": "7c5c471dbbf6da18263c6f9f58e54261d99c8294aca0d5d0f948b494c3eede8f",
+      "bytes": 408830
     }
   ]
 }

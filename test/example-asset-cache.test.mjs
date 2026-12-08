@@ -302,7 +302,7 @@ test('dicompare\'s audit files are the runtime its lock entry pins, and an app o
     'https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm',
     'https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip',
     'https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl',
-    'https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl',
+    'https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl',
   ]) {
     assert.ok(urls.includes(expected), `${expected} is cached for the audit`);
   }

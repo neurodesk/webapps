@@ -458,13 +458,6 @@
       "license": "MIT",
       "dependencies": []
     },
-    "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl": {
-      "sha256": "b1d9ff53eabba5791c7b9a3a3da16ed4ebcb0e0f435924687992db49b5ac76e8",
-      "bytes": 396689,
-      "contentType": "application/octet-stream",
-      "kind": "python-wheel",
-      "dependencies": []
-    },
     "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl": {
       "sha256": "d19b53e0dc34f4b179a62c9b454482a7f8a5a226a3b0ea4b52b39e5b08c12adb",
       "bytes": 43180,
@@ -479,6 +472,13 @@
       "contentType": "application/octet-stream",
       "kind": "python-wheel",
       "license": "MIT License",
+      "dependencies": []
+    },
+    "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl": {
+      "sha256": "7c5c471dbbf6da18263c6f9f58e54261d99c8294aca0d5d0f948b494c3eede8f",
+      "bytes": 408830,
+      "contentType": "application/octet-stream",
+      "kind": "python-wheel",
       "dependencies": []
     },
     "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl": {
@@ -562,81 +562,81 @@
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold0.wg16.onnx": {
       "sha256": "c0a52e89279d27231bff814de7cedda5d5de98548e47fc82173ba4a2ea4f7237",
       "bytes": 203899373,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold1.wg16.onnx": {
       "sha256": "b2f43e87dc99a3253ec911d6bd928429336934afaa3bb3f460ab8652a483161e",
       "bytes": 203899373,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold2.wg16.onnx": {
       "sha256": "99244d0f73753ec84d8e9d15ecd163a1fa5ac937d971294e79152013e042e677",
       "bytes": 203899373,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold3.wg16.onnx": {
       "sha256": "57d2add24a99ce86855bcc362d459419a40846e90590a0c42cdc26a02f16f119",
       "bytes": 203899373,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold4.wg16.onnx": {
       "sha256": "fa577b9e8502d91862e25fef9645bae82df58454a6e061951c2dc292d209c171",
       "bytes": 203899373,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/fp32/seedseg-v2_fold0.onnx": {
       "sha256": "a39969d56053d43b3d76dcea184cc1d5bd7ed95d7306d4ad92c76fb84b7c246f",
       "bytes": 407508503,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/fp32/seedseg-v2_fold1.onnx": {
       "sha256": "bccbf6c373d01b1b9c5f06ffb61d139b3af064616e1c92158c34ff873b89d6f4",
       "bytes": 407508503,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/fp32/seedseg-v2_fold2.onnx": {
       "sha256": "d30700090480f64391e38bb8df03ff1f1a121042cc4f8c01a8dfa3ec6e487998",
       "bytes": 407508503,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/fp32/seedseg-v2_fold3.onnx": {
       "sha256": "ee319bb26726642ce8e8bff89e538a03af0ddba9852094f56b8727d95c5af71e",
       "bytes": 407508503,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/fp32/seedseg-v2_fold4.onnx": {
       "sha256": "7c6b80a183e0ef500903734bfbfe91169ec3441de264a130cb54e8676c6aa0c0",
       "bytes": 407508503,
+      "contentType": "application/octet-stream",
       "kind": "model",
       "license": "NOASSERTION",
-      "contentType": "application/octet-stream",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02790bc8ae9fdef04d7f30777bf1f9835fdac6ef/examples/zarro/nextbrain-he-roi-02mm/0/c/0/0/0/0": {
@@ -1559,6 +1559,22 @@
       "kind": "attribution",
       "license": "CC-BY-SA-4.0",
       "contentType": "text/plain; charset=utf-8",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/basis/slaser-3t-te40.basis.gz": {
+      "sha256": "938b1d50092754b349e9accabcc1da82cf8c21478696cf054c7ad531efd6c17a",
+      "bytes": 1026705,
+      "contentType": "application/gzip",
+      "kind": "model",
+      "license": "BSD-3-Clause",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz": {
+      "sha256": "5fda4041ecc52cd555c43d9b745dac802a6fc3ac57e500a00192c5c2f2c5ae82",
+      "bytes": 4042637,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "license": "CC-BY-4.0",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/19e3b7602d4e70abc740bc8fe1288ef01848a8db/pipeline-builder/examples/t1-segmentation.workflow.json": {
@@ -6112,28 +6128,28 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-mag_T2starw.json": {
       "sha256": "af2ec5f5eff02b3fa0bbe7b7d18dfe95a58a09fdc914efc1394424e0fa8fdbcc",
       "bytes": 1926,
-      "contentType": "application/octet-stream",
+      "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-mag_T2starw.nii.gz": {
       "sha256": "451510366b5d994d9fd0f24e69e2ab40e44534a61c2d1e3a26b791caa8d862b5",
       "bytes": 6090918,
-      "contentType": "application/octet-stream",
+      "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-phase_T2starw.json": {
       "sha256": "6624f63dfb76f3121c4c91a42fd89ba956870516b1ec0c4fa8f3c007dd9384b4",
       "bytes": 1968,
-      "contentType": "application/octet-stream",
+      "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-phase_T2starw.nii.gz": {
       "sha256": "169d30497c751724ace39864fb796fd341201a1282be0b0ac44938c22cfcdfa7",
       "bytes": 13678105,
-      "contentType": "application/octet-stream",
+      "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
     },
@@ -7150,86 +7166,86 @@
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/autoqsm.onnx": {
       "sha256": "c2f23c6ae735fd1677e8623da22cb6f25b4a932ae50ba1ef08a75439e240977e",
       "bytes": 5609662,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/hd-bet.onnx": {
       "sha256": "f15200f9a0697cf53b151e316a0c4fe2cacfdbe2220deb36cb56184be4a227f9",
       "bytes": 123168028,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/ir2qsm.onnx": {
       "sha256": "dcaf7a26d6633900f339f94be16d580ccea6147bbf6da26eacb9a5e1acdc0c53",
       "bytes": 40259354,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/lpcnn.onnx": {
       "sha256": "831f2a161f6ab8ee7bf64cc2dd8bca532fc971d0083cf5729d6302d3ed31625d",
       "bytes": 1790869,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/modl-qsm.onnx": {
       "sha256": "1f8da7d39eaaa4c3f0f9e67298fba5f14230e769cfd6349c81d0b74a6f800c57",
       "bytes": 1794143,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/nextqsm-bf.onnx": {
       "sha256": "d0f0b0391153f8e5e07ef85d46fbe492afc8394fab008350540a6868d0b4a3ba",
       "bytes": 113211474,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/nextqsm-vjp.onnx": {
       "sha256": "50fe388663c05b1d3996139975270e500e13feb025f1b792576dbc0da814a4bc",
       "bytes": 42437407,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmgan.onnx": {
       "sha256": "238573a6fa8a563004fc28e63a30694289d1a1a204f3c406daba486b1122d604",
       "bytes": 10753955,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet-plus.onnx": {
       "sha256": "0ed31f9a1b66f75fee4a96022b6bc3838b91bc5b819714dade5ca87cd331683d",
       "bytes": 397801854,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet.onnx": {
       "sha256": "8fd1d79b7a9258a262a2faab9e8469757ae7735f3da6212e431acfb207c21b54",
       "bytes": 397801854,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/rs2-net.onnx": {
       "sha256": "a120ce43b06a9f3ddecf85bf18f281cbb54c354ef15b34a6bcaaffa4e3c4a570",
       "bytes": 63456162,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "license": "GPL-3.0",
       "dependencies": []
     },
     "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/xqsm.onnx": {
       "sha256": "81854ec2ca85bba25c2f9aae05efdcac299d0efffb03fe6a0e6797019e46b487",
       "bytes": 20901826,
-      "kind": "model",
       "contentType": "application/octet-stream",
+      "kind": "model",
       "dependencies": []
     },
     "https://huggingface.co/sazio/skin-mole-vit-onnx/resolve/25be9e61a71125de9502648c1f6adceb7a882637/onnx/model_quantized.onnx": {
@@ -7319,22 +7335,6 @@
       "bytes": 68826,
       "contentType": "text/javascript; charset=utf-8",
       "kind": "runtime-cdn",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz": {
-      "sha256": "5fda4041ecc52cd555c43d9b745dac802a6fc3ac57e500a00192c5c2f2c5ae82",
-      "bytes": 4042637,
-      "contentType": "application/gzip",
-      "kind": "example",
-      "license": "CC-BY-4.0",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/basis/slaser-3t-te40.basis.gz": {
-      "sha256": "938b1d50092754b349e9accabcc1da82cf8c21478696cf054c7ad531efd6c17a",
-      "bytes": 1026705,
-      "contentType": "application/gzip",
-      "kind": "model",
-      "license": "BSD-3-Clause",
       "dependencies": []
     }
   },
@@ -7478,39 +7478,39 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/sqlite3-1.0.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/tqdm-4.66.2-py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/typing_extensions-4.11.0-py3-none-any.whl",
-      "https://webapps.neurodesk.org/dicompare/embed/DicompareController.js",
-      "https://webapps.neurodesk.org/dicompare/embed/dicompare-worker.js",
-      "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json",
-      "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
-      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/40/44/4a5f08c96eb108af5cb50b41f76142f0afa346dfa99d5296fe7202a11854/tabulate-0.9.0-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/b8/f5/7f6aa3bbff013c0bf993129cbb2b1505790091f812accbe85cf001514737/nibabel-5.3.3-py3-none-any.whl",
-      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2JL7W0Q5n-wU.woff2",
+      "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa0ZL7W0Q5n-wU.woff2",
-      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2ZL7W0Q5n-wU.woff2",
-      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1pL7W0Q5n-wU.woff2",
-      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2pL7W0Q5n-wU.woff2",
-      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7W0Q5n-wU.woff2",
       "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2",
-      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js",
-      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-mag_T2starw.nii.gz",
+      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1pL7W0Q5n-wU.woff2",
+      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7W0Q5n-wU.woff2",
+      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2JL7W0Q5n-wU.woff2",
+      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2ZL7W0Q5n-wU.woff2",
+      "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2pL7W0Q5n-wU.woff2",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-mag_T2starw.json",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-phase_T2starw.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-mag_T2starw.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-phase_T2starw.json",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/xqsm.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet-plus.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmgan.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee7566df698ad9b1d0cd1e8fe65ac9ccc671657f/examples/qsmbly/real-brain-qsm/sub-170705134431std1312211075243167001_ses-1_run-1_part-phase_T2starw.nii.gz",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/autoqsm.onnx",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/hd-bet.onnx",
       "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/ir2qsm.onnx",
       "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/lpcnn.onnx",
       "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/modl-qsm.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/autoqsm.onnx",
       "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/nextqsm-bf.onnx",
       "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/nextqsm-vjp.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/hd-bet.onnx",
-      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/rs2-net.onnx"
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmgan.onnx",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet-plus.onnx",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/qsmnet.onnx",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/rs2-net.onnx",
+      "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/7d01b11c2562bc8072674a8b8fa3d4b0f1d07701/xqsm.onnx",
+      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css",
+      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js",
+      "https://webapps.neurodesk.org/dicompare/embed/DicompareController.js",
+      "https://webapps.neurodesk.org/dicompare/embed/dicompare-worker.js",
+      "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json"
     ],
     "seedseg": [
       "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort-wasm-simd-threaded.asyncify.wasm",
@@ -7542,9 +7542,9 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/tqdm-4.66.2-py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/typing_extensions-4.11.0-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/40/44/4a5f08c96eb108af5cb50b41f76142f0afa346dfa99d5296fe7202a11854/tabulate-0.9.0-py3-none-any.whl",
-      "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/b8/f5/7f6aa3bbff013c0bf993129cbb2b1505790091f812accbe85cf001514737/nibabel-5.3.3-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold0.wg16.onnx",
       "https://huggingface.co/ash347/seedseg/resolve/ef4fb8f11a126425cde4b87e5fdca924032626b2/v2/browser/seedseg-v2_fold1.wg16.onnx",
@@ -7594,14 +7594,11 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/sqlite3-1.0.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/tqdm-4.66.2-py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/typing_extensions-4.11.0-py3-none-any.whl",
-      "https://webapps.neurodesk.org/dicompare/embed/DicompareController.js",
-      "https://webapps.neurodesk.org/dicompare/embed/dicompare-worker.js",
-      "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json",
-      "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
-      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/40/44/4a5f08c96eb108af5cb50b41f76142f0afa346dfa99d5296fe7202a11854/tabulate-0.9.0-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/b8/f5/7f6aa3bbff013c0bf993129cbb2b1505790091f812accbe85cf001514737/nibabel-5.3.3-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-001.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-002.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-003.dcm",
@@ -7722,7 +7719,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-118.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-119.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-120.dcm",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9e2fcb5c1e388c17d00a35ea26bf4e0602153b08/examples/dicompare/synthetic-session/dicompare-example-session.zip"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9e2fcb5c1e388c17d00a35ea26bf4e0602153b08/examples/dicompare/synthetic-session/dicompare-example-session.zip",
+      "https://webapps.neurodesk.org/dicompare/embed/DicompareController.js",
+      "https://webapps.neurodesk.org/dicompare/embed/dicompare-worker.js",
+      "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json"
     ],
     "deface": [
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz",
@@ -8044,11 +8044,11 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/sqlite3-1.0.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/tqdm-4.66.2-py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/typing_extensions-4.11.0-py3-none-any.whl",
-      "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
-      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/40/44/4a5f08c96eb108af5cb50b41f76142f0afa346dfa99d5296fe7202a11854/tabulate-0.9.0-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl",
       "https://files.pythonhosted.org/packages/b8/f5/7f6aa3bbff013c0bf993129cbb2b1505790091f812accbe85cf001514737/nibabel-5.3.3-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-001.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-002.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-003.dcm",
