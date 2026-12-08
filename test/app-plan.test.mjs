@@ -2485,7 +2485,7 @@ test('only the packages every app is built from are reached by most apps', async
 test('removing lint reason edges preserves the diffusion and Node driver consumers', async () => {
   const workspace = await graph;
   const registry = await loadAppsRegistry();
-  const diffusion = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hippunfold', 'hmc', 'n4', 'noddi', 'sdc'];
+  const diffusion = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hippunfold', 'hmc', 'n4', 'noddi', 'phantomkit', 'sdc'];
   const cases = [
     ...[
       'packages/hmc/src/pool.js',

@@ -1,0 +1,41 @@
+/* PhantomKit QA chart and session table styles (token-only, zero colour literals). */
+.pk-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 760px;
+  margin: var(--nd-space-xs) 0 var(--nd-space-sm);
+}
+.pk-axis { stroke: var(--nd-color-border); stroke-width: 1; }
+.pk-grid { stroke: var(--nd-color-border); stroke-opacity: 0.4; stroke-width: 1; stroke-dasharray: 2 2; }
+.pk-tick { fill: var(--nd-color-text-muted); font-size: 10px; }
+.pk-axis-label { fill: var(--nd-color-text-muted); font-size: 10px; font-weight: 500; }
+.pk-title { fill: var(--nd-color-text); font-size: 11px; font-weight: 600; }
+.pk-bar { fill: var(--nd-color-primary); fill-opacity: 0.78; }
+.pk-err { stroke: var(--nd-color-text); stroke-width: 1.25; }
+.pk-ref-marker { fill: var(--nd-color-surface); stroke: var(--nd-color-text); stroke-width: 1.75; }
+.pk-curve { fill: none; stroke: var(--nd-color-primary); stroke-width: 1.75; }
+.pk-ci { fill: var(--nd-color-primary); fill-opacity: 0.16; }
+.pk-point { fill: var(--nd-color-text); }
+.pk-curve-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--nd-space-sm);
+  margin: var(--nd-space-xs) 0 var(--nd-space-sm);
+}
+.pk-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--nd-space-xs);
+  margin-bottom: var(--nd-space-sm);
+}
+.pk-stat-card {
+  padding: var(--nd-space-xs) var(--nd-space-sm);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm, 6px);
+  background: var(--nd-color-surface);
+}
+.pk-stat-label { display: block; font-size: 0.7rem; color: var(--nd-color-text-muted); }
+.pk-stat-value { display: block; font-size: 0.95rem; font-weight: 600; color: var(--nd-color-text); }
+.pk-series-list { display: flex; flex-direction: column; gap: var(--nd-space-xs); }
+.pk-series-item { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; }

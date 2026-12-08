@@ -1,0 +1,62 @@
+[
+  {
+    "id": "gsp-120e-t1",
+    "label": "Gold Standard 120E Phantom (MRI T1)",
+    "description": "Reference 3D T1 MRI scan of the Gold Standard Phantom 120E (24 calibrated vials plus noise ROI, 256×256×192).",
+    "expectedResult": "Produces the aligned 25-label vial atlas overlay in NiiVue, per-vial ROI intensity and SNR statistics (CSV), and a full provenance QA report (JSON).",
+    "parameters": {
+      "phantom": "120E",
+      "registrationMode": "rigid",
+      "registrationPreset": "fast"
+    },
+    "files": [
+      {
+        "role": "images",
+        "name": "120E_ImageTemplate.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/gsp-120e-t1/120E_ImageTemplate.nii.gz",
+        "sha256": "83ef6592ec37bfca419705e92544e05bd2d1850ab69247dd4842269d9812cd89",
+        "bytes": 7963613
+      }
+    ]
+  },
+  {
+    "id": "nema-pet",
+    "label": "NEMA PET Phantom (PET)",
+    "description": "Reference 3D PET scan of the NEMA phantom (5 cylinders A–E, 180×180×300 at 0.5 mm).",
+    "expectedResult": "Builds a foreground mask, runs masked mutual-information rigid registration, overlays the 5 cylinder ROIs, and exports per-cylinder PET statistics (CSV/JSON).",
+    "parameters": {
+      "phantom": "PET",
+      "registrationMode": "rigid",
+      "registrationPreset": "fast"
+    },
+    "files": [
+      {
+        "role": "images",
+        "name": "PET_ImageTemplate.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/nema-pet/PET_ImageTemplate.nii.gz",
+        "sha256": "a5ed1c980bc2e8c9211156918745fc65403f74939a2eb3d95dc7df282dd8aeb0",
+        "bytes": 8986073
+      }
+    ]
+  },
+  {
+    "id": "spirit-t1",
+    "label": "SPIRIT Phantom (MRI T1)",
+    "description": "Reference 3D T1 MRI scan of the SPIRIT phantom (20 vials A–T plus noise ROI, 168×168×169 at 1 mm).",
+    "expectedResult": "Aligns the SPIRIT phantom template, overlays all 21 labeled ROIs, and computes per-vial signal and SNR QA tables (CSV/JSON).",
+    "parameters": {
+      "phantom": "SPIRIT",
+      "registrationMode": "rigid",
+      "registrationPreset": "fast"
+    },
+    "files": [
+      {
+        "role": "images",
+        "name": "SPIRIT_ImageTemplate.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/spirit-t1/SPIRIT_ImageTemplate.nii.gz",
+        "sha256": "650b7f02213ce7b11225515554f712a35d32f155683a960c9a1e620de97e548c",
+        "bytes": 35536673
+      }
+    ]
+  }
+]

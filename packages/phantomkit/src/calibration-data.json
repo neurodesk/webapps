@@ -1,0 +1,1552 @@
+{
+  "source": "Australian-Imaging-Service/phantomkit@22aae4e1df118824ce66e9b4803070d164155763",
+  "diffusionWorkbook": "DIFFUSION-O-3574_Calibration_GSP_PVP_20220331.xlsx",
+  "relaxometryWorkbook": "RELAXOMETRY - O-41770_GoldStandPhant_GSP_T1T2_20230125.xlsx",
+  "phantomConfig": {
+    "PET": {
+      "Cylinder A": [
+        "A"
+      ],
+      "Cylinder B": [
+        "B"
+      ],
+      "Cylinder C": [
+        "C"
+      ],
+      "Cylinder D": [
+        "D"
+      ],
+      "Cylinder E": [
+        "E"
+      ]
+    },
+    "SPIRIT": {
+      "5% Aqueous PVP NiCl2": [
+        "E"
+      ],
+      "10% Aqueous PVP NiCl2": [
+        "F"
+      ],
+      "15% Aqueous PVP NiCl2": [
+        "G"
+      ],
+      "20% Aqueous PVP NiCl2": [
+        "H"
+      ],
+      "25% Aqueous PVP NiCl2": [
+        "I"
+      ],
+      "30% Aqueous PVP NiCl2": [
+        "J"
+      ],
+      "40% Aqueous PVP NiCl2": [
+        "K"
+      ],
+      "50% Aqueous PVP NiCl2": [
+        "L"
+      ],
+      "0.017mM Aqueous MnCl2": [
+        "S"
+      ],
+      "0.039mM Aqueous MnCl2": [
+        "D",
+        "P"
+      ],
+      "0.078mM Aqueous MnCl2": [
+        "M"
+      ],
+      "0.110mM Aqueous MnCl2": [
+        "C",
+        "N"
+      ],
+      "0.159mM Aqueous MnCl2": [
+        "B",
+        "T"
+      ],
+      "0.320mM Aqueous MnCl2": [
+        "A",
+        "R"
+      ],
+      "0.480mM Aqueous MnCl2": [
+        "O"
+      ],
+      "0.630mM Aqueous MnCl2": [
+        "Q"
+      ]
+    },
+    "120E": {
+      "1mM Aqueous NiCl2 (0% PVP)": [
+        "K",
+        "U"
+      ],
+      "2.5% Aqueous PVP NiCl2": [
+        "L",
+        "V"
+      ],
+      "5% Aqueous PVP NiCl2": [
+        "G",
+        "M"
+      ],
+      "10% Aqueous PVP NiCl2": [
+        "H",
+        "N"
+      ],
+      "15% Aqueous PVP NiCl2": [
+        "I",
+        "O"
+      ],
+      "20% Aqueous PVP NiCl2": [
+        "J",
+        "P",
+        "W"
+      ],
+      "25% Aqueous PVP NiCl2": [
+        "A",
+        "Q",
+        "X"
+      ],
+      "30% Aqueous PVP NiCl2": [
+        "B",
+        "E",
+        "R"
+      ],
+      "40% Aqueous PVP NiCl2": [
+        "C",
+        "F",
+        "S"
+      ],
+      "50% Aqueous PVP NiCl2": [
+        "D",
+        "T"
+      ],
+      "0.017mM Aqueous MnCl2": [
+        "D",
+        "K"
+      ],
+      "0.027mM Aqueous MnCl2": [
+        "B",
+        "L"
+      ],
+      "0.039mM Aqueous MnCl2": [
+        "J",
+        "M"
+      ],
+      "0.055mM Aqueous MnCl2": [
+        "I",
+        "N"
+      ],
+      "0.078mM Aqueous MnCl2": [
+        "H",
+        "O"
+      ],
+      "0.110mM Aqueous MnCl2": [
+        "P",
+        "W"
+      ],
+      "0.159mM Aqueous MnCl2": [
+        "Q",
+        "X"
+      ],
+      "0.194mM Aqueous MnCl2": [
+        "G",
+        "R"
+      ],
+      "0.245mM Aqueous MnCl2": [
+        "F",
+        "S"
+      ],
+      "0.320mM Aqueous MnCl2": [
+        "E",
+        "T"
+      ],
+      "0.480mM Aqueous MnCl2": [
+        "A",
+        "U"
+      ],
+      "0.630mM Aqueous MnCl2": [
+        "C",
+        "V"
+      ]
+    }
+  },
+  "diffusion": {
+    "1mM Aqueous NiCl2 (0% PVP)": [
+      {
+        "temperature": 0.0,
+        "D_val": 1.101,
+        "D_unc": 0.02668,
+        "T1_val": 940.0,
+        "T1_unc": 14.1,
+        "T2_val": 825.1,
+        "T2_unc": 14.43925
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.796,
+        "D_unc": 0.041887,
+        "T1_val": 999.603,
+        "T1_unc": 14.994045,
+        "T2_val": 767.339,
+        "T2_unc": 13.428432
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.854,
+        "D_unc": 0.043178,
+        "T1_val": 1005.154,
+        "T1_unc": 15.07731,
+        "T2_val": 768.609,
+        "T2_unc": 13.450658
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.905,
+        "D_unc": 0.044508,
+        "T1_val": 1010.908,
+        "T1_unc": 15.16362,
+        "T2_val": 768.268,
+        "T2_unc": 13.44469
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.96,
+        "D_unc": 0.045879,
+        "T1_val": 1017.298,
+        "T1_unc": 15.25947,
+        "T2_val": 770.837,
+        "T2_unc": 13.489648
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 2.017,
+        "D_unc": 0.04729,
+        "T1_val": 1023.634,
+        "T1_unc": 15.35451,
+        "T2_val": 774.034,
+        "T2_unc": 13.545595
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 2.075,
+        "D_unc": 0.048741,
+        "T1_val": 1031.067,
+        "T1_unc": 15.466005,
+        "T2_val": 778.591,
+        "T2_unc": 13.625343
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 2.131,
+        "D_unc": 0.050232,
+        "T1_val": 1038.732,
+        "T1_unc": 15.58098,
+        "T2_val": 784.017,
+        "T2_unc": 13.720297
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 2.192,
+        "D_unc": 0.051763,
+        "T1_val": 1046.582,
+        "T1_unc": 15.69873,
+        "T2_val": 790.365,
+        "T2_unc": 13.831387
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 2.245,
+        "D_unc": 0.053334,
+        "T1_val": 1054.479,
+        "T1_unc": 15.817185,
+        "T2_val": 797.459,
+        "T2_unc": 13.955533
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 2.362,
+        "D_unc": 0.056597,
+        "T1_val": 1073.26,
+        "T1_unc": 16.0989,
+        "T2_val": 815.417,
+        "T2_unc": 14.269797
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 3.086,
+        "D_unc": 0.077402,
+        "T1_val": 1191.434,
+        "T1_unc": 17.87151,
+        "T2_val": 942.02,
+        "T2_unc": 16.48535
+      }
+    ],
+    "2.5% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 1.032,
+        "D_unc": 0.024826,
+        "T1_val": 909.3,
+        "T1_unc": 13.6395,
+        "T2_val": 807.3,
+        "T2_unc": 14.12775
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.705,
+        "D_unc": 0.041761,
+        "T1_val": 1002.2,
+        "T1_unc": 15.033,
+        "T2_val": 777.4,
+        "T2_unc": 13.6045
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.754,
+        "D_unc": 0.042952,
+        "T1_val": 1009.9,
+        "T1_unc": 15.1485,
+        "T2_val": 779.0,
+        "T2_unc": 13.6325
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.804,
+        "D_unc": 0.044158,
+        "T1_val": 1017.5,
+        "T1_unc": 15.2625,
+        "T2_val": 780.8,
+        "T2_unc": 13.664
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.855,
+        "D_unc": 0.045379,
+        "T1_val": 1024.4,
+        "T1_unc": 15.366,
+        "T2_val": 783.7,
+        "T2_unc": 13.71475
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.905,
+        "D_unc": 0.046617,
+        "T1_val": 1032.2,
+        "T1_unc": 15.483,
+        "T2_val": 786.7,
+        "T2_unc": 13.76725
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.961,
+        "D_unc": 0.047869,
+        "T1_val": 1040.4,
+        "T1_unc": 15.606,
+        "T2_val": 790.5,
+        "T2_unc": 13.83375
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 2.011,
+        "D_unc": 0.049138,
+        "T1_val": 1048.4,
+        "T1_unc": 15.726,
+        "T2_val": 795.4,
+        "T2_unc": 13.9195
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 2.068,
+        "D_unc": 0.050422,
+        "T1_val": 1056.8,
+        "T1_unc": 15.852,
+        "T2_val": 800.4,
+        "T2_unc": 14.007
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 2.123,
+        "D_unc": 0.051721,
+        "T1_val": 1066.0,
+        "T1_unc": 15.99,
+        "T2_val": 806.6,
+        "T2_unc": 14.1155
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 2.233,
+        "D_unc": 0.054367,
+        "T1_val": 1085.4,
+        "T1_unc": 16.281,
+        "T2_val": 822.2,
+        "T2_unc": 14.3885
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 2.844,
+        "D_unc": 0.070029,
+        "T1_val": 1223.1,
+        "T1_unc": 18.3465,
+        "T2_val": 946.5,
+        "T2_unc": 16.56375
+      }
+    ],
+    "5% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.977,
+        "D_unc": 0.023114,
+        "T1_val": 865.0,
+        "T1_unc": 12.975,
+        "T2_val": 771.9,
+        "T2_unc": 13.50825
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.62,
+        "D_unc": 0.039189,
+        "T1_val": 977.2,
+        "T1_unc": 14.658,
+        "T2_val": 767.0,
+        "T2_unc": 13.4225
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.669,
+        "D_unc": 0.040326,
+        "T1_val": 984.4,
+        "T1_unc": 14.766,
+        "T2_val": 768.8,
+        "T2_unc": 13.454
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.718,
+        "D_unc": 0.041478,
+        "T1_val": 993.1,
+        "T1_unc": 14.8965,
+        "T2_val": 771.5,
+        "T2_unc": 13.50125
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.767,
+        "D_unc": 0.042646,
+        "T1_val": 1003.0,
+        "T1_unc": 15.045,
+        "T2_val": 775.3,
+        "T2_unc": 13.56775
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.817,
+        "D_unc": 0.04383,
+        "T1_val": 1011.5,
+        "T1_unc": 15.1725,
+        "T2_val": 780.0,
+        "T2_unc": 13.65
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.862,
+        "D_unc": 0.045029,
+        "T1_val": 1020.6,
+        "T1_unc": 15.309,
+        "T2_val": 785.0,
+        "T2_unc": 13.7375
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 1.912,
+        "D_unc": 0.046243,
+        "T1_val": 1027.8,
+        "T1_unc": 15.417,
+        "T2_val": 790.8,
+        "T2_unc": 13.839
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 1.963,
+        "D_unc": 0.047473,
+        "T1_val": 1038.1,
+        "T1_unc": 15.5715,
+        "T2_val": 797.1,
+        "T2_unc": 13.94925
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 2.016,
+        "D_unc": 0.048719,
+        "T1_val": 1046.5,
+        "T1_unc": 15.6975,
+        "T2_val": 804.2,
+        "T2_unc": 14.0735
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 2.118,
+        "D_unc": 0.051257,
+        "T1_val": 1068.1,
+        "T1_unc": 16.0215,
+        "T2_val": 822.1,
+        "T2_unc": 14.38675
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 2.734,
+        "D_unc": 0.066328,
+        "T1_val": 1202.3,
+        "T1_unc": 18.0345,
+        "T2_val": 953.5,
+        "T2_unc": 16.68625
+      }
+    ],
+    "10% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.833,
+        "D_unc": 0.02345,
+        "T1_val": 780.8,
+        "T1_unc": 11.712,
+        "T2_val": 693.6,
+        "T2_unc": 12.138
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.408,
+        "D_unc": 0.036815,
+        "T1_val": 934.3,
+        "T1_unc": 14.0145,
+        "T2_val": 743.1,
+        "T2_unc": 13.00425
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.453,
+        "D_unc": 0.037815,
+        "T1_val": 946.7,
+        "T1_unc": 14.2005,
+        "T2_val": 747.7,
+        "T2_unc": 13.08475
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.497,
+        "D_unc": 0.038833,
+        "T1_val": 956.7,
+        "T1_unc": 14.3505,
+        "T2_val": 752.0,
+        "T2_unc": 13.16
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.541,
+        "D_unc": 0.039871,
+        "T1_val": 967.1,
+        "T1_unc": 14.5065,
+        "T2_val": 756.9,
+        "T2_unc": 13.24575
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.586,
+        "D_unc": 0.040929,
+        "T1_val": 978.1,
+        "T1_unc": 14.6715,
+        "T2_val": 762.4,
+        "T2_unc": 13.342
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.631,
+        "D_unc": 0.042005,
+        "T1_val": 988.4,
+        "T1_unc": 14.826,
+        "T2_val": 768.7,
+        "T2_unc": 13.45225
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 1.675,
+        "D_unc": 0.043101,
+        "T1_val": 998.9,
+        "T1_unc": 14.9835,
+        "T2_val": 775.3,
+        "T2_unc": 13.56775
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 1.722,
+        "D_unc": 0.044217,
+        "T1_val": 1007.5,
+        "T1_unc": 15.1125,
+        "T2_val": 778.5,
+        "T2_unc": 13.62375
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 1.768,
+        "D_unc": 0.045351,
+        "T1_val": 1018.8,
+        "T1_unc": 15.282,
+        "T2_val": 785.5,
+        "T2_unc": 13.74625
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 1.864,
+        "D_unc": 0.047678,
+        "T1_val": 1042.6,
+        "T1_unc": 15.639,
+        "T2_val": 804.5,
+        "T2_unc": 14.07875
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 2.449,
+        "D_unc": 0.061858,
+        "T1_val": 1193.3,
+        "T1_unc": 17.8995,
+        "T2_val": 941.4,
+        "T2_unc": 16.4745
+      }
+    ],
+    "15% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.729,
+        "D_unc": 0.017176,
+        "T1_val": 686.1,
+        "T1_unc": 10.2915,
+        "T2_val": 609.2,
+        "T2_unc": 10.661
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.215,
+        "D_unc": 0.029812,
+        "T1_val": 889.7,
+        "T1_unc": 13.3455,
+        "T2_val": 716.5,
+        "T2_unc": 12.53875
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.254,
+        "D_unc": 0.030734,
+        "T1_val": 902.5,
+        "T1_unc": 13.5375,
+        "T2_val": 722.0,
+        "T2_unc": 12.635
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.291,
+        "D_unc": 0.031672,
+        "T1_val": 914.7,
+        "T1_unc": 13.7205,
+        "T2_val": 727.4,
+        "T2_unc": 12.7295
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.329,
+        "D_unc": 0.032625,
+        "T1_val": 926.1,
+        "T1_unc": 13.8915,
+        "T2_val": 733.8,
+        "T2_unc": 12.8415
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.37,
+        "D_unc": 0.033593,
+        "T1_val": 936.2,
+        "T1_unc": 14.043,
+        "T2_val": 740.2,
+        "T2_unc": 12.9535
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.412,
+        "D_unc": 0.034578,
+        "T1_val": 950.2,
+        "T1_unc": 14.253,
+        "T2_val": 746.6,
+        "T2_unc": 13.0655
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 1.45,
+        "D_unc": 0.035577,
+        "T1_val": 961.0,
+        "T1_unc": 14.415,
+        "T2_val": 754.1,
+        "T2_unc": 13.19675
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 1.49,
+        "D_unc": 0.036592,
+        "T1_val": 973.5,
+        "T1_unc": 14.6025,
+        "T2_val": 762.4,
+        "T2_unc": 13.342
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 1.529,
+        "D_unc": 0.037623,
+        "T1_val": 985.1,
+        "T1_unc": 14.7765,
+        "T2_val": 770.6,
+        "T2_unc": 13.4855
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 1.61,
+        "D_unc": 0.039731,
+        "T1_val": 1012.9,
+        "T1_unc": 15.1935,
+        "T2_val": 789.2,
+        "T2_unc": 13.811
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 2.133,
+        "D_unc": 0.052438,
+        "T1_val": 1176.1,
+        "T1_unc": 17.6415,
+        "T2_val": 929.1,
+        "T2_unc": 16.25925
+      }
+    ],
+    "20% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.581,
+        "D_unc": 0.01518,
+        "T1_val": 605.0,
+        "T1_unc": 9.075,
+        "T2_val": 539.1,
+        "T2_unc": 9.43425
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 1.041,
+        "D_unc": 0.025985,
+        "T1_val": 831.1,
+        "T1_unc": 12.4665,
+        "T2_val": 682.2,
+        "T2_unc": 11.9385
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 1.076,
+        "D_unc": 0.026767,
+        "T1_val": 847.1,
+        "T1_unc": 12.7065,
+        "T2_val": 691.6,
+        "T2_unc": 12.103
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 1.11,
+        "D_unc": 0.027562,
+        "T1_val": 862.3,
+        "T1_unc": 12.9345,
+        "T2_val": 700.1,
+        "T2_unc": 12.25175
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 1.145,
+        "D_unc": 0.028369,
+        "T1_val": 877.1,
+        "T1_unc": 13.1565,
+        "T2_val": 709.0,
+        "T2_unc": 12.4075
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.18,
+        "D_unc": 0.029189,
+        "T1_val": 891.3,
+        "T1_unc": 13.3695,
+        "T2_val": 717.8,
+        "T2_unc": 12.5615
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.211,
+        "D_unc": 0.030021,
+        "T1_val": 905.3,
+        "T1_unc": 13.5795,
+        "T2_val": 727.3,
+        "T2_unc": 12.72775
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 1.247,
+        "D_unc": 0.030866,
+        "T1_val": 919.9,
+        "T1_unc": 13.7985,
+        "T2_val": 736.6,
+        "T2_unc": 12.8905
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 1.284,
+        "D_unc": 0.031724,
+        "T1_val": 934.4,
+        "T1_unc": 14.016,
+        "T2_val": 747.0,
+        "T2_unc": 13.0725
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 1.321,
+        "D_unc": 0.032594,
+        "T1_val": 947.0,
+        "T1_unc": 14.205,
+        "T2_val": 751.6,
+        "T2_unc": 13.153
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 1.398,
+        "D_unc": 0.034372,
+        "T1_val": 969.1,
+        "T1_unc": 14.5365,
+        "T2_val": 771.9,
+        "T2_unc": 13.50825
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 1.876,
+        "D_unc": 0.045048,
+        "T1_val": 1160.2,
+        "T1_unc": 17.403,
+        "T2_val": 929.1,
+        "T2_unc": 16.25925
+      }
+    ],
+    "25% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.478,
+        "D_unc": 0.012698,
+        "T1_val": 511.4,
+        "T1_unc": 7.671,
+        "T2_val": 458.1,
+        "T2_unc": 8.01675
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 0.883,
+        "D_unc": 0.021896,
+        "T1_val": 752.6,
+        "T1_unc": 11.289,
+        "T2_val": 625.8,
+        "T2_unc": 10.9515
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 0.913,
+        "D_unc": 0.022603,
+        "T1_val": 769.1,
+        "T1_unc": 11.5365,
+        "T2_val": 637.0,
+        "T2_unc": 11.1475
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 0.943,
+        "D_unc": 0.023325,
+        "T1_val": 785.1,
+        "T1_unc": 11.7765,
+        "T2_val": 646.8,
+        "T2_unc": 11.319
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 0.973,
+        "D_unc": 0.024064,
+        "T1_val": 799.6,
+        "T1_unc": 11.994,
+        "T2_val": 655.6,
+        "T2_unc": 11.473
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 1.001,
+        "D_unc": 0.024817,
+        "T1_val": 814.7,
+        "T1_unc": 12.2205,
+        "T2_val": 665.9,
+        "T2_unc": 11.65325
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 1.034,
+        "D_unc": 0.025586,
+        "T1_val": 835.9,
+        "T1_unc": 12.5385,
+        "T2_val": 677.3,
+        "T2_unc": 11.85275
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 1.065,
+        "D_unc": 0.026371,
+        "T1_val": 857.9,
+        "T1_unc": 12.8685,
+        "T2_val": 690.1,
+        "T2_unc": 12.07675
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 1.101,
+        "D_unc": 0.027171,
+        "T1_val": 873.3,
+        "T1_unc": 13.0995,
+        "T2_val": 700.8,
+        "T2_unc": 12.264
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 1.14,
+        "D_unc": 0.027987,
+        "T1_val": 889.6,
+        "T1_unc": 13.344,
+        "T2_val": 711.7,
+        "T2_unc": 12.45475
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 1.208,
+        "D_unc": 0.029666,
+        "T1_val": 921.3,
+        "T1_unc": 13.8195,
+        "T2_val": 733.8,
+        "T2_unc": 12.8415
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 1.627,
+        "D_unc": 0.040008,
+        "T1_val": 1115.9,
+        "T1_unc": 16.7385,
+        "T2_val": 883.7,
+        "T2_unc": 15.46475
+      }
+    ],
+    "30% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.382,
+        "D_unc": 0.00996,
+        "T1_val": 425.1,
+        "T1_unc": 6.3765,
+        "T2_val": 377.1,
+        "T2_unc": 6.59925
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 0.727,
+        "D_unc": 0.017888,
+        "T1_val": 681.7,
+        "T1_unc": 10.2255,
+        "T2_val": 574.5,
+        "T2_unc": 10.05375
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 0.752,
+        "D_unc": 0.018384,
+        "T1_val": 699.1,
+        "T1_unc": 10.4865,
+        "T2_val": 585.9,
+        "T2_unc": 10.25325
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 0.78,
+        "D_unc": 0.018879,
+        "T1_val": 716.4,
+        "T1_unc": 10.746,
+        "T2_val": 597.7,
+        "T2_unc": 10.45975
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 0.809,
+        "D_unc": 0.019375,
+        "T1_val": 733.9,
+        "T1_unc": 11.0085,
+        "T2_val": 609.3,
+        "T2_unc": 10.66275
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 0.837,
+        "D_unc": 0.01987,
+        "T1_val": 751.2,
+        "T1_unc": 11.268,
+        "T2_val": 621.0,
+        "T2_unc": 10.8675
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 0.865,
+        "D_unc": 0.020366,
+        "T1_val": 767.8,
+        "T1_unc": 11.517,
+        "T2_val": 632.5,
+        "T2_unc": 11.06875
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 0.894,
+        "D_unc": 0.020861,
+        "T1_val": 784.4,
+        "T1_unc": 11.766,
+        "T2_val": 643.7,
+        "T2_unc": 11.26475
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 0.924,
+        "D_unc": 0.021357,
+        "T1_val": 800.9,
+        "T1_unc": 12.0135,
+        "T2_val": 655.0,
+        "T2_unc": 11.4625
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 0.953,
+        "D_unc": 0.021852,
+        "T1_val": 817.4,
+        "T1_unc": 12.261,
+        "T2_val": 666.7,
+        "T2_unc": 11.66725
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 1.013,
+        "D_unc": 0.022843,
+        "T1_val": 853.5,
+        "T1_unc": 12.8025,
+        "T2_val": 692.2,
+        "T2_unc": 12.1135
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 1.393,
+        "D_unc": 0.028294,
+        "T1_val": 1071.1,
+        "T1_unc": 16.0665,
+        "T2_val": 851.2,
+        "T2_unc": 14.896
+      }
+    ],
+    "40% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.227,
+        "D_unc": 0.00724,
+        "T1_val": 277.7,
+        "T1_unc": 4.1655,
+        "T2_val": 235.3,
+        "T2_unc": 4.11775
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 0.463,
+        "D_unc": 0.012562,
+        "T1_val": 496.1,
+        "T1_unc": 7.4415,
+        "T2_val": 423.5,
+        "T2_unc": 7.41125
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 0.481,
+        "D_unc": 0.012995,
+        "T1_val": 514.0,
+        "T1_unc": 7.71,
+        "T2_val": 437.7,
+        "T2_unc": 7.65975
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 0.497,
+        "D_unc": 0.013439,
+        "T1_val": 531.9,
+        "T1_unc": 7.9785,
+        "T2_val": 451.9,
+        "T2_unc": 7.90825
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 0.517,
+        "D_unc": 0.013895,
+        "T1_val": 550.0,
+        "T1_unc": 8.25,
+        "T2_val": 465.5,
+        "T2_unc": 8.14625
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 0.536,
+        "D_unc": 0.014363,
+        "T1_val": 568.1,
+        "T1_unc": 8.5215,
+        "T2_val": 479.5,
+        "T2_unc": 8.39125
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 0.556,
+        "D_unc": 0.014843,
+        "T1_val": 587.1,
+        "T1_unc": 8.8065,
+        "T2_val": 493.4,
+        "T2_unc": 8.6345
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 0.576,
+        "D_unc": 0.015334,
+        "T1_val": 605.9,
+        "T1_unc": 9.0885,
+        "T2_val": 508.1,
+        "T2_unc": 8.89175
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 0.598,
+        "D_unc": 0.015838,
+        "T1_val": 625.0,
+        "T1_unc": 9.375,
+        "T2_val": 522.7,
+        "T2_unc": 9.14725
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 0.619,
+        "D_unc": 0.016353,
+        "T1_val": 644.6,
+        "T1_unc": 9.669,
+        "T2_val": 536.7,
+        "T2_unc": 9.39225
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 0.661,
+        "D_unc": 0.017418,
+        "T1_val": 683.9,
+        "T1_unc": 10.2585,
+        "T2_val": 566.6,
+        "T2_unc": 9.9155
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 0.948,
+        "D_unc": 0.024118,
+        "T1_val": 935.4,
+        "T1_unc": 14.031,
+        "T2_val": 737.9,
+        "T2_unc": 12.91325
+      }
+    ],
+    "50% Aqueous PVP NiCl2": [
+      {
+        "temperature": 0.0,
+        "D_val": 0.12,
+        "D_unc": 0.00643,
+        "T1_val": 181.1,
+        "T1_unc": 2.7165,
+        "T2_val": 126.8,
+        "T2_unc": 2.219
+      },
+      {
+        "temperature": 16.0,
+        "D_val": 0.271,
+        "D_unc": 0.00899,
+        "T1_val": 348.489,
+        "T1_unc": 5.227335,
+        "T2_val": 284.863,
+        "T2_unc": 4.985102
+      },
+      {
+        "temperature": 17.0,
+        "D_val": 0.281,
+        "D_unc": 0.009231,
+        "T1_val": 363.602,
+        "T1_unc": 5.45403,
+        "T2_val": 297.301,
+        "T2_unc": 5.202768
+      },
+      {
+        "temperature": 18.0,
+        "D_val": 0.294,
+        "D_unc": 0.009482,
+        "T1_val": 378.525,
+        "T1_unc": 5.677875,
+        "T2_val": 310.474,
+        "T2_unc": 5.433295
+      },
+      {
+        "temperature": 19.0,
+        "D_val": 0.309,
+        "D_unc": 0.009743,
+        "T1_val": 394.485,
+        "T1_unc": 5.917275,
+        "T2_val": 323.386,
+        "T2_unc": 5.659255
+      },
+      {
+        "temperature": 20.0,
+        "D_val": 0.322,
+        "D_unc": 0.010014,
+        "T1_val": 411.249,
+        "T1_unc": 6.168735,
+        "T2_val": 337.624,
+        "T2_unc": 5.90842
+      },
+      {
+        "temperature": 21.0,
+        "D_val": 0.336,
+        "D_unc": 0.010294,
+        "T1_val": 426.998,
+        "T1_unc": 6.40497,
+        "T2_val": 351.12,
+        "T2_unc": 6.1446
+      },
+      {
+        "temperature": 22.0,
+        "D_val": 0.351,
+        "D_unc": 0.010584,
+        "T1_val": 444.82,
+        "T1_unc": 6.6723,
+        "T2_val": 364.836,
+        "T2_unc": 6.38463
+      },
+      {
+        "temperature": 23.0,
+        "D_val": 0.361,
+        "D_unc": 0.010883,
+        "T1_val": 463.072,
+        "T1_unc": 6.94608,
+        "T2_val": 379.359,
+        "T2_unc": 6.638782
+      },
+      {
+        "temperature": 24.0,
+        "D_val": 0.377,
+        "D_unc": 0.011192,
+        "T1_val": 480.429,
+        "T1_unc": 7.206435,
+        "T2_val": 393.822,
+        "T2_unc": 6.891885
+      },
+      {
+        "temperature": 26.0,
+        "D_val": 0.408,
+        "D_unc": 0.011838,
+        "T1_val": 518.938,
+        "T1_unc": 7.78407,
+        "T2_val": 423.995,
+        "T2_unc": 7.419912
+      },
+      {
+        "temperature": 37.0,
+        "D_val": 0.615,
+        "D_unc": 0.016082,
+        "T1_val": 787.558,
+        "T1_unc": 11.81337,
+        "T2_val": 604.738,
+        "T2_unc": 10.582915
+      }
+    ]
+  },
+  "relaxometry": {
+    "0.017mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 2000.5,
+        "T1_unc": 44.0,
+        "T2_val": 386.0,
+        "T2_unc": 8.1
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 2264.9,
+        "T1_unc": 49.8,
+        "T2_val": 412.3,
+        "T2_unc": 8.7
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 2493.5,
+        "T1_unc": 54.9,
+        "T2_val": 443.7,
+        "T2_unc": 9.3
+      }
+    ],
+    "0.027mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 1743.5,
+        "T1_unc": 38.4,
+        "T2_val": 259.7,
+        "T2_unc": 5.5
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 1953.8,
+        "T1_unc": 43.0,
+        "T2_val": 276.4,
+        "T2_unc": 5.8
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 2156.1,
+        "T1_unc": 47.4,
+        "T2_val": 297.2,
+        "T2_unc": 6.2
+      }
+    ],
+    "0.039mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 1532.7,
+        "T1_unc": 33.7,
+        "T2_val": 190.4,
+        "T2_unc": 4.0
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 1712.6,
+        "T1_unc": 37.7,
+        "T2_val": 203.6,
+        "T2_unc": 4.3
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 1897.2,
+        "T1_unc": 41.7,
+        "T2_val": 219.6,
+        "T2_unc": 4.6
+      }
+    ],
+    "0.055mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 1258.6,
+        "T1_unc": 27.7,
+        "T2_val": 134.0,
+        "T2_unc": 2.8
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 1409.7,
+        "T1_unc": 31.0,
+        "T2_val": 141.6,
+        "T2_unc": 3.0
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 1575.0,
+        "T1_unc": 34.6,
+        "T2_val": 152.4,
+        "T2_unc": 3.2
+      }
+    ],
+    "0.078mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 1028.7,
+        "T1_unc": 22.6,
+        "T2_val": 96.3,
+        "T2_unc": 2.0
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 1152.9,
+        "T1_unc": 25.4,
+        "T2_val": 103.2,
+        "T2_unc": 2.2
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 1280.3,
+        "T1_unc": 28.2,
+        "T2_val": 111.6,
+        "T2_unc": 2.3
+      }
+    ],
+    "0.110mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 819.2,
+        "T1_unc": 18.0,
+        "T2_val": 68.2,
+        "T2_unc": 1.4
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 920.7,
+        "T1_unc": 20.3,
+        "T2_val": 73.0,
+        "T2_unc": 1.5
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 1019.8,
+        "T1_unc": 22.4,
+        "T2_val": 78.3,
+        "T2_unc": 1.6
+      }
+    ],
+    "0.159mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 618.4,
+        "T1_unc": 13.6,
+        "T2_val": 48.7,
+        "T2_unc": 1.0
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 698.5,
+        "T1_unc": 15.4,
+        "T2_val": 51.9,
+        "T2_unc": 1.1
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 777.4,
+        "T1_unc": 17.1,
+        "T2_val": 55.7,
+        "T2_unc": 1.2
+      }
+    ],
+    "0.194mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 546.4,
+        "T1_unc": 12.0,
+        "T2_val": 41.4,
+        "T2_unc": 0.9
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 616.7,
+        "T1_unc": 13.6,
+        "T2_val": 44.3,
+        "T2_unc": 0.9
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 688.9,
+        "T1_unc": 15.2,
+        "T2_val": 47.7,
+        "T2_unc": 1.0
+      }
+    ],
+    "0.245mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 433.8,
+        "T1_unc": 9.5,
+        "T2_val": 31.1,
+        "T2_unc": 0.7
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 487.4,
+        "T1_unc": 10.7,
+        "T2_val": 33.2,
+        "T2_unc": 0.7
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 541.9,
+        "T1_unc": 11.9,
+        "T2_val": 35.7,
+        "T2_unc": 0.7
+      }
+    ],
+    "0.320mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 349.1,
+        "T1_unc": 7.7,
+        "T2_val": 24.4,
+        "T2_unc": 0.5
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 393.7,
+        "T1_unc": 8.7,
+        "T2_val": 26.2,
+        "T2_unc": 0.6
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 438.3,
+        "T1_unc": 9.6,
+        "T2_val": 28.1,
+        "T2_unc": 0.6
+      }
+    ],
+    "0.480mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 261.8,
+        "T1_unc": 5.8,
+        "T2_val": 17.6,
+        "T2_unc": 0.4
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 294.3,
+        "T1_unc": 6.5,
+        "T2_val": 18.9,
+        "T2_unc": 0.4
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 327.6,
+        "T1_unc": 7.2,
+        "T2_val": 20.4,
+        "T2_unc": 0.4
+      }
+    ],
+    "0.630mM Aqueous MnCl2": [
+      {
+        "temperature": 16.0,
+        "T1_val": 200.3,
+        "T1_unc": 4.4,
+        "T2_val": 13.1,
+        "T2_unc": 0.3
+      },
+      {
+        "temperature": 20.0,
+        "T1_val": 225.1,
+        "T1_unc": 5.0,
+        "T2_val": 14.1,
+        "T2_unc": 0.3
+      },
+      {
+        "temperature": 24.0,
+        "T1_val": 250.1,
+        "T1_unc": 5.5,
+        "T2_val": 15.1,
+        "T2_unc": 0.3
+      }
+    ]
+  }
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PhantomKit — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input session</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" data-neurodesk-folder multiple aria-label="Choose NIfTI, DICOM, bval, bvec, or JSON files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop NIfTI, DICOM, or DWI files</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div id="sessionActions" hidden>
+            <button id="clearSessionBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Clear session</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Phantom QA</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="phantomSelect">Phantom
+              <span class="nd-info-icon" tabindex="0" aria-label="About supported phantoms">i<span class="nd-info-tooltip">Choose the physical phantom matching your scan: Gold Standard Phantom 120E (24 vials + noise), SPIRIT MRI phantom (20 vials + noise), or NEMA PET phantom (5 cylinders).</span></span>
+            </label>
+            <select id="phantomSelect">
+              <option value="120E" selected>Gold Standard 120E (MRI)</option>
+              <option value="SPIRIT">SPIRIT (MRI)</option>
+              <option value="PET">NEMA PET Phantom</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="registrationMode">Template alignment
+              <span class="nd-info-icon" tabindex="0" aria-label="About template alignment">i<span class="nd-info-tooltip">Rigid registration aligns the reference scan to the phantom template with ANTs 2.6.2 in WebAssembly and propagates labeled vial masks back via inverse affine. Skip if already aligned.</span></span>
+            </label>
+            <select id="registrationMode">
+              <option value="rigid" selected>Rigid ANTs registration</option>
+              <option value="skip">Skip (already in template space)</option>
+            </select>
+          </div>
+          <div class="nd-field" id="tempField">
+            <label for="referenceTemp">Reference temperature <small>°C</small></label>
+            <select id="referenceTemp">
+              <option value="16">16 °C</option>
+              <option value="20" selected>20 °C</option>
+              <option value="24">24 °C</option>
+            </select>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="registrationPreset">Registration schedule</label>
+                <select id="registrationPreset">
+                  <option value="standard" selected>Standard (1000×500×250×0)</option>
+                  <option value="fast">Fast (200×100×50×0)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="analyticsEngine">Fitting engine
+                  <span class="nd-info-icon" tabindex="0" aria-label="About fitting engines">i<span class="nd-info-tooltip">Runs upstream PhantomKit SciPy curve fitting (T1 IR, T2 MESE, mean and median) and Brent polynomial temperature inversion in Pyodide v0.26.4, with a verified built-in JavaScript fallback.</span></span>
+                </label>
+                <select id="analyticsEngine">
+                  <option value="auto" selected>Pyodide SciPy (JS fallback)</option>
+                  <option value="pyodide">Pyodide SciPy only</option>
+                  <option value="js">Built-in JavaScript</option>
+                </select>
+              </div>
+              <div class="nd-field" id="dwiShellField" hidden>
+                <label for="dwiShellSelect">DWI b-value shell
+                  <span class="nd-info-icon" tabindex="0" aria-label="About DWI shell selection">i<span class="nd-info-tooltip">Fit iterative WLLS diffusion tensor (ADC and FA) across all b-value shells or restrict to a single common shell plus b0 volumes (b ≤ 10 s/mm²).</span></span>
+                </label>
+                <select id="dwiShellSelect">
+                  <option value="all" selected>All shells</option>
+                </select>
+              </div>
+              <div class="nd-field" id="dwiPreprocField" hidden>
+                <label>DWI preprocessing
+                  <span class="nd-info-icon" tabindex="0" aria-label="About browser DWI preprocessing">i<span class="nd-info-tooltip">Optional browser-native DWI steps run in WebAssembly before tensor fitting: gradient check, Patch2Self denoising, MRtrix mrdegibbs unringing, ANTs N4 bias correction, and optional rigid T1-to-DWI coregistration.</span></span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepGradcheck" type="checkbox" />
+                  <span>Gradient check (gradcheck)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepDenoise" type="checkbox" />
+                  <span>Denoise (Patch2Self)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepDegibbs" type="checkbox" />
+                  <span>Gibbs unringing (mrdegibbs)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepN4" type="checkbox" />
+                  <span>Bias correction (ANTs N4)</span>
+                </label>
+                <label class="nd-check" id="dwiCoregT1Row" hidden>
+                  <input id="dwiCoregT1" type="checkbox" />
+                  <span>Coregister T1 to DWI (ANTs rigid)</span>
+                </label>
+              </div>
+              <div class="nd-field" id="rayleighField">
+                <label class="nd-check">
+                  <input id="rayleighCorrection" type="checkbox" />
+                  <span>Rayleigh SNR factor (×0.655)</span>
+                </label>
+              </div>
+              <div class="nd-field">
+                <label for="scanDateInput">Scan date <small>longitudinal</small></label>
+                <input id="scanDateInput" type="date" />
+              </div>
+              <div class="nd-field" id="petThresholdField" hidden>
+                <label for="petMaskThreshold">PET mask threshold <small>0–1</small></label>
+                <input id="petMaskThreshold" type="number" min="0.01" max="0.95" step="0.05" value="0.15" />
+                <p class="nd-hint">Fraction of max intensity for foreground mask.</p>
+              </div>
+              <details class="nd-sidebar-section" id="seriesConfigSection">
+                <summary class="nd-section-title">Series roles and TI/TE</summary>
+                <div class="nd-section-content">
+                  <div id="seriesList" class="pk-series-list"></div>
+                </div>
+              </details>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run phantom QA</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Phantom image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop phantom NIfTI or DICOM files anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Phantom QA report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>PhantomKit automates quantitative MRI and PET scanner quality assurance for the Gold Standard Phantom 120E, SPIRIT MRI phantom, and NEMA PET phantom directly in the browser.</p>
+      <p><strong>Alignment, DWI preprocessing, and ROI extraction.</strong> DICOM folders and NIfTI sessions are imported locally with dcm2niix in WebAssembly, pairing anonymized BIDS JSON sidecars (InversionTime/InversionTimes, EchoTime/EchoTimes) and FSL .bval/.bvec files while filtering derived TRACEW/ColFA maps. Raw 4D DWI series support optional browser-native preprocessing in WebAssembly (gradient table check, Patch2Self denoising, MRtrix mrdegibbs unringing, ANTs N4 bias-field correction, and rigid T1-to-DWI coregistration) before iterative WLLS diffusion tensor fitting (Veraart et al. 2013) to export ADC, FA, preprocessed DWI, and N4 bias maps plus Raw vs Preprocessed SNR/CNR and b0-pair difference SNR. Reference scans are rigidly aligned to the pinned phantom template using ANTs 2.6.2 (3D float32, deterministic seed 42; masked mutual information for PET), exporting both scanner-space vial labels and TemplatePhantom_ScannerSpace.</p>
+      <p><strong>Relaxometry, calibration, vendor comparison, and longitudinal tracking.</strong> Multi-TI inversion recovery and multi-TE spin echo series (3D multi-file or 4D per-frame timed) are fitted independently for Mean and Median measures (bounded multi-start TRF with deterministic seed 42 and 95% CI bands), and PVP ADC temperature inversion runs in Pyodide (NumPy and SciPy) with a verified built-in JavaScript fallback. The Report tab includes Measure (Mean/Median/Max) and Error-bar (±SD, ±SE, ±2 SE, ±MAD, IQR, Min–Max, None) toggles, Rayleigh SNR and pairwise CNR on raw signal contrasts, vendor parametric map comparison (ADC, T1, T2 with series toggles and 3-Plane overlay switching), multi-session Group Mean comparison, longitudinal drift tracking with per-vial toggles, and self-contained interactive offline HTML report export.</p>
+      <p><strong>Limits and browser substitutions.</strong> Browser gradient check is diagnostic only (it reports bval/bvec issues without rewriting or flipping bvecs as MRtrix dwigradcheck does); browser DWI denoising uses DIPY Patch2Self rather than MRtrix MP-PCA dwidenoise; ANTs N4 foreground masking uses a 10% max-b0 threshold rather than MRtrix dwi2mask Otsu thresholding (and is skipped on single-slice/thin volumes); and reverse phase-encoding susceptibility/eddy distortion correction (FSL topup/eddy) is not run in-browser. Use the upstream PhantomKit container or Neurodesk SDC/DWI Correct when full FSL topup/eddy preprocessing is required.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Images, DICOM files, and longitudinal QA reports are processed locally in this browser and are never uploaded. Phantom templates and example scans are downloaded from pinned upstream commits on Hugging Face and GitHub, and optional SciPy relaxometry and calibration routines run locally in Pyodide loaded from jsDelivr.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

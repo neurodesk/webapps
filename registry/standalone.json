@@ -3509,6 +3509,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "phantomkit": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

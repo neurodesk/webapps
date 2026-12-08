@@ -1,0 +1,29 @@
+PhantomKit web application
+Apache-2.0 AND BSD-3-Clause AND MPL-2.0
+
+Source repository:
+https://github.com/neurodesk/webapps
+(apps/phantomkit, packages/phantomkit, packages/registration,
+packages/dwidenoise, packages/degibbs, packages/n4)
+Upstream reference:
+https://github.com/Australian-Imaging-Service/phantomkit/tree/22aae4e1df118824ce66e9b4803070d164155763
+
+This web application combines components under multiple licenses. The Apache
+License 2.0 text for PhantomKit (`apps/phantomkit` and `@neurodesk/phantomkit`)
+is in LICENSE at the app root. Staged dependency licenses and notices live
+under licenses/:
+
+- @neurodesk/registration (licenses/registration/LICENSE,
+  licenses/registration/NOTICE):
+  Apache-2.0 ANTs 2.6.2 WebAssembly rigid registration kernel.
+- @neurodesk/dwidenoise (licenses/dwidenoise/LICENSE,
+  licenses/dwidenoise/NOTICE):
+  BSD-3-Clause Patch2Self (DIPY 1.12.1) WebAssembly DWI denoising.
+- @neurodesk/degibbs (licenses/degibbs/LICENSE, licenses/degibbs/NOTICE):
+  MPL-2.0 MRtrix3 mrdegibbs WebAssembly Gibbs-ringing removal.
+- @neurodesk/n4 (licenses/n4/LICENSE, licenses/n4/NOTICE):
+  Apache-2.0 ANTs N4BiasFieldCorrection WebAssembly and MPL-2.0 MRtrix3
+  dwibiascorrect ants procedure.
+- dcm2niix (BSD, licenses/niivue-dcm2niix/LICENSE and NOTICES) and NiiVue
+  (BSD-2-Clause, licenses/niivue-niivue/LICENSE) are bundled under their
+  respective staged licenses.

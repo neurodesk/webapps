@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 2,
+  "app": "phantomkit",
+  "title": "PhantomKit",
+  "description": "MRI and PET phantom quality assurance: rigid template registration, per-vial ROI statistics, T1/T2 relaxometry fitting, and ADC temperature calibration.",
+  "defaultOperation": "run-qa",
+  "operations": {
+    "run-qa": {
+      "title": "Run phantom QA",
+      "description": "Align phantom scans to the selected reference template, propagate labeled vial masks, extract per-vial statistics, and run relaxometry or ADC temperature calibration.",
+      "mode": "batch",
+      "inputs": {
+        "images": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "One or more phantom NIfTI or DICOM scan files (reference T1 or PET plus optional multi-TI, multi-TE, or ADC contrast series).",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "phantom": {
+          "type": "string",
+          "enum": [
+            "120E",
+            "SPIRIT",
+            "PET"
+          ],
+          "default": "120E",
+          "description": "Physical phantom model matching the scan."
+        },
+        "registrationMode": {
+          "type": "string",
+          "enum": [
+            "rigid",
+            "skip"
+          ],
+          "default": "rigid",
+          "description": "Rigid ANTs template registration or skip if already in template space."
+        },
+        "registrationPreset": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "fast"
+          ],
+          "default": "standard",
+          "description": "Multi-resolution ANTs rigid convergence schedule."
+        },
+        "referenceTemp": {
+          "type": "number",
+          "default": 20,
+          "description": "Reference calibration temperature in degrees Celsius."
+        },
+        "analyticsEngine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "pyodide",
+            "js"
+          ],
+          "default": "auto",
+          "description": "Relaxometry and ADC calibration fitting backend."
+        },
+        "petMaskThreshold": {
+          "type": "number",
+          "default": 0.15,
+          "description": "Normalized foreground threshold for PET masked mutual-information registration."
+        },
+        "rayleighCorrection": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply the 0.655 Rayleigh magnitude-MRI correction factor to SNR."
+        },
+        "dwiShell": {
+          "type": "string",
+          "default": "all",
+          "description": "DWI b-value shell filter ('all' or numeric b-value in s/mm^2)."
+        },
+        "dwiSteps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "gradcheck",
+              "dwidenoise",
+              "mrgibbs",
+              "dwibiascorrect"
+            ],
+            "description": "DWI preprocessing step identifier."
+          },
+          "description": "Optional browser-native DWI preprocessing steps run before tensor fitting."
+        },
+        "coregisterT1ToDwi": {
+          "type": "boolean",
+          "default": false,
+          "description": "Rigidly coregister the structural reference to mean b0 with ANTs and export T1_in_DWI_space."
+        },
+        "scanDate": {
+          "type": "string",
+          "description": "Optional ISO scan date (YYYY-MM-DD) recorded for longitudinal tracking."
+        }
+      },
+      "artifacts": {
+        "vial_overlay": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "vial_overlay_dwi": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "warped_reference": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "template_scanner_space": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t1_in_dwi": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dwi_preproc": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "n4_bias_field": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "computed_adc": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "computed_fa": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vial_stats": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t1_fits": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t2_fits": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "temperature": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "snr_cnr": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vendor_compare": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "qa_report": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "qa_report_html": {
+          "type": "file:html",
+          "mediaType": "text/html",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

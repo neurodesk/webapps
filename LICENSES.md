@@ -94,6 +94,8 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/brkraw`: GPL-3.0-only (`packages/brkraw/LICENSE`), browser interface for `@neurodesk/brkraw`
 - `packages/petpvc`: Apache-2.0 (`packages/petpvc/LICENSE`, `packages/petpvc/NOTICE`), JavaScript port of `UCL/PETPVC` v1.2.12 (`8a62640d`, Apache-2.0) and ITK v5.4.8 `GaussianOperator` / `DiscreteGaussianImageFilter` (Apache-2.0)
 - `apps/petpvc`: Apache-2.0 (`packages/petpvc/LICENSE`), browser interface for `@neurodesk/petpvc`
+- `packages/phantomkit`: Apache-2.0 (`packages/phantomkit/LICENSE`), browser port of MRI/PET phantom QA routines from `Australian-Imaging-Service/phantomkit` (`22aae4e1`, Apache-2.0)
+- `apps/phantomkit`: Apache-2.0 AND BSD-3-Clause AND MPL-2.0 (`apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE`), browser interface for `@neurodesk/phantomkit` bundling `@neurodesk/dwidenoise` (BSD-3-Clause), `@neurodesk/degibbs` (MPL-2.0), and `@neurodesk/n4` (Apache-2.0 AND MPL-2.0)
 - `apps/stardist`: BSD-3-Clause (`apps/stardist/LICENSE`), as the StarDist 0.9.1 and CSBDeep 0.8.1 code it
   ports and the pretrained `2D_versatile_fluo`, `2D_versatile_he`, `2D_paper_dsb2018` and `3D_demo` models
   it runs; attribution, and the Boost Software License of the bundled `clipper-lib`, in `apps/stardist/NOTICE`.
@@ -222,6 +224,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `apps/openads` | `JHU-Non-Profit-Research` | `apps/openads/LICENSE`, `apps/openads/NOTICE` |
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
+| `apps/phantomkit` | `Apache-2.0 AND BSD-3-Clause AND MPL-2.0` | `apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
 | `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |
@@ -280,6 +283,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `packages/openads` | `SEE LICENSE IN LICENSE` | `packages/openads/LICENSE`, `packages/openads/NOTICE` |
 | `packages/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
+| `packages/phantomkit` | `Apache-2.0` | `packages/phantomkit/LICENSE` |
 | `packages/pipeline-drivers` | `Apache-2.0` | `packages/pipeline-drivers/LICENSE` |
 | `packages/qsmbly` | `GPL-3.0-only` | `packages/qsmbly/LICENSE`, `packages/qsmbly/NOTICE` |
 | `packages/registration` | `Apache-2.0` | `packages/registration/LICENSE`, `packages/registration/NOTICE` |
