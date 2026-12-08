@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 2,
+  "app": "phantomkit",
+  "title": "PhantomKit",
+  "description": "MRI and PET phantom quality assurance: rigid template registration, per-vial ROI statistics, T1/T2 relaxometry fitting, and ADC temperature calibration.",
+  "defaultOperation": "run-qa",
+  "operations": {
+    "run-qa": {
+      "title": "Run phantom QA",
+      "description": "Align phantom scans to the selected reference template, propagate labeled vial masks, extract per-vial statistics, and run relaxometry or ADC temperature calibration.",
+      "mode": "batch",
+      "inputs": {
+        "images": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "One or more phantom NIfTI or DICOM scan files (reference T1 or PET plus optional multi-TI, multi-TE, or ADC contrast series).",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "phantom": {
+          "type": "string",
+          "enum": [
+            "120E",
+            "SPIRIT",
+            "PET"
+          ],
+          "default": "120E",
+          "description": "Physical phantom model matching the scan."
+        },
+        "registrationMode": {
+          "type": "string",
+          "enum": [
+            "rigid",
+            "skip"
+          ],
+          "default": "rigid",
+          "description": "Rigid ANTs template registration or skip if already in template space."
+        },
+        "registrationPreset": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "fast"
+          ],
+          "default": "standard",
+          "description": "Multi-resolution ANTs rigid convergence schedule."
+        },
+        "referenceTemp": {
+          "type": "number",
+          "default": 20,
+          "description": "Reference calibration temperature in degrees Celsius."
+        },
+        "analyticsEngine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "pyodide",
+            "js"
+          ],
+          "default": "auto",
+          "description": "Relaxometry and ADC calibration fitting backend."
+        },
+        "petMaskThreshold": {
+          "type": "number",
+          "default": 0.15,
+          "description": "Normalized foreground threshold for PET masked mutual-information registration."
+        }
+      },
+      "artifacts": {
+        "vial_overlay": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "warped_reference": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vial_stats": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t1_fits": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t2_fits": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "temperature": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "qa_report": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

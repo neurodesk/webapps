@@ -7336,6 +7336,398 @@
       "contentType": "text/javascript; charset=utf-8",
       "kind": "runtime-cdn",
       "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/A.nii.gz": {
+      "sha256": "44104dcdef0fb838295ab9c0c795443361f505e468233f15ed4b5587d88cc23c",
+      "bytes": 100156,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/B.nii.gz": {
+      "sha256": "764c4b885cc7007f58b8698a3d8662359b2791e9d5375a14ec466f0bb3614e63",
+      "bytes": 100140,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/C.nii.gz": {
+      "sha256": "f850ed15c136a987c14ab7028921f51bfa9d413e6eb051bfb792664980502573",
+      "bytes": 100115,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/D.nii.gz": {
+      "sha256": "82b49abb996b63be6fc174a020292874dd49905daccd8c73b5d1500251814a45",
+      "bytes": 100105,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/E.nii.gz": {
+      "sha256": "0ea21c948937b2f0cab74128af5b63a9eb2f32e957e63c81f95eefcd5f94ad72",
+      "bytes": 100084,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/F.nii.gz": {
+      "sha256": "176bb7da978f9fd4d3ee2ed67489394c70dbef6ba850cba13c6f2ecfc1d9e842",
+      "bytes": 100080,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/G.nii.gz": {
+      "sha256": "b18d235e6e81e617541b1e986a43e438812ee6eb0082abbd359236a9811b91b9",
+      "bytes": 100072,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/H.nii.gz": {
+      "sha256": "86cb7f66df9a50bb99ab8358f7c834776a3dd1cafb707eeabd1646223ae8c0b3",
+      "bytes": 100111,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/I.nii.gz": {
+      "sha256": "c9183dcf014ee8fc5d758c3d8193fbfba9939e6a77781e64f55a17f6cc071085",
+      "bytes": 100101,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/J.nii.gz": {
+      "sha256": "9a4513dfd59267db147a22acc6adae722a17d0275e10e958d0593293cc85d9b6",
+      "bytes": 99972,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/K.nii.gz": {
+      "sha256": "ea698cc59f63a513022a75bdd36c0f5f9e4e9bb1ae23cde63ff060eb41aaef11",
+      "bytes": 100076,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/L.nii.gz": {
+      "sha256": "b7743c34e1ec576d054039b6db938503508f9e0b3d66f5d161752beb163b9967",
+      "bytes": 100113,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/M.nii.gz": {
+      "sha256": "dd7c386b8cd65be02428b726583dc717097369f5155818047999c9f9cb20b35b",
+      "bytes": 100129,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/N.nii.gz": {
+      "sha256": "fd262a6c14f95f8897aa3071c50f078ebbbcee624ae1df739e57ccd340381ca2",
+      "bytes": 100093,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/O.nii.gz": {
+      "sha256": "31ef868b47be10e1aec1d93e8b9675595dde7379a700cfb8c93a3500dc3ccda2",
+      "bytes": 100154,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/P.nii.gz": {
+      "sha256": "fc37392903b2fd0417dbe788cbb098930627c90eadb672062848489745f2cec2",
+      "bytes": 100328,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/Q.nii.gz": {
+      "sha256": "cfe8153687c9965eb5e8be6e6c3413bb561c2614457d9c85dc52c07fbb75ccde",
+      "bytes": 100094,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/R.nii.gz": {
+      "sha256": "5678c027cdbc6ff92040070872323909f760a7c82bc9329a621f44b30e922e7d",
+      "bytes": 100336,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/S.nii.gz": {
+      "sha256": "7694e520dc8666fd88e22f768bf7b7b9e9047c3bda38576aa0980e411072aedb",
+      "bytes": 100123,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/T.nii.gz": {
+      "sha256": "f14a9baafbc1178c31a2cae7fe2e45ca7bfed33e74967ea7ecb501203cc22432",
+      "bytes": 100331,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/U.nii.gz": {
+      "sha256": "cc05233c1688badc11b6fface8b8d5e0a40b2f052e88dce6a683e6ab84456e76",
+      "bytes": 100241,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/V.nii.gz": {
+      "sha256": "31b60537f0d4baa804acc92b0145469dfc894c07e14ff72d0a2ebc33cfe67476",
+      "bytes": 100249,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/W.nii.gz": {
+      "sha256": "3b53b6aafc71e517155b8b843489a391a8e4ecd877b004f591723dbb1be91b96",
+      "bytes": 100211,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/X.nii.gz": {
+      "sha256": "2fd53f1cd3572854bcedc243deea172379d91de0ddedc80b5df599968c997c93",
+      "bytes": 99998,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/Noise.nii.gz": {
+      "sha256": "deb6335bd9fec5ad8b7f128c5342503e4d7542fb8f2e784a2b9224bab2a3f2d7",
+      "bytes": 26483,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/A.nii.gz": {
+      "sha256": "1377e2f4093ec28b5fe4518b82ea6ff67d5724f5c999943c32ca3ab115dad1c9",
+      "bytes": 39262,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/B.nii.gz": {
+      "sha256": "6ea55b412d3a7acfc8f5d13f7d94d7bcd9057949b77ad2ced7bf15f6a747532e",
+      "bytes": 39291,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/C.nii.gz": {
+      "sha256": "5e54d1a5bb60ec4af4d5ba129a3550747215ce1248d7b62392ec6fd84992ff84",
+      "bytes": 39253,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/D.nii.gz": {
+      "sha256": "7c8c662c7d948d261ec7f3fb31a7c85029b019559cf2b842e2e9dfa39d03e461",
+      "bytes": 39246,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/E.nii.gz": {
+      "sha256": "5315b3fcc38dfe349cbfaeec292b1c0fdb6d463b17940ede8eabdb65d81230f4",
+      "bytes": 37765,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/F.nii.gz": {
+      "sha256": "f2087c8dd97910b67c0e7a871796ed1ba38b374ee664ec8e1d69a446f512290e",
+      "bytes": 37772,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/G.nii.gz": {
+      "sha256": "28f46bfd95af2e347caf1aa382fd85c873ae8ade8c2fc8b38f03828f1d79462c",
+      "bytes": 37731,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/H.nii.gz": {
+      "sha256": "219e562f9a74b6f6880bf3792b826495f881f5747f241ef29846de35fd683c55",
+      "bytes": 37719,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/I.nii.gz": {
+      "sha256": "253322ab67a142be50870b72ff1500721fc784fb7217a4f575b7676cc391c7d8",
+      "bytes": 37761,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/J.nii.gz": {
+      "sha256": "db98b27899fd4559663c43783e99a9f43bbb14c3c79a42ba366f133c2403720f",
+      "bytes": 37751,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/K.nii.gz": {
+      "sha256": "f8799778189394ab844754e7d6fdddd2dc12fb0532d8fa72bb60bf65ca9c9ec2",
+      "bytes": 37712,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/L.nii.gz": {
+      "sha256": "ff1929ee3e1f4d27523876778b290e94e794b865ab07a5c89ef8f6e380f12a2b",
+      "bytes": 37759,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/M.nii.gz": {
+      "sha256": "733bdac393b5aea6cd356c78ed237d780e42cb32c26fa515748e30b432c1429f",
+      "bytes": 37766,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/N.nii.gz": {
+      "sha256": "500eb12573f2ad70511a4419ecc548a49404f6b1947125251bc5bee3a05a2ab2",
+      "bytes": 37746,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/O.nii.gz": {
+      "sha256": "8da30f1974c2a04fd2d41804f3dcb34a918d81fcd5a3310dddf2153ce70c6d4b",
+      "bytes": 37734,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/P.nii.gz": {
+      "sha256": "cd7e35354d21c2e3ca7f05f0207a90a52db023252a1147e868c17a3c2dc7eac1",
+      "bytes": 37754,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/Q.nii.gz": {
+      "sha256": "799a84dd63e08c9e4684d281cadff84962d8b96b2cfd6130218f020d715c65ca",
+      "bytes": 37715,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/R.nii.gz": {
+      "sha256": "2be4d5376b2a83528572fadd8f6192a12696d61580e08d8b764db71be5ed569e",
+      "bytes": 37747,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/S.nii.gz": {
+      "sha256": "b115c9cc35f47ed8cd9cf2bf60b73b9bcea62091637ad81ba3204e5ab88d4a98",
+      "bytes": 37724,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/T.nii.gz": {
+      "sha256": "0d7eb352acbfb987694c315e06efa5d28259fb5050326fbb8867e3e407d7a444",
+      "bytes": 37763,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/Noise.nii.gz": {
+      "sha256": "4b763678ae6bbc9ec60f4e3da868cfbbee88cffe7f685ece888e105e6233ae56",
+      "bytes": 37616,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/ImageTemplate_mask.nii.gz": {
+      "sha256": "58145487e7b8d3df2350b7411e4d887bd27c2e7290daf68abd14715622ed832e",
+      "bytes": 62305,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/A.nii.gz": {
+      "sha256": "ccc2fd9ccfb38aca4ec9c7fd61d84f2519b7d211f361cb9bb9ad284c582f277d",
+      "bytes": 20194,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/B.nii.gz": {
+      "sha256": "80a1aa27990786ed190ba543ea999cb27862a971edb311caf572afcb6e61e208",
+      "bytes": 20188,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/C.nii.gz": {
+      "sha256": "3ac07102f9773e5fe8bd3ef284e8700e654033f0d842b94c3ad71a11faf941d5",
+      "bytes": 20189,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/D.nii.gz": {
+      "sha256": "4d493d45af7bb9a685122971a6232c50d55020a7c288d588a28b6d1570ed2045",
+      "bytes": 20188,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/E.nii.gz": {
+      "sha256": "3c17a762a1392f9270d809174da90c16c2c04c5c37196a153dfc02333c56adc3",
+      "bytes": 19715,
+      "contentType": "application/octet-stream",
+      "kind": "template",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.mjs": {
+      "sha256": "7f24c6655a79eacf0061d3d4e6a60dc0b1938812d15c52d7ff8b37d9e0689e51",
+      "bytes": 13779,
+      "contentType": "text/javascript; charset=utf-8",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/gsp-120e-t1/120E_ImageTemplate.nii.gz": {
+      "sha256": "83ef6592ec37bfca419705e92544e05bd2d1850ab69247dd4842269d9812cd89",
+      "bytes": 7963613,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/nema-pet/PET_ImageTemplate.nii.gz": {
+      "sha256": "a5ed1c980bc2e8c9211156918745fc65403f74939a2eb3d95dc7df282dd8aeb0",
+      "bytes": 8986073,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/spirit-t1/SPIRIT_ImageTemplate.nii.gz": {
+      "sha256": "650b7f02213ce7b11225515554f712a35d32f155683a960c9a1e620de97e548c",
+      "bytes": 35536673,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -9023,6 +9415,71 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-512_label-hipp_midthickness.surf.gii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/atlases/multihist7sgi/tpl-multihist7sgi_hemi-R_space-unfold_den-8k_label-hipp_midthickness.surf.gii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f5576dfff369435d7df490c56b30eace9b09cf43/hippunfold/templates/CITI168/CoronalOblique_rigid.txt.gz"
+    ],
+    "phantomkit": [
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/A.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/B.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/C.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/D.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/E.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/F.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/G.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/H.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/I.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/J.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/K.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/L.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/M.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/N.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/O.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/P.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/Q.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/R.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/S.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/T.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/U.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/V.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/W.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/X.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/120E/VialsLabelled/Noise.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/A.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/B.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/C.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/D.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/E.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/F.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/G.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/H.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/I.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/J.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/K.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/L.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/M.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/N.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/O.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/P.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/Q.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/R.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/S.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/T.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/SPIRIT/VialsLabelled/Noise.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/ImageTemplate_mask.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/A.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/B.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/C.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/D.nii.gz",
+      "https://raw.githubusercontent.com/Australian-Imaging-Service/phantomkit/22aae4e1df118824ce66e9b4803070d164155763/template_data/PET/VialsLabelled/E.nii.gz",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/numpy-1.26.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/scipy-1.12.0-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/gsp-120e-t1/120E_ImageTemplate.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/nema-pet/PET_ImageTemplate.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/148479cd86aa4f8c40f6d20b52e02f0673c885da/examples/phantomkit/spirit-t1/SPIRIT_ImageTemplate.nii.gz"
     ]
   }
 }

@@ -1,0 +1,4 @@
+public/registration/
+dist/
+test-results/
+playwright-report/

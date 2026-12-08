@@ -1,0 +1,30 @@
+{
+  "name": "@neurodesk/phantomkit",
+  "version": "0.1.20261208",
+  "description": "Core MRI and PET phantom QA routines: session classification, vial ROI statistics, relaxometry fitting, ADC temperature calibration, and SVG QA charts.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./phantoms": "./src/phantoms.js",
+    "./calibration": "./src/calibration.js",
+    "./session": "./src/session.js",
+    "./nifti": "./src/nifti.js",
+    "./stats": "./src/stats.js",
+    "./registration-args": "./src/registration-args.js",
+    "./fitting": "./src/fitting.js",
+    "./charts": "./src/charts.js",
+    "./exports": "./src/exports.js"
+  },
+  "files": [
+    "src",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/index.js && node --check src/phantoms.js && node --check src/calibration.js && node --check src/session.js && node --check src/nifti.js && node --check src/stats.js && node --check src/registration-args.js && node --check src/fitting.js && node --check src/charts.js && node --check src/exports.js"
+  }
+}

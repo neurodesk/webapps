@@ -140,6 +140,14 @@ const REQUIRED_METHODS = {
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',
   ],
+  phantomkit: [
+    'github.com/Australian-Imaging-Service/phantomkit',
+    '10.1016/j.neuroimage.2010.09.025',
+    '10.1038/s41592-019-0686-2',
+    'pyodide.org',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

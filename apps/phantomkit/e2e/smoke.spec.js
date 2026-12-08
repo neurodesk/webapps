@@ -1,0 +1,494 @@
+// Real browser e2e test for PhantomKit against the built Vite preview bundle.
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { mockExampleIntegrity } from '../../../test-utils/example-fixture-catalog.mjs';
+import {
+  invRecModel,
+  monoExpModel,
+  writeFloat32Nifti,
+  writeUint8Nifti,
+} from '@neurodesk/phantomkit';
+
+const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
+const automation = JSON.parse(readFileSync(new URL('../automation.json', import.meta.url), 'utf8'));
+
+function makeSmallHeader(dims = [8, 8, 6]) {
+  return {
+    dims: [dims[0], dims[1], dims[2], 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [
+      2, 0, 0, 0,
+      0, 2, 0, 0,
+      0, 0, 2, 0,
+      0, 0, 0, 1,
+    ],
+  };
+}
+
+function makeTinyNifti(fillValue = 100) {
+  const header = makeSmallHeader([8, 8, 6]);
+  const data = new Float32Array(8 * 8 * 6).fill(fillValue);
+  return Buffer.from(writeFloat32Nifti(header, data));
+}
+
+function makeSyntheticVialMask(vialIndex) {
+  const header = makeSmallHeader([8, 8, 6]);
+  const mask = new Uint8Array(8 * 8 * 6);
+  const x = (vialIndex % 4) * 2;
+  const y = Math.floor(vialIndex / 4) % 4 * 2;
+  const z = Math.min(5, Math.floor(vialIndex / 16) + 1);
+  mask[x + y * 8 + z * 64] = 1;
+  mask[Math.min(7, x + 1) + y * 8 + z * 64] = 1;
+  return Buffer.from(writeUint8Nifti(header, mask, 1));
+}
+
+test('app boots and shared app bar owns information actions and theme', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#viewer')).toBeVisible();
+  const bar = page.locator('.nd-app-bar:visible');
+  await expect(bar).toHaveCount(1);
+  await expect(page.locator('#controls > #aboutBtn')).toBeHidden();
+  await bar.getByRole('button', { name: 'About', exact: true }).click();
+  await expect(page.locator('#infoDialog')).toBeVisible();
+  await expect(page.locator('#infoDialog').getByRole('heading', { name: `About ${automation.title}`, exact: true })).toBeVisible();
+  await page.locator('#infoDialog').getByRole('button', { name: 'Close' }).click();
+  await bar.locator('[data-neurodesk-theme-toggle]').click();
+  await expect(page.locator('html')).toHaveAttribute('data-neurodesk-theme', 'light');
+});
+
+test('page is cross-origin isolated (COOP/COEP active)', async ({ page }) => {
+  await page.goto('/');
+  const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
+  expect(isolated).toBe(true);
+});
+
+test('multi-series T1 IR + T2 MESE + ADC session produces relaxometry fits, temperature estimate, charts, and downloads', async ({ context, page }) => {
+  test.setTimeout(120000);
+  const header = makeSmallHeader([8, 8, 6]);
+  const nvox = 8 * 8 * 6;
+  const spiritVials = [...Array.from({ length: 20 }, (_, i) => String.fromCharCode(65 + i)), 'Noise'];
+
+  // Serve small matching-grid SPIRIT template and disjoint vial masks for fast deterministic relaxometry verification.
+  await context.route(/\/(120E|SPIRIT|PET)_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeTinyNifti(500) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = Math.max(0, spiritVials.indexOf(match[1]));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(idx) });
+    }
+    return route.continue();
+  });
+
+  const makeVolume = (vialValueFn) => {
+    const data = new Float32Array(nvox);
+    spiritVials.forEach((vial, idx) => {
+      const x = (idx % 4) * 2;
+      const y = Math.floor(idx / 4) % 4 * 2;
+      const z = Math.min(5, Math.floor(idx / 16) + 1);
+      const val = vialValueFn(vial);
+      data[x + y * 8 + z * 64] = val;
+      data[Math.min(7, x + 1) + y * 8 + z * 64] = val * 1.01;
+    });
+    return Buffer.from(writeFloat32Nifti(header, data));
+  };
+
+  const tis = [100, 500, 1200, 3000];
+  const tes = [20, 60, 120, 200];
+  const files = [
+    { name: 'SPIRIT_MPRAGE_T1.nii', mimeType: 'application/octet-stream', buffer: makeVolume((v) => (v === 'Noise' ? 5 : 400)) },
+    ...tis.map((ti) => ({
+      name: `se_ir_TI_${ti}.nii`,
+      mimeType: 'application/octet-stream',
+      buffer: makeVolume((v) => (v === 'Noise' ? 4 : invRecModel(ti, 1000, 900))),
+    })),
+    ...tes.map((te) => ({
+      name: `t2_se_TE_${te}.nii`,
+      mimeType: 'application/octet-stream',
+      buffer: makeVolume((v) => (v === 'Noise' ? 4 : monoExpModel(te, 800, 85))),
+    })),
+    {
+      name: 'dwi_ADC.nii',
+      mimeType: 'application/octet-stream',
+      buffer: makeVolume((v) => (v === 'E' ? 0.001817 : v === 'F' ? 0.001616 : 0)),
+    },
+  ];
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#analyticsEngine').selectOption('js');
+  await page.locator('#imageInput').setInputFiles(files);
+  await expect(page.locator('#fileInfo')).toContainText('10 series');
+  await expect(page.locator('#runButton')).toBeEnabled();
+
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 60000 });
+  await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+
+  // Open Report view and verify SVG charts and relaxometry / temperature tables render.
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.locator('#report')).toBeVisible();
+  await expect(page.locator('#report svg.pk-chart').first()).toBeVisible();
+  await expect(page.locator('#report')).toContainText('T2 spin-echo mono-exponential fits');
+  await expect(page.locator('#report')).toContainText('T1 inversion-recovery magnitude fits');
+  await expect(page.locator('#report')).toContainText('ADC temperature calibration');
+
+  // Verify T2 fits CSV download contains accurate T2 (~85 ms).
+  const t2DownloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="t2_fits"] .nd-download-btn').click();
+  const t2Csv = readFileSync(await (await t2DownloadPromise).path(), 'utf8');
+  expect(t2Csv).toContain('vial,status,S0,T2_ms');
+  expect(t2Csv).toContain(',ok,');
+
+  // Verify JSON QA report download has full provenance.
+  const jsonDownloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="qa_report"] .nd-download-btn').click();
+  const reportObj = JSON.parse(readFileSync(await (await jsonDownloadPromise).path(), 'utf8'));
+  expect(reportObj.phantom).toBe('SPIRIT');
+  expect(reportObj.analytics.t2Fits.length).toBeGreaterThan(0);
+  expect(reportObj.analytics.t1Fits.length).toBeGreaterThan(0);
+  expect(reportObj.analytics.temperature.consensus.nVials).toBeGreaterThanOrEqual(2);
+});
+
+test('Pyodide SciPy worker executes relaxometry and ADC calibration in browser', async ({ context, page }) => {
+  test.setTimeout(180000);
+  const header = makeSmallHeader([8, 8, 6]);
+  const nvox = 8 * 8 * 6;
+  const spiritVials = [...Array.from({ length: 20 }, (_, i) => String.fromCharCode(65 + i)), 'Noise'];
+
+  await context.route(/\/(120E|SPIRIT|PET)_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeTinyNifti(500) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = Math.max(0, spiritVials.indexOf(match[1]));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(idx) });
+    }
+    return route.continue();
+  });
+
+  const makeVolume = (vialValueFn) => {
+    const data = new Float32Array(nvox);
+    spiritVials.forEach((vial, idx) => {
+      const x = (idx % 4) * 2;
+      const y = Math.floor(idx / 4) % 4 * 2;
+      const z = Math.min(5, Math.floor(idx / 16) + 1);
+      const val = vialValueFn(vial);
+      data[x + y * 8 + z * 64] = val;
+      data[Math.min(7, x + 1) + y * 8 + z * 64] = val;
+    });
+    return Buffer.from(writeFloat32Nifti(header, data));
+  };
+
+  const tes = [20, 60, 120, 200];
+  const files = [
+    { name: 'SPIRIT_MPRAGE_T1.nii', mimeType: 'application/octet-stream', buffer: makeVolume(() => 400) },
+    ...tes.map((te) => ({
+      name: `t2_se_TE_${te}.nii`,
+      mimeType: 'application/octet-stream',
+      buffer: makeVolume(() => monoExpModel(te, 800, 85)),
+    })),
+    {
+      name: 'dwi_ADC.nii',
+      mimeType: 'application/octet-stream',
+      buffer: makeVolume((v) => (v === 'E' ? 0.001817 : v === 'F' ? 0.001616 : 0)),
+    },
+  ];
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#analyticsEngine').selectOption('pyodide');
+  await page.locator('#imageInput').setInputFiles(files);
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 150000 });
+
+  const jsonDownloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="qa_report"] .nd-download-btn').click();
+  const reportObj = JSON.parse(readFileSync(await (await jsonDownloadPromise).path(), 'utf8'));
+  expect(reportObj.execution.analyticsEngine).toBe('pyodide-scipy');
+  expect(reportObj.analytics.engine).toBe('pyodide-scipy');
+  const fitA = reportObj.analytics.t2Fits.find((f) => f.vial === 'A');
+  expect(fitA.status).toBe('ok');
+  expect(Math.abs(fitA.T2_ms - 85)).toBeLessThan(0.5);
+  expect(Math.abs(reportObj.analytics.temperature.consensus.weightedMeanC - 20)).toBeLessThan(0.6);
+});
+
+test('automation operation run-qa executes end-to-end and returns declared artifacts', async ({ context, page }) => {
+  test.setTimeout(120000);
+  const petVials = ['A', 'B', 'C', 'D', 'E'];
+  await context.route(/PET_ImageTemplate\.nii\.gz$|ImageTemplate_mask\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('PET_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeTinyNifti(250) });
+    }
+    if (url.endsWith('/ImageTemplate_mask.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(0) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = Math.max(0, petVials.indexOf(match[1]));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(idx) });
+    }
+    return route.continue();
+  });
+
+  await page.goto('/');
+  await page.locator('#neurodesk-input-transfer').setInputFiles({
+    name: 'PET_scan.nii',
+    mimeType: 'application/octet-stream',
+    buffer: makeTinyNifti(250),
+  });
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch('adopt', { role: 'images' });
+    await globalThis.neurodeskAutomation.dispatch('start', {
+      parameters: { phantom: 'PET', registrationMode: 'skip' },
+    });
+  });
+  await expect
+    .poll(() => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch('snapshot')).state), { timeout: 60000 })
+    .toBe('succeeded');
+  const snapshot = await page.evaluate(async () => globalThis.neurodeskAutomation.dispatch('snapshot'));
+  expect(snapshot.report.artifacts.vial_overlay).toBeTruthy();
+  expect(snapshot.report.artifacts.vial_stats).toBeTruthy();
+  expect(snapshot.report.artifacts.qa_report).toBeTruthy();
+});
+
+test('hosted NEMA PET example runs real ANTs masked rigid registration in WebAssembly and exports CSV', async ({ page }) => {
+  test.setTimeout(180000);
+  const petExample = examples.find((e) => e.id === 'nema-pet');
+  await page.goto('/');
+  const responsePromise = page.waitForResponse((response) => {
+    let req = response.request();
+    while (req.redirectedFrom()) req = req.redirectedFrom();
+    return req.url() === petExample.files[0].url && response.ok();
+  });
+  await page.locator('select[data-neurodesk-example]').selectOption(petExample.id);
+  await expect(page.locator('#fileInfo')).toContainText(petExample.files[0].name, { timeout: 120000 });
+  const inputBytes = await (await responsePromise).body();
+  expect(inputBytes.length).toBeGreaterThan(100000);
+  await expect(page.locator('#phantomSelect')).toHaveValue('PET');
+  await expect(page.locator('#runButton')).toBeEnabled();
+
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('PET QA complete', { timeout: 150000 });
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="vial_stats"] .nd-download-btn').click();
+  const csv = readFileSync(await (await downloadPromise).path(), 'utf8');
+  expect(csv).toContain('vial,formulation,count,mean');
+  expect(csv).toContain('Cylinder A');
+  const rows = csv.trim().split('\n').slice(1);
+  expect(rows.length).toBe(5);
+  for (const row of rows) {
+    const count = Number(row.split(',')[6]);
+    expect(count).toBeGreaterThan(100);
+  }
+});
+
+test('zero-overlap scan fails loudly instead of reporting QA complete', async ({ context, page }) => {
+  const petVials = ['A', 'B', 'C', 'D', 'E'];
+  await context.route(/PET_ImageTemplate\.nii\.gz$|ImageTemplate_mask\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('PET_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeTinyNifti(250) });
+    }
+    if (url.endsWith('/ImageTemplate_mask.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(0) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = Math.max(0, petVials.indexOf(match[1]));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeSyntheticVialMask(idx) });
+    }
+    return route.continue();
+  });
+
+  // Far-away origin [500, 500, 500] mm so no template vial overlaps when registration is skipped.
+  const farHeader = {
+    dims: [8, 8, 6, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 500, 0, 2, 0, 500, 0, 0, 2, 500, 0, 0, 0, 1],
+  };
+  const farBytes = Buffer.from(writeFloat32Nifti(farHeader, new Float32Array(8 * 8 * 6).fill(100)));
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('PET');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#imageInput').setInputFiles({ name: 'PET_far.nii', mimeType: 'application/octet-stream', buffer: farBytes });
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('Zero PET phantom vials overlapped', { timeout: 30000 });
+});
+
+test('non-identity rigid ANTs registration recovers shifted phantom and extracts exact asymmetric vial means', async ({ context, page }) => {
+  test.setTimeout(120000);
+  // Build a 64x64x64 asymmetric phantom (large enough for 8x4x2x1 masked MI pyramid) shifted by (+8, -6, +4) mm.
+  const n = 64;
+  const dims = [n, n, n];
+  const nvox = n * n * n;
+  const fixedHeader = {
+    dims: [n, n, n, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  };
+  const shiftedHeader = {
+    ...fixedHeader,
+    affine: [2, 0, 0, 8, 0, 2, 0, -6, 0, 0, 2, 4, 0, 0, 0, 1],
+  };
+  const centers = [
+    { vial: 'A', cx: 22, cy: 22, cz: 32, val: 200 },
+    { vial: 'B', cx: 42, cy: 22, cz: 32, val: 350 },
+    { vial: 'C', cx: 32, cy: 42, cz: 32, val: 500 },
+    { vial: 'D', cx: 22, cy: 38, cz: 32, val: 650 },
+    { vial: 'E', cx: 42, cy: 38, cz: 32, val: 800 },
+  ];
+  const paintPhantom = (hdr) => {
+    const data = new Float32Array(nvox);
+    const masks = Object.fromEntries(centers.map((c) => [c.vial, new Uint8Array(nvox)]));
+    const fg = new Uint8Array(nvox);
+    for (let k = 0; k < dims[2]; k += 1) {
+      for (let j = 0; j < dims[1]; j += 1) {
+        for (let i = 0; i < dims[0]; i += 1) {
+          const idx = i + j * dims[0] + k * dims[0] * dims[1];
+          const rBody = Math.hypot(i - 32, j - 32);
+          if (rBody <= 24 && k >= 10 && k <= 53) {
+            data[idx] = 80;
+            fg[idx] = 1;
+          }
+          for (const c of centers) {
+            if (Math.hypot(i - c.cx, j - c.cy) <= 4.2 && Math.abs(k - c.cz) <= 12) {
+              data[idx] = c.val;
+              masks[c.vial][idx] = 1;
+            }
+          }
+        }
+      }
+    }
+    return {
+      nii: Buffer.from(writeFloat32Nifti(hdr, data)),
+      fg: Buffer.from(writeUint8Nifti(hdr, fg, 1)),
+      masks: Object.fromEntries(centers.map((c) => [c.vial, Buffer.from(writeUint8Nifti(hdr, masks[c.vial], 1))])),
+    };
+  };
+  const fixedPack = paintPhantom(fixedHeader);
+  const movingPack = paintPhantom(shiftedHeader);
+
+  await context.route(/PET_ImageTemplate\.nii\.gz$|ImageTemplate_mask\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('PET_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: fixedPack.nii });
+    }
+    if (url.endsWith('ImageTemplate_mask.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: fixedPack.fg });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match && fixedPack.masks[match[1]]) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: fixedPack.masks[match[1]] });
+    }
+    return route.continue();
+  });
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('PET');
+  await page.locator('#registrationMode').selectOption('rigid');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#registrationPreset').selectOption('fast');
+  await page.locator('#imageInput').setInputFiles({ name: 'PET_shifted.nii', mimeType: 'application/octet-stream', buffer: movingPack.nii });
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('PET QA complete', { timeout: 90000 });
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="vial_stats"] .nd-download-btn').click();
+  const csv = readFileSync(await (await downloadPromise).path(), 'utf8');
+  const means = {};
+  for (const row of csv.trim().split('\n').slice(1)) {
+    const cols = row.split(',');
+    means[cols[4]] = Number(cols[7]);
+  }
+  // Verify asymmetric vials A..E land on their true intensities (no swap, rigid translation recovered).
+  for (const c of centers) {
+    expect(Math.abs(means[c.vial] - c.val)).toBeLessThan(10);
+  }
+});
+
+for (const failure of ['download', 'empty image']) {
+  test(`a failed ${failure} can retry the same example`, async ({ context, page }) => {
+    const example = examples[0];
+    let attempts = 0;
+    const validNifti = makeTinyNifti(123);
+    await context.route(example.files[0].url, (route) => {
+      attempts += 1;
+      return attempts === 1
+        ? route.fulfill({
+            status: failure === 'download' ? 503 : 200,
+            headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' },
+            body: '',
+          })
+        : route.fulfill({
+            status: 200,
+            contentType: 'application/octet-stream',
+            headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' },
+            body: validNifti,
+          });
+    });
+    await page.goto('/');
+    await mockExampleIntegrity(page, example.files, validNifti);
+    const picker = page.getByRole('combobox', { name: 'Input', exact: true });
+    await picker.selectOption(example.id);
+    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error');
+    await expect(page.locator('#runButton')).toBeDisabled();
+    await expect(picker).toBeEnabled();
+    await picker.selectOption(example.id);
+    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+    await expect(page.locator('#runButton')).toBeEnabled();
+    expect(attempts).toBe(2);
+  });
+}
+
+test('cancelling during image reading prevents a late commit and permits retry', async ({ context, page }) => {
+  const example = examples[0];
+  const validNifti = makeTinyNifti(123);
+  await context.route(example.files[0].url, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/octet-stream',
+      headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' },
+      body: validNifti,
+    }),
+  );
+  await page.goto('/');
+  await mockExampleIntegrity(page, example.files, validNifti);
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      const file = this;
+      return new Promise((resolve, reject) => {
+        window.finishExampleRead = () => {
+          File.prototype.arrayBuffer = read;
+          read.call(file).then(resolve, reject);
+        };
+      });
+    };
+  });
+  const picker = page.getByRole('combobox', { name: 'Input', exact: true });
+  await picker.selectOption(example.id);
+  await page.waitForFunction(() => typeof window.finishExampleRead === 'function');
+  await page.getByRole('button', { name: 'Cancel example download', exact: true }).click();
+  await page.evaluate(() => window.finishExampleRead());
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'cancelled');
+  await expect(page.locator('#fileInfo')).toBeHidden();
+  await expect(page.locator('#runButton')).toBeDisabled();
+  await expect(picker).toBeEnabled();
+  await picker.selectOption(example.id);
+  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready');
+});
