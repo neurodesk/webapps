@@ -1,7 +1,7 @@
 The dicompare command line is distributed under the MIT license in LICENSE.
 It runs code it does not modify, under the licenses of its authors:
 
-- dicompare 0.11.1 (Ashley Stewart), MIT, and the web app's Pyodide worker
+- dicompare 0.12.0 (Ashley Stewart), MIT, and the web app's Pyodide worker
   calls from dicompare-web (astewartau/dicompare-web), MIT.
 - Pyodide 0.27.0, MPL-2.0, with the Pyodide packages listed in
   python.manifest.json under their own licenses.

@@ -9,11 +9,7 @@
  * of imports and sync the mirror when it changes (a package test enforces it).
  *
  * Usage:
-<<<<<<< monorepo
  *   import { DicompareReportRenderer } from '@neurodesk/webapp-components/ui';
-=======
- *   import { DicompareReportRenderer } from 'https://astewartau.github.io/dicompare-web/embed/DicompareReportRenderer.js';
->>>>>>> upstream
  *
  *   const renderer = new DicompareReportRenderer();
  *   renderer.render(containerElement, { acquisitions, complianceResults, schema });

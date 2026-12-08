@@ -1,6 +1,6 @@
 {
   "example": "t1-dicom-protocol",
-  "app": "0.14.20261012",
+  "app": "0.15.20261124",
   "chromium": "156.0.8078.4",
   "pythonAssets": [
     "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/attrs-23.2.0-py3-none-any.whl",
@@ -34,16 +34,16 @@
     "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/sqlite3-1.0.0-py2.py3-none-any.whl",
     "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/tqdm-4.66.2-py3-none-any.whl",
     "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/typing_extensions-4.11.0-py3-none-any.whl",
-    "https://files.pythonhosted.org/packages/3b/d7/601b6396b33536811668935faa790112266c70661be94555999be431f86f/nibabel-5.4.2-py3-none-any.whl",
-    "https://files.pythonhosted.org/packages/64/52/fc88de4696f87c4b7316bb26082e7652961c59fb66de8da5c05667cdcdac/dicompare-0.11.1-py3-none-any.whl",
     "https://files.pythonhosted.org/packages/93/ab/9db91133fb05d5aa4be55d5068175bc878dc9dac6edd5525c8b89dc3641c/twixtools-0.24-py3-none-any.whl",
+    "https://files.pythonhosted.org/packages/96/6e/f1702e042fa5ab28cfb5822578afd320ed0cf9f25959cb778be865e3a819/nibabel-5.5.0-py3-none-any.whl",
     "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl",
+    "https://files.pythonhosted.org/packages/c9/93/c35910248a8c623458f1bae1aa8f23d89c8e5e2a47656c1e9c541475545d/dicompare-0.12.0-py3-none-any.whl",
     "https://files.pythonhosted.org/packages/db/5b/4e7d67d880b3344afff01708725a39717694a79391a32711fd40a8958bed/pydicom-2.4.5-py3-none-any.whl"
   ],
   "reports": {
     "analyze": {
       "source": "browser automation analyze",
-      "sha256": "4d702e6e8dea524519c9028b24735ae59b7d155405299b0be41bf258ac755444",
+      "sha256": "c33c2eb484c4e7722bb6b435ad624e880c4e787d31e773879b88e971a1aa6c57",
       "report": {
         "acquisitions": [
           {
@@ -540,7 +540,7 @@
             "series": [],
             "seriesFileMapping": {},
             "metadata": {
-              "analysis_timestamp": "2026-10-14T16:42:04.846000",
+              "analysis_timestamp": "2026-12-08T03:07:24.983000",
               "source": "dicom_analysis"
             }
           }
@@ -549,7 +549,7 @@
     },
     "compare-library": {
       "source": "browser automation compare",
-      "sha256": "251f04e491f519d0f4736cddd198c62f49487ac031256ad014e2c10d7db251dc",
+      "sha256": "c146d3ae4ac018612669888dfea8f7aabd2629a62172e81efe3b6e2bdafd3a03",
       "report": {
         "schema": "QSM_Consensus_Guidelines_v1.0.json",
         "schemaIndex": 0,
@@ -1048,7 +1048,7 @@
             "series": [],
             "seriesFileMapping": {},
             "metadata": {
-              "analysis_timestamp": "2026-10-14T16:42:30.735000",
+              "analysis_timestamp": "2026-12-08T03:07:53.776000",
               "source": "dicom_analysis"
             }
           }
@@ -1378,7 +1378,7 @@
     },
     "compare-built-schema": {
       "source": "browser automation compare",
-      "sha256": "0e02e40a85e7dc8a6898bb8d4adf9c1aa2a3b1f47c17f7d31bab8375c9c5412d",
+      "sha256": "85e82d2340d326a4996af95b65e689f53fda38ffeccaaa1b980ef7ef6f40dcbd",
       "report": {
         "schema": "schema.json",
         "schemaIndex": 0,
@@ -1877,7 +1877,7 @@
             "series": [],
             "seriesFileMapping": {},
             "metadata": {
-              "analysis_timestamp": "2026-10-14T16:42:59.715000",
+              "analysis_timestamp": "2026-12-08T03:08:24.865000",
               "source": "dicom_analysis"
             }
           }

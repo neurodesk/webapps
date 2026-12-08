@@ -61,12 +61,12 @@ dicompare provides reusable JavaScript modules for adding DICOM protocol validat
 ### Quick start
 
 ```js
-import { DicompareController } from 'https://astewartau.github.io/dicompare-web/embed/DicompareController.js';
-import { DicompareReportRenderer } from 'https://astewartau.github.io/dicompare-web/embed/DicompareReportRenderer.js';
+import { DicompareController } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareController.js';
+import { DicompareReportRenderer } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareReportRenderer.js';
 
 // 1. Create controller with your schema
 const controller = new DicompareController({
-  schemaUrl: 'https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json',
+  schemaUrl: 'https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json',
   updateOutput: (msg) => console.log(msg)
 });
 
@@ -129,7 +129,7 @@ renderer.render(container, { acquisitions: chosen, complianceResults, schema });
 
 ### Embed files
 
-All files are served from `https://astewartau.github.io/dicompare-web/embed/`:
+All files are served from `https://webapps.neurodesk.org/dicompare/embed/`:
 
 | File | Description |
 |------|-------------|
@@ -140,11 +140,11 @@ All files are served from `https://astewartau.github.io/dicompare-web/embed/`:
 
 ### Available schemas
 
-Schemas from the [dicompare schema library](https://webapps.neurodesk.org/dicompare) are served at `https://astewartau.github.io/dicompare-web/schemas/`. See [`public/schemas/index.json`](public/schemas/index.json) for the full list. Examples:
+Schemas from the [dicompare schema library](https://webapps.neurodesk.org/dicompare) are served at `https://webapps.neurodesk.org/dicompare/schemas/`. See [`public/schemas/index.json`](public/schemas/index.json) for the full list. Examples:
 
-- `https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json`
-- `https://astewartau.github.io/dicompare-web/schemas/SeedSeg_Prostate_T1w_v1.0.json`
-- `https://astewartau.github.io/dicompare-web/schemas/hcp_schema.json`
+- `https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json`
+- `https://webapps.neurodesk.org/dicompare/schemas/SeedSeg_Prostate_T1w_v1.0.json`
+- `https://webapps.neurodesk.org/dicompare/schemas/hcp_schema.json`
 
 Authoring or reviewing a schema for the library? See the
 [schema authoring best practices](docs/schema-best-practices.md).

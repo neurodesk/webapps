@@ -1,7 +1,7 @@
 # dicompare command line
 
 Run the web app's DICOM protocol checks without a browser. The command line
-loads the same Pyodide 0.27.0 build and the same pinned `dicompare` 0.11.1 wheel
+loads the same Pyodide 0.27.0 build and the same pinned `dicompare` 0.12.0 wheel
 as the web app's offline worker, in Node, and calls the worker's Python code.
 No Python installation is needed.
 

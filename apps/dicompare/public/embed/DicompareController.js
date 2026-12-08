@@ -5,10 +5,10 @@
  * See: https://github.com/neurodesk/webapps/tree/main/apps/dicompare
  *
  * Usage:
- *   import { DicompareController } from 'https://astewartau.github.io/dicompare-web/embed/DicompareController.js';
+ *   import { DicompareController } from 'https://webapps.neurodesk.org/dicompare/embed/DicompareController.js';
  *
  *   const controller = new DicompareController({
- *     schemaUrl: 'https://astewartau.github.io/dicompare-web/schemas/QSM_Consensus_Guidelines_v1.0.json',
+ *     schemaUrl: 'https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json',
  *     updateOutput: (msg) => console.log(msg)
  *   });
  *

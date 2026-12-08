@@ -102,6 +102,7 @@ test('render replaces previous content and reports empty acquisitions', () => {
 test('generatePrintHtml is a standalone escaped document with rules, fields, unchecked fields and README', () => {
   const html = new DicompareReportRenderer().generatePrintHtml(structuredClone(data));
   assert.match(html, /^<!DOCTYPE html>/);
+  assert.match(html, /<meta charset="utf-8">/);
   assert.match(html, /<title>QSM Consensus Guidelines - dicompare Report<\/title>/);
   assert.match(html, /<span class="badge pass">1 Passed<\/span>/);
   assert.match(html, /<span class="badge warning">1 Warning<\/span>/);
@@ -115,6 +116,18 @@ test('generatePrintHtml is a standalone escaped document with rules, fields, unc
   assert.match(html, /<h4 class="readme-h2">Protocol<\/h4>/);
   assert.match(html, /<strong>monopolar<\/strong>/);
   assert.match(html, /<ul><li>item one<\/li><li>item two<\/li><\/ul>/);
+});
+
+test('generatePrintHtml qualifies Validation Rules headings when printing multiple acquisitions', () => {
+  const multi = structuredClone(data);
+  multi.acquisitions.push({ name: 'GRE <2>', acquisitionFields: [] });
+  multi.complianceResults.push({
+    acquisitionName: 'GRE <2>',
+    results: [{ rule_name: 'Echo spacing', status: 'pass', message: 'Consistent.' }],
+  });
+  const html = new DicompareReportRenderer().generatePrintHtml(multi);
+  assert.match(html, /<h2>Validation Rules: GRE multi-echo<\/h2>/);
+  assert.match(html, /<h2>Validation Rules: GRE &lt;2&gt;<\/h2>/);
 });
 
 test('the dicompare embed file is a byte-identical mirror of the shared renderer', async () => {

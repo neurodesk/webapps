@@ -27,6 +27,7 @@
   "rewrite": {
     "from dicompare.neurodesk.org": "from webapps.neurodesk.org/dicompare",
     "https://dicompare.neurodesk.org": "https://webapps.neurodesk.org/dicompare",
+    "https://astewartau.github.io/dicompare-web": "https://webapps.neurodesk.org/dicompare",
     "[dicompare.neurodesk.org](": "[webapps.neurodesk.org/dicompare]("
   }
 }
