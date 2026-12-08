@@ -54,7 +54,7 @@ export function createMrsiViewer(host, { onSelectVoxel = () => {} } = {}) {
   // Build persistent DOM skeleton once.
   host.textContent = "";
   const controls = doc.createElement("div");
-  controls.className = "nd-row lcm-mrsi-controls";
+  controls.className = "lcm-mrsi-controls";
 
   const makeSelectField = (id, labelText) => {
     const wrap = doc.createElement("div");
@@ -136,6 +136,7 @@ export function createMrsiViewer(host, { onSelectVoxel = () => {} } = {}) {
   voxPlot.id = "mrsiVoxelPlot";
   const voxTableWrap = doc.createElement("div");
   voxTableWrap.id = "mrsiVoxelTable";
+  voxTableWrap.className = "nd-table-scroll";
   inspectorPane.append(voxTitle, voxPlot, voxTableWrap);
 
   body.append(mapPane, inspectorPane);
@@ -439,7 +440,10 @@ export function createMrsiViewer(host, { onSelectVoxel = () => {} } = {}) {
       tbody.append(tr);
     }
     tbl.append(thead, tbody);
-    summaryWrap.append(p, tbl);
+    const scrollWrap = doc.createElement("div");
+    scrollWrap.className = "nd-table-scroll";
+    scrollWrap.append(tbl);
+    summaryWrap.append(p, scrollWrap);
   }
 
   function selectCoords(x, y, z) {
