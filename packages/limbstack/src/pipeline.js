@@ -44,6 +44,9 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     scaleUteIntensity = false,
     seamOverrides = [],
     registrationMode = "rigid", // 'rigid' | 'affine' | 'none'
+    bodyMaskMode = "auto", // 'auto' | 'generate' | 'none'
+    bodyMaskThreshold = 0.25,
+    editedBodyMask = null,
     denoise = false,
     degibbs = true,
     sdcAndEddy = true,
@@ -74,6 +77,8 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     fseResampled: null,
     fseSeams: [],
     fseCoverage: null,
+    bodyMask: null,
+    bodyMaskSource: "none",
     uteDes: null,
     uteSeams: [],
     dtiStitched: null,
@@ -92,6 +97,9 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
       acqMatrix,
       blendMode,
       registrationMode,
+      bodyMaskMode,
+      bodyMaskThreshold,
+      bodyMaskSource: "none",
       denoise,
       degibbs,
       sdcAndEddy,
@@ -179,6 +187,50 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
   }
 
   // =========================================================================
+  // STAGE 1b: Limb Compartment Body Mask (Uploaded, Edited, or Auto Otsu + Hole-Fill)
+  // =========================================================================
+  checkAbort();
+  if (editedBodyMask) {
+    results.bodyMask = editedBodyMask;
+    results.bodyMaskSource = "manual-edited";
+    results.provenance.bodyMaskSource = "manual-edited";
+    onLog("Body mask: using manually edited limb compartment mask", "analysis");
+  } else if (bodyMaskMode !== "none") {
+    const uploadedMaskStacks = bodyMaskMode === "auto" ? workingStacks.filter((s) => s.bodyMask) : [];
+    if (uploadedMaskStacks.length > 0) {
+      const targetGrid = results.fseResampled
+        ? { dims: results.fseResampled.dims.slice(0, 3), affine: results.fseResampled.affine }
+        : null;
+      const maskEntries = uploadedMaskStacks.map((s) => ({
+        label: `Stack ${s.index}`,
+        volume: targetGrid
+          ? resampleVolumeToGrid(
+              s.bodyMask.volume,
+              { dims: [targetGrid.dims[0], targetGrid.dims[1], s.bodyMask.volume.dims[2]], affine: s.fse ? resampleFseToAcqMatrix(s.fse.volume, targetGrid.dims[0]).affine : s.bodyMask.volume.affine },
+              { interpolation: "nearest" },
+            )
+          : s.bodyMask.volume,
+      }));
+      const stitchedMaskVol = stitchStacks(maskEntries, { blendMode: "upper", scaleIntensity: false }).volume;
+      for (let i = 0; i < stitchedMaskVol.data.length; i++) {
+        stitchedMaskVol.data[i] = stitchedMaskVol.data[i] > 0.5 ? 1 : 0;
+      }
+      results.bodyMask = targetGrid
+        ? resampleVolumeToGrid(stitchedMaskVol, targetGrid, { interpolation: "nearest" })
+        : stitchedMaskVol;
+      results.bodyMaskSource = "uploaded";
+      results.provenance.bodyMaskSource = "uploaded";
+      onLog(`Body mask: stitched ${uploadedMaskStacks.length} uploaded mask(s)`, "analysis");
+    } else if (results.fseResampled) {
+      onProgress(0.16, "Generating automatic limb compartment body mask…");
+      results.bodyMask = makeBodyMask(results.fseResampled, { thresholdScale: bodyMaskThreshold });
+      results.bodyMaskSource = "auto-fse-otsu";
+      results.provenance.bodyMaskSource = "auto-fse-otsu";
+      onLog(`Body mask: auto-generated from stitched FSE (Otsu scale ${bodyMaskThreshold} + hole-fill + LCC)`, "analysis");
+    }
+  }
+
+  // =========================================================================
   // STAGE 2: Dual-Echo UTE -> Register to FSE -> dES -> Z-Stitch
   // =========================================================================
   const uteStacks = workingStacks.filter((s) => s.ute.e1 && s.ute.e2);
@@ -213,10 +265,15 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
         }
       }
 
+      const uteBodyMask = editedBodyMask
+        ?? (bodyMaskMode === "auto" ? s.bodyMask?.volume : null)
+        ?? (bodyMaskMode !== "none" ? results.bodyMask : null)
+        ?? null;
+
       const desOut = computeDes({
         e1: s.ute.e1.volume,
         e2: s.ute.e2.volume,
-        bodyMask: s.bodyMask?.volume ?? null,
+        bodyMask: uteBodyMask,
         targetGrid,
         forwardTransform: forwardRas,
       });
@@ -336,13 +393,17 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
         }
       }
 
-      // Resample body mask onto DWI grid (or auto-mask from b0)
+      // Resample body mask onto DWI grid (preferring edited/uploaded/FSE mask, else auto-mask from b0)
       const refDwi = apItem ?? paItem;
       const refB0 = computeMeanB0(refDwi.volume, refDwi.bval);
       const dwiGrid = { dims: refDwi.volume.dims.slice(0, 3), affine: new Float64Array(refDwi.volume.affine) };
-      const dwiMask = s.bodyMask
-        ? resampleVolumeToGrid(s.bodyMask.volume, dwiGrid, { interpolation: "nearest" })
-        : makeBodyMask(refB0);
+      const stackBodyMaskSource = editedBodyMask
+        ?? (bodyMaskMode === "auto" ? s.bodyMask?.volume : null)
+        ?? (bodyMaskMode !== "none" ? results.bodyMask : null)
+        ?? null;
+      const dwiMask = stackBodyMaskSource
+        ? resampleVolumeToGrid(stackBodyMaskSource, dwiGrid, { interpolation: "nearest" })
+        : makeBodyMask(refB0, { thresholdScale: bodyMaskThreshold });
 
       // 3c. Susceptibility (PyHySCO) & Eddy/Motion (Shoreline) correction
       if (sdcAndEddy && engines.correctDwiPair && (apItem || paItem)) {
@@ -416,9 +477,13 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
 
       // Re-align body mask (or recompute auto-mask after registration!) on final stack DWI grid
       const finalRef = apItem ?? paItem;
-      const fitMask = s.bodyMask
-        ? resampleVolumeToGrid(s.bodyMask.volume, fseDwiGrid, { interpolation: "nearest" })
-        : (registeredToFse ? makeBodyMask(computeMeanB0(finalRef.volume, finalRef.bval)) : dwiMask);
+      const fitMask = bodyMaskMode === "none" && !editedBodyMask
+        ? null
+        : stackBodyMaskSource
+          ? resampleVolumeToGrid(stackBodyMaskSource, fseDwiGrid, { interpolation: "nearest" })
+          : (registeredToFse
+              ? makeBodyMask(computeMeanB0(finalRef.volume, finalRef.bval), { thresholdScale: bodyMaskThreshold })
+              : dwiMask);
 
       // Express the common physical RAS target gradients into THIS stack's voxel basis
       const stackTargetApBvecs = nominalAp
@@ -545,7 +610,17 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     // 3h. Fit final whole-limb tensor maps (FA, MD, AD, RD, V1, 6-comp tensor) on the stitched DWI
     onProgress(0.72, "Fitting whole-limb diffusion tensor…");
     const stitchedB0 = computeMeanB0(results.dtiStitched, results.dtiBvals);
-    const stitchedMask = makeBodyMask(stitchedB0, { thresholdScale: 0.35 });
+    const dtiStitchedGrid = { dims: results.dtiStitched.dims.slice(0, 3), affine: results.dtiStitched.affine };
+    const stitchedMask = bodyMaskMode === "none" && !editedBodyMask
+      ? null
+      : results.bodyMask
+        ? resampleVolumeToGrid(results.bodyMask, dtiStitchedGrid, { interpolation: "nearest" })
+        : makeBodyMask(stitchedB0, { thresholdScale: bodyMaskThreshold });
+    if (!results.bodyMask && stitchedMask && bodyMaskMode !== "none") {
+      results.bodyMask = stitchedMask;
+      results.bodyMaskSource = "auto-dti-otsu";
+      results.provenance.bodyMaskSource = "auto-dti-otsu";
+    }
     results.tensor = fitDiffusionTensor(
       results.dtiStitched,
       results.dtiBvals,

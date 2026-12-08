@@ -54,19 +54,26 @@ try {
   nv = new NiiVue({
     isDragDropEnabled: false,
     backgroundColor: [0, 0, 0, 1],
-    onLocationChange: (loc) => {
-      if ($("location")) $("location").textContent = loc?.string || "";
-    },
   });
   viewerReady = nv.attachTo("gl1").then(() => {
     nv.sliceType = SLICE_TYPE.CORONAL;
     nv.isLegendVisible = false;
-    registerViewer(createNiivueAdapter({ id: "main", title: APP.title, nv, toolbar }));
-  }).catch(() => {
+    toolbar.contrast?.attach?.(nv);
+    nv.createExtensionContext().on("locationChange", (event) => {
+      if ($("location")) $("location").textContent = event.detail?.string || "";
+    });
+  }).catch((err) => {
+    log?.log?.(`Viewer initialization failed: ${err?.message || err}`, "warning", "technical");
     nv = null;
   });
 } catch {
   nv = null;
+}
+
+async function clearMeshes() {
+  while (nv && nv.meshes.length > 0) {
+    await nv.removeMesh(nv.meshes.length - 1);
+  }
 }
 
 const toolbar = createViewerToolbar({
@@ -78,7 +85,7 @@ const toolbar = createViewerToolbar({
     { id: "render", label: "3D" },
     { id: "report", label: "Report" },
   ],
-  contrast: nv || false,
+  contrast: true,
   overlay: true,
   colormap: true,
   download: false,
@@ -100,16 +107,16 @@ function setViewerMode(mode) {
 toolbar.addEventListener("nd-view-change", ({ detail }) => setViewerMode(detail.value));
 toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   if (nv && nv.volumes.length > 1) {
-    nv.setOpacity(1, detail.value);
+    void nv.setVolume(1, { opacity: detail.value });
   }
 });
 toolbar.addEventListener("nd-colormap-change", ({ detail }) => {
   if (nv && nv.volumes.length > 1) {
-    nv.setColormap(nv.volumes[1].id, detail.value);
+    void nv.setVolume(1, { colormap: detail.value });
   }
 });
 toolbar.addEventListener("nd-screenshot", () => {
-  if (nv) nv.saveScene("limbstack-view.png");
+  if (nv) void nv.saveBitmap("limbstack-view.png");
 });
 
 const log = createConsole({
@@ -160,7 +167,8 @@ let activeWorker = null; // dedicated to processing + retrack state
 let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
 let busy = false;
 let maskEditor = null;
-let activeMaskEditMap = null; // { editToOrig: Map<number, number> }
+let activeMaskEditMap = null; // Map<number, number> | null (for 16-bit muscle labels)
+let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
 
 function setStatus(message, isError = false, channel = "analysis") {
   $("statusText").textContent = message;
@@ -448,6 +456,7 @@ async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "ge
 
     // Commit primary study transactionally: clear stale secondary files & previous outputs
     clearSecondaryInputs();
+    editedBodyMaskBytes = null;
     invalidateResults();
     loadedFiles = entries;
     exampleLabelScheme = labelScheme;
@@ -519,6 +528,12 @@ transformField.onFiles(async (filesPromise) => {
 $("bodyPart").addEventListener("change", () => {
   $("acqMatrix").value = $("bodyPart").value === "arm" ? "192" : "256";
 });
+$("bodyMaskMode").addEventListener("change", () => {
+  editedBodyMaskBytes = null;
+});
+$("bodyMaskThreshold").addEventListener("change", () => {
+  editedBodyMaskBytes = null;
+});
 
 const exampleControl = createExampleSelector({
   examples,
@@ -563,7 +578,7 @@ async function showResultInViewer(artifact) {
   const baseArt = findMatchingBaseArtifact(artifact);
 
   try {
-    nv.meshes = [];
+    await clearMeshes();
     if (artifact.kind === "base" || artifact.kind === "volume") {
       const file = new File([artifact.bytes], artifact.filename);
       await nv.loadVolumes([{ url: file, name: file.name }]);
@@ -572,10 +587,77 @@ async function showResultInViewer(artifact) {
       await nv.loadVolumes([{ url: baseFile, name: baseFile.name }]);
       const meshes = lastResult.tractOverlays.map((tr) => {
         const meshFile = new File([tr.tckBytes], `${tr.code}.tck`);
-        return { url: meshFile, name: meshFile.name, rgba255: [...tr.color, 255] };
+        return {
+          url: meshFile,
+          name: meshFile.name,
+          color: [tr.color[0] / 255, tr.color[1] / 255, tr.color[2] / 255, 1],
+        };
       });
       if (meshes.length) await nv.loadMeshes(meshes);
       nv.sliceType = SLICE_TYPE.RENDER;
+    } else if (artifact.kind === "labels") {
+      // Build a 1..K display label volume with exact per-ROI RGB LUT so high MuscleMap IDs (8101..8222)
+      // render in distinct colors matching the LabelLegend while downloads keep official label values.
+      const baseFile = new File([baseArt.bytes], baseArt.filename);
+      const segVol = parseNiftiBuffer(artifact.bytes);
+      const valToIdx = new Map();
+      const R = [0], G = [0], B = [0], A = [0], labels = ["Background"];
+      for (let rIdx = 0; rIdx < (lastResult.rois?.length ?? 0); rIdx++) {
+        const roi = lastResult.rois[rIdx];
+        const dispId = rIdx + 1;
+        for (const lv of roi.labelValues) valToIdx.set(lv, dispId);
+        R.push(roi.color[0]);
+        G.push(roi.color[1]);
+        B.push(roi.color[2]);
+        A.push(255);
+        labels.push(`${roi.code} (${roi.name})`);
+      }
+      const dispData = new Uint8Array(segVol.data.length);
+      for (let i = 0; i < segVol.data.length; i++) {
+        const mapped = valToIdx.get(Math.round(segVol.data[i]));
+        if (mapped) dispData[i] = mapped;
+      }
+      const dispBytes = writeNiftiBuffer({
+        dims: segVol.dims.slice(0, 3),
+        affine: segVol.affine,
+        data: dispData,
+        datatype: "uint8",
+        compress: false,
+      });
+      const ovFile = new File([dispBytes], "muscle_labels_display.nii");
+      await nv.loadVolumes([
+        { url: baseFile, name: baseFile.name },
+        {
+          url: ovFile,
+          name: ovFile.name,
+          isNearestInterpolation: true,
+          opacity: 0.6,
+        },
+      ]);
+      if (nv.volumes.length > 1) {
+        await nv.setColormapLabel(1, { R, G, B, A, labels });
+      }
+    } else if (artifact.kind === "mask") {
+      const baseFile = new File([baseArt.bytes], baseArt.filename);
+      const ovFile = new File([artifact.bytes], artifact.filename);
+      await nv.loadVolumes([
+        { url: baseFile, name: baseFile.name },
+        {
+          url: ovFile,
+          name: ovFile.name,
+          isNearestInterpolation: true,
+          opacity: 0.45,
+        },
+      ]);
+      if (nv.volumes.length > 1) {
+        await nv.setColormapLabel(1, {
+          R: [0, 46],
+          G: [0, 204],
+          B: [0, 113],
+          A: [0, 180],
+          labels: ["Background", "Limb compartment"],
+        });
+      }
     } else {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       const ovFile = new File([artifact.bytes], artifact.filename);
@@ -584,11 +666,11 @@ async function showResultInViewer(artifact) {
         {
           url: ovFile,
           name: ovFile.name,
-          colormap: artifact.colormap || (artifact.kind === "labels" ? "roi_i256" : "warm"),
+          colormap: artifact.colormap || "warm",
           calMin: artifact.calMin,
           calMax: artifact.calMax,
-          isNearestInterpolation: artifact.kind === "labels",
-          opacity: artifact.kind === "labels" ? 0.55 : 0.75,
+          isNearestInterpolation: false,
+          opacity: 0.75,
         },
       ]);
     }
@@ -668,6 +750,48 @@ function renderReportTable(result) {
   $("seamNotes").textContent = notes.join(" · ");
 }
 
+function matchBaseFileForMask(maskArtifact, maskVol) {
+  const baseArt = findMatchingBaseArtifact(maskArtifact);
+  if (artifactGridMatches(baseArt, maskArtifact)) {
+    return new File([baseArt.bytes], baseArt.filename);
+  }
+  const baseVol = parseNiftiBuffer(baseArt.bytes);
+  const resampledBase = resampleVolumeToGrid(
+    baseVol,
+    { dims: maskVol.dims.slice(0, 3), affine: maskVol.affine },
+    { interpolation: "linear" },
+  );
+  const resBytes = writeNiftiBuffer({
+    dims: resampledBase.dims.slice(0, 3),
+    affine: resampledBase.affine,
+    data: resampledBase.data,
+    datatype: "float32",
+    compress: false,
+  });
+  return new File([resBytes], "edit_base.nii");
+}
+
+function prepareEditableBodyMask(maskArtifact) {
+  const maskVol = parseNiftiBuffer(maskArtifact.bytes);
+  const bin = new Uint8Array(maskVol.data.length);
+  for (let i = 0; i < maskVol.data.length; i++) {
+    bin[i] = maskVol.data[i] > 0.5 ? 1 : 0;
+  }
+  const editNifti = writeNiftiBuffer({
+    dims: maskVol.dims.slice(0, 3),
+    affine: maskVol.affine,
+    data: bin,
+    datatype: "uint8",
+    compress: true,
+  });
+  return {
+    baseFile: matchBaseFileForMask(maskArtifact, maskVol),
+    editFile: new File([editNifti], "editable_body_mask.nii.gz"),
+    editLabelNames: { 1: "Limb compartment" },
+    editToOrig: null,
+  };
+}
+
 /**
  * Prepare a uint8 [1..K] remapped label volume + matching base volume for MaskEditor
  * so high anatomical label IDs (e.g. MuscleMap WholeBody 8101..8222) are never clamped to 255
@@ -709,28 +833,8 @@ function prepareEditableLabels(labelArtifact) {
     compress: true,
   });
 
-  // Ensure the base volume in NiiVue has the exact same grid as the label volume
-  const baseArt = findMatchingBaseArtifact(labelArtifact);
-  let baseFile = new File([baseArt.bytes], baseArt.filename);
-  if (!artifactGridMatches(baseArt, labelArtifact)) {
-    const baseVol = parseNiftiBuffer(baseArt.bytes);
-    const resampledBase = resampleVolumeToGrid(
-      baseVol,
-      { dims: segVol.dims.slice(0, 3), affine: segVol.affine },
-      { interpolation: "linear" },
-    );
-    const resBytes = writeNiftiBuffer({
-      dims: resampledBase.dims.slice(0, 3),
-      affine: resampledBase.affine,
-      data: resampledBase.data,
-      datatype: "float32",
-      compress: false,
-    });
-    baseFile = new File([resBytes], "edit_base.nii");
-  }
-
   return {
-    baseFile,
+    baseFile: matchBaseFileForMask(labelArtifact, segVol),
     editFile: new File([editNifti], "editable_labels.nii.gz"),
     editLabelNames,
     editToOrig,
@@ -766,27 +870,46 @@ const results = createResultList({
   onEdit: async (stage, entry) => {
     if (!nv || !lastResult || busy) return;
     await viewerReady;
-    const { baseFile, editFile, editLabelNames, editToOrig } = prepareEditableLabels(entry.artifact);
-    activeMaskEditMap = editToOrig;
+    const isBodyMask = stage === "body-mask";
+    try {
+      const { baseFile, editFile, editLabelNames, editToOrig } = isBodyMask
+        ? prepareEditableBodyMask(entry.artifact)
+        : prepareEditableLabels(entry.artifact);
+      activeMaskEditMap = editToOrig;
 
-    setViewerMode(activeView === "report" ? "coronal" : activeView);
-    nv.meshes = [];
-    await nv.loadVolumes([
-      { url: baseFile, name: baseFile.name },
-      { url: editFile, name: editFile.name, colormap: "roi_i256", isNearestInterpolation: true, opacity: 0.55 },
-    ]);
-    nv.drawScene();
+      setViewerMode(activeView === "report" ? "coronal" : activeView);
+      await clearMeshes();
+      await nv.loadVolumes([
+        { url: baseFile, name: baseFile.name },
+        { url: editFile, name: editFile.name, colormap: "roi_i256", isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.55 },
+      ]);
+      nv.drawScene();
 
-    if (!maskEditor) {
-      maskEditor = createMaskEditor({
+      const editorOptions = {
         nv,
         labelNames: editLabelNames,
-        onApply: async (_editStage, editedFile) => {
+        onApply: async (editStage, editedFile) => {
           results.setEditingEnabled(true);
           const map = activeMaskEditMap;
           activeMaskEditMap = null;
-          if (editedFile && map) {
-            const rawBytes = new Uint8Array(await editedFile.arrayBuffer());
+          if (!editedFile) return;
+          const rawBytes = new Uint8Array(await editedFile.arrayBuffer());
+          if (editStage === "body-mask") {
+            const editedVol = parseNiftiBuffer(rawBytes);
+            const bin = new Uint8Array(editedVol.data.length);
+            for (let i = 0; i < editedVol.data.length; i++) {
+              bin[i] = editedVol.data[i] > 0.5 ? 1 : 0;
+            }
+            editedBodyMaskBytes = writeNiftiBuffer({
+              dims: editedVol.dims.slice(0, 3),
+              affine: editedVol.affine,
+              data: bin,
+              datatype: "uint8",
+              compress: true,
+            });
+            setStatus("Re-running pipeline with edited limb body mask…");
+            void runPipeline({ editedBodyMaskBytes }).catch(() => {});
+          } else if (map) {
             const restored = restoreEditedLabels(rawBytes, map);
             void runRetrack(restored);
           }
@@ -800,18 +923,26 @@ const results = createResultList({
           results.setEditingEnabled(true);
           setStatus(err?.message ?? String(err), true);
         },
+      };
+
+      if (!maskEditor) {
+        maskEditor = createMaskEditor(editorOptions);
+        toolbar.after(maskEditor);
+      } else {
+        maskEditor.configure(editorOptions);
+      }
+      results.setEditingEnabled(false);
+      await maskEditor.start({
+        stage,
+        file: editFile,
+        label: isBodyMask ? "limb body mask" : "muscle labels",
+        overlayIndex: nv.volumes.length > 1 ? 1 : null,
       });
-      toolbar.after(maskEditor);
-    } else {
-      maskEditor.configure({ nv, labelNames: editLabelNames });
+    } catch (err) {
+      activeMaskEditMap = null;
+      results.setEditingEnabled(true);
+      setStatus(err?.message ?? String(err), true);
     }
-    results.setEditingEnabled(false);
-    await maskEditor.start({
-      stage,
-      file: editFile,
-      label: "muscle labels",
-      overlayIndex: nv.volumes.length > 1 ? 1 : null,
-    });
   },
 });
 
@@ -820,6 +951,8 @@ function readUiOptions(overrides = {}) {
     bodyPart: overrides.bodyPart ?? $("bodyPart").value,
     acqMatrix: overrides.acqMatrix ?? (Number($("acqMatrix").value) || 256),
     blendMode: overrides.blendMode ?? $("blendMode").value,
+    bodyMaskMode: overrides.bodyMaskMode ?? $("bodyMaskMode").value,
+    bodyMaskThreshold: overrides.bodyMaskThreshold ?? (Number($("bodyMaskThreshold").value) || 0.25),
     scaleFseIntensity: overrides.scaleFseIntensity ?? $("scaleFse").checked,
     scaleDtiIntensity: overrides.scaleDtiIntensity ?? $("scaleDti").checked,
     registrationMode: overrides.registrationMode ?? $("registrationMode").value,
@@ -882,7 +1015,9 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
   progress.begin("Starting LimbStack pipeline…");
   progress.setCancellable(true);
 
-  const options = readUiOptions(optionOverrides);
+  const { editedBodyMaskBytes: overrideBodyMask, ...uiOverrides } = optionOverrides;
+  const options = readUiOptions(uiOverrides);
+  const bodyMaskToUse = overrideBodyMask !== undefined ? overrideBodyMask : editedBodyMaskBytes;
   terminatePipelineWorker();
   const worker = createWorker();
   activeWorker = worker;
@@ -921,10 +1056,14 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
         terminatePipelineWorker();
         reject(new Error(ev.message || "Processing worker crashed."));
       };
-      worker.postMessage(
-        { type: "run", files: payload, options },
-        payload.map((p) => p.buffer),
-      );
+      const transfer = payload.map((p) => p.buffer);
+      const runMessage = { type: "run", files: payload, options };
+      if (bodyMaskToUse) {
+        const copy = bodyMaskToUse.slice(0).buffer;
+        runMessage.editedBodyMaskBuffer = copy;
+        transfer.push(copy);
+      }
+      worker.postMessage(runMessage, transfer);
     });
 
     applyRunResult(result);
@@ -1049,7 +1188,7 @@ $("cancelButton").onclick = () => {
   terminateAuxWorkers();
 };
 
-// 7. WebMCP automation registration
+// 7. WebMCP automation registration (must precede registerViewer)
 registerAppAutomation({
   app: APP.id,
   convertDicom: runDcm2niix,
@@ -1073,6 +1212,10 @@ registerAppAutomation({
       return runPipeline(parameters ?? {}, signal);
     },
   },
+});
+
+void viewerReady.then(() => {
+  if (nv) registerViewer("main", createNiivueAdapter(nv));
 });
 
 window.addEventListener("pagehide", () => {

@@ -8022,6 +8022,13 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d11659e962e0cd2fb7bdcf40d7eee030e7354b78/limbstack/models/musclemap-wholebody-v1.4-fp32.onnx": {
+      "sha256": "6380bd2487eeb47bdc59d63eef69fb0241bd11976712677ccee329f83552a1e6",
+      "bytes": 104946960,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "dependencies": []
     }
   },
   "apps": {
@@ -9818,7 +9825,7 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3aa5b69e499b0d49c9522c29bdf0c1a9441f9a15/limbstack/examples/synthetic-limb/Tendon_Leg3_e2.json",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3aa5b69e499b0d49c9522c29bdf0c1a9441f9a15/limbstack/examples/synthetic-limb/Tendon_Leg3_e2.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3aa5b69e499b0d49c9522c29bdf0c1a9441f9a15/limbstack/examples/synthetic-limb/muscle_labels.nii.gz",
-      "https://github.com/neurodesk/webapps/releases/download/musclemap-model-v1.4-fp32/musclemap-wholebody-v1.4-fp32.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d11659e962e0cd2fb7bdcf40d7eee030e7354b78/limbstack/models/musclemap-wholebody-v1.4-fp32.onnx",
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-leg-v0.0-fp32.onnx",
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-forearm-v0.0-fp32.onnx"
     ]

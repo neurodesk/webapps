@@ -91,6 +91,21 @@
           "default": "linear",
           "description": "Stack overlap blending mode."
         },
+        "bodyMaskMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "generate",
+            "none"
+          ],
+          "default": "auto",
+          "description": "Limb compartment body mask mode for UTE dES background suppression and DTI processing/synthesis (auto uses uploaded masks else Otsu + hole-fill from FSE)."
+        },
+        "bodyMaskThreshold": {
+          "type": "number",
+          "default": 0.25,
+          "description": "Otsu threshold scale factor (0.05–0.80) for automatic limb body mask generation."
+        },
         "registrationMode": {
           "type": "string",
           "enum": [
@@ -169,6 +184,13 @@
         },
         "fse-resampled": {
           "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "body-mask": {
+          "type": "neuro:mask",
           "mediaType": "application/x-nifti",
           "minimum": 0,
           "maximum": 1,

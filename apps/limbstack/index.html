@@ -52,7 +52,7 @@
           </div>
 
           <details class="nd-sidebar-section" id="stitchSettings">
-            <summary class="nd-section-title">Stitching</summary>
+            <summary class="nd-section-title">Stitching &amp; body mask</summary>
             <div class="nd-section-content">
               <div class="nd-row">
                 <div class="nd-field">
@@ -66,6 +66,22 @@
                 <div class="nd-field">
                   <label for="acqMatrix">FSE matrix <small>px</small></label>
                   <input id="acqMatrix" type="number" min="32" max="1024" step="16" value="256" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="bodyMaskMode">Body mask
+                    <span class="nd-info-icon" tabindex="0" aria-label="About limb compartment body mask">i<span class="nd-info-tooltip">Removes background noise from UTE dES and restricts DTI processing and synthesis to the limb. Auto uses uploaded masks or generates one from FSE that you can refine with the mask editor.</span></span>
+                  </label>
+                  <select id="bodyMaskMode">
+                    <option value="auto">Uploaded, else auto (FSE)</option>
+                    <option value="generate">Auto-generate from FSE</option>
+                    <option value="none">No body mask</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="bodyMaskThreshold">Threshold</label>
+                  <input id="bodyMaskThreshold" type="number" min="0.05" max="0.80" step="0.05" value="0.25" />
                 </div>
               </div>
               <label class="nd-check"><input id="scaleFse" type="checkbox" checked /> Match FSE seam intensity</label>
@@ -187,7 +203,7 @@
 
     <template id="aboutContent">
       <p><strong>LimbStack MRI</strong> processes multi-stack musculoskeletal MRI acquisitions (FSE anatomy, dual-echo UTE tendon imaging, and reverse phase-encoded AP/PA DTI) completely locally in your browser. It stitches overlapping slabs in world RAS space, computes divided echo subtraction (dES) tendon maps, corrects diffusion distortions and eddy currents, fits diffusion tensors onto a common gradient table, segments muscles with MuscleMap or uploaded labels, and tracks per-muscle deterministic fibres (.tck, .vtk, .trx).</p>
-      <p>Coordinate-aware resampling resolves opposite X-handedness (UTE RAS vs FSE LAS) and reversed Z-slice storage in exported masks automatically. Manual 3D Slicer ITK transforms (.mat / .tfm) are composed into stack affines prior to stitching. Muscle labels can be inspected and edited directly in the viewer before re-running tractography.</p>
+      <p>Coordinate-aware resampling resolves opposite X-handedness (UTE RAS vs FSE LAS) and reversed Z-slice storage in exported masks automatically. Manual 3D Slicer ITK transforms (.mat / .tfm) are composed into stack affines prior to stitching. Both the automatic limb compartment body mask (used to denoise UTE dES and speed up DTI fitting/synthesis) and muscle labels can be refined directly in the built-in mask editor.</p>
     </template>
     <template id="privacyContent">
       <p>All MRI volumes, gradients, segmentations, and fibre tracts are processed locally inside your browser using WebAssembly and WebGPU/ONNX Runtime. No scan data is ever uploaded to a server. Choosing a built-in example or MuscleMap model downloads only the public, checksum-verified asset from its pinned mirror.</p>
