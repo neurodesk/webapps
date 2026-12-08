@@ -701,7 +701,18 @@ pub fn encode_series(series: &NiftiSeries, gzip: bool) -> Result<Vec<u8>> {
     maybe_gzip(raw, gzip)
 }
 
-fn quantized_warp_vectors(field: &VectorField) -> Result<Vec<[f32; 3]>> {
+/// Greedy's default `-wp` saved warp quantization in voxels (`0.0` disables quantization).
+pub const DEFAULT_WARP_PRECISION: f64 = 0.1;
+
+fn quantized_warp_vectors(field: &VectorField, precision: f64) -> Result<Vec<[f32; 3]>> {
+    if !precision.is_finite() || precision < 0.0 {
+        return Err(Error(
+            "warp precision must be finite and non-negative".into(),
+        ));
+    }
+    if precision == 0.0 {
+        return Ok(field.data.clone());
+    }
     let inverse = field.grid.lps_from_voxel.inverse()?;
     let voxel_origin = inverse.apply([0.0; 3]);
     let lps_origin = field.grid.lps_from_voxel.apply([0.0; 3]);
@@ -711,7 +722,7 @@ fn quantized_warp_vectors(field: &VectorField) -> Result<Vec<[f32; 3]>> {
         .map(|value| {
             let voxel = inverse.apply(value.map(f64::from));
             let voxel = std::array::from_fn(|axis| {
-                ((voxel[axis] - voxel_origin[axis]) / 0.1 + 0.5).floor() * 0.1
+                ((voxel[axis] - voxel_origin[axis]) / precision + 0.5).floor() * precision
             });
             std::array::from_fn(|axis| {
                 (field.grid.lps_from_voxel.apply(voxel)[axis] - lps_origin[axis]) as f32
@@ -721,6 +732,14 @@ fn quantized_warp_vectors(field: &VectorField) -> Result<Vec<[f32; 3]>> {
 }
 
 pub fn encode_vector_field(field: &VectorField, gzip: bool) -> Result<Vec<u8>> {
+    encode_vector_field_with_precision(field, gzip, DEFAULT_WARP_PRECISION)
+}
+
+pub fn encode_vector_field_with_precision(
+    field: &VectorField,
+    gzip: bool,
+    precision: f64,
+) -> Result<Vec<u8>> {
     if field.data.len() != voxel_count(field.grid.dims)? {
         return Err(Error(
             "vector field data do not match grid dimensions".into(),
@@ -732,7 +751,7 @@ pub fn encode_vector_field(field: &VectorField, gzip: bool) -> Result<Vec<u8>> {
         ));
     }
     let mut raw = header(&field.grid, ScalarType::F32, 3, 1, 1.0, 8)?;
-    let data = quantized_warp_vectors(field)?;
+    let data = quantized_warp_vectors(field, precision)?;
     for c in 0..3 {
         for value in &data {
             raw.extend_from_slice(&value[c].to_le_bytes());

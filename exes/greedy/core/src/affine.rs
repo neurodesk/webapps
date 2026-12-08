@@ -1,3 +1,4 @@
+use crate::ncc::ncc_affine_voxel_sums;
 use crate::nmi::{
     check_mask_grid, corner_gradient, histogram_sample, joint_histogram, mask_bins, masked_pyramid,
     score_from_histogram, score_gradient_from_histogram,
@@ -5,14 +6,16 @@ use crate::nmi::{
 use crate::par::map_z;
 use crate::reslice::{trilinear_scalar, trilinear_scalar_gradient};
 use crate::{
-    Error, Grid, Mat4, NiftiImage, PYRAMID_FACTORS, Result, bin_image, build_pyramid,
-    downsample_grid,
+    Channel, Error, Grid, Mat4, NiftiImage, PYRAMID_FACTORS, Result, bin_image, build_pyramid,
+    downsample_grid, grids_match,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AffineMetric {
     Ssd,
     Nmi,
+    /// Greedy's `-m NCC rxryrz`: the box-window radius in voxels.
+    Ncc([usize; 3]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -271,7 +274,51 @@ pub fn score(
             })?;
             score_from_histogram(&joint, sum)
         }
+        AffineMetric::Ncc(radius) => {
+            let (value, _, _) =
+                ncc_affine_voxel_sums(fixed, moving, None, None, radius, voxel_matrix, None, None);
+            Ok(value)
+        }
     }
+}
+
+/// NCC value and derivative with respect to the 12 physical-RAS affine
+/// parameters `[b0, A00, A01, A02, b1, ...]`.
+pub fn ncc_score_gradient_affine(
+    fixed: &NiftiImage,
+    moving: &NiftiImage,
+    radius: [usize; 3],
+    transform: Mat4,
+) -> Result<(f64, [f64; 12])> {
+    ncc_score_gradient_masked(fixed, moving, None, None, radius, transform, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ncc_score_gradient_masked(
+    fixed: &NiftiImage,
+    moving: &NiftiImage,
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
+    radius: [usize; 3],
+    transform: Mat4,
+    jitter: Option<&[[f64; 3]]>,
+) -> Result<(f64, [f64; 12])> {
+    let voxel_matrix = voxel_transform(&fixed.grid, &moving.grid, transform)?;
+    let mask_matrix = moving_mask
+        .map(|mm| voxel_transform(&fixed.grid, &mm.grid, transform))
+        .transpose()?;
+    let (value, offset, linear) = ncc_affine_voxel_sums(
+        fixed,
+        moving,
+        fixed_mask,
+        moving_mask,
+        radius,
+        voxel_matrix,
+        mask_matrix,
+        jitter,
+    );
+    let sums = VoxelSums { offset, linear };
+    Ok((value, sums.physical(&fixed.grid, &moving.grid)?))
 }
 
 /// SSD value and derivative with respect to the 12 physical-RAS affine
@@ -281,24 +328,36 @@ pub fn ssd_score_gradient(
     moving: &NiftiImage,
     transform: Mat4,
 ) -> Result<(f64, [f64; 12])> {
-    ssd_score_gradient_jittered(fixed, moving, transform, None)
+    ssd_score_gradient_jittered(fixed, moving, None, transform, None)
 }
 
 fn ssd_score_gradient_jittered(
     fixed: &NiftiImage,
     moving: &NiftiImage,
+    moving_mask: Option<&NiftiImage>,
     transform: Mat4,
     jitter: Option<&[[f64; 3]]>,
 ) -> Result<(f64, [f64; 12])> {
     let voxel_matrix = voxel_transform(&fixed.grid, &moving.grid, transform)?;
+    let mask_matrix = moving_mask
+        .map(|mm| voxel_transform(&fixed.grid, &mm.grid, transform))
+        .transpose()?;
     let dims = fixed.grid.dims;
     let slabs = map_z(dims[2], |z| {
         let mut value = 0.0;
         let mut sums = VoxelSums::default();
+        let mut count = 0_usize;
         for y in 0..dims[1] {
             let line = dims[0] * (y + dims[1] * z);
             for x in 0..dims[0] {
                 let index = [x as f64, y as f64, z as f64];
+                if let (Some(mm), Some(mm_matrix)) = (moving_mask, mask_matrix) {
+                    let mask_pos = jittered(mm_matrix.apply(index), jitter, line + x);
+                    if trilinear_scalar(mm, mask_pos) < 0.5 {
+                        continue;
+                    }
+                }
+                count += 1;
                 let (sample, voxel_gradient) = trilinear_scalar_gradient(
                     moving,
                     jittered(voxel_matrix.apply(index), jitter, line + x),
@@ -308,12 +367,22 @@ fn ssd_score_gradient_jittered(
                 sums.add(voxel_gradient.map(|g| 2.0 * delta * g), index);
             }
         }
-        (value, sums)
+        (value, sums, count)
     });
-    let count = fixed.data.len() as f64;
-    let (value, sums) = merge(slabs);
+    let mut total_value = 0.0;
+    let mut sums = VoxelSums::default();
+    let mut valid = 0_usize;
+    for (slab_value, slab_sums, slab_count) in &slabs {
+        total_value += slab_value;
+        sums.merge(slab_sums);
+        valid += slab_count;
+    }
+    if valid == 0 {
+        return Ok((f64::NAN, [f64::NAN; 12]));
+    }
+    let count = valid as f64;
     Ok((
-        value / count,
+        total_value / count,
         sums.physical(&fixed.grid, &moving.grid)?.map(|g| g / count),
     ))
 }
@@ -341,20 +410,26 @@ pub fn nmi_score_gradient_affine(
         &bin_image(fixed)?,
         moving,
         &bin_image(moving)?,
+        None,
         transform,
         None,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn nmi_score_gradient_binned(
     fixed: &NiftiImage,
     fixed_bins: &[u8],
     moving: &NiftiImage,
     moving_bins: &[u8],
+    moving_mask: Option<&NiftiImage>,
     transform: Mat4,
     jitter: Option<&[[f64; 3]]>,
 ) -> Result<(f64, [f64; 12])> {
     let voxel_matrix = voxel_transform(&fixed.grid, &moving.grid, transform)?;
+    let mask_matrix = moving_mask
+        .map(|mm| voxel_transform(&fixed.grid, &mm.grid, transform))
+        .transpose()?;
     let dims = fixed.grid.dims;
     // Sample positions advance by one matrix column per x, like Greedy.
     let step = [
@@ -362,23 +437,39 @@ fn nmi_score_gradient_binned(
         voxel_matrix.0[1][0],
         voxel_matrix.0[2][0],
     ];
+    let mask_step = mask_matrix.map(|m| [m.0[0][0], m.0[1][0], m.0[2][0]]);
     let line_start = |y: usize, z: usize| voxel_matrix.apply([0.0, y as f64, z as f64]);
     // Two passes over the samples: the histogram first, then its per-bin
     // derivatives spread back to the voxels. Recomputing the eight corners is
     // far cheaper than storing them.
     let (joint, sum) = joint_histogram(fixed_bins, dims, |line, y, z, corners| {
         let mut position = line_start(y, z);
+        let mut mask_pos = mask_matrix.map(|m| m.apply([0.0, y as f64, z as f64]));
         for x in 0..dims[0] {
-            corners(
-                line + x,
-                histogram_sample::<false>(
-                    &moving.grid,
-                    moving_bins,
-                    jittered(position, jitter, line + x),
-                ),
-            );
+            let masked_out = if let (Some(mm), Some(mpos)) = (moving_mask, mask_pos) {
+                trilinear_scalar(mm, jittered(mpos, jitter, line + x)) < 0.5
+            } else {
+                false
+            };
+            if masked_out {
+                corners(line + x, ([0; 8], [0.0; 8], [[0.0; 3]; 8]));
+            } else {
+                corners(
+                    line + x,
+                    histogram_sample::<false>(
+                        &moving.grid,
+                        moving_bins,
+                        jittered(position, jitter, line + x),
+                    ),
+                );
+            }
             for axis in 0..3 {
                 position[axis] += step[axis];
+            }
+            if let (Some(mpos), Some(mstep)) = (mask_pos.as_mut(), mask_step) {
+                for axis in 0..3 {
+                    mpos[axis] += mstep[axis];
+                }
             }
         }
     })?;
@@ -388,9 +479,15 @@ fn nmi_score_gradient_binned(
         for y in 0..dims[1] {
             let line = dims[0] * (y + dims[1] * z);
             let mut position = line_start(y, z);
+            let mut mask_pos = mask_matrix.map(|m| m.apply([0.0, y as f64, z as f64]));
             for x in 0..dims[0] {
                 let fixed_bin = fixed_bins[line + x] as usize;
-                if fixed_bin != 0 {
+                let masked_out = if let (Some(mm), Some(mpos)) = (moving_mask, mask_pos) {
+                    trilinear_scalar(mm, jittered(mpos, jitter, line + x)) < 0.5
+                } else {
+                    false
+                };
+                if fixed_bin != 0 && !masked_out {
                     let (corners, _, derivatives) = histogram_sample::<true>(
                         &moving.grid,
                         moving_bins,
@@ -404,6 +501,11 @@ fn nmi_score_gradient_binned(
                 for axis in 0..3 {
                     position[axis] += step[axis];
                 }
+                if let (Some(mpos), Some(mstep)) = (mask_pos.as_mut(), mask_step) {
+                    for axis in 0..3 {
+                        mpos[axis] += mstep[axis];
+                    }
+                }
             }
         }
         (0.0, sums)
@@ -411,35 +513,109 @@ fn nmi_score_gradient_binned(
     Ok((value, merge(slabs).1.physical(&fixed.grid, &moving.grid)?))
 }
 
+struct LevelChannel<'a> {
+    fixed: &'a NiftiImage,
+    moving: &'a NiftiImage,
+    weight: f64,
+    bins: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+fn evaluate_channel(
+    channel: &LevelChannel<'_>,
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
+    jitter: Option<&[[f64; 3]]>,
+    transform: Mat4,
+    metric: AffineMetric,
+) -> Result<(f64, [f64; 12])> {
+    match (metric, &channel.bins) {
+        (AffineMetric::Ssd, _) => ssd_score_gradient_jittered(
+            channel.fixed,
+            channel.moving,
+            moving_mask,
+            transform,
+            jitter,
+        ),
+        // Greedy minimizes -10000 times NMI or NCC rather than maximizing an
+        // unscaled score. The constant changes its first Netlib step.
+        (AffineMetric::Nmi, Some((fixed_bins, moving_bins))) => {
+            let (value, gradient) = nmi_score_gradient_binned(
+                channel.fixed,
+                fixed_bins,
+                channel.moving,
+                moving_bins,
+                moving_mask,
+                transform,
+                jitter,
+            )?;
+            Ok((-10_000.0 * value, gradient.map(|entry| -10_000.0 * entry)))
+        }
+        (AffineMetric::Nmi, None) => unreachable!("NMI bins are computed per level"),
+        (AffineMetric::Ncc(radius), _) => {
+            let (value, gradient) = ncc_score_gradient_masked(
+                channel.fixed,
+                channel.moving,
+                fixed_mask,
+                moving_mask,
+                radius,
+                transform,
+                jitter,
+            )?;
+            Ok((-10_000.0 * value, gradient.map(|entry| -10_000.0 * entry)))
+        }
+    }
+}
+
+fn evaluate_channels(
+    channels: &[LevelChannel<'_>],
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
+    jitter: Option<&[[f64; 3]]>,
+    transform: Mat4,
+    metric: AffineMetric,
+) -> Result<(f64, [f64; 12])> {
+    if channels.len() == 1 && channels[0].weight == 1.0 {
+        return evaluate_channel(
+            &channels[0],
+            fixed_mask,
+            moving_mask,
+            jitter,
+            transform,
+            metric,
+        );
+    }
+    let mut total_value = 0.0;
+    let mut total_gradient = [0.0; 12];
+    for channel in channels {
+        let (value, gradient) =
+            evaluate_channel(channel, fixed_mask, moving_mask, jitter, transform, metric)?;
+        total_value += channel.weight * value;
+        for (acc, entry) in total_gradient.iter_mut().zip(gradient) {
+            *acc += channel.weight * entry;
+        }
+    }
+    Ok((total_value, total_gradient))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn evaluate(
-    fixed: &NiftiImage,
-    moving: &NiftiImage,
-    bins: &Option<(Vec<u8>, Vec<u8>)>,
+    channels: &[LevelChannel<'_>],
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
     jitter: Option<&[[f64; 3]]>,
     scaled: [f64; 12],
     scale: [f64; 12],
     metric: AffineMetric,
 ) -> Result<(f64, [f64; 12])> {
     let parameters = std::array::from_fn(|index| scaled[index] / scale[index]);
-    let (value, gradient) = match (metric, bins) {
-        (AffineMetric::Ssd, _) => {
-            ssd_score_gradient_jittered(fixed, moving, matrix(parameters), jitter)?
-        }
-        // Greedy minimizes -10000 times NMI rather than maximizing an
-        // unscaled score. The constant changes its first Netlib step.
-        (AffineMetric::Nmi, Some((fixed_bins, moving_bins))) => {
-            let (value, gradient) = nmi_score_gradient_binned(
-                fixed,
-                fixed_bins,
-                moving,
-                moving_bins,
-                matrix(parameters),
-                jitter,
-            )?;
-            (-10_000.0 * value, gradient.map(|value| -10_000.0 * value))
-        }
-        (AffineMetric::Nmi, None) => unreachable!("NMI bins are computed per level"),
-    };
+    let (value, gradient) = evaluate_channels(
+        channels,
+        fixed_mask,
+        moving_mask,
+        jitter,
+        matrix(parameters),
+        metric,
+    )?;
     Ok((
         value,
         std::array::from_fn(|index| gradient[index] / scale[index]),
@@ -473,10 +649,11 @@ fn rigid_parameters(matrix: Mat4) -> [f64; 6] {
     [matrix.0[0][3], matrix.0[1][3], matrix.0[2][3], rx, ry, rz]
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_rigid(
-    fixed: &NiftiImage,
-    moving: &NiftiImage,
-    bins: &Option<(Vec<u8>, Vec<u8>)>,
+    channels: &[LevelChannel<'_>],
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
     jitter: Option<&[[f64; 3]]>,
     scaled: [f64; 12],
     scale: [f64; 12],
@@ -484,21 +661,8 @@ fn evaluate_rigid(
 ) -> Result<(f64, [f64; 12])> {
     let rigid = std::array::from_fn(|index| scaled[index] / scale[index]);
     let transform = rigid_matrix(rigid);
-    let (value, affine_gradient) = match (metric, bins) {
-        (AffineMetric::Ssd, _) => ssd_score_gradient_jittered(fixed, moving, transform, jitter)?,
-        (AffineMetric::Nmi, Some((fixed_bins, moving_bins))) => {
-            let (value, gradient) = nmi_score_gradient_binned(
-                fixed,
-                fixed_bins,
-                moving,
-                moving_bins,
-                transform,
-                jitter,
-            )?;
-            (-10_000.0 * value, gradient.map(|entry| -10_000.0 * entry))
-        }
-        (AffineMetric::Nmi, None) => unreachable!("NMI bins are computed per level"),
-    };
+    let (value, affine_gradient) =
+        evaluate_channels(channels, fixed_mask, moving_mask, jitter, transform, metric)?;
     let mut gradient = [0.0; 12];
     gradient[0] = affine_gradient[0];
     gradient[1] = affine_gradient[4];
@@ -936,13 +1100,38 @@ pub fn optimize(
     metric: AffineMetric,
     options: AffineOptions,
 ) -> Result<Mat4> {
-    optimize_masked(fixed, moving, None, initial, metric, options)
+    let channels = [(fixed, moving, 1.0)];
+    optimize_channels(&channels, None, None, initial, metric, options)
 }
 
-fn optimize_masked(
-    fixed: &NiftiImage,
-    moving: &NiftiImage,
-    mask: Option<&[bool]>,
+fn prepare_level_channels<'a>(
+    channels: &[(&'a NiftiImage, &'a NiftiImage, f64)],
+    fixed_mask: Option<&[bool]>,
+    metric: AffineMetric,
+) -> Result<Vec<LevelChannel<'a>>> {
+    channels
+        .iter()
+        .map(|&(fixed, moving, weight)| {
+            let bins = match metric {
+                AffineMetric::Nmi => {
+                    Some((mask_bins(bin_image(fixed)?, fixed_mask), bin_image(moving)?))
+                }
+                AffineMetric::Ssd | AffineMetric::Ncc(_) => None,
+            };
+            Ok(LevelChannel {
+                fixed,
+                moving,
+                weight,
+                bins,
+            })
+        })
+        .collect()
+}
+
+fn optimize_channels(
+    channels: &[(&NiftiImage, &NiftiImage, f64)],
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
     initial: Mat4,
     metric: AffineMetric,
     options: AffineOptions,
@@ -950,18 +1139,16 @@ fn optimize_masked(
     if options.iterations == 0 {
         return Ok(initial);
     }
-    let scale = affine_scale(&fixed.grid);
+    let fixed_grid = &channels[0].0.grid;
+    let scale = affine_scale(fixed_grid);
     let x = std::array::from_fn(|index| parameters(initial)[index] * scale[index]);
-    let bins = match metric {
-        AffineMetric::Nmi => Some((mask_bins(bin_image(fixed)?, mask), bin_image(moving)?)),
-        AffineMetric::Ssd => None,
-    };
-    let jitter = jitter_field(fixed.grid.dims, options.jitter);
+    let prepared = prepare_level_channels(channels, fixed_mask, metric)?;
+    let jitter = jitter_field(fixed_grid.dims, options.jitter);
     let best = lbfgs(x, options, 12, |candidate| {
         evaluate(
-            fixed,
-            moving,
-            &bins,
+            &prepared,
+            fixed_mask,
+            moving_mask,
             jitter.as_deref(),
             candidate,
             scale,
@@ -980,13 +1167,14 @@ pub fn optimize_rigid(
     metric: AffineMetric,
     options: AffineOptions,
 ) -> Result<Mat4> {
-    optimize_rigid_masked(fixed, moving, None, initial, metric, options)
+    let channels = [(fixed, moving, 1.0)];
+    optimize_rigid_channels(&channels, None, None, initial, metric, options)
 }
 
-fn optimize_rigid_masked(
-    fixed: &NiftiImage,
-    moving: &NiftiImage,
-    mask: Option<&[bool]>,
+fn optimize_rigid_channels(
+    channels: &[(&NiftiImage, &NiftiImage, f64)],
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
     initial: Mat4,
     metric: AffineMetric,
     options: AffineOptions,
@@ -994,7 +1182,8 @@ fn optimize_rigid_masked(
     if options.iterations == 0 {
         return Ok(initial);
     }
-    let scale = rigid_scale(&fixed.grid);
+    let fixed_grid = &channels[0].0.grid;
+    let scale = rigid_scale(fixed_grid);
     let parameters = rigid_parameters(initial);
     let x = std::array::from_fn(|index| {
         if index < 6 {
@@ -1003,16 +1192,13 @@ fn optimize_rigid_masked(
             0.0
         }
     });
-    let bins = match metric {
-        AffineMetric::Nmi => Some((mask_bins(bin_image(fixed)?, mask), bin_image(moving)?)),
-        AffineMetric::Ssd => None,
-    };
-    let jitter = jitter_field(fixed.grid.dims, options.jitter);
+    let prepared = prepare_level_channels(channels, fixed_mask, metric)?;
+    let jitter = jitter_field(fixed_grid.dims, options.jitter);
     let best = lbfgs(x, options, 6, |candidate| {
         evaluate_rigid(
-            fixed,
-            moving,
-            &bins,
+            &prepared,
+            fixed_mask,
+            moving_mask,
             jitter.as_deref(),
             candidate,
             scale,
@@ -1038,7 +1224,7 @@ pub fn register(
     )
 }
 
-/// `register` with Greedy's `-gm`: the NMI metric only counts fixed voxels inside `mask`.
+/// `register` with Greedy's `-gm`: the NMI/NCC metric only counts fixed voxels inside `mask`.
 #[allow(clippy::too_many_arguments)] // one parameter per Greedy flag
 pub fn register_masked(
     fixed: NiftiImage,
@@ -1050,17 +1236,123 @@ pub fn register_masked(
     verbose: bool,
     jitter: f64,
 ) -> Result<Mat4> {
-    let mask = fixed_mask(mask, &fixed.grid, metric)?;
-    let mut transform = start_transform(start, &fixed.grid, &moving.grid);
+    register_multichannel(
+        vec![Channel {
+            fixed,
+            moving,
+            weight: 1.0,
+        }],
+        mask,
+        None,
+        start,
+        metric,
+        iterations,
+        verbose,
+        jitter,
+    )
+}
+
+type ChannelPyramids = (
+    Vec<[NiftiImage; 3]>,
+    Vec<[NiftiImage; 3]>,
+    Vec<f64>,
+    Option<[Vec<bool>; 3]>,
+    Option<[NiftiImage; 3]>,
+);
+
+fn validate_and_build_pyramids(
+    channels: Vec<Channel>,
+    mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    metric: AffineMetric,
+) -> Result<ChannelPyramids> {
+    let mut fixed_pyramids = Vec::with_capacity(channels.len());
+    let mut moving_pyramids = Vec::with_capacity(channels.len());
+    let mut weights = Vec::with_capacity(channels.len());
+    let mut masks: Option<[Vec<bool>; 3]> = None;
+    for (index, channel) in channels.into_iter().enumerate() {
+        let (fixed_levels, channel_masks) = match metric {
+            AffineMetric::Nmi => masked_pyramid(channel.fixed, mask.clone())?,
+            AffineMetric::Ncc(_) => {
+                let channel_masks =
+                    if index == 0 {
+                        match &mask {
+                            Some(mask) => Some(build_pyramid(mask.clone())?.map(|level| {
+                                level.data.iter().map(|&weight| weight >= 0.5).collect()
+                            })),
+                            None => None,
+                        }
+                    } else {
+                        None
+                    };
+                (build_pyramid(channel.fixed)?, channel_masks)
+            }
+            AffineMetric::Ssd => (build_pyramid(channel.fixed)?, None),
+        };
+        if index == 0 {
+            masks = channel_masks;
+        }
+        fixed_pyramids.push(fixed_levels);
+        moving_pyramids.push(build_pyramid(channel.moving)?);
+        weights.push(channel.weight);
+    }
+    let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
+    Ok((
+        fixed_pyramids,
+        moving_pyramids,
+        weights,
+        masks,
+        moving_mask_levels,
+    ))
+}
+
+fn validate_channels(channels: &[Channel]) -> Result<()> {
+    if channels.is_empty() {
+        return Err(Error(
+            "affine registration requires at least one -i FIXED MOVING pair".into(),
+        ));
+    }
+    let fixed_grid = &channels[0].fixed.grid;
+    for channel in channels {
+        if !channel.weight.is_finite() || channel.weight <= 0.0 {
+            return Err(Error(
+                "channel weight -w must be finite and positive".into(),
+            ));
+        }
+        if !grids_match(fixed_grid, &channel.fixed.grid, 1e-4) {
+            return Err(Error(
+                "all fixed images in multichannel registration must share the same grid".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Multichannel 12-DOF affine registration (`-w W -i FIXED MOVING`) with
+/// optional fixed (`-gm`) and moving (`-mm`) masks.
+#[allow(clippy::too_many_arguments)]
+pub fn register_multichannel(
+    channels: Vec<Channel>,
+    mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    start: AffineStart,
+    metric: AffineMetric,
+    iterations: [usize; 3],
+    verbose: bool,
+    jitter: f64,
+) -> Result<Mat4> {
+    validate_channels(&channels)?;
+    let mask = fixed_mask(mask, &channels[0].fixed.grid, metric)?;
+    let mut transform = start_transform(start, &channels[0].fixed.grid, &channels[0].moving.grid);
     if iterations == [0, 0, 0] {
         return Ok(transform);
     }
-    let (fixed_pyramid, masks) = masked_pyramid(fixed, mask)?;
-    let moving_pyramid = build_pyramid(moving)?;
-    let scale = affine_scale(&fixed_pyramid[0].grid);
+    let (fixed_pyramids, moving_pyramids, weights, masks, moving_mask_levels) =
+        validate_and_build_pyramids(channels, mask, moving_mask, metric)?;
+    let scale = affine_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
-        &fixed_pyramid[0].grid,
-        &moving_pyramid[0].grid,
+        &fixed_pyramids[0][0].grid,
+        &moving_pyramids[0][0].grid,
         transform,
         |start| std::array::from_fn(|index| parameters(start)[index] * scale[index]),
         |coefficients| {
@@ -1070,10 +1362,19 @@ pub fn register_masked(
         },
     )?;
     for level in 0..3 {
-        transform = optimize_masked(
-            &fixed_pyramid[level],
-            &moving_pyramid[level],
+        let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
+            .map(|ch| {
+                (
+                    &fixed_pyramids[ch][level],
+                    &moving_pyramids[ch][level],
+                    weights[ch],
+                )
+            })
+            .collect();
+        transform = optimize_channels(
+            &level_channels,
             masks.as_ref().map(|m| m[level].as_slice()),
+            moving_mask_levels.as_ref().map(|m| &m[level]),
             transform,
             metric,
             AffineOptions {
@@ -1118,17 +1419,51 @@ pub fn register_rigid_masked(
     verbose: bool,
     jitter: f64,
 ) -> Result<Mat4> {
-    let mask = fixed_mask(mask, &fixed.grid, metric)?;
-    let mut transform = rigid_start(start_transform(start, &fixed.grid, &moving.grid))?;
+    register_rigid_multichannel(
+        vec![Channel {
+            fixed,
+            moving,
+            weight: 1.0,
+        }],
+        mask,
+        None,
+        start,
+        metric,
+        iterations,
+        verbose,
+        jitter,
+    )
+}
+
+/// Multichannel 6-DOF rigid registration (`-dof 6 -w W -i FIXED MOVING`) with
+/// optional fixed (`-gm`) and moving (`-mm`) masks.
+#[allow(clippy::too_many_arguments)]
+pub fn register_rigid_multichannel(
+    channels: Vec<Channel>,
+    mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    start: AffineStart,
+    metric: AffineMetric,
+    iterations: [usize; 3],
+    verbose: bool,
+    jitter: f64,
+) -> Result<Mat4> {
+    validate_channels(&channels)?;
+    let mask = fixed_mask(mask, &channels[0].fixed.grid, metric)?;
+    let mut transform = rigid_start(start_transform(
+        start,
+        &channels[0].fixed.grid,
+        &channels[0].moving.grid,
+    ))?;
     if iterations == [0, 0, 0] {
         return Ok(transform);
     }
-    let (fixed_pyramid, masks) = masked_pyramid(fixed, mask)?;
-    let moving_pyramid = build_pyramid(moving)?;
-    let scale = rigid_scale(&fixed_pyramid[0].grid);
+    let (fixed_pyramids, moving_pyramids, weights, masks, moving_mask_levels) =
+        validate_and_build_pyramids(channels, mask, moving_mask, metric)?;
+    let scale = rigid_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
-        &fixed_pyramid[0].grid,
-        &moving_pyramid[0].grid,
+        &fixed_pyramids[0][0].grid,
+        &moving_pyramids[0][0].grid,
         transform,
         |start| {
             let rigid = rigid_parameters(start);
@@ -1147,10 +1482,19 @@ pub fn register_rigid_masked(
         },
     )?;
     for level in 0..3 {
-        transform = optimize_rigid_masked(
-            &fixed_pyramid[level],
-            &moving_pyramid[level],
+        let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
+            .map(|ch| {
+                (
+                    &fixed_pyramids[ch][level],
+                    &moving_pyramids[ch][level],
+                    weights[ch],
+                )
+            })
+            .collect();
+        transform = optimize_rigid_channels(
+            &level_channels,
             masks.as_ref().map(|m| m[level].as_slice()),
+            moving_mask_levels.as_ref().map(|m| &m[level]),
             transform,
             metric,
             AffineOptions {
@@ -1229,14 +1573,18 @@ fn fixed_mask(
 ) -> Result<Option<NiftiImage>> {
     match (mask, metric) {
         (None, _) => Ok(None),
-        (Some(_), AffineMetric::Ssd) => Err(Error("-gm is supported with -m NMI only".into())),
-        (Some(mask), AffineMetric::Nmi) => check_mask_grid(&mask, fixed).map(|_| Some(mask)),
+        (Some(_), AffineMetric::Ssd) => Err(Error("-gm is supported with -m NMI or NCC".into())),
+        (Some(mask), AffineMetric::Nmi | AffineMetric::Ncc(_)) => {
+            check_mask_grid(&mask, fixed).map(|_| Some(mask))
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AffineMetric, dot, evaluate_rigid, line_search, norm, rigid_matrix, score};
+    use super::{
+        AffineMetric, LevelChannel, dot, evaluate_rigid, line_search, norm, rigid_matrix, score,
+    };
     use crate::{Grid, Mat4, NiftiImage, ScalarType};
 
     #[test]
@@ -1261,10 +1609,16 @@ mod tests {
         moving.data.rotate_left(7);
         let parameters = [0.2, -0.1, 0.3, 0.02, -0.03, 0.04];
         let scaled = std::array::from_fn(|index| if index < 6 { parameters[index] } else { 0.0 });
+        let channels = [LevelChannel {
+            fixed: &fixed,
+            moving: &moving,
+            weight: 1.0,
+            bins: None,
+        }];
         let (_, gradient) = evaluate_rigid(
-            &fixed,
-            &moving,
-            &None,
+            &channels,
+            None,
+            None,
             None,
             scaled,
             [1.0; 12],

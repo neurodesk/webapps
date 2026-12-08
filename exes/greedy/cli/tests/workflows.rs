@@ -487,3 +487,390 @@ fn nmi_affine_2mm_matches_greedy_within_float_double_spread() {
     );
     fs::remove_file(output).unwrap();
 }
+
+/// End-to-end CLI parity test for issues #1041, #1042, and #1043:
+/// - two-channel affine NCC with `-gm`, `-mm`, `-w`/`-i` pairs vs C++ Greedy;
+/// - two-channel deformable NCC writing `-o` and `-iw` (with `-wp 0`, without `-sv`) vs C++ Greedy `-oinv`;
+/// - standalone `-iw IN OUT` warp inversion;
+/// - reslicing with `affine.mat,-1`, `-ri BSPLINE 4`, and `-ri GAUSSIAN 1 2`.
+#[test]
+fn multichannel_inverse_warp_and_higher_order_reslice_match_cpp_greedy() {
+    let directory = env::temp_dir().join(format!("greedy-rs-parity-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir(&directory).unwrap();
+    let dims = [24, 24, 24];
+    let grid = Grid {
+        dims,
+        // RAS sform diag(2,2,2) origin (-24,-24,-24) => LPS negates x, y.
+        lps_from_voxel: Mat4([
+            [-2.0, 0.0, 0.0, 24.0],
+            [0.0, -2.0, 0.0, 24.0],
+            [0.0, 0.0, 2.0, -24.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]),
+    };
+    let make = |shift_x: f64, shift_y: f64, shift_z: f64, warp_amp: f64| {
+        let count = dims.iter().product();
+        let (mut t1, mut fa, mut mask) = (
+            Vec::with_capacity(count),
+            Vec::with_capacity(count),
+            Vec::with_capacity(count),
+        );
+        for z in 0..24 {
+            for y in 0..24 {
+                for x in 0..24 {
+                    let (xf, yf, zf) = (x as f64, y as f64, z as f64);
+                    let px = xf - shift_x
+                        + warp_amp
+                            * ((yf - 12.0) * 0.3).sin()
+                            * (-((xf - 12.0).powi(2) + (yf - 12.0).powi(2) + (zf - 12.0).powi(2))
+                                / 40.0)
+                                .exp();
+                    let py = yf - shift_y;
+                    let pz = zf - shift_z;
+                    let r_brain = (((px - 12.0) / 7.5).powi(2)
+                        + ((py - 12.0) / 6.5).powi(2)
+                        + ((pz - 12.0) / 6.0).powi(2))
+                    .sqrt();
+                    let r_wm = (((px - 12.0) / 4.5).powi(2)
+                        + ((py - 12.0) / 3.5).powi(2)
+                        + ((pz - 12.0) / 3.0).powi(2))
+                    .sqrt();
+                    t1.push(
+                        (100.0 / (1.0 + ((r_brain - 1.0) * 6.0).exp())
+                            + 20.0
+                                * (-((px - 10.0).powi(2)
+                                    + (py - 12.0).powi(2)
+                                    + (pz - 12.0).powi(2))
+                                    / 10.0)
+                                    .exp()) as f32,
+                    );
+                    fa.push(
+                        (0.8 / (1.0 + ((r_wm - 1.0) * 8.0).exp())
+                            + 0.3
+                                * (-((px - 14.0).powi(2)
+                                    + (py - 11.0).powi(2)
+                                    + (pz - 13.0).powi(2))
+                                    / 6.0)
+                                    .exp()) as f32,
+                    );
+                    mask.push(if r_brain < 1.15 { 1.0 } else { 0.0 });
+                }
+            }
+        }
+        let wrap = |data| NiftiImage {
+            grid: grid.clone(),
+            data,
+            scalar_type: ScalarType::F32,
+        };
+        (wrap(t1), wrap(fa), wrap(mask))
+    };
+    let (f_t1, f_fa, f_mask) = make(0.0, 0.0, 0.0, 0.0);
+    let (m_t1, m_fa, m_mask) = make(1.2, -0.8, 0.6, 1.5);
+    let write = |name: &str, image: &NiftiImage| {
+        let path = directory.join(name);
+        fs::write(&path, encode_image(image, false).unwrap()).unwrap();
+        path
+    };
+    let f_t1_p = write("f_t1.nii", &f_t1);
+    let f_fa_p = write("f_fa.nii", &f_fa);
+    let f_mask_p = write("f_mask.nii", &f_mask);
+    let m_t1_p = write("m_t1.nii", &m_t1);
+    let m_fa_p = write("m_fa.nii", &m_fa);
+    let m_mask_p = write("m_mask.nii", &m_mask);
+    let init_p = directory.join("init.mat");
+    fs::write(&init_p, "1 0 0 0.5\n0 1 0 -0.3\n0 0 1 0.2\n0 0 0 1\n").unwrap();
+    let aff_p = directory.join("aff.mat");
+
+    // 1. Two-channel affine NCC with -gm and -mm.
+    run(&[
+        "-V",
+        "0",
+        "-threads",
+        "1",
+        "-d",
+        "3",
+        "-a",
+        "-dof",
+        "12",
+        "-m",
+        "NCC",
+        "2x2x2",
+        "-n",
+        "30x20x10",
+        "-jitter",
+        "0",
+        "-ia",
+        init_p.to_str().unwrap(),
+        "-gm",
+        f_mask_p.to_str().unwrap(),
+        "-mm",
+        m_mask_p.to_str().unwrap(),
+        "-w",
+        "1",
+        "-i",
+        f_t1_p.to_str().unwrap(),
+        m_t1_p.to_str().unwrap(),
+        "-w",
+        "1",
+        "-i",
+        f_fa_p.to_str().unwrap(),
+        m_fa_p.to_str().unwrap(),
+        "-o",
+        aff_p.to_str().unwrap(),
+    ]);
+    let aff = greedy_rs_core::read_matrix(&fs::read_to_string(&aff_p).unwrap()).unwrap();
+    // C++ Greedy 1.3 reference matrix on this exact fixture (both linear and translation).
+    let cpp_matrix = [
+        [1.04048_f64, -0.03224, -0.0368598, 2.66586],
+        [-0.0885545, 1.04251, 0.00803897, -1.60037],
+        [0.0171627, -0.000543001, 1.05557, 1.22746],
+    ];
+    let max_da = (0..3)
+        .flat_map(|r| (0..3).map(move |c| (aff.0[r][c] - cpp_matrix[r][c]).abs()))
+        .fold(0.0_f64, f64::max);
+    let dt = (0..3)
+        .map(|r| (aff.0[r][3] - cpp_matrix[r][3]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    assert!(
+        max_da < 0.05 && dt < 0.25,
+        "2-channel affine NCC differs from C++ Greedy (max_dA={max_da}, dT={dt} mm): {:?}",
+        aff.0
+    );
+
+    // 2. Two-channel deformable NCC writing both forward (-o) and inverse (-iw) with -wp 0
+    // using the C++ Greedy reference affine (so the full-res SVF warp matches C++ Greedy directly).
+    let cpp_aff_p = directory.join("cpp_aff.mat");
+    fs::write(
+        &cpp_aff_p,
+        "1.04048 -0.03224 -0.0368598 2.66586\n\
+         -0.0885545 1.04251 0.00803897 -1.60037\n\
+         0.0171627 -0.000543001 1.05557 1.22746\n\
+         0 0 0 1\n",
+    )
+    .unwrap();
+    let warp_p = directory.join("warp.nii");
+    let inv_p = directory.join("inv.nii");
+    run(&[
+        "-V",
+        "0",
+        "-threads",
+        "1",
+        "-d",
+        "3",
+        "-m",
+        "NCC",
+        "2x2x2",
+        "-n",
+        "0x0x5",
+        "-it",
+        cpp_aff_p.to_str().unwrap(),
+        "-w",
+        "1",
+        "-i",
+        f_t1_p.to_str().unwrap(),
+        m_t1_p.to_str().unwrap(),
+        "-w",
+        "2",
+        "-i",
+        f_fa_p.to_str().unwrap(),
+        m_fa_p.to_str().unwrap(),
+        "-o",
+        warp_p.to_str().unwrap(),
+        "-iw",
+        inv_p.to_str().unwrap(),
+        "-wp",
+        "0",
+    ]);
+    let warp = decode_vector_field(&fs::read(&warp_p).unwrap()).unwrap();
+    let inv = decode_vector_field(&fs::read(&inv_p).unwrap()).unwrap();
+    let center = 12 + 24 * (12 + 24 * 12);
+    // C++ Greedy 1.3 reference center vectors on this exact fixture (-o and -oinv, -wp 0).
+    let cpp_w = [-0.182_666_99_f32, -0.018_402_29, 0.011_114_09];
+    let cpp_i = [0.206_025_21_f32, 0.031_323_27, -0.015_812_78];
+    for c in 0..3 {
+        assert!(
+            (warp.data[center][c] - cpp_w[c]).abs() < 1e-4,
+            "forward warp center[{c}]: {:?} vs {cpp_w:?}",
+            warp.data[center]
+        );
+        assert!(
+            (inv.data[center][c] - cpp_i[c]).abs() < 1e-4,
+            "inverse warp center[{c}]: {:?} vs {cpp_i:?}",
+            inv.data[center]
+        );
+    }
+
+    // 3. Deformable run writing only -iw (no -o) and standalone -iw IN OUT.
+    let inv_only_p = directory.join("inv_only.nii");
+    run(&[
+        "-V",
+        "0",
+        "-threads",
+        "1",
+        "-d",
+        "3",
+        "-m",
+        "NCC",
+        "2x2x2",
+        "-n",
+        "0x0x5",
+        "-it",
+        cpp_aff_p.to_str().unwrap(),
+        "-w",
+        "1",
+        "-i",
+        f_t1_p.to_str().unwrap(),
+        m_t1_p.to_str().unwrap(),
+        "-w",
+        "2",
+        "-i",
+        f_fa_p.to_str().unwrap(),
+        m_fa_p.to_str().unwrap(),
+        "-iw",
+        inv_only_p.to_str().unwrap(),
+        "-wp",
+        "0",
+    ]);
+    assert_eq!(fs::read(&inv_only_p).unwrap(), fs::read(&inv_p).unwrap());
+
+    let standalone_inv_p = directory.join("standalone_inv.nii");
+    run(&[
+        "-d",
+        "3",
+        "-iw",
+        warp_p.to_str().unwrap(),
+        standalone_inv_p.to_str().unwrap(),
+        "-wp",
+        "0",
+    ]);
+    let standalone_inv = decode_vector_field(&fs::read(&standalone_inv_p).unwrap()).unwrap();
+    for c in 0..3 {
+        assert!(
+            (standalone_inv.data[center][c] - inv.data[center][c]).abs() < 5e-2,
+            "standalone -iw center[{c}]: {:?} vs {:?}",
+            standalone_inv.data[center],
+            inv.data[center]
+        );
+    }
+
+    // 4. Reslice with affine.mat,-1 + inverse warp using -ri BSPLINE 4 and -ri GAUSSIAN 1 2.
+    let back_bspline_p = directory.join("back_bspline.nii");
+    let back_gaussian_p = directory.join("back_gaussian.nii");
+    let aff_inv_spec = format!("{},-1", cpp_aff_p.to_str().unwrap());
+    run(&[
+        "-d",
+        "3",
+        "-rf",
+        m_t1_p.to_str().unwrap(),
+        "-rm",
+        f_t1_p.to_str().unwrap(),
+        back_bspline_p.to_str().unwrap(),
+        "-ri",
+        "BSPLINE",
+        "4",
+        "-r",
+        &aff_inv_spec,
+        inv_p.to_str().unwrap(),
+    ]);
+    run(&[
+        "-d",
+        "3",
+        "-rf",
+        m_t1_p.to_str().unwrap(),
+        "-rm",
+        f_fa_p.to_str().unwrap(),
+        back_gaussian_p.to_str().unwrap(),
+        "-ri",
+        "GAUSSIAN",
+        "1",
+        "2",
+        "-r",
+        &aff_inv_spec,
+        inv_p.to_str().unwrap(),
+    ]);
+    let back_t1 = decode_image(&fs::read(&back_bspline_p).unwrap()).unwrap();
+    let back_fa = decode_image(&fs::read(&back_gaussian_p).unwrap()).unwrap();
+    // Moving and back-warped fixed images should correlate strongly inside the mask.
+    let mean_t1_err = back_t1
+        .data
+        .iter()
+        .zip(&m_t1.data)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / back_t1.data.len() as f32;
+    let baseline_t1_err = f_t1
+        .data
+        .iter()
+        .zip(&m_t1.data)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / f_t1.data.len() as f32;
+    let mean_fa_err = back_fa
+        .data
+        .iter()
+        .zip(&m_fa.data)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / back_fa.data.len() as f32;
+    let baseline_fa_err = f_fa
+        .data
+        .iter()
+        .zip(&m_fa.data)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / f_fa.data.len() as f32;
+    assert!(
+        mean_t1_err < 0.35 * baseline_t1_err,
+        "BSpline back-warped T1 MAE {mean_t1_err} did not improve strongly over unwarped {baseline_t1_err}"
+    );
+    assert!(
+        mean_fa_err < 0.35 * baseline_fa_err,
+        "Gaussian back-warped FA MAE {mean_fa_err} did not improve strongly over unwarped {baseline_fa_err}"
+    );
+
+    // 5. CLI error checks: dangling -w and unsupported transform exponent fail cleanly.
+    let dangling_w = Command::new(env!("CARGO_BIN_EXE_greedy-rs"))
+        .args([
+            "-d",
+            "3",
+            "-a",
+            "-m",
+            "NMI",
+            "-i",
+            f_t1_p.to_str().unwrap(),
+            m_t1_p.to_str().unwrap(),
+            "-w",
+            "2",
+            "-o",
+            aff_p.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!dangling_w.status.success());
+    assert!(String::from_utf8_lossy(&dangling_w.stderr).contains("-w must be followed by an -i"));
+
+    let bad_exp = Command::new(env!("CARGO_BIN_EXE_greedy-rs"))
+        .args([
+            "-d",
+            "3",
+            "-rf",
+            m_t1_p.to_str().unwrap(),
+            "-rm",
+            f_t1_p.to_str().unwrap(),
+            back_bspline_p.to_str().unwrap(),
+            "-r",
+            &format!("{},-2", cpp_aff_p.to_str().unwrap()),
+        ])
+        .output()
+        .unwrap();
+    assert!(!bad_exp.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad_exp.stderr).contains("unsupported transform exponent"),
+        "{}",
+        String::from_utf8_lossy(&bad_exp.stderr)
+    );
+
+    fs::remove_dir_all(directory).unwrap();
+}

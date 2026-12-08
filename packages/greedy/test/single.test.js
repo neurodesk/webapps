@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  registerAffineGreedy,
+  registerMultichannelAffineGreedy,
+  registerMultichannelSvfGreedy,
+  registerRigidGreedy,
+  resliceAffineGreedy,
+  resliceChainGreedy,
+} from '../src/index.js';
 import { loadGreedySingleThread } from '../src/single.js';
 
 const N = 32;
@@ -63,4 +71,63 @@ test('the rigid export recovers a translation with an orthonormal matrix', async
     }
   }
   assert.ok(Math.abs(rows[0][3] + 4) < 0.5, `x translation ${rows[0][3]}`);
+});
+
+test('single-threaded WASM supports multichannel registration, inverse warps, and B-spline/Gaussian reslicing', async () => {
+  const api = await loadGreedySingleThread();
+  const fixed = phantom();
+  const shiftMat = '1 0 0 4\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  const moving = resliceAffineGreedy({ api, fixed, moving: fixed, matrix: shiftMat, interpolation: 'bspline 4', fill: 0 });
+  const gaussian = resliceAffineGreedy({ api, fixed, moving: fixed, matrix: shiftMat, interpolation: 'gaussian 1 2', fill: 0 });
+  const at = (bytes, x, y, z) => new DataView(bytes.buffer, bytes.byteOffset).getFloat32(352 + 4 * (x + N * (y + N * z)), true);
+  // Exact 2-voxel integer shift: B-spline reproduces the shifted interior value closely, Gaussian smooths slightly.
+  assert.ok(Math.abs(at(moving, 14, 16, 16) - at(fixed, 16, 16, 16)) < 1e-3);
+  assert.ok(Math.abs(at(gaussian, 14, 16, 16) - at(fixed, 16, 16, 16)) < 10.0);
+
+  // Two-channel affine NCC + deformable SVF returning both forward and inverse warps with -wp 0.
+  const matrix = registerMultichannelAffineGreedy({
+    api,
+    channels: [
+      { weight: 1, fixed, moving },
+      { weight: 1, fixed, moving },
+    ],
+    metric: 'NCC 2x2x2',
+    iterations: '20x10x5',
+  });
+  const rows = matrix.trim().split('\n').map((line) => line.split(' ').map(Number));
+  assert.ok(Math.abs(rows[0][3] + 4) < 0.8, `x translation ${rows[0][3]}`);
+
+  const { warp, inverseWarp } = registerMultichannelSvfGreedy({
+    api,
+    channels: [
+      { weight: 1, fixed, moving },
+      { weight: 2, fixed, moving },
+    ],
+    matrix,
+    metric: 'NCC 2x2x2',
+    iterations: '0x0x2',
+    warpPrecision: 0,
+  });
+  assert.ok(warp.byteLength > 352);
+  assert.ok(inverseWarp.byteLength > 352);
+
+  // Reslice back through affine,-1 and inverseWarp with BSPLINE 4.
+  const roundTrip = resliceChainGreedy({
+    api,
+    fixed: moving,
+    moving: fixed,
+    transforms: [{ affine: matrix, invert: true }, { warp: inverseWarp }],
+    interpolation: 'bspline 4',
+    fill: 0,
+  });
+  assert.ok(Math.abs(at(roundTrip, 14, 16, 16) - at(moving, 14, 16, 16)) < 5.0);
+
+  // Single-channel affine and rigid NCC with a fixed mask (issue #1044).
+  const affNcc = registerAffineGreedy({ api, fixed, moving, mask: fixed, metric: 'NCC 2x2x2', iterations: '20x10x5' });
+  const affRows = affNcc.trim().split('\n').map((line) => line.split(' ').map(Number));
+  assert.ok(Math.abs(affRows[0][3] + 4) < 0.8, `affine NCC x translation ${affRows[0][3]}`);
+
+  const rigNcc = registerRigidGreedy({ api, fixed, moving, mask: fixed, metric: 'NCC 2x2x2', iterations: '20x10x5' });
+  const rigRows = rigNcc.trim().split('\n').map((line) => line.split(' ').map(Number));
+  assert.ok(Math.abs(rigRows[0][3] + 4) < 0.8, `rigid NCC x translation ${rigRows[0][3]}`);
 });

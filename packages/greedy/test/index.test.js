@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gzip, gunzip, isGzip, registerAffineGreedy, registerGreedy, registerRigidGreedy, resliceAffineGreedy, resliceGreedy } from "../src/index.js";
+import {
+  gzip,
+  gunzip,
+  invertWarpGreedy,
+  isGzip,
+  registerAffineGreedy,
+  registerGreedy,
+  registerMultichannelAffineGreedy,
+  registerMultichannelSvfGreedy,
+  registerRigidGreedy,
+  registerSvfWithInverseGreedy,
+  resliceAffineGreedy,
+  resliceChainGreedy,
+  resliceGreedy,
+} from "../src/index.js";
 
 const api = {
   register_affine_wasm: (_fixed, _moving, _metric, _iterations, imageCenters) => (imageCenters ? "matrix" : "identity-start"),
@@ -8,9 +22,69 @@ const api = {
   reslice_affine: () => Uint8Array.of(1),
   reslice_warp_affine: (_fixed, _moving, warp) => Uint8Array.of(warp[0], 2),
   reslice_warp_affine_options: (_fixed, _moving, warp, _matrix, preceding, nearest, fill) => Uint8Array.of(warp[0], preceding ? 1 : 0, nearest ? 1 : 0, fill),
+  reslice_warp_affine_interpolated: (_fixed, _moving, warp, _matrix, preceding, interpolation, fill) => `${warp[0]}:${preceding}:${interpolation}:${fill}`,
   reslice_affine_options: (_fixed, _moving, _matrix, nearest, fill) => Uint8Array.of(nearest ? 1 : 0, fill),
+  reslice_affine_interpolated: (_fixed, _moving, _matrix, interpolation, fill) => `${interpolation}:${fill}`,
   register_affine_masked_wasm: (_fixed, _moving, mask, metric, iterations, imageCenters, initial) => `affine ${mask} ${metric} ${iterations} ${imageCenters} ${initial}`,
   register_rigid_masked_wasm: (_fixed, _moving, mask, metric, iterations, imageCenters, initial) => `rigid ${mask} ${metric} ${iterations} ${imageCenters} ${initial}`,
+  register_svf_with_inverse_wasm: (_fixed, _moving, mask, movingMask, matrix, metric, iterations, precision) => ({
+    forward: Uint8Array.of(mask ? 1 : 0, movingMask ? 1 : 0),
+    inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
+    free() {},
+    metric,
+    iterations,
+  }),
+  invert_warp_wasm: (warp, precision) => Uint8Array.of(warp[0], Math.round(precision * 10)),
+  RegistrationChannels: class {
+    constructor() {
+      this.channels = [];
+      this.fixedMask = null;
+      this.movingMask = null;
+      this.freed = false;
+    }
+    add_channel(weight, fixed, moving) {
+      this.channels.push([weight, fixed[0], moving[0]]);
+    }
+    set_fixed_mask(mask) {
+      this.fixedMask = mask[0];
+    }
+    set_moving_mask(mask) {
+      this.movingMask = mask[0];
+    }
+    register_affine(dof, metric, iterations, imageCenters, initial) {
+      return `mc-aff:${dof}:${metric}:${iterations}:${imageCenters}:${initial}:${this.fixedMask}:${this.movingMask}:${this.channels.length}`;
+    }
+    register_svf(metric, iterations, matrix, precision) {
+      return {
+        forward: Uint8Array.of(this.channels.length, this.fixedMask ?? 0, this.movingMask ?? 0),
+        inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
+        free() {},
+        metric,
+        iterations,
+      };
+    }
+    free() {
+      this.freed = true;
+    }
+  },
+  ResliceChain: class {
+    constructor() {
+      this.steps = [];
+      this.freed = false;
+    }
+    add_affine(matrix, invert) {
+      this.steps.push(`aff:${matrix}:${invert}`);
+    }
+    add_warp(warp, invert) {
+      this.steps.push(`warp:${warp[0]}:${invert}`);
+    }
+    reslice(_fixed, _moving, interpolation, fill) {
+      return `${this.steps.join("|")}|${interpolation}|${fill}`;
+    }
+    free() {
+      this.freed = true;
+    }
+  },
 };
 
 test("affine registration returns the resliced image and matrix", () => {
@@ -31,6 +105,62 @@ test("registration transforms can be reused for scalar and lesion reslicing", ()
   const registration = { matrix: "matrix", warp: Uint8Array.of(7) };
   assert.deepEqual(resliceGreedy({ api, fixed: Uint8Array.of(1), moving: Uint8Array.of(2), registration, precedingMatrix: "path", interpolation: "nearest", fill: -2 }), Uint8Array.of(7, 1, 1, 254));
   assert.deepEqual(resliceAffineGreedy({ api, fixed: Uint8Array.of(1), moving: Uint8Array.of(2), matrix: "path", fill: 3 }), Uint8Array.of(0, 3));
+  assert.equal(resliceGreedy({ api, fixed: Uint8Array.of(1), moving: Uint8Array.of(2), registration, interpolation: "bspline 4", fill: 0 }), "7:null:BSPLINE 4:0");
+  assert.equal(resliceAffineGreedy({ api, fixed: Uint8Array.of(1), moving: Uint8Array.of(2), matrix: "m", interpolation: { type: "gaussian", sigma: 1, alpha: 2 }, fill: -1 }), "GAUSSIAN 1 2:-1");
+});
+
+test("multichannel registration, inverse warps, and transform chains forward options", () => {
+  const channels = [
+    { weight: 1, fixed: Uint8Array.of(1), moving: Uint8Array.of(2) },
+    { weight: 2, fixed: Uint8Array.of(3), moving: Uint8Array.of(4) },
+  ];
+  assert.equal(
+    registerMultichannelAffineGreedy({
+      api,
+      channels,
+      fixedMask: Uint8Array.of(9),
+      movingMask: Uint8Array.of(8),
+      metric: "NCC 4x4x4",
+      iterations: "20x10x5",
+    }),
+    "mc-aff:12:NCC 4x4x4:20x10x5:false:null:9:8:2",
+  );
+  const svf = registerMultichannelSvfGreedy({
+    api,
+    channels,
+    fixedMask: Uint8Array.of(9),
+    movingMask: Uint8Array.of(8),
+    matrix: "aff",
+    warpPrecision: 0,
+  });
+  assert.deepEqual(svf.warp, Uint8Array.of(2, 9, 8));
+  assert.deepEqual(svf.inverseWarp, Uint8Array.of(1, 0));
+
+  const single = registerSvfWithInverseGreedy({
+    api,
+    fixed: Uint8Array.of(1),
+    moving: Uint8Array.of(2),
+    mask: Uint8Array.of(9),
+    movingMask: Uint8Array.of(8),
+    matrix: "aff",
+    warpPrecision: 0,
+  });
+  assert.deepEqual(single.warp, Uint8Array.of(1, 1));
+  assert.deepEqual(single.inverseWarp, Uint8Array.of(1, 0));
+
+  assert.deepEqual(invertWarpGreedy({ api, warp: Uint8Array.of(5), warpPrecision: 0 }), Uint8Array.of(5, 0));
+
+  assert.equal(
+    resliceChainGreedy({
+      api,
+      fixed: Uint8Array.of(1),
+      moving: Uint8Array.of(2),
+      transforms: [{ affine: "m", invert: true }, { warp: Uint8Array.of(7) }],
+      interpolation: "bspline 4",
+      fill: 0,
+    }),
+    "aff:m:true|warp:7:false|BSPLINE 4|0",
+  );
 });
 
 test("linear registrations start from an initial matrix when one is given", () => {

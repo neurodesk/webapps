@@ -1,11 +1,13 @@
 use greedy_rs_core::{
-    AffineMetric, AffineStart, DEFAULT_AFFINE_JITTER, Grid, Interpolation, Mat4, NiftiImage,
-    NiftiSeries, ScalarType, SvfMetric, Transform, VectorField, affine_matrix, affine_parameters,
-    decode_image, decode_series, decode_vector_field, downsample_grid, encode_image, encode_series,
-    encode_vector_field, gaussian_smooth, grids_match, image_centers, nmi_score_gradient_affine,
-    register_affine, register_affine_masked, register_nmi_svf, register_nmi_svf_masked,
-    register_rigid, register_rigid_masked, register_svf, reslice, reslice_with_background,
-    reslice_with_interpolation, score_affine, ssd_score_gradient,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Grid, Interpolation, Mat4,
+    NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, VectorField, affine_matrix,
+    affine_parameters, decode_image, decode_series, decode_vector_field, downsample_grid,
+    encode_image, encode_series, encode_vector_field, encode_vector_field_with_precision,
+    gaussian_smooth, grids_match, image_centers, invert_warp, ncc_score_gradient_affine,
+    nmi_score_gradient_affine, register_affine, register_affine_masked,
+    register_affine_multichannel, register_nmi_svf, register_nmi_svf_masked, register_rigid,
+    register_rigid_masked, register_svf, register_svf_multichannel, register_svf_with_inverse,
+    reslice, reslice_with_background, reslice_with_interpolation, score_affine, ssd_score_gradient,
 };
 
 fn grid(dims: [usize; 3]) -> Grid {
@@ -943,7 +945,7 @@ fn zero_iteration_registration_validates_fixed_masks() {
         );
         assert_eq!(
             ssd.unwrap_err().to_string(),
-            "-gm is supported with -m NMI only"
+            "-gm is supported with -m NMI or NCC"
         );
         let wrong_grid = register(
             image.clone(),
@@ -958,6 +960,600 @@ fn zero_iteration_registration_validates_fixed_masks() {
         assert_eq!(
             wrong_grid.unwrap_err().to_string(),
             "-gm mask must be on the fixed image grid"
+        );
+    }
+}
+
+/// Parity gate against ANTs `antsApplyTransforms` (`-n BSpline[3|4|5]` and
+/// `-n Gaussian[1,2]` / `-n Gaussian[2.0,1.0]`) on a non-isotropic 8x7x6 volume
+/// with spacing `(1.5, 2.0, 3.0)` mm shifted by `(0.5, -0.7, 1.1)` mm.
+#[test]
+fn bspline_and_gaussian_reslice_match_ants_apply_transforms() {
+    let dims = [8, 7, 6];
+    let mut data = Vec::with_capacity(dims.iter().product());
+    for z in 0..dims[2] {
+        for y in 0..dims[1] {
+            for x in 0..dims[0] {
+                let value = 10.0
+                    + 3.0 * (0.7 * x as f64).sin()
+                    + 2.0 * (0.5 * y as f64).cos()
+                    + 1.5 * z as f64
+                    + 0.4 * (x * y) as f64;
+                data.push(value as f32);
+            }
+        }
+    }
+    // RAS sform diag(1.5, 2.0, 3.0) with origin (0,0,0) -> LPS negates x, y.
+    let moving = NiftiImage {
+        grid: Grid {
+            dims,
+            lps_from_voxel: Mat4([
+                [-1.5, 0.0, 0.0, 0.0],
+                [0.0, -2.0, 0.0, 0.0],
+                [0.0, 0.0, 3.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]),
+        },
+        data,
+        scalar_type: ScalarType::F32,
+    };
+    let fixed_grid = Grid {
+        dims,
+        lps_from_voxel: Mat4([
+            [-1.5, 0.0, 0.0, -0.5],
+            [0.0, -2.0, 0.0, 0.7],
+            [0.0, 0.0, 3.0, 1.1],
+            [0.0, 0.0, 0.0, 1.0],
+        ]),
+    };
+    let chain = [Transform::Affine(Mat4::IDENTITY)];
+    let points = [
+        (0, 0, 0),
+        (3, 3, 2),
+        (7, 6, 5),
+        (0, 0, 5),
+        (4, 2, 3),
+        (1, 5, 4),
+    ];
+    let cases: [(Interpolation, [f64; 6]); 5] = [
+        (
+            Interpolation::BSpline { order: 3 },
+            [
+                12.617_561, 19.725_032, 28.259_599, 19.526_006, 19.609_047, 20.414_646,
+            ],
+        ),
+        (
+            Interpolation::BSpline { order: 4 },
+            [
+                12.577_480, 19.717_006, 28.327_922, 19.515_412, 19.623_619, 20.480_264,
+            ],
+        ),
+        (
+            Interpolation::BSpline { order: 5 },
+            [
+                12.573_416, 19.711_338, 28.336_305, 19.513_607, 19.635_065, 20.507_578,
+            ],
+        ),
+        (
+            Interpolation::Gaussian {
+                sigma: 1.0,
+                alpha: 2.0,
+            },
+            [
+                13.427_226, 19.442_990, 28.091_254, 20.408_271, 19.487_026, 19.819_931,
+            ],
+        ),
+        (
+            Interpolation::Gaussian {
+                sigma: 2.0,
+                alpha: 1.0,
+            },
+            [
+                14.015_850, 19.415_575, 27.511_265, 20.858_687, 19.659_527, 19.931_615,
+            ],
+        ),
+    ];
+    for (interpolation, expected) in cases {
+        let out = reslice_with_background(&fixed_grid, &moving, &chain, None, interpolation, -5.0)
+            .unwrap();
+        for (&(x, y, z), &target) in points.iter().zip(&expected) {
+            let actual = out.data[x + dims[0] * (y + dims[1] * z)] as f64;
+            assert!(
+                (actual - target).abs() < 1e-5,
+                "{interpolation:?} at ({x},{y},{z}): got {actual}, expected {target}"
+            );
+        }
+    }
+    // Out-of-bounds points receive the background value.
+    let mut oob_grid = fixed_grid.clone();
+    oob_grid.lps_from_voxel.0[0][3] = 50.0;
+    for interp in [
+        Interpolation::BSpline { order: 4 },
+        Interpolation::Gaussian {
+            sigma: 1.0,
+            alpha: 2.0,
+        },
+    ] {
+        let out = reslice_with_background(&oob_grid, &moving, &chain, None, interp, -7.5).unwrap();
+        assert!(out.data.iter().all(|&v| v == -7.5));
+    }
+    // Invalid parameters are rejected.
+    assert!(
+        reslice_with_background(
+            &fixed_grid,
+            &moving,
+            &chain,
+            None,
+            Interpolation::BSpline { order: 6 },
+            0.0,
+        )
+        .is_err()
+    );
+    assert!(
+        reslice_with_background(
+            &fixed_grid,
+            &moving,
+            &chain,
+            None,
+            Interpolation::Gaussian {
+                sigma: 0.0,
+                alpha: 2.0,
+            },
+            0.0,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn affine_ncc_derivative_matches_centered_differences() {
+    let dims = [10, 9, 8];
+    let g = Grid {
+        dims,
+        lps_from_voxel: Mat4([
+            [-2.0, 0.0, 0.0, 10.0],
+            [0.0, -2.0, 0.0, 10.0],
+            [0.0, 0.0, 2.0, -8.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]),
+    };
+    let make = |shift: [f64; 3]| NiftiImage {
+        grid: g.clone(),
+        data: (0..dims.iter().product())
+            .map(|i| {
+                let [x, y, z] = g.voxel(i);
+                (50.0
+                    + 25.0 * (0.45 * (x + shift[0])).sin()
+                    + 20.0 * (0.55 * (y + shift[1])).cos()
+                    + 15.0 * (0.35 * (z + shift[2])).sin()
+                    + 0.3 * x * y) as f32
+            })
+            .collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let fixed = make([0.0, 0.0, 0.0]);
+    let moving = make([0.35, -0.25, 0.4]);
+    let base = Mat4([
+        [1.01, 0.02, -0.01, 0.3],
+        [-0.015, 0.99, 0.01, -0.2],
+        [0.01, -0.02, 1.02, 0.25],
+        [0.0, 0.0, 0.0, 1.0],
+    ]);
+    let (_, gradient) = ncc_score_gradient_affine(&fixed, &moving, [2, 2, 2], base).unwrap();
+    let base_params = affine_parameters(base);
+    // `voxel_transform` and box sums use f32, so match `ncc::tests`'s step scale.
+    let step = 1e-3;
+    for index in 0..12 {
+        let mut plus = base_params;
+        let mut minus = base_params;
+        let h = if index % 4 == 0 { 1e-2 } else { step };
+        plus[index] += h;
+        minus[index] -= h;
+        let up = score_affine(
+            &fixed,
+            &moving,
+            affine_matrix(plus),
+            AffineMetric::Ncc([2; 3]),
+        )
+        .unwrap();
+        let down = score_affine(
+            &fixed,
+            &moving,
+            affine_matrix(minus),
+            AffineMetric::Ncc([2; 3]),
+        )
+        .unwrap();
+        let numeric = (up - down) / (2.0 * h);
+        assert!(
+            (gradient[index] - numeric).abs() <= 5e-3 * numeric.abs().max(1.0),
+            "param {index}: analytic={} numeric={numeric}",
+            gradient[index]
+        );
+    }
+}
+
+#[test]
+fn svf_inverse_warp_inverts_forward_warp_and_wp_zero_avoids_quantization() {
+    let n = 16;
+    let fixed = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n).map(blob(n, [7.5, 8.0, 8.0], 3.5)).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n).map(blob(n, [9.0, 8.0, 8.0], 3.5)).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let warps = register_svf_with_inverse(
+        fixed.clone(),
+        moving.clone(),
+        None,
+        None,
+        SvfMetric::Ncc([2; 3]),
+        [10, 10, 5],
+        false,
+        |_, _| {},
+    )
+    .unwrap();
+    // Composing forward then inverse reslices the fixed image back to itself.
+    let round_trip = reslice(
+        &fixed.grid,
+        &fixed,
+        &[
+            Transform::Warp(warps.forward.clone()),
+            Transform::Warp(warps.inverse.clone()),
+        ],
+        None,
+    )
+    .unwrap();
+    let max_round_trip = fixed
+        .data
+        .iter()
+        .zip(&round_trip.data)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        max_round_trip < 2.0,
+        "forward+inverse round-trip error too large: {max_round_trip}"
+    );
+    // Standalone invert_warp closely matches the velocity-negated inverse warp
+    // across the interior where the displacement stays inside the image domain.
+    let standalone_inv = invert_warp(&warps.forward, 40).unwrap();
+    let mut sum_sq = 0.0;
+    let mut interior_count = 0_usize;
+    for z in 3..n - 3 {
+        for y in 3..n - 3 {
+            for x in 3..n - 3 {
+                let idx = x + n * (y + n * z);
+                let a = warps.inverse.data[idx];
+                let b = standalone_inv.data[idx];
+                sum_sq += (0..3).map(|c| ((a[c] - b[c]) as f64).powi(2)).sum::<f64>();
+                interior_count += 1;
+            }
+        }
+    }
+    let rms_diff = (sum_sq / interior_count as f64).sqrt();
+    assert!(
+        rms_diff < 5e-2,
+        "standalone invert_warp interior RMS diff from exp(-v): {rms_diff}"
+    );
+    // `-wp 0` preserves exact f32 displacement vectors without 0.1-voxel quantization.
+    let lossless = decode_vector_field(
+        &encode_vector_field_with_precision(&warps.inverse, false, 0.0).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(lossless.data, warps.inverse.data);
+}
+
+#[test]
+fn multichannel_and_moving_mask_improve_two_channel_registration() {
+    let n = 20;
+    let g = Grid {
+        dims: [n; 3],
+        lps_from_voxel: Mat4([
+            [-2.0, 0.0, 0.0, 20.0],
+            [0.0, -2.0, 0.0, 20.0],
+            [0.0, 0.0, 2.0, -20.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]),
+    };
+    let make = |shift: [f64; 3]| -> (NiftiImage, NiftiImage, NiftiImage) {
+        let mut t1 = Vec::with_capacity(n * n * n);
+        let mut fa = Vec::with_capacity(n * n * n);
+        let mut mask = Vec::with_capacity(n * n * n);
+        for z in 0..n {
+            for y in 0..n {
+                for x in 0..n {
+                    let px = x as f64 - shift[0];
+                    let py = y as f64 - shift[1];
+                    let pz = z as f64 - shift[2];
+                    let r = (((px - 10.0) / 6.0).powi(2)
+                        + ((py - 10.0) / 5.5).powi(2)
+                        + ((pz - 10.0) / 5.0).powi(2))
+                    .sqrt();
+                    let r_wm = (((px - 10.0) / 3.5).powi(2)
+                        + ((py - 10.0) / 3.0).powi(2)
+                        + ((pz - 10.0) / 2.5).powi(2))
+                    .sqrt();
+                    t1.push(
+                        (100.0 / (1.0 + ((r - 1.0) * 6.0).exp())
+                            + 15.0
+                                * (-((px - 8.5).powi(2)
+                                    + (py - 10.0).powi(2)
+                                    + (pz - 10.0).powi(2))
+                                    / 8.0)
+                                    .exp()) as f32,
+                    );
+                    fa.push(
+                        (0.8 / (1.0 + ((r_wm - 1.0) * 8.0).exp())
+                            + 0.3
+                                * (-((px - 11.5).powi(2)
+                                    + (py - 9.0).powi(2)
+                                    + (pz - 11.0).powi(2))
+                                    / 5.0)
+                                    .exp()) as f32,
+                    );
+                    mask.push(if r < 1.2 { 1.0 } else { 0.0 });
+                }
+            }
+        }
+        (
+            NiftiImage {
+                grid: g.clone(),
+                data: t1,
+                scalar_type: ScalarType::F32,
+            },
+            NiftiImage {
+                grid: g.clone(),
+                data: fa,
+                scalar_type: ScalarType::F32,
+            },
+            NiftiImage {
+                grid: g.clone(),
+                data: mask,
+                scalar_type: ScalarType::F32,
+            },
+        )
+    };
+    let (f_t1, f_fa, f_mask) = make([0.0, 0.0, 0.0]);
+    let (m_t1, m_fa, m_mask) = make([1.0, -0.5, 0.5]);
+    // Known translation in RAS: fixed_vox -> moving_vox + (1, -0.5, 0.5) => RAS (+2, -1, +1) mm.
+    let matrix = register_affine_multichannel(
+        vec![
+            Channel {
+                fixed: f_t1.clone(),
+                moving: m_t1.clone(),
+                weight: 1.0,
+            },
+            Channel {
+                fixed: f_fa.clone(),
+                moving: m_fa.clone(),
+                weight: 1.0,
+            },
+        ],
+        Some(f_mask.clone()),
+        Some(m_mask.clone()),
+        AffineStart::Identity,
+        AffineMetric::Ncc([2; 3]),
+        [20, 15, 5],
+        false,
+        0.0,
+    )
+    .unwrap();
+    assert!(
+        (matrix.0[0][3] - 2.0).abs() < 0.5
+            && (matrix.0[1][3] + 1.0).abs() < 0.5
+            && (matrix.0[2][3] - 1.0).abs() < 0.5,
+        "multichannel affine translation mismatch: {:?}",
+        [matrix.0[0][3], matrix.0[1][3], matrix.0[2][3]]
+    );
+    // Two-channel deformable SVF with -gm and -mm produces non-trivial forward and inverse warps.
+    let warps = register_svf_multichannel(
+        vec![
+            Channel {
+                fixed: f_t1,
+                moving: m_t1,
+                weight: 1.0,
+            },
+            Channel {
+                fixed: f_fa,
+                moving: m_fa,
+                weight: 2.0,
+            },
+        ],
+        Some(f_mask),
+        Some(m_mask),
+        SvfMetric::Ncc([2; 3]),
+        [0, 5, 3],
+        false,
+        |_, _| {},
+    )
+    .unwrap();
+    let max_fwd = warps
+        .forward
+        .data
+        .iter()
+        .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+        .fold(0.0_f32, f32::max);
+    let max_inv = warps
+        .inverse
+        .data
+        .iter()
+        .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+        .fold(0.0_f32, f32::max);
+    assert!(max_fwd > 0.2 && max_inv > 0.2, "{max_fwd} / {max_inv}");
+}
+
+#[test]
+fn bspline_order_zero_handles_half_voxel_and_low_orders_preserve_constants() {
+    let dims = [5, 5, 5];
+    let constant = NiftiImage {
+        grid: grid(dims),
+        data: vec![7.0; dims.iter().product()],
+        scalar_type: ScalarType::F32,
+    };
+    let mut shifted = constant.grid.clone();
+    shifted.lps_from_voxel.0[0][3] = 0.5;
+    let chain = [Transform::Affine(Mat4::IDENTITY)];
+    for order in 0..=2 {
+        let out = reslice_with_background(
+            &shifted,
+            &constant,
+            &chain,
+            None,
+            Interpolation::BSpline { order },
+            -1.0,
+        )
+        .unwrap();
+        // Voxels x=0..=3 map to moving x=0.5..=3.5, all inside [-0.5, 4.5).
+        for z in 0..5 {
+            for y in 0..5 {
+                for x in 0..4 {
+                    let val = out.data[x + 5 * (y + 5 * z)];
+                    assert!(
+                        (val - 7.0).abs() < 1e-4,
+                        "order {order} at ({x},{y},{z}): got {val}, expected 7.0"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn invert_warp_handles_two_cycle_linear_expansion() {
+    // u(x) = (x - c, 0, 0) doubles distance from center c along x.
+    // Exact inverse displacement is -(x - c) / 2; undamped fixed-point
+    // iteration oscillates in a 2-cycle between -(x - c) and 0.
+    let dims = [13, 5, 5];
+    let c = 6.0_f32;
+    let mut data = Vec::with_capacity(dims.iter().product());
+    for _z in 0..dims[2] {
+        for _y in 0..dims[1] {
+            for x in 0..dims[0] {
+                data.push([x as f32 - c, 0.0, 0.0]);
+            }
+        }
+    }
+    let field = VectorField {
+        grid: grid(dims),
+        data,
+    };
+    let inv = invert_warp(&field, 40).unwrap();
+    for x in 2..=10 {
+        let idx = x + dims[0] * (2 + dims[1] * 2);
+        let expected = -(x as f32 - c) * 0.5;
+        assert!(
+            (inv.data[idx][0] - expected).abs() < 1e-4,
+            "x={x}: got {:?}, expected {expected}",
+            inv.data[idx]
+        );
+    }
+}
+
+#[test]
+fn single_channel_affine_and_rigid_ncc_with_fixed_mask_recover_shift() {
+    let n = 16;
+    let fixed = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| blob(n, [7.5, 8.0, 8.0], 3.5)(i) + 20.0)
+            .collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| 2.0 * blob(n, [9.5, 8.0, 8.0], 3.5)(i) + 5.0)
+            .collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let mask = mask_image(n, |[x, y, z]| {
+        (x as f64 - 8.0).powi(2) + (y as f64 - 8.0).powi(2) + (z as f64 - 8.0).powi(2) <= 36.0
+    });
+    // LPS identity grid => RAS x is -LPS x, so moving blob at +2 LPS x is -2 RAS x.
+    let affine = register_affine_masked(
+        fixed.clone(),
+        moving.clone(),
+        Some(mask.clone()),
+        AffineStart::Identity,
+        AffineMetric::Ncc([2; 3]),
+        [25, 15, 5],
+        false,
+        0.0,
+    )
+    .unwrap();
+    let rigid = register_rigid_masked(
+        fixed,
+        moving,
+        Some(mask),
+        AffineStart::Identity,
+        AffineMetric::Ncc([2; 3]),
+        [25, 15, 5],
+        false,
+        0.0,
+    )
+    .unwrap();
+    assert!(
+        (affine.0[0][3] + 2.0).abs() < 0.6,
+        "affine NCC x translation: {}",
+        affine.0[0][3]
+    );
+    assert!(
+        (rigid.0[0][3] + 2.0).abs() < 0.6,
+        "rigid NCC x translation: {}",
+        rigid.0[0][3]
+    );
+    // Rigid linear block must remain orthonormal.
+    for i in 0..3 {
+        for j in 0..3 {
+            let dot: f64 = (0..3).map(|r| rigid.0[r][i] * rigid.0[r][j]).sum();
+            let expected = if i == j { 1.0 } else { 0.0 };
+            assert!((dot - expected).abs() < 1e-9, "rigid dot({i},{j}) = {dot}");
+        }
+    }
+}
+
+#[test]
+fn moving_mask_affects_affine_nmi_and_ssd_with_unmasked_distractor() {
+    let n = 16;
+    let central = blob(n, [6.0, 8.0, 8.0], 2.5);
+    let distractor = blob(n, [12.5, 8.0, 8.0], 2.0);
+    let fixed = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n).map(&central).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| central(i) + 2.0 * distractor(i))
+            .collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving_mask = mask_image(n, |[x, _, _]| x < 10);
+    for metric in [AffineMetric::Nmi, AffineMetric::Ssd] {
+        let masked = register_affine_multichannel(
+            vec![Channel {
+                fixed: fixed.clone(),
+                moving: moving.clone(),
+                weight: 1.0,
+            }],
+            None,
+            Some(moving_mask.clone()),
+            AffineStart::Identity,
+            metric,
+            [15, 10, 5],
+            false,
+            0.0,
+        )
+        .unwrap();
+        // With the distractor masked out, moving matches fixed near identity.
+        assert!(
+            masked.0[0][3].abs() < 0.6,
+            "{metric:?} with -mm shifted unexpectedly: {}",
+            masked.0[0][3]
         );
     }
 }

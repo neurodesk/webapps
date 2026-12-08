@@ -2,7 +2,9 @@
 //! (`MultiComponentWeightedNCCImageMetric`, unweighted): the signed squared
 //! correlation `cov * |cov| / (var_f * var_m)` over a box window, summed over
 //! the fixed voxels, and its exact gradient from a second box pass.
-use crate::{Error, NiftiImage, Result, VectorField, grids_match};
+use crate::par::map_z;
+use crate::reslice::trilinear_scalar;
+use crate::{Error, Mat4, NiftiImage, Result, VectorField, grids_match};
 
 /// Greedy's regulariser of both variances (`eps` in the weighted NCC metric).
 const EPS: f64 = 1.0e-2;
@@ -104,42 +106,21 @@ fn sample_with_gradient(image: &NiftiImage, voxel: [f64; 3]) -> (f64, [f64; 3]) 
     (value, gradient)
 }
 
-/// The NCC metric summed over the fixed voxels inside `mask` (all when
-/// `None`), and its gradient with respect to the voxel displacement of every
-/// fixed voxel. `moving` is already on the fixed grid.
-pub(crate) fn ncc_gradient(
+/// Shared two-pass box-window NCC computation over `fixed` and `warped`.
+/// Returns `(metric_sum, valid_voxel_count, second_pass_terms)`.
+fn ncc_window_terms(
     fixed: &NiftiImage,
-    moving: &NiftiImage,
+    warped: &[f64],
     mask: Option<&[bool]>,
     radius: [usize; 3],
-    displacement: &VectorField,
-) -> Result<(f64, VectorField)> {
-    if !grids_match(&fixed.grid, &displacement.grid, 1e-4)
-        || !grids_match(&fixed.grid, &moving.grid, 1e-4)
-    {
-        return Err(Error(
-            "NCC needs the moving image and the deformation on the fixed grid".into(),
-        ));
-    }
+) -> (f64, usize, [Vec<f32>; 3]) {
     let dims = fixed.grid.dims;
     let radius = adjust_radius(radius, dims);
     let patch = radius.iter().map(|&r| (2 * r + 1) as f64).product::<f64>();
     let count = fixed.data.len();
-    let mut warped = Vec::with_capacity(count);
-    let mut moving_gradient = Vec::with_capacity(count);
-    for index in 0..count {
-        let voxel = fixed.grid.voxel(index);
-        let shift = displacement.data[index];
-        let (value, gradient) = sample_with_gradient(
-            moving,
-            std::array::from_fn(|axis| voxel[axis] + shift[axis] as f64),
-        );
-        warped.push(value);
-        moving_gradient.push(gradient);
-    }
     // First pass: the window sums of f, m, f², m² and fm.
     let mut sums: [Vec<f32>; 5] = Default::default();
-    for (index, (&f, &m)) in fixed.data.iter().zip(&warped).enumerate() {
+    for (index, (&f, &m)) in fixed.data.iter().zip(warped).enumerate() {
         let f = f as f64;
         let products = [f, m, f * f, m * m, f * m];
         for (sum, product) in sums.iter_mut().zip(products) {
@@ -154,11 +135,13 @@ pub(crate) fn ncc_gradient(
     }
     // Per voxel: the metric, and the three terms the second pass sums.
     let mut metric = 0.0;
+    let mut valid = 0_usize;
     let mut terms: [Vec<f32>; 3] = [vec![0.0; count], vec![0.0; count], vec![0.0; count]];
     for index in 0..count {
         if mask.is_some_and(|mask| !mask[index]) {
             continue;
         }
+        valid += 1;
         let [sum_f, sum_m, sum_ff, sum_mm, sum_fm] = sums.each_ref().map(|s| s[index] as f64);
         let var_f = patch * sum_ff - sum_f * sum_f + EPS;
         let var_m = patch * sum_mm - sum_m * sum_m + EPS;
@@ -176,6 +159,68 @@ pub(crate) fn ncc_gradient(
     for term in &mut terms {
         box_sum(term, dims, radius);
     }
+    (metric, valid, terms)
+}
+
+/// The NCC metric summed over the fixed voxels inside `mask` (all when
+/// `None`), and its gradient with respect to the voxel displacement of every
+/// fixed voxel. `moving` is already on the fixed grid.
+#[cfg(test)]
+pub(crate) fn ncc_gradient(
+    fixed: &NiftiImage,
+    moving: &NiftiImage,
+    mask: Option<&[bool]>,
+    radius: [usize; 3],
+    displacement: &VectorField,
+) -> Result<(f64, VectorField)> {
+    let (metric, _, field) = ncc_gradient_masked(fixed, moving, mask, None, radius, displacement)?;
+    Ok((metric, field))
+}
+
+/// `ncc_gradient` with an optional moving-image mask (`-mm`, already on the
+/// fixed grid). Moving samples where the trilinear moving mask is below 0.5
+/// are zeroed along with their gradient while keeping the unweighted window
+/// sums and denominator, matching C++ Greedy's `FastLinearInterpolator` +
+/// `MultiComponentWeightedNCCImageMetric`.
+pub(crate) fn ncc_gradient_masked(
+    fixed: &NiftiImage,
+    moving: &NiftiImage,
+    mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
+    radius: [usize; 3],
+    displacement: &VectorField,
+) -> Result<(f64, usize, VectorField)> {
+    if !grids_match(&fixed.grid, &displacement.grid, 1e-4)
+        || !grids_match(&fixed.grid, &moving.grid, 1e-4)
+    {
+        return Err(Error(
+            "NCC needs the moving image and the deformation on the fixed grid".into(),
+        ));
+    }
+    if let Some(moving_mask) = moving_mask
+        && !grids_match(&fixed.grid, &moving_mask.grid, 1e-4)
+    {
+        return Err(Error(
+            "NCC moving mask must be resampled onto the fixed grid".into(),
+        ));
+    }
+    let count = fixed.data.len();
+    let mut warped = Vec::with_capacity(count);
+    let mut moving_gradient = Vec::with_capacity(count);
+    for index in 0..count {
+        let voxel = fixed.grid.voxel(index);
+        let shift = displacement.data[index];
+        let position = std::array::from_fn(|axis| voxel[axis] + shift[axis] as f64);
+        if moving_mask.is_some_and(|mm| trilinear_scalar(mm, position) < 0.5) {
+            warped.push(0.0);
+            moving_gradient.push([0.0; 3]);
+        } else {
+            let (value, gradient) = sample_with_gradient(moving, position);
+            warped.push(value);
+            moving_gradient.push(gradient);
+        }
+    }
+    let (metric, valid, terms) = ncc_window_terms(fixed, &warped, mask, radius);
     let data = (0..count)
         .map(|index| {
             let f = fixed.data[index] as f64;
@@ -188,11 +233,120 @@ pub(crate) fn ncc_gradient(
         .collect();
     Ok((
         metric,
+        valid,
         VectorField {
             grid: fixed.grid.clone(),
             data,
         },
     ))
+}
+
+/// Evaluates mean box-window NCC and its voxel-space affine gradient sums
+/// `(mean_ncc, offset_sum, linear_sum)` for an affine transform mapping fixed
+/// voxels to moving voxels. Moving samples where `moving_mask < 0.5` are zeroed
+/// along with their gradient, matching C++ Greedy's affine NCC metric.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ncc_affine_voxel_sums(
+    fixed: &NiftiImage,
+    moving: &NiftiImage,
+    fixed_mask: Option<&[bool]>,
+    moving_mask: Option<&NiftiImage>,
+    radius: [usize; 3],
+    voxel_matrix: Mat4,
+    mask_matrix: Option<Mat4>,
+    jitter: Option<&[[f64; 3]]>,
+) -> (f64, [f64; 3], [[f64; 3]; 3]) {
+    let dims = fixed.grid.dims;
+    let per_slab = dims[0] * dims[1];
+    let sampled_slabs = map_z(dims[2], |z| {
+        let mut slab_warped = Vec::with_capacity(per_slab);
+        let mut slab_grad = Vec::with_capacity(per_slab);
+        for y in 0..dims[1] {
+            let line = dims[0] * (y + dims[1] * z);
+            for x in 0..dims[0] {
+                let index = line + x;
+                let fixed_voxel = [x as f64, y as f64, z as f64];
+                let mut position = voxel_matrix.apply(fixed_voxel);
+                if let Some(offsets) = jitter {
+                    for axis in 0..3 {
+                        position[axis] += offsets[index][axis];
+                    }
+                }
+                let masked_out = if let (Some(mm), Some(mm_matrix)) = (moving_mask, mask_matrix) {
+                    let mut mask_pos = mm_matrix.apply(fixed_voxel);
+                    if let Some(offsets) = jitter {
+                        for axis in 0..3 {
+                            mask_pos[axis] += offsets[index][axis];
+                        }
+                    }
+                    trilinear_scalar(mm, mask_pos) < 0.5
+                } else {
+                    false
+                };
+                if masked_out {
+                    slab_warped.push(0.0);
+                    slab_grad.push([0.0; 3]);
+                } else {
+                    let (value, gradient) = sample_with_gradient(moving, position);
+                    slab_warped.push(value);
+                    slab_grad.push(gradient);
+                }
+            }
+        }
+        (slab_warped, slab_grad)
+    });
+    let count = fixed.data.len();
+    let mut warped = Vec::with_capacity(count);
+    let mut moving_gradient = Vec::with_capacity(count);
+    for (slab_w, slab_g) in sampled_slabs {
+        warped.extend(slab_w);
+        moving_gradient.extend(slab_g);
+    }
+    let (metric, valid, terms) = ncc_window_terms(fixed, &warped, fixed_mask, radius);
+    if valid == 0 {
+        return (f64::NAN, [0.0; 3], [[0.0; 3]; 3]);
+    }
+    let grad_slabs = map_z(dims[2], |z| {
+        let mut offset = [0.0; 3];
+        let mut linear = [[0.0; 3]; 3];
+        for y in 0..dims[1] {
+            let line = dims[0] * (y + dims[1] * z);
+            for x in 0..dims[0] {
+                let index = line + x;
+                let f = fixed.data[index] as f64;
+                let m = warped[index];
+                let derivative = 2.0
+                    * (terms[0][index] as f64 * f - terms[1][index] as f64 * m
+                        + terms[2][index] as f64);
+                let g = moving_gradient[index];
+                let coords = [x as f64, y as f64, z as f64];
+                for axis in 0..3 {
+                    let weighted = g[axis] * derivative;
+                    offset[axis] += weighted;
+                    for col in 0..3 {
+                        linear[axis][col] += weighted * coords[col];
+                    }
+                }
+            }
+        }
+        (offset, linear)
+    });
+    let mut offset = [0.0; 3];
+    let mut linear = [[0.0; 3]; 3];
+    for (slab_off, slab_lin) in grad_slabs {
+        for axis in 0..3 {
+            offset[axis] += slab_off[axis];
+            for col in 0..3 {
+                linear[axis][col] += slab_lin[axis][col];
+            }
+        }
+    }
+    let denom = valid as f64;
+    (
+        metric / denom,
+        offset.map(|v| v / denom),
+        linear.map(|row| row.map(|v| v / denom)),
+    )
 }
 
 #[cfg(test)]
