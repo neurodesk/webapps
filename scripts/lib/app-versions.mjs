@@ -15,6 +15,7 @@ import { stringLiterals } from './string-literals.mjs';
 export const DATE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(\d{8})$/;
 export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/ants': 'ants',
+  '@neurodesk/aria-report': 'aria-report',
   '@neurodesk/bison': 'bison',
   '@neurodesk/brain-extraction': 'brain-extraction',
   '@neurodesk/brain2print': 'brain2print',
@@ -43,6 +44,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/elastix': 'elastix',
   '@neurodesk/fireants': 'fireants',
   '@neurodesk/greedy': 'greedy',
+  '@neurodesk/hippunfold': 'hippunfold',
   '@neurodesk/histo2mri': 'histo2mri',
   '@neurodesk/hmc': 'hmc',
   '@neurodesk/lcmodel': 'lcmodel',

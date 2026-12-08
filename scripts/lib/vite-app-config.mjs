@@ -99,7 +99,8 @@ export async function neurodeskViteConfig({ appId, base, ...overrides }) {
       configureServer(server) {
         if (!contract) return;
         server.middlewares.use((request, response, next) => {
-          if (!new URL(request.url, 'http://localhost').pathname.endsWith('/automation.json')) return next();
+          const url = new URL(request.url, 'http://localhost');
+          if (!url.pathname.endsWith('/automation.json') || url.search) return next();
           response.setHeader('Content-Type', 'application/json');
           response.end(JSON.stringify(contract));
         });

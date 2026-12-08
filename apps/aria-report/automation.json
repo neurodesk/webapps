@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 2,
+  "app": "aria-report",
+  "title": "ARIA Report",
+  "description": "Browser-local research monitoring and quantification of ARIA-E (edema/effusion on FLAIR) and ARIA-H (microhemorrhages and superficial siderosis on T2*-GRE/SWI) with FDA Table 5 and Barkhof BGTS reporting.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run ARIA monitoring analysis",
+      "description": "Compare follow-up and optional baseline FLAIR and T2*-GRE/SWI MRI scans to detect ARIA-E change sites, SHIVA-CMB microhemorrhages, and superficial siderosis candidates, returning native masks and structured ARIA reports.",
+      "mode": "batch",
+      "inputs": {
+        "flair": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Follow-up 3D/2D T2-FLAIR MRI (NIfTI or DICOM series)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "baseline-flair": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional baseline T2-FLAIR MRI for longitudinal ARIA-E change detection",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hemo": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Follow-up T2*-GRE or SWI magnitude MRI (NIfTI or DICOM series)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "baseline-hemo": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Optional baseline T2*-GRE or SWI magnitude MRI for incident microhemorrhage matching and cortical vein exclusion",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "referenceLabel": {
+          "type": "string",
+          "enum": [
+            "leqembi",
+            "kisunla"
+          ],
+          "default": "leqembi",
+          "description": "FDA US Prescribing Information Table 5 wording reference (Leqembi or Kisunla)."
+        },
+        "cmbFolds": {
+          "type": "integer",
+          "enum": [
+            1,
+            3,
+            5
+          ],
+          "default": 1,
+          "description": "Number of SHIVA-CMB v5 ResUnet3D folds to average for microhemorrhage detection."
+        },
+        "cmbThreshold": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0.1,
+          "maximum": 0.95,
+          "description": "Probability threshold for SHIVA-CMB microhemorrhage candidate extraction."
+        },
+        "ariaEZThreshold": {
+          "type": "number",
+          "default": 2.5,
+          "minimum": 1.5,
+          "maximum": 5.0,
+          "description": "Robust Z-score threshold for positive longitudinal FLAIR change detection."
+        },
+        "useFlamesWmh": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run FLAMeS white-matter lesion segmentation on FLAIR (chronic WMH filter in longitudinal mode, or hyperintensity overlay in single-timepoint mode)."
+        },
+        "computeMniLocation": {
+          "type": "boolean",
+          "default": true,
+          "description": "Align follow-up anatomy to MNI ICBM152 2009a with Greedy to label hemisphere and cortical lobe per finding."
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Requested ONNX Runtime backend; WebGPU falls back to WebAssembly CPU when unavailable."
+        }
+      },
+      "artifacts": {
+        "reportJson": {
+          "type": "neuro:report",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "reportMarkdown": {
+          "type": "neuro:report",
+          "mediaType": "text/markdown",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "findingsTsv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summaryTsv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ariaEMask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "flairChangeMap": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "cmbLabelMask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "cmbProbMap": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "siderosisMask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

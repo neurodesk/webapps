@@ -10,7 +10,7 @@ test("app boots on the workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#viewer")).toBeVisible();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(page.locator("#basisSelect option")).toHaveCount(26);
+  await expect(page.locator("#basisSelect option")).toHaveCount(28);
 });
 
 test("shared app bar owns information actions and theme", async ({ page }) => {
@@ -101,6 +101,54 @@ test("the GE PRESS phantom goes through FID-A and the recommended basis set", as
   expect(report.conjugated).toBe(true);
 });
 
+test("the Bruker 7 T PRESS example fits with LCModel and QUEST time-domain fitting", async ({ page }) => {
+  test.setTimeout(300000);
+  await page.goto("/");
+  await selectExample(page, "bruker-press-7t");
+  await expect(page.locator("#datasetSummary")).toContainText("PRESS");
+  await expect(page.locator("#datasetSummary")).toContainText("with water");
+  await expect(page.locator("#basisSelect")).toHaveValue("press-7t-te11");
+  await expect(page.locator("#basisAdvice")).toHaveClass(/success/);
+  await expect(page.locator("#waterScaling")).toBeChecked();
+
+  // LCModel frequency-domain fit
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
+  await expect(page.locator("#concHeader")).toHaveText("Conc. (mM)");
+  const lcmNaa = Number(await concentration(page, "NAA+NAAG"));
+  const lcmCr = Number(await concentration(page, "Cr+PCr"));
+  expect(lcmNaa).toBeGreaterThan(5);
+  expect(lcmNaa).toBeLessThan(11);
+  expect(lcmCr).toBeGreaterThan(4);
+  expect(lcmCr).toBeLessThan(10);
+
+  // Switch to QUEST time-domain fitting
+  await page.locator("#fitMethod").selectOption("quest");
+  await page.locator("#fitSettings > summary").click();
+  await expect(page.locator("#questOnlySettings")).toBeVisible();
+  await expect(page.locator("#lcmodelOnlySettings")).toBeHidden();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
+  await expect(page.locator("#fitSummary")).toContainText("QUEST");
+  await expect(page.locator("#concHeader")).toHaveText("Conc. (mM)");
+  const questNaa = Number(await concentration(page, "NAA+NAAG"));
+  const questCr = Number(await concentration(page, "Cr+PCr"));
+  expect(questNaa).toBeGreaterThan(4.5);
+  expect(questNaa).toBeLessThan(11);
+  expect(questCr).toBeGreaterThan(4);
+  expect(questCr).toBeLessThan(10);
+
+  const curvesDownload = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "QUEST fit curves" }).getByRole("button", { name: "Download" }).click();
+  const curvesCsv = readFileSync(await (await curvesDownload).path(), "utf8");
+  expect(curvesCsv.split("\n")[0]).toMatch(/^ppm,data,fit,background,residual(?:,|$)/);
+
+  const paramsDownload = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "QUEST fit parameters" }).getByRole("button", { name: "Download" }).click();
+  const paramsJson = JSON.parse(readFileSync(await (await paramsDownload).path(), "utf8"));
+  expect(paramsJson.background).toBe("subtract");
+});
+
 test("the Siemens SPECIAL example preprocesses and fits (178 MB download)", async ({ page }) => {
   test.skip(!process.env.LCMODEL_E2E_LARGE, "set LCMODEL_E2E_LARGE=1 to download the 178 MB twix example");
   test.setTimeout(900000);
@@ -179,6 +227,9 @@ test("the Philips MEGA-PRESS example is detected as edited and fits GABA", async
   await expect(page.locator("#datasetSummary")).toContainText("160 averages");
   await expect(page.locator("#basisSelect")).toHaveValue("megapress-3t-te68-diff");
   await expect(page.locator("#ppmEnd")).toHaveValue("0.5");
+  await expect(page.locator("#fitMethod")).toHaveValue("lcmodel");
+  await expect(page.locator("#fitMethod option[value='quest']")).toBeDisabled();
+  await expect(page.locator("#fitMethodHint")).toBeVisible();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
   await expect(page.locator("#ratioHeader")).toHaveText("/NAA+NAAG");
@@ -264,4 +315,84 @@ test("cancelling a fit stops it and the fit can run again", async ({ page }) => 
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 150000 });
+});
+
+test("end-to-end per-step error propagation decomposes uncertainty and exports budget files", async ({ page }) => {
+  test.setTimeout(300000);
+  await page.goto("/");
+  await selectExample(page, "ge-press-phantom");
+  await page.locator("#fitSettings > summary").click();
+  await page.locator("#errorBudget").selectOption("full");
+  await expect(page.locator("#placementSdField")).toBeVisible();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 240000 });
+
+  // Open Error budget tab and verify variance chart + step breakdown + method sensitivities.
+  await page.locator(".nd-view-tab:has-text('Error budget')").click();
+  await expect(page.locator("#budgetView")).toBeVisible();
+  await expect(page.locator("#budgetView .lcm-budget-svg")).toBeVisible();
+  await expect(page.locator("#budgetView")).toContainText("Preprocessing (FID-A)");
+  await expect(page.locator("#budgetView")).toContainText("Water reference scaling");
+  await expect(page.locator("#budgetView")).toContainText("Method sensitivities");
+
+  // Download CSV and JSON error budgets and check schema + variance shares.
+  const dlCsv = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Error propagation budget (.csv)" }).getByRole("button", { name: "Download" }).click();
+  const csv = readFileSync(await (await dlCsv).path(), "utf8");
+  expect(csv.split("\n")[0]).toContain("Total SD (%)");
+  expect(csv).toContain("NAA");
+
+  const dlJson = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Error propagation budget (.json)" }).getByRole("button", { name: "Download" }).click();
+  const budget = JSON.parse(readFileSync(await (await dlJson).path(), "utf8"));
+  expect(budget.schemaVersion).toBe(1);
+  expect(budget.tier).toBe("full");
+  expect(budget.steps.find((s) => s.id === "preprocessing")?.assessed).toBe(true);
+  expect(budget.steps.find((s) => s.id === "waterScaling")?.assessed).toBe(true);
+  const naa = budget.metabolites.find((m) => m.name === "NAA+NAAG" || m.name === "NAA");
+  expect(naa?.totalSdPercent).toBeGreaterThan(0);
+});
+
+test("open human 2D semi-LASER MRSI example quantifies voxels, renders interactive maps, and exports NIfTI bundle", async ({ page }) => {
+  test.setTimeout(300000);
+  await page.goto("/");
+  await selectExample(page, "siemens-mrsi-slaser-3t");
+  await expect(page.locator("#datasetSummary")).toContainText("MRSI 16×16×1");
+  await expect(page.locator("#basisSelect")).toHaveValue("slaser-3t-te40");
+  await expect(page.locator("#basisAdvice")).toHaveClass(/success/);
+  await expect(page.locator("#fitMethod")).toHaveValue("quest");
+  await expect(page.locator("#mrsiSection")).toBeVisible();
+  await expect(page.locator("#mrsiCanvas")).toBeVisible();
+
+  // Set SNR threshold to focus on high-SNR core brain voxels for fast deterministic CI coverage.
+  await page.locator("#mrsiSection > summary").click();
+  await page.locator("#mrsiSnrThreshold").fill("75");
+  await page.locator("#mrsiSnrThreshold").dispatchEvent("change");
+  await expect(page.locator("#runButton")).toContainText("Fit MRSI grid");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("MRSI fit done", { timeout: 240000 });
+
+  // Verify interactive map, representative voxel spectrum, and summary table.
+  await expect(page.locator("#mrsiCanvas")).toBeVisible();
+  await expect(page.locator("#mrsiVoxelPlot svg")).toBeVisible();
+  await expect(page.locator("#mrsiSummaryTable")).toContainText("NAA+NAAG");
+  await expect(page.locator("#mrsiSummaryTable")).toContainText("Cr+PCr");
+
+  // Click a voxel on the canvas and adjust %SD threshold.
+  const box = await page.locator("#mrsiCanvas").boundingBox();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.locator("#mrsiMaxSd").fill("30");
+  await page.locator("#mrsiMaxSd").dispatchEvent("input");
+
+  // Verify CSV and NIfTI ZIP bundle downloads.
+  const dlCsv = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "MRSI per-voxel table" }).getByRole("button", { name: "Download" }).click();
+  const csv = readFileSync(await (await dlCsv).path(), "utf8");
+  expect(csv.split("\n")[0]).toContain("world_x_mm");
+  expect(csv).toContain("fitted");
+
+  const dlZip = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "MRSI NIfTI maps" }).getByRole("button", { name: "Download" }).click();
+  const zipPath = await (await dlZip).path();
+  expect(readFileSync(zipPath).byteLength).toBeGreaterThan(2000);
 });

@@ -18,6 +18,7 @@
     "./fmrs": "./src/fmrs.js",
     "./fmrs-plot": "./src/fmrs-plot.js",
     "./group": "./src/group.js",
+    "./archives": "./src/archives.js",
     "./inputs": "./src/inputs.js",
     "./lcmodel-io": "./src/lcmodel-io.js",
     "./library": "./src/library.js",
@@ -27,7 +28,11 @@
     "./node": "./src/node.js",
     "./manifest": "./model.manifest.json",
     "./package.json": "./package.json",
-    "./voxel": "./src/voxel.js"
+    "./voxel": "./src/voxel.js",
+    "./error-budget": "./src/error-budget.js",
+    "./uncertainty-constants": "./src/uncertainty-constants.js",
+    "./mrsi": "./src/mrsi.js",
+    "./mrsi-outputs": "./src/mrsi-outputs.js"
   },
   "files": [
     "bin",
@@ -51,7 +56,8 @@
     "@brainchop/core": "1.0.0",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/dcm2niix": "1.4.20261029"
+    "@niivue/dcm2niix": "1.4.20261029",
+    "fflate": "^0.8.2"
   },
   "devDependencies": {
     "jsdom": "24.1.3"

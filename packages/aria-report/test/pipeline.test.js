@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  annotateFindingLocations,
+  buildAriaReport,
+  composeGreedyMatrices,
+  detectLongitudinalAriaE,
+  detectSiderosisCandidates,
+  extractMicrobleedFindings,
+  extractSingleTimepointFlairFindings,
+  formatGreedyMatrix,
+  invertGreedyMatrix,
+  matchLongitudinalMicrobleeds,
+  parseGreedyMatrix,
+  postprocessShivaCmb,
+  preprocessShivaCmb,
+  recomputeReviewedReport,
+  pseudonymousCaseId,
+  segmentMicrobleeds,
+  SHIVA_CMB_DIMS,
+} from '../src/index.js';
+
+function makeSyntheticBrain({ dims = [40, 44, 36], affine } = {}) {
+  const [nx, ny, nz] = dims;
+  const aff = affine || [
+    [1.5, 0, 0, -30],
+    [0, 1.5, 0, -33],
+    [0, 0, 2.0, -36],
+    [0, 0, 0, 1],
+  ];
+  const n = nx * ny * nz;
+  const data = new Float32Array(n);
+  const mask = new Uint8Array(n);
+  const cx = nx / 2;
+  const cy = ny / 2;
+  const cz = nz / 2;
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const rx = (x - cx) / (nx * 0.38);
+        const ry = (y - cy) / (ny * 0.38);
+        const rz = (z - cz) / (nz * 0.38);
+        const r2 = rx * rx + ry * ry + rz * rz;
+        if (r2 <= 1) {
+          const idx = x + nx * (y + ny * z);
+          mask[idx] = 1;
+          // Smooth tissue intensity around 1000
+          data[idx] = 1000 + 80 * Math.sin(x * 0.25) * Math.cos(y * 0.25);
+        }
+      }
+    }
+  }
+  return { volume: { data, dims, affine: aff }, mask };
+}
+
+function paintSphere(data, dims, center, radiusVox, fn) {
+  const [nx, ny, nz] = dims;
+  const [cx, cy, cz] = center;
+  const r2 = radiusVox * radiusVox;
+  for (let z = Math.max(0, Math.floor(cz - radiusVox)); z <= Math.min(nz - 1, Math.ceil(cz + radiusVox)); z++) {
+    for (let y = Math.max(0, Math.floor(cy - radiusVox)); y <= Math.min(ny - 1, Math.ceil(cy + radiusVox)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - radiusVox)); x <= Math.min(nx - 1, Math.ceil(cx + radiusVox)); x++) {
+        const d2 = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
+        if (d2 <= r2) {
+          const idx = x + nx * (y + ny * z);
+          data[idx] = fn(data[idx], Math.sqrt(d2));
+        }
+      }
+    }
+  }
+}
+
+test('detectLongitudinalAriaE isolates new ARIA-E foci, ignores chronic WMH, and respects oblique/reflected affines', () => {
+  // Reflected + oblique anisotropic affine
+  const c = Math.cos(0.15);
+  const s = Math.sin(0.15);
+  const obliqueAffine = [
+    [-1.5 * c, -1.5 * s, 0, 30],
+    [1.5 * s, -1.5 * c, 0, 33],
+    [0, 0, 2.0, -36],
+    [0, 0, 0, 1],
+  ];
+  const { volume: bl, mask } = makeSyntheticBrain({ affine: obliqueAffine });
+  const fuData = Float32Array.from(bl.data);
+  const blWmh = new Uint8Array(bl.data.length);
+
+  // Add chronic WMH in both baseline and follow-up
+  paintSphere(bl.data, bl.dims, [14, 22, 18], 2.5, (v) => v + 900);
+  paintSphere(fuData, bl.dims, [14, 22, 18], 2.5, (v) => v + 900);
+  paintSphere(blWmh, bl.dims, [14, 22, 18], 2.5, () => 1);
+
+  // Add 1 new ARIA-E focus only on follow-up (r=4 vox -> ~12 mm diameter)
+  paintSphere(fuData, bl.dims, [26, 22, 18], 4.0, (v) => v + 1400);
+
+  // Scale follow-up globally by 1.35x to test intensity landmark normalization
+  for (let i = 0; i < fuData.length; i++) fuData[i] *= 1.35;
+
+  const res = detectLongitudinalAriaE({
+    followupVolume: { data: fuData, dims: bl.dims, affine: obliqueAffine },
+    registeredBaselineData: bl.data,
+    brainMask: mask,
+    baselineWmhMask: blWmh,
+  });
+
+  assert.equal(res.sites.length, 1, `expected 1 new ARIA-E site, got ${res.sites.length}`);
+  assert.equal(res.sites[0].longitudinalStatus, 'new');
+  assert.ok(res.sites[0].maxDiameter3dMm >= 12 && res.sites[0].maxDiameter3dMm <= 26, `unexpected diameter ${res.sites[0].maxDiameter3dMm}`);
+  assert.ok(res.sites[0].volumeMl > 0.2);
+
+  // Unchanged pair -> 0 sites and comparable=true
+  const unchanged = detectLongitudinalAriaE({
+    followupVolume: bl,
+    registeredBaselineData: bl.data,
+    brainMask: mask,
+  });
+  assert.equal(unchanged.comparable, true);
+  assert.equal(unchanged.sites.length, 0);
+
+  // Zero-overlap baseline -> comparable=false (never silently graded None)
+  const zeroOverlap = detectLongitudinalAriaE({
+    followupVolume: bl,
+    registeredBaselineData: new Float32Array(bl.data.length),
+    brainMask: mask,
+  });
+  assert.equal(zeroOverlap.comparable, false);
+  assert.ok(zeroOverlap.incomparableReason);
+});
+
+test('extractSingleTimepointFlairFindings tags regions as unconfirmed candidates', () => {
+  const { volume } = makeSyntheticBrain();
+  const mask = new Uint8Array(volume.data.length);
+  paintSphere(mask, volume.dims, [20, 22, 18], 3.0, () => 1);
+  const res = extractSingleTimepointFlairFindings(mask, volume.dims, volume.affine);
+  assert.equal(res.sites.length, 1);
+  assert.equal(res.sites[0].reviewStatus, 'candidate');
+  assert.equal(res.sites[0].longitudinalStatus, 'undetermined');
+});
+
+test('SHIVA-CMB preprocess/postprocess round-trips shape and matches longitudinal microbleeds accurately', async () => {
+  const { volume, mask } = makeSyntheticBrain({ dims: [32, 32, 24] });
+  const prep = preprocessShivaCmb(volume, mask);
+  assert.deepEqual(prep.shape, [1, ...SHIVA_CMB_DIMS, 1]);
+  assert.equal(prep.tensor.length, SHIVA_CMB_DIMS[0] * SHIVA_CMB_DIMS[1] * SHIVA_CMB_DIMS[2]);
+
+  // All tensor values in [0, 1]
+  let maxVal = 0;
+  for (let i = 0; i < prep.tensor.length; i++) {
+    assert.ok(prep.tensor[i] >= 0 && prep.tensor[i] <= 1.0001);
+    if (prep.tensor[i] > maxVal) maxVal = prep.tensor[i];
+  }
+  assert.ok(maxVal > 0.5 && maxVal <= 1.0001);
+
+  // Mock fold runner echoing normalized intensity > 0.7
+  const seg = await segmentMicrobleeds({
+    volume,
+    brainMask: mask,
+    foldCount: 2,
+    runFold: async (_fold, tensor) => Float32Array.from(tensor, (v) => (v > 0.7 ? 0.9 : 0.0)),
+  });
+  assert.equal(seg.probMap.length, volume.data.length);
+
+  // Extract findings and verify longitudinal matching (1 persistent + 1 incident + 1 ambiguous + 1 macro)
+  const blProb = new Float32Array(volume.data.length);
+  const fuProb = new Float32Array(volume.data.length);
+  paintSphere(blProb, volume.dims, [14, 16, 12], 1.5, () => 0.95);
+  paintSphere(fuProb, volume.dims, [14, 16, 12], 1.5, () => 0.95); // persistent (0 mm shift)
+  paintSphere(fuProb, volume.dims, [22, 16, 12], 1.5, () => 0.92); // incident (> 10 mm away)
+
+  const blExt = extractMicrobleedFindings({ probMap: blProb, dims: volume.dims, affine: volume.affine, visit: 'baseline' });
+  const fuExt = extractMicrobleedFindings({ probMap: fuProb, dims: volume.dims, affine: volume.affine, visit: 'followup' });
+  assert.equal(blExt.findings.length, 1);
+  assert.equal(fuExt.findings.length, 2);
+
+  const matched = matchLongitudinalMicrobleeds({
+    followupFindings: fuExt.findings,
+    baselineFindings: blExt.findings,
+  });
+  const statuses = matched.map((f) => f.longitudinalStatus).sort();
+  assert.deepEqual(statuses, ['incident', 'persistent']);
+
+  // Baseline macrohemorrhage MUST NOT match a follow-up microhemorrhage
+  const macroVsMicro = matchLongitudinalMicrobleeds({
+    followupFindings: [{ id: 'H1', centroidMm: [10, 10, 10], possibleMacrohemorrhage: false }],
+    baselineFindings: [{ id: 'B-H1', centroidMm: [10, 10, 10], possibleMacrohemorrhage: true }],
+  });
+  assert.equal(macroVsMicro[0].longitudinalStatus, 'incident');
+
+  // Two follow-up detections within matchRadiusMm of one baseline focus -> 1 persistent + 1 ambiguous (not incident)
+  const splitMatch = matchLongitudinalMicrobleeds({
+    followupFindings: [
+      { id: 'H1', centroidMm: [10, 10, 10], possibleMacrohemorrhage: false },
+      { id: 'H2', centroidMm: [12, 10, 10], possibleMacrohemorrhage: false },
+    ],
+    baselineFindings: [{ id: 'B-H1', centroidMm: [10.5, 10, 10], possibleMacrohemorrhage: false }],
+  });
+  assert.deepEqual(splitMatch.map((f) => f.longitudinalStatus).sort(), ['ambiguous', 'persistent']);
+
+  // Verify reverse-crop postprocess handles arbitrary synthetic probability tensor
+  const zeroProb = postprocessShivaCmb(new Float32Array(prep.tensor.length), prep, volume);
+  assert.equal(zeroProb.length, volume.data.length);
+});
+
+test('detectSiderosisCandidates finds new cortical ribbon in longitudinal mode and rejects persistent veins', () => {
+  const { volume: bl, mask } = makeSyntheticBrain({ dims: [44, 44, 36] });
+  const fuData = Float32Array.from(bl.data);
+  const [nx, ny] = bl.dims;
+
+  // Add a persistent cortical vein on BOTH baseline and follow-up (left side)
+  for (let y = 16; y <= 28; y++) {
+    for (let z = 17; z <= 19; z++) {
+      const idx = 7 + nx * (y + ny * z);
+      if (mask[idx]) {
+        bl.data[idx] *= 0.2;
+        fuData[idx] *= 0.2;
+      }
+    }
+  }
+  // Add a NEW focal cortical hypointensity ribbon ONLY on follow-up (right side, inside shell)
+  for (let y = 15; y <= 29; y++) {
+    for (let z = 17; z <= 19; z++) {
+      for (let x = 34; x <= 37; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (mask[idx]) fuData[idx] *= 0.2;
+      }
+    }
+  }
+
+  const res = detectSiderosisCandidates({
+    followupVolume: { data: fuData, dims: bl.dims, affine: bl.affine },
+    brainMask: mask,
+    registeredBaselineData: bl.data,
+  });
+  assert.ok(res.candidates.length >= 1, 'should detect new cortical siderosis ribbon');
+  for (const c of res.candidates) {
+    assert.equal(c.reviewStatus, 'candidate');
+    // Persistent vein on x=7 (negative RAS X) must be suppressed
+    assert.ok(c.centroidIjk[0] > 25, `unexpected persistent-vein candidate at x=${c.centroidIjk[0]}`);
+  }
+});
+
+test('Greedy matrix inversion, composition, MNI location lookup, and full report export round-trip', () => {
+  const m1 = [
+    [1, 0, 0, 5],
+    [0, 1, 0, -3],
+    [0, 0, 1, 2],
+    [0, 0, 0, 1],
+  ];
+  const txt = formatGreedyMatrix(m1);
+  const invTxt = invertGreedyMatrix(txt);
+  const comp = parseGreedyMatrix(composeGreedyMatrices(txt, invTxt));
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      assert.ok(Math.abs(comp[r][c] - (r === c ? 1 : 0)) < 1e-6);
+    }
+  }
+
+  // Tiny 10x10x10 mock MNI atlas
+  const atlasDims = [10, 10, 10];
+  const atlasAffine = [
+    [1, 0, 0, -5],
+    [0, 1, 0, -5],
+    [0, 0, 1, -5],
+    [0, 0, 0, 1],
+  ];
+  const lobesData = new Uint8Array(1000).fill(2); // Frontal
+  const latData = new Uint8Array(1000).fill(1); // Right
+  const annotated = annotateFindingLocations(
+    [{ id: 'H1', centroidMm: [0, 0, 0] }],
+    { nativeToMniMatrix: m1, atlasDims, atlasAffine, lobesData, latData },
+  );
+  assert.equal(annotated[0].location.hemisphere, 'Right');
+  assert.ok(annotated[0].location.lobe.length > 0);
+
+  // Full report build + reviewer edit recomputation
+  const built = buildAriaReport({
+    caseId: 'sub-test',
+    inputs: { hasFlair: true, hasBaselineFlair: true, hasHemo: true, hasBaselineHemo: true, baselineMicrobleedCount: 1 },
+    findings: {
+      ariaE: [{ id: 'E1', maxDiameter3dMm: 35, axialLongMm: 32, volumeMl: 4.2, voxels: 500, reviewStatus: 'accepted', longitudinalStatus: 'new', source: 'longitudinal-flair', centroidMm: [10, -20, 15] }],
+      ariaHMicrohemorrhages: [
+        { id: 'H1', maxDiameter3dMm: 4.5, axialLongMm: 4.2, volumeMl: 0.04, voxels: 18, reviewStatus: 'accepted', longitudinalStatus: 'incident', source: 'shiva-cmb-v5', peakProbability: 0.99, possibleMacrohemorrhage: false, centroidMm: [12, -18, 14] },
+      ],
+      ariaHSiderosis: [
+        { id: 'S1', maxDiameter3dMm: 14.0, axialLongMm: 13.0, volumeMl: 0.2, voxels: 40, reviewStatus: 'candidate', longitudinalStatus: 'incident', source: 'cortical-shell-longitudinal', elongation: 2.8, centroidMm: [25, -45, 10] },
+      ],
+    },
+  });
+  assert.equal(built.report.grades.ariaE.grade, 'mild');
+  assert.equal(built.report.grades.ariaHMicrohemorrhages.grade, 'mild');
+  assert.equal(built.report.grades.ariaHSiderosis.grade, 'not_assessed');
+  assert.ok(built.findingsTsv.includes('ARIA-E\taccepted'));
+  assert.ok(built.summaryTsv.includes('aria_e_grade\tMild'));
+  assert.ok(built.markdown.includes('Research use only'));
+
+  // Confirm siderosis S1 -> siderosis grade updates to Mild and assessment becomes complete
+  built.report.findings.ariaHSiderosis[0].reviewStatus = 'confirmed';
+  const recomputed = recomputeReviewedReport(built.report);
+  assert.equal(recomputed.report.grades.ariaHSiderosis.grade, 'mild');
+  assert.equal(recomputed.report.grades.overall.partial, false);
+
+  // Pseudonymous case ID never leaks raw patient names and TSV neutralizes spreadsheet formulas
+  const pseudo = pseudonymousCaseId('John_Doe_MRN12345.nii.gz');
+  assert.match(pseudo, /^aria-case-[0-9a-f]{8}$/);
+  assert.ok(!pseudo.includes('John'));
+  const formulaReport = buildAriaReport({
+    caseId: '=HYPERLINK("http://evil")',
+    inputs: { hasFlair: false, hasHemo: false },
+  });
+  assert.ok(formulaReport.summaryTsv.includes("case_id\t'=HYPERLINK"));
+
+  // Ticking comparability on a report whose automated comparison never ran MUST stay not_assessed (never None)
+  const failedComp = buildAriaReport({
+    caseId: 'aria-case-00000001',
+    inputs: {
+      hasFlair: true,
+      hasBaselineFlair: true,
+      hasHemo: true,
+      hasBaselineHemo: true,
+      flairComparisonRun: false,
+      hemoMatchingRun: false,
+    },
+    review: { flairComparable: false, hemoComparable: false },
+  });
+  assert.equal(failedComp.report.grades.ariaE.grade, 'not_assessed');
+  assert.equal(failedComp.report.grades.ariaHMicrohemorrhages.grade, 'not_assessed');
+  failedComp.report.review.flairComparable = true;
+  failedComp.report.review.hemoComparable = true;
+  const afterTick = recomputeReviewedReport(failedComp.report);
+  assert.equal(afterTick.report.grades.ariaE.grade, 'not_assessed');
+  assert.equal(afterTick.report.grades.ariaHMicrohemorrhages.grade, 'not_assessed');
+});

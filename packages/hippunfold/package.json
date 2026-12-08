@@ -1,0 +1,32 @@
+{
+  "name": "@neurodesk/hippunfold",
+  "version": "0.1.20261207",
+  "private": true,
+  "type": "module",
+  "description": "Browser-native HippUnfold v2.4.1 hippocampal unfolding, surfaces, morphometry, and subfield segmentation pipeline.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js",
+    "./transforms": "./src/transforms.js",
+    "./nnunet": "./src/nnunet.js",
+    "./ants2d": "./src/ants2d.js",
+    "./node": "./src/node.js",
+    "./assets": "./src/assets.js",
+    "./pipeline": "./src/pipeline.js",
+    "./module": "./wasm/hippunfold_wasm.js",
+    "./wasm": "./wasm/hippunfold_wasm_bg.wasm",
+    "./ants2d-module": "./ants2d/wasm/ants2d.mjs",
+    "./ants2d-wasm": "./ants2d/wasm/ants2d.wasm"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:reference": "node --test test/reference/*.test.js"
+  },
+  "dependencies": {
+    "@neurodesk/hmc-registration": "workspace:*",
+    "@neurodesk/laynii": "workspace:*",
+    "@neurodesk/n4": "workspace:*",
+    "@neurodesk/niftyreg": "workspace:*",
+    "onnxruntime-web": "1.29.0"
+  }
+}

@@ -14,6 +14,7 @@ import manifest from "../model.manifest.json" with { type: "json" };
 import PARAMETERS from "./parameters.json" with { type: "json" };
 import { STATUS, fileStem, groupCsvLong, groupCsvWide } from "./group.js";
 import { parseEventsText } from "./fmrs.js";
+import { expandArchives } from "./archives.js";
 import { parseControl, sortInputs, textHead } from "./inputs.js";
 import { lcmodelError } from "./lcmodel-io.js";
 import { basisLibrary } from "./library.js";
@@ -22,6 +23,7 @@ import {
   acquisitionMessage,
   applyEditing,
   chooseBasis,
+  computeFitErrorBudget,
   datasetLabel,
   failedEntry,
   fidaInput,
@@ -41,6 +43,9 @@ import {
   resultTexts,
   settingsFrom,
 } from "./pipeline.js";
+import { fitMrsiGrid } from "./mrsi.js";
+import { mrsiResultTexts } from "./mrsi-outputs.js";
+import { measurePlacementSensitivity } from "./voxel.js";
 import { recommendBasis } from "./basis-select.js";
 import { correctionFor, tissueTexts } from "./tissue.js";
 import { readT1, segmentT1, correctFromT1, tissueMapFiles } from "./t1-node.js";
@@ -182,6 +187,39 @@ async function createEngine(files, { basisOptions, onProgress }) {
       if (result.error) throw new Error(lcmodelError(result.error, result.outputs));
       return result;
     },
+    async fitTimeDomain({ basis, request }) {
+      const text = basis.library ? await libraryBasisText(basis.library, basisOptions) : basis.text;
+      onProgress("Fitting in time domain (QUEST)", 0.35);
+      const result = lcm.fitTimeDomain({ ...request, basis: text });
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
+    async jackknifeTransients(k, options, groups = 8) {
+      const result = lcm.jackknifeTransients(k, options, groups);
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
+    async prepareMrsi(gridIndex, options) {
+      const result = lcm.prepareMrsi(gridIndex, options);
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
+    async packMrsiVoxel(gridIndex, x, y, z) {
+      const result = lcm.packMrsiVoxel(gridIndex, x, y, z);
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
+    async initQuestBasis({ basis, request }) {
+      const text = basis.library ? await libraryBasisText(basis.library, basisOptions) : basis.text;
+      const result = lcm.initQuestBasis({ ...request, basis: text });
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
+    async fitTimeDomainPrepared(request) {
+      const result = lcm.fitTimeDomainPrepared(request);
+      if (result.error) throw new Error(result.error);
+      return result;
+    },
   };
 }
 
@@ -260,10 +298,19 @@ export async function readInputs(paths) {
     if (names.has(file.name)) throw new Error(`Two inputs are named ${file.name}; give the folders that hold them instead.`);
     names.add(file.name);
   }
-  return Promise.all(files.map(async ({ name, path }) => {
+  const loaded = await Promise.all(files.map(async ({ name, path }) => {
     const bytes = new Uint8Array(await readFile(path));
     return { name, bytes, head: textHead(bytes) };
   }));
+  const expanded = expandArchives(loaded);
+  const expandedNames = new Set();
+  for (const item of expanded) {
+    if (expandedNames.has(item.name)) {
+      throw new Error(`Two inputs expand to the same path ${item.name}; rename one of the archives or folders.`);
+    }
+    expandedNames.add(item.name);
+  }
+  return expanded;
 }
 
 /** A user's own .BASIS file, gzipped or not. */
@@ -321,6 +368,7 @@ export async function fit({
   t1,
   events: eventsPath,
   fmrs,
+  mrsi: mrsiOptions,
   parameters: p = {},
   cacheDir = defaultCacheDir(),
   offline = offlineByDefault(),
@@ -363,6 +411,37 @@ export async function fit({
     engine = await createEngine(sorted.other, engineOptions);
     const { loaded } = engine;
     for (const { text, level } of loadMessages(loaded)) log(text, level);
+    if (loaded.datasets.length && loaded.mrsi?.length) {
+      throw new Error("Mixed single-voxel and MRSI files cannot be run together; fit them in separate runs.");
+    }
+    if (!loaded.datasets.length && loaded.mrsi?.length > 1) {
+      throw new Error(`Found ${loaded.mrsi.length} MRSI grids; pass one MRSI grid (plus its optional matched water MRSI grid) per run.`);
+    }
+    if (!loaded.datasets.length && loaded.mrsi?.length) {
+      const bases = { library: LIBRARY, custom };
+      const settings = settingsFrom({ ...p, fitMethod: p.fitMethod ?? "quest" });
+      const versions = reportVersions(APP);
+      await mkdir(destination, { recursive: true });
+      const result = await fitMrsiNode(engine, {
+        grid: loaded.mrsi[0],
+        p,
+        settings,
+        bases,
+        versions,
+        destination,
+        mrsiOptions: mrsiOptions ?? {},
+        onProgress: report,
+        log,
+      });
+      result.provenance = {
+        app: APP,
+        parameters: p,
+        basisFile: custom ? { name: custom.name, sha256: custom.sha256 ?? null } : null,
+        seconds: Math.round((performance.now() - started) / 100) / 10,
+        ...result.provenance,
+      };
+      return { output: destination, ...result };
+    }
     if (!loaded.datasets.length) {
       const first = loaded.errors[0];
       throw new Error(first ? `${first.file}: ${first.error}` : "No readable spectroscopy data found.");
@@ -422,12 +501,89 @@ async function fitOne(engine, { input, p, settings, bases, acquisition, versions
   const correction = correctionFor(f.rows, { fractions, header, waterScaled: f.water, edited: Boolean(f.lcm.edited), metaboliteRelaxation: p.metaboliteRelaxation ?? true });
   if (correction?.reason) throw new Error(correction.reason);
   f.correction = correction ? { ...correction, source: { kind: "entered" } } : null;
-  const texts = Object.values(resultTexts(entry, input, versions));
-  if (segmentation) texts.push(...correctFromT1(segmentation, entry, header, fileStem(datasetLabel(input, 0)), p.metaboliteRelaxation ?? true), ...tissueMapFiles(segmentation));
-  else if (f.correction) texts.push(...Object.values(tissueTexts(f.correction, fileStem(datasetLabel(input, 0)), f.ratioTo, { voxel: header?.voxel ?? null })));
+  let tissueOutputFiles = [];
+  let placement = null;
+  if (segmentation) {
+    tissueOutputFiles = [
+      ...correctFromT1(segmentation, entry, header, fileStem(datasetLabel(input, 0)), p.metaboliteRelaxation ?? true),
+      ...tissueMapFiles(segmentation),
+    ];
+    if (settings.errorBudget !== "off" && header?.voxel) {
+      placement = measurePlacementSensitivity(header.voxel.affine, segmentation, segmentation.maps, {
+        placementSdMm: settings.placementSdMm ?? 1,
+      });
+    }
+  } else if (f.correction) {
+    tissueOutputFiles = Object.values(tissueTexts(f.correction, fileStem(datasetLabel(input, 0)), f.ratioTo, { voxel: header?.voxel ?? null }));
+  }
+  if (settings.errorBudget && settings.errorBudget !== "off") {
+    f.errorBudget = await computeFitErrorBudget(engine, {
+      entry,
+      input,
+      settings,
+      bases,
+      placement,
+      onStep,
+      log,
+    });
+  }
+  const texts = [...Object.values(resultTexts(entry, input, versions)), ...tissueOutputFiles];
   const written = await writeTexts(destination, texts);
   const summary = fitSummary(entry, choice === CUSTOM ? bases.custom.name : choice);
   return { files: written, ...summary };
+}
+
+async function fitMrsiNode(engine, { grid, p, settings, bases, versions, destination, mrsiOptions, onProgress, log }) {
+  const header = {
+    hzpppm: grid.header?.hzpppm,
+    teMs: grid.header?.teMs,
+    tmMs: grid.header?.tmMs ?? null,
+    sequence: grid.header?.family || grid.header?.sequence,
+  };
+  const choice = bases.custom
+    ? CUSTOM
+    : (p.basisSet && p.basisSet !== "auto")
+      ? p.basisSet
+      : recommendBasis(header, bases.library)?.basis.id;
+  if (!choice) throw new Error("No library basis set suits this MRSI grid; supply a .BASIS file.");
+  const range = [settings.range?.[0] ?? 4.0, settings.range?.[1] ?? 0.2];
+  const mrsiResult = await fitMrsiGrid(engine, {
+    grid,
+    gridIndex: 0,
+    choice,
+    range,
+    settings,
+    bases,
+    mrsiOptions,
+    onProgress,
+    log,
+  });
+  const texts = Object.values(mrsiResultTexts(mrsiResult, versions));
+  const written = await writeTexts(destination, texts);
+  return {
+    files: written,
+    measurements: {
+      dims: mrsiResult.dims,
+      unit: mrsiResult.unit,
+      ratioTo: mrsiResult.ratioTo,
+      fittedVoxels: mrsiResult.fittedCount,
+      failedVoxels: mrsiResult.failedCount,
+      maskedVoxels: mrsiResult.maskedCount,
+      metabolites: Object.fromEntries(mrsiResult.metaboliteSummaries.map((m) => [m.name, {
+        reliableVoxels: m.reliableVoxels,
+        medianConcentration: m.medianConcentration,
+        iqrConcentration: m.iqrConcentration,
+        medianRatio: m.medianRatio,
+        iqrRatio: m.iqrRatio,
+        medianSdPercent: m.medianSdPercent,
+      }])),
+    },
+    provenance: {
+      fitMethod: mrsiResult.method,
+      basisSet: choice === CUSTOM ? bases.custom.name : choice,
+      hammingApplied: mrsiResult.hammingApplied,
+    },
+  };
 }
 
 async function fitGroup(engine, { input, p, settings, bases, versions, destination, onStep, log, recycle, segmentation }) {

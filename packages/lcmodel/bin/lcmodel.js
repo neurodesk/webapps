@@ -14,12 +14,13 @@ const HELP = `Usage: lcmodel SPECTRUM [WATER ...] OUTPUT_DIR [options]
        lcmodel self-check
 
 Preprocesses single-voxel MR spectroscopy with FID-A and fits it with LCModel
-6.3-1N, as the LCModel web app does. Give the raw files (Siemens twix .dat,
-Siemens RDA, Siemens DICOM, GE P-file, Philips SDAT/SPAR, NIfTI-MRS, Bruker),
-folders of them, or an LCModel .RAW (with its .H2O and an LCMODL control file),
-then a new output directory. Water references pair with their spectra as in
-the app. Several datasets (each subject's folder) are fitted one after the other
-into a group table.
+6.3-1N or time-domain QUEST, as the MR-spectroscopy web app does. Give the raw
+files (Siemens twix .dat, Siemens RDA, Siemens DICOM, GE P-file, Philips
+SDAT/SPAR, NIfTI-MRS, Bruker folders or .zip archives), folders of them, or an
+LCModel .RAW (with its .H2O and an LCMODL control file), then a new output
+directory. Water references pair with their spectra as in the app. Several
+datasets (each subject's folder) are fitted one after the other into a group
+table.
 
 Settings:
 ${settingsHelp}
@@ -31,14 +32,19 @@ ${settingsHelp}
   --events FILE                   BIDS events.tsv or CSV stimulus schedule for fMRS.
   --[no-]match-linewidth          Equalise bin linewidths via exponential broadening (BOLD).
   --[no-]dynamic-glm              Run 2D dynamic spectral GLM across all kept transients.
+  --[no-]spatial-hamming          MRSI: apply optional k-space Hamming apodization (default off).
+  --[no-]exclude-lipids           MRSI: exclude voxels with heavy lipid contamination.
+  --snr-threshold N               MRSI: minimum metabolite-band SNR for auto-masking.
+  --max-lipid-ratio N             MRSI: max lipid/metabolite peak ratio when --exclude-lipids is set.
   --cache-dir DIR                 Basis-set directory (default NEURODESK_LCMODEL_MODEL_DIR or
                                   ~/.cache/neurodesk/lcmodel/<set>)
   --offline                       Never download; fail if a basis set is missing
   -h, --help                      Show this help
 
 Writes the web app's downloads, named after the dataset: <name>_concentrations.csv,
-<name>_report.html, <name>.table, <name>.coord, <name>.RAW, <name>.control and,
-when they apply, <name>.H2O, <name>_edit_off.RAW, <name>_fida.json and the
+<name>_report.html, <name>.table, <name>.coord, <name>.RAW, <name>.control
+(or <name>_quest_curves.csv and <name>_quest_parameters.json for --fit-method quest)
+and, when they apply, <name>.H2O, <name>_edit_off.RAW, <name>_fida.json and the
 tissue-corrected table and its inputs. A group adds lcmodel_group.csv and
 lcmodel_group_wide.csv. OUTPUT_DIR must be new or empty. The library basis sets
 are checked by size and SHA-256 on every load.`;
@@ -69,6 +75,10 @@ try {
       events: { type: "string" },
       "match-linewidth": { type: "boolean" },
       "dynamic-glm": { type: "boolean" },
+      "spatial-hamming": { type: "boolean" },
+      "exclude-lipids": { type: "boolean" },
+      "snr-threshold": { type: "string" },
+      "max-lipid-ratio": { type: "string" },
       "cache-dir": { type: "string" },
       offline: { type: "boolean" },
       ...options,
@@ -122,6 +132,18 @@ try {
         dynamicGlm: Boolean(values["dynamic-glm"]),
       };
     }
+    const parsePosNum = (flag, raw) => {
+      if (raw === undefined) return undefined;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`${flag} must be a positive number, not "${raw}".`);
+      return n;
+    };
+    const mrsi = {
+      spatialHamming: Boolean(values["spatial-hamming"]),
+      excludeLipids: Boolean(values["exclude-lipids"]),
+      snrThreshold: parsePosNum("--snr-threshold", values["snr-threshold"]),
+      maxLipidRatio: parsePosNum("--max-lipid-ratio", values["max-lipid-ratio"]),
+    };
     const result = await fit({
       inputs: positionals.slice(0, -1),
       output: positionals.at(-1),
@@ -129,6 +151,7 @@ try {
       t1: values.t1,
       events: values.events,
       fmrs,
+      mrsi,
       parameters: parseParameters(values),
       cacheDir: values["cache-dir"],
       offline: values.offline,

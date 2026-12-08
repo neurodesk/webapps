@@ -322,5 +322,48 @@
         "control": "spectra"
       }
     }
+  },
+  {
+    "id": "bruker-press-7t",
+    "label": "Bruker PRESS 7 T, TE 11.1 ms (preclinical, ParaVision 5.1)",
+    "description": "Bruker BioSpec 70/30 ParaVision 5.1 raw data from FID-A (BSD-3-Clause): in vivo rodent PRESS at 7.05 T (300.3 MHz), TE 11.12 ms, TR 3000 ms, 256 averages and a paired 16-average water reference in one archive. 1.8 MB.",
+    "expectedResult": "FID-A unpacks the paired Bruker press and press_w scans, removes bad averages and corrects drift; fitting with the 7 T PRESS TE 11.12 ms basis reports NAA+NAAG, Cr+PCr, Glu+Gln, Ins, Tau, GPC+PCh and GABA.",
+    "files": [
+      {
+        "role": "spectrum",
+        "name": "bruker-press-7t.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip",
+        "sha256": "a9e83d0def37674ca738db4b64da0af5633246e56bc91025a3c312a1439507ef",
+        "license": "BSD-3-Clause",
+        "bytes": 1756184
+      }
+    ],
+    "automation": {
+      "roles": {
+        "spectrum": "spectra"
+      }
+    }
+  },
+  {
+    "id": "siemens-mrsi-slaser-3t",
+    "label": "Siemens 2D semi-LASER MRSI 3 T, TE 40 ms (in vivo)",
+    "description": "Human 2D chemical shift imaging (CSI) from the CHBH sLASER MRSI dataset (Zenodo 7701228, CC-BY-4.0): 16 × 16 × 1 NIfTI-MRS grid at 3 T (10 × 10 × 15 mm), TE 40 ms, TR 2000 ms. 4.0 MB.",
+    "expectedResult": "Auto-mask selects brain voxels inside the 16 × 16 grid; QUEST fits each voxel with the 3 T semi-LASER TE 40 ms basis, renders interactive metabolite and %SD maps (NAA+NAAG/Cr+PCr, GPC+PCh/Cr+PCr), and exports NIfTI maps, CSV and HTML report.",
+    "files": [
+      {
+        "role": "spectrum",
+        "name": "sub-01_run-1_mrsi.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz",
+        "sha256": "5fda4041ecc52cd555c43d9b745dac802a6fc3ac57e500a00192c5c2f2c5ae82",
+        "license": "CC-BY-4.0",
+        "bytes": 4042637
+      }
+    ],
+    "automation": {
+      "operation": "fit-mrsi",
+      "roles": {
+        "spectrum": "spectra"
+      }
+    }
   }
 ]

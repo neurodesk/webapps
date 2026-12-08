@@ -29,9 +29,55 @@
       "press-3t-te144-shaped",
       "slaser-7t-te28-shaped",
       "megapress-3t-te80-diff",
-      "megapress-3t-te80-mmsup-diff"
+      "megapress-3t-te80-mmsup-diff",
+      "press-7t-te11",
+      "slaser-3t-te40"
     ],
     "default": "auto"
+  },
+  "fitMethod": {
+    "type": "string",
+    "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+    "enum": [
+      "lcmodel",
+      "quest"
+    ],
+    "default": "lcmodel"
+  },
+  "questBackground": {
+    "type": "string",
+    "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+    "enum": [
+      "subtract",
+      "none"
+    ],
+    "default": "subtract"
+  },
+  "questTruncationMs": {
+    "type": "number",
+    "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+    "minimum": 0,
+    "maximum": 80,
+    "default": 25
+  },
+  "questRemoveWater": {
+    "type": "boolean",
+    "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+    "default": true
+  },
+  "questMaxShiftPpm": {
+    "type": "number",
+    "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+    "minimum": 0,
+    "maximum": 0.1,
+    "default": 0.05
+  },
+  "questMaxDampHz": {
+    "type": "number",
+    "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+    "minimum": 0,
+    "maximum": 15,
+    "default": 5
   },
   "edited": {
     "type": "boolean",
@@ -143,5 +189,22 @@
     "type": "boolean",
     "description": "Tissue correction: also correct metabolite T1 and T2 (literature values at 3 T and 7 T).",
     "default": true
+  },
+  "errorBudget": {
+    "type": "string",
+    "description": "End-to-end per-step uncertainty propagation: off (default), analytic (fast CRLB + water + tissue placement + relaxation Jacobian), or full (adds paired transient jackknife for preprocessing uncertainty).",
+    "enum": [
+      "off",
+      "analytic",
+      "full"
+    ],
+    "default": "off"
+  },
+  "placementSdMm": {
+    "type": "number",
+    "description": "Assumed 1-sigma voxel placement / coregistration uncertainty (mm, isotropic RL/AP/SI) used when propagating MindMap tissue-fraction sensitivity.",
+    "minimum": 0,
+    "maximum": 10,
+    "default": 1
   }
 }

@@ -342,7 +342,7 @@ apps:
     runtime: static-esm
     model_manifest: models/seedseg.manifest.json
     asset_manifest_schema: scientific-assets-v1
-    source: astewartau/prostate@c60b3e4ba1b944815dbfc2cf79a71b3490aad37c
+    source: astewartau/prostate@8d4a6124c59011b199290969911605170d9800a3
     license: MIT
     maintainers: [astewartau]
     support_status: active
@@ -907,12 +907,13 @@ apps:
       browser_test: true
       release: true
   - id: lcmodel
-    path: lcmodel
+    path: mr-spectroscopy
+    former_paths: [lcmodel]
     catalog: neuro
-    title: LCModel
-    description: Measure brain metabolites from single-voxel MRS.
+    title: MR-spectroscopy
+    description: Fit single-voxel MR spectra with LCModel or QUEST.
     categories: [spectroscopy]
-    keywords: [MRS, spectroscopy, metabolites, LCModel, FID-A, MEGA-PRESS, GABA, NAA, basis set, twix, SPAR/SDAT, P-file]
+    keywords: [MRS, spectroscopy, metabolites, LCModel, QUEST, time-domain, FID-A, MEGA-PRESS, GABA, NAA, basis set, twix, SPAR/SDAT, P-file, Bruker, ParaVision]
     anatomy: [brain]
     modalities: [mrs]
     inputs: [dicom, nifti, mrs-raw]
@@ -2381,6 +2382,58 @@ apps:
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: aria-report
+    path: aria-report
+    catalog: neuro
+    title: ARIA Report
+    description: ARIA-E and ARIA-H monitoring on FLAIR and T2*/SWI MRI.
+    categories: [segmentation, lesion-mapping]
+    keywords: [ARIA, ARIA-E, ARIA-H, amyloid, Alzheimer, microhemorrhage, microbleed, superficial siderosis, FLAIR, SWI, T2star, SHIVA-CMB, FLAMeS, Barkhof]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/aria-report.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true
+  - id: hippunfold
+    path: hippunfold
+    catalog: neuro
+    title: HippUnfold
+    description: Hippocampal unfolding, surfaces, and subfield segmentation.
+    categories: [segmentation]
+    keywords: [hippocampus, subfields, unfolding, surfaces, morphometry, T1w, T2w, SynthSeg, GIFTI, CA1, CA2, CA3, CA4, DG, subiculum]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/hippunfold.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: khanlab/hippunfold@817119d8
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
     ci:
       toolchains: [node]
       shared_runtime: false

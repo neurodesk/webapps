@@ -441,6 +441,9 @@ test('clean Windows checks use immutable inputs and verify the installer before 
   assert.ok(script.indexOf('Get-FileHash') < script.indexOf('docker run'));
   assert.match(script, /\$installerHash -ne \$pins\.vc2019\.sha256/);
   assert.match(script, /@\('-InstallVc2019', '-ExpectFailure'\)/);
+  assert.match(script, /function Invoke-WithRetry/);
+  assert.match(script, /Invoke-WithRetry[\s\S]*Remove-Item -LiteralPath \$installerPath[\s\S]*Invoke-WebRequest[\s\S]*Get-FileHash/);
+  assert.match(script, /Invoke-WithRetry[\s\S]*docker pull \$image/);
 });
 
 test('the clean Windows negative control accepts each way a missing runtime was reported', async () => {

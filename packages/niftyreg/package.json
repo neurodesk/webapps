@@ -1,0 +1,33 @@
+{
+  "name": "@neurodesk/niftyreg",
+  "version": "0.1.0",
+  "description": "NiftyReg (reg_aladin, reg_resample, reg_f3d) in WebAssembly",
+  "type": "module",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./node": "./src/node.js",
+    "./module": "./wasm/niftyreg.mjs",
+    "./wasm": "./wasm/niftyreg.wasm"
+  },
+  "files": [
+    "src/*.js",
+    "wasm",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/niftyreg"
+  }
+}

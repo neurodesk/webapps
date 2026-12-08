@@ -10,7 +10,7 @@ import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
 import { chooseBackend as chooseMindgrabBackend, isSoftwareAdapter } from "@neurodesk/runtime-support/mindgrab/backend";
 import { decodeNiftiBuffer, parseNiftiHeader, readNiftiImageData, extractNiftiHeader, createFloat32Nifti } from "@neurodesk/webapp-components/file-io";
 import { bindFileDrop } from "@neurodesk/webapp-components/ui";
-import { voxelWeights, tissueFractions } from "@neurodesk/lcmodel/voxel";
+import { voxelWeights, tissueFractions, measurePlacementSensitivity } from "@neurodesk/lcmodel/voxel";
 import { correctionFor, tissueTexts } from "@neurodesk/lcmodel/tissue";
 
 const $ = (id) => document.getElementById(id);
@@ -531,6 +531,15 @@ export function createTissuePanel(hooks) {
     commitT1,
     measure,
     correct,
+    placementSensitivity(placementSdMm = 1) {
+      if (!measured || !t1 || !maps || !dataset?.voxel?.affine) return null;
+      return measurePlacementSensitivity(
+        dataset.voxel.affine,
+        { affine: t1.affine, dims: t1.dims },
+        maps,
+        { placementSdMm },
+      );
+    },
     resultFiles,
     show,
     hide,

@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 lcmodel = { path = "../../../exes/lcmodel" }
 fida = { path = "../../../exes/fida" }
+tdfit = { path = "../../../exes/tdfit" }
 serde_json = "1"
 
 [profile.release]

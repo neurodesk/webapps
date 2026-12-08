@@ -4,6 +4,7 @@ import test from 'node:test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
   appHosts,
+  appPathPrefixes,
   collectOrPlaceholder,
   dimensionFilter,
   emptyAnalytics,
@@ -51,6 +52,14 @@ test('counts each app on its catalogue host, and a moved app on the primary doma
   assert.deepEqual(dimensionFilter({ hostName: ['mskapps.sciget.org', 'webapps.neurodesk.org'] }), {
     filter: { fieldName: 'hostName', inListFilter: { values: ['mskapps.sciget.org', 'webapps.neurodesk.org'], caseSensitive: false } },
   });
+});
+
+test('includes former_paths in app path prefixes so renamed apps keep historical analytics', async () => {
+  const registry = await loadAppsRegistry();
+  const app = (id) => registry.apps.find((entry) => entry.id === id);
+  assert.deepEqual(appPathPrefixes(app('lcmodel')), ['/mr-spectroscopy/', '/lcmodel/']);
+  assert.deepEqual(appPathPrefixes(app('mri2vid')), ['/mri2vid/', '/dicom2vid/']);
+  assert.deepEqual(appPathPrefixes(app('synthseg')), ['/synthseg/']);
 });
 
 test('summarizes GA4 users and page views', () => {

@@ -13,7 +13,7 @@ test("the package's manifest is the repository's basis-set manifest", async () =
 
 test("every basis set in the manifest has a pinned, checksummed asset", () => {
   const library = basisLibrary(manifest);
-  assert.equal(library.length, 26);
+  assert.equal(library.length, 28);
   assert.equal(library.filter((b) => b.sequence === "MEGA-PRESS").length, 3);
   assert.equal(library.filter((b) => b.shapedPulses).length, 7);
   const assetsByFile = new Map(manifest.assets.map((a) => [a.filename, a]));
@@ -38,4 +38,6 @@ test("the shipped library covers 1.5 T, intermediate TE and short-TE STEAM", () 
   assert.equal(best({ hzpppm: 298.04, teMs: 8, sequence: "STEAM" }), "steam-7t-te8");
   assert.equal(best({ hzpppm: 123.25, teMs: 8.5, sequence: "SPECIAL" }), "special-3t-te8.5");
   assert.equal(best({ hzpppm: 123.25, teMs: 35, sequence: "svs_slaser" }), "slaser-3t-te35-shaped");
+  assert.equal(best({ hzpppm: 300.31, teMs: 11.12, sequence: "PRESS" }), "press-7t-te11");
+  assert.equal(best({ hzpppm: 123.25, teMs: 40, sequence: "%SiemensSeq%\\csi_slaser" }), "slaser-3t-te40");
 });

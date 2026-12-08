@@ -549,6 +549,36 @@
         "NAAG"
       ],
       "mmSuppressed": true
+    },
+    {
+      "id": "press-7t-te11",
+      "label": "PRESS, 7 T, TE 11.12 ms",
+      "sequence": "PRESS",
+      "fieldT": 7.05,
+      "hzpppm": 300.168,
+      "teMs": 11.12,
+      "file": "basis/press-7t-te11.basis.gz",
+      "simulation": {
+        "te1_ms": 5.56,
+        "te2_ms": 5.56,
+        "points": 8192,
+        "bandwidth_Hz": 8000,
+        "linewidth_Hz": 2.0
+      }
+    },
+    {
+      "id": "slaser-3t-te40",
+      "label": "semi-LASER, 3 T, TE 40 ms",
+      "sequence": "sLASER",
+      "fieldT": 3.0,
+      "hzpppm": 127.731,
+      "teMs": 40,
+      "file": "basis/slaser-3t-te40.basis.gz",
+      "simulation": {
+        "points": 8192,
+        "bandwidth_Hz": 6000,
+        "linewidth_Hz": 1.5
+      }
     }
   ],
   "metabolites": [
@@ -709,6 +739,18 @@
       "filename": "basis/megapress-3t-te80-mmsup-diff.basis.gz",
       "bytes": 332555,
       "sha256": "b3ab20bc2a8b3a13dbac8b76739387999243d2cd083151285b63f671ccaa93e4"
+    },
+    {
+      "filename": "basis/press-7t-te11.basis.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/basis/press-7t-te11.basis.gz",
+      "bytes": 933101,
+      "sha256": "85ec0cc9b44ee8e78ecf2ee975fed77085f1f7a3b1bebc945cccc66da82f7157"
+    },
+    {
+      "filename": "basis/slaser-3t-te40.basis.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/basis/slaser-3t-te40.basis.gz",
+      "bytes": 1026705,
+      "sha256": "938b1d50092754b349e9accabcc1da82cf8c21478696cf054c7ad531efd6c17a"
     }
   ],
   "examples": [
@@ -862,6 +904,20 @@
       "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b181b231d9e7686b364e78995efdce9768a57438/lcmodel/examples/siemens-steam/steam7t_w.dat",
       "bytes": 3682624,
       "sha256": "5d4ac6d386d106c56914ef35d06330fa4bf13b32be53afd470f328f48375ae04",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "filename": "examples/bruker-press-7t/bruker-press-7t.zip",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/22939fab454846354b9f84132af84ce3eace7f1c/lcmodel/examples/bruker-press-7t/bruker-press-7t.zip",
+      "bytes": 1756184,
+      "sha256": "a9e83d0def37674ca738db4b64da0af5633246e56bc91025a3c312a1439507ef",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "filename": "examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/18af8413c655d7c8298945270491017ffe993ce7/lcmodel/examples/mrsi-slaser-3t/sub-01_run-1_mrsi.nii.gz",
+      "bytes": 4042637,
+      "sha256": "5fda4041ecc52cd555c43d9b745dac802a6fc3ac57e500a00192c5c2f2c5ae82",
       "license": "CC-BY-4.0"
     }
   ],

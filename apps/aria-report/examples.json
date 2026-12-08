@@ -1,0 +1,82 @@
+[
+  {
+    "id": "synthetic-aria",
+    "label": "Synthetic: longitudinal ARIA-E & ARIA-H demo",
+    "description": "Synthetic longitudinal pair built from CC0 brain anatomy (OpenNeuro ds007522) with known rigid motion, 2 injected ARIA-E foci (1 chronic WMH), 1 persistent + 2 new microbleeds, and 1 focal cortical siderosis candidate. Demonstrates software workflow only; does not establish clinical accuracy.",
+    "expectedResult": "Moderate ARIA-E (2 new sites, chronic WMH excluded), Mild ARIA-H microhemorrhages (2 incident, 3 total), and a cortical superficial siderosis candidate awaiting reviewer confirmation.",
+    "files": [
+      {
+        "role": "flair",
+        "name": "synthetic_followup_FLAIR.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_FLAIR.nii.gz",
+        "sha256": "ebc5e8ef726cdb3da8add78959a14759eb0937b4755725b920c3436a501bb41c",
+        "bytes": 5419859
+      },
+      {
+        "role": "baseline-flair",
+        "name": "synthetic_baseline_FLAIR.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_FLAIR.nii.gz",
+        "sha256": "45afe4d17b8f571e63a549b9dad5e19977621a617bad32527f9bdbdecd623b93",
+        "bytes": 5210605
+      },
+      {
+        "role": "hemo",
+        "name": "synthetic_followup_T2starw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_T2starw.nii.gz",
+        "sha256": "9a12b00b36f00b39b3b968c48e3bda37dd4b7a86d99e933ade3a3b68211ebb1d",
+        "bytes": 5062829
+      },
+      {
+        "role": "baseline-hemo",
+        "name": "synthetic_baseline_T2starw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_T2starw.nii.gz",
+        "sha256": "5ed733b883aa9e538df254eccdec1c0378f8574b881c27dcfd700d93293f75c1",
+        "bytes": 5165989
+      }
+    ]
+  },
+  {
+    "id": "real-longitudinal-t2star",
+    "label": "Healthy aging longitudinal T2* & baseline FLAIR (ds007522)",
+    "description": "Real de-identified 3T longitudinal T2*-GRE (echo 4, TE 18.4 ms, ses-01 & ses-02) plus ses-01 FLAIR (single-timepoint anatomical context) from OpenNeuro ds007522 (sub-HML0096, CC0).",
+    "expectedResult": "Longitudinal microhemorrhage check on real aging scans (expected none or minimal false positives) with single-timepoint FLAIR reported as chronicity undetermined.",
+    "files": [
+      {
+        "role": "hemo",
+        "name": "sub-HML0096_ses-02_echo-4_T2starw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-02_echo-4_T2starw.nii.gz",
+        "sha256": "a24a93ff7f0ed28cbcbe492e7b558c2097f00a1e55cfa448193ded40ae93d74d",
+        "bytes": 11955633
+      },
+      {
+        "role": "baseline-hemo",
+        "name": "sub-HML0096_ses-01_echo-4_T2starw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_echo-4_T2starw.nii.gz",
+        "sha256": "fb7a554f0b979e2c66f09e91b2c18f48ed28f331f0923b89c70e0516a16c3152",
+        "bytes": 11367312
+      },
+      {
+        "role": "flair",
+        "name": "sub-HML0096_ses-01_FLAIR.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/sub-HML0096_ses-01_FLAIR.nii.gz",
+        "sha256": "cacd61f4249bb8968a53abe7463da22cb9b33346db672e4337ddac75455e196d",
+        "bytes": 5262291
+      }
+    ]
+  },
+  {
+    "id": "real-flair-wmh",
+    "label": "Single-timepoint FLAIR white-matter lesions (MSLesSeg)",
+    "description": "Real clinical 2D FLAIR (1 x 1 x 2.3 mm) with chronic white-matter hyperintensities from MSLesSeg (CC-BY-4.0), demonstrating chronicity-undetermined single-timepoint reporting.",
+    "expectedResult": "FLAMeS hyperintensity regions listed as chronicity undetermined without an automatic ARIA-E grade until reviewer confirmation.",
+    "files": [
+      {
+        "role": "flair",
+        "name": "MSLesSeg_P57_T1_FLAIR.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d16b3a04f7b7799420bbcd4ab3c7890b11d7f700/white-matter-lesions/examples/MSLesSeg_P57_T1_FLAIR.nii.gz",
+        "sha256": "179472456b8591364c0a1d4912d95c69e2b5743c87a9397aa9409fb58436f70c",
+        "bytes": 1827303
+      }
+    ]
+  }
+]

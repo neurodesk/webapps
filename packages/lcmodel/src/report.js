@@ -4,6 +4,7 @@
 // It is a downloaded document, not an app region: its CSS travels with it and
 // never touches the workspace, which keeps the shared theme. Pure, Node-tested.
 import { spectrumSvg, fitSeries, metaboliteSeries } from "./spectrum-plot.js";
+import { errorBudgetSvg } from "./error-budget.js";
 
 /** %SD above which LCModel's Cramér-Rao estimate marks a value as unreliable. */
 export const SD_LIMIT = 20;
@@ -90,6 +91,44 @@ function concentrationTable(rows, { unit, ratioTo, correction }) {
     return `<tr${classes ? ` class="${classes}"` : ""}><td>${formatConc(r.concentration)}</td><td>${escapeHtml(r.sdPercent)}%</td><td>${r.ratio == null ? "" : formatConc(r.ratio)}</td>${cells}<td>${escapeHtml(r.name)}</td></tr>`;
   }).join("");
   return `<table class="conc"><thead>${head}</thead><tbody>${body}</tbody></table><p class="note">* %SD above ${SD_LIMIT}%: the Cramér-Rao bound says the value is unreliable.</p>`;
+}
+
+/** Per-step pipeline error propagation section (rendered only when errorBudget is enabled). */
+function errorBudgetSection(budget) {
+  if (!budget) return "";
+  const activeSteps = budget.steps.filter((s) => s.assessed);
+  const svg = errorBudgetSvg(budget);
+  const headCols = activeSteps.map((s) => `<th>${escapeHtml(s.label.replace(/ \(.*\)$/, ""))}</th>`).join("");
+  const rows = budget.metabolites
+    .filter((m) => m.status !== "unidentifiable" && m.totalSdPercent != null)
+    .map((m) => {
+      const cells = activeSteps.map((s) => {
+        const st = m.steps[s.id];
+        return `<td>${st?.sdPercent != null ? `${st.sdPercent}% (${st.varianceShare ?? 0}%)` : "—"}</td>`;
+      }).join("");
+      return `<tr${m.combination ? ' class="combination"' : ""}><td>${formatConc(m.value)}</td><td>±${m.totalSdPercent}%</td>${cells}<td>${escapeHtml(m.name)}</td></tr>`;
+    })
+    .join("");
+  const notes = budget.unassessedNotes?.length
+    ? `<p class="note">Unassessed steps: ${escapeHtml(budget.unassessedNotes.join("; "))}</p>`
+    : "";
+  const sens = budget.sensitivities?.length
+    ? `<h3>Discrete method sensitivities (signed % change, separate from variance)</h3><ul>${budget.sensitivities.map((s) => {
+        const items = Object.entries(s.deltasPercent ?? {}).slice(0, 6).map(([k, v]) => {
+          if (typeof v === "object" && v !== null) return `${k}: GM ${v.gmOnly > 0 ? "+" : ""}${v.gmOnly}% / WM ${v.wmOnly > 0 ? "+" : ""}${v.wmOnly}%`;
+          return `${k}: ${v > 0 ? "+" : ""}${v}%`;
+        }).join(", ");
+        return `<li><strong>${escapeHtml(s.label)}</strong>: ${escapeHtml(items)}</li>`;
+      }).join("")}</ul>`
+    : "";
+  return `<section class="page">
+<h2>Pipeline error propagation (${escapeHtml(budget.tier)})</h2>
+<p class="note">Estimand: ${escapeHtml(budget.estimand)} (${escapeHtml(budget.unit)}). Steps combine in quadrature; shares sum to 100% of total propagated variance.</p>
+${svg ? `<figure>${svg}<figcaption>Per-step variance shares across quantified metabolites.</figcaption></figure>` : ""}
+<table class="conc"><thead><tr><th>Value (${escapeHtml(budget.unit)})</th><th>Total SD</th>${headCols}<th>Metabolite</th></tr></thead><tbody>${rows}</tbody></table>
+${notes}
+${sens}
+</section>`;
 }
 
 /** The tissue correction's inputs: fractions, their source and the constants. */
@@ -201,24 +240,46 @@ function preprocessingPlot(spectra) {
 export function buildReport({ generated, versions, dataset, basis, control, preprocessing = null, spectra = null, fit }) {
   const { coord } = fit;
   const s = coord.summary ?? {};
-  const title = `LCModel fit: ${dataset.name}`;
+  const isQuest = fit.method === "quest";
+  const qp = fit.questParameters ?? {};
+  const title = isQuest ? `QUEST fit: ${dataset.name}` : `LCModel fit: ${dataset.name}`;
   const fitPlot = coord.ppm.length
-    ? spectrumSvg({ ppm: coord.ppm, series: fitSeries(coord), range: fit.range, gaps: coord.gaps, height: 640, ariaLabel: "LCModel fit: data, fit, baseline and residual" })
-    : "<p>LCModel wrote no fit curves.</p>";
+    ? spectrumSvg({
+      ppm: coord.ppm,
+      series: fitSeries(coord),
+      range: fit.range,
+      gaps: coord.gaps,
+      height: 640,
+      ariaLabel: isQuest ? "QUEST time-domain fit: data, fit, background and residual" : "LCModel fit: data, fit, baseline and residual",
+    })
+    : isQuest ? "<p>QUEST wrote no fit curves.</p>" : "<p>LCModel wrote no fit curves.</p>";
   const metabolites = metaboliteSeries(coord, { limit: 16 });
   const metabolitePlot = metabolites.length
     ? `<figure>${spectrumSvg({ ppm: coord.ppm, series: metabolites, range: fit.range, gaps: coord.gaps, height: 440, ariaLabel: "Fitted metabolite spectra" })}<figcaption>Each fitted metabolite's contribution, baseline removed, largest at the bottom.</figcaption></figure>`
     : "";
-  const fitSummary = definitionList([
-    ["FWHM", s.fwhmPpm != null && `${s.fwhmPpm} ppm`],
-    ["S/N", s.snr],
-    ["Data shift", s.shiftPpm != null && `${s.shiftPpm} ppm`],
-    ["Phase", s.phase0Deg != null && `${s.phase0Deg} deg, ${s.phase1DegPerPpm ?? 0} deg/ppm`],
-    ["Fit range", `${fit.range[0]} to ${fit.range[1]} ppm`],
-    ["Analysis", dataset.edited ? "MEGA-PRESS difference spectrum (sptype mega-press-3)" : "standard"],
-    ["Macromolecule model", fit.macromoleculeModel && (MM_MODELS[fit.macromoleculeModel] ?? fit.macromoleculeModel)],
-    ["Line-broadening prior", fit.lineBroadening && (LINE_BROADENING[fit.lineBroadening] ?? fit.lineBroadening)],
-  ]);
+  const fitSummary = definitionList(isQuest
+    ? [
+      ["Method", "QUEST (time-domain basis fit, AQSES frequency selection)"],
+      ["FWHM", s.fwhmPpm != null && `${s.fwhmPpm} ppm`],
+      ["S/N", s.snr],
+      ["Data shift", s.shiftPpm != null && `${s.shiftPpm} ppm`],
+      ["Phase", s.phase0Deg != null && `${s.phase0Deg} deg, ${s.phase1DegPerPpm ?? 0} deg/ppm`],
+      ["Fit range", `${fit.range[0]} to ${fit.range[1]} ppm`],
+      ["Background", qp.background === "subtract" ? `Subtract-QUEST (${qp.truncationMs} ms, ${qp.truncationPoints} pts, ${qp.backgroundPoles} HSVD poles)` : "none"],
+      ["Water removal", qp.removeWater ? `HLSVD (${qp.waterPolesRemoved ?? 0} components removed)` : "off"],
+      ["Eddy-current correction", qp.eddyCurrentCorrection ? "Klose (water reference)" : "off"],
+      ["Per-metabolite bounds", `±${qp.maxShiftPpm ?? 0} ppm shift, ±${qp.maxDampHz ?? 0} Hz damping`],
+    ]
+    : [
+      ["FWHM", s.fwhmPpm != null && `${s.fwhmPpm} ppm`],
+      ["S/N", s.snr],
+      ["Data shift", s.shiftPpm != null && `${s.shiftPpm} ppm`],
+      ["Phase", s.phase0Deg != null && `${s.phase0Deg} deg, ${s.phase1DegPerPpm ?? 0} deg/ppm`],
+      ["Fit range", `${fit.range[0]} to ${fit.range[1]} ppm`],
+      ["Analysis", dataset.edited ? "MEGA-PRESS difference spectrum (sptype mega-press-3)" : "standard"],
+      ["Macromolecule model", fit.macromoleculeModel && (MM_MODELS[fit.macromoleculeModel] ?? fit.macromoleculeModel)],
+      ["Line-broadening prior", fit.lineBroadening && (LINE_BROADENING[fit.lineBroadening] ?? fit.lineBroadening)],
+    ]);
   const diagnostics = coord.diagnostics?.length
     ? `<ul>${coord.diagnostics.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>`
     : "<p>No diagnostics.</p>";
@@ -228,6 +289,15 @@ export function buildReport({ generated, versions, dataset, basis, control, prep
     ["File", basis.file],
     ["SHA-256", basis.sha256],
   ]);
+  const engineMeta = isQuest
+    ? `${escapeHtml(versions.quest ?? "QUEST time-domain")}`
+    : `LCModel ${escapeHtml(versions.lcmodel)}`;
+  const caption = isQuest
+    ? "Data (black), QUEST fit (red), background (dashed) and residual (top). CRLB bounds are conditional on the selected background model."
+    : "Data (black), LCModel fit (red), baseline (dashed) and residual (top), as in LCModel's own page.";
+  const paramsBlock = isQuest
+    ? `<h2>QUEST fit parameters</h2>\n<pre>${escapeHtml(JSON.stringify(qp, null, 2))}</pre>`
+    : `<h2>LCModel control file</h2>\n<pre class="control">${escapeHtml(control)}</pre>\n${coord.misc?.length ? `<h2>LCModel miscellaneous output</h2><pre>${escapeHtml(coord.misc.join("\n"))}</pre>` : ""}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -239,17 +309,17 @@ export function buildReport({ generated, versions, dataset, basis, control, prep
 <body>
 <header>
 <h1>${escapeHtml(title)}</h1>
-<p class="meta">${escapeHtml(generated)} · ${escapeHtml(versions.app)} · LCModel ${escapeHtml(versions.lcmodel)} · FID-A ${escapeHtml(versions.fida)}</p>
+<p class="meta">${escapeHtml(generated)} · ${escapeHtml(versions.app)} · ${engineMeta} · FID-A ${escapeHtml(versions.fida)}</p>
 </header>
 <section class="top">
-<figure>${fitPlot}<figcaption>Data (black), LCModel fit (red), baseline (dashed) and residual (top), as in LCModel's own page.</figcaption></figure>
+<figure>${fitPlot}<figcaption>${caption}</figcaption></figure>
 <div>${concentrationTable(fit.rows, fit)}</div>
 </section>
 <section class="columns">
 <div>
 <h2>Fit quality</h2>
 ${fitSummary}
-<h2>LCModel diagnostics</h2>
+<h2>${isQuest ? "QUEST diagnostics" : "LCModel diagnostics"}</h2>
 ${diagnostics}
 </div>
 <div>
@@ -264,10 +334,8 @@ ${tissueSection(fit.correction)}
 <h2>Preprocessing</h2>
 <div class="columns"><div>${preprocessingSection(preprocessing)}</div><div>${preprocessingPlot(spectra)}</div></div>
 ${metabolitePlot ? `<h2>Metabolites</h2>${metabolitePlot}` : ""}
-<h2>LCModel control file</h2>
-<pre class="control">${escapeHtml(control)}</pre>
-${coord.misc?.length ? `<h2>LCModel miscellaneous output</h2><pre>${escapeHtml(coord.misc.join("\n"))}</pre>` : ""}
-</section>
+${paramsBlock}
+</section>${errorBudgetSection(fit.errorBudget)}
 </body>
 </html>
 `;

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "app": "lcmodel",
-  "title": "LCModel",
-  "description": "Preprocess single-voxel MR spectroscopy with FID-A and quantify metabolites with LCModel.",
+  "title": "MR-spectroscopy",
+  "description": "Preprocess single-voxel MR spectroscopy with FID-A and quantify metabolites with LCModel or QUEST time-domain fitting.",
   "defaultOperation": "fit",
   "operations": {
     "fit": {
       "title": "Preprocess and fit",
-      "description": "FID-A preprocessing of raw spectroscopy data (or an LCModel .RAW as is), then an LCModel fit with a library or supplied basis set; optionally tissue-corrected concentrations from a T1 segmentation or given fractions.",
+      "description": "FID-A preprocessing of raw spectroscopy data (or an LCModel .RAW as is), then quantification with LCModel or QUEST time-domain fitting using a library or supplied basis set; optionally tissue-corrected concentrations from a T1 segmentation or given fractions.",
       "mode": "batch",
       "inputs": {
         "spectra": {
@@ -24,7 +24,7 @@
             "lcmodel-raw",
             "lcmodel-control"
           ],
-          "description": "One acquisition with its water reference: raw files, a DICOM folder, or an LCModel .RAW/.H2O pair.",
+          "description": "One acquisition with its water reference: raw files, a DICOM or Bruker folder (or .zip archive), or an LCModel .RAW/.H2O pair.",
           "minimum": 1,
           "maximum": 512
         },
@@ -82,9 +82,55 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11",
+            "slaser-3t-te40"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "edited": {
           "type": "boolean",
@@ -196,6 +242,23 @@
           "type": "boolean",
           "description": "Tissue correction: also correct metabolite T1 and T2 (literature values at 3 T and 7 T).",
           "default": true
+        },
+        "errorBudget": {
+          "type": "string",
+          "description": "End-to-end per-step uncertainty propagation: off (default), analytic (fast CRLB + water + tissue placement + relaxation Jacobian), or full (adds paired transient jackknife for preprocessing uncertainty).",
+          "enum": [
+            "off",
+            "analytic",
+            "full"
+          ],
+          "default": "off"
+        },
+        "placementSdMm": {
+          "type": "number",
+          "description": "Assumed 1-sigma voxel placement / coregistration uncertainty (mm, isotropic RL/AP/SI) used when propagating MindMap tissue-fraction sensitivity.",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 1
         }
       },
       "artifacts": {
@@ -214,13 +277,13 @@
         "table": {
           "type": "file:lcmodel-table",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 1
         },
         "coord": {
           "type": "file:lcmodel-coord",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 1
         },
         "raw": {
@@ -232,7 +295,19 @@
         "control": {
           "type": "file:lcmodel-control",
           "mediaType": "text/plain",
-          "minimum": 1,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fitCurves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fitParameters": {
+          "type": "file:quest-parameters",
+          "mediaType": "application/json",
+          "minimum": 0,
           "maximum": 1
         },
         "h2o": {
@@ -249,6 +324,18 @@
         },
         "preprocessing": {
           "type": "file:fida-report",
+          "mediaType": "application/json",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "errorBudgetCsv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "errorBudgetJson": {
+          "type": "file:mrs-error-budget",
           "mediaType": "application/json",
           "minimum": 0,
           "maximum": 1
@@ -373,9 +460,55 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11",
+            "slaser-3t-te40"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "edited": {
           "type": "boolean",
@@ -457,6 +590,23 @@
           "type": "boolean",
           "description": "Tissue correction: also correct metabolite T1 and T2 (literature values at 3 T and 7 T).",
           "default": true
+        },
+        "errorBudget": {
+          "type": "string",
+          "description": "End-to-end per-step uncertainty propagation: off (default), analytic (fast CRLB + water + tissue placement + relaxation Jacobian), or full (adds paired transient jackknife for preprocessing uncertainty).",
+          "enum": [
+            "off",
+            "analytic",
+            "full"
+          ],
+          "default": "off"
+        },
+        "placementSdMm": {
+          "type": "number",
+          "description": "Assumed 1-sigma voxel placement / coregistration uncertainty (mm, isotropic RL/AP/SI) used when propagating MindMap tissue-fraction sensitivity.",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 1
         }
       },
       "artifacts": {
@@ -556,9 +706,55 @@
             "press-3t-te144-shaped",
             "slaser-7t-te28-shaped",
             "megapress-3t-te80-diff",
-            "megapress-3t-te80-mmsup-diff"
+            "megapress-3t-te80-mmsup-diff",
+            "press-7t-te11",
+            "slaser-3t-te40"
           ],
           "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: lcmodel (frequency-domain linear combination) or quest (jMRUI-style time-domain basis fit, unedited spectra only).",
+          "enum": [
+            "lcmodel",
+            "quest"
+          ],
+          "default": "lcmodel"
+        },
+        "questBackground": {
+          "type": "string",
+          "description": "QUEST background handling: subtract (Subtract-QUEST HSVD broad macromolecule model) or none.",
+          "enum": [
+            "subtract",
+            "none"
+          ],
+          "default": "subtract"
+        },
+        "questTruncationMs": {
+          "type": "number",
+          "description": "Initial FID truncation in milliseconds for Subtract-QUEST background estimation.",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 25
+        },
+        "questRemoveWater": {
+          "type": "boolean",
+          "description": "Remove residual water in 4.2-5.3 ppm by HLSVD before QUEST fitting.",
+          "default": true
+        },
+        "questMaxShiftPpm": {
+          "type": "number",
+          "description": "Maximum per-metabolite frequency shift bound (ppm) in QUEST; 0 shares one global shift.",
+          "minimum": 0,
+          "maximum": 0.1,
+          "default": 0.05
+        },
+        "questMaxDampHz": {
+          "type": "number",
+          "description": "Maximum per-metabolite Lorentzian damping deviation (Hz) in QUEST; 0 shares one global linewidth.",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 5
         },
         "fmrsMode": {
           "type": "string",
@@ -685,6 +881,145 @@
         "fmrsStats": {
           "type": "neuro:table",
           "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    },
+    "fit-mrsi": {
+      "title": "Fit MRSI / CSI grid",
+      "description": "Auto-mask and quantify a multi-voxel MRSI / chemical shift imaging grid (NIfTI-MRS or Siemens RDA CSI) with QUEST or LCModel, exporting NIfTI-1 metabolite maps, per-voxel CSV, and an HTML report.",
+      "mode": "batch",
+      "inputs": {
+        "spectra": {
+          "source": "files",
+          "type": "neuro:spectroscopy",
+          "formats": [
+            "nifti-mrs",
+            "siemens-rda"
+          ],
+          "description": "Multi-voxel NIfTI-MRS (.nii / .nii.gz) or Siemens RDA CSI file (plus optional water reference).",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "basis": {
+          "source": "files",
+          "type": "file:lcmodel-basis",
+          "formats": [
+            "lcmodel-basis"
+          ],
+          "description": "Optional LCModel .BASIS file; overrides basisSet.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "basisSet": {
+          "type": "string",
+          "description": "Library basis set, or auto for the recommendation.",
+          "enum": [
+            "auto",
+            "press-3t-te30",
+            "press-3t-te35",
+            "press-3t-te144",
+            "steam-3t-te20",
+            "slaser-3t-te30",
+            "special-3t-te8.5",
+            "press-1.5t-te30",
+            "slaser-7t-te28",
+            "steam-7t-te8",
+            "steam-7t-te6",
+            "press-1.5t-te35",
+            "press-1.5t-te144",
+            "steam-1.5t-te20",
+            "press-3t-te80",
+            "steam-3t-te8",
+            "slaser-3t-te35",
+            "slaser-3t-te30-shaped",
+            "slaser-3t-te35-shaped",
+            "press-3t-te30-shaped",
+            "press-3t-te35-shaped",
+            "press-3t-te80-shaped",
+            "press-3t-te144-shaped",
+            "slaser-7t-te28-shaped",
+            "press-7t-te11",
+            "slaser-3t-te40"
+          ],
+          "default": "auto"
+        },
+        "fitMethod": {
+          "type": "string",
+          "description": "Quantification method: quest (default fast multi-voxel time-domain fit) or lcmodel.",
+          "enum": [
+            "quest",
+            "lcmodel"
+          ],
+          "default": "quest"
+        },
+        "spatialHamming": {
+          "type": "boolean",
+          "description": "Apply separable spatial k-space Hamming apodization before masking and fitting (default off).",
+          "default": false
+        },
+        "excludeLipids": {
+          "type": "boolean",
+          "description": "Exclude voxels with heavy lipid contamination (0.9-1.6 ppm / 1.8-3.4 ppm peak ratio > maxLipidRatio).",
+          "default": false
+        },
+        "snrThreshold": {
+          "type": "number",
+          "description": "Minimum metabolite-band SNR for auto-masking; adaptive P95 threshold when absent.",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "maxLipidRatio": {
+          "type": "number",
+          "description": "Maximum allowed lipid/metabolite peak ratio when excludeLipids is true.",
+          "minimum": 0.5,
+          "maximum": 100,
+          "default": 5
+        },
+        "errorBudget": {
+          "type": "string",
+          "description": "Optional per-voxel analytic error propagation: off (default) or analytic.",
+          "enum": [
+            "off",
+            "analytic"
+          ],
+          "default": "off"
+        },
+        "ppmStart": {
+          "type": "number",
+          "description": "Upper end of the fit range in ppm (default 4.0).",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "ppmEnd": {
+          "type": "number",
+          "description": "Lower end of the fit range in ppm (default 0.2).",
+          "minimum": -1,
+          "maximum": 10
+        }
+      },
+      "artifacts": {
+        "mrsiReport": {
+          "type": "file:mrs-report",
+          "mediaType": "text/html",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mrsiVoxelsCsv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mrsiMapsZip": {
+          "type": "file:zip",
+          "mediaType": "application/zip",
           "minimum": 1,
           "maximum": 1
         }

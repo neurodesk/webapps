@@ -1,0 +1,17 @@
+NiftyReg WebAssembly library
+Copyright 2026 Neurodesk contributors
+
+wasm/niftyreg.wasm is NiftyReg (reg_aladin, reg_resample, reg_f3d) compiled to WebAssembly.
+NiftyReg, BSD-3-Clause, University College London and contributors.
+https://github.com/KCL-BMEIS/niftyreg
+NiftyReg source: 8ad2f11507ddedb09ed74a9bd97377b70532ee75 (conda-forge 1.5.69.6).
+Bundled third-party sources inside NiftyReg: Eigen 3.3.3 (MPL-2.0), zlib, libpng, niftilib.
+Build toolchain: itkwasm/emscripten@sha256:d6c35290a9f1c5cfeb8168c18bbf64d78394cd111b6a19c6091921e98a3aaa1d
+
+Modat M, Cash DM, Daga P, Winston GP, Duncan JS, Ourselin S (2014).
+Global image registration using a symmetric block-matching approach.
+Journal of Medical Imaging 1(2):024003. https://doi.org/10.1117/1.JMI.1.2.024003
+
+Modat M, Ridgway GR, Taylor ZA, Lehmann M, Barnes J, Hawkes DJ, Fox NC, Ourselin S (2010).
+Fast free-form deformation using graphics processing units.
+Computer Methods and Programs in Biomedicine 98(3):278-284. https://doi.org/10.1016/j.cmpb.2009.09.002

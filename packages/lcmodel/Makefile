@@ -1,5 +1,5 @@
 # The .wasm is committed (as packages/synthseg/src/synthseg.wasm), so this only runs
-# when exes/lcmodel, exes/fida or wasm/src change.
+# when exes/lcmodel, exes/fida, exes/tdfit or wasm/src change.
 CRATE = wasm/target/wasm32-unknown-unknown/release/lcmodel_wasm.wasm
 
 .PHONY: wasm test

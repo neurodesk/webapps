@@ -1352,14 +1352,18 @@ apps:
 
   lcmodel:
     about:
-      - This app quantifies metabolites in single-voxel MR spectroscopy. Raw data are preprocessed with FID-A's automatic pipelines (coil combination, removal of bad averages, spectral registration, ISIS combination for SPECIAL, phasing and referencing) and fitted with LCModel. Both are Rust ports compiled to WebAssembly and run locally. On LCModel's own test case the port writes the same .TABLE and .COORD numbers as the Fortran; the FID-A port agrees with FID-A in GNU Octave to within 10^-5 Hz in drift estimates.
-      - The included basis sets were simulated with FID-A for PRESS, STEAM, semi-LASER, SPECIAL and MEGA-PRESS at 1.5, 3 and 7 T, some with real refocusing pulse shapes across the voxel; the app recommends the one that matches the data's field strength, sequence and echo time, and accepts your own .BASIS file.
+      - MR-spectroscopy quantifies metabolites in single-voxel MR spectroscopy. Raw data are preprocessed with FID-A's automatic pipelines (coil combination, removal of bad averages, spectral registration, ISIS combination for SPECIAL, phasing and referencing) and fitted either in the frequency domain with LCModel or in the time domain with QUEST (modeled on jMRUI's QUEST and AQSES). All modules run as Rust code compiled to WebAssembly locally in the browser. On LCModel's own test case the port writes the same .TABLE and .COORD numbers as the Fortran; the FID-A port agrees with FID-A in GNU Octave to within 10^-5 Hz in drift estimates.
+      - Time-domain QUEST fits the complex FID directly against the same .BASIS library with variable projection (bounded Levenberg-Marquardt over global phase, shift, Voigt damping and bounded per-metabolite shift and damping deviations, with non-negative amplitudes), Klose eddy-current correction, HLSVD residual-water removal, Subtract-QUEST HSVD background handling, AQSES-style frequency-selective weighting, Fisher-information CRLBs and LCModel-compatible water scaling. It is an independent Rust implementation validated on synthetic truth, Monte Carlo CRLB coverage and real scans; numerical parity with jMRUI is not claimed, and MEGA-PRESS remains LCModel-only.
+      - The included basis sets were simulated with FID-A for PRESS, STEAM, semi-LASER, SPECIAL and MEGA-PRESS at 1.5, 3 and 7 T, some with real refocusing pulse shapes across the voxel; the app recommends the one that matches the data's field strength, sequence and echo time, and accepts your own .BASIS file. Bruker ParaVision folders and .zip archives pair metabolite and water scans automatically.
       - Unedited fits widen LCModel's line-broadening prior (DESDT2 2, RFWBAS 80). With the narrow-line simulated basis sets, LCModel's defaults scale water-referenced concentrations 8-15 % low; the widened prior recovers synthetic spectra of known concentration and agrees with an independent fitter (spant). LCModel's own priors stay one setting away.
       - In GABA-edited MEGA-PRESS the fit separates GABA from co-edited macromolecules (MM3co) with a soft constraint to the macromolecule peak at 0.915 ppm, following Zöllner et al. (2022). GABA+ (GABA + MM3co) is robust; the split between GABA and MM3co rests on the model's assumptions.
       - With a T1 image from the same session, MindMap segments it in the browser, the voxel is placed from the spectroscopy header and drawn on the T1, and concentrations are corrected for the voxel's grey matter, white matter and CSF as in Gasparovic et al. 2006, with Osprey's constants.
       - For functional MRS (fMRS), unaveraged multi-transient unedited acquisitions can be binned into sliding windows, event blocks or condition-pooled spectra from a BIDS events.tsv or CSV schedule while preserving transient timestamps and sharing a single compatible water reference (including Siemens OnlyRFoff scans). Optional BOLD linewidth matching equalises bin linewidths via exponential broadening before fitting, LCModel settings expose empirical macromolecule fitting (nsimul=0) and baseline stiffness (dkntmn), and the Time course view reports QC trajectories, windowed temporal GLMs and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024, with Newey-West HAC standard errors conditional on the grand-mean templates).
+      - For MR Spectroscopic Imaging (MRSI / CSI), multi-voxel NIfTI-MRS and Siemens RDA CSI grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering — note edge lipids can wrap across the FOV — and lipid exclusion), quantified across voxels in parallel Web Workers with cached QUEST or LCModel, explored interactively via metabolite/%SD/QC maps and click-to-inspect voxel spectra, and exported as affine-preserving NIfTI-1 (.nii.gz) maps, CSV and HTML report.
+      - Optional end-to-end pipeline error propagation decomposes final concentration uncertainty across preprocessing (paired delete-group transient jackknife in Full mode, avoiding thermal-noise double counting), spectral fit CRLB, water-reference Fisher CRLB, voxel-box placement shifts on MindMap tissue maps, and analytical Gasparovic/Harris relaxation and water-content Jacobians (plus a diagnostic Klose ECC phase-noise estimate not double-counted in the total), reporting discrete method sensitivities separately as signed percent changes.
     packages:
-      - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: linear-combination model fitting }
+      - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
+      - { name: QUEST time-domain fitter (Rust), url: https://github.com/neurodesk/webapps/tree/main/exes/tdfit, role: time-domain QUEST/Subtract-QUEST fitting with AQSES frequency selection }
       - { name: FID-A (Rust port), url: https://github.com/CIC-methods/FID-A, role: preprocessing, file readers and basis-set simulation }
       - { name: MindMap (@brainchop/core), url: https://www.npmjs.com/package/@brainchop/core, role: grey matter, white matter and CSF partial-volume maps of the T1 }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: T1 viewer with the voxel overlay }
@@ -1371,6 +1375,34 @@ apps:
         doi: 10.1002/mrm.1910300604
         url: https://pubmed.ncbi.nlm.nih.gov/8139448/
         code: https://github.com/schorschinho/LCModel
+      - group: Quantification
+        title: QUEST (time-domain quantitation)
+        reference: "Ratiney H, Coenradie Y, Cavassila S, van Ormondt D, Graveron-Demilly D. Time-domain quantitation of 1H short echo-time signals: background accommodation. MAGMA. 2004;16(6):284-296."
+        doi: 10.1007/s10334-004-0037-9
+      - group: Quantification
+        title: QUEST (metabolite and background accommodation)
+        reference: "Ratiney H, Sdika M, Coenradie Y, Cavassila S, van Ormondt D, Graveron-Demilly D. Time-domain semi-parametric estimation based on a metabolite basis set. NMR Biomed. 2005;18(1):1-13."
+        doi: 10.1002/nbm.895
+      - group: Quantification
+        title: AQSES (frequency-selective time-domain fitting)
+        reference: "Poullet JB, Sima DM, Simonetti AW, De Neuter B, Vanhamme L, Lemmerling P, Van Huffel S. An automated quantitation of short echo time MRS spectra in an open source software environment: AQSES. NMR Biomed. 2007;20(5):493-504."
+        doi: 10.1002/nbm.1128
+      - group: Quantification
+        title: jMRUI
+        reference: "Stefan D, Di Cesare F, Andrasescu A, et al. Quantitation of magnetic resonance spectroscopy signals: the jMRUI software package. Meas Sci Technol. 2009;20(10):104035."
+        doi: 10.1088/0957-0233/20/10/104035
+      - group: Preprocessing and simulation
+        title: Eddy-current correction (Klose)
+        reference: "Klose U. In vivo proton spectroscopy in presence of eddy currents. Magn Reson Med. 1990;14(1):26-30."
+        doi: 10.1002/mrm.1910140104
+      - group: Preprocessing and simulation
+        title: HSVD time-domain decomposition
+        reference: "Barkhuijsen H, de Beer R, van Ormondt D. Improved algorithm for noniterative time-domain model fitting to exponentially damped magnetic resonance signals. J Magn Reson. 1987;73(3):553-557."
+        doi: 10.1016/0022-2364(87)90023-0
+      - group: Preprocessing and simulation
+        title: HLSVD residual water removal
+        reference: "Pijnappel WWF, van den Boogaart A, de Beer R, van Ormondt D. SVD-based quantification of magnetic resonance signals. J Magn Reson. 1992;97(1):122-134."
+        doi: 10.1016/0022-2364(92)90254-6
       - group: Preprocessing and simulation
         title: FID-A
         reference: "Simpson R, Devenyi GA, Jezzard P, Hennessy TJ, Near J. Advanced processing and simulation of MRS data using the FID appliance (FID-A)-An open source, MATLAB-based toolkit. Magn Reson Med. 2017;77(1):23-33."
@@ -1428,6 +1460,38 @@ apps:
         title: Dynamic (2D) spectral fitting
         reference: "Clarke WT, Ligneul C, Cottaar M, Ip IB, Jbabdi S. Universal dynamic fitting of magnetic resonance spectroscopy. Magn Reson Med. 2024;91(6):2229-2246."
         doi: 10.1002/mrm.30001
+      - group: MRSI and uncertainty
+        title: Advanced MR spectroscopic imaging consensus
+        reference: "Maudsley AA, Andronesi OC, Barker PB, Bizzi A, Bogner W, Henning A, Nelson SJ, Posse S, Shungu DC, Soher BJ. Advanced magnetic resonance spectroscopic neuroimaging: Experts' consensus recommendations. NMR Biomed. 2021;34(5):e4309."
+        doi: 10.1002/nbm.4309
+      - group: MRSI and uncertainty
+        title: Spectral fitting uncertainty and Cramér-Rao bounds
+        reference: "Kreis R. The trouble with quality filtering based on relative Cramér-Rao lower bounds. Magn Reson Med. 2016;75(1):15-18."
+        doi: 10.1002/mrm.25568
+      - group: MRSI and uncertainty
+        title: Tissue water relaxation priors at 3 T
+        reference: "Wansapura JP, Holland SK, Dunn RS, Ball WS Jr. NMR relaxation times in the human brain at 3.0 Tesla. J Magn Reson Imaging. 1999;9(4):531-538."
+        doi: "10.1002/(SICI)1522-2586(199904)9:4<531::AID-JMRI4>3.0.CO;2-L"
+      - group: MRSI and uncertainty
+        title: CSF water relaxation priors
+        reference: "Piechnik SK, Evans J, Bary LH, Wise RG, Jezzard P. Functional changes in CSF volume estimated using measurement of water T2 relaxation. Magn Reson Med. 2009;61(3):579-586."
+        doi: 10.1002/mrm.21897
+      - group: MRSI and uncertainty
+        title: Tissue water content priors
+        reference: "Abbas Z, Gras V, Möllenhoff K, Oros-Peusquens AM, Shah NJ. Quantitative water content mapping at clinically relevant field strengths: a comparative study at 1.5 T and 3 T. NeuroImage. 2015;106:404-413."
+        doi: 10.1016/j.neuroimage.2014.11.017
+      - group: MRSI and uncertainty
+        title: Metabolite relaxation priors at 3 T
+        reference: "Puts NAJ, Barker PB, Edden RAE. Measuring the longitudinal relaxation time of GABA in vivo at 3 Tesla. J Magn Reson Imaging. 2013;37(4):999-1003."
+        doi: 10.1002/jmri.23817
+      - group: MRSI and uncertainty
+        title: Tissue water T1 priors at 7 T
+        reference: "Rooney WD, Johnson G, Li X, et al. Magnetic field and tissue dependencies of human brain longitudinal 1H2O relaxation in vivo. Magn Reson Med. 2007;57(2):308-318."
+        doi: 10.1002/mrm.21122
+      - group: MRSI and uncertainty
+        title: Tissue water T2 priors at 7 T
+        reference: "Bartha R, Michaeli S, Merkle H, et al. In vivo 1H2O T2+ measurement in the human occipital lobe at 4 T and 7 T by Carr-Purcell MRI. Magn Reson Med. 2002;47(4):742-750."
+        doi: 10.1002/mrm.10112
       - group: DICOM conversion
         title: dcm2niix
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47-56."
@@ -3650,6 +3714,162 @@ apps:
       - group: Visualization
         title: dcm2niix
         reference: "Li, X., Morgan, P. S., Ashburner, J., Smith, J., & Rorden, C. (2016). The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods, 264, 47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  aria-report:
+    about:
+      - "Monitor and quantify Amyloid-Related Imaging Abnormalities (ARIA-E edema/sulcal effusion on FLAIR and ARIA-H microhemorrhages and superficial siderosis on T2*-GRE/SWI) locally in the browser across longitudinal baseline and follow-up MRI scans, or inspect single-timepoint scans with reviewer confirmation."
+      - "Longitudinal ARIA-E analysis rigidly registers baseline to follow-up FLAIR with Greedy WebAssembly, masks the brain with SynthStrip, matches interior intensity landmarks, extracts positive change sites (optionally filtering chronic white-matter lesions with FLAMeS, which is trained on MS lesions rather than ARIA-E), and computes native physical diameters and volumes. ARIA-H microhemorrhage detection runs SHIVA-CMB v5 (ResUnet3D-8.7.2-1.5) and matches follow-up findings to rigidly registered baseline scans to separate incident from persistent microbleeds; cortical-shell superficial siderosis candidates remain excluded from grading until explicitly confirmed by a reviewer."
+      - "Radiographic severity grading implements FDA US Prescribing Information Table 5 (Leqembi / Kisunla) alongside an interactive Barkhof ARIA-E Grand Total Score (BGTS, 0–60) and optional MNI ICBM152 2009a lobe localization. No public clinical ARIA MRI validation cohort exists, so accuracy on real anti-amyloid therapy ARIA is unestablished."
+      - "Research use only. Not a medical device. Do not use for clinical diagnosis or treatment decisions. Application source code is Apache-2.0; SHIVA-CMB v5 neural network weights are distributed under CC BY-NC-SA 4.0 (non-commercial research use only)."
+    packages:
+      - { name: SHIVA-CMB v5, url: https://github.com/pboutinaud/SHIVA_CMB, role: 3D ResUnet cerebral microbleed segmentation weights (CC BY-NC-SA 4.0, research use only) }
+      - { name: FLAMeS, url: https://zenodo.org/records/17955359, role: optional white-matter lesion segmentation context overlay on FLAIR (CC-BY-4.0) }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: brain masking in WebAssembly }
+      - { name: Greedy, url: https://github.com/pyushkevich/greedy, role: longitudinal rigid registration and MNI ICBM152 affine localization in WebAssembly }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: neural network inference on WebGPU or WebAssembly CPU }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: interactive 3-plane medical image viewer }
+    citations:
+      - group: Microhemorrhage and lesion segmentation
+        title: SHIVA-CMB
+        reference: "Tsuchida A, Goubet M, Boutinaud P, Astafeva I, Nozais V, Hervé PY, Tourdias T, Debette S, Joliot M. SHIVA-CMB: a deep-learning-based robust cerebral microbleed segmentation tool trained on multi-source T2*GRE- and susceptibility-weighted MRI. Scientific Reports. 2024;14(1):30901."
+        doi: 10.1038/s41598-024-81870-5
+        code: https://github.com/pboutinaud/SHIVA_CMB
+      - group: Microhemorrhage and lesion segmentation
+        title: FLAMeS white-matter lesion segmentation
+        reference: "Dereskewicz E, La Rosa F, dos Santos Silva J, et al. FLAMeS: a robust deep learning model for automated multiple sclerosis lesion segmentation. medRxiv. 2025."
+        doi: 10.1101/2025.05.19.25327707
+        url: https://zenodo.org/records/17955359
+      - group: Microhemorrhage and lesion segmentation
+        title: nnU-Net
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nature Methods. 2021;18(2):203–211."
+        doi: 10.1038/s41592-020-01008-z
+      - group: ARIA grading and MRI monitoring criteria
+        title: ARIA imaging recommendations (ASNR)
+        reference: "Cogswell PM, Barakos JA, Barkhof F, Benzinger TS, Jack CR Jr, Poussaint TY, Raji CA, Ramanan VK, Whitlow CT. Amyloid-Related Imaging Abnormalities with Emerging Alzheimer Disease Therapeutics: Detection and Reporting Recommendations for Clinical Practice. American Journal of Neuroradiology. 2022;43(9):E19–E35."
+        doi: 10.3174/ajnr.A7586
+      - group: ARIA grading and MRI monitoring criteria
+        title: Barkhof ARIA-E Grand Total Score (BGTS)
+        reference: "Barkhof F, Daams M, Scheltens P, Brashear HR, Arrighi HM, Bechten A, Morris K, McGovern M, Wattjes MP. An MRI rating scale for amyloid-related imaging abnormalities with edema or effusion. American Journal of Neuroradiology. 2013;34(8):1550–1555."
+        doi: 10.3174/ajnr.A3475
+      - group: ARIA grading and MRI monitoring criteria
+        title: FDA Prescribing Information ARIA severity table (Leqembi)
+        reference: "U.S. Food and Drug Administration. LEQEMBI (lecanemab-irmb) Prescribing Information, Table 5: ARIA MRI Classification Criteria."
+        url: https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/761375s001lbl.pdf
+      - group: ARIA grading and MRI monitoring criteria
+        title: FDA Prescribing Information ARIA severity table (Kisunla)
+        reference: "U.S. Food and Drug Administration. KISUNLA (donanemab-azbt) Prescribing Information, Table 5: ARIA MRI Classification Criteria."
+        url: https://www.accessdata.fda.gov/drugsatfda_docs/label/2025/761248s004lbl.pdf
+      - group: Preprocessing, registration and atlases
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+      - group: Preprocessing, registration and atlases
+        title: Greedy registration
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+        code: https://github.com/pyushkevich/greedy
+      - group: Preprocessing, registration and atlases
+        title: MNI ICBM152 2009a template
+        reference: "Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL. Unbiased average age-appropriate atlases for pediatric studies. NeuroImage. 2011;54(1):313–327."
+        doi: 10.1016/j.neuroimage.2010.07.033
+      - group: Example datasets
+        title: Precision Aging Network (OpenNeuro ds007522)
+        reference: "Barnes CA, Huentelman MJ, Chen Z, et al. Precision Aging Network: Closing the Gap Between Cognitive Healthspan and Human Lifespan. OpenNeuro ds007522 (CC0)."
+        doi: 10.18112/openneuro.ds007522.v3.0.2
+      - group: Inference, conversion and visualization
+        title: ONNX Runtime Web
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai
+      - group: Inference, conversion and visualization
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Inference, conversion and visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  hippunfold:
+    about:
+      - "HippUnfold (v2.4.1) segments the hippocampus and dentate gyrus from a structural MRI, constructs laminar (IO), anterior-posterior (AP), and proximal-distal (PD) intrinsic coordinates, generates native and unfolded GIFTI surfaces (inner, midthickness, outer), computes thickness, curvature, and smoothing-based gyrification (sGI), and parcellates subfields via the multihist7sgi histological atlas."
+      - "Ships all three published 3D nnU-Net v1 models (T1w HCP1200, T2w HCP1200, and contrast-agnostic SynthSeg v0.2), with all five folds mirrored and available. Single-fold inference runs by default for fast browser turnaround (~59 MB download); the five-fold ensemble matches upstream HippUnfold v2.4.1."
+      - "Runs entirely in this browser via WebGPU / WebAssembly (ONNX Runtime Web, NiftyReg, ANTs N4 & 2D SyN, LayNii, and clean-room Rust geometry/meshing/Laplace-Beltrami/GIFTI kernels). Outputs are research estimates; verify alignment and surface topology on your data."
+    packages:
+      - name: HippUnfold v2.4.1 (browser WebAssembly port)
+        url: https://github.com/khanlab/hippunfold
+        role: hippocampal unfolding, surface morphometry, and subfield parcellation
+      - name: ONNX Runtime Web
+        url: https://onnxruntime.ai
+        role: 3D nnU-Net tissue segmentation (T1w, T2w, SynthSeg v0.2) on WebGPU or CPU
+      - name: NiftyReg (WebAssembly)
+        url: https://github.com/KCL-BMEIS/niftyreg
+        role: affine and rigid registration (reg_aladin) to the CITI168 template
+      - name: ANTs (WebAssembly)
+        url: https://github.com/ANTsX/ANTs
+        role: N4 bias field correction, 3D resampling (antsApplyTransforms), and 2D unfolded SyN registration
+      - name: LayNii (WebAssembly)
+        url: https://github.com/layerfMRI/LAYNII
+        role: equidistant laminar (IO) coordinate estimation (LN2_LAYERS)
+      - name: hippunfold-core (Rust / WebAssembly)
+        url: https://github.com/neurodesk/webapps
+        role: clean-room meshing, Laplace-Beltrami unfolding, sGI, multi-channel SSD shape injection, GIFTI I/O, and subfield mapping
+      - name: dcm2niix (WebAssembly)
+        url: https://github.com/rordenlab/dcm2niix
+        role: DICOM to NIfTI conversion
+      - name: NiiVue
+        url: https://github.com/niivue/niivue
+        role: 3D volume, native surface, and unfolded flatmap viewer
+    citations:
+      - group: Hippocampal unfolding
+        title: HippUnfold
+        reference: "DeKraker J, Haast RAM, Yousif MD, Karat B, Lau JC, Köhler S, Khan AR. Automated hippocampal unfolding for morphometry and subfield segmentation with HippUnfold. eLife. 2022;11:e77945."
+        doi: 10.7554/eLife.77945
+        code: https://github.com/khanlab/hippunfold
+      - group: Hippocampal unfolding
+        title: Hippocampal unfolding method
+        reference: "DeKraker J, Ferko KM, Lau JC, Köhler S, Khan AR. Unfolding the hippocampus: An intrinsic coordinate system for subfield segmentations and quantitative mapping. NeuroImage. 2018;167:408–418."
+        doi: 10.1016/j.neuroimage.2017.11.054
+      - group: Tissue segmentation
+        title: nnU-Net
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nature Methods. 2021;18(2):203–211."
+        doi: 10.1038/s41592-020-01008-z
+        code: https://github.com/MIC-DKFZ/nnUNet
+      - group: Laminar coordinates
+        title: LayNii
+        reference: "Huber L, Poser BA, Bandettini PA, Arora K, Wagstyl K, Cho S, Goense J, Nothnagel N, Morgan AT, van den Hurk J, Müller AK, Reynolds RC, Glen DR, Goebel R, Gulban OF. LayNii: A software suite for layer-fMRI. NeuroImage. 2021;237:118091."
+        doi: 10.1016/j.neuroimage.2021.118091
+        code: https://github.com/layerfMRI/LAYNII
+      - group: Registration and preprocessing
+        title: NiftyReg
+        reference: "Modat M, Ridgway GR, Taylor ZA, Lehmann M, Barnes J, Hawkes DJ, Fox NC, Ourselin S. Fast free-form deformation using graphics processing units. Computer Methods and Programs in Biomedicine. 2010;98(3):278–284."
+        doi: 10.1016/j.cmpb.2009.09.002
+        code: https://github.com/KCL-BMEIS/niftyreg
+      - group: Registration and preprocessing
+        title: N4ITK bias field correction
+        reference: "Tustison NJ, Avants BB, Cook PA, Zheng Y, Egan A, Yushkevich PA, Gee JC. N4ITK: improved N3 bias correction. IEEE Transactions on Medical Imaging. 2010;29(6):1310–1320."
+        doi: 10.1109/TMI.2010.2046908
+      - group: Registration and preprocessing
+        title: ANTs SyN
+        reference: "Avants BB, Epstein CL, Grossman M, Gee JC. Symmetric diffeomorphic image registration with cross-correlation: Evaluating automated labeling of elderly and neurodegenerative brain. Medical Image Analysis. 2008;12(1):26–41."
+        doi: 10.1016/j.media.2007.06.004
+        code: https://github.com/ANTsX/ANTs
+      - group: Registration and preprocessing
+        title: Greedy registration
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+      - group: Runtime
+        title: ONNX Runtime Web
+        reference: "ONNX Runtime developers. ONNX Runtime [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
       - group: Visualization
         title: NiiVue

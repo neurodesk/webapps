@@ -20,6 +20,7 @@ import { STATUS, fileStem, groupRecord, planBases, uniqueNames } from "./group.j
 import { FILES, buildControl, concentrationsCsv, explainDiagnostic, fillGaps, parseCoord, parseTable, presentRows } from "./lcmodel-io.js";
 import { parseRaw } from "./inputs.js";
 import { buildReport } from "./report.js";
+import { computeErrorBudget, errorBudgetCsv, summarizePairedJackknife } from "./error-budget.js";
 
 /** The basis choice for a user's own .BASIS file. */
 export const CUSTOM = "custom";
@@ -46,6 +47,7 @@ export function reportVersions(app) {
   return {
     app,
     lcmodel: `6.3-1N, Rust port (@neurodesk/lcmodel ${packageJson.version})`,
+    quest: `QUEST time-domain (@neurodesk/lcmodel ${packageJson.version})`,
     fida: `Rust port (@neurodesk/lcmodel ${packageJson.version})`,
   };
 }
@@ -53,6 +55,14 @@ export function reportVersions(app) {
 /** Fit settings from the automation parameters (automation.json, parameters.json). */
 export function settingsFrom(p = {}) {
   return {
+    fitMethod: p.fitMethod ?? "lcmodel",
+    quest: {
+      background: p.questBackground ?? "subtract",
+      truncationMs: p.questTruncationMs ?? 25,
+      removeWater: p.questRemoveWater ?? true,
+      maxShiftPpm: p.questMaxShiftPpm ?? 0.05,
+      maxDampHz: p.questMaxDampHz ?? 5,
+    },
     preprocessing: {
       removeBadAverages: p.removeBadAverages ?? true,
       badAverageSd: p.badAverageSd > 0 ? p.badAverageSd : undefined,
@@ -66,6 +76,8 @@ export function settingsFrom(p = {}) {
     lineBroadening: p.lineBroadening ?? "widened",
     simulateMacromolecules: p.simulateMacromolecules ?? true,
     baselineStiffness: p.baselineStiffness > 0 ? p.baselineStiffness : null,
+    errorBudget: p.errorBudget ?? "off",
+    placementSdMm: p.placementSdMm ?? 1,
   };
 }
 
@@ -342,9 +354,150 @@ export function summarizeReport(r) {
   return parts.join(", ") || r.pipeline;
 }
 
+/** Spectral fit curves as CSV for QUEST downloads (ppm, data, fit, background, residual, and fitted metabolites). */
+export function fitCurvesCsv(coord) {
+  const mets = coord?.metabolites ?? [];
+  const header = ["ppm", "data", "fit", "background", "residual", ...mets.map((m) => m.name)];
+  const cell = (v) => {
+    const s = String(v ?? "");
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [header.map(cell).join(",")];
+  const ppm = coord?.ppm ?? [];
+  for (let i = 0; i < ppm.length; i += 1) {
+    const d = coord.data[i];
+    const f = coord.fit[i];
+    const bg = coord.background[i] ?? 0;
+    const res = Number((d - f).toFixed(6));
+    const metVals = mets.map((m) => Number(((m.curve[i] ?? 0) - bg).toFixed(6)));
+    lines.push([ppm[i], d, f, bg, res, ...metVals].join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Shared fitter dispatch for both LCModel and QUEST time-domain fitting. */
+async function fitWithMethod(engine, { lcm, label, title, choice, range, settings, bases, generated, onStep = () => {}, log = () => {} }) {
+  const method = settings.fitMethod ?? "lcmodel";
+  const water = settings.scaleWater && Boolean(lcm.h2o);
+  const basis = await basisFor(choice, bases);
+
+  if (method === "quest") {
+    if (lcm.edited) {
+      throw new Error("QUEST time-domain fitting supports unedited spectra only; switch to LCModel for MEGA-PRESS difference spectra.");
+    }
+    if (typeof engine.fitTimeDomain !== "function") {
+      throw new Error("This engine does not support QUEST time-domain fitting.");
+    }
+    const q = settings.quest ?? {};
+    onStep("Fitting in time domain (QUEST)…");
+    const out = await engine.fitTimeDomain({
+      basis: basis.job,
+      request: {
+        raw: lcm.raw,
+        h2o: water ? lcm.h2o : null,
+        hzpppm: lcm.hzpppm,
+        deltat: lcm.deltat,
+        ppmStart: range[0],
+        ppmEnd: range[1],
+        scaleWater: water,
+        ecc: settings.ecc,
+        background: q.background ?? "subtract",
+        truncationMs: q.truncationMs ?? 25,
+        removeWater: q.removeWater ?? true,
+        maxShiftPpm: q.maxShiftPpm ?? 0.05,
+        maxDampHz: q.maxDampHz ?? 5,
+      },
+    });
+    if (out?.error) throw new Error(out.error);
+    const coord = out.coord;
+    for (const d of coord.diagnostics ?? []) {
+      log(`QUEST, ${label}: ${d}`, /limit|too small|error|warning/i.test(d) ? "warning" : "info");
+    }
+    return {
+      basis: basis.info,
+      fit: {
+        method: "quest",
+        coord,
+        table: null,
+        outputs: null,
+        control: null,
+        questParameters: out.parameters,
+        lcm,
+        water: Boolean(out.waterScaled),
+        eccApplied: Boolean(out.parameters?.eddyCurrentCorrection),
+        rows: presentRows(out.rows ?? []),
+        ratioTo: out.ratioTo || null,
+        unit: out.unit ?? (water ? "mM" : "a.u."),
+        range: out.range ?? range,
+        macromoleculeModel: null,
+        lineBroadening: null,
+      },
+    };
+  }
+
+  const mmModel = lcm.edited ? macromoleculeModel(choice, settings.mmModel, bases) : null;
+  // MEGA-PRESS keeps LCModel's own line-broadening prior.
+  const lineBroadening = lcm.edited ? "lcmodel" : settings.lineBroadening;
+  const control = buildControl({
+    nunfil: lcm.nunfil,
+    deltat: lcm.deltat,
+    hzpppm: lcm.hzpppm,
+    teMs: lcm.teMs,
+    water,
+    ecc: settings.ecc,
+    ppmStart: range[0],
+    ppmEnd: range[1],
+    title,
+    sptype: lcm.edited ? "mega-press-3" : "",
+    coEditedMM: mmModel === "co-edited",
+    lineBroadening,
+    simulateMacromolecules: lcm.edited ? true : (settings.simulateMacromolecules ?? true),
+    baselineStiffness: lcm.edited ? null : (settings.baselineStiffness ?? null),
+  });
+  const files = { [FILES.raw]: lcm.raw };
+  if (water) files[FILES.h2o] = lcm.h2o;
+  onStep("Fitting with LCModel…");
+  const out = await engine.fit({ control, files, basis: basis.job, fdate: generated.toString() });
+  const parsed = parseCoord(out.outputs[FILES.coord] ?? "");
+  const coord = { ...parsed, gaps: fillGaps(parsed, lcm.raw, lcm) };
+  const tableText = out.outputs[FILES.table] ?? "";
+  const table = parseTable(tableText);
+  const rows = presentRows(table.rows.length ? table.rows : coord.rows);
+  if (out.stdErrors || out.concentrations) {
+    for (const r of rows) {
+      if (out.stdErrors && Number.isFinite(out.stdErrors[r.name])) r.stdError = out.stdErrors[r.name];
+      if (out.concentrations && Number.isFinite(out.concentrations[r.name])) r.concentrationExact = out.concentrations[r.name];
+    }
+  }
+  const basisTeMs = choice === CUSTOM ? bases.custom?.header?.teMs : bases.library.find((b) => b.id === choice)?.teMs;
+  for (const d of coord.diagnostics) {
+    const text = explainDiagnostic(d, { dataTeMs: lcm.teMs, basisTeMs });
+    log(`LCModel, ${label}: ${text}`, /ERROR|FATAL|ILLOGICAL|warning/i.test(d) ? "warning" : "info");
+  }
+  return {
+    basis: basis.info,
+    fit: {
+      method: "lcmodel",
+      coord,
+      table: tableText,
+      outputs: out.outputs,
+      control,
+      lcm,
+      water,
+      eccApplied: Boolean(water && settings.ecc),
+      rows,
+      ratioTo: table.ratioTo ?? coord.ratioTo,
+      unit: water ? "mM" : "a.u.",
+      range,
+      macromoleculeModel: mmModel,
+      lineBroadening,
+    },
+  };
+}
+
 /**
- * Preprocess (FID-A) and fit (LCModel) dataset `k` with basis `choice` over
- * `range` ([start, end] ppm).
+ * Preprocess (FID-A) and fit (LCModel or QUEST) dataset `k` with basis `choice`
+ * over `range` ([start, end] ppm).
  * @param {Engine} engine
  * @returns a fitted entry; throws when either step fails.
  */
@@ -364,60 +517,25 @@ export async function fitDataset(engine, { input, index: k, choice, range, setti
     log(message.text, message.level);
     lcm = { raw: input.text, h2o: input.water, nunfil: input.points, deltat: acquisition.deltat, hzpppm: acquisition.hzpppm, teMs: input.header.teMs, edited: isEdited(input, k) };
   }
-  const water = settings.scaleWater && Boolean(lcm.h2o);
-  const mmModel = lcm.edited ? macromoleculeModel(choice, settings.mmModel, bases) : null;
-  // MEGA-PRESS keeps LCModel's own line-broadening prior.
-  const lineBroadening = lcm.edited ? "lcmodel" : settings.lineBroadening;
-  const control = buildControl({
-    nunfil: lcm.nunfil,
-    deltat: lcm.deltat,
-    hzpppm: lcm.hzpppm,
-    teMs: lcm.teMs,
-    water,
-    ecc: settings.ecc,
-    ppmStart: range[0],
-    ppmEnd: range[1],
+  const fitted = await fitWithMethod(engine, {
+    lcm,
+    label: name,
     title: describeDataset(input, k),
-    sptype: lcm.edited ? "mega-press-3" : "",
-    coEditedMM: mmModel === "co-edited",
-    lineBroadening,
-    simulateMacromolecules: lcm.edited ? true : (settings.simulateMacromolecules ?? true),
-    baselineStiffness: lcm.edited ? null : (settings.baselineStiffness ?? null),
+    choice,
+    range,
+    settings,
+    bases,
+    generated,
+    onStep,
+    log,
   });
-  const files = { [FILES.raw]: lcm.raw };
-  if (water) files[FILES.h2o] = lcm.h2o;
-  const basis = await basisFor(choice, bases);
-  onStep("Fitting with LCModel…");
-  const out = await engine.fit({ control, files, basis: basis.job, fdate: generated.toString() });
-  const parsed = parseCoord(out.outputs[FILES.coord] ?? "");
-  const coord = { ...parsed, gaps: fillGaps(parsed, lcm.raw, lcm) };
-  const tableText = out.outputs[FILES.table] ?? "";
-  const table = parseTable(tableText);
-  const basisTeMs = choice === CUSTOM ? bases.custom?.header?.teMs : bases.library.find((b) => b.id === choice)?.teMs;
-  for (const d of coord.diagnostics) {
-    const text = explainDiagnostic(d, { dataTeMs: lcm.teMs, basisTeMs });
-    log(`LCModel, ${name}: ${text}`, /ERROR|FATAL|ILLOGICAL|warning/i.test(d) ? "warning" : "info");
-  }
   return {
     index: k,
     status: STATUS.fitted,
     generated,
-    basis: basis.info,
+    basis: fitted.basis,
     processed: fida,
-    fit: {
-      coord,
-      table: tableText,
-      outputs: out.outputs,
-      control,
-      lcm,
-      water,
-      rows: presentRows(table.rows.length ? table.rows : coord.rows),
-      ratioTo: table.ratioTo ?? coord.ratioTo,
-      unit: water ? "mM" : "a.u.",
-      range,
-      macromoleculeModel: mmModel,
-      lineBroadening,
-    },
+    fit: fitted.fit,
   };
 }
 
@@ -438,6 +556,227 @@ export async function fitPlanned(engine, { input, index: k, basisId, settings, b
 
 export function failedEntry(k, error, basisId) {
   return { index: k, status: STATUS.failed, error: error.message, basis: basisId ? { id: basisId } : null, generated: new Date() };
+}
+
+/**
+ * Compute end-to-end per-step error propagation for a completed single-voxel fit.
+ * Returns `null` when `settings.errorBudget` is `"off"` (leaving all outputs byte-identical).
+ * When `tier === "full"`, also runs paired delete-group transient jackknife (when raw
+ * transients are available) and discrete signed method sensitivity checks.
+ */
+export async function computeFitErrorBudget(engine, {
+  entry,
+  input,
+  settings,
+  bases,
+  placement = null,
+  manualFractionSd = null,
+  generated = new Date(),
+  signal,
+  onStep = () => {},
+  log = () => {},
+}) {
+  const tier = settings?.errorBudget ?? "off";
+  if (tier === "off" || !entry?.fit) return null;
+  const f = entry.fit;
+  const k = entry.index;
+  const choice = entry.basis?.id;
+  const range = f.range ?? [4.0, 0.2];
+  let jackknife = null;
+  let preprocessingAvailable = false;
+  let preprocessingReason = null;
+  const methodSensitivities = [];
+
+  if (tier === "full") {
+    if (input?.kind === "fida" && typeof engine?.jackknifeTransients === "function") {
+      signal?.throwIfAborted();
+      try {
+        onStep("Error propagation: paired transient jackknife…");
+        const jkRes = await engine.jackknifeTransients(k, preprocessingOptions(input, k, settings.preprocessing), 8);
+        if (jkRes?.available && jkRes.replicates?.length >= 2) {
+          preprocessingAvailable = true;
+          const fittedReplicates = [];
+          let failedGroups = jkRes.droppedGroups ?? 0;
+          for (let i = 0; i < jkRes.replicates.length; i += 1) {
+            signal?.throwIfAborted();
+            const rep = jkRes.replicates[i];
+            onStep(`Error propagation: fitting jackknife group ${i + 1} of ${jkRes.replicates.length}…`);
+            try {
+              const fullFit = await fitWithMethod(engine, {
+                lcm: { ...f.lcm, raw: rep.fullRaw },
+                label: `${datasetLabel(input, k)} [jk-full-${i}]`,
+                title: `Jackknife full ${i}`,
+                choice,
+                range,
+                settings,
+                bases,
+                generated,
+              });
+              const frozenFit = await fitWithMethod(engine, {
+                lcm: { ...f.lcm, raw: rep.frozenRaw },
+                label: `${datasetLabel(input, k)} [jk-frozen-${i}]`,
+                title: `Jackknife frozen ${i}`,
+                choice,
+                range,
+                settings,
+                bases,
+                generated,
+              });
+              const exactOf = (r) => (Number.isFinite(r.concentrationExact) ? r.concentrationExact : r.concentration);
+              fittedReplicates.push({
+                dropped: rep.dropped,
+                full: Object.fromEntries(fullFit.fit.rows.map((r) => [r.name, exactOf(r)])),
+                frozen: Object.fromEntries(frozenFit.fit.rows.map((r) => [r.name, exactOf(r)])),
+              });
+            } catch (repErr) {
+              if (repErr?.name === "AbortError") throw repErr;
+              failedGroups += 1;
+              log(`Jackknife group ${i + 1} skipped: ${repErr.message}`, "warning");
+            }
+          }
+          if (fittedReplicates.length >= 2) {
+            jackknife = summarizePairedJackknife(fittedReplicates, {
+              requestedGroups: jkRes.requestedGroups ?? jkRes.replicates.length,
+              droppedGroups: failedGroups,
+              includesCoilWeightEstimation: jkRes.includesCoilWeightEstimation,
+            });
+          } else {
+            preprocessingReason = "Fewer than two jackknife delete-groups fitted cleanly.";
+          }
+        } else {
+          preprocessingReason = jkRes?.reason ?? "Individual transients are not available for paired jackknife.";
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        preprocessingReason = `Paired transient jackknife failed (${err.message}); analytic budget still reported.`;
+        log(preprocessingReason, "warning");
+      }
+    } else {
+      preprocessingReason = "Pre-averaged .RAW input: individual transients are not available.";
+    }
+
+    // Discrete signed method sensitivity (separate from quadrature variance).
+    if (!f.lcm?.edited && engine && choice) {
+      signal?.throwIfAborted();
+      try {
+        const exactOf = (r) => (Number.isFinite(r.concentrationExact) ? r.concentrationExact : r.concentration);
+        if (f.method === "quest") {
+          onStep("Error propagation: QUEST truncation sensitivity…");
+          const curTrunc = settings.quest?.truncationMs ?? 25;
+          const altTrunc = curTrunc >= 25 ? 15 : 35;
+          const altSettings = { ...settings, quest: { ...settings.quest, truncationMs: altTrunc } };
+          const altFit = await fitWithMethod(engine, {
+            lcm: f.lcm,
+            label: `${datasetLabel(input, k)} [trunc-${altTrunc}ms]`,
+            title: `QUEST truncation ${altTrunc} ms`,
+            choice,
+            range,
+            settings: altSettings,
+            bases,
+            generated,
+          });
+          const altMap = new Map(altFit.fit.rows.map((r) => [r.name, exactOf(r)]));
+          const deltas = {};
+          for (const r of f.rows) {
+            const baseC = exactOf(r);
+            const altC = altMap.get(r.name);
+            if (baseC > 0 && r.sdPercent <= 25 && Number.isFinite(altC)) {
+              deltas[r.name] = Number((((altC - baseC) / baseC) * 100).toFixed(2));
+            }
+          }
+          if (Object.keys(deltas).length) {
+            methodSensitivities.push({
+              id: "questTruncation",
+              label: `QUEST truncation window (${altTrunc} ms vs ${curTrunc} ms)`,
+              deltasPercent: deltas,
+            });
+          }
+        } else {
+          onStep("Error propagation: LCModel line-broadening sensitivity…");
+          const curLb = f.lineBroadening ?? "widened";
+          const altLb = curLb === "widened" ? "lcmodel" : "widened";
+          const altSettings = { ...settings, lineBroadening: altLb };
+          const altFit = await fitWithMethod(engine, {
+            lcm: f.lcm,
+            label: `${datasetLabel(input, k)} [lb-${altLb}]`,
+            title: `LCModel line broadening ${altLb}`,
+            choice,
+            range,
+            settings: altSettings,
+            bases,
+            generated,
+          });
+          const altMap = new Map(altFit.fit.rows.map((r) => [r.name, exactOf(r)]));
+          const deltas = {};
+          for (const r of f.rows) {
+            const baseC = exactOf(r);
+            const altC = altMap.get(r.name);
+            if (baseC > 0 && r.sdPercent <= 25 && Number.isFinite(altC)) {
+              deltas[r.name] = Number((((altC - baseC) / baseC) * 100).toFixed(2));
+            }
+          }
+          if (Object.keys(deltas).length) {
+            methodSensitivities.push({
+              id: "lcmodelLineBroadening",
+              label: `LCModel line-broadening prior (${altLb} vs ${curLb})`,
+              deltasPercent: deltas,
+            });
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        log(`Method sensitivity check skipped: ${err.message}`, "warning");
+      }
+    }
+  }
+
+  const budgetState = {
+    tier,
+    jackknife,
+    methodSensitivities,
+    preprocessingAvailable,
+    preprocessingReason,
+  };
+  return recomputeFitErrorBudget(entry, {
+    budgetState,
+    placement,
+    manualFractionSd,
+  });
+}
+
+/**
+ * Synchronously refresh the analytic tissue/relaxation/placement terms of an
+ * already-computed error budget whenever tissue fractions or T1 change, reusing
+ * any previously computed Full-tier jackknife and method sensitivities.
+ */
+export function recomputeFitErrorBudget(entry, {
+  budgetState = entry?.fit?.errorBudget?._state ?? null,
+  placement = null,
+  manualFractionSd = null,
+} = {}) {
+  const f = entry?.fit;
+  if (!f || !budgetState || budgetState.tier === "off") return null;
+  const budget = computeErrorBudget({
+    rows: f.rows,
+    unit: f.unit,
+    ratioTo: f.ratioTo,
+    waterScaled: Boolean(f.water),
+    fitMethod: f.method ?? "lcmodel",
+    ecc: Boolean(f.eccApplied),
+    metabRaw: f.lcm?.raw ?? null,
+    waterRaw: f.water ? (f.lcm?.h2o ?? null) : null,
+    deltat: f.lcm?.deltat ?? null,
+    correction: f.correction ?? null,
+    placement,
+    manualFractionSd,
+    jackknife: budgetState.jackknife,
+    methodSensitivities: budgetState.methodSensitivities,
+    tier: budgetState.tier,
+    preprocessingAvailable: budgetState.preprocessingAvailable,
+    preprocessingReason: budgetState.preprocessingReason,
+  });
+  if (budget) Object.defineProperty(budget, "_state", { value: budgetState, enumerable: false });
+  return budget;
 }
 
 // ---------------------------------------------------------------------------
@@ -480,14 +819,24 @@ export function resultTexts(entry, input, versions) {
   const entries = {
     concentrations: { description: "Concentrations (.csv)", ...text(`${stem}_concentrations.csv`, concentrationsCsv(f.rows, f.ratioTo), "text/csv"), viewable: false },
     fitReport: { description: "Report, printable (.html)", name: `${stem}_report.html`, type: "text/html", make: () => reportHtml(entry, input, versions) },
-    table: { description: "LCModel table (.table)", ...text(`${stem}.table`, f.table), viewable: false },
-    coord: { description: "LCModel fit curves (.coord)", ...text(`${stem}.coord`, f.outputs[FILES.coord] ?? "") },
-    raw: { description: f.lcm.edited ? "Difference spectrum for LCModel (.RAW)" : "Spectrum for LCModel (.RAW)", ...text(`${stem}.RAW`, f.lcm.raw), viewable: false },
-    control: { description: "LCModel control file", ...text(`${stem}.control`, f.control), viewable: false },
   };
+  if (f.method === "quest") {
+    entries.fitCurves = { description: "QUEST fit curves (.csv)", ...text(`${stem}_quest_curves.csv`, fitCurvesCsv(f.coord), "text/csv") };
+    entries.fitParameters = { description: "QUEST fit parameters (.json)", ...text(`${stem}_quest_parameters.json`, JSON.stringify(f.questParameters ?? {}, null, 2), "application/json"), viewable: false };
+    entries.raw = { description: "Preprocessed spectrum (.RAW)", ...text(`${stem}.RAW`, f.lcm.raw), viewable: false };
+  } else {
+    entries.table = { description: "LCModel table (.table)", ...text(`${stem}.table`, f.table), viewable: false };
+    entries.coord = { description: "LCModel fit curves (.coord)", ...text(`${stem}.coord`, f.outputs[FILES.coord] ?? "") };
+    entries.raw = { description: f.lcm.edited ? "Difference spectrum for LCModel (.RAW)" : "Spectrum for LCModel (.RAW)", ...text(`${stem}.RAW`, f.lcm.raw), viewable: false };
+    entries.control = { description: "LCModel control file", ...text(`${stem}.control`, f.control), viewable: false };
+  }
   if (f.lcm.editOff) entries.editOff = { description: "Edit-OFF spectrum for LCModel (.RAW)", ...text(`${stem}_edit_off.RAW`, f.lcm.editOff), viewable: false };
-  if (f.water) entries.h2o = { description: "Water reference for LCModel (.H2O)", ...text(`${stem}.H2O`, f.lcm.h2o), viewable: false };
+  if (f.water) entries.h2o = { description: f.method === "quest" ? "Water reference (.H2O)" : "Water reference for LCModel (.H2O)", ...text(`${stem}.H2O`, f.lcm.h2o), viewable: false };
   if (entry.processed) entries.preprocessing = { description: "FID-A report (.json)", ...text(`${stem}_fida.json`, JSON.stringify(entry.processed.report, null, 2), "application/json") };
+  if (f.errorBudget) {
+    entries.errorBudgetCsv = { description: "Error propagation budget (.csv)", ...text(`${stem}_error_budget.csv`, errorBudgetCsv(f.errorBudget), "text/csv"), viewable: false };
+    entries.errorBudgetJson = { description: "Error propagation budget (.json)", ...text(`${stem}_error_budget.json`, JSON.stringify(f.errorBudget, null, 2), "application/json"), viewable: false };
+  }
   return entries;
 }
 
@@ -543,14 +892,17 @@ export function fitSummary(entry, basisName) {
           metabolites: Object.fromEntries(corrected.rows.map((r) => [r.name, { corrected: r.corrected, alphaCorrected: r.alphaCorrected ?? null }])),
         }
         : null,
+      ...(f.errorBudget ? { errorBudget: f.errorBudget } : {}),
     },
     provenance: {
+      fitMethod: f.method ?? "lcmodel",
       basisSet: basisName,
       pipeline: entry.processed?.report.pipeline ?? "LCModel .RAW, no preprocessing",
       sptype: f.lcm.edited ? "mega-press-3" : null,
       macromoleculeModel: f.macromoleculeModel,
       lineBroadening: f.lineBroadening,
       control: f.control,
+      ...(f.method === "quest" ? { quest: f.questParameters } : {}),
     },
   };
 }
@@ -584,53 +936,7 @@ export function groupMeasurements(records) {
 // ---------------------------------------------------------------------------
 
 async function fitPreparedSpectrum(engine, { lcm, label, choice, range, settings, bases, generated, log }) {
-  const water = settings.scaleWater && Boolean(lcm.h2o);
-  const control = buildControl({
-    nunfil: lcm.nunfil,
-    deltat: lcm.deltat,
-    hzpppm: lcm.hzpppm,
-    teMs: lcm.teMs,
-    water,
-    ecc: settings.ecc,
-    ppmStart: range[0],
-    ppmEnd: range[1],
-    title: label,
-    sptype: "",
-    coEditedMM: false,
-    lineBroadening: settings.lineBroadening,
-    simulateMacromolecules: settings.simulateMacromolecules ?? true,
-    baselineStiffness: settings.baselineStiffness ?? null,
-  });
-  const files = { [FILES.raw]: lcm.raw };
-  if (water) files[FILES.h2o] = lcm.h2o;
-  const basis = await basisFor(choice, bases);
-  const out = await engine.fit({ control, files, basis: basis.job, fdate: generated.toString() });
-  const parsed = parseCoord(out.outputs[FILES.coord] ?? "");
-  const coord = { ...parsed, gaps: fillGaps(parsed, lcm.raw, lcm) };
-  const tableText = out.outputs[FILES.table] ?? "";
-  const table = parseTable(tableText);
-  const basisTeMs = choice === CUSTOM ? bases.custom?.header?.teMs : bases.library.find((b) => b.id === choice)?.teMs;
-  for (const d of coord.diagnostics) {
-    const text = explainDiagnostic(d, { dataTeMs: lcm.teMs, basisTeMs });
-    log(`LCModel, ${label}: ${text}`, /ERROR|FATAL|ILLOGICAL|warning/i.test(d) ? "warning" : "info");
-  }
-  return {
-    basis: basis.info,
-    fit: {
-      coord,
-      table: tableText,
-      outputs: out.outputs,
-      control,
-      lcm,
-      water,
-      rows: presentRows(table.rows.length ? table.rows : coord.rows),
-      ratioTo: table.ratioTo ?? coord.ratioTo,
-      unit: water ? "mM" : "a.u.",
-      range,
-      macromoleculeModel: null,
-      lineBroadening: settings.lineBroadening,
-    },
-  };
+  return fitWithMethod(engine, { lcm, label, title: label, choice, range, settings, bases, generated, log });
 }
 
 /**
@@ -857,6 +1163,7 @@ export async function fitFmrsDataset(engine, {
         events: fmrs.events ?? [],
         trS: pre.report.trS ?? trS,
         baselineCondition: qc.baselineCondition,
+        method: grandEntry.fit.method ?? "lcmodel",
       })
     : null;
   if (dynamicGlm?.aligned === false) {

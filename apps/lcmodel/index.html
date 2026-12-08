@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LCModel — NeuroDesk</title>
+    <title>MR-spectroscopy — NeuroDesk</title>
   </head>
   <body>
     <header id="controls">
@@ -14,7 +14,7 @@
           <label class="nd-file" id="dropZone">
             <input id="dataInput" type="file" data-neurodesk-input="dataset" multiple aria-label="Choose MR spectroscopy files" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop spectroscopy files: twix, P-file, RDA, DICOM, SPAR/SDAT, NIfTI-MRS, .RAW</span>
+            <span>Drop spectroscopy files: twix, P-file, RDA, DICOM, SPAR/SDAT, NIfTI-MRS, Bruker, .RAW</span>
           </label>
           <label class="nd-file" id="folderPick">Or choose a session or subject folder<input id="folderInput" type="file" data-neurodesk-input="dataset" webkitdirectory multiple hidden /></label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
@@ -76,6 +76,16 @@
       <details class="nd-sidebar-section" id="taskSection" open>
         <summary class="nd-section-title">Fit</summary>
         <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="fitMethod">Method
+              <span class="nd-info-icon" tabindex="0" aria-label="About fitting methods">i<span class="nd-info-tooltip">LCModel fits in the frequency domain with a spline baseline. QUEST (modeled on jMRUI's QUEST/AQSES) fits the time-domain FID with Subtract-QUEST macromolecule handling and frequency-selective weighting. MEGA-PRESS stays LCModel-only.</span></span>
+            </label>
+            <select id="fitMethod">
+              <option value="lcmodel">LCModel (frequency-domain)</option>
+              <option value="quest">QUEST (time-domain)</option>
+            </select>
+            <p class="nd-hint" id="fitMethodHint" hidden>MEGA-PRESS fits use LCModel.</p>
+          </div>
           <label class="nd-check"><input id="waterScaling" type="checkbox" checked disabled /> Scale to the water reference</label>
           <details class="nd-sidebar-section" id="preprocessingSettings">
             <summary class="nd-section-title">Preprocessing (FID-A)</summary>
@@ -133,27 +143,68 @@
             </div>
           </details>
           <details class="nd-sidebar-section" id="fitSettings">
-            <summary class="nd-section-title">LCModel settings</summary>
+            <summary class="nd-section-title">Fitting settings</summary>
             <div class="nd-section-content">
-              <div class="nd-field" id="mmModelField" hidden>
-                <label for="mmModel">Macromolecule model
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the macromolecule model">i<span class="nd-info-tooltip">GABA editing also edits a macromolecule signal at 3.0 ppm (MM3co). Co-edited MM fits it as a 14 Hz Gaussian tied to the 0.915 ppm macromolecule peak (Zöllner et al. 2022), from 4.2 to 0.5 ppm without 1.2-1.95 ppm (as Osprey), and reports GABA, MM3co and their sum GABA+. The split rests on that model; GABA+ does not. None is LCModel's mega-press-3 analysis as before: 4.2 to 1.95 ppm, and GABA there is GABA+. Macromolecule-suppressed basis sets always use none.</span></span>
+              <div id="lcmodelOnlySettings">
+                <div class="nd-field" id="mmModelField" hidden>
+                  <label for="mmModel">Macromolecule model
+                    <span class="nd-info-icon" tabindex="0" aria-label="About the macromolecule model">i<span class="nd-info-tooltip">GABA editing also edits a macromolecule signal at 3.0 ppm (MM3co). Co-edited MM fits it as a 14 Hz Gaussian tied to the 0.915 ppm macromolecule peak (Zöllner et al. 2022), from 4.2 to 0.5 ppm without 1.2-1.95 ppm (as Osprey), and reports GABA, MM3co and their sum GABA+. The split rests on that model; GABA+ does not. None is LCModel's mega-press-3 analysis as before: 4.2 to 1.95 ppm, and GABA there is GABA+. Macromolecule-suppressed basis sets always use none.</span></span>
+                  </label>
+                  <select id="mmModel">
+                    <option value="co-edited">Co-edited MM: GABA, MM3co, GABA+</option>
+                    <option value="none">None: GABA+ only, as before</option>
+                  </select>
+                  <p class="nd-hint" id="mmModelHint" hidden>MM-suppressed basis: no co-edited MM to model.</p>
+                </div>
+                <div class="nd-field">
+                  <label for="lineBroadening">Line-broadening prior
+                    <span class="nd-info-icon" tabindex="0" aria-label="About the line-broadening prior">i<span class="nd-info-tooltip">The included basis sets have 1.5 Hz lines, narrower than in vivo. With LCModel's defaults (DESDT2 0.4, RFWBAS 10) the fit cannot follow the broadened line tails and the reference singlet is integrated over too narrow a window, so water-scaled concentrations come out 8-15 % low: below synthetic data of known concentration, and below spant's ABfit with the same basis on the same files. Widened (DESDT2 2, RFWBAS 80) recovers the synthetic concentrations and agrees with spant within about 5 %. Ratios change less. MEGA-PRESS difference fits always keep LCModel's values: there the widened prior moved GABA+/NAA by up to 30 % without validation. Choose LCModel defaults to compare with other LCModel analyses.</span></span>
+                  </label>
+                  <select id="lineBroadening">
+                    <option value="widened">Widened (default)</option>
+                    <option value="lcmodel">LCModel defaults</option>
+                  </select>
+                  <p class="nd-hint" id="lineBroadeningHint" hidden>MEGA-PRESS fits keep LCModel's values.</p>
+                </div>
+                <label class="nd-check" id="simulateMmField"><input id="simulateMm" type="checkbox" checked /> Simulate macromolecules (LCModel)
+                  <span class="nd-info-icon" tabindex="0" aria-label="About simulated macromolecules">i<span class="nd-info-tooltip">Uncheck (nsimul=0) for unedited fits when your custom .BASIS file already includes an empirically measured metabolite-nulled macromolecule spectrum, common in 7 T short-TE STEAM fMRS.</span></span>
                 </label>
-                <select id="mmModel">
-                  <option value="co-edited">Co-edited MM: GABA, MM3co, GABA+</option>
-                  <option value="none">None: GABA+ only, as before</option>
-                </select>
-                <p class="nd-hint" id="mmModelHint" hidden>MM-suppressed basis: no co-edited MM to model.</p>
+                <div class="nd-field" id="baselineStiffnessField">
+                  <label for="baselineStiffness">Baseline stiffness <small>dkntmn</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About baseline stiffness">i<span class="nd-info-tooltip">LCModel spline knot spacing (dkntmn, ppm) for unedited fits. Larger values stiffen the baseline so it does not absorb small functional metabolite changes; LCModel clamps dkntmn to the fit range. Leave empty for LCModel's default.</span></span>
+                  </label>
+                  <input id="baselineStiffness" type="number" min="0.05" max="10" step="0.05" placeholder="LCModel default" />
+                </div>
               </div>
-              <div class="nd-field">
-                <label for="lineBroadening">Line-broadening prior
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the line-broadening prior">i<span class="nd-info-tooltip">The included basis sets have 1.5 Hz lines, narrower than in vivo. With LCModel's defaults (DESDT2 0.4, RFWBAS 10) the fit cannot follow the broadened line tails and the reference singlet is integrated over too narrow a window, so water-scaled concentrations come out 8-15 % low: below synthetic data of known concentration, and below spant's ABfit with the same basis on the same files. Widened (DESDT2 2, RFWBAS 80) recovers the synthetic concentrations and agrees with spant within about 5 %. Ratios change less. MEGA-PRESS difference fits always keep LCModel's values: there the widened prior moved GABA+/NAA by up to 30 % without validation. Choose LCModel defaults to compare with other LCModel analyses.</span></span>
+              <div id="questOnlySettings" hidden>
+                <div class="nd-field">
+                  <label for="questBackground">Background model
+                    <span class="nd-info-icon" tabindex="0" aria-label="About QUEST background handling">i<span class="nd-info-tooltip">Subtract-QUEST fits metabolites on the late FID after the initial macromolecule truncation window, estimates the fast-decaying background from the early residual via HSVD, subtracts it, and refits the full FID. Choose None for phantoms or custom basis sets that include macromolecules.</span></span>
+                  </label>
+                  <select id="questBackground">
+                    <option value="subtract">Subtract-QUEST (default)</option>
+                    <option value="none">None (no background)</option>
+                  </select>
+                </div>
+                <div class="nd-field" id="questTruncationField">
+                  <label for="questTruncationMs">Truncation window <small>ms</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About Subtract-QUEST truncation">i<span class="nd-info-tooltip">Initial FID duration (ms) excluded in stage 1 of Subtract-QUEST while fast-decaying macromolecule signals dominate. Default 25 ms.</span></span>
+                  </label>
+                  <input id="questTruncationMs" type="number" min="0" max="80" step="1" value="25" />
+                </div>
+                <label class="nd-check"><input id="questRemoveWater" type="checkbox" checked /> Remove residual water (HLSVD)
+                  <span class="nd-info-icon" tabindex="0" aria-label="About HLSVD water removal">i<span class="nd-info-tooltip">Removes residual water components around 4.65 ppm in the time domain using Hankel-Lanczos SVD before QUEST fitting.</span></span>
                 </label>
-                <select id="lineBroadening">
-                  <option value="widened">Widened (default)</option>
-                  <option value="lcmodel">LCModel defaults</option>
-                </select>
-                <p class="nd-hint" id="lineBroadeningHint" hidden>MEGA-PRESS fits keep LCModel's values.</p>
+                <div class="nd-row">
+                  <div class="nd-field">
+                    <label for="questMaxShiftPpm">Max shift <small>ppm</small></label>
+                    <input id="questMaxShiftPpm" type="number" min="0" max="0.1" step="0.01" value="0.05" />
+                  </div>
+                  <div class="nd-field">
+                    <label for="questMaxDampHz">Max damp <small>Hz</small></label>
+                    <input id="questMaxDampHz" type="number" min="0" max="15" step="1" value="5" />
+                  </div>
+                </div>
               </div>
               <div class="nd-row">
                 <div class="nd-field">
@@ -166,14 +217,36 @@
                 </div>
               </div>
               <label class="nd-check"><input id="ecc" type="checkbox" checked /> Eddy-current correction with the water reference</label>
-              <label class="nd-check" id="simulateMmField"><input id="simulateMm" type="checkbox" checked /> Simulate macromolecules (LCModel)
-                <span class="nd-info-icon" tabindex="0" aria-label="About simulated macromolecules">i<span class="nd-info-tooltip">Uncheck (nsimul=0) for unedited fits when your custom .BASIS file already includes an empirically measured metabolite-nulled macromolecule spectrum, common in 7 T short-TE STEAM fMRS.</span></span>
-              </label>
-              <div class="nd-field" id="baselineStiffnessField">
-                <label for="baselineStiffness">Baseline stiffness <small>dkntmn</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About baseline stiffness">i<span class="nd-info-tooltip">LCModel spline knot spacing (dkntmn, ppm) for unedited fits. Larger values stiffen the baseline so it does not absorb small functional metabolite changes; LCModel clamps dkntmn to the fit range. Leave empty for LCModel's default.</span></span>
+              <div class="nd-field">
+                <label for="errorBudget">Error propagation
+                  <span class="nd-info-icon" tabindex="0" aria-label="About pipeline error propagation">i<span class="nd-info-tooltip">Decompose how much uncertainty each pipeline step adds to the final metabolite concentration. Analytic propagates CRLB, water scaling, voxel placement (on T1 tissue maps), and relaxation constants. Full adds a paired delete-group transient jackknife for FID-A preprocessing and discrete method sensitivities.</span></span>
                 </label>
-                <input id="baselineStiffness" type="number" min="0.05" max="10" step="0.05" placeholder="LCModel default" />
+                <select id="errorBudget">
+                  <option value="off">Off (default)</option>
+                  <option value="analytic">Analytic (fast)</option>
+                  <option value="full">Full (with transient jackknife)</option>
+                </select>
+              </div>
+              <div class="nd-field" id="placementSdField" hidden>
+                <label for="placementSdMm">Placement SD <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About placement SD">i<span class="nd-info-tooltip">Assumed 1-sigma voxel placement / coregistration uncertainty along RL, AP and SI (mm) when propagating MindMap tissue-fraction sensitivity.</span></span>
+                </label>
+                <input id="placementSdMm" type="number" min="0" max="10" step="0.5" value="1" />
+              </div>
+            </div>
+          </details>
+          <details class="nd-sidebar-section" id="mrsiSection" hidden>
+            <summary class="nd-section-title">MRSI / CSI grid</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="mrsiHamming" type="checkbox" /> Spatial Hamming filter
+                <span class="nd-info-icon" tabindex="0" aria-label="About spatial Hamming filtering">i<span class="nd-info-tooltip">Optional separable k-space Hamming apodization across spatial axes (DC-preserving). Off by default so pre-filtered scanner reconstructions are not double-filtered.</span></span>
+              </label>
+              <label class="nd-check"><input id="mrsiExcludeLipids" type="checkbox" /> Exclude lipid-contaminated voxels</label>
+              <div class="nd-field">
+                <label for="mrsiSnrThreshold">Min SNR
+                  <span class="nd-info-icon" tabindex="0" aria-label="About MRSI SNR mask">i<span class="nd-info-tooltip">Minimum metabolite-band (1.8–3.4 ppm) SNR for auto-masking. Leave empty for adaptive P95 threshold (or header VOI when present).</span></span>
+                </label>
+                <input id="mrsiSnrThreshold" type="number" min="0" max="500" step="1" placeholder="Auto (P95)" />
               </div>
             </div>
           </details>
@@ -251,6 +324,8 @@
         <div id="plot" class="lcm-plot-host" tabindex="-1" aria-live="polite"></div>
         <div id="groupView" class="lcm-group-host" hidden></div>
         <div id="fmrsView" class="lcm-group-host" hidden></div>
+        <div id="budgetView" class="lcm-group-host" hidden></div>
+        <div id="mrsiView" class="lcm-group-host" hidden></div>
         <canvas id="t1Canvas" aria-label="T1 image with the spectroscopy voxel" hidden></canvas>
         <p id="emptyState" class="nd-viewer-empty">Choose an example or drop spectroscopy data to begin.</p>
         <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
@@ -267,9 +342,10 @@
     </footer>
 
     <template id="aboutContent">
-      <p>This app quantifies metabolites in single-voxel MR spectroscopy data, in the browser. Raw data are preprocessed with FID-A's automatic pipelines and fitted with LCModel. Both run as Rust ports compiled to WebAssembly.</p>
-      <p><strong>Preprocessing.</strong> FID-A combines the receiver channels, removes bad averages, corrects frequency and phase drift by spectral registration, and averages. For SPECIAL it also aligns and combines the ISIS subspectra. It then phases and references the spectrum to creatine and the water reference to 4.65 ppm. Multi-coil, unedited GE data in the PRESS pipeline, from P-files or NIfTI-MRS, follow FID-A's GE script, which phases on the residual water. In room-temperature phantoms water sits near 4.8 ppm, so FID-A's creatine search can lock onto choline; LCModel's own referencing corrects this and reports it as the data shift. These are FID-A's <code>run_pressproc_auto</code> and <code>run_specialproc_auto</code>, with fixed values where FID-A draws random registration windows, so the result is reproducible. The port agrees with FID-A run in GNU Octave to within 10<sup>-5</sup> Hz in the drift estimates and 10<sup>-8</sup> in the final spectra. Data that arrive coil-combined (RDA, DICOM, NIfTI-MRS) are aligned and averaged only. LCModel .RAW files go to LCModel unchanged.</p>
-      <p><strong>Fitting.</strong> LCModel 6.3-1N was translated from Stephen Provencher's Fortran subprogram by subprogram, keeping its precision and order of operations. On LCModel's own test case, the port's .TABLE and .COORD outputs are identical to those of the Fortran compiled with gfortran. Concentrations are scaled to the unsuppressed water reference when there is one (LCModel's WCONC and ATTH2O defaults); without water they are in arbitrary units, and the ratios to creatine are the useful numbers. %SD is LCModel's Cramér-Rao estimate; values above about 20% are unreliable.</p>
+      <p>This app quantifies metabolites in single-voxel MR spectroscopy data, in the browser. Raw data are preprocessed with FID-A's automatic pipelines and fitted either in the frequency domain with LCModel or in the time domain with QUEST (modeled on jMRUI's QUEST/AQSES). All modules run as Rust code compiled to WebAssembly.</p>
+      <p><strong>Preprocessing.</strong> FID-A combines the receiver channels, removes bad averages, corrects frequency and phase drift by spectral registration, and averages. For SPECIAL it also aligns and combines the ISIS subspectra. It then phases and references the spectrum to creatine and the water reference to 4.65 ppm. Multi-coil, unedited GE data in the PRESS pipeline, from P-files or NIfTI-MRS, follow FID-A's GE script, which phases on the residual water. In room-temperature phantoms water sits near 4.8 ppm, so FID-A's creatine search can lock onto choline; LCModel's own referencing corrects this and reports it as the data shift. These are FID-A's <code>run_pressproc_auto</code> and <code>run_specialproc_auto</code>, with fixed values where FID-A draws random registration windows, so the result is reproducible. The port agrees with FID-A run in GNU Octave to within 10<sup>-5</sup> Hz in the drift estimates and 10<sup>-8</sup> in the final spectra. Data that arrive coil-combined (RDA, DICOM, NIfTI-MRS) are aligned and averaged only. Bruker ParaVision directories (raw folders or <code>.zip</code> archives) pair the metabolite and water scans automatically. LCModel .RAW files go to the fitter unchanged.</p>
+      <p><strong>Frequency-domain fitting (LCModel).</strong> LCModel 6.3-1N was translated from Stephen Provencher's Fortran subprogram by subprogram, keeping its precision and order of operations. On LCModel's own test case, the port's .TABLE and .COORD outputs are identical to those of the Fortran compiled with gfortran. Concentrations are scaled to the unsuppressed water reference when there is one (LCModel's WCONC and ATTH2O defaults); without water they are in arbitrary units, and the ratios to creatine are the useful numbers. %SD is LCModel's Cramér-Rao estimate; values above about 20% are unreliable.</p>
+      <p><strong>Time-domain fitting (QUEST).</strong> Modeled on jMRUI's QUEST (Ratiney et al. 2004, 2005) with AQSES-style frequency-selective weighting (Poullet et al. 2007), the time-domain solver fits the same <code>.BASIS</code> library directly to the complex FID using variable projection (bounded Levenberg–Marquardt over global phase, shift, Voigt damping and bounded per-metabolite shift/damping deviations, with non-negative least-squares amplitudes). Optional Klose eddy-current correction, HLSVD residual-water removal, and Subtract-QUEST HSVD background estimation handle water and fast-decaying macromolecules. Uncertainties (%SD) come from the Fisher information matrix, and water scaling uses LCModel's constants so Gasparovic tissue correction applies unchanged. This is an independent Rust implementation validated against synthetic truth, Monte Carlo CRLB coverage and LCModel on real scans; numerical parity with jMRUI's proprietary binary is not claimed. MEGA-PRESS difference fits stay LCModel-only.</p>
       <p><strong>Line-broadening prior.</strong> The included basis sets have 1.5 Hz lines, narrower than in vivo. With LCModel's default priors (DESDT2 0.4, RFWBAS 10) the fit cannot follow the broadened line tails and the reference singlet is integrated over too narrow a window, so water-scaled concentrations come out 8-15 % low: 13 % below the known concentrations of synthetic spectra, and below spant's ABfit with the same basis on the same files. The app therefore widens the prior (DESDT2 2, RFWBAS 80), which recovers the synthetic concentrations to 1 % and agrees with spant within about 5 %. It applies with or without a water reference, so ratios and concentrations come from the same fit; ratios move by a few percent. MEGA-PRESS difference fits keep LCModel's values, because there the widened prior changed GABA+ by up to 30 % with nothing to validate it. "LCModel defaults" in the LCModel settings restores LCModel's own priors, to compare with other LCModel analyses.</p>
       <p><strong>Basis sets.</strong> The included basis sets were simulated with FID-A for 20 metabolites. LCModel adds macromolecules and lipids itself. Most use ideal (instantaneous) pulses. Sets marked "shaped pulses" use real refocusing pulse shapes across the voxel (FID-A's sample Mao refocusing pulse for PRESS, its HS2 adiabatic pulse for semi-LASER), which reproduce J-evolution during the pulses and the chemical-shift displacement of the slices; the app prefers them to the ideal set with the same parameters. Choose the set that matches the data's field strength, sequence and echo time, or supply your own .BASIS file. The pulses are FID-A's examples, not a particular scanner's.</p>
       <p><strong>MEGA-PRESS.</strong> GABA-edited data go through FID-A's <code>run_megapressproc_auto</code>: coil combination, removal of bad averages, drift correction per subspectrum and alignment of edit-ON to edit-OFF. LCModel then fits the difference spectrum with its MEGA-PRESS analysis (<code>sptype='mega-press-3'</code>, no baseline, scaled to NAA) and a difference basis set, simulated with FID-A's shaped editing and refocusing pulses at the voxel centre: real editing pulses nearly erase the NAA singlet in the edit-ON scan, which instantaneous pulses cannot reproduce. Sets exist for TE 68 ms (14 ms editing pulses) and TE 80 ms (20 ms), and for macromolecule-suppressed editing (TE 80 ms, edit-OFF at 1.5 ppm). Ratios are to NAA+NAAG; the edit-OFF spectrum is a separate download. GE and Philips files do not record editing or which transient is edit-ON, so the app compares alternate transients, as Osprey does. Data that the scanner averaged in edit-ON/OFF pairs cannot be separated.</p>
@@ -278,6 +354,8 @@
       <p><strong>Reports.</strong> This port does not draw LCModel's PostScript page. Instead each fit has a printable HTML report with the same information: the fit with its baseline and residual, the concentration table with %SD above 20% marked, LCModel's diagnostics and fit quality, the data's header, FID-A's preprocessing summary, the basis set with its checksum, the fit settings, the tissue correction and its inputs when one was applied, the control file and the versions used. Open it and print it to PDF from the browser.</p>
       <p><strong>Tissue correction.</strong> LCModel scales to the water reference as if the voxel were pure white matter (WCONC 35880 mM; ATTH2O 0.7 for standard fits and 0.43 for MEGA-PRESS difference fits). With a T1 image from the same session, the app segments it in the browser with MindMap's partial-volume grey matter, white matter and CSF maps (brainchop, on WebGPU, WebGL2 or CPU), places the voxel from the spectroscopy header (spec2nii's conventions for Siemens, GE, Philips and NIfTI-MRS), and samples the oblique voxel box on the T1 grid. MindMap's CSF map holds the ventricles only, so the part of the voxel no map labels (sulcal and interhemispheric CSF) counts as CSF. The Voxel view shows the box on the T1: check it covers the region you planned. Concentrations are then corrected as in Gasparovic et al. 2006, in mmol per kg tissue water, with Osprey's constants: tissue water contents of 0.78, 0.65 and 0.97, water T1 and T2 per tissue and metabolite T1 and T2 from the literature at 3 T and 7 T. For GABA-edited data, GABA, GABA+ and Glx are also given with Harris et al.'s alpha correction (alpha 0.5). In a group, a loaded T1 is taken to be the session's and each dataset's own voxel is measured on it; typed fractions correct only the dataset on display. Fractions from another tool can be typed in. Bruker and .RAW files do not carry the voxel position here.</p>
       <p><strong>Functional MRS (fMRS).</strong> Unaveraged multi-transient unedited scans can be analysed over time in the Functional MRS section. FID-A combines channels (sharing a single compatible water reference such as a Siemens <code>OnlyRFoff</code> scan across runs or windows), removes bad averages while tracking original transient indices and timestamps, corrects frequency and phase drift, and applies one global phase and chemical-shift reference from the high-SNR grand mean so low-SNR windows remain coherent. Transients are binned into sliding/fixed windows, contiguous event blocks, or condition-pooled spectra from a BIDS <code>events.tsv</code> or CSV schedule, with optional BOLD linewidth matching (exponential line broadening to equalise linewidths across bins before LCModel fitting). LCModel settings also expose <code>nsimul=0</code> (for custom basis sets carrying an empirically measured macromolecule spectrum) and spline baseline stiffness (<code>dkntmn</code>). The Time course view plots metabolite trajectories, QC trajectories (linewidth, S/N, tNAA/tCr), per-transient drift and bad averages, windowed temporal GLM contrasts (controlling for drift and linewidth, excluding QC-FAIL windows), and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024) with BOLD linewidth and frequency-shift derivative terms and Newey-West HAC standard errors conditional on the grand-mean templates.</p>
+      <p><strong>MRSI / Chemical Shift Imaging (CSI).</strong> Multi-voxel NIfTI-MRS (NIfTI-1 and NIfTI-2) and Siemens RDA CSI grids are detected automatically, auto-masked by header VOI or metabolite-band SNR (with optional spatial k-space Hamming filtering and lipid exclusion), and quantified across voxels in parallel Web Workers using cached QUEST or LCModel. Note that spatial k-space Hamming filtering is circular, so bright subcutaneous lipids near one edge of the FOV can wrap to the opposite edge. The MRSI Map view displays interactive metabolite, ratio, %SD and QC heatmaps with click-to-inspect voxel spectra and tables, and exports NIfTI-1 (<code>.nii.gz</code>) maps preserving the grid affine, a per-voxel CSV, and a printable HTML report.</p>
+      <p><strong>Pipeline error propagation.</strong> When enabled in Fitting settings, the app decomposes end-to-end uncertainty across pipeline steps: preprocessing via a paired delete-group transient jackknife (full minus frozen pipeline so spectral thermal noise is never double-counted, in Full mode), spectral fitting CRLB, water-reference amplitude Fisher CRLB, oblique voxel-box placement shifts on MindMap tissue maps (preserving the simplex constraint), and analytical Gasparovic/Harris Jacobians for water-content and relaxation constants (with literature CVs), plus a diagnostic Klose ECC phase-noise estimate (reported separately so post-ECC fit noise is not double-counted). Discrete method choices (GM-only vs WM-only metabolite relaxation, QUEST truncation window, LCModel line-broadening prior) are reported separately as signed percent sensitivities rather than added to quadrature variance.</p>
       <p>Research use only.</p>
     </template>
     <template id="privacyContent"><p>Spectroscopy files are processed in this browser and are never uploaded. Basis sets and examples are downloaded from Hugging Face at a pinned revision and verified by checksum.</p></template>

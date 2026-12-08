@@ -1,11 +1,12 @@
 # @neurodesk/lcmodel
 
-LCModel (`exes/lcmodel`) and FID-A (`exes/fida`) compiled to one WebAssembly
-module with a plain C ABI (`wasm/src/lib.rs`), its JavaScript glue
-(`src/wasm.js`), the fit workflow the LCModel web app and the `lcmodel`
-command line share (`src/pipeline.js`), and the command line itself. The built
-`src/lcmodel.wasm` is committed; after changing either crate or `wasm/src`, run
-`make wasm` and `make test`.
+LCModel (`exes/lcmodel`), FID-A (`exes/fida`) and time-domain QUEST
+(`exes/tdfit`) compiled to one WebAssembly module with a plain C ABI
+(`wasm/src/lib.rs`), its JavaScript glue (`src/wasm.js`), the fit workflow the
+MR-spectroscopy web app and the `lcmodel` command line share
+(`src/pipeline.js`), and the command line itself. The built `src/lcmodel.wasm`
+is committed; after changing any crate or `wasm/src`, run `make wasm` and
+`make test`.
 
 ```js
 import { loadLcmodel } from "@neurodesk/lcmodel";
@@ -36,9 +37,9 @@ same WebAssembly module. It needs no browser or MATLAB.
 
 ### Install
 
-Download the release for your platform from the LCModel app's Standalone
+Download the release for your platform from the MR-spectroscopy app's Standalone
 dialog: Linux x64, Windows x64 or macOS on Apple silicon. Each contains a
-private Node.js runtime and all 25 library basis sets, so it runs offline from
+private Node.js runtime and all 27 library basis sets, so it runs offline from
 the first use.
 
 On Linux, extract the archive and keep the directory intact:
@@ -92,6 +93,9 @@ synthetic DICOM coverage;
 the requesting site's private data has not been tested.
 
 The options are the app's automation parameters for `fit`, in kebab case:
+`--fit-method lcmodel|quest`, `--quest-background subtract|none`,
+`--quest-truncation-ms N`, `--[no-]quest-remove-water`,
+`--quest-max-shift-ppm N`, `--quest-max-damp-hz N`,
 `--basis-set ID` (default `auto`, the recommendation), `--[no-]edited`,
 `--macromolecule-model co-edited|none`, `--line-broadening widened|lcmodel`,
 `--[no-]remove-bad-averages`, `--bad-average-sd N`, `--[no-]drift-correction`,

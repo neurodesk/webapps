@@ -2485,7 +2485,7 @@ test('only the packages every app is built from are reached by most apps', async
 test('removing lint reason edges preserves the diffusion and Node driver consumers', async () => {
   const workspace = await graph;
   const registry = await loadAppsRegistry();
-  const diffusion = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hmc', 'n4', 'noddi', 'sdc'];
+  const diffusion = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hippunfold', 'hmc', 'n4', 'noddi', 'sdc'];
   const cases = [
     ...[
       'packages/hmc/src/pool.js',
@@ -2501,7 +2501,7 @@ test('removing lint reason edges preserves the diffusion and Node driver consume
     ['packages/ants-denoise/src/index.js', ['ants-denoise', ...diffusion]],
     ['packages/node-drivers/src/niimath.js', [
       ...diffusion,
-      'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
+      'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
       'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'syncro', 'tumour-report',
     ]],
   ];

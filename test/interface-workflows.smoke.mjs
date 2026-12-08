@@ -1581,6 +1581,22 @@ try {
     await expect(page.locator('#resultList')).toContainText('Corrected PET (IY)');
     await expect(page.locator('#resultList')).toContainText('Regional uptake (CSV)');
   });
+  await check('aria-report', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#cmbThreshold')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#cmbThreshold').fill('0.45');
+    await advanced.tap();
+    await expect(page.locator('#cmbThreshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#cmbThreshold')).toHaveValue('0.45');
+    await page.getByLabel('Input', { exact: true }).selectOption('real-flair-wmh');
+    await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
+    await expect(page.locator('#modeHint')).toContainText('Single-scan FLAIR');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');
