@@ -1,0 +1,188 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildModel } from "../src/models.js";
+import { emptyInputs, missingInputs, sameScientificInputs } from "../src/inputs.js";
+import {
+  describeSeedSource,
+  describeVertexHrf,
+  hasVertexHrfRows,
+  reconcileSeedMapping,
+  safeVertexHrfModelName,
+  seedMappingProblems,
+  snapshotFromResult,
+} from "../src/seeds.js";
+import { runAnalysis } from "../src/pool.js";
+import { buildSeedMatrix, extractVertexHrfMaps, hrf, predictTimecourse, prfProfile, readApertures, readLossless, VERTEX_HRF_PARAMS } from "@neurodesk/samsrf/node";
+import * as engine from "../src/engine.js";
+import { giftiRun, matFile } from "../../../packages/samsrf/test/fixtures.js";
+
+function fakeWorker() {
+  let job = null;
+  const worker = {
+    terminated: false,
+    terminate() { this.terminated = true; },
+    postMessage(message) {
+      queueMicrotask(async () => {
+        const send = (data) => !worker.terminated && worker.onmessage({ data });
+        try {
+          let value;
+          if (message.type === "prepare") value = job = await engine.createJob(message.inputs);
+          if (message.type === "job") job = message.job;
+          if (message.type === "run") value = await engine.runShard(job, message.start, message.end, (done) => send({ type: "progress", done }));
+          if (message.type === "merge") value = await engine.mergeShards(job, message.shards);
+          send({ type: "done", value });
+        } catch (error) {
+          send({ type: "error", message: error.message });
+        }
+      });
+    },
+  };
+  return worker;
+}
+
+test("snapshotFromResult decouples last-completed results from later mutations and detects HRF rows", () => {
+  const data = Float64Array.of(0.8, 0.9, 1.0, -1.0, 6.0, 5.5, 16.0, 15.0, 1.0, 1.1, 1.0, 1.2, 6.0, 5.0);
+  const snap = snapshotFromResult({
+    outName: "lh_pRF_Gaussian_Hrf",
+    space: "surface",
+    hemisphere: "lh",
+    nvertLh: null,
+    vertexCount: 2,
+    mapsPrecision: "float64",
+    merged: {
+      maps: { values: ["R^2", "x0", "RLat", "ULat", "RDisp", "UDisp", "AmpRat"], vertices: 2, data },
+      imaginary: null,
+    },
+  });
+  assert.equal(snap.label, "lh_pRF_Gaussian_Hrf");
+  assert.equal(hasVertexHrfRows(snap), true);
+  data[0] = 0;
+  assert.equal(snap.maps.get("R^2")[0], 0.8, "snapshot keeps an independent copy");
+  assert.equal(safeVertexHrfModelName("hrf_custom"), "maps_hrf_custom");
+  assert.equal(safeVertexHrfModelName("Inf"), "vertex_hrf");
+  assert.equal(safeVertexHrfModelName("Infinity"), "vertex_hrf");
+  assert.equal(safeVertexHrfModelName("lh_pRF_Hrf"), "lh_pRF_Hrf");
+  assert.ok(describeSeedSource(snap).length <= 90);
+  assert.ok(describeVertexHrf(extractVertexHrfMaps(snap)).length <= 90);
+});
+
+test("reconcileSeedMapping and missingInputs gate complex models and Coarse_Fit_Only cleanly", () => {
+  const dog = buildModel("dog");
+  const prior = {
+    label: "lh_pRF_Gaussian",
+    space: "surface",
+    hemisphere: "lh",
+    nvertLh: null,
+    vertices: 4,
+    values: ["R^2", "x0", "y0", "Sigma"],
+    data: new Float64Array(16),
+    maps: new Map([
+      ["R^2", Float64Array.of(0.8, 0.9, 0.7, 0)],
+      ["x0", Float64Array.of(1, 2, 3, 0)],
+      ["y0", Float64Array.of(-1, 0, 1, 0)],
+      ["Sigma", Float64Array.of(1.5, 2.0, 1.2, 0)],
+    ]),
+  };
+  const mapping = reconcileSeedMapping(dog, prior, {}, new Map());
+  assert.deepEqual(mapping.Surround, { mode: "source", source: "Sigma", scale: 2 });
+  assert.deepEqual(mapping.Delta, { mode: "unset" });
+  assert.deepEqual(seedMappingProblems(dog, prior, mapping), ["seed values for Delta"]);
+
+  const baseInputs = {
+    ...emptyInputs(),
+    runs: [{ name: "lh_run.gii" }],
+    apertures: { name: "aps.mat" },
+    seedSource: prior,
+    seedMapping: mapping,
+  };
+  assert.deepEqual(missingInputs("prf", dog, baseInputs), ["seed values for Delta"]);
+
+  const readyMapping = { ...mapping, Delta: { mode: "constant", value: 0.5 } };
+  const readyInputs = { ...baseInputs, seedMapping: readyMapping };
+  assert.deepEqual(missingInputs("prf", dog, readyInputs), []);
+  assert.deepEqual(
+    missingInputs("prf", { ...dog, Coarse_Fit_Only: true }, readyInputs),
+    ["Coarse fit only turned off (cannot combine with fine-fit seeds)"],
+  );
+  assert.equal(sameScientificInputs(baseInputs, readyInputs, "prf", dog), false);
+});
+
+test("engine pool runs seeded fine fit and vertex-wise HRF and persists lossless v2", async () => {
+  const volumes = 60;
+  const pixel = (p) => Float64Array.from({ length: volumes }, (_, n) => Number((n + 3 * p) % 8 < 2));
+  const frames = Array.from({ length: volumes }, (_, n) => [0, 1, 2, 3].map((p) => pixel(p)[n])).flat();
+  const apMat = matFile({ ApFrm: { dims: [2, 2, volumes], data: frames } });
+  const ap = readApertures(apMat, "mat");
+  const xy = ap.scaledXy(1);
+  const p0 = [5.0, 14.0, 1.0, 1.0, 5.0];
+  const p1 = [7.5, 17.5, 1.3, 1.2, 7.0];
+  const c0 = hrf.convolve(predictTimecourse(prfProfile("prf_gaussian_rf", [-0.5, 0.5, 0.5], xy), ap), hrf.doublegamma(1, p0));
+  const c1 = hrf.convolve(predictTimecourse(prfProfile("prf_gaussian_rf", [0.5, -0.5, 0.6], xy), ap), hrf.doublegamma(1, p1));
+  ap.free();
+
+  const runFile = { name: "lh_run.gii", bytes: new Uint8Array(giftiRun([Array.from(c0), Array.from(c1)])) };
+  const apFile = { name: "aps.mat", bytes: new Uint8Array(apMat) };
+  const vertexHrf = {
+    values: [...VERTEX_HRF_PARAMS],
+    vertices: 2,
+    label: "lh_hrf_fits",
+    space: "surface",
+    hemisphere: "lh",
+    nvertLh: null,
+    volume: null,
+    sources: ["lh_hrf_fits"],
+    data: Float64Array.from([p0[0], p1[0], p0[1], p1[1], p0[2], p1[2], p0[3], p1[3], p0[4], p1[4]]),
+  };
+  const model = {
+    ...buildModel("example-gaussian"),
+    Name: "SeededHrf",
+    Hrf: "lh_hrf_fits",
+    TR: 1,
+    Scaling_Factor: 1,
+    Polar_Search_Space: false,
+    Param1: [-0.5, 0.5],
+    Param2: [-0.5, 0.5],
+    Param3: [0.5],
+    Fine_Fit_Threshold: 0.01,
+  };
+  const seedSource = {
+    label: "lh_prior",
+    space: "surface",
+    hemisphere: "lh",
+    nvertLh: null,
+    vertices: 2,
+    values: ["R^2", "x0", "y0", "Sigma"],
+    data: Float64Array.of(0.9, 0.9, -0.45, 0.45, 0.45, -0.45, 0.5, 0.6),
+    maps: new Map([
+      ["R^2", Float64Array.of(0.9, 0.9)],
+      ["x0", Float64Array.of(-0.45, 0.45)],
+      ["y0", Float64Array.of(0.45, -0.45)],
+      ["Sigma", Float64Array.of(0.5, 0.6)],
+    ]),
+  };
+  const seedFineFit = buildSeedMatrix(model, seedSource, reconcileSeedMapping(model, seedSource));
+  const result = await runAnalysis({
+    analysis: "prf",
+    model,
+    runs: [runFile],
+    apertures: apFile,
+    roi: null,
+    surfaces: {},
+    template: null,
+    seed: null,
+    subjectHrf: null,
+    vertexHrf,
+    seedFineFit,
+    seedMeta: { source: seedSource.label, geometry: seedSource, provenance: { source: seedSource.label, rows: seedFineFit.values } },
+    normalise: false,
+    average: true,
+  }, { workers: 2, createWorker: fakeWorker });
+
+  const r2 = result.maps.find(({ name }) => name === "R^2").values;
+  assert.ok(r2[0] > 0.99 && r2[1] > 0.99, `expected near-1 R^2, got ${r2[0]}, ${r2[1]}`);
+  const lossless = readLossless(result.lossless.bytes);
+  assert.ok(lossless.vertexHrf, "lossless v2 stores vertexHrf");
+  assert.deepEqual(lossless.vertexHrf.values, [...VERTEX_HRF_PARAMS]);
+  assert.ok(result.seedFineFit);
+  assert.ok(result.vertexHrf);
+});

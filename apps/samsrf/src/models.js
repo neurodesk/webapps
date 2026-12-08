@@ -2,7 +2,8 @@
 // (Models/Json/*.json); presets reproduce the three example JSON files and the
 // standard models at commit 41ed1e96 (horizontal tuning follows the GUI .mod).
 import { arithmeticReference, exportConvention } from "@neurodesk/samsrf";
-import { isSubjectHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { isFitHrf, isSubjectHrf, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { safeVertexHrfModelName } from "./seeds.js";
 
 /** @typedef {'prf' | 'rc' | 'cf'} Analysis */
 
@@ -18,10 +19,13 @@ export const HRF_OPTIONS = Object.freeze([
   { value: "[]", label: "de Haas canonical", model: [] },
   { value: "1", label: "None", model: 1 },
   { value: "Inf", label: "Fitted with the pRF", model: "Inf" },
+  { value: "vertex", label: "Vertex-wise HRF maps", model: "vertex_hrf" },
 ]);
 
 export function hrfValue(hrf) {
+  if (isFitHrf(hrf)) return "Inf";
   if (isSubjectHrf(hrf)) return "subject";
+  if (isVertexHrf(hrf)) return "vertex";
   if (Array.isArray(hrf)) {
     if (hrf.length === 0) return "[]";
     if (hrf.length === 1 && (hrf[0] === 0 || hrf[0] === 1)) return String(hrf[0]);
@@ -242,7 +246,7 @@ export function setFineFit(model, algorithm, preset) {
 }
 
 /** Name the input files in the model the way SamSrf's JSON does (file stems, no extension). */
-export function withInputNames(model, analysis, { apertures, seed, template, subjectHrf }) {
+export function withInputNames(model, analysis, { apertures, seed, template, subjectHrf, vertexHrf }) {
   const next = { ...model };
   const stem = (file) => file?.name.replace(/\.(nii\.gz|nii|mat|gif|gii|label)$/i, "") ?? "";
   if (analysis === "cf") {
@@ -251,6 +255,7 @@ export function withInputNames(model, analysis, { apertures, seed, template, sub
   } else {
     next.Aperture_File = stem(apertures);
     if (subjectHrf && isSubjectHrf(next.Hrf)) next.Hrf = subjectHrfName(subjectHrf.name);
+    else if (vertexHrf && isVertexHrf(next.Hrf)) next.Hrf = safeVertexHrfModelName(vertexHrf.label);
   }
   return next;
 }

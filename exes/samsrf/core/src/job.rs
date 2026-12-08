@@ -252,11 +252,34 @@ impl Job {
                     Some(resolved) => resolved,
                     None => hrf::resolve(&prf.hrf, prf.tr)?,
                 };
+                if let ResolvedHrf::VertexWise(vh) = &resolved {
+                    if vh.vertices() != total_vertices {
+                        return Err(Error::Shape(format!("vertex-wise HRF maps have {} vertices, runs have {total_vertices}", vh.vertices())));
+                    }
+                }
                 if !prf.seed_fine_fit.is_empty() && seed_fine_fit.is_none() {
                     return Err(Error::Model(format!("Seed_Fine_Fit names {} but no seed maps were given", prf.seed_fine_fit)));
                 }
+                if prf.coarse_fit_only && seed_fine_fit.is_some() {
+                    return Err(Error::Model("No point running only coarse fit when seeding the fine fit!".into()));
+                }
                 if let Some(seed) = &seed_fine_fit {
-                    if seed.rows() != prf.param_names.len() + 1 || seed.vertices != total_vertices {
+                    if seed.vertices != total_vertices {
+                        return Err(Error::Shape(format!("Seed_Fine_Fit maps have {} vertices, runs have {total_vertices}", seed.vertices)));
+                    }
+                    let base = prf.param_names.len();
+                    let css = usize::from(prf.compressive_nonlinearity);
+                    let fit_hrf = matches!(resolved, ResolvedHrf::Fit);
+                    let fine = base + css + if fit_hrf { 5 } else { 0 };
+                    let seed_params = seed.rows().saturating_sub(1);
+                    let valid = seed.rows() >= 1
+                        && (seed_params == base
+                            || seed_params == fine
+                            || (prf.compressive_nonlinearity && fit_hrf && seed_params == base + 1));
+                    if !valid {
+                        if prf.compressive_nonlinearity && fit_hrf && seed_params == base + 5 {
+                            return Err(Error::Shape("Seed_Fine_Fit with CSS and fitted HRF requires an explicit Exponent row before the 5 HRF rows.".into()));
+                        }
                         return Err(Error::Shape("Seed_Fine_Fit maps must hold R^2 and one row per parameter for every vertex".into()));
                     }
                 }
@@ -268,6 +291,11 @@ impl Job {
                     Some(resolved) => resolved,
                     None => hrf::resolve(&rc.hrf, rc.tr)?,
                 };
+                if let ResolvedHrf::VertexWise(vh) = &resolved {
+                    if vh.vertices() != total_vertices {
+                        return Err(Error::Shape(format!("vertex-wise HRF maps have {} vertices, runs have {total_vertices}", vh.vertices())));
+                    }
+                }
                 Analysis::RevCorPrf(Box::new(revcor_prf::Prepared::new(rc, &apertures, &resolved, data.volumes)?))
             }
             Model::RevCorCf(cf) => {
@@ -345,20 +373,20 @@ impl Job {
         };
         for (i, position) in (start..end).enumerate() {
             let y = self.course(position);
+            let vertex = self.mver[position] as usize;
             let row: Vec<Complex64> = match &self.analysis {
                 Analysis::Prf(prepared) => {
                     let (pimg, rimg, prediction) = match &self.seed_fine_fit {
                         Some(seed) => {
-                            let vertex = self.mver[position] as usize;
                             let params: Vec<f64> = (1..seed.rows()).map(|r| seed.row(r)[vertex]).collect();
                             (params, seed.row(0)[vertex], None)
                         }
                         None => prepared.coarse_fit(y)?,
                     };
-                    prepared.fit_vertex(y, &pimg, rimg, prediction.as_deref())?
+                    prepared.fit_vertex_at(y, &pimg, rimg, prediction.as_deref(), vertex)?
                 }
                 Analysis::RevCorPrf(prepared) => {
-                    let (raw_row, profile) = prepared.reverse_correlate(y);
+                    let (raw_row, profile) = prepared.reverse_correlate_vertex(y, vertex);
                     for (r, value) in raw_row.iter().enumerate() {
                         raw[r * count + i] = *value;
                     }
@@ -500,5 +528,349 @@ mod tests {
         partial_rows[32..36].copy_from_slice(&1u32.to_le_bytes());
         partial_rows.truncate(partial_rows.len() - 8);
         assert!(Partial::from_bytes(&partial_rows).is_err(), "imaginary parts of some rows only");
+    }
+
+    fn tiny_apertures(volumes: usize) -> Apertures {
+        use crate::apertures::Frame;
+        let frames = (0..volumes)
+            .map(|t| {
+                let col = (t % 5) as u32;
+                if col < 4 {
+                    Frame { indices: vec![col * 4, col * 4 + 1, col * 4 + 2, col * 4 + 3], values: vec![1.0; 4] }
+                } else {
+                    Frame { indices: vec![], values: vec![] }
+                }
+            })
+            .collect();
+        let mut xy = Vec::with_capacity(16);
+        for c in 0..4 {
+            for r in 0..4 {
+                let x = -0.75 + 0.5 * c as f64;
+                let y = 0.75 - 0.5 * r as f64;
+                xy.push([x, y]);
+            }
+        }
+        Apertures { width: 4, height: 4, frames, xy, conditions: None }
+    }
+
+    fn synth_course(ap: &Apertures, params: &[f64], kernel: &[f64]) -> Vec<f64> {
+        let xy = ap.scaled_xy(1.0);
+        let func = crate::expr::AnonymousFunction::parse("@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)").unwrap();
+        let xy_val = fit_prf::xy_value(&xy);
+        let profile = func.evaluate(&[crate::expr::Value::column(params.to_vec()), xy_val]).unwrap();
+        let raw = crate::prf::predict_timecourse(&profile.data, ap);
+        hrf::convolve(&raw, kernel, 1).into_iter().map(|v| 10.0 * v + 1.0).collect()
+    }
+
+    #[test]
+    fn vertex_hrf_validation_and_zero_vertex_propagation() {
+        let no_hrf = Maps { values: vec!["R^2".into(), "x0".into()], vertices: 2, data: vec![0.5, 0.5, 0.1, 0.2] };
+        let err = hrf::VertexHrf::from_maps(no_hrf).unwrap_err();
+        assert!(err.to_string().contains("does not contain HRF fits!"), "{err}");
+
+        let missing = Maps { values: vec!["RLat".into(), "ULat".into()], vertices: 2, data: vec![6.0, 6.0, 16.0, 16.0] };
+        let err = hrf::VertexHrf::from_maps(missing).unwrap_err();
+        assert!(err.to_string().contains("RDisp"), "{err}");
+
+        let dup = Maps {
+            values: vec!["RLat".into(), "ULat".into(), "RDisp".into(), "UDisp".into(), "AmpRat".into(), "R/U".into()],
+            vertices: 1,
+            data: vec![6.0, 16.0, 1.0, 1.0, 6.0, 6.0],
+        };
+        assert!(hrf::VertexHrf::from_maps(dup).unwrap_err().to_string().contains("Duplicate"));
+
+        // Legacy R/U alias works; zero parameters produce NaN kernel identically to upstream samsrf_doublegamma.
+        let maps = Maps {
+            values: vec!["RLat".into(), "ULat".into(), "RDisp".into(), "UDisp".into(), "R/U".into()],
+            vertices: 2,
+            data: vec![6.0, 0.0, 16.0, 0.0, 1.0, 0.0, 1.0, 0.0, 6.0, 0.0],
+        };
+        let vh = hrf::VertexHrf::from_maps(maps).unwrap();
+        assert_eq!(vh.kernel_at(1.0, 0), hrf::spm_canonical(1.0));
+        assert!(vh.kernel_at(1.0, 1).iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn seeded_prf_and_vertex_wise_hrf_match_single_kernel_runs_and_validate_shapes() {
+        let ap = tiny_apertures(24);
+        let hrf_a = hrf::doublegamma(1.0, &[5.0, 14.0, 0.9, 1.1, 5.0]);
+        let hrf_b = hrf::doublegamma(1.0, &[7.5, 18.0, 1.2, 1.0, 7.0]);
+        let y0 = synth_course(&ap, &[0.25, 0.0, 0.4], &hrf_a);
+        let y1 = synth_course(&ap, &[-0.25, 0.1, 0.35], &hrf_b);
+        let y2 = vec![1.0; 24];
+        let mut courses = Vec::new();
+        courses.extend_from_slice(&y0);
+        courses.extend_from_slice(&y1);
+        courses.extend_from_slice(&y2);
+
+        let model_json = r#"{
+            "Name":"SeedVH","TR":1,"Scaling_Factor":1,"Hrf":"lh_hrf_fits","Aperture_File":"aps",
+            "Prf_Function":"@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
+            "Param_Names":["x0","y0","Sigma"],"Scaled_Param":[1,1,1],"Only_Positive":[0,0,1],
+            "Param1":[-0.4,0,0.4],"Param2":[-0.4,0,0.4],"Param3":[0.35],"Fine_Fit_Threshold":0.01
+        }"#;
+        let model = crate::model::parse_model_json(crate::model::AnalysisKind::Prf, model_json).unwrap();
+        let hrf_maps = Maps {
+            values: vec!["RLat".into(), "ULat".into(), "RDisp".into(), "UDisp".into(), "AmpRat".into()],
+            vertices: 3,
+            data: vec![
+                5.0, 7.5, 0.0,
+                14.0, 18.0, 0.0,
+                0.9, 1.2, 0.0,
+                1.1, 1.0, 0.0,
+                5.0, 7.0, 0.0,
+            ],
+        };
+        let vh = hrf::VertexHrf::from_maps(hrf_maps).unwrap();
+        let seed_maps = Maps {
+            values: vec!["R^2".into(), "x0".into(), "y0".into(), "Sigma".into()],
+            vertices: 3,
+            data: vec![
+                0.5, 0.5, 0.5,
+                0.2, -0.2, 0.0,
+                0.0, 0.1, 0.0,
+                0.35, 0.35, 0.35,
+            ],
+        };
+        let mut search_progress = 0usize;
+        let job = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: model.clone(),
+                apertures: Some(ap.clone()),
+                hrf: Some(ResolvedHrf::VertexWise(vh.clone())),
+                data: TimeSeries { volumes: 24, vertices: 3, data: courses.clone() },
+                kept: vec![0, 1, 2],
+                roi: Some(vec![2, 0, 1]),
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: Some(seed_maps.clone()),
+                total_vertices: 3,
+            },
+            &mut |_, _| search_progress += 1,
+        ).unwrap();
+        assert_eq!(search_progress, 0, "seeded job skips coarse search space");
+        let p0 = job.run(0, 1, &mut |_| {}).unwrap();
+        let p1 = job.run(1, 3, &mut |_| {}).unwrap();
+        let merged = job.merge(&[p1, p0]).unwrap();
+        // Vertex 2 has zero HRF parameters -> NaN kernel -> zeroed fit.
+        assert_eq!(merged.maps.row(0)[2], 0.0);
+
+        // Compare vertex 0 and vertex 1 byte-for-byte against separate fixed-kernel seeded jobs.
+        for (v, kernel) in [(0usize, &hrf_a), (1usize, &hrf_b)] {
+            let solo = Job::prepare(
+                JobInputs {
+                    preprocessing_reference: ArithmeticReference::Current,
+                    model: model.clone(),
+                    apertures: Some(ap.clone()),
+                    hrf: Some(ResolvedHrf::Kernel(kernel.clone())),
+                    data: TimeSeries { volumes: 24, vertices: 3, data: courses.clone() },
+                    kept: vec![0, 1, 2],
+                    roi: Some(vec![v as u32]),
+                    noise_ceiling: None,
+                    global_signal: None,
+                    seed: None,
+                    surface: None,
+                    area: None,
+                    seed_fine_fit: Some(seed_maps.clone()),
+                    total_vertices: 3,
+                },
+                &mut |_, _| {},
+            ).unwrap();
+            let solo_merged = solo.merge(&[solo.run(0, 1, &mut |_| {}).unwrap()]).unwrap();
+            for r in 0..merged.maps.rows() {
+                assert_eq!(merged.maps.row(r)[v].to_bits(), solo_merged.maps.row(r)[v].to_bits(), "v={v} r={r}");
+            }
+        }
+
+        // Coarse_Fit_Only with seed_fine_fit is refused.
+        let coarse_json = model_json.replace("\"Fine_Fit_Threshold\":0.01", "\"Coarse_Fit_Only\":true");
+        let coarse_model = crate::model::parse_model_json(crate::model::AnalysisKind::Prf, &coarse_json).unwrap();
+        assert!(Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: coarse_model.clone(),
+                apertures: Some(ap.clone()),
+                hrf: Some(ResolvedHrf::VertexWise(vh.clone())),
+                data: TimeSeries { volumes: 24, vertices: 3, data: courses.clone() },
+                kept: vec![0, 1, 2],
+                roi: Some(vec![0]),
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: Some(seed_maps.clone()),
+                total_vertices: 3,
+            },
+            &mut |_, _| {},
+        ).is_err());
+
+        // Coarse_Fit_Only with VertexWise HRF (unseeded) equals Hrf = 0 (SPM canonical).
+        let coarse_vh = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: coarse_model.clone(),
+                apertures: Some(ap.clone()),
+                hrf: Some(ResolvedHrf::VertexWise(vh)),
+                data: TimeSeries { volumes: 24, vertices: 3, data: courses.clone() },
+                kept: vec![0, 1, 2],
+                roi: Some(vec![0]),
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: None,
+                total_vertices: 3,
+            },
+            &mut |_, _| {},
+        ).unwrap();
+        let coarse_spm = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: coarse_model,
+                apertures: Some(ap.clone()),
+                hrf: Some(ResolvedHrf::Kernel(hrf::spm_canonical(1.0))),
+                data: TimeSeries { volumes: 24, vertices: 3, data: courses.clone() },
+                kept: vec![0, 1, 2],
+                roi: Some(vec![0]),
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: None,
+                total_vertices: 3,
+            },
+            &mut |_, _| {},
+        ).unwrap();
+        let m_vh = coarse_vh.merge(&[coarse_vh.run(0, 1, &mut |_| {}).unwrap()]).unwrap();
+        let m_spm = coarse_spm.merge(&[coarse_spm.run(0, 1, &mut |_| {}).unwrap()]).unwrap();
+        assert_eq!(m_vh.maps.data, m_spm.maps.data);
+
+        // CSS + Hrf = Inf accepts base (n), base+Exponent (n+1), and full (n+6), and rejects base+HRF without Exponent (n+5).
+        let css_hrf_json = r#"{
+            "Name":"CssHrf","TR":1,"Scaling_Factor":1,"Hrf":"Inf","Compressive_Nonlinearity":true,"Aperture_File":"aps",
+            "Prf_Function":"@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
+            "Param_Names":["x0","y0","Sigma"],"Scaled_Param":[1,1,1],"Only_Positive":[0,0,1],
+            "Param1":[0],"Param2":[0],"Param3":[0.35],"Fine_Fit_Threshold":0.01
+        }"#;
+        let css_hrf_model = crate::model::parse_model_json(crate::model::AnalysisKind::Prf, css_hrf_json).unwrap();
+        let make_seed = |rows: usize| Maps {
+            values: (0..rows).map(|r| format!("r{r}")).collect(),
+            vertices: 1,
+            data: vec![0.5; rows],
+        };
+        for valid_rows in [4, 5, 10] {
+            assert!(Job::prepare(
+                JobInputs {
+                    preprocessing_reference: ArithmeticReference::Current,
+                    model: css_hrf_model.clone(),
+                    apertures: Some(ap.clone()),
+                    hrf: None,
+                    data: TimeSeries { volumes: 24, vertices: 1, data: y0.clone() },
+                    kept: vec![0],
+                    roi: None,
+                    noise_ceiling: None,
+                    global_signal: None,
+                    seed: None,
+                    surface: None,
+                    area: None,
+                    seed_fine_fit: Some(make_seed(valid_rows)),
+                    total_vertices: 1,
+                },
+                &mut |_, _| {},
+            ).is_ok(), "rows={valid_rows} should be accepted");
+        }
+        let err = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: css_hrf_model,
+                apertures: Some(ap),
+                hrf: None,
+                data: TimeSeries { volumes: 24, vertices: 1, data: y0 },
+                kept: vec![0],
+                roi: None,
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: Some(make_seed(9)),
+                total_vertices: 1,
+            },
+            &mut |_, _| {},
+        ).err().expect("n+5 without Exponent must fail");
+        assert!(err.to_string().contains("Exponent"), "{err}");
+    }
+
+    #[test]
+    fn revcor_prf_vertex_wise_hrf_convolves_raw_and_keeps_unconvolved_contour() {
+        let ap = tiny_apertures(24);
+        let hrf_a = hrf::doublegamma(1.0, &[5.0, 14.0, 0.9, 1.1, 5.0]);
+        let y0 = synth_course(&ap, &[0.25, 0.0, 0.4], &hrf_a);
+        let rc_json = r#"{"Name":"RcVH","TR":1,"Scaling_Factor":1,"Hrf":"lh_hrf_fits","Aperture_File":"aps"}"#;
+        let rc_model = crate::model::parse_model_json(crate::model::AnalysisKind::RevCorPrf, rc_json).unwrap();
+        let hrf_maps = Maps {
+            values: vec!["RLat".into(), "ULat".into(), "RDisp".into(), "UDisp".into(), "AmpRat".into()],
+            vertices: 2,
+            data: vec![5.0, 0.0, 14.0, 0.0, 0.9, 0.0, 1.1, 0.0, 5.0, 0.0],
+        };
+        let vh = hrf::VertexHrf::from_maps(hrf_maps).unwrap();
+        let mut courses = y0.clone();
+        courses.extend_from_slice(&y0);
+        let job = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: rc_model.clone(),
+                apertures: Some(ap.clone()),
+                hrf: Some(ResolvedHrf::VertexWise(vh)),
+                data: TimeSeries { volumes: 24, vertices: 2, data: courses },
+                kept: vec![0, 1],
+                roi: None,
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: None,
+                total_vertices: 2,
+            },
+            &mut |_, _| {},
+        ).unwrap();
+        let merged = job.merge(&[job.run(0, 2, &mut |_| {}).unwrap()]).unwrap();
+        let raw = merged.raw.as_ref().unwrap();
+        // Vertex 1 has zero HRF -> NaN kernel -> zeroed raw row.
+        assert_eq!(raw.row(0)[1], 0.0);
+
+        // Vertex 0's raw row matches a single-kernel RC run with hrf_a byte-for-byte.
+        let solo = Job::prepare(
+            JobInputs {
+                preprocessing_reference: ArithmeticReference::Current,
+                model: rc_model,
+                apertures: Some(ap),
+                hrf: Some(ResolvedHrf::Kernel(hrf_a)),
+                data: TimeSeries { volumes: 24, vertices: 1, data: y0 },
+                kept: vec![0],
+                roi: None,
+                noise_ceiling: None,
+                global_signal: None,
+                seed: None,
+                surface: None,
+                area: None,
+                seed_fine_fit: None,
+                total_vertices: 1,
+            },
+            &mut |_, _| {},
+        ).unwrap();
+        let solo_merged = solo.merge(&[solo.run(0, 1, &mut |_| {}).unwrap()]).unwrap();
+        let solo_raw = solo_merged.raw.as_ref().unwrap();
+        for r in 0..raw.rows() {
+            assert_eq!(raw.row(r)[0].to_bits(), solo_raw.row(r)[0].to_bits(), "raw row {r}");
+        }
     }
 }

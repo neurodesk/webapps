@@ -292,11 +292,16 @@ impl Fields {
                 })
             }
             Value::Array(_) => Ok(HrfSpec::Vector(self.vector("Hrf", "HRF is undefined!")?)),
-            Value::String(text) => Ok(match text.as_str() {
-                "Inf" | "inf" | "Infinity" => HrfSpec::Fit,
-                _ if text.len() >= 4 && text[..4].eq_ignore_ascii_case("hrf_") => HrfSpec::OldSchoolFile(text.clone()),
-                _ => HrfSpec::VertexWiseFile(text.clone()),
-            }),
+            Value::String(text) => {
+                let trimmed = text.trim();
+                Ok(if trimmed.eq_ignore_ascii_case("inf") || trimmed.eq_ignore_ascii_case("infinity") {
+                    HrfSpec::Fit
+                } else if text.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("hrf_")) {
+                    HrfSpec::OldSchoolFile(text.clone())
+                } else {
+                    HrfSpec::VertexWiseFile(text.clone())
+                })
+            }
             other => {
                 let value = as_number("Hrf", other)?;
                 if value == 0.0 {
@@ -1009,5 +1014,20 @@ mod tests {
     fn a_forward_model_with_a_seed_region_is_refused() {
         let json = r#"{"Name":"pRF","SeedRoi":"V1","Template":"benson"}"#;
         assert_eq!(parse_model_json(AnalysisKind::Prf, json).unwrap_err(), Error::NotImplemented("pRF-from-CF (SeedRoi in a pRF model)"));
+    }
+
+    #[test]
+    fn hrf_strings_handle_non_ascii_and_case_insensitive_inf() {
+        let base = serde_json::json!({"Name":"pRF","Scaling_Factor":1,"TR":1,"Hrf":0,"Aperture_File":"aps"}).as_object().unwrap().clone();
+        for fit in ["Inf", "inf", "INF", "Infinity", "INFINITY", " Inf "] {
+            let parsed = revcor_prf(&with(base.clone(), "Hrf", serde_json::json!(fit))).unwrap();
+            assert_eq!(parsed.hrf, HrfSpec::Fit, "{fit}");
+        }
+        for vertex in ["Andé_maps", "Renée", "日本語_hrf", "lh_hrf_fits"] {
+            let parsed = revcor_prf(&with(base.clone(), "Hrf", serde_json::json!(vertex))).unwrap();
+            assert_eq!(parsed.hrf, HrfSpec::VertexWiseFile(vertex.to_string()), "{vertex}");
+        }
+        let old = revcor_prf(&with(base, "Hrf", serde_json::json!("HRF_sub01"))).unwrap();
+        assert_eq!(old.hrf, HrfSpec::OldSchoolFile("HRF_sub01".to_string()));
     }
 }

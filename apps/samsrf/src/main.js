@@ -16,13 +16,19 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP } from "./config.js";
 import {
+  buildSeedMatrix,
   createInspector,
   ENGINE,
+  extractVertexHrfMaps,
+  fineParamNames,
   formatTimecourseCsv,
   isNiftiName,
   isNiftiTimeSeries,
   isNiftiVolume3D,
+  parseSeedMapSpec,
+  readMapSet,
   readNiftiHeaderFromFile,
+  readSingleScalarMap,
   sameNiftiGrid,
   writeFloat32Nifti,
 } from "./engine.js";
@@ -68,7 +74,17 @@ import {
   scientificHemisphere,
   sortFiles,
 } from "./inputs.js";
-import { compareRunNames, isSubjectHrf, isSubjectHrfFile, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { compareRunNames, isSubjectHrf, isSubjectHrfFile, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { hemisphereStem } from "@neurodesk/samsrf/bilateral";
+import {
+  describeSeedSource,
+  describeVertexHrf,
+  hasVertexHrfRows,
+  reconcileSeedMapping,
+  safeVertexHrfModelName,
+  selectableSourceRows,
+  snapshotFromResult,
+} from "./seeds.js";
 import { countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle } from "./display.js";
 import {
   MAX_SCHEME_FILE_BYTES,
@@ -206,6 +222,12 @@ let modelFromPreset = true;
 let editableScalingFactor = DEFAULT_SETTINGS.scalingFactor;
 /** The finished or loaded analysis: its maps by name, its files, and the map on screen. */
 let result = null;
+/** Immutable snapshot of the last completed or loaded result for one-click fine-fit seeding / vertex HRF. */
+let lastCompleted = null;
+let seedRowsSignature = "";
+let seedMapsLoadSeq = 0;
+let extraSeedLoadSeq = 0;
+let vertexHrfLoadSeq = 0;
 /** Active scientific inspector over `result`, optional second inspector for comparisons. */
 let inspector = null;
 let compareInspector = null;
@@ -273,6 +295,9 @@ const fields = {
   area: field("area", { kind: "surface", multiple: false, text: "Drop the surface area file (lh.area)", label: "Choose the FreeSurfer surface area file" }),
   white: field("white", { kind: "surface", multiple: false, text: "Drop the white surface (for Smoothing)", label: "Choose the white surface for smoothing" }),
   subjectHrf: field("subjectHrf", { kind: "metadata", accept: ".mat", text: "Drop the subject HRF fit (hrf_*.mat)", label: "Choose the subject's HRF fit (hrf_*.mat)" }),
+  vertexHrf: field("vertexHrf", { kind: "dataset", multiple: true, text: "Drop vertex HRF maps (.zip, lossless, .gii/.nii)", label: "Choose vertex-wise HRF parameter maps (RLat, ULat, RDisp, UDisp, AmpRat)" }),
+  seedMaps: field("seedMaps", { kind: "dataset", multiple: true, text: "Drop prefit maps (.zip, lossless, .gii/.nii)", label: "Choose prefit parameter maps for Seed_Fine_Fit" }),
+  extraSeed: field("extraSeed", { kind: "dataset", multiple: true, text: "Add individual map (.gii / .nii)", label: "Add individual scalar map files for per-parameter seeding" }),
   model: field("model", { kind: "model", accept: ".json", text: "Load a model JSON", label: "Choose a SamSrf model JSON file" }),
   results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless, GIfTI or NIfTI maps)" }),
   compare: field("compare", { kind: "dataset", multiple: true, text: "Compare with second results (optional)", label: "Choose a second SamSrf result set to compare" }),
@@ -293,11 +318,17 @@ function slotText(slot) {
   }
   if (slot === "area") return inputs.surfaces.area?.name ?? null;
   if (slot === "white") return inputs.surfaces.white?.name ?? null;
+  if (slot === "vertexHrf") return inputs.vertexHrf?.label ?? null;
+  if (slot === "seedMaps") return inputs.seedSource?.label ?? null;
+  if (slot === "extraSeed") {
+    const count = inputs.seedExtraMaps?.size ?? 0;
+    return count ? `${count} extra map${count === 1 ? "" : "s"}` : null;
+  }
   return inputs[slot]?.name ?? null;
 }
 
 function renderInputs() {
-  for (const slot of ["runs", "apertures", "roi", "template", "seed", "area", "white", "subjectHrf"]) {
+  for (const slot of ["runs", "apertures", "roi", "template", "seed", "area", "white", "subjectHrf", "vertexHrf", "seedMaps", "extraSeed"]) {
     const text = slotText(slot);
     fields[slot].setText(text ?? FIELD_TEXT[slot]);
     fields[slot].setHasFiles(Boolean(text));
@@ -307,6 +338,189 @@ function renderInputs() {
   $("runsInfo").textContent = allRuns.map((file) => file.name).join(", ");
   model = withInputNames(model, analysis(), inputs);
   renderModel();
+}
+
+function shortUseLabel(label) {
+  const full = `Use ${label}`;
+  return full.length > 36 ? `${full.slice(0, 33)}…` : full;
+}
+
+function renderSeedAndVertexHrfControls() {
+  const kind = analysis();
+  const hasLast = Boolean(lastCompleted);
+  const lastHasHrf = hasVertexHrfRows(lastCompleted);
+
+  // Vertex-wise HRF controls (always selectable in #hrf, so show only when vertex-wise HRF is selected)
+  const showVertexHrf = kind !== "cf" && isVertexHrf(model.Hrf);
+  $("vertexHrfControl").hidden = !showVertexHrf;
+  $("useLastVertexHrf").hidden = !lastHasHrf;
+  if (lastHasHrf) $("useLastVertexHrf").textContent = shortUseLabel(lastCompleted.label);
+  $("clearVertexHrf").hidden = !inputs.vertexHrf;
+  const vhInfo = describeVertexHrf(inputs.vertexHrf);
+  $("vertexHrfInfo").hidden = !vhInfo;
+  $("vertexHrfInfo").textContent = vhInfo;
+
+  // Fine-fit seed controls (prf only)
+  const hasSeedSource = Boolean(inputs.seedSource || inputs.seedExtraMaps?.size);
+  $("useLastSeedBtn").hidden = !hasLast;
+  if (hasLast) $("useLastSeedBtn").textContent = shortUseLabel(lastCompleted.label);
+  $("clearSeedBtn").hidden = !hasSeedSource;
+  const seedInfo = describeSeedSource(inputs.seedSource, inputs.seedExtraMaps);
+  $("seedSourceInfo").hidden = !seedInfo;
+  $("seedSourceInfo").textContent = seedInfo;
+  $("extraSeedField").hidden = !hasSeedSource;
+
+  const container = $("seedMappingRows");
+  if (kind !== "prf" || !hasSeedSource) {
+    container.hidden = true;
+    if (seedRowsSignature) {
+      seedRowsSignature = "";
+      container.replaceChildren();
+    }
+    return;
+  }
+
+  const reconciled = reconcileSeedMapping(model, inputs.seedSource, inputs.seedMapping, inputs.seedExtraMaps);
+  if (JSON.stringify(reconciled) !== JSON.stringify(inputs.seedMapping)) {
+    inputs = { ...inputs, seedMapping: reconciled };
+  }
+
+  const { base, optional } = fineParamNames(model);
+  const optionalSet = new Set(optional);
+  const params = [...base, ...optional];
+  const sourceRows = selectableSourceRows(inputs.seedSource);
+  const extraKeys = [...inputs.seedExtraMaps.keys()];
+  const sig = JSON.stringify([params, sourceRows, extraKeys]);
+
+  if (sig !== seedRowsSignature) {
+    seedRowsSignature = sig;
+    container.replaceChildren();
+    for (const param of params) {
+      const isOptional = optionalSet.has(param);
+      const wrap = document.createElement("div");
+      wrap.className = "nd-field";
+      wrap.dataset.seedParam = param;
+      const label = document.createElement("label");
+      const selectId = `seedSelect_${param.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+      label.setAttribute("for", selectId);
+      label.append(param);
+      if (isOptional) {
+        const tag = document.createElement("small");
+        tag.textContent = "optional";
+        label.append(" ", tag);
+      }
+
+      const row = document.createElement("div");
+      row.className = "nd-row";
+
+      const select = document.createElement("select");
+      select.id = selectId;
+      select.dataset.seedSelect = param;
+      select.setAttribute("aria-label", `Seed source for ${param}`);
+      if (isOptional) {
+        select.append(new Option("SamSrf default", "default:"));
+      } else {
+        select.append(new Option("— Choose seed —", "unset:"));
+      }
+      if (sourceRows.length) {
+        const group = document.createElement("optgroup");
+        group.label = inputs.seedSource?.label ?? "Prefit maps";
+        for (const rowName of sourceRows) {
+          group.append(new Option(rowName, `source:${rowName}`));
+        }
+        select.append(group);
+      }
+      if (extraKeys.length) {
+        const group = document.createElement("optgroup");
+        group.label = "Extra map files";
+        for (const key of extraKeys) {
+          group.append(new Option(key, `file:${key}`));
+        }
+        select.append(group);
+      }
+      select.append(new Option("Constant value", "constant:"));
+
+      const num = document.createElement("input");
+      num.type = "number";
+      num.step = "any";
+      num.dataset.seedNumber = param;
+
+      select.addEventListener("change", () => {
+        const chosen = select.value;
+        let entry;
+        if (chosen === "default:") entry = { mode: "default" };
+        else if (chosen === "unset:") entry = { mode: "unset" };
+        else if (chosen === "constant:") entry = { mode: "constant", value: 0 };
+        else if (chosen.startsWith("source:")) entry = { mode: "source", source: chosen.slice(7), scale: 1 };
+        else if (chosen.startsWith("file:")) entry = { mode: "file", file: chosen.slice(5), scale: 1 };
+        else entry = { mode: "unset" };
+        inputs = { ...inputs, seedMapping: { ...inputs.seedMapping, [param]: entry } };
+        if (result?.source !== "loaded") clearResult();
+        syncSeedRowControl(wrap, param);
+        updateRunButton();
+      });
+
+      num.addEventListener("input", () => {
+        const current = inputs.seedMapping[param];
+        const parsed = num.value === "" ? NaN : Number(num.value);
+        if (!current) return;
+        if (current.mode === "constant") {
+          inputs = { ...inputs, seedMapping: { ...inputs.seedMapping, [param]: { mode: "constant", value: parsed } } };
+        } else if (current.mode === "source" || current.mode === "file") {
+          inputs = { ...inputs, seedMapping: { ...inputs.seedMapping, [param]: { ...current, scale: parsed } } };
+        }
+        if (result?.source !== "loaded") clearResult();
+        updateRunButton();
+      });
+
+      row.append(select, num);
+      wrap.append(label, row);
+      container.append(wrap);
+    }
+  }
+
+  for (const wrap of container.querySelectorAll("[data-seed-param]")) {
+    syncSeedRowControl(wrap, wrap.dataset.seedParam);
+  }
+  container.hidden = false;
+}
+
+function syncSeedRowControl(wrap, param) {
+  const entry = inputs.seedMapping[param];
+  const select = wrap.querySelector("[data-seed-select]");
+  const num = wrap.querySelector("[data-seed-number]");
+  if (!select || !num) return;
+  const locked = Boolean(busy);
+  select.disabled = locked;
+  num.disabled = locked;
+  if (!entry || entry.mode === "unset") {
+    select.value = "unset:";
+    num.hidden = true;
+  } else if (entry.mode === "default") {
+    select.value = "default:";
+    num.hidden = true;
+  } else if (entry.mode === "constant") {
+    select.value = "constant:";
+    num.hidden = false;
+    num.placeholder = "Value";
+    num.title = `Constant value for ${param}`;
+    num.setAttribute("aria-label", `Constant value for ${param}`);
+    if (document.activeElement !== num) num.value = Number.isFinite(entry.value) ? String(entry.value) : "";
+  } else if (entry.mode === "source") {
+    select.value = `source:${entry.source}`;
+    num.hidden = false;
+    num.placeholder = "Scale";
+    num.title = `Scale multiplier for ${param}`;
+    num.setAttribute("aria-label", `Scale for ${param}`);
+    if (document.activeElement !== num) num.value = Number.isFinite(entry.scale) ? String(entry.scale) : "1";
+  } else if (entry.mode === "file") {
+    select.value = `file:${entry.file}`;
+    num.hidden = false;
+    num.placeholder = "Scale";
+    num.title = `Scale multiplier for ${param}`;
+    num.setAttribute("aria-label", `Scale for ${param}`);
+    if (document.activeElement !== num) num.value = Number.isFinite(entry.scale) ? String(entry.scale) : "1";
+  }
 }
 
 let cachedRunGrid = { file: null, header: null };
@@ -581,8 +795,124 @@ function importInto(slot) {
     });
   };
 }
+async function loadVertexHrfFromEntries(entries, seq, generation = inputGeneration) {
+  if (!entries?.length || seq !== vertexHrfLoadSeq || generation !== inputGeneration || busy) return;
+  const mapSet = await readMapSet(entries);
+  if (seq !== vertexHrfLoadSeq || generation !== inputGeneration || busy) return;
+  const extracted = extractVertexHrfMaps(mapSet);
+  const nextModel = analysis() === "cf" ? model : { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+  model = nextModel;
+  await setInputs({ ...inputs, vertexHrf: extracted });
+  status(`Loaded vertex-wise HRF maps from ${extracted.label}`);
+}
+
+async function loadSeedMapsFromEntries(entries, seq, generation = inputGeneration) {
+  if (!entries?.length || seq !== seedMapsLoadSeq || generation !== inputGeneration || busy) return;
+  const mapSet = await readMapSet(entries);
+  if (seq !== seedMapsLoadSeq || generation !== inputGeneration || busy) return;
+  const mapping = reconcileSeedMapping(model, mapSet, {}, inputs.seedExtraMaps);
+  $("seedSection").open = true;
+  await setInputs({ ...inputs, seedSource: mapSet, seedMapping: mapping });
+  status(`Loaded fine-fit seed maps from ${mapSet.label} (${mapSet.values.length} rows)`);
+}
+
+async function loadExtraSeedFiles(files, seq, generation = inputGeneration) {
+  if (!files?.length || seq !== extraSeedLoadSeq || generation !== inputGeneration || busy) return;
+  const entries = await Promise.all(files.map(named));
+  if (seq !== extraSeedLoadSeq || generation !== inputGeneration || busy) return;
+  const nextExtras = new Map();
+  const sides = entries.map((entry) => hemisphereOf(entry.name));
+  const isBilateralPair = entries.length === 2
+    && ((sides[0] === "lh" && sides[1] === "rh") || (sides[0] === "rh" && sides[1] === "lh"))
+    && hemisphereStem(entries[0].name) === hemisphereStem(entries[1].name);
+  if (isBilateralPair) {
+    const single = await readSingleScalarMap(entries);
+    if (seq !== extraSeedLoadSeq || generation !== inputGeneration || busy) return;
+    nextExtras.set(single.name, single);
+  } else {
+    for (const entry of entries) {
+      const single = await readSingleScalarMap(entry);
+      if (seq !== extraSeedLoadSeq || generation !== inputGeneration || busy) return;
+      if (nextExtras.has(single.name)) throw new Error(`Duplicate extra seed map ${single.name}.`);
+      nextExtras.set(single.name, single);
+    }
+  }
+  const mapping = reconcileSeedMapping(model, inputs.seedSource, inputs.seedMapping, nextExtras);
+  $("seedSection").open = true;
+  await setInputs({ ...inputs, seedExtraMaps: nextExtras, seedMapping: mapping });
+  status(`Loaded ${nextExtras.size} extra seed map${nextExtras.size === 1 ? "" : "s"}`);
+}
+
 fields.runs.onFiles(importInto(null));
 for (const slot of ["apertures", "roi", "template", "seed", "area", "white", "subjectHrf"]) fields[slot].onFiles(importInto(slot));
+fields.vertexHrf.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  const seq = ++vertexHrfLoadSeq;
+  void filesPromise
+    .then((files) => Promise.all(files.map(named)))
+    .then((entries) => loadVertexHrfFromEntries(entries, seq, generation))
+    .catch((error) => {
+      if (seq === vertexHrfLoadSeq && generation === inputGeneration) status(error.message, { error: true });
+    });
+});
+fields.seedMaps.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  const seq = ++seedMapsLoadSeq;
+  void filesPromise
+    .then((files) => Promise.all(files.map(named)))
+    .then((entries) => loadSeedMapsFromEntries(entries, seq, generation))
+    .catch((error) => {
+      if (seq === seedMapsLoadSeq && generation === inputGeneration) status(error.message, { error: true });
+    });
+});
+fields.extraSeed.onFiles((filesPromise) => {
+  const generation = inputGeneration;
+  const seq = ++extraSeedLoadSeq;
+  void filesPromise
+    .then((files) => loadExtraSeedFiles(files, seq, generation))
+    .catch((error) => {
+      if (seq === extraSeedLoadSeq && generation === inputGeneration) status(error.message, { error: true });
+    });
+});
+$("useLastVertexHrf").addEventListener("click", () => {
+  if (!lastCompleted || busy) return;
+  try {
+    const extracted = extractVertexHrfMaps(lastCompleted);
+    if (analysis() !== "cf") model = { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+    void setInputs({ ...inputs, vertexHrf: extracted }).then(() => {
+      status(`Using vertex-wise HRF maps from ${extracted.label}`);
+    }).catch(report);
+  } catch (error) {
+    status(error.message, { error: true });
+  }
+});
+$("clearVertexHrf").addEventListener("click", () => {
+  if (busy) return;
+  vertexHrfLoadSeq += 1;
+  fields.vertexHrf.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], cancelPending: true } }));
+  void setInputs({ ...inputs, vertexHrf: null }).catch(report);
+});
+$("useLastSeedBtn").addEventListener("click", () => {
+  if (!lastCompleted || busy) return;
+  const mapping = reconcileSeedMapping(model, lastCompleted, {}, inputs.seedExtraMaps);
+  $("seedSection").open = true;
+  void setInputs({ ...inputs, seedSource: lastCompleted, seedMapping: mapping }).then(() => {
+    status(`Using ${lastCompleted.label} as fine-fit seeds`);
+  }).catch(report);
+});
+$("clearSeedBtn").addEventListener("click", () => {
+  if (busy) return;
+  seedMapsLoadSeq += 1;
+  extraSeedLoadSeq += 1;
+  fields.seedMaps.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], cancelPending: true } }));
+  fields.extraSeed.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], cancelPending: true } }));
+  if ("Seed_Fine_Fit" in model) {
+    const nextModel = { ...model };
+    delete nextModel.Seed_Fine_Fit;
+    model = nextModel;
+  }
+  void setInputs({ ...inputs, seedSource: null, seedExtraMaps: new Map(), seedMapping: {} }).catch(report);
+});
 fields.model.onFiles((filesPromise) => {
   const generation = inputGeneration;
   void filesPromise.then(([file]) => loadModelFile(file, generation)).catch((error) => {
@@ -609,6 +939,10 @@ fields.scheme.onFiles((filesPromise) => {
 });
 $("clearInputs").addEventListener("click", () => {
   inputGeneration += 1;
+  seedMapsLoadSeq += 1;
+  extraSeedLoadSeq += 1;
+  vertexHrfLoadSeq += 1;
+  lastCompleted = null;
   exampleControl.reset();
   clearCompareInspector();
   clearResult();
@@ -695,6 +1029,7 @@ function renderModel() {
   $("cfInputs").hidden = kind !== "cf";
   $("whiteField").hidden = kind !== "cf" || !(Number(model.Smoothing) > 0);
   for (const element of document.querySelectorAll("[data-analysis]")) element.hidden = element.dataset.analysis !== kind;
+  renderSeedAndVertexHrfControls();
   $("runButton").textContent = ANALYSES[kind].runLabel;
   updateRunButton();
 }
@@ -726,6 +1061,9 @@ async function loadModelFile(file, generation = inputGeneration) {
   const parsed = parseModel(text, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));
+  if (analysis() === "prf" && typeof parsed.Seed_Fine_Fit === "string" && parsed.Seed_Fine_Fit.trim() !== "") {
+    $("seedSection").open = true;
+  }
   status(`Model ${parsed.Name} loaded from ${file.name}`);
 }
 
@@ -980,7 +1318,12 @@ $("normalise").addEventListener("change", () => {
 });
 $("tr").addEventListener("change", () => editModel((current) => ({ ...current, TR: settings().tr })));
 $("scalingFactor").addEventListener("change", () => editModel(current => changeScalingFactor(current, settings().scalingFactor, modelFromPreset ? presetId() : null)));
-$("hrf").addEventListener("change", () => editModel((current) => ({ ...current, Hrf: $("hrf").value === "subject" ? subjectHrfName(inputs.subjectHrf.name) : hrfModel($("hrf").value) })));
+$("hrf").addEventListener("change", () => editModel((current) => {
+  const chosen = $("hrf").value;
+  if (chosen === "subject") return { ...current, Hrf: subjectHrfName(inputs.subjectHrf.name) };
+  if (chosen === "vertex") return { ...current, Hrf: inputs.vertexHrf ? safeVertexHrfModelName(inputs.vertexHrf.label) : "vertex_hrf" };
+  return { ...current, Hrf: hrfModel(chosen) };
+}));
 $("fineFit").addEventListener("change", () => editModel((current) => setFineFit(current, $("fineFit").value, modelFromPreset ? PRESETS[presetId()] : null)));
 $("fineFitThreshold").addEventListener("change", () => editModel((current) => ({ ...current, Fine_Fit_Threshold: Number($("fineFitThreshold").value) })));
 $("coarseOnly").addEventListener("change", () => editModel((current) => {
@@ -1236,7 +1579,7 @@ async function attachTimeSeriesToLoadedResult() {
         roi: inputs.partner?.roi ?? null,
         surfaces: { ...(inputs.partner?.surfaces ?? {}) },
       },
-    }, normalise, average);
+    }, normalise, average, { includeSeeds: false, includeVertexHrf: !targetResult.merged?.vertexHrf });
     controller.signal.throwIfAborted();
     const { spec, hemisphere: runHemi, space: runSpace, volume: runVolume, backgroundBytes } = await prepareInspection(jobData, { signal: controller.signal });
     controller.signal.throwIfAborted();
@@ -1343,6 +1686,8 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
     source: "loaded",
   };
   result = committedResult;
+  lastCompleted = snapshotFromResult(committedResult) ?? lastCompleted;
+  renderSeedAndVertexHrfControls();
   // Sync method selector so CF seed/template inputs are immediately visible when inspecting saved CF outputs.
   if (loaded.analysis && $("analysis").value !== loaded.analysis) {
     $("analysis").value = loaded.analysis;
@@ -1554,12 +1899,47 @@ async function named(file) {
   return file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
 }
 
-async function jobInputs(kind, submittedModel, submittedInputs, normalise, average) {
+async function jobInputs(kind, submittedModel, submittedInputs, normalise, average, { includeSeeds = true, includeVertexHrf = true } = {}) {
   const surfaces = {};
   if (kind === "cf") {
     if (submittedInputs.surfaces.area) surfaces.area = await named(submittedInputs.surfaces.area);
     if (Number(submittedModel.Smoothing) > 0 && submittedInputs.surfaces.white) surfaces.white = await named(submittedInputs.surfaces.white);
   }
+  let seedFineFit = null;
+  let seedMeta = null;
+  if (includeSeeds && kind === "prf" && (submittedInputs.seedSource || submittedInputs.seedExtraMaps?.size)) {
+    seedFineFit = buildSeedMatrix(
+      submittedModel,
+      submittedInputs.seedSource,
+      submittedInputs.seedMapping,
+      { extraMaps: submittedInputs.seedExtraMaps },
+    );
+    const pickGeom = (item) => item ? {
+      label: item.label ?? item.name ?? "seed",
+      space: item.space,
+      hemisphere: item.hemisphere,
+      nvertLh: item.nvertLh ?? null,
+      vertices: item.vertices,
+      volume: item.volume ?? null,
+    } : null;
+    const geometries = [
+      pickGeom(submittedInputs.seedSource),
+      ...[...(submittedInputs.seedExtraMaps?.values() ?? [])].map(pickGeom),
+    ].filter(Boolean);
+    seedMeta = {
+      source: submittedInputs.seedSource?.label ?? null,
+      geometry: geometries[0] ?? null,
+      geometries,
+      provenance: {
+        source: submittedInputs.seedSource?.label ?? null,
+        rows: [...seedFineFit.values],
+        mapping: structuredClone(submittedInputs.seedMapping),
+      },
+    };
+  }
+  const activeVertexHrf = includeVertexHrf && kind !== "cf" && isVertexHrf(submittedModel.Hrf) && submittedInputs.vertexHrf
+    ? submittedInputs.vertexHrf
+    : null;
   return {
     analysis: kind,
     model: structuredClone(submittedModel),
@@ -1572,6 +1952,9 @@ async function jobInputs(kind, submittedModel, submittedInputs, normalise, avera
     template: kind === "cf" ? await named(submittedInputs.template) : null,
     seed: kind === "cf" ? await named(submittedInputs.seed) : null,
     subjectHrf: kind === "cf" ? null : await named(submittedInputs.subjectHrf),
+    vertexHrf: activeVertexHrf,
+    seedFineFit,
+    seedMeta,
     normalise,
     average,
   };
@@ -1581,7 +1964,8 @@ function setBusy(controller) {
   busy = controller;
   const locked = Boolean(controller);
   for (const element of Object.values(fields)) element.disabled = locked;
-  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "modelJson", "clearInputs"]) $(id).disabled = locked;
+  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "modelJson", "clearInputs", "useLastVertexHrf", "clearVertexHrf", "useLastSeedBtn", "clearSeedBtn"]) $(id).disabled = locked;
+  for (const el of $("seedMappingRows").querySelectorAll("select, input")) el.disabled = locked;
   exampleControl.setDisabled(locked);
   updateRunButton();
 }
@@ -1593,6 +1977,8 @@ async function runSelected(signal) {
     ...inputs,
     runs: [...inputs.runs],
     surfaces: { ...inputs.surfaces },
+    seedExtraMaps: new Map(inputs.seedExtraMaps),
+    seedMapping: structuredClone(inputs.seedMapping),
     partner: {
       runs: [...(inputs.partner?.runs ?? [])],
       roi: inputs.partner?.roi ?? null,
@@ -1655,6 +2041,8 @@ async function runSelected(signal) {
       outputs: output.files.map(({ name }) => name),
       lossless,
       subjectHrf: output.subjectHrf,
+      vertexHrf: output.vertexHrf,
+      seedFineFit: output.seedFineFit,
       wallTimeSeconds: seconds,
       space: output.space === "volume" ? "volume" : null,
       volume: output.volume ?? null,
@@ -1688,6 +2076,8 @@ async function runSelected(signal) {
       shown: null,
       source: "run",
     };
+    lastCompleted = snapshotFromResult(result) ?? lastCompleted;
+    renderSeedAndVertexHrfControls();
     for (const line of output.summary) log.log(line, "info", "analysis");
     for (const file of result.files) log.log(`Saved ${file.name}`, "info", "analysis");
     let previewError = null;
@@ -1826,8 +2216,36 @@ function automationOperation(kind) {
     next.roi = sortedRoi.roi ?? given.roi?.[0] ?? null;
     if (sortedRoi.partner?.roi) next.partner.roi = sortedRoi.partner.roi;
     for (const slot of ["apertures", "template", "seed"]) next[slot] = given[slot]?.[0] ?? null;
+    if (kind !== "cf" && given.subjectHrf?.length && given.vertexHrf?.length) {
+      throw new Error("Provide either subjectHrf or vertexHrf, not both.");
+    }
     if (kind !== "cf") next.subjectHrf = given.subjectHrf?.[0] ?? null;
     if (next.subjectHrf && !isSubjectHrfFile(next.subjectHrf.name)) throw new Error(`${next.subjectHrf.name}: SamSrf reads a subject HRF fit from a file named hrf_*.mat.`);
+    if (kind !== "cf" && given.vertexHrf?.length) {
+      const entries = await Promise.all(given.vertexHrf.map(named));
+      next.vertexHrf = extractVertexHrfMaps(await readMapSet(entries));
+      model = { ...model, Hrf: safeVertexHrfModelName(next.vertexHrf.label) };
+    }
+    if (kind === "prf" && (given.seedMaps?.length || parameters.seedMap?.length)) {
+      if (!given.seedMaps?.length) {
+        throw new Error("seedMap requires seedMaps.");
+      }
+      const entries = await Promise.all(given.seedMaps.map(named));
+      next.seedSource = await readMapSet(entries);
+      const mapping = reconcileSeedMapping(model, next.seedSource, {}, next.seedExtraMaps);
+      const validParams = new Set(fineParamNames(model).all);
+      for (const specText of parameters.seedMap ?? []) {
+        const { param, entry } = parseSeedMapSpec(specText);
+        if (!validParams.has(param)) {
+          throw new Error(`seedMap ${param}: unknown parameter for ${model.Name ?? "model"} (expected one of ${[...validParams].join(", ")}).`);
+        }
+        if (entry.mode === "file") {
+          throw new Error(`seedMap ${param}: @file paths are not supported in browser automation; pass maps via seedMaps.`);
+        }
+        mapping[param] = entry;
+      }
+      next.seedMapping = mapping;
+    }
     const sortedSurfaces = sortFiles(given.surfaces ?? []).filled;
     next.surfaces = sortedSurfaces.surfaces ?? {};
     next.partner.surfaces = sortedSurfaces.partner?.surfaces ?? {};

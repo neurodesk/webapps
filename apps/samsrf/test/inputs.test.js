@@ -81,8 +81,10 @@ test("a model that names a subject HRF fit needs that file, and a folder brings 
     assert.deepEqual(missingInputs(analysis, { Hrf: "hrf_sub01" }, inputs), ["the subject HRF hrf_sub01.mat"]);
     assert.deepEqual(missingInputs(analysis, { Hrf: "hrf_sub01" }, mergeInputs(inputs, { subjectHrf: filled.subjectHrf })), []);
   }
-  assert.deepEqual(missingInputs("rc", { Hrf: "lh_hrf_fits" }, inputs), [], "a vertex-wise HRF map is left to the engine, which refuses it");
+  assert.deepEqual(missingInputs("rc", { Hrf: "lh_hrf_fits" }, inputs), ["vertex-wise HRF maps"], "a vertex-wise HRF map asks for vertex-wise HRF maps until loaded");
+  assert.deepEqual(missingInputs("rc", { Hrf: "lh_hrf_fits" }, { ...inputs, vertexHrf: { values: ["RLat", "ULat", "RDisp", "UDisp", "AmpRat"], vertices: 1, data: new Float64Array(5) } }), []);
   assert.equal(emptyInputs().subjectHrf, null);
+  assert.equal(emptyInputs().vertexHrf, null);
 });
 
 

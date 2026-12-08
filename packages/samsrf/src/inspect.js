@@ -193,10 +193,29 @@ function resolveKernel(parsed, spec, meta) {
     if (Array.isArray(meta?.subjectHrf?.fP)) return subjectHrfKernel(meta.model, meta.subjectHrf.fP);
     return null;
   }
+  if (parsed.hrf?.type === 'vertexWiseFile') return null;
   if (parsed.hrf?.type === 'fit') return core.hrfSpmCanonical(parsed.tr);
   const values = parsed.hrf?.values === undefined ? undefined : Float64Array.from(parsed.hrf.values);
   const resolved = core.hrfResolve(parsed.hrf.type, values, parsed.hrf.file, parsed.tr);
   return resolved.type === 'kernel' ? resolved.values : null;
+}
+
+function buildVertexHrfRows(vertexHrf, vertices) {
+  if (!vertexHrf || !Array.isArray(vertexHrf.values) || !(vertexHrf.data instanceof Float64Array)) return null;
+  if (vertexHrf.vertices !== undefined && vertexHrf.vertices !== vertices) return null;
+  if (vertexHrf.data.length !== vertexHrf.values.length * vertices) return null;
+  const slots = new Array(5).fill(null);
+  for (let row = 0; row < vertexHrf.values.length; row += 1) {
+    const lower = String(vertexHrf.values[row]).toLowerCase();
+    let slot = -1;
+    if (lower === 'rlat') slot = 0;
+    else if (lower === 'ulat') slot = 1;
+    else if (lower === 'rdisp') slot = 2;
+    else if (lower === 'udisp') slot = 3;
+    else if (lower === 'amprat' || lower === 'r/u' || lower === 'r_u') slot = 4;
+    if (slot >= 0) slots[slot] = vertexHrf.data.subarray(row * vertices, (row + 1) * vertices);
+  }
+  return slots.every(Boolean) ? slots : null;
 }
 
 function symmetricLinspace(half, n) {
@@ -324,6 +343,19 @@ export function createInspector(initialSpec, merged, meta = {}) {
   const nvertLh = Number.isInteger(rawNvertLh) && rawNvertLh > 0 && rawNvertLh < vertices ? rawNvertLh : null;
   const volume = meta.volume ?? merged.volume ?? initialSpec?.volume ?? null;
   const space = meta.space ?? (volume || hemisphere === 'vol' ? 'volume' : 'surface');
+  // Prefer the HRF maps persisted with the result (lossless v2) over ambient UI inputs when inspecting saved results.
+  const vertexHrfRows = buildVertexHrfRows(merged.vertexHrf ?? initialSpec?.vertexHrf ?? meta.vertexHrf ?? null, vertices);
+  const vertexHrfKernelAt = (vertex, tr) => {
+    if (!vertexHrfRows) return null;
+    const params = Float64Array.of(
+      vertexHrfRows[0][vertex],
+      vertexHrfRows[1][vertex],
+      vertexHrfRows[2][vertex],
+      vertexHrfRows[3][vertex],
+      vertexHrfRows[4][vertex],
+    );
+    return core.hrfDoublegamma(tr, params);
+  };
 
   let parsed = null;
   if (analysis && model) {
@@ -458,15 +490,33 @@ export function createInspector(initialSpec, merged, meta = {}) {
     const dense = ap.toDense();
     const pixels = ap.width * ap.height;
     const volumes = ap.volumes;
-    const kernel = resolveKernel(parsed, spec, meta) ?? Float64Array.of(1);
+    const { xc, yc } = rcPixelGrid(parsed.scalingFactor || 10, ap.height, ap.width);
+    const usesVertexHrf = Boolean(!spec?.hrf && (vertexHrfRows || parsed.hrf?.type === 'vertexWiseFile'));
+    if (usesVertexHrf) {
+      if (!vertexHrfRows) {
+        return { missingVertexHrf: true, file: parsed.hrf?.file ?? 'vertex-wise HRF' };
+      }
+      const rawCourses = new Array(pixels);
+      for (let p = 0; p < pixels; p += 1) {
+        const series = new Float64Array(volumes);
+        for (let t = 0; t < volumes; t += 1) series[t] = dense[t * pixels + p];
+        rawCourses[p] = series;
+      }
+      rcRegressors = { pixels, width: ap.width, height: ap.height, volumes, rawCourses, courses: null, vertexWise: true, xc, yc };
+      return rcRegressors;
+    }
+    const kernel = resolveKernel(parsed, spec, meta);
+    if (parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
+      return { missingOldSchoolHrf: true, file: parsed.hrf.file };
+    }
+    const convKernel = kernel ?? Float64Array.of(1);
     const courses = new Array(pixels);
     for (let p = 0; p < pixels; p += 1) {
       const series = new Float64Array(volumes);
       for (let t = 0; t < volumes; t += 1) series[t] = dense[t * pixels + p];
-      courses[p] = core.hrfConvolve(series, kernel, 1);
+      courses[p] = core.hrfConvolve(series, convKernel, 1);
     }
-    const { xc, yc } = rcPixelGrid(parsed.scalingFactor || 10, ap.height, ap.width);
-    rcRegressors = { pixels, width: ap.width, height: ap.height, volumes, courses, xc, yc };
+    rcRegressors = { pixels, width: ap.width, height: ap.height, volumes, courses, vertexWise: false, xc, yc };
     return rcRegressors;
   }
 
@@ -582,7 +632,8 @@ export function createInspector(initialSpec, merged, meta = {}) {
     const coarseOnly = Boolean(parsed.coarseFitOnly);
     const isCss = Boolean(parsed.compressiveNonlinearity && !coarseOnly);
     const exponent = isCss ? valueAt('Exponent', vertex) : null;
-    const isFittedHrf = Boolean(!coarseOnly && !spec?.hrf && parsed.hrf?.type === 'fit');
+    const isVertexWiseHrf = Boolean(!coarseOnly && !spec?.hrf && (vertexHrfRows || parsed.hrf?.type === 'vertexWiseFile'));
+    const isFittedHrf = Boolean(!coarseOnly && !spec?.hrf && !vertexHrfRows && parsed.hrf?.type === 'fit');
     const hrfParams = isFittedHrf ? ['RLat', 'ULat', 'RDisp', 'UDisp', 'AmpRat'].map((name) => valueAt(name, vertex)) : null;
     const allFinite = rfParams.every(Number.isFinite)
       && Number.isFinite(beta)
@@ -652,6 +703,23 @@ export function createInspector(initialSpec, merged, meta = {}) {
     let kernel;
     if (isFittedHrf) {
       kernel = core.hrfDoublegamma(parsed.tr, Float64Array.from(hrfParams));
+    } else if (isVertexWiseHrf) {
+      kernel = vertexHrfKernelAt(vertex, parsed.tr);
+      if (!kernel) {
+        return {
+          analysis: 'prf',
+          vertex,
+          times,
+          observed,
+          predicted: null,
+          savedR2,
+          traceR2: null,
+          parity: 'missing-hrf',
+          note: `Attach the vertex-wise HRF maps (${parsed.hrf?.file ?? 'RLat..AmpRat'}) or a lossless v2 result to reconstruct the prediction.`,
+        };
+      }
+    } else if (coarseOnly && !spec?.hrf && parsed.hrf?.type === 'vertexWiseFile') {
+      kernel = core.hrfSpmCanonical(parsed.tr);
     } else {
       kernel = resolveKernel(parsed, spec, meta);
       if (parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
@@ -864,12 +932,21 @@ export function createInspector(initialSpec, merged, meta = {}) {
     if (rcCache && rcCache.vertex === vertex) return rcCache;
     const rc = ensureRcRegressors();
     if (!rc) return null;
+    if (rc.missingVertexHrf || rc.missingOldSchoolHrf) return rc;
     if (rc.volumes !== observed.length) {
       return { mismatchVolumes: { expected: rc.volumes, actual: observed.length } };
     }
+    let courses = rc.courses;
+    if (rc.vertexWise) {
+      const kernel = vertexHrfKernelAt(vertex, parsed.tr);
+      courses = new Array(rc.pixels);
+      for (let p = 0; p < rc.pixels; p += 1) {
+        courses[p] = core.hrfConvolve(rc.rawCourses[p], kernel, 1);
+      }
+    }
     const profile = new Float64Array(rc.pixels);
     for (let p = 0; p < rc.pixels; p += 1) {
-      profile[p] = linearRegression(observed, rc.courses[p]).slope;
+      profile[p] = linearRegression(observed, courses[p]).slope;
     }
 
     // Prefer the exact raw peak pixel saved by the Rust fitter (breaks near-ties under single/MKL).
@@ -911,7 +988,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
       }
     }
     const peakCoords = peakIndex >= 0 ? { x: rc.xc[peakIndex], y: rc.yc[peakIndex] } : null;
-    rcCache = { vertex, rc, profile, peakIndex, flip, peakCoords };
+    rcCache = { vertex, rc, courses, profile, peakIndex, flip, peakCoords };
     return rcCache;
   }
 
@@ -932,6 +1009,32 @@ export function createInspector(initialSpec, merged, meta = {}) {
         note: 'Attach the stimulus apertures and model to reconstruct the peak reverse-correlation trace.',
       };
     }
+    if (computed.missingVertexHrf) {
+      return {
+        analysis: 'rc',
+        vertex,
+        times,
+        observed,
+        predicted: null,
+        savedR2,
+        traceR2: null,
+        parity: 'missing-hrf',
+        note: `Attach the vertex-wise HRF maps (${computed.file}) or a lossless v2 result to reconstruct the peak reverse-correlation trace.`,
+      };
+    }
+    if (computed.missingOldSchoolHrf) {
+      return {
+        analysis: 'rc',
+        vertex,
+        times,
+        observed,
+        predicted: null,
+        savedR2,
+        traceR2: null,
+        parity: 'missing-hrf',
+        note: `Attach the subject HRF fit (${computed.file}.mat) or provenance with fP to reconstruct the peak reverse-correlation trace.`,
+      };
+    }
     if (computed.mismatchVolumes) {
       return {
         analysis: 'rc',
@@ -945,7 +1048,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
         note: `Length mismatch: apertures have ${computed.mismatchVolumes.expected} volumes, but observed run has ${computed.mismatchVolumes.actual}.`,
       };
     }
-    const { rc, profile, peakIndex } = computed;
+    const { rc, courses, profile, peakIndex } = computed;
     if (peakIndex < 0 || !Number.isFinite(profile[peakIndex])) {
       return {
         analysis: 'rc',
@@ -959,7 +1062,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
         note: 'Reverse-correlation profile has no finite peak at this vertex.',
       };
     }
-    const peakCourse = rc.courses[peakIndex];
+    const peakCourse = courses[peakIndex];
     const r = pearson(observed, peakCourse);
     const traceR2 = Number.isFinite(r) ? r * r : NaN;
     const { slope, intercept } = linearRegression(peakCourse, observed);

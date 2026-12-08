@@ -353,12 +353,14 @@ if (Symbol.dispose) RunAccumulator.prototype[Symbol.dispose] = RunAccumulator.pr
  * @param {number} total_vertices
  * @param {Function | null} [progress]
  * @param {string | null} [preprocessing_reference]
+ * @param {string[] | null} [vertex_hrf_values]
+ * @param {Float64Array | number[] | null} [vertex_hrf_data]
  * @returns {Job}
  */
-export function createJob(kind, model_json, apertures, hrf_mode, hrf_kernel, volumes, kept, courses, roi, noise_ceiling, global_signal, seed_vertices, template_values, template_data, surface_vertices, surface_faces, area, seed_fine_fit_values, seed_fine_fit_data, total_vertices, progress, preprocessing_reference) {
-    const val20 = +volumes;
-    const val21 = +total_vertices;
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13, ptr14, len14, ptr15, len15, ptr16, len16, ptr17, len17, ptr18, len18;
+export function createJob(kind, model_json, apertures, hrf_mode, hrf_kernel, volumes, kept, courses, roi, noise_ceiling, global_signal, seed_vertices, template_values, template_data, surface_vertices, surface_faces, area, seed_fine_fit_values, seed_fine_fit_data, total_vertices, progress, preprocessing_reference, vertex_hrf_values, vertex_hrf_data) {
+    const val22 = +volumes;
+    const val23 = +total_vertices;
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13, ptr14, len14, ptr15, len15, ptr16, len16, ptr17, len17, ptr18, len18, ptr19, len19, ptr20, len20;
     try {
         ptr0 = passStringToWasm0(kind, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len0 = WASM_VECTOR_LEN;
@@ -398,7 +400,13 @@ export function createJob(kind, model_json, apertures, hrf_mode, hrf_kernel, vol
         len17 = WASM_VECTOR_LEN;
         ptr18 = isLikeNone(preprocessing_reference) ? 0 : passStringToWasm0(preprocessing_reference, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len18 = WASM_VECTOR_LEN;
+        ptr19 = isLikeNone(vertex_hrf_values) ? 0 : passArrayJsValueToWasm0(vertex_hrf_values, wasm.__wbindgen_malloc);
+        len19 = WASM_VECTOR_LEN;
+        ptr20 = isLikeNone(vertex_hrf_data) ? 0 : passArrayF64ToWasm0(vertex_hrf_data, wasm.__wbindgen_malloc);
+        len20 = WASM_VECTOR_LEN;
     } catch (e) {
+        if (ptr20) { wasm.__wbindgen_free(ptr20, len20 * 8, 8); }
+        if (ptr19) { wasm.__externref_drop_slice(ptr19, len19); wasm.__wbindgen_free(ptr19, len19 * 4, 4); }
         if (ptr18) { wasm.__wbindgen_free(ptr18, len18 * 1, 1); }
         if (ptr17) { wasm.__wbindgen_free(ptr17, len17 * 8, 8); }
         if (ptr16) { wasm.__externref_drop_slice(ptr16, len16); wasm.__wbindgen_free(ptr16, len16 * 4, 4); }
@@ -420,7 +428,7 @@ export function createJob(kind, model_json, apertures, hrf_mode, hrf_kernel, vol
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.createJob(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, val20, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13, ptr14, len14, ptr15, len15, ptr16, len16, ptr17, len17, val21, isLikeNone(progress) ? 0 : addToExternrefTable0(progress), ptr18, len18);
+    const ret = wasm.createJob(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, val22, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13, ptr14, len14, ptr15, len15, ptr16, len16, ptr17, len17, val23, isLikeNone(progress) ? 0 : addToExternrefTable0(progress), ptr18, len18, ptr19, len19, ptr20, len20);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

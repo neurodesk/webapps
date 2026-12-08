@@ -13,7 +13,7 @@ use crate::apertures::Apertures;
 use crate::error::{Error, Result};
 use crate::expr::Value;
 use crate::geometry::{delaunay_convex_hull_centroid_and_area, HullOrder, ListedHull};
-use crate::hrf::{self, ResolvedHrf};
+use crate::hrf::{self, ResolvedHrf, VertexHrf};
 use crate::model::{FineFit, RevCorPrfModel};
 use crate::optim::{self, FminsearchOptions};
 use crate::precision::Precision;
@@ -27,8 +27,10 @@ pub struct Prepared {
     pub cols: usize,
     pub pixels: usize,
     pub volumes: usize,
-    /// Convolved regressors, pixel-major (`pixels x volumes`, each regressor contiguous).
+    /// Convolved regressors for single-kernel runs, or raw unconvolved aperture courses when
+    /// `vertex_hrf` is `Some` (matching upstream `samsrf_revcor_prf.m` storing unconvolved `Srf.Regs`).
     pub regressors: Vec<f64>,
+    pub vertex_hrf: Option<VertexHrf>,
     /// `xc(:)`, `yc(:)`: visual-space coordinates per pixel in SamSrf's pixel order.
     pub xc: Vec<f64>,
     pub yc: Vec<f64>,
@@ -55,10 +57,11 @@ impl Prepared {
         if volumes != apertures.volumes() {
             return Err(Error::Shape("Mismatch between length of apertures and data!".into()));
         }
-        let kernel = match hrf {
-            ResolvedHrf::Kernel(kernel) => kernel.clone(),
-            ResolvedHrf::None => vec![1.0],
+        let (kernel, vertex_hrf) = match hrf {
+            ResolvedHrf::Kernel(kernel) => (Some(kernel.clone()), None),
+            ResolvedHrf::None => (Some(vec![1.0]), None),
             ResolvedHrf::Fit => return Err(Error::Model("Hrf = Inf is only available in samsrf_fit_prf".into())),
+            ResolvedHrf::VertexWise(vh) => (None, Some(vh.clone())),
         };
         let (rows, cols) = (apertures.height, apertures.width);
         let pixels = rows * cols;
@@ -70,8 +73,12 @@ impl Prepared {
             if course.iter().any(|value| *value != 0.0) {
                 mask[p] = 1.0;
             }
-            let convolved = hrf::convolve(&course, &kernel, 1);
-            regressors[p * volumes..(p + 1) * volumes].copy_from_slice(&convolved);
+            if let Some(kernel) = &kernel {
+                let convolved = hrf::convolve(&course, kernel, 1);
+                regressors[p * volumes..(p + 1) * volumes].copy_from_slice(&convolved);
+            } else {
+                regressors[p * volumes..(p + 1) * volumes].copy_from_slice(&course);
+            }
         }
         let (xc, yc) = pixel_grid(&model, rows, cols, HullOrder::default());
         let mut values: Vec<String> = RAW_VALUES.iter().map(|value| value.to_string()).collect();
@@ -88,7 +95,7 @@ impl Prepared {
                 hooke_jeeves_steps = Some(steps.clone());
             }
         }
-        Ok(Prepared { model, rows, cols, pixels, volumes, regressors, xc, yc, mask, values, hooke_jeeves_steps, hull_order: HullOrder::default() })
+        Ok(Prepared { model, rows, cols, pixels, volumes, regressors, vertex_hrf, xc, yc, mask, values, hooke_jeeves_steps, hull_order: HullOrder::default() })
     }
 
     /// The same analysis with the convex-hull evaluation `order`, its pixel grid included.
@@ -108,12 +115,16 @@ impl Prepared {
     /// design rank deficient: MATLAB keeps the column with the larger norm, so its
     /// coefficient is `y'x / y'y` when `|y| > 1`, else 0.
     pub fn profile(&self, y: &[f64]) -> Vec<f64> {
+        self.profile_with(&self.regressors, y)
+    }
+
+    fn profile_with(&self, all_regressors: &[f64], y: &[f64]) -> Vec<f64> {
         let precision = self.model.data_precision;
         let course: Vec<num_complex::Complex64> = y.iter().map(|&value| num_complex::Complex64::new(value, 0.0)).collect();
         let ones = vec![num_complex::Complex64::new(1.0, 0.0); y.len()];
         // `[Y ones] \ X` with every pixel's regressor as one right-hand side, as
         // MATLAB solves it: each column's arithmetic depends on its place among them.
-        let regressors: Vec<&[f64]> = (0..self.pixels).map(|p| self.regressor(p)).collect();
+        let regressors: Vec<&[f64]> = (0..self.pixels).map(|p| &all_regressors[p * self.volumes..(p + 1) * self.volumes]).collect();
         crate::lstsq::mldivide_many_with_reference(&[&course, &ones], &regressors, precision, self.model.arithmetic_reference).coefficients.iter().map(|c| c[0].re).collect()
     }
 
@@ -121,12 +132,36 @@ impl Prepared {
     /// the profile they came from, with its sign as computed: the convex hull and the
     /// model fit flip a negative peak themselves and restore the fitted signs.
     pub fn reverse_correlate(&self, y: &[f64]) -> ([f64; 5], Vec<f64>) {
-        let profile = self.profile(y);
-        (self.raw_row(y, &profile), profile)
+        let profile = self.profile_with(&self.regressors, y);
+        (self.raw_row_with(&self.regressors, y, &profile), profile)
+    }
+
+    /// Per-vertex reverse correlation supporting vertex-wise HRFs.
+    /// Matches upstream `samsrf_revcor_prf.m` (41ed1e96): raw rows use regressors convolved with
+    /// vertex `v`'s HRF kernel, while the profile passed to `convex_hull`/`fit_model` reproduces
+    /// `prf_contour(Srf, vx)` on the unconvolved `Srf.Regs`.
+    pub fn reverse_correlate_vertex(&self, y: &[f64], vertex: usize) -> ([f64; 5], Vec<f64>) {
+        let Some(vh) = &self.vertex_hrf else {
+            return self.reverse_correlate(y);
+        };
+        let kernel = vh.kernel_at(self.model.tr, vertex);
+        let mut convolved = vec![0.0; self.pixels * self.volumes];
+        for p in 0..self.pixels {
+            let conv = hrf::convolve(self.regressor(p), &kernel, 1);
+            convolved[p * self.volumes..(p + 1) * self.volumes].copy_from_slice(&conv);
+        }
+        let raw_profile = self.profile_with(&convolved, y);
+        let raw = self.raw_row_with(&convolved, y, &raw_profile);
+        let contour_profile = self.profile_with(&self.regressors, y);
+        (raw, contour_profile)
     }
 
     /// The reverse-correlation rows of one time course from its profile.
     pub fn raw_row(&self, y: &[f64], profile: &[f64]) -> [f64; 5] {
+        self.raw_row_with(&self.regressors, y, profile)
+    }
+
+    fn raw_row_with(&self, all_regressors: &[f64], y: &[f64], profile: &[f64]) -> [f64; 5] {
         let model = &self.model;
         let mut cm = profile.to_vec();
         let mut peak_sign = 1.0;
@@ -141,15 +176,16 @@ impl Prepared {
             return [0.0; 5];
         };
         let above = cm.iter().filter(|value| **value > max / 2.0).count() as f64 / self.pixels as f64;
+        let peak_reg = &all_regressors[m * self.volumes..(m + 1) * self.volumes];
         // corr(Y, X(:,m)): single when Y is, and so is its square.
         let r2 = match model.data_precision {
             Precision::Double => {
                 let course: Vec<num_complex::Complex64> = y.iter().map(|&value| num_complex::Complex64::new(value, 0.0)).collect();
-                let r = crate::css::correlation_with_reference(&course, self.regressor(m), Precision::Double, self.model.arithmetic_reference).re;
+                let r = crate::css::correlation_with_reference(&course, peak_reg, Precision::Double, self.model.arithmetic_reference).re;
                 r * r
             }
             Precision::Single => {
-                let r = crate::precision::correlation_single_with_reference(self.regressor(m), y, true, self.model.arithmetic_reference);
+                let r = crate::precision::correlation_single_with_reference(peak_reg, y, true, self.model.arithmetic_reference);
                 f64::from(r * r)
             }
         };

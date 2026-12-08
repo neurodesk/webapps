@@ -15,9 +15,12 @@
 // count its vertices; every worker prepares its own copy from that spec (for
 // prf this generates the search space) the first time it runs a shard.
 
+import { unzipSync } from "fflate";
 import {
   arithmeticReference,
+  autoSeedMapping,
   buildMapFiles,
+  buildSeedMatrix,
   combineLabels,
   combineMeshes,
   combinePreprocessed,
@@ -29,6 +32,8 @@ import {
   exportGiis,
   exportNiis,
   exportConvention,
+  extractVertexHrfMaps,
+  fineParamNames,
   formatTimecourseCsv,
   indexToVoxel,
   init,
@@ -42,6 +47,7 @@ import {
   nvertLhFromFaces,
   pairHemisphereRuns,
   parseNiftiHeader,
+  parseSeedMapSpec,
   polarAndEccentricity,
   readApertures,
   readBensonTemplate,
@@ -52,16 +58,20 @@ import {
   readGiftiRun,
   readGiftiSurface,
   readLossless as readSamsrfLossless,
+  readMapSet as readSamsrfMapSet,
   readNiftiHeaderFromFile,
   readNiftiMask,
   readNiftiScalar,
   readOldSchoolHrf,
+  readSingleScalarMap as readSamsrfSingleScalarMap,
   RunAccumulator,
   sameNiftiGrid,
   splitMaps,
   subjectHrfKernel,
+  validateMapSetGeometry,
   validateVolumeDescriptor,
   version as coreVersion,
+  VERTEX_HRF_PARAMS,
   volumeDescriptor,
   voxelToIndex,
   voxelToMm,
@@ -71,10 +81,14 @@ import {
 import { hemisphereOf, isSubjectHrf, resolveHemisphere } from "@neurodesk/samsrf/inputs";
 
 export {
+  autoSeedMapping,
+  buildSeedMatrix,
   combineMeshes,
   combineScalars,
   decompressNifti,
   exportConvention,
+  extractVertexHrfMaps,
+  fineParamNames,
   formatTimecourseCsv,
   indexToVoxel,
   invertAffine,
@@ -84,12 +98,15 @@ export {
   mmToVoxel,
   nvertLhFromFaces,
   parseNiftiHeader,
+  parseSeedMapSpec,
   polarAndEccentricity,
   readNiftiHeaderFromFile,
   readNiftiScalar,
   sameNiftiGrid,
   splitMaps,
+  validateMapSetGeometry,
   validateVolumeDescriptor,
+  VERTEX_HRF_PARAMS,
   volumeDescriptor,
   voxelToIndex,
   voxelToMm,
@@ -104,6 +121,16 @@ export async function readGifti(bytes) {
 export async function readLossless(bytes) {
   await init();
   return readSamsrfLossless(bytes);
+}
+
+export async function readMapSet(entries) {
+  await init();
+  return readSamsrfMapSet(entries, { unzip: unzipSync });
+}
+
+export async function readSingleScalarMap(entriesOrEntry) {
+  await init();
+  return readSamsrfSingleScalarMap(entriesOrEntry, { unzip: unzipSync });
 }
 
 export async function createInspector(spec, merged, meta) {
@@ -233,7 +260,10 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
   const started = Date.now();
   const precision = inputs.model.Data_Precision === "single" ? "single" : "double";
   let hrfLine = null;
+  let seedLine = null;
   let subjectHrfMeta = null;
+  let vertexHrfMeta = null;
+  let seedFineFitMeta = null;
   const inputRecords = inputs.runs.map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
   if (bilateralPair) {
     for (const file of inputs.partnerRuns) inputRecords.push(inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
@@ -368,7 +398,22 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
         }
       });
     }
-    if (isSubjectHrf(inputs.model.Hrf)) {
+    if (inputs.vertexHrf) {
+      const targetGeometry = { space, vertices: data.totalVertices, hemisphere, nvertLh, volume };
+      validateMapSetGeometry(inputs.vertexHrf, targetGeometry, "Vertex-wise HRF maps");
+      spec.vertexHrf = {
+        values: [...inputs.vertexHrf.values],
+        vertices: inputs.vertexHrf.vertices,
+        data: inputs.vertexHrf.data,
+      };
+      hrfLine = `Vertex-wise HRF ${inputs.vertexHrf.label}: ${inputs.vertexHrf.values.join(", ")}`;
+      vertexHrfMeta = {
+        label: inputs.vertexHrf.label,
+        sources: inputs.vertexHrf.sources ?? [],
+        rows: [...inputs.vertexHrf.values],
+      };
+      inputRecords.push(inputRecord({ role: "vertexHrf", name: inputs.vertexHrf.label, bytes: inputs.vertexHrf.data.byteLength }));
+    } else if (isSubjectHrf(inputs.model.Hrf)) {
       if (inputs.subjectHrf) {
         const fp = fromFile(inputs.subjectHrf, readOldSchoolHrf);
         spec.hrf = subjectHrfKernel(inputs.model, fp);
@@ -379,8 +424,29 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
         throw new Error(`Add the subject HRF ${inputs.model.Hrf}.mat.`);
       }
     }
+    if (inputs.analysis === "prf" && inputs.seedFineFit) {
+      const targetGeometry = { space, vertices: data.totalVertices, hemisphere, nvertLh, volume };
+      const geometries = inputs.seedMeta?.geometries ?? (inputs.seedMeta?.geometry ? [inputs.seedMeta.geometry] : []);
+      for (const geom of geometries) {
+        validateMapSetGeometry(geom, targetGeometry, geom?.label ? `Seed maps (${geom.label})` : "Seed maps");
+      }
+      if (inputs.seedFineFit.vertices !== data.totalVertices) {
+        throw new Error(`Seed maps have ${inputs.seedFineFit.vertices} ${space === "volume" ? "voxels" : "vertices"}, but the runs have ${data.totalVertices}.`);
+      }
+      spec.seedFineFit = {
+        values: [...inputs.seedFineFit.values],
+        vertices: inputs.seedFineFit.vertices,
+        data: inputs.seedFineFit.data,
+      };
+      seedLine = `Fine-fit seeds${inputs.seedMeta?.source ? ` from ${inputs.seedMeta.source}` : ""}: ${inputs.seedFineFit.values.slice(1).join(", ")}`;
+      seedFineFitMeta = inputs.seedMeta?.provenance ?? {
+        source: inputs.seedMeta?.source ?? null,
+        rows: [...inputs.seedFineFit.values],
+      };
+      inputRecords.push(inputRecord({ role: "seedMap", name: inputs.seedMeta?.source ?? "seed_fine_fit", bytes: inputs.seedFineFit.data.byteLength }));
+    }
   }
-  return { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read: Date.now() };
+  return { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, seedLine, subjectHrfMeta, vertexHrfMeta, seedFineFitMeta, inputRecords, started, read: Date.now() };
 }
 
 /**
@@ -389,7 +455,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
  * @returns {Promise<Job>}
  */
 export async function createJob(inputs, onProgress) {
-  const { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, subjectHrfMeta, inputRecords, started, read } = await prepareSpec(inputs);
+  const { spec, space, volume, backgroundBytes, nvertLh, convention, hemisphere, precision, data, roi, seed, hrfLine, seedLine, subjectHrfMeta, vertexHrfMeta, seedFineFitMeta, inputRecords, started, read } = await prepareSpec(inputs);
   const unitWord = space === "volume" ? "voxels" : "vertices";
   const unitSingular = space === "volume" ? "voxel" : "vertex";
 
@@ -419,6 +485,9 @@ export async function createJob(inputs, onProgress) {
     },
     inputs: inputRecords,
     subjectHrf: subjectHrfMeta,
+    vertexHrf: vertexHrfMeta,
+    vertexHrfMaps: spec.vertexHrf ?? null,
+    seedFineFit: seedFineFitMeta,
     precision,
     exportConvention: convention,
     arithmeticReference: job.arithmeticReference,
@@ -427,6 +496,7 @@ export async function createJob(inputs, onProgress) {
       roi ? `ROI ${inputs.roi.name}: ${roi.length} ${unitWord}` : `No ROI: every ${unitSingular} is analysed`,
       ...(seed ? [`Seed ${inputs.seed.name}: ${seed.length} vertices`] : []),
       ...(hrfLine ? [hrfLine] : []),
+      ...(seedLine ? [seedLine] : []),
       `Analysis ${job.modelName}${job.outSuffix}: ${job.vertexCount} ${unitWord}, maps ${job.values.join(", ")}`,
       `Arithmetic reference: ${job.arithmeticReference}`,
       `Map export: ${convention}; data precision: ${precision === "single" ? "MATLAB single" : "double"}`,
@@ -511,6 +581,8 @@ export async function mergeShards(job, shards) {
     options: job.options,
     inputs: job.inputs,
     subjectHrf: job.subjectHrf,
+    vertexHrf: job.vertexHrf ?? null,
+    seedFineFit: job.seedFineFit ?? null,
     vertexCount: vertices,
     analysedVertices: job.units,
     rawMaps: maps.values,
@@ -523,10 +595,11 @@ export async function mergeShards(job, shards) {
       precision: job.precision,
       arithmeticReference: reference,
       ...(job.volume ? { volume: job.volume } : {}),
+      ...(job.vertexHrfMaps ? { vertexHrf: job.vertexHrfMaps } : {}),
     },
     maps: rows,
     files,
-    lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision, volume: job.volume ?? null }) },
+    lossless: { name: losslessName(job.outName), bytes: writeLossless(merged, { precision: job.precision, volume: job.volume ?? null, vertexHrf: job.vertexHrfMaps ?? null }) },
     summary: [`Analysed ${job.units} ${isVolume ? "voxels" : "vertices"} in ${seconds(Date.now() - job.prepared)}`],
   };
 }

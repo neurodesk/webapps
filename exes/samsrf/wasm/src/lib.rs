@@ -534,6 +534,7 @@ pub fn hrf_resolve(kind: &str, values: Option<Vec<f64>>, file: Option<String>, t
         hrf::ResolvedHrf::Kernel(kernel) => object(vec![("type", "kernel".into()), ("values", f64s(&kernel))]),
         hrf::ResolvedHrf::None => object(vec![("type", "none".into())]),
         hrf::ResolvedHrf::Fit => object(vec![("type", "fit".into())]),
+        hrf::ResolvedHrf::VertexWise(_) => unreachable!("hrf::resolve does not load vertex-wise maps"),
     })
 }
 
@@ -748,16 +749,30 @@ pub fn create_job(
     total_vertices: usize,
     progress: Option<js_sys::Function>,
     preprocessing_reference: Option<String>,
+    vertex_hrf_values: Option<Vec<String>>,
+    vertex_hrf_data: Option<Vec<f64>>,
 ) -> Result<Job> {
     let analysis = AnalysisKind::parse(kind).ok_or_else(|| JsError::new(&format!("analysis kind {kind:?} is not 'prf', 'rc' or 'cf'")))?;
     let model = model::parse_model_json(analysis, model_json).map_err(fail)?;
     let apertures = apertures.map(|bytes| Apertures::deserialize(&bytes).map(|apertures| apertures.inner)).transpose()?;
+    if hrf_mode != "vertexMaps" && (vertex_hrf_values.is_some() || vertex_hrf_data.is_some()) {
+        return Err(JsError::new("vertex-wise HRF maps require hrf_mode = 'vertexMaps'"));
+    }
     let hrf = match hrf_mode {
         "model" => None,
         "none" => Some(hrf::ResolvedHrf::None),
         "fit" => Some(hrf::ResolvedHrf::Fit),
         "kernel" => Some(hrf::ResolvedHrf::Kernel(hrf_kernel.ok_or_else(|| JsError::new("hrf kernel values are missing"))?)),
-        other => return Err(JsError::new(&format!("hrf mode {other:?} is not 'model', 'none', 'fit' or 'kernel'"))),
+        "vertexMaps" => {
+            let (values, data) = match (vertex_hrf_values, vertex_hrf_data) {
+                (Some(values), Some(data)) => (values, data),
+                _ => return Err(shape("vertex-wise HRF maps need values and data".into())),
+            };
+            let hrf_maps = maps(values, total_vertices, data)?;
+            let vertex_hrf = hrf::VertexHrf::from_maps(hrf_maps).map_err(fail)?;
+            Some(hrf::ResolvedHrf::VertexWise(vertex_hrf))
+        }
+        other => return Err(JsError::new(&format!("hrf mode {other:?} is not 'model', 'none', 'fit', 'kernel' or 'vertexMaps'"))),
     };
     if courses.len() != volumes * kept.len() {
         return Err(shape(format!("{} course values are not {volumes} volumes x {} kept vertices", courses.len(), kept.len())));
