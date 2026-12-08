@@ -262,6 +262,25 @@ test('info tooltips stay open while the pointer moves onto the tooltip and close
   assert.equal(tooltip.hidden, true, 'leaving the tooltip hides it');
 });
 
+test('info tooltips dismiss when their anchor scrolls outside a clipping ancestor', () => {
+  const document = dom();
+  document.body.innerHTML = `<div id="scroller" style="overflow-y: auto">
+    <span class="nd-info-icon" tabindex="0" aria-label="About row">i<span class="nd-info-tooltip">Details.</span></span>
+  </div>`;
+  const scroller = document.getElementById('scroller');
+  const icon = document.querySelector('.nd-info-icon');
+  const tooltip = icon.querySelector('.nd-info-tooltip');
+  let iconTop = 140;
+  scroller.getBoundingClientRect = () => ({ top: 100, bottom: 300, left: 0, right: 320, width: 320, height: 200 });
+  icon.getBoundingClientRect = () => ({ top: iconTop, bottom: iconTop + 14, left: 20, right: 34, width: 14, height: 14 });
+  bindInfoTooltips(document);
+  icon.focus();
+  assert.equal(tooltip.hidden, false);
+  iconTop = 70;
+  scroller.dispatchEvent(new document.defaultView.Event('scroll'));
+  assert.equal(tooltip.hidden, true, 'tooltip hides once its anchor scrolls above the scroller');
+});
+
 test('clicking an info icon inside a checkbox label opens help without toggling the checkbox', () => {
   const document = dom();
   document.body.innerHTML = `<label class="nd-check"><input id="flag" type="checkbox" checked> Show contours

@@ -105,7 +105,10 @@ export function bindInfoTooltips(root = globalThis.document) {
       }
       const r = icon.getBoundingClientRect();
       const hasBox = r.width > 0 || r.height > 0;
-      if (hasBox && (r.bottom < 0 || r.top > win.innerHeight || r.right < 0 || r.left > win.innerWidth)) {
+      if (hasBox && (
+        r.bottom < 0 || r.top > win.innerHeight || r.right < 0 || r.left > win.innerWidth
+        || clippedByAncestor(icon, r, win)
+      )) {
         dismiss();
         return;
       }
@@ -161,6 +164,25 @@ export function bindInfoTooltips(root = globalThis.document) {
       dismiss();
     });
   }
+}
+
+function clippedByAncestor(icon, rect, win) {
+  const doc = icon.ownerDocument;
+  let node = icon.parentElement || (icon.parentNode?.nodeType === 11 ? icon.parentNode.host : null);
+  while (node && node !== doc.body && node !== doc.documentElement) {
+    const style = win?.getComputedStyle?.(node);
+    const clipsX = Boolean(style && /(auto|scroll|hidden|clip)/.test(style.overflowX || style.overflow || ''));
+    const clipsY = Boolean(style && /(auto|scroll|hidden|clip)/.test(style.overflowY || style.overflow || ''));
+    if (clipsX || clipsY) {
+      const box = node.getBoundingClientRect();
+      if (box.width > 0 || box.height > 0) {
+        if (clipsY && (rect.bottom <= box.top || rect.top >= box.bottom)) return true;
+        if (clipsX && (rect.right <= box.left || rect.left >= box.right)) return true;
+      }
+    }
+    node = node.parentElement || (node.parentNode?.nodeType === 11 ? node.parentNode.host : null);
+  }
+  return false;
 }
 
 // An icon inside a <label> would otherwise join the control's accessible

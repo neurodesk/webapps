@@ -295,22 +295,6 @@
         <summary class="nd-section-title">Results</summary>
         <div class="nd-section-content">
           <p id="fitSummary" class="nd-hint" hidden></p>
-          <p id="modelNote" class="nd-hint" hidden>GABA and MM3co depend on the macromolecule model; GABA+ does not.
-            <span class="nd-info-icon" tabindex="0" aria-label="About model-dependent results">i<span class="nd-info-tooltip">The fit separates GABA from co-edited macromolecules (MM3co) by assuming the MM3co line width and its ratio to the 0.915 ppm macromolecule peak. Change those assumptions and the split changes, while GABA+ = GABA + MM3co hardly moves. Report GABA+ as the primary result.</span></span>
-          </p>
-          <div class="nd-field" id="concColumnField" hidden>
-            <label for="concColumn">Last column</label>
-            <select id="concColumn">
-              <option value="tissue">Tissue-corrected (mmol/kg)</option>
-              <option value="ratio">Ratio</option>
-            </select>
-          </div>
-          <div class="nd-table-scroll">
-            <table class="nd-data-table lcm-conc" id="concTable" hidden>
-              <thead><tr><th>Metabolite</th><th id="concHeader">Conc.</th><th>SD</th><th id="ratioHeader">Ratio</th><th id="corrHeader" hidden>Tissue <small>mmol/kg</small></th></tr></thead>
-              <tbody id="concBody"></tbody>
-            </table>
-          </div>
           <div id="resultList"></div>
         </div>
       </details>
@@ -321,12 +305,34 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <div id="plot" class="lcm-plot-host" tabindex="-1" aria-live="polite"></div>
+        <div class="nd-viewer-split">
+          <div class="nd-viewer-stage">
+            <div id="plot" class="lcm-plot-host" tabindex="-1" aria-live="polite"></div>
+            <canvas id="t1Canvas" aria-label="T1 image with the spectroscopy voxel" hidden></canvas>
+          </div>
+          <aside id="concPanel" class="nd-viewer-aside" role="region" aria-labelledby="concCaption" tabindex="0" hidden>
+            <p id="modelNote" class="nd-hint" hidden>GABA and MM3co depend on the macromolecule model; GABA+ does not.
+              <span class="nd-info-icon" tabindex="0" aria-label="About model-dependent results">i<span class="nd-info-tooltip">The fit separates GABA from co-edited macromolecules (MM3co) by assuming the MM3co line width and its ratio to the 0.915 ppm macromolecule peak. Change those assumptions and the split changes, while GABA+ = GABA + MM3co hardly moves. Report GABA+ as the primary result.</span></span>
+            </p>
+            <table class="nd-data-table lcm-conc" id="concTable" hidden>
+              <caption id="concCaption" class="nd-sr-only">Metabolite concentrations</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Metabolite</th>
+                  <th scope="col" id="concHeader" class="nd-numeric">Conc.</th>
+                  <th scope="col" class="nd-numeric">%SD</th>
+                  <th scope="col" id="ratioHeader" class="nd-numeric">Ratio</th>
+                  <th scope="col" id="corrHeader" class="nd-numeric" hidden>Tissue <small>mmol/kg</small></th>
+                </tr>
+              </thead>
+              <tbody id="concBody"></tbody>
+            </table>
+          </aside>
+        </div>
         <div id="groupView" class="lcm-group-host" hidden></div>
         <div id="fmrsView" class="lcm-group-host" hidden></div>
         <div id="budgetView" class="lcm-group-host" hidden></div>
         <div id="mrsiView" class="lcm-group-host" hidden></div>
-        <canvas id="t1Canvas" aria-label="T1 image with the spectroscopy voxel" hidden></canvas>
         <p id="emptyState" class="nd-viewer-empty">Choose an example or drop spectroscopy data to begin.</p>
         <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
       </div>

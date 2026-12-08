@@ -480,13 +480,27 @@ function updateRunButton() {
   $("runSelectedButton").disabled = disabled;
 }
 
+const DOCK_VIEWS = new Set(["fit", "metabolites", "preprocessing", "voxel"]);
+
+function syncConcPanel({ resetScroll = false } = {}) {
+  const panel = $("concPanel");
+  const show = Boolean(fit) && DOCK_VIEWS.has(view);
+  panel.hidden = !show;
+  if (resetScroll || !show) {
+    panel.scrollTop = 0;
+    panel.scrollLeft = 0;
+  }
+}
+
 /** Clear the fit shown in the viewer and sidebar (stored fits stay). */
 function clearResults() {
   processed = null;
   fit = null;
   activeEntry = null;
   fmrsWindowIndex = -1;
+  $("concBody").replaceChildren();
   $("concTable").hidden = true;
+  $("modelNote").hidden = true;
   $("fitSummary").hidden = true;
   $("plot").replaceChildren();
   $("viewerNotice").hidden = true;
@@ -494,7 +508,7 @@ function clearResults() {
   $("tissueAdvice").hidden = true;
   $("corrHeader").hidden = true;
   $("ratioHeader").hidden = false;
-  $("concColumnField").hidden = true;
+  syncConcPanel();
   tissue.hide();
   for (const v of VIEWS) if (!["group", "voxel", "fmrs", "mrsi"].includes(v.id)) setViewEnabled(v.id, false);
   setViewEnabled("fmrs", Boolean(fmrsResult));
@@ -2071,26 +2085,25 @@ function renderConcentrations() {
   }
   $("tissueAdvice").hidden = !correction?.reason;
   $("tissueAdvice").textContent = correction?.reason ?? "";
-  // The sidebar has room for one value column after %SD: the ratio, or the
-  // tissue-corrected value when there is one (the Group tab and the report show both).
-  $("concColumnField").hidden = !fit.correction;
-  const showTissue = Boolean(fit.correction) && $("concColumn").value === "tissue";
+  const showRatio = Boolean(ratioTo) || rows.some((r) => r.ratio != null);
+  const showTissue = Boolean(fit.correction);
+  $("ratioHeader").hidden = !showRatio;
   $("corrHeader").hidden = !showTissue;
-  $("ratioHeader").hidden = showTissue;
   $("modelNote").hidden = !rows.some((r) => r.modelDependent);
   $("concHeader").textContent = fit.water ? "Conc. (mM)" : "Conc. (a.u.)";
-  $("ratioHeader").textContent = ratioTo ? `/${ratioTo}` : "Ratio";
+  $("ratioHeader").replaceChildren(...breakablePlus(ratioTo ? `/${ratioTo}` : "Ratio"));
   $("concBody").replaceChildren(...rows.map((r, k) => {
     const tr = document.createElement("tr");
     tr.dataset.metabolite = r.name;
     if (r.combination) tr.className = "lcm-combination";
     if (r.sdPercent > 20) tr.classList.add("lcm-uncertain");
-    const last = showTissue ? formatConc(fit.correction.rows[k].corrected) : r.ratio == null ? "" : formatConc(r.ratio);
-    const cells = [r.name, formatConc(r.concentration), `${r.sdPercent}%`, last];
+    const cells = [r.name, formatConc(r.concentration), `${r.sdPercent}%`];
+    if (showRatio) cells.push(r.ratio == null ? "" : formatConc(r.ratio));
+    if (showTissue) cells.push(formatConc(fit.correction.rows[k].corrected));
     cells.forEach((text, column) => {
       const td = document.createElement("td");
-      // Combination names (MM14+Lip13a+Lip13b+MM12) may wrap after each "+", so the
-      // name column does not push the numbers out of the sidebar.
+      if (column > 0) td.className = "nd-numeric";
+      // Combination names (MM14+Lip13a+Lip13b+MM12) may wrap after each "+".
       const content = column === 0 ? breakablePlus(text) : [text];
       const target = r.primary ? td.appendChild(document.createElement("strong")) : td;
       target.append(...content);
@@ -2101,12 +2114,15 @@ function renderConcentrations() {
   }));
   bindInfoTooltips($("concBody"));
   $("concTable").hidden = false;
+  syncConcPanel();
   if (hasGroup()) renderGroup();
   else renderResultList();
 }
 
 function showResults(next = "fit") {
   renderConcentrations();
+  $("concPanel").scrollTop = 0;
+  $("concPanel").scrollLeft = 0;
   const s = fit.coord.summary;
   const name = datasetCount() > 1 ? datasetLabel(input.index) : null;
   const methodLabel = fit.method === "quest" ? "QUEST" : null;
@@ -2243,6 +2259,7 @@ function selectDataset(k, { keepView = false } = {}) {
 }
 
 function showView(id) {
+  const prev = view;
   view = id;
   toolbar.setActive(id);
   const plot = $("plot");
@@ -2259,6 +2276,7 @@ function showView(id) {
   $("fmrsView").hidden = !fmrsStatsMode;
   $("budgetView").hidden = !budget;
   $("mrsiView").hidden = !mrsi;
+  syncConcPanel({ resetScroll: prev !== id });
   groupShow.hidden = !group;
   fmrsPanelSelect.hidden = !fmrs;
   fmrsMetabSelect.hidden = !(fmrs && fmrsPanel === "metabolite" && fmrsMetabSelect.options.length > 0);
@@ -2734,9 +2752,6 @@ groupShow.addEventListener("change", renderGroup);
 for (const id of ["hzpppmInput", "dwellInput"]) $(id).addEventListener("input", () => {
   recommend();
   updateRunButton();
-});
-$("concColumn").addEventListener("change", () => {
-  if (fit) renderConcentrations();
 });
 $("runButton").addEventListener("click", () => void (fmrsActive() ? runFmrs() : datasetCount() > 1 ? runGroup() : run()));
 $("runSelectedButton").addEventListener("click", () => void run());

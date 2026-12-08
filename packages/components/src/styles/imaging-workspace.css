@@ -16,7 +16,8 @@
                 .nd-btn-sm, .nd-btn-icon
      Messages   .nd-message.(error|warning|success|info), .nd-info-icon
      Viewer     .nd-viewer-toolbar, .nd-view-tabs/.nd-view-tab, .nd-viewer-actions,
-                .nd-viewer-canvas-wrapper, .nd-viewer-image, .nd-viewer-empty, .nd-viewer-info
+                .nd-viewer-canvas-wrapper, .nd-viewer-split > .nd-viewer-stage + .nd-viewer-aside,
+                .nd-viewer-image, .nd-viewer-empty, .nd-viewer-info
      Editing    .nd-mask-editor > .nd-tool-group/.nd-tool-btn, .nd-brush-control;
                 .nd-edit-btn in result rows
      Console    .nd-console-container / -header / -title / -actions / -clear / -output,
@@ -666,6 +667,20 @@ input[type="color"].nd-color-swatch {
 
 .nd-viewer-canvas-wrapper { flex: 1; position: relative; min-height: 0; background: #000; }
 .nd-viewer-canvas-wrapper canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+/* Split viewer: primary canvas/plot stage paired with a docked results aside (stacks below 1100px). */
+.nd-viewer-split { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.nd-viewer-split:has(> .nd-viewer-aside:not([hidden])) { display: grid; grid-template-rows: minmax(140px, 46%) minmax(0, 1fr); overflow: hidden; }
+.nd-viewer-stage { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.nd-viewer-aside { min-width: 0; min-height: 0; padding: 0 var(--nd-space-md) var(--nd-space-sm); background: var(--nd-color-surface); border-top: 1px solid var(--nd-color-border); overflow: auto; }
+.nd-viewer-aside:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: -2px; }
+.nd-viewer-aside > .nd-hint { margin: var(--nd-space-sm) 0 var(--nd-space-xs); }
+.nd-viewer-aside .nd-data-table th { white-space: normal; overflow-wrap: normal; }
+.nd-viewer-aside .nd-data-table thead th { position: sticky; top: 0; z-index: 1; background: var(--nd-color-surface); box-shadow: inset 0 -1px var(--nd-color-border); }
+@media (min-width: 1100px) {
+  .nd-viewer-split:has(> .nd-viewer-aside:not([hidden])) { display: flex; flex-direction: row; overflow: hidden; }
+  .nd-viewer-split:has(> .nd-viewer-aside:not([hidden])) > .nd-viewer-stage { flex: 1 1 auto; min-height: 0; }
+  .nd-viewer-aside { flex: 0 0 clamp(21rem, 32%, 27rem); border-top: 0; border-left: 1px solid var(--nd-color-border); }
+}
 /* An image (a rendered preview, an animation) shown in place of the canvas. */
 .nd-viewer-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--nd-color-bg); }
 .nd-viewer-image[hidden] { display: none; }
@@ -906,6 +921,11 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-viewer-panel-grid) .nd-imaging-status { position: sticky; bottom: 0; }
   .nd-imaging-viewer:has(> .nd-viewer-canvas-wrapper > .nd-viewer-panel-grid) .nd-viewer-canvas-wrapper { flex: none; min-height: 0; height: calc(3 * min(100vw, 360px)); }
   .nd-viewer-panel-grid { grid-template-columns: 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  /* A docked split viewer needs dedicated vertical room for both stage and scrollable table
+     below a wrapped phone toolbar, so the viewer expands rather than cramping the wrapper. */
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-viewer-split > .nd-viewer-aside:not([hidden])) { grid-template-rows: auto auto auto auto; height: auto; overflow: visible; }
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-viewer-split > .nd-viewer-aside:not([hidden])) .nd-imaging-viewer { min-height: 0; }
+  .nd-imaging-viewer:has(> .nd-viewer-canvas-wrapper > .nd-viewer-split > .nd-viewer-aside:not([hidden])) .nd-viewer-canvas-wrapper { flex: none; min-height: 0; height: clamp(320px, 68svh, 520px); }
 }
 
 @media (max-width: 780px) and (orientation: landscape) {
