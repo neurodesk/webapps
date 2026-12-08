@@ -375,14 +375,48 @@ test("open human 2D semi-LASER MRSI example quantifies voxels, renders interacti
   // Verify interactive map, representative voxel spectrum, and summary table.
   await expect(page.locator("#mrsiCanvas")).toBeVisible();
   await expect(page.locator("#mrsiVoxelPlot svg")).toBeVisible();
+  await expect(page.locator("#mrsiVoxelTable table")).toBeVisible();
   await expect(page.locator("#mrsiSummaryTable")).toContainText("NAA+NAAG");
   await expect(page.locator("#mrsiSummaryTable")).toContainText("Cr+PCr");
 
-  // Click a voxel on the canvas and adjust %SD threshold.
-  const box = await page.locator("#mrsiCanvas").boundingBox();
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  // Regression: the MRSI grid canvas must stay in its own flow pane and never
+  // stretch over the controls, voxel spectrum, metabolite table, or summary.
+  const overlaps = (a, b) =>
+    a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  const assertMrsiLayout = async () => {
+    const canvas = page.locator("#mrsiCanvas");
+    const box = await canvas.boundingBox();
+    const intrinsic = await canvas.evaluate((el) => ({ w: el.width, h: el.height }));
+    const controlsBox = await page.locator(".lcm-mrsi-controls").boundingBox();
+    const plotBox = await page.locator("#mrsiVoxelPlot").boundingBox();
+    const tableBox = await page.locator("#mrsiVoxelTable").boundingBox();
+    const summaryBox = await page.locator("#mrsiSummaryTable").boundingBox();
+    expect(Math.abs(box.width / box.height - intrinsic.w / intrinsic.h)).toBeLessThan(0.02);
+    expect(box.width).toBeGreaterThanOrEqual(200);
+    expect(box.width).toBeLessThanOrEqual(intrinsic.w + 4);
+    expect(overlaps(box, controlsBox)).toBe(false);
+    expect(overlaps(box, plotBox)).toBe(false);
+    expect(overlaps(box, tableBox)).toBe(false);
+    expect(overlaps(box, summaryBox)).toBe(false);
+    const hostOverflow = await page.locator("#mrsiView").evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(hostOverflow).toBe(false);
+    return box;
+  };
+  const box = await assertMrsiLayout();
+
+  // Click a different voxel on the canvas and verify the inspector updates.
+  const beforeTitle = await page.locator("#mrsiVoxelTitle").textContent();
+  const clickFrac = beforeTitle?.includes("(8, 8, 0)") ? 0.35 : 0.5;
+  await page.locator("#mrsiCanvas").click({ position: { x: box.width * clickFrac, y: box.height * clickFrac } });
+  await expect(page.locator("#mrsiVoxelTitle")).not.toHaveText(beforeTitle ?? "");
   await page.locator("#mrsiMaxSd").fill("30");
   await page.locator("#mrsiMaxSd").dispatchEvent("input");
+
+  // Narrow/phone viewport stacks cleanly with no overlap or sideways host scroll.
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertMrsiLayout();
+  if (desktopViewport) await page.setViewportSize(desktopViewport);
 
   // Verify CSV and NIfTI ZIP bundle downloads.
   const dlCsv = page.waitForEvent("download");
