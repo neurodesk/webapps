@@ -2439,6 +2439,32 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: limbstack
+    path: limbstack
+    catalog: msk
+    title: LimbStack MRI
+    description: Stitch limb MRI, map UTE tendons and track muscle fibres.
+    categories: [diffusion-imaging, preprocessing]
+    keywords: [limb, muscle, FSE, UTE, dES, DTI, tractography, MuscleMap, stacks, tendon, MSK]
+    anatomy: [whole-body]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/limbstack.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node, rust-wasm]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: phantomkit
     path: phantomkit
     catalog: neuro

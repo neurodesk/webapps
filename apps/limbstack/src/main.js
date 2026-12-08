@@ -1,0 +1,1085 @@
+import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import {
+  bindInfoTooltips,
+  createConsole,
+  createExampleSelector,
+  createFileField,
+  createInfoDialog,
+  createResultList,
+  createViewerToolbar,
+  LabelLegend,
+  ProgressManager,
+} from "@neurodesk/webapp-components/ui";
+import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
+import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { createNiivueAdapter, registerAppAutomation, registerViewer } from "@neurodesk/webapp-components/automation";
+import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import {
+  formatMetricsTable,
+  parseNiftiBuffer,
+  resampleVolumeToGrid,
+  writeNiftiBuffer,
+} from "@neurodesk/limbstack";
+import { APP } from "./config.js";
+import examples from "../examples.json";
+
+const $ = (id) => document.getElementById(id);
+
+// 1. Shell
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: APP.subtitle,
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+// 2. NiiVue viewer & shared toolbar
+const SLICE_TYPES = {
+  axial: SLICE_TYPE.AXIAL,
+  coronal: SLICE_TYPE.CORONAL,
+  sagittal: SLICE_TYPE.SAGITTAL,
+  multiplanar: SLICE_TYPE.MULTIPLANAR,
+  render: SLICE_TYPE.RENDER,
+};
+
+let nv = null;
+let viewerReady = Promise.resolve();
+let activeView = "coronal";
+
+try {
+  nv = new NiiVue({
+    isDragDropEnabled: false,
+    backgroundColor: [0, 0, 0, 1],
+    onLocationChange: (loc) => {
+      if ($("location")) $("location").textContent = loc?.string || "";
+    },
+  });
+  viewerReady = nv.attachTo("gl1").then(() => {
+    nv.sliceType = SLICE_TYPE.CORONAL;
+    nv.isLegendVisible = false;
+    registerViewer(createNiivueAdapter({ id: "main", title: APP.title, nv, toolbar }));
+  }).catch(() => {
+    nv = null;
+  });
+} catch {
+  nv = null;
+}
+
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "coronal", label: "Coronal", active: true },
+    { id: "axial", label: "Axial" },
+    { id: "sagittal", label: "Sagittal" },
+    { id: "multiplanar", label: "Multi" },
+    { id: "render", label: "3D" },
+    { id: "report", label: "Report" },
+  ],
+  contrast: nv || false,
+  overlay: true,
+  colormap: true,
+  download: false,
+  screenshot: true,
+});
+$("viewer").prepend(toolbar);
+
+function setViewerMode(mode) {
+  activeView = mode;
+  toolbar.setActive(mode);
+  const isReport = mode === "report";
+  $("reportView").hidden = !isReport;
+  $("gl1").hidden = isReport;
+  if (!isReport && nv && SLICE_TYPES[mode] !== undefined) {
+    nv.sliceType = SLICE_TYPES[mode];
+  }
+}
+
+toolbar.addEventListener("nd-view-change", ({ detail }) => setViewerMode(detail.value));
+toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
+  if (nv && nv.volumes.length > 1) {
+    nv.setOpacity(1, detail.value);
+  }
+});
+toolbar.addEventListener("nd-colormap-change", ({ detail }) => {
+  if (nv && nv.volumes.length > 1) {
+    nv.setColormap(nv.volumes[1].id, detail.value);
+  }
+});
+toolbar.addEventListener("nd-screenshot", () => {
+  if (nv) nv.saveScene("limbstack-view.png");
+});
+
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [
+    { id: "analysis", label: "Analysis" },
+    { id: "technical", label: "Technical" },
+  ],
+});
+$("viewer").append(log);
+
+const legend = new LabelLegend({ element: "legendBar" });
+const progress = new ProgressManager();
+bindInfoTooltips(document);
+
+const info = createInfoDialog();
+$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
+$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+// 3. Secondary file slots (muscle masks & Slicer transforms)
+const segField = createFileField({
+  id: "segInput",
+  label: "Muscle segmentation or ROI masks",
+  text: "Choose muscle label map or binary masks",
+  kind: "mask",
+  multiple: true,
+});
+$("segFieldSlot").append(segField);
+
+const transformField = createFileField({
+  id: "transformInput",
+  label: "3D Slicer stack transforms",
+  text: "Choose ITK .mat or .tfm transform(s)",
+  kind: "metadata",
+  multiple: true,
+});
+$("transformFieldSlot").append(transformField);
+
+// 4. State
+let loadedFiles = []; // { name, buffer, roleHint }
+let extraSegFiles = [];
+let extraTransformFiles = [];
+let studySummary = null;
+let lastResult = null;
+let exampleLabelScheme = "generic";
+let activeWorker = null; // dedicated to processing + retrack state
+let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
+let busy = false;
+let maskEditor = null;
+let activeMaskEditMap = null; // { editToOrig: Map<number, number> }
+
+function setStatus(message, isError = false, channel = "analysis") {
+  $("statusText").textContent = message;
+  $("statusText").classList.toggle("error", isError);
+  log.log(message, isError ? "error" : "info", channel);
+}
+
+function updateRunEnabled() {
+  const ready = !busy && loadedFiles.length > 0;
+  $("runButton").disabled = !ready;
+  $("retrackButton").disabled = busy;
+  $("imageInput").disabled = busy;
+  segField.disabled = busy;
+  transformField.disabled = busy;
+  exampleControl.setDisabled(busy);
+}
+
+function createWorker() {
+  return new Worker(new URL("./pipeline-worker.js", import.meta.url), { type: "module" });
+}
+
+function terminateAuxWorkers() {
+  for (const w of auxWorkers) w.terminate();
+  auxWorkers.clear();
+}
+
+function terminatePipelineWorker() {
+  if (activeWorker) {
+    activeWorker.terminate();
+    activeWorker = null;
+  }
+}
+
+function invalidateResults() {
+  lastResult = null;
+  terminatePipelineWorker();
+  results.render();
+  $("outputSection").open = false;
+  $("downloadAllButton").hidden = true;
+  $("retrackButton").hidden = true;
+  $("legendBar").hidden = true;
+}
+
+function clearSecondaryInputs() {
+  extraSegFiles = [];
+  extraTransformFiles = [];
+  segField.setText("Choose muscle label map or binary masks");
+  segField.setHasFiles(false);
+  transformField.setText("Choose ITK .mat or .tfm transform(s)");
+  transformField.setHasFiles(false);
+}
+
+function extractZipInWorker(buffer, name, roleHint, signal) {
+  const worker = createWorker();
+  auxWorkers.add(worker);
+  const copy = buffer.slice(0);
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      auxWorkers.delete(worker);
+      worker.terminate();
+    };
+    const onAbort = () => {
+      cleanup();
+      const err = new Error("Archive extraction cancelled.");
+      err.name = "AbortError";
+      reject(err);
+    };
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.onmessage = ({ data: msg }) => {
+      if (msg.type === "zip-extracted") {
+        cleanup();
+        resolve(msg);
+      } else if (msg.type === "error") {
+        cleanup();
+        reject(new Error(msg.message));
+      }
+    };
+    worker.onerror = (ev) => {
+      cleanup();
+      reject(new Error(ev.message || "Archive worker failed."));
+    };
+    worker.postMessage({ type: "extract-zip", buffer: copy, name, roleHint }, [copy]);
+  });
+}
+
+/**
+ * Unpack ZIP archives (off the UI thread with size/count budgets) and convert any
+ * DICOM files (including mixed NIfTI+DICOM or ZIP-archived DICOM) via `readDiffusionSeries`.
+ */
+async function normalizeDroppedFiles(fileList, roleHint = null, signal = null) {
+  const entries = [];
+  const potentialDicoms = [];
+  const ignoredExt = /\.(m|sh|txt|cnf|md|png|jpg|jpeg|gif|csv|tsv|pdf|py)$/i;
+
+  for (const file of fileList) {
+    signal?.throwIfAborted();
+    const relPath = (file.webkitRelativePath || file.name).replace(/\\/g, "/").replace(/^\/+/, "");
+    const base = relPath.split("/").pop();
+    if (!base || base.startsWith(".") || relPath.includes("__MACOSX/")) continue;
+    const lower = base.toLowerCase();
+
+    if (lower.endsWith(".zip")) {
+      const buf = await file.arrayBuffer();
+      signal?.throwIfAborted();
+      const { direct, dicomCandidates } = await extractZipInWorker(buf, base, roleHint, signal);
+      for (const d of direct) entries.push(d);
+      for (const c of dicomCandidates) {
+        potentialDicoms.push(new File([c.buffer], c.name.split("/").pop() || "dicom"));
+      }
+    } else if (/\.(nii\.gz|nii|json|bvals?|bvecs?|mat|tfm)$/i.test(lower)) {
+      entries.push({
+        name: relPath,
+        buffer: await file.arrayBuffer(),
+        roleHint,
+      });
+    } else if (!ignoredExt.test(lower)) {
+      potentialDicoms.push(file);
+    }
+  }
+
+  if (potentialDicoms.length > 0) {
+    setStatus(`Converting ${potentialDicoms.length} DICOM file(s) with dcm2niix…`, false, "technical");
+    const converted = await readDiffusionSeries(potentialDicoms, { signal });
+    const enc = new TextEncoder();
+    for (const item of converted) {
+      signal?.throwIfAborted();
+      if (item?.image) {
+        const imgName = item.image.name;
+        const stem = imgName.replace(/\.nii(\.gz)?$/i, "");
+        entries.push({
+          name: imgName,
+          buffer: await item.image.arrayBuffer(),
+          roleHint,
+        });
+        if (item.sidecar) {
+          entries.push({
+            name: `${stem}.json`,
+            buffer: enc.encode(JSON.stringify(item.sidecar)).buffer,
+            roleHint,
+          });
+        }
+        if (item.bval) {
+          entries.push({
+            name: `${stem}.bval`,
+            buffer: await item.bval.arrayBuffer(),
+            roleHint,
+          });
+        }
+        if (item.bvec) {
+          entries.push({
+            name: `${stem}.bvec`,
+            buffer: await item.bvec.arrayBuffer(),
+            roleHint,
+          });
+        }
+      }
+    }
+  }
+
+  return entries;
+}
+
+function allStudyEntries() {
+  return [...loadedFiles, ...extraSegFiles, ...extraTransformFiles];
+}
+
+function formatSummaryLine(summary) {
+  const c = summary.counts;
+  const parts = [`${c.stacks} stack${c.stacks === 1 ? "" : "s"}`];
+  if (c.fse) parts.push(`FSE ${c.fse}`);
+  if (c.utePairs) parts.push(`UTE ${c.utePairs}`);
+  if (c.dwiStacks) parts.push(`DTI ${c.dwiStacks}${c.dwiPairs === c.dwiStacks ? " AP+PA" : ""}`);
+  if (c.bodyMasks) parts.push(`masks ${c.bodyMasks}`);
+  if (c.hasSegmentation) parts.push("labels loaded");
+  if (c.transforms) parts.push(`transforms ${c.transforms}`);
+  return parts.join(" · ");
+}
+
+async function classifyLoadedStudy(signal = null) {
+  const entries = allStudyEntries();
+  if (!entries.length) {
+    studySummary = null;
+    $("fileInfo").hidden = true;
+    return null;
+  }
+
+  // Classify in a dedicated short-lived worker so activeWorker (and retrack state) is never disrupted
+  const worker = createWorker();
+  auxWorkers.add(worker);
+  const payload = entries.map((e) => ({
+    name: e.name,
+    buffer: e.buffer.slice(0),
+    roleHint: e.roleHint,
+  }));
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      auxWorkers.delete(worker);
+      worker.terminate();
+    };
+    const onAbort = () => {
+      cleanup();
+      const err = new Error("Loading cancelled.");
+      err.name = "AbortError";
+      reject(err);
+    };
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.onmessage = ({ data: msg }) => {
+      if (msg.type === "log") {
+        log.log(msg.message, "info", msg.channel);
+      } else if (msg.type === "classified") {
+        cleanup();
+        studySummary = msg.summary;
+        $("bodyPart").value = studySummary.bodyPart;
+        $("acqMatrix").value = String(studySummary.acqMatrix);
+        $("fileInfo").textContent = formatSummaryLine(studySummary);
+        $("fileInfo").hidden = false;
+        $("dropZone").classList.add("has-files");
+        for (const w of studySummary.warnings ?? []) {
+          log.log(w, "warning", "analysis");
+        }
+        resolve(studySummary);
+      } else if (msg.type === "error") {
+        cleanup();
+        reject(new Error(msg.message));
+      }
+    };
+    worker.onerror = (ev) => {
+      cleanup();
+      reject(new Error(ev.message || "Classification worker failed."));
+    };
+    worker.postMessage(
+      { type: "classify", files: payload },
+      payload.map((p) => p.buffer),
+    );
+  });
+}
+
+async function previewFirstInputVolume() {
+  if (!nv) return;
+  await viewerReady;
+  const firstFse = loadedFiles.find((f) => /fse/i.test(f.name) && /\.nii/i.test(f.name))
+    ?? loadedFiles.find((f) => /\.nii/i.test(f.name));
+  if (!firstFse) return;
+  try {
+    const base = firstFse.name.split("/").pop();
+    const file = new File([firstFse.buffer], base);
+    await nv.loadVolumes([{ url: file, name: file.name }]);
+    toolbar.contrast?.setAvailable?.(true);
+    nv.drawScene();
+    $("emptyState").hidden = true;
+  } catch (err) {
+    log.log(`Viewer preview skipped: ${err?.message || err}`, "warning", "technical");
+  }
+}
+
+let activeAbort = null;
+
+async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "generic" } = {}) {
+  if (busy) throw new Error("Processing is active. Cancel or wait before loading new files.");
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.throwIfAborted();
+  signal?.addEventListener("abort", abort, { once: true });
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
+  progress.begin("Inspecting study files…");
+  progress.setCancellable(true);
+
+  try {
+    const rawFiles = await filesPromise;
+    controller.signal.throwIfAborted();
+    const entries = await normalizeDroppedFiles(rawFiles, null, controller.signal);
+    controller.signal.throwIfAborted();
+    if (!entries.some((e) => /\.nii(\.gz)?$/i.test(e.name))) {
+      throw new Error("No NIfTI or DICOM volumes found in the selected files.");
+    }
+
+    // Commit primary study transactionally: clear stale secondary files & previous outputs
+    clearSecondaryInputs();
+    invalidateResults();
+    loadedFiles = entries;
+    exampleLabelScheme = labelScheme;
+
+    const summary = await classifyLoadedStudy(controller.signal);
+    controller.signal.throwIfAborted();
+    await previewFirstInputVolume();
+
+    progress.end("Study ready");
+    setStatus(`Loaded ${formatSummaryLine(summary)}`);
+    return summary;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    activeAbort = null;
+    busy = false;
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateRunEnabled();
+  }
+}
+
+function importPrimaryFiles(files) {
+  exampleControl.cancel();
+  return loadPrimaryFiles(Promise.resolve(files), null, { labelScheme: "generic" }).catch((error) => {
+    setStatus(
+      error.name === "AbortError" ? "Loading cancelled" : error.message,
+      error.name !== "AbortError",
+    );
+  });
+}
+
+// Primary input: shell's bindPageDrop sets #imageInput.files and fires change (no app-local drop code)
+$("imageInput").addEventListener("change", (event) => {
+  const files = Array.from(event.target.files);
+  event.target.value = "";
+  if (files.length) void importPrimaryFiles(files);
+});
+
+segField.onFiles(async (filesPromise) => {
+  if (busy) return;
+  try {
+    const files = await filesPromise;
+    if (!files.length) return;
+    extraSegFiles = await normalizeDroppedFiles(files, "segmentation");
+    segField.setText(`${extraSegFiles.length} segmentation file(s)`);
+    segField.setHasFiles(extraSegFiles.length > 0);
+    if (loadedFiles.length) await classifyLoadedStudy();
+    setStatus(`Added ${extraSegFiles.length} muscle segmentation file(s)`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+});
+
+transformField.onFiles(async (filesPromise) => {
+  if (busy) return;
+  try {
+    const files = await filesPromise;
+    if (!files.length) return;
+    extraTransformFiles = await normalizeDroppedFiles(files, "transform");
+    transformField.setText(`${extraTransformFiles.length} transform file(s)`);
+    transformField.setHasFiles(extraTransformFiles.length > 0);
+    if (loadedFiles.length) await classifyLoadedStudy();
+    setStatus(`Added ${extraTransformFiles.length} Slicer transform file(s)`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+});
+
+$("bodyPart").addEventListener("change", () => {
+  $("acqMatrix").value = $("bodyPart").value === "arm" ? "192" : "256";
+});
+
+const exampleControl = createExampleSelector({
+  examples,
+  onStatus: (msg, isError) => setStatus(msg, isError),
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    const files = await fetchFiles();
+    assertCurrent();
+    // Preserve the user's selected algorithm controls; only record the example's label scheme metadata
+    const scheme = example.automation?.parameters?.labelScheme ?? "generic";
+    await loadPrimaryFiles(Promise.resolve(files), signal, { labelScheme: scheme });
+    assertCurrent();
+  },
+});
+$("exampleControl").append(exampleControl);
+
+// 5. Viewer display helpers
+function artifactGridMatches(a, b) {
+  if (!a?.dims || !b?.dims || !a?.affine || !b?.affine) return false;
+  if (a.dims[0] !== b.dims[0] || a.dims[1] !== b.dims[1] || a.dims[2] !== b.dims[2]) return false;
+  return a.affine.every((v, i) => Math.abs(v - b.affine[i]) <= 1e-2);
+}
+
+function findMatchingBaseArtifact(overlayArt) {
+  if (!lastResult) return overlayArt;
+  const candidates = ["fse-resampled", "fse-stitched", "dti-stitched", "fa"]
+    .map((id) => lastResult.artifacts.find((a) => a.id === id))
+    .filter(Boolean);
+  return candidates.find((c) => artifactGridMatches(c, overlayArt))
+    ?? candidates[0]
+    ?? overlayArt;
+}
+
+async function showResultInViewer(artifact) {
+  if (artifact.kind === "table" || artifact.kind === "sidecar") {
+    if (artifact.kind === "table") setViewerMode("report");
+    return;
+  }
+  setViewerMode(artifact.kind === "tracts" ? "render" : activeView === "report" ? "coronal" : activeView);
+  if (!nv || !lastResult) return;
+  await viewerReady;
+
+  const baseArt = findMatchingBaseArtifact(artifact);
+
+  try {
+    nv.meshes = [];
+    if (artifact.kind === "base" || artifact.kind === "volume") {
+      const file = new File([artifact.bytes], artifact.filename);
+      await nv.loadVolumes([{ url: file, name: file.name }]);
+    } else if (artifact.kind === "tracts") {
+      const baseFile = new File([baseArt.bytes], baseArt.filename);
+      await nv.loadVolumes([{ url: baseFile, name: baseFile.name }]);
+      const meshes = lastResult.tractOverlays.map((tr) => {
+        const meshFile = new File([tr.tckBytes], `${tr.code}.tck`);
+        return { url: meshFile, name: meshFile.name, rgba255: [...tr.color, 255] };
+      });
+      if (meshes.length) await nv.loadMeshes(meshes);
+      nv.sliceType = SLICE_TYPE.RENDER;
+    } else {
+      const baseFile = new File([baseArt.bytes], baseArt.filename);
+      const ovFile = new File([artifact.bytes], artifact.filename);
+      await nv.loadVolumes([
+        { url: baseFile, name: baseFile.name },
+        {
+          url: ovFile,
+          name: ovFile.name,
+          colormap: artifact.colormap || (artifact.kind === "labels" ? "roi_i256" : "warm"),
+          calMin: artifact.calMin,
+          calMax: artifact.calMax,
+          isNearestInterpolation: artifact.kind === "labels",
+          opacity: artifact.kind === "labels" ? 0.55 : 0.75,
+        },
+      ]);
+    }
+    toolbar.contrast?.setAvailable?.(true);
+    nv.drawScene();
+    $("emptyState").hidden = true;
+  } catch (err) {
+    log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical");
+  }
+}
+
+function renderLegend(result) {
+  const bar = $("legendBar");
+  if (!result.rois?.length) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  const metricsByCode = new Map((result.metrics ?? []).map((m) => [m.code, m]));
+  const labelVolumes = {};
+  const items = result.rois.map((roi, idx) => {
+    const key = idx + 1;
+    const volMl = metricsByCode.get(roi.code)?.volumeMl;
+    if (Number.isFinite(volMl)) labelVolumes[key] = volMl;
+    return {
+      index: key,
+      name: `${roi.code} · ${roi.name}`,
+      color: [...roi.color, 255],
+    };
+  });
+  legend.render(items, { labelVolumes });
+  bar.hidden = false;
+}
+
+function renderReportTable(result) {
+  const tbody = $("metricsBody");
+  tbody.replaceChildren();
+  const fmt = (v, d = 3) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
+
+  for (const row of result.metrics) {
+    const tr = document.createElement("tr");
+    if (row.tractCount === 0 && row.note) tr.dataset.flag = "warn";
+    const cells = [
+      row.code,
+      row.name,
+      fmt(row.volumeMl, 1),
+      fmt(row.dtiCoveragePct, 0),
+      fmt(row.meanFA, 3),
+      fmt(row.meanMD, 3),
+      fmt(row.meanAD, 3),
+      fmt(row.meanRD, 3),
+      String(row.tractCount),
+      fmt(row.medianLengthMm, 1),
+      fmt(row.iqrLengthMm, 1),
+      fmt(row.pennationProxyDeg, 1),
+      fmt(row.meanDes, 3),
+    ];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+
+  $("reportSummary").textContent = result.metrics.length
+    ? `${result.metrics.length} muscle ROI(s)`
+    : "No segmented muscle ROIs";
+
+  const notes = [];
+  for (const s of result.seams.fse ?? []) {
+    notes.push(`FSE ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+  }
+  for (const s of result.seams.dti ?? []) {
+    notes.push(`DTI ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, b0 gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+  }
+  $("seamNotes").textContent = notes.join(" · ");
+}
+
+/**
+ * Prepare a uint8 [1..K] remapped label volume + matching base volume for MaskEditor
+ * so high anatomical label IDs (e.g. MuscleMap WholeBody 8101..8222) are never clamped to 255
+ * and the base grid always matches the mask grid.
+ */
+function prepareEditableLabels(labelArtifact) {
+  const segVol = parseNiftiBuffer(labelArtifact.bytes);
+  const origToEdit = new Map();
+  const editToOrig = new Map();
+  const editLabelNames = {};
+  const roiNameByVal = new Map();
+  for (const r of lastResult?.rois ?? []) {
+    for (const v of r.labelValues) roiNameByVal.set(v, `${r.code} (${r.name})`);
+  }
+
+  let nextId = 1;
+  const remapped = new Uint8Array(segVol.data.length);
+  for (let i = 0; i < segVol.data.length; i++) {
+    const orig = Math.round(segVol.data[i]);
+    if (orig <= 0) continue;
+    let editId = origToEdit.get(orig);
+    if (editId === undefined) {
+      if (nextId > 254) {
+        throw new Error("Label map has more than 254 distinct labels and cannot be edited interactively.");
+      }
+      editId = nextId++;
+      origToEdit.set(orig, editId);
+      editToOrig.set(editId, orig);
+      editLabelNames[editId] = roiNameByVal.get(orig) ?? `Label ${orig}`;
+    }
+    remapped[i] = editId;
+  }
+
+  const editNifti = writeNiftiBuffer({
+    dims: segVol.dims.slice(0, 3),
+    affine: segVol.affine,
+    data: remapped,
+    datatype: "uint8",
+    compress: true,
+  });
+
+  // Ensure the base volume in NiiVue has the exact same grid as the label volume
+  const baseArt = findMatchingBaseArtifact(labelArtifact);
+  let baseFile = new File([baseArt.bytes], baseArt.filename);
+  if (!artifactGridMatches(baseArt, labelArtifact)) {
+    const baseVol = parseNiftiBuffer(baseArt.bytes);
+    const resampledBase = resampleVolumeToGrid(
+      baseVol,
+      { dims: segVol.dims.slice(0, 3), affine: segVol.affine },
+      { interpolation: "linear" },
+    );
+    const resBytes = writeNiftiBuffer({
+      dims: resampledBase.dims.slice(0, 3),
+      affine: resampledBase.affine,
+      data: resampledBase.data,
+      datatype: "float32",
+      compress: false,
+    });
+    baseFile = new File([resBytes], "edit_base.nii");
+  }
+
+  return {
+    baseFile,
+    editFile: new File([editNifti], "editable_labels.nii.gz"),
+    editLabelNames,
+    editToOrig,
+  };
+}
+
+function restoreEditedLabels(editedBytes, editToOrig) {
+  const editedVol = parseNiftiBuffer(editedBytes);
+  const restored = new Uint16Array(editedVol.data.length);
+  for (let i = 0; i < editedVol.data.length; i++) {
+    const e = Math.round(editedVol.data[i]);
+    if (e <= 0) continue;
+    restored[i] = editToOrig.get(e) ?? e;
+  }
+  return writeNiftiBuffer({
+    dims: editedVol.dims.slice(0, 3),
+    affine: editedVol.affine,
+    data: restored,
+    datatype: "uint16",
+    compress: true,
+  });
+}
+
+// 6. Result list & mask editor
+const results = createResultList({
+  element: $("resultList"),
+  onView: (_stage, entry) => {
+    void showResultInViewer(entry.artifact);
+  },
+  onDownload: (_stage, entry) => {
+    downloadFile(entry.file);
+  },
+  onEdit: async (stage, entry) => {
+    if (!nv || !lastResult || busy) return;
+    await viewerReady;
+    const { baseFile, editFile, editLabelNames, editToOrig } = prepareEditableLabels(entry.artifact);
+    activeMaskEditMap = editToOrig;
+
+    setViewerMode(activeView === "report" ? "coronal" : activeView);
+    nv.meshes = [];
+    await nv.loadVolumes([
+      { url: baseFile, name: baseFile.name },
+      { url: editFile, name: editFile.name, colormap: "roi_i256", isNearestInterpolation: true, opacity: 0.55 },
+    ]);
+    nv.drawScene();
+
+    if (!maskEditor) {
+      maskEditor = createMaskEditor({
+        nv,
+        labelNames: editLabelNames,
+        onApply: async (_editStage, editedFile) => {
+          results.setEditingEnabled(true);
+          const map = activeMaskEditMap;
+          activeMaskEditMap = null;
+          if (editedFile && map) {
+            const rawBytes = new Uint8Array(await editedFile.arrayBuffer());
+            const restored = restoreEditedLabels(rawBytes, map);
+            void runRetrack(restored);
+          }
+        },
+        onCancel: () => {
+          activeMaskEditMap = null;
+          results.setEditingEnabled(true);
+        },
+        onError: (_editStage, err) => {
+          activeMaskEditMap = null;
+          results.setEditingEnabled(true);
+          setStatus(err?.message ?? String(err), true);
+        },
+      });
+      toolbar.after(maskEditor);
+    } else {
+      maskEditor.configure({ nv, labelNames: editLabelNames });
+    }
+    results.setEditingEnabled(false);
+    await maskEditor.start({
+      stage,
+      file: editFile,
+      label: "muscle labels",
+      overlayIndex: nv.volumes.length > 1 ? 1 : null,
+    });
+  },
+});
+
+function readUiOptions(overrides = {}) {
+  return {
+    bodyPart: overrides.bodyPart ?? $("bodyPart").value,
+    acqMatrix: overrides.acqMatrix ?? (Number($("acqMatrix").value) || 256),
+    blendMode: overrides.blendMode ?? $("blendMode").value,
+    scaleFseIntensity: overrides.scaleFseIntensity ?? $("scaleFse").checked,
+    scaleDtiIntensity: overrides.scaleDtiIntensity ?? $("scaleDti").checked,
+    registrationMode: overrides.registrationMode ?? $("registrationMode").value,
+    segmentationMode: overrides.segmentationMode ?? $("segmentationMode").value,
+    labelScheme: overrides.labelScheme ?? exampleLabelScheme,
+    degibbs: overrides.degibbs ?? $("optDegibbs").checked,
+    sdcAndEddy: overrides.sdcAndEddy ?? $("optSdcEddy").checked,
+    denoise: overrides.denoise ?? $("optDenoise").checked,
+    jointApPaTensor: overrides.jointApPaTensor ?? $("optJointTensor").checked,
+    runTractography: overrides.runTractography ?? $("optTrack").checked,
+    faCutoff: overrides.faCutoff ?? (Number($("faCutoff").value) || 0.1),
+    maxAngleDeg: overrides.maxAngleDeg ?? (Number($("maxAngle").value) || 60),
+    trackScale: overrides.trackScale ?? (Number($("trackScale").value) || 0.5),
+  };
+}
+
+function applyRunResult(result) {
+  lastResult = result;
+  const map = {};
+  for (const art of result.artifacts) {
+    if (art.kind === "sidecar") continue; // included in ZIP & WebMCP outputs without cluttering the 3D list
+    const file = new File([art.bytes], art.filename);
+    map[art.id] = {
+      description: art.description,
+      file,
+      artifact: art,
+      editable: Boolean(art.editable),
+    };
+  }
+  results.render(map);
+  $("outputSection").open = true;
+  $("downloadAllButton").hidden = false;
+  $("retrackButton").hidden = !(result.rois.length && result.artifacts.some((a) => a.id === "dti-stitched"));
+  renderLegend(result);
+  renderReportTable(result);
+
+  for (const w of result.warnings ?? []) {
+    log.log(w, "warning", "analysis");
+  }
+
+  const firstView = result.artifacts.find((a) => a.id === "fse-resampled")
+    ?? result.artifacts.find((a) => a.id === "fse-stitched")
+    ?? result.artifacts[0];
+  if (firstView) void showResultInViewer(firstView);
+}
+
+async function runPipeline(optionOverrides = {}, externalSignal = null) {
+  if (busy) throw new Error("A processing run is already active.");
+  const entries = allStudyEntries();
+  if (!entries.length) throw new Error("Load limb MRI files before processing.");
+
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.throwIfAborted();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+  activeAbort = controller;
+
+  busy = true;
+  updateRunEnabled();
+  progress.begin("Starting LimbStack pipeline…");
+  progress.setCancellable(true);
+
+  const options = readUiOptions(optionOverrides);
+  terminatePipelineWorker();
+  const worker = createWorker();
+  activeWorker = worker;
+
+  const payload = entries.map((e) => ({
+    name: e.name,
+    buffer: e.buffer.slice(0),
+    roleHint: e.roleHint,
+  }));
+
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        terminatePipelineWorker();
+        const err = new Error("Processing cancelled.");
+        err.name = "AbortError";
+        reject(err);
+      };
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+
+      worker.onmessage = ({ data: msg }) => {
+        if (msg.type === "progress") {
+          progress.setProgress(msg.value, msg.message);
+        } else if (msg.type === "log") {
+          log.log(msg.message, "info", msg.channel);
+        } else if (msg.type === "complete") {
+          controller.signal.removeEventListener("abort", onAbort);
+          resolve(msg.result);
+        } else if (msg.type === "error") {
+          controller.signal.removeEventListener("abort", onAbort);
+          reject(new Error(msg.message));
+        }
+      };
+      worker.onerror = (ev) => {
+        controller.signal.removeEventListener("abort", onAbort);
+        terminatePipelineWorker();
+        reject(new Error(ev.message || "Processing worker crashed."));
+      };
+      worker.postMessage(
+        { type: "run", files: payload, options },
+        payload.map((p) => p.buffer),
+      );
+    });
+
+    applyRunResult(result);
+    progress.end("Processing complete");
+    setStatus(`Done · ${result.artifacts.length} output(s) ready`);
+    return {
+      artifacts: result.artifacts.map((a) => ({
+        role: a.role,
+        file: new File([a.bytes], a.filename),
+      })),
+      provenance: result.provenance,
+    };
+  } catch (error) {
+    if (error.name === "AbortError") {
+      progress.reset("Processing cancelled");
+      setStatus("Processing cancelled");
+    } else {
+      progress.reset("Processing failed");
+      setStatus(error.message, true);
+    }
+    throw error;
+  } finally {
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+    activeAbort = null;
+    busy = false;
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateRunEnabled();
+  }
+}
+
+async function runRetrack(editedLabelsBytes = null) {
+  if (busy || !activeWorker) return;
+  const controller = new AbortController();
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
+  progress.begin("Re-running tractography…");
+  progress.setCancellable(true);
+
+  const options = readUiOptions();
+  const worker = activeWorker;
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        terminatePipelineWorker();
+        const err = new Error("Tractography cancelled.");
+        err.name = "AbortError";
+        reject(err);
+      };
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+
+      worker.onmessage = ({ data: msg }) => {
+        if (msg.type === "progress") progress.setProgress(msg.value, msg.message);
+        else if (msg.type === "log") log.log(msg.message, "info", msg.channel);
+        else if (msg.type === "complete") {
+          controller.signal.removeEventListener("abort", onAbort);
+          resolve(msg.result);
+        } else if (msg.type === "error") {
+          controller.signal.removeEventListener("abort", onAbort);
+          reject(new Error(msg.message));
+        }
+      };
+      worker.onerror = (ev) => {
+        controller.signal.removeEventListener("abort", onAbort);
+        terminatePipelineWorker();
+        reject(new Error(ev.message || "Tractography worker crashed."));
+      };
+
+      const transfer = [];
+      const payload = { type: "retrack", options };
+      if (editedLabelsBytes) {
+        const copy = editedLabelsBytes.slice(0).buffer;
+        payload.editedLabelsBuffer = copy;
+        transfer.push(copy);
+      }
+      worker.postMessage(payload, transfer);
+    });
+    applyRunResult(result);
+    progress.end("Tractography updated");
+    setStatus(`Tractography updated · ${result.metrics.length} ROI(s)`);
+  } catch (error) {
+    if (error.name === "AbortError") {
+      progress.reset("Tractography cancelled");
+      setStatus("Tractography cancelled");
+    } else {
+      progress.reset("Tractography failed");
+      setStatus(error.message, true);
+    }
+  } finally {
+    activeAbort = null;
+    busy = false;
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateRunEnabled();
+  }
+}
+
+$("runButton").addEventListener("click", () => {
+  void runPipeline().catch(() => {});
+});
+$("retrackButton").addEventListener("click", () => {
+  void runRetrack();
+});
+$("downloadAllButton").addEventListener("click", () => {
+  if (!lastResult?.zipBytes) return;
+  downloadFile(new File([lastResult.zipBytes], "limbstack-outputs.zip", { type: "application/zip" }));
+});
+$("downloadCsvBtn").addEventListener("click", () => {
+  if (!lastResult?.metrics?.length) return;
+  const csv = formatMetricsTable(lastResult.metrics, ",");
+  downloadFile(new File([csv], "muscle_metrics.csv", { type: "text/csv" }));
+});
+$("downloadTsvBtn").addEventListener("click", () => {
+  if (!lastResult?.metrics?.length) return;
+  const tsv = formatMetricsTable(lastResult.metrics, "\t");
+  downloadFile(new File([tsv], "muscle_metrics.tsv", { type: "text/tab-separated-values" }));
+});
+$("cancelButton").onclick = () => {
+  exampleControl.cancel();
+  activeAbort?.abort();
+  terminateAuxWorkers();
+};
+
+// 7. WebMCP automation registration
+registerAppAutomation({
+  app: APP.id,
+  convertDicom: runDcm2niix,
+  operations: {
+    process: async ({ inputs, parameters, signal }) => {
+      const primary = [
+        ...(inputs.images ?? []),
+        ...(inputs.bval ?? []),
+        ...(inputs.bvec ?? []),
+        ...(inputs.sidecar ?? []),
+      ];
+      await loadPrimaryFiles(Promise.resolve(primary), signal, {
+        labelScheme: parameters?.labelScheme ?? "generic",
+      });
+      if (inputs.segmentation?.length) {
+        extraSegFiles = await normalizeDroppedFiles(inputs.segmentation, "segmentation", signal);
+      }
+      if (inputs.transform?.length) {
+        extraTransformFiles = await normalizeDroppedFiles(inputs.transform, "transform", signal);
+      }
+      return runPipeline(parameters ?? {}, signal);
+    },
+  },
+});
+
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  activeAbort?.abort();
+  terminateAuxWorkers();
+  terminatePipelineWorker();
+});
+
+export default Object.freeze({ workspace, toolbar, log, info, results });

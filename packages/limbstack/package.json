@@ -1,0 +1,33 @@
+{
+  "name": "@neurodesk/limbstack",
+  "version": "0.1.20261208",
+  "description": "Multi-stack limb MRI processing core: FSE resampling/stitching, UTE dES, DTI tensor fitting/synthesis, MuscleMap label mapping, and deterministic fibre tractography",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./nifti": "./src/nifti.js",
+    "./geometry": "./src/geometry.js",
+    "./slicer-mat": "./src/slicer-mat.js",
+    "./classify": "./src/classify.js",
+    "./stitch": "./src/stitch.js",
+    "./ute": "./src/ute.js",
+    "./dti": "./src/dti.js",
+    "./muscles": "./src/muscles.js",
+    "./tractography": "./src/tractography.js",
+    "./metrics": "./src/metrics.js",
+    "./pipeline": "./src/pipeline.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "fflate": "0.8.3"
+  }
+}

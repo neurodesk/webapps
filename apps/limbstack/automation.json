@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 2,
+  "app": "limbstack",
+  "title": "LimbStack MRI",
+  "description": "Stitch multi-stack limb FSE, dual-echo UTE dES tendon maps, AP/PA DTI tensors, MuscleMap segmentation, and per-muscle deterministic fibre tractography.",
+  "defaultOperation": "process",
+  "operations": {
+    "process": {
+      "title": "Process limb stacks",
+      "description": "Process multi-stack lower-limb or upper-limb MRI datasets (FSE, UTE dual-echo, AP/PA DTI, body masks, optional muscle labels and Slicer transforms).",
+      "mode": "batch",
+      "inputs": {
+        "images": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Multi-stack FSE, UTE e1/e2, AP/PA DTI NIfTI files, body masks, or DICOM series.",
+          "source": "files",
+          "minimum": 1
+        },
+        "bval": {
+          "type": "neuro:gradients",
+          "formats": [
+            "bval",
+            "bvals"
+          ],
+          "description": "FSL .bval files matching the DWI stacks.",
+          "source": "files",
+          "minimum": 0
+        },
+        "bvec": {
+          "type": "neuro:gradients",
+          "formats": [
+            "bvec",
+            "bvecs"
+          ],
+          "description": "FSL .bvec files matching the DWI stacks.",
+          "source": "files",
+          "minimum": 0
+        },
+        "sidecar": {
+          "type": "neuro:metadata",
+          "formats": [
+            "json"
+          ],
+          "description": "BIDS JSON sidecars for FSE, UTE, and DTI series.",
+          "source": "files",
+          "minimum": 0
+        },
+        "segmentation": {
+          "type": "neuro:mask",
+          "formats": [
+            "nifti"
+          ],
+          "space": "native",
+          "description": "Optional integer muscle label map or individual binary muscle masks (e.g. GM.nii.gz, SOL.nii.gz, ECR.nii.gz).",
+          "source": "files",
+          "minimum": 0
+        },
+        "transform": {
+          "type": "neuro:transform",
+          "formats": [
+            "mat",
+            "tfm"
+          ],
+          "description": "Optional 3D Slicer / ITK stack transforms (.mat or .tfm) applied per stack.",
+          "source": "files",
+          "minimum": 0
+        }
+      },
+      "parameters": {
+        "bodyPart": {
+          "type": "string",
+          "enum": [
+            "leg",
+            "arm"
+          ],
+          "default": "leg",
+          "description": "Anatomical region (leg defaults to 256 acquisition matrix; arm to 192)."
+        },
+        "blendMode": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "upper",
+            "lower"
+          ],
+          "default": "linear",
+          "description": "Stack overlap blending mode."
+        },
+        "registrationMode": {
+          "type": "string",
+          "enum": [
+            "rigid",
+            "affine",
+            "none"
+          ],
+          "default": "rigid",
+          "description": "Within-stack UTE/DTI to FSE registration model."
+        },
+        "segmentationMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "musclemap-wholebody",
+            "musclemap-leg",
+            "musclemap-forearm",
+            "uploaded",
+            "none"
+          ],
+          "default": "auto",
+          "description": "Muscle ROI source for tractography and metrics."
+        },
+        "labelScheme": {
+          "type": "string",
+          "enum": [
+            "generic",
+            "workshop-leg"
+          ],
+          "default": "generic",
+          "description": "Naming scheme for uploaded integer label maps (generic ROI IDs or workshop lower-leg taxonomy)."
+        },
+        "degibbs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply MRtrix Gibbs-ringing removal to DWI stacks."
+        },
+        "sdcAndEddy": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply PyHySCO susceptibility and Shoreline eddy/motion correction."
+        },
+        "denoise": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply Patch2Self DWI denoising (auto-skipped for series with fewer than 10 DWIs)."
+        },
+        "jointApPaTensor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fit a joint AP+PA diffusion tensor per stack before common-b-table synthesis."
+        },
+        "runTractography": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run deterministic Tensor_Det fibre tractography inside each muscle ROI."
+        },
+        "faCutoff": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Minimum FA stopping threshold for tractography."
+        },
+        "trackScale": {
+          "type": "number",
+          "default": 0.5,
+          "description": "Scale factor applied to workshop per-muscle target track counts."
+        }
+      },
+      "artifacts": {
+        "fse-stitched": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "fse-resampled": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "ute-des": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "dti-stitched": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "dti-bval": {
+          "type": "neuro:gradients",
+          "mediaType": "text/plain",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dti-bvec": {
+          "type": "neuro:gradients",
+          "mediaType": "text/plain",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fa": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "md": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "labels": {
+          "type": "neuro:mask",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "tracts": {
+          "type": "neuro:tractogram",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

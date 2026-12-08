@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "app": "limbstack",
+  "repository": "sbollmann/neurodesk-webapps-assets",
+  "revision": "a8cdbf8c2874e1a2f617ecc6695244a0810eac11",
+  "license": "MIT",
+  "assets": [
+    {
+      "id": "wholebody",
+      "model_version": "1.4",
+      "label_space_id": "musclemap-wholebody-v1.4",
+      "filename": "musclemap-wholebody.onnx",
+      "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-model-v1.4-fp32/musclemap-wholebody-v1.4-fp32.onnx",
+      "bytes": 104946960,
+      "sha256": "6380bd2487eeb47bdc59d63eef69fb0241bd11976712677ccee329f83552a1e6",
+      "source_doi": "10.5281/zenodo.21929873",
+      "license": "MIT"
+    },
+    {
+      "id": "leg",
+      "model_version": "0.0",
+      "label_space_id": "musclemap-leg-v0.0",
+      "filename": "musclemap-leg.onnx",
+      "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-leg-v0.0-fp32.onnx",
+      "bytes": 104029416,
+      "sha256": "ced5b7f5654ffdaf44774d98de1bc9b0bfdf022c04d815a97dc28c079015e6e0",
+      "source_doi": "10.5281/zenodo.19633057",
+      "license": "MIT"
+    },
+    {
+      "id": "forearm",
+      "model_version": "0.0",
+      "label_space_id": "musclemap-forearm-v0.0",
+      "filename": "musclemap-forearm.onnx",
+      "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-forearm-v0.0-fp32.onnx",
+      "bytes": 53665289,
+      "sha256": "a26c0547fd70eea60025b7cb77084f392725a22e6baf6c748f3d7dc066d44d8f",
+      "source_doi": "10.5281/zenodo.19633115",
+      "license": "MIT"
+    }
+  ]
+}

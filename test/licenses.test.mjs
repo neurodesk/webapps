@@ -47,6 +47,10 @@ const DOCUMENTED_APP_PACKAGE_SPLITS = Object.freeze({
     app: 'Apache-2.0 AND BSD-3-Clause',
     pkg: 'Apache-2.0',
   },
+  limbstack: {
+    app: 'Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT',
+    pkg: 'MIT',
+  },
   phantomkit: {
     app: 'Apache-2.0 AND BSD-3-Clause AND MPL-2.0',
     pkg: 'Apache-2.0',

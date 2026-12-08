@@ -1,0 +1,135 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+
+test.describe("LimbStack MRI", () => {
+  test("boots into workspace with COOP/COEP cross-origin isolation active", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.locator("#viewer")).toBeVisible();
+    await expect(page.locator("#statusText")).toContainText("Drag and drop files");
+    await expect(page.locator("#runButton")).toBeDisabled();
+    const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
+    expect(isolated).toBe(true);
+  });
+
+  test("loads hosted synthetic 3-stack limb example, processes all modalities, displays report, and downloads outputs", async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    await page.goto("./");
+
+    // Select hosted synthetic 3-stack limb example
+    const selector = page.locator("select[data-neurodesk-example]");
+    await expect(selector).toBeVisible();
+    await selector.selectOption("synthetic-lower-limb");
+
+    // Wait for classification summary to appear and Run to enable
+    await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
+    await expect(page.locator("#fileInfo")).toContainText("FSE 3");
+    await expect(page.locator("#fileInfo")).toContainText("UTE 2");
+    await expect(page.locator("#fileInfo")).toContainText("DTI 3 AP+PA");
+    await expect(page.locator("#runButton")).toBeEnabled();
+
+    // Run full multi-stack processing with real WASM engines (mrdegibbs, PyHySCO, Shoreline, Greedy)
+    await page.locator("#tractSettings > summary").click();
+    await page.locator("#trackScale").selectOption("0.25");
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Done", { timeout: 120_000 });
+    await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
+
+    // Verify LabelLegend rendered color swatches for GM and SOL
+    await expect(page.locator("#legendBar .nd-legend-swatch")).toHaveCount(2);
+
+    // Verify all expected output stages exist
+    for (const stage of ["fse-stitched", "fse-resampled", "ute-des", "dti-stitched", "fa", "md", "labels", "tracts", "metrics"]) {
+      await expect(page.locator(`#resultList .nd-volume-toggle[data-stage="${stage}"]`)).toBeVisible();
+    }
+
+    // Verify Shoreline + PyHySCO + Greedy succeeded without falling back silently
+    const logText = await page.locator("#technicalLog").textContent();
+    expect(logText).not.toContain("SDC/Eddy skipped");
+    expect(logText).not.toContain("eddy.rotated_bvecs");
+
+    // Switch to Report tab and confirm GM & SOL quantitative metrics
+    await page.locator('.nd-view-tab[data-view="report"]').click();
+    await expect(page.locator("#reportView")).toBeVisible();
+    await expect(page.locator("#metricsBody")).toContainText("Medial Gastrocnemius");
+    await expect(page.locator("#metricsBody")).toContainText("Soleus");
+
+    // Download CSV metrics and verify header & rows
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator("#downloadCsvBtn").click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("muscle_metrics.csv");
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const c of stream) chunks.push(c);
+    const csv = Buffer.concat(chunks).toString("utf8");
+    expect(csv).toContain("ROI,Muscle");
+    expect(csv).toContain("GM,Medial Gastrocnemius");
+    expect(csv).toContain("SOL,Soleus");
+
+    // Re-run tractography with updated FA cutoff (tractSettings is already open)
+    await page.locator("#faCutoff").fill("0.15");
+    await page.locator("#retrackButton").click();
+    await expect(page.locator("#statusText")).toContainText("Tractography updated", { timeout: 30_000 });
+
+    expect(errors).toEqual([]);
+  });
+
+  test("handles example download failure and retries cleanly", async ({ page }) => {
+    const example = examples[0];
+    let shouldFail = true;
+    await page.route(example.files[0].url, (route) =>
+      shouldFail
+        ? route.fulfill({ status: 500, body: "Internal Server Error" })
+        : route.continue(),
+    );
+
+    await page.goto("./");
+    const selector = page.locator("select[data-neurodesk-example]");
+    await selector.selectOption(example.id);
+    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 20_000 });
+    await expect(page.locator("#runButton")).toBeDisabled();
+
+    // Retry should succeed once network recovers
+    shouldFail = false;
+    await selector.selectOption(example.id);
+    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30_000 });
+    await expect(page.locator("#fileInfo")).toContainText("3 stacks");
+    await expect(page.locator("#runButton")).toBeEnabled();
+  });
+
+  test("cancelling an in-flight example download leaves UI clean and allows retry", async ({ page }) => {
+    const example = examples[0];
+    let releaseHold = null;
+    await page.route(example.files[0].url, async (route) => {
+      if (releaseHold === null) {
+        await new Promise((resolve) => { releaseHold = resolve; });
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto("./");
+    const selector = page.locator("select[data-neurodesk-example]");
+    await selector.selectOption(example.id);
+
+    const cancelBtn = page.getByRole("button", { name: "Cancel example download" });
+    await expect(cancelBtn).toBeVisible({ timeout: 10_000 });
+    await cancelBtn.click();
+    if (releaseHold) releaseHold();
+
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await expect(selector).toBeEnabled({ timeout: 10_000 });
+
+    // Retry after cancellation succeeds
+    await selector.selectOption(example.id);
+    await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
+    await expect(page.locator("#runButton")).toBeEnabled();
+  });
+});
