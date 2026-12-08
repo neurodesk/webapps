@@ -1,7 +1,7 @@
 import type { E2EConfig } from 'e2e';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { catalogBrowser, catalogEngine } from './test-utils/agentic-browser.ts';
-import { neurodeskRequest } from './test-utils/neurodesk-request.mjs';
+import { neurodeskFetch, neurodeskRequest } from './test-utils/neurodesk-request.mjs';
 
 const neurodesk = createOpenAICompatible({
   name: 'neurodesk',
@@ -9,6 +9,7 @@ const neurodesk = createOpenAICompatible({
   apiKey: process.env.NEURODESK_API_KEY,
   supportsStructuredOutputs: true,
   transformRequestBody: neurodeskRequest,
+  fetch: neurodeskFetch,
 });
 
 export default {
