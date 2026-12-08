@@ -484,7 +484,7 @@ fn shared_dirs(a: &str, b: &str) -> usize {
 }
 
 fn bruker_file(file: &str) -> bool {
-    matches!(file, "acqp" | "method" | "fid" | "fid.raw" | "rawdata.job0" | "fid.ref" | "fid.refscan" | "fid_refscan.64" | "acqus")
+    matches!(file, "acqp" | "method" | "fid" | "fid.raw" | "rawdata.job0" | "fid.ref" | "fid.refscan" | "fid_refscan.64" | "acqus" | "acqu")
 }
 
 /// Group and pair the files.
@@ -503,10 +503,12 @@ pub fn detect(files: &[NamedFile]) -> Detection {
     }
     for d in dirs {
         // pdata/<n>/ files belong to the scan directory d as well
+        let pdata_prefix = if d.is_empty() { "pdata/".to_string() } else { format!("{d}/pdata/") };
         let members: Vec<usize> = (0..files.len())
             .filter(|&i| {
                 let (fd, file) = split_path(files[i].name);
-                (fd == d && bruker_file(file)) || (fd.starts_with(&format!("{d}/pdata/")) && file == "fid_refscan.64")
+                (fd == d && bruker_file(file))
+                    || (fd.starts_with(&pdata_prefix) && matches!(file, "fid_refscan.64" | "fid_proc.64"))
             })
             .collect();
         let has_method = members.iter().any(|&i| split_path(files[i].name).1 == "method");
@@ -1024,14 +1026,18 @@ fn load_bruker(ds: &Dataset, files: &[NamedFile]) -> Res<Loaded> {
         .iter()
         .map(|&i| {
             let (d, file) = split_path(files[i].name);
-            let rel = match d.find("/pdata/") {
-                Some(k) => format!("{}/{}", &d[k + 1..], file),
-                None => file.to_string(),
+            let rel = if d.starts_with("pdata/") {
+                format!("{d}/{file}")
+            } else if let Some(k) = d.find("/pdata/") {
+                format!("{}/{}", &d[k + 1..], file)
+            } else {
+                file.to_string()
             };
             (rel, files[i].bytes)
         })
         .collect();
-    let r = super::bruker::load(&scan, true, 68)?;
+    let ls = super::bruker::default_leftshift(&scan);
+    let r = super::bruker::load(&scan, true, ls)?;
     Ok(Loaded { out: r.out, embedded_water: r.ref_scan, voxel: None, voxel_note: None })
 }
 
@@ -1601,6 +1607,29 @@ mod tests {
         assert_eq!(d.pairs[0].metabolite.files.len(), 3);
         assert_eq!(d.pairs[0].water.as_ref().unwrap().name, "press_w");
         assert_eq!(d.ignored.len(), 1); // 2dseq
+
+        // Flat-root Bruker PV-360 scan with pdata/2/{fid_proc.64,fid_refscan.64} and ACQ_RxFilterInfo:
+        // verify end-to-end detect + load_dataset maps relative pdata paths properly.
+        let acqp = b"##$ACQ_sw_version=( 65 )\n<PV-360.3.7>\n##$GRPDLY=-1\n##$ACQ_RxFilterInfo=( 1 )\n(4.0, 0)\n##$BF1=300\n";
+        let method = b"##$Method=<Bruker:PRESS>\n##$PVM_EchoTime=16.5\n##$PVM_RepetitionTime=2500\n##$PVM_NAverages=1\n##$PVM_SpecMatrix=( 1 )\n32\n##$PVM_SpecSWH=( 1 )\n3000\n##$PVM_RefScanNA=2\n##$PVM_EncUseMultiRec=No\n##$PVM_EncNReceivers=1\n";
+        let mut fid64 = Vec::with_capacity(32 * 16);
+        for _ in 0..32 {
+            fid64.extend_from_slice(&0.0f64.to_le_bytes());
+            fid64.extend_from_slice(&1.0f64.to_le_bytes());
+        }
+        let flat = [
+            nf("acqp", acqp),
+            nf("method", method),
+            nf("pdata/2/fid_proc.64", &fid64),
+            nf("pdata/2/fid_refscan.64", &fid64),
+        ];
+        let df = detect(&flat);
+        assert_eq!(df.pairs.len(), 1, "{df:#?}");
+        assert_eq!(df.pairs[0].metabolite.files.len(), 4);
+        assert!(df.ignored.is_empty(), "{df:#?}");
+        let loaded = load_dataset(&df.pairs[0].metabolite, &flat, &LoadOptions::default()).expect("flat-root PV-360 load");
+        assert_eq!(loaded.out.n(), 32);
+        assert!(loaded.embedded_water.as_ref().is_some_and(|w| w.n() == 32));
     }
 
     fn vb_twix(study: &str, voi_z: Option<i32>) -> Vec<u8> {

@@ -41,7 +41,7 @@ use super::basic::{op_addphase, op_autophase, op_filter, op_freqshift, op_leftsh
 use super::coils::{op_addrcvrs, op_getcoilcombos, CoilCombos, CoilMode};
 use super::quality::{op_get_lw, op_get_snr};
 use super::subspecs::{op_combinesubspecs, op_takesubspec, CombineMode};
-use super::util::{find_max, phase1, polyfit, spec};
+use super::util::{find_max, phase1, polyfit, spec, squeeze_axis};
 use crate::spectra::Spectra;
 
 /// The error a pipeline returns when `cancelled` reported true.
@@ -307,6 +307,19 @@ fn span(v: &[f64]) -> f64 {
     mx - mn
 }
 
+const COMBINED_WATER_WARNING: &str = "The water reference is already coil-combined; coil phases and weights were taken from the averaged metabolite data (water-scaled concentrations may be biased if the water reference used different coil-combination scaling).";
+
+fn ensure_combined_water(w: &Spectra) -> Spectra {
+    let mut out = w.clone();
+    if out.dims.coils > 0 && out.size(out.dims.coils) == 1 {
+        let (sz, dims) = squeeze_axis(&out.sz, out.dims, out.dims.coils);
+        out.sz = sz;
+        out.dims = dims;
+    }
+    out.flags.addedrcvrs = true;
+    out
+}
+
 fn coil_report(cc: &CoilCombos, from_water: bool) -> CoilReport {
     CoilReport { phase: cc.ph.clone(), weight: cc.sig.iter().map(|z| z.re).collect(), from_water }
 }
@@ -398,16 +411,26 @@ pub fn run_pressproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &PressOpt
     report.averages_raw = if raw.dims.averages > 0 { raw.size(raw.dims.averages) } else { 1 };
     hooks.step("Combining receiver channels", 0.0)?;
     let co = &opts.coils;
+    let raw_coils = if raw.dims.coils > 0 { raw.size(raw.dims.coils) } else { 1 };
+    let w_coils = raww.map_or(0, |w| if w.dims.coils > 0 { w.size(w.dims.coils) } else { 1 });
+    let from_water = raww.is_some() && w_coils == raw_coils;
     let (cc, outw_cc) = match raww {
-        Some(w) => {
+        Some(w) if w_coils == raw_coils => {
             let cc = op_getcoilcombos(w, co.point, co.mode)?;
             let r = op_addrcvrs(w, co.point, co.mode, Some(&cc), false)?;
             (cc, Some(r.out))
         }
+        Some(w) if w_coils == 1 => {
+            report.warnings.push(COMBINED_WATER_WARNING.into());
+            (op_getcoilcombos(&op_averaging(raw), co.point, co.mode)?, Some(ensure_combined_water(w)))
+        }
+        Some(_) => {
+            return Err(format!("The coil combination has {w_coils} coils; the data have {raw_coils}."));
+        }
         None => (op_getcoilcombos(&op_averaging(raw), co.point, co.mode)?, None),
     };
     let r = op_addrcvrs(raw, co.point, co.mode, Some(&cc), false)?;
-    report.coils = coil_report(&r.coilcombos, raww.is_some());
+    report.coils = coil_report(&r.coilcombos, from_water);
     let out_cc = r.out;
     let mut out_noproc = op_averaging(&out_cc);
     let mut outw_noproc = outw_cc.as_ref().map(op_averaging);
@@ -658,22 +681,37 @@ pub fn run_specialproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &Specia
     report.averages_raw = if raw.dims.averages > 0 { raw.size(raw.dims.averages) } else { 1 };
     hooks.step("Combining receiver channels", 0.0)?;
     let co = &opts.coils;
+    let raw_coils = if raw.dims.coils > 0 { raw.size(raw.dims.coils) } else { 1 };
+    let w_coils = raww.map_or(0, |w| if w.dims.coils > 0 { w.size(w.dims.coils) } else { 1 });
+    let from_water = raww.is_some() && w_coils == raw_coils;
     let cc = match raww {
-        Some(w) => op_getcoilcombos(&op_combinesubspecs(w, CombineMode::Diff)?, co.point, co.mode)?,
+        Some(w) if w_coils == raw_coils => op_getcoilcombos(&op_combinesubspecs(w, CombineMode::Diff)?, co.point, co.mode)?,
+        Some(_) if w_coils == 1 => {
+            report.warnings.push(COMBINED_WATER_WARNING.into());
+            op_getcoilcombos(&op_combinesubspecs(&op_averaging(raw), CombineMode::Diff)?, co.point, co.mode)?
+        }
+        Some(_) => return Err(format!("The coil combination has {w_coils} coils; the data have {raw_coils}.")),
         None => {
             report.warnings.push("No water reference: coil phases were taken from the averaged metabolite data (FID-A would use op_getcoilcombos_specReg).".into());
             op_getcoilcombos(&op_combinesubspecs(&op_averaging(raw), CombineMode::Diff)?, co.point, co.mode)?
         }
     };
     let r = op_addrcvrs(raw, co.point, co.mode, Some(&cc), false)?;
-    report.coils = coil_report(&r.coilcombos, raww.is_some());
+    report.coils = coil_report(&r.coilcombos, from_water);
     let out_cc = r.out;
     let out_w_cc = match raww {
-        Some(w) => Some(op_addrcvrs(w, co.point, co.mode, Some(&cc), false)?.out),
+        Some(w) if w_coils == raw_coils => Some(op_addrcvrs(w, co.point, co.mode, Some(&cc), false)?.out),
+        Some(w) => Some(ensure_combined_water(w)),
         None => None,
     };
     let mut out_noproc = op_combinesubspecs(&op_averaging(&out_cc), CombineMode::Diff)?;
-    let mut out_w_noproc = out_w_cc.as_ref().map(|w| op_combinesubspecs(&op_averaging(w), CombineMode::Diff)).transpose()?;
+    let mut out_w_noproc = out_w_cc
+        .as_ref()
+        .map(|w| {
+            let av = op_averaging(w);
+            if av.dims.sub_specs > 0 { op_combinesubspecs(&av, CombineMode::Diff) } else { Ok(av) }
+        })
+        .transpose()?;
 
     let na = if out_cc.dims.averages > 0 { out_cc.size(out_cc.dims.averages) } else { 1 };
     let (out_ai, mut fs_ai, mut phs_ai) = if opts.align_isis && out_cc.dims.averages > 0 && na > 1 {
@@ -685,7 +723,7 @@ pub fn run_specialproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &Specia
         (out_cc, vec![0.0; na], vec![0.0; na])
     };
     let out_w_ai = match out_w_cc {
-        Some(w) if opts.align_isis && w.dims.averages > 0 && w.size(w.dims.averages) > 1 => {
+        Some(w) if opts.align_isis && w.dims.sub_specs > 0 && w.dims.averages > 0 && w.size(w.dims.averages) > 1 => {
             Some(align_special(&w, opts.isis_tmax, &mut hooks, 0.25)?.0)
         }
         other => other,
@@ -694,7 +732,10 @@ pub fn run_specialproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &Specia
     report.isis_phase = phs_ai.clone();
     let out_cs = op_combinesubspecs(&out_ai, CombineMode::Diff)?;
     drop(out_ai);
-    let mut out_w_cs = out_w_ai.as_ref().map(|w| op_combinesubspecs(w, CombineMode::Diff)).transpose()?;
+    let mut out_w_cs = out_w_ai
+        .as_ref()
+        .map(|w| if w.dims.sub_specs > 0 { op_combinesubspecs(w, CombineMode::Diff) } else { Ok(w.clone()) })
+        .transpose()?;
     drop(out_w_ai);
 
     let out_rm = if opts.rm_bad_averages.enabled && out_cs.dims.averages > 0 {
@@ -849,16 +890,26 @@ pub fn run_megapressproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &Mega
     report.averages_raw = if raw.dims.averages > 0 { raw.size(raw.dims.averages) } else { 1 };
     hooks.step("Combining receiver channels", 0.0)?;
     let co = &opts.coils;
+    let raw_coils = if raw.dims.coils > 0 { raw.size(raw.dims.coils) } else { 1 };
+    let w_coils = raww.map_or(0, |w| if w.dims.coils > 0 { w.size(w.dims.coils) } else { 1 });
+    let from_water = raww.is_some() && w_coils == raw_coils;
     let (cc, outw_cc) = match raww {
-        Some(w) => {
+        Some(w) if w_coils == raw_coils => {
             let cc = op_getcoilcombos(w, co.point, co.mode)?;
             let r = op_addrcvrs(w, co.point, co.mode, Some(&cc), false)?;
             (cc, Some(r.out))
         }
+        Some(w) if w_coils == 1 => {
+            report.warnings.push(COMBINED_WATER_WARNING.into());
+            (op_getcoilcombos(&op_averaging(&op_combinesubspecs(raw, CombineMode::Summ)?), co.point, co.mode)?, Some(ensure_combined_water(w)))
+        }
+        Some(_) => {
+            return Err(format!("The coil combination has {w_coils} coils; the data have {raw_coils}."));
+        }
         None => (op_getcoilcombos(&op_averaging(&op_combinesubspecs(raw, CombineMode::Summ)?), co.point, co.mode)?, None),
     };
     let r = op_addrcvrs(raw, co.point, co.mode, Some(&cc), false)?;
-    report.coils = coil_report(&r.coilcombos, raww.is_some());
+    report.coils = coil_report(&r.coilcombos, from_water);
     let out_cc = r.out;
     let mut diff_noproc = op_combinesubspecs(&op_averaging(&out_cc), CombineMode::Diff)?;
 
