@@ -40,24 +40,22 @@ function postProgress(fraction, message) {
 
 async function loadRegistrationKernel(baseUrl) {
   if (!registrationPromise) {
-    registrationPromise = (async () => {
-      const moduleUrl = new URL('registration/syncro-registration.mjs', baseUrl).href;
-      const wasmUrl = new URL('registration/syncro-registration.wasm', baseUrl).href;
-      const [mod, wasmResp] = await Promise.all([import(/* @vite-ignore */ moduleUrl), fetch(wasmUrl)]);
-      if (!wasmResp.ok) {
-        throw new Error(`Could not load ANTs WebAssembly kernel (HTTP ${wasmResp.status}).`);
-      }
-      const wasmBinary = new Uint8Array(await wasmResp.arrayBuffer());
-      return createRegistration({
-        createModule: mod.default,
-        wasmBinary,
-        onLog: (line) => {
-          if (/Stage|Level|Elapsed|Total elapsed|Error|Exception|mask/i.test(line)) {
-            postLog(`[ANTs] ${line}`);
-          }
-        },
+    const moduleUrl = new URL('registration/syncro-registration.mjs', baseUrl).href;
+    registrationPromise = import(/* @vite-ignore */ moduleUrl)
+      .then(({ default: createModule }) =>
+        createRegistration({
+          createModule,
+          onLog: (line) => {
+            if (/Stage|Level|Elapsed|Total elapsed|Error|Exception|mask/i.test(line)) {
+              postLog(`[ANTs] ${line}`);
+            }
+          },
+        }),
+      )
+      .catch((error) => {
+        registrationPromise = null;
+        throw error;
       });
-    })();
   }
   return registrationPromise;
 }
