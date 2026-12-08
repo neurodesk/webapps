@@ -60,6 +60,7 @@ test("a group of subjects is fitted in one run, tabulated and downloaded", async
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("2 of 2 datasets fitted", { timeout: 240000 });
   await expect(page.locator(".nd-view-tab[data-view='group']")).toHaveClass(/active/);
+  await expect(page.locator("#concPanel")).toBeHidden();
   await expect(page.locator("#groupTable tbody tr")).toHaveCount(2);
   for (const subject of ["sub-01", "sub-02"]) {
     const row = groupRow(page, `${subject}_PRESS_35_act`);
@@ -99,6 +100,7 @@ test("a group of subjects is fitted in one run, tabulated and downloaded", async
   await expect(groupRow(page, "sub-01_PRESS_35_act").locator("td").nth(3)).toHaveText("Cr+PCr");
   await groupRow(page, "sub-02_PRESS_35_act").getByRole("button").click();
   await expect(page.locator(".nd-view-tab[data-view='fit']")).toHaveClass(/active/);
+  await expect(page.locator("#concPanel")).toBeVisible();
   await expect(page.locator("#datasetSelect")).toHaveValue("1");
   await expect(page.locator("#fitSummary")).toContainText("sub-02_PRESS_35_act");
   await expect(page.locator(".lcm-plot .lcm-fit")).toHaveCount(1);
@@ -109,6 +111,7 @@ test("a group of subjects is fitted in one run, tabulated and downloaded", async
   await page.locator("#runSelectedButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 120000 });
   await page.locator(".nd-view-tab[data-view='group']").click();
+  await expect(page.locator("#concPanel")).toBeHidden();
   await expect(page.locator("#groupTable tbody tr")).toHaveCount(2);
 });
 

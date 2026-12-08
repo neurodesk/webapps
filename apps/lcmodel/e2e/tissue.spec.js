@@ -40,27 +40,98 @@ test("the voxel sits on the T1 and typed fractions correct the concentrations", 
   await page.locator(".nd-view-tab", { hasText: "Voxel" }).click();
   await expect(page.locator("#plotLabel")).toContainText("Voxel 30 × 30 × 30 mm at 0.0, -45.0, 37.7 mm (RAS)", { timeout: 60000 });
   await expect(page.locator("#t1Canvas")).toBeVisible();
+  // Before fitting, the T1 voxel view gets the full viewer without an empty results dock.
+  await expect(page.locator("#concPanel")).toBeHidden();
   // Osprey's documented fractions for this subject (SPM12): 0.60, 0.27, 0.13.
   await page.locator("#fGm").fill("0.60");
   await page.locator("#fWm").fill("0.27");
   await page.locator("#fCsf").fill("0.13");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Fit done", { timeout: 300000 });
+  await expect(page.locator("#concPanel")).toBeVisible();
+  await expect(page.locator("#ratioHeader")).toBeVisible();
   await expect(page.locator("#corrHeader")).toBeVisible();
   const lcm = Number(await row(page, "NAA+NAAG").locator("td").nth(1).textContent());
-  const corrected = Number(await row(page, "NAA+NAAG").locator("td").nth(3).textContent());
+  const ratio = Number(await row(page, "NAA+NAAG").locator("td").nth(3).textContent());
+  const corrected = Number(await row(page, "NAA+NAAG").locator("td").nth(4).textContent());
   expect(lcm).toBeGreaterThan(3);
+  expect(ratio).toBeGreaterThan(1);
   expect(corrected).toBeGreaterThan(lcm);
-  // The sidebar's last column switches between the tissue-corrected value and the ratio.
-  await page.locator("#concColumn").selectOption("ratio");
-  await expect(page.locator("#ratioHeader")).toBeVisible();
-  await expect(page.locator("#corrHeader")).toBeHidden();
-  expect(Number(await row(page, "NAA+NAAG").locator("td").nth(3).textContent())).toBeGreaterThan(1);
-  await page.locator("#concColumn").selectOption("tissue");
-  await expect(page.locator("#corrHeader")).toBeVisible();
-  // Four columns fit the sidebar: the table needs no sideways scrolling.
-  const fits = await page.locator("#concTable").evaluate((t) => t.scrollWidth <= t.parentElement.clientWidth + 1);
-  expect(fits).toBe(true);
+  // Check desktop (1440x900), tablet/stacked (1024x768), and phone (390x844, 320x568) layout:
+  // zero page horizontal overflow, side-by-side at >=1100px vs stacked below, sticky table headers,
+  // generous stage and table heights on phones, and reachable last row.
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(vp);
+    await expect(page.locator("#plot svg")).toBeVisible();
+    await expect(page.locator("#concTable")).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const stage = document.querySelector(".nd-viewer-stage").getBoundingClientRect();
+      const aside = document.getElementById("concPanel");
+      const asideRect = aside.getBoundingClientRect();
+      aside.scrollTop = 150;
+      const thRect = aside.querySelector("thead th").getBoundingClientRect();
+      const stickyOffset = Math.abs(thRect.top - asideRect.top);
+      return {
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        asideOverflow: aside.scrollWidth - aside.clientWidth,
+        stageWidth: stage.width,
+        stageHeight: stage.height,
+        stageBottom: stage.bottom,
+        asideTop: asideRect.top,
+        asideLeft: asideRect.left,
+        stageRight: stage.right,
+        asideHeight: asideRect.height,
+        scrollTop: aside.scrollTop,
+        stickyOffset,
+      };
+    });
+    expect(layout.pageOverflow, `page overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
+    expect(layout.stageHeight, `stage height at ${vp.width}x${vp.height}`).toBeGreaterThanOrEqual(140);
+    expect(layout.asideHeight, `aside height at ${vp.width}x${vp.height}`).toBeGreaterThanOrEqual(140);
+    if (vp.width >= 1100) {
+      expect(layout.asideOverflow, `aside horizontal overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
+      expect(layout.asideLeft, `side-by-side at ${vp.width}x${vp.height}`).toBeGreaterThanOrEqual(layout.stageRight - 2);
+    } else {
+      expect(layout.asideTop, `stacked below stage at ${vp.width}x${vp.height}`).toBeGreaterThanOrEqual(layout.stageBottom - 2);
+    }
+    expect(layout.scrollTop, `aside scrolls at ${vp.width}x${vp.height}`).toBeGreaterThan(0);
+    expect(layout.stickyOffset, `sticky thead at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(2);
+    const lastRow = page.locator("#concBody tr").last();
+    await lastRow.scrollIntoViewIfNeeded();
+    await expect(lastRow).toBeVisible();
+  }
+  // Switching to Voxel keeps the docked table visible, resets its scroll position,
+  // and sizes the T1 canvas cleanly alongside/above the table even on 320px phones.
+  await page.locator(".nd-view-tab", { hasText: "Voxel" }).click();
+  await expect(page.locator("#t1Canvas")).toBeVisible();
+  await expect(page.locator("#concPanel")).toBeVisible();
+  const voxelPhone = await page.evaluate(() => {
+    const aside = document.getElementById("concPanel");
+    const canvas = document.getElementById("t1Canvas");
+    const cRect = canvas.getBoundingClientRect();
+    const aRect = aside.getBoundingClientRect();
+    return {
+      scrollTop: aside.scrollTop,
+      canvasHeight: cRect.height,
+      canvasBackingW: canvas.width,
+      canvasBackingH: canvas.height,
+      asideTop: aRect.top,
+      canvasBottom: cRect.bottom,
+      asideHeight: aRect.height,
+    };
+  });
+  expect(voxelPhone.scrollTop).toBe(0);
+  expect(voxelPhone.canvasHeight).toBeGreaterThanOrEqual(140);
+  expect(voxelPhone.canvasBackingW).toBeGreaterThan(0);
+  expect(voxelPhone.canvasBackingH).toBeGreaterThan(0);
+  expect(voxelPhone.asideTop).toBeGreaterThanOrEqual(voxelPhone.canvasBottom - 2);
+  expect(voxelPhone.asideHeight).toBeGreaterThanOrEqual(140);
+  // Metabolites and Preprocessing tabs keep the table docked.
+  await page.locator(".nd-view-tab", { hasText: "Metabolites" }).click();
+  await expect(page.locator("#concPanel")).toBeVisible();
+  await page.locator(".nd-view-tab", { hasText: "Fit" }).click();
+  await expect(page.locator("#concPanel")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
   // Collapsing and reopening the section keeps the fractions.
   await page.locator("#tissueSection > summary").click();
   await page.locator("#tissueSection > summary").click();
