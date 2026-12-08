@@ -162,6 +162,7 @@ export const WORKFLOWS = Object.freeze({
   'deploy-github-pages': 'deliver',
   'deploy-vessel-surfer-leaderboard': 'deliver',
   'release-apps': 'deliver',
+  renovate: Object.freeze({ validate: TEST, renovate: 'deliver' }),
   'standalone-catalog': 'deliver',
   'upstream sync': 'deliver',
   'CALMaR knowledge-base sync': 'deliver',

@@ -165,6 +165,7 @@ test('contract tests, tooling, docs and other workflows select no apps and no si
     '.github/workflows/lcmodel-native.yml',
     '.github/workflows/standalone-links.yml',
     '.github/aw/actions-lock.json',
+    '.github/renovate.json',
     'scripts/quality/package.json',
     'eslint.config.js',
     'config/dependency-baseline.json',

@@ -105,3 +105,10 @@ Keep iterative PRs in draft. Create contributor and agent PRs with `gh pr create
 - `.github/workflows/upstream-sync.yml` runs `scripts/sync-upstream.mjs` weekly and opens one PR per app on `upstream/<id>`: a three-way merge from the pinned commit, monorepo date versions kept, conflict markers left in a draft PR. Resolve conflicts on that branch; once a person has pushed to it the workflow stops overwriting it until it is merged or deleted. It pushes with the `neurodesk-webapps-upstream-sync` GitHub App so CI runs on its PRs ([setup](docs/architecture/upstream-sync.md)).
 - Upstream files the monorepo deleted (replaced by shared code) stay deleted; their upstream changes are listed in the PR, not applied. Port anything relevant to the shared code by hand.
 - The standalone bundle serves the dicompare worker, controller and the QSM/SeedSeg schemas from `apps/dicompare/public`, not from dicompare.neurodesk.org (`path` entries in `registry/offline-assets.sources.json`).
+
+## Renovate
+
+- Use the [Renovate guide](docs/architecture/renovate.md) to configure the GitHub App, run a dry run or approve a dependency family in the dashboard.
+- Keep Renovate PRs in draft until the current head passes draft `ci` and `quality`. Promote at most three whole-catalogue PRs per day.
+- Apply `stop-updating` before promoting if a ready PR will stay open across Renovate runs (security updates, approvals and rebases run outside Thursday). A manual commit transfers branch maintenance to its author.
+- Check coupled runtime pins, patches and release changesets when reviewing an update. Keep upstream-synced apps and pinned conversion requirements in Renovate’s `ignorePaths`.
