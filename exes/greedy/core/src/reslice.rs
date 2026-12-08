@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use crate::interp::{BSplineVolume, GaussianInterpolator};
 use crate::par::for_each_z;
 use crate::{Error, Grid, Mat4, NiftiImage, Result, VectorField};
 
@@ -9,10 +10,20 @@ pub enum Transform {
     Warp(VectorField),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Interpolation {
     Linear,
     Nearest,
+    /// ITK `BSplineInterpolateImageFunction` of the given spline order (0..=5).
+    BSpline {
+        order: u8,
+    },
+    /// ITK `GaussianInterpolateImageFunction` (ANTs `Gaussian[sigma,alpha]`),
+    /// with `sigma` in physical millimetres and cutoff multiplier `alpha`.
+    Gaussian {
+        sigma: f64,
+        alpha: f64,
+    },
 }
 
 pub fn read_matrix(text: &str) -> Result<Mat4> {
@@ -280,9 +291,20 @@ pub fn reslice_with_background(
     }
     let chain = steps(chain)?;
     let moving_from_lps = moving.grid.lps_from_voxel.inverse()?;
+    let bspline = match interpolation {
+        Interpolation::BSpline { order } => Some(BSplineVolume::from_image(moving, order)?),
+        _ => None,
+    };
+    let gaussian = match interpolation {
+        Interpolation::Gaussian { sigma, alpha } => {
+            Some(GaussianInterpolator::new(moving, sigma, alpha)?)
+        }
+        _ => None,
+    };
     let per_slab = fixed_grid.dims[0] * fixed_grid.dims[1];
     let mut data = vec![background; fixed_grid.dims.iter().product()];
     for_each_z(&mut data, fixed_grid.dims[2], |z, slab| {
+        let mut scratch: [Vec<f64>; 3] = Default::default();
         for (offset, out) in slab.iter_mut().enumerate() {
             let fixed_lps = fixed_grid.voxel_to_lps(fixed_grid.voxel(z * per_slab + offset));
             let voxel = moving_from_lps.apply(apply_chain(fixed_lps, &chain));
@@ -291,6 +313,15 @@ pub fn reslice_with_background(
                     trilinear_scalar_gradient_with_background(moving, voxel, background).0
                 }
                 Interpolation::Nearest => nearest_scalar(moving, voxel, background),
+                Interpolation::BSpline { .. } => {
+                    bspline.as_ref().unwrap().evaluate(voxel, background)
+                }
+                Interpolation::Gaussian { .. } => {
+                    gaussian
+                        .as_ref()
+                        .unwrap()
+                        .evaluate(voxel, background, &mut scratch)
+                }
             };
         }
     });

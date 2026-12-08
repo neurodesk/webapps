@@ -1,7 +1,256 @@
 /* @ts-self-types="./greedy_rs_wasm.d.ts" */
 
+/**
+ * Multichannel registration builder supporting repeated `-w W -i FIXED MOVING`
+ * pairs plus optional fixed (`-gm`) and moving (`-mm`) masks for affine,
+ * rigid, and stationary-velocity deformable registration.
+ */
+export class RegistrationChannels {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        RegistrationChannelsFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_registrationchannels_free(ptr, 0);
+    }
+    /**
+     * @param {number} weight
+     * @param {Uint8Array} fixed
+     * @param {Uint8Array} moving
+     */
+    add_channel(weight, fixed, moving) {
+        const ptr0 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(moving, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.registrationchannels_add_channel(this.__wbg_ptr, weight, ptr0, len0, ptr1, len1);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    constructor() {
+        const ret = wasm.registrationchannels_new();
+        this.__wbg_ptr = ret;
+        RegistrationChannelsFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Runs 6-DOF (rigid) or 12-DOF (affine) multichannel registration and
+     * returns the RAS matrix text.
+     * @param {number} dof
+     * @param {string} metric
+     * @param {string} iterations
+     * @param {boolean} image_centers
+     * @param {string | null} [initial]
+     * @returns {string}
+     */
+    register_affine(dof, metric, iterations, image_centers, initial) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const ptr0 = passStringToWasm0(metric, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(iterations, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            var ptr2 = isLikeNone(initial) ? 0 : passStringToWasm0(initial, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len2 = WASM_VECTOR_LEN;
+            const ret = wasm.registrationchannels_register_affine(this.__wbg_ptr, dof, ptr0, len0, ptr1, len1, image_centers, ptr2, len2);
+            var ptr4 = ret[0];
+            var len4 = ret[1];
+            if (ret[3]) {
+                ptr4 = 0; len4 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred5_0 = ptr4;
+            deferred5_1 = len4;
+            return getStringFromWasm0(ptr4, len4);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
+     * Runs multichannel stationary-velocity deformable registration and
+     * returns both forward and inverse warps encoded at `warp_precision`
+     * (`0.0` for lossless float32, `0.1` for Greedy's default).
+     * @param {string} metric
+     * @param {string} iterations
+     * @param {string | null | undefined} initial_matrix
+     * @param {number} warp_precision
+     * @returns {SvfResult}
+     */
+    register_svf(metric, iterations, initial_matrix, warp_precision) {
+        const ptr0 = passStringToWasm0(metric, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(iterations, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(initial_matrix) ? 0 : passStringToWasm0(initial_matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len2 = WASM_VECTOR_LEN;
+        const ret = wasm.registrationchannels_register_svf(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, warp_precision);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return SvfResult.__wrap(ret[0]);
+    }
+    /**
+     * @param {Uint8Array} mask
+     */
+    set_fixed_mask(mask) {
+        const ptr0 = passArray8ToWasm0(mask, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.registrationchannels_set_fixed_mask(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {Uint8Array} mask
+     */
+    set_moving_mask(mask) {
+        const ptr0 = passArray8ToWasm0(mask, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.registrationchannels_set_moving_mask(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+}
+if (Symbol.dispose) RegistrationChannels.prototype[Symbol.dispose] = RegistrationChannels.prototype.free;
+
+/**
+ * Composed transform chain for reslicing with optional transform inversion
+ * (`aff.mat,-1`, `warp,-1`) and higher-order interpolation (`BSPLINE`, `GAUSSIAN`).
+ */
+export class ResliceChain {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        ResliceChainFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_reslicechain_free(ptr, 0);
+    }
+    /**
+     * @param {string} matrix
+     * @param {boolean} invert
+     */
+    add_affine(matrix, invert) {
+        const ptr0 = passStringToWasm0(matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.reslicechain_add_affine(this.__wbg_ptr, ptr0, len0, invert);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {Uint8Array} warp
+     * @param {boolean} invert
+     */
+    add_warp(warp, invert) {
+        const ptr0 = passArray8ToWasm0(warp, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.reslicechain_add_warp(this.__wbg_ptr, ptr0, len0, invert);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    constructor() {
+        const ret = wasm.reslicechain_new();
+        this.__wbg_ptr = ret;
+        ResliceChainFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Uint8Array} fixed
+     * @param {Uint8Array} moving
+     * @param {string} interpolation
+     * @param {number} background
+     * @returns {Uint8Array}
+     */
+    reslice(fixed, moving, interpolation, background) {
+        const ptr0 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(moving, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(interpolation, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.reslicechain_reslice(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, background);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v4;
+    }
+}
+if (Symbol.dispose) ResliceChain.prototype[Symbol.dispose] = ResliceChain.prototype.free;
+
+/**
+ * Forward and inverse displacement fields (raw `.nii` bytes) from a
+ * stationary-velocity registration.
+ */
+export class SvfResult {
+    static __wrap(ptr) {
+        const obj = Object.create(SvfResult.prototype);
+        obj.__wbg_ptr = ptr;
+        SvfResultFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SvfResultFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_svfresult_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get forward() {
+        const ret = wasm.svfresult_forward(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get inverse() {
+        const ret = wasm.svfresult_inverse(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) SvfResult.prototype[Symbol.dispose] = SvfResult.prototype.free;
+
 export function initialize_diagnostics() {
     wasm.initialize_diagnostics();
+}
+
+/**
+ * Standalone warp inversion (`greedy -iw INWARP OUTWARP`).
+ * @param {Uint8Array} warp
+ * @param {number} warp_precision
+ * @returns {Uint8Array}
+ */
+export function invert_warp_wasm(warp, warp_precision) {
+    const ptr0 = passArray8ToWasm0(warp, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.invert_warp_wasm(ptr0, len0, warp_precision);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
 }
 
 /**
@@ -224,6 +473,42 @@ export function register_svf_masked_wasm(fixed, moving, mask, matrix, metric, it
 }
 
 /**
+ * Single-channel stationary-velocity registration returning both forward and
+ * inverse warps, with optional fixed (`-gm`) and moving (`-mm`) masks and
+ * configurable `-wp` warp precision.
+ * @param {Uint8Array} fixed
+ * @param {Uint8Array} moving
+ * @param {Uint8Array | null | undefined} fixed_mask
+ * @param {Uint8Array | null | undefined} moving_mask
+ * @param {string | null | undefined} matrix
+ * @param {string} metric
+ * @param {string} iterations
+ * @param {number} warp_precision
+ * @returns {SvfResult}
+ */
+export function register_svf_with_inverse_wasm(fixed, moving, fixed_mask, moving_mask, matrix, metric, iterations, warp_precision) {
+    const ptr0 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray8ToWasm0(moving, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    var ptr2 = isLikeNone(fixed_mask) ? 0 : passArray8ToWasm0(fixed_mask, wasm.__wbindgen_malloc);
+    var len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(moving_mask) ? 0 : passArray8ToWasm0(moving_mask, wasm.__wbindgen_malloc);
+    var len3 = WASM_VECTOR_LEN;
+    var ptr4 = isLikeNone(matrix) ? 0 : passStringToWasm0(matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len4 = WASM_VECTOR_LEN;
+    const ptr5 = passStringToWasm0(metric, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ptr6 = passStringToWasm0(iterations, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len6 = WASM_VECTOR_LEN;
+    const ret = wasm.register_svf_with_inverse_wasm(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, warp_precision);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return SvfResult.__wrap(ret[0]);
+}
+
+/**
  * Reslice a NIfTI moving image into the fixed image's grid through one RAS affine.
  * @param {Uint8Array} fixed
  * @param {Uint8Array} moving
@@ -244,6 +529,34 @@ export function reslice_affine(fixed, moving, matrix) {
     var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v4;
+}
+
+/**
+ * Reslice through one affine with any supported interpolation (`LINEAR`, `NN`,
+ * `BSPLINE [ORDER]`, `GAUSSIAN SIGMA [ALPHA]`) and background fill.
+ * @param {Uint8Array} fixed
+ * @param {Uint8Array} moving
+ * @param {string} matrix
+ * @param {string} interpolation
+ * @param {number} background
+ * @returns {Uint8Array}
+ */
+export function reslice_affine_interpolated(fixed, moving, matrix, interpolation, background) {
+    const ptr0 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray8ToWasm0(moving, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passStringToWasm0(interpolation, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.reslice_affine_interpolated(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, background);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v5;
 }
 
 /**
@@ -300,6 +613,40 @@ export function reslice_warp_affine(fixed, moving, warp, matrix) {
 }
 
 /**
+ * Reslice through warp + affine (+ optional preceding affine) with any
+ * supported interpolation (`LINEAR`, `NN`, `BSPLINE [ORDER]`, `GAUSSIAN SIGMA [ALPHA]`).
+ * @param {Uint8Array} fixed
+ * @param {Uint8Array} moving
+ * @param {Uint8Array} warp
+ * @param {string} matrix
+ * @param {string | null | undefined} preceding_matrix
+ * @param {string} interpolation
+ * @param {number} background
+ * @returns {Uint8Array}
+ */
+export function reslice_warp_affine_interpolated(fixed, moving, warp, matrix, preceding_matrix, interpolation, background) {
+    const ptr0 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray8ToWasm0(moving, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArray8ToWasm0(warp, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passStringToWasm0(matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len3 = WASM_VECTOR_LEN;
+    var ptr4 = isLikeNone(preceding_matrix) ? 0 : passStringToWasm0(preceding_matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len4 = WASM_VECTOR_LEN;
+    const ptr5 = passStringToWasm0(interpolation, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.reslice_warp_affine_interpolated(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, background);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v7 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v7;
+}
+
+/**
  * Reslice through the standard warp/affine pair and an optional preceding
  * moving-to-anatomical affine. This matches SYNcro's single-pass transform
  * chain for a pathological scan and its lesion mask.
@@ -334,6 +681,9 @@ export function reslice_warp_affine_options(fixed, moving, warp, matrix, precedi
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg___wbindgen_throw_5d9e815e6fdf150f: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
         __wbg_error_b186ceda640066df: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
@@ -357,6 +707,16 @@ function __wbg_get_imports() {
         "./greedy_rs_wasm_bg.js": import0,
     };
 }
+
+const RegistrationChannelsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_registrationchannels_free(ptr, 1));
+const ResliceChainFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_reslicechain_free(ptr, 1));
+const SvfResultFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_svfresult_free(ptr, 1));
 
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;

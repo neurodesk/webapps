@@ -1,8 +1,10 @@
 use greedy_rs_core::{
-    AffineMetric, AffineStart, DEFAULT_AFFINE_JITTER, Interpolation, SvfMetric, Transform,
-    decode_image, decode_vector_field, encode_image, encode_vector_field, read_matrix,
-    register_affine, register_affine_masked, register_nmi_svf, register_rigid_masked, register_svf,
-    reslice, reslice_with_background,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Interpolation, Mat4, NiftiImage,
+    SvfMetric, Transform, decode_image, decode_vector_field, encode_image, encode_vector_field,
+    encode_vector_field_with_precision, grids_match, invert_warp, read_matrix, register_affine,
+    register_affine_masked, register_affine_multichannel, register_nmi_svf, register_rigid_masked,
+    register_rigid_multichannel, register_svf, register_svf_multichannel, reslice,
+    reslice_with_background,
 };
 use wasm_bindgen::prelude::*;
 
@@ -27,11 +29,76 @@ fn wasm_error(error: greedy_rs_core::Error) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
 
+fn parse_radius(value: &str) -> Result<[usize; 3], JsValue> {
+    let invalid = || JsValue::from_str("NCC radius must be an integer or RxRxR, such as 2x2x2");
+    let values = value
+        .split('x')
+        .map(str::parse::<usize>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| invalid())?;
+    match values[..] {
+        [r] => Ok([r; 3]),
+        [x, y, z] => Ok([x, y, z]),
+        _ => Err(invalid()),
+    }
+}
+
 fn parse_metric(metric: &str) -> Result<AffineMetric, JsValue> {
-    match metric.to_ascii_uppercase().as_str() {
-        "SSD" => Ok(AffineMetric::Ssd),
-        "NMI" => Ok(AffineMetric::Nmi),
-        _ => Err(JsValue::from_str("metric must be SSD or NMI")),
+    let mut words = metric.split_whitespace();
+    match (
+        words.next().map(str::to_ascii_uppercase).as_deref(),
+        words.next(),
+        words.next(),
+    ) {
+        (Some("SSD"), None, None) => Ok(AffineMetric::Ssd),
+        (Some("NMI"), None, None) => Ok(AffineMetric::Nmi),
+        (Some("NCC"), Some(radius), None) => Ok(AffineMetric::Ncc(parse_radius(radius)?)),
+        _ => Err(JsValue::from_str(
+            "metric must be SSD, NMI, or NCC with a radius such as NCC 2x2x2",
+        )),
+    }
+}
+
+fn parse_interpolation(value: &str) -> Result<Interpolation, JsValue> {
+    let mut words = value.split_whitespace();
+    match (
+        words.next().map(str::to_ascii_uppercase).as_deref(),
+        words.next(),
+        words.next(),
+        words.next(),
+    ) {
+        (Some("LINEAR"), None, None, None) => Ok(Interpolation::Linear),
+        (Some("NN" | "NEAREST"), None, None, None) => Ok(Interpolation::Nearest),
+        (Some("BSPLINE"), None, None, None) => Ok(Interpolation::BSpline { order: 3 }),
+        (Some("BSPLINE"), Some(order), None, None) => {
+            let order = order
+                .parse::<u8>()
+                .ok()
+                .filter(|&order| order <= 5)
+                .ok_or_else(|| JsValue::from_str("BSPLINE order must be an integer from 0 to 5"))?;
+            Ok(Interpolation::BSpline { order })
+        }
+        (Some("GAUSSIAN"), Some(sigma), alpha, None) => {
+            let sigma = sigma
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .ok_or_else(|| JsValue::from_str("GAUSSIAN sigma must be finite and positive"))?;
+            let alpha = match alpha {
+                Some(alpha) => alpha
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite() && *value > 0.0)
+                    .ok_or_else(|| {
+                        JsValue::from_str("GAUSSIAN alpha must be finite and positive")
+                    })?,
+                None => 1.0,
+            };
+            Ok(Interpolation::Gaussian { sigma, alpha })
+        }
+        _ => Err(JsValue::from_str(
+            "interpolation must be LINEAR, NN, BSPLINE [ORDER], or GAUSSIAN SIGMA [ALPHA]",
+        )),
     }
 }
 
@@ -373,6 +440,362 @@ pub fn reslice_affine_options(
     } else {
         Interpolation::Linear
     };
+    let output = reslice_with_background(
+        &fixed.grid,
+        &moving,
+        &chain,
+        None,
+        interpolation,
+        background,
+    )
+    .map_err(wasm_error)?;
+    encode_image(&output, false).map_err(wasm_error)
+}
+
+/// Forward and inverse displacement fields (raw `.nii` bytes) from a
+/// stationary-velocity registration.
+#[wasm_bindgen]
+pub struct SvfResult {
+    forward: Vec<u8>,
+    inverse: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl SvfResult {
+    #[wasm_bindgen(getter)]
+    pub fn forward(&self) -> Vec<u8> {
+        self.forward.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn inverse(&self) -> Vec<u8> {
+        self.inverse.clone()
+    }
+}
+
+/// Multichannel registration builder supporting repeated `-w W -i FIXED MOVING`
+/// pairs plus optional fixed (`-gm`) and moving (`-mm`) masks for affine,
+/// rigid, and stationary-velocity deformable registration.
+#[wasm_bindgen]
+pub struct RegistrationChannels {
+    channels: Vec<Channel>,
+    fixed_mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+}
+
+#[wasm_bindgen]
+impl RegistrationChannels {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self {
+            channels: Vec::new(),
+            fixed_mask: None,
+            moving_mask: None,
+        }
+    }
+
+    pub fn add_channel(&mut self, weight: f64, fixed: &[u8], moving: &[u8]) -> Result<(), JsValue> {
+        if !weight.is_finite() || weight <= 0.0 {
+            return Err(JsValue::from_str(
+                "channel weight must be finite and positive",
+            ));
+        }
+        let fixed = decode_image(fixed).map_err(wasm_error)?;
+        let moving = decode_image(moving).map_err(wasm_error)?;
+        self.channels.push(Channel {
+            fixed,
+            moving,
+            weight,
+        });
+        Ok(())
+    }
+
+    pub fn set_fixed_mask(&mut self, mask: &[u8]) -> Result<(), JsValue> {
+        self.fixed_mask = Some(decode_image(mask).map_err(wasm_error)?);
+        Ok(())
+    }
+
+    pub fn set_moving_mask(&mut self, mask: &[u8]) -> Result<(), JsValue> {
+        self.moving_mask = Some(decode_image(mask).map_err(wasm_error)?);
+        Ok(())
+    }
+
+    /// Runs 6-DOF (rigid) or 12-DOF (affine) multichannel registration and
+    /// returns the RAS matrix text.
+    pub fn register_affine(
+        &self,
+        dof: u8,
+        metric: &str,
+        iterations: &str,
+        image_centers: bool,
+        initial: Option<String>,
+    ) -> Result<String, JsValue> {
+        if !matches!(dof, 6 | 12) {
+            return Err(JsValue::from_str("dof must be 6 or 12"));
+        }
+        let start = match initial {
+            Some(text) => AffineStart::Matrix(read_matrix(&text).map_err(wasm_error)?),
+            None => affine_start(image_centers),
+        };
+        let register = if dof == 6 {
+            register_rigid_multichannel
+        } else {
+            register_affine_multichannel
+        };
+        let matrix = register(
+            self.channels.clone(),
+            self.fixed_mask.clone(),
+            self.moving_mask.clone(),
+            start,
+            parse_metric(metric)?,
+            parse_iterations(iterations)?,
+            false,
+            DEFAULT_AFFINE_JITTER,
+        )
+        .map_err(wasm_error)?;
+        Ok(matrix
+            .0
+            .iter()
+            .map(|row| format!("{} {} {} {}\n", row[0], row[1], row[2], row[3]))
+            .collect())
+    }
+
+    /// Runs multichannel stationary-velocity deformable registration and
+    /// returns both forward and inverse warps encoded at `warp_precision`
+    /// (`0.0` for lossless float32, `0.1` for Greedy's default).
+    pub fn register_svf(
+        &self,
+        metric: &str,
+        iterations: &str,
+        initial_matrix: Option<String>,
+        warp_precision: f64,
+    ) -> Result<SvfResult, JsValue> {
+        if self.channels.is_empty() {
+            return Err(JsValue::from_str(
+                "SV registration requires at least one channel",
+            ));
+        }
+        let metric = parse_svf_metric(metric)?;
+        let iterations = parse_iterations(iterations)?;
+        let affine = initial_matrix
+            .map(|text| read_matrix(&text).map_err(wasm_error))
+            .transpose()?;
+        let fixed_grid = self.channels[0].fixed.grid.clone();
+        let channels = self
+            .channels
+            .iter()
+            .map(|channel| {
+                let moving = if let Some(matrix) = affine {
+                    reslice(
+                        &fixed_grid,
+                        &channel.moving,
+                        &[Transform::Affine(matrix)],
+                        None,
+                    )
+                    .map_err(wasm_error)?
+                } else {
+                    channel.moving.clone()
+                };
+                Ok(Channel {
+                    fixed: channel.fixed.clone(),
+                    moving,
+                    weight: channel.weight,
+                })
+            })
+            .collect::<Result<Vec<_>, JsValue>>()?;
+        let moving_mask = self
+            .moving_mask
+            .as_ref()
+            .map(|mask| {
+                if let Some(matrix) = affine {
+                    reslice(&fixed_grid, mask, &[Transform::Affine(matrix)], None)
+                        .map_err(wasm_error)
+                } else if !grids_match(&fixed_grid, &mask.grid, 1e-4) {
+                    reslice(
+                        &fixed_grid,
+                        mask,
+                        &[Transform::Affine(Mat4::IDENTITY)],
+                        None,
+                    )
+                    .map_err(wasm_error)
+                } else {
+                    Ok(mask.clone())
+                }
+            })
+            .transpose()?;
+        let warps = register_svf_multichannel(
+            channels,
+            self.fixed_mask.clone(),
+            moving_mask,
+            metric,
+            iterations,
+            false,
+            |_, _| {},
+        )
+        .map_err(wasm_error)?;
+        Ok(SvfResult {
+            forward: encode_vector_field_with_precision(&warps.forward, false, warp_precision)
+                .map_err(wasm_error)?,
+            inverse: encode_vector_field_with_precision(&warps.inverse, false, warp_precision)
+                .map_err(wasm_error)?,
+        })
+    }
+}
+
+impl Default for RegistrationChannels {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Composed transform chain for reslicing with optional transform inversion
+/// (`aff.mat,-1`, `warp,-1`) and higher-order interpolation (`BSPLINE`, `GAUSSIAN`).
+#[wasm_bindgen]
+pub struct ResliceChain {
+    chain: Vec<Transform>,
+}
+
+#[wasm_bindgen]
+impl ResliceChain {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self { chain: Vec::new() }
+    }
+
+    pub fn add_affine(&mut self, matrix: &str, invert: bool) -> Result<(), JsValue> {
+        let matrix = read_matrix(matrix).map_err(wasm_error)?;
+        let matrix = if invert {
+            matrix.inverse().map_err(wasm_error)?
+        } else {
+            matrix
+        };
+        self.chain.push(Transform::Affine(matrix));
+        Ok(())
+    }
+
+    pub fn add_warp(&mut self, warp: &[u8], invert: bool) -> Result<(), JsValue> {
+        let field = decode_vector_field(warp).map_err(wasm_error)?;
+        let field = if invert {
+            invert_warp(&field, 40).map_err(wasm_error)?
+        } else {
+            field
+        };
+        self.chain.push(Transform::Warp(field));
+        Ok(())
+    }
+
+    pub fn reslice(
+        &self,
+        fixed: &[u8],
+        moving: &[u8],
+        interpolation: &str,
+        background: f32,
+    ) -> Result<Vec<u8>, JsValue> {
+        let fixed = decode_image(fixed).map_err(wasm_error)?;
+        let moving = decode_image(moving).map_err(wasm_error)?;
+        let interpolation = parse_interpolation(interpolation)?;
+        let output = reslice_with_background(
+            &fixed.grid,
+            &moving,
+            &self.chain,
+            None,
+            interpolation,
+            background,
+        )
+        .map_err(wasm_error)?;
+        encode_image(&output, false).map_err(wasm_error)
+    }
+}
+
+impl Default for ResliceChain {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Single-channel stationary-velocity registration returning both forward and
+/// inverse warps, with optional fixed (`-gm`) and moving (`-mm`) masks and
+/// configurable `-wp` warp precision.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn register_svf_with_inverse_wasm(
+    fixed: &[u8],
+    moving: &[u8],
+    fixed_mask: Option<Vec<u8>>,
+    moving_mask: Option<Vec<u8>>,
+    matrix: Option<String>,
+    metric: &str,
+    iterations: &str,
+    warp_precision: f64,
+) -> Result<SvfResult, JsValue> {
+    let mut reg = RegistrationChannels::new();
+    reg.add_channel(1.0, fixed, moving)?;
+    if let Some(mask) = fixed_mask {
+        reg.set_fixed_mask(&mask)?;
+    }
+    if let Some(mask) = moving_mask {
+        reg.set_moving_mask(&mask)?;
+    }
+    reg.register_svf(metric, iterations, matrix, warp_precision)
+}
+
+/// Standalone warp inversion (`greedy -iw INWARP OUTWARP`).
+#[wasm_bindgen]
+pub fn invert_warp_wasm(warp: &[u8], warp_precision: f64) -> Result<Vec<u8>, JsValue> {
+    let field = decode_vector_field(warp).map_err(wasm_error)?;
+    let inverted = invert_warp(&field, 40).map_err(wasm_error)?;
+    encode_vector_field_with_precision(&inverted, false, warp_precision).map_err(wasm_error)
+}
+
+/// Reslice through one affine with any supported interpolation (`LINEAR`, `NN`,
+/// `BSPLINE [ORDER]`, `GAUSSIAN SIGMA [ALPHA]`) and background fill.
+#[wasm_bindgen]
+pub fn reslice_affine_interpolated(
+    fixed: &[u8],
+    moving: &[u8],
+    matrix: &str,
+    interpolation: &str,
+    background: f32,
+) -> Result<Vec<u8>, JsValue> {
+    let fixed = decode_image(fixed).map_err(wasm_error)?;
+    let moving = decode_image(moving).map_err(wasm_error)?;
+    let chain = [Transform::Affine(read_matrix(matrix).map_err(wasm_error)?)];
+    let interpolation = parse_interpolation(interpolation)?;
+    let output = reslice_with_background(
+        &fixed.grid,
+        &moving,
+        &chain,
+        None,
+        interpolation,
+        background,
+    )
+    .map_err(wasm_error)?;
+    encode_image(&output, false).map_err(wasm_error)
+}
+
+/// Reslice through warp + affine (+ optional preceding affine) with any
+/// supported interpolation (`LINEAR`, `NN`, `BSPLINE [ORDER]`, `GAUSSIAN SIGMA [ALPHA]`).
+#[wasm_bindgen]
+pub fn reslice_warp_affine_interpolated(
+    fixed: &[u8],
+    moving: &[u8],
+    warp: &[u8],
+    matrix: &str,
+    preceding_matrix: Option<String>,
+    interpolation: &str,
+    background: f32,
+) -> Result<Vec<u8>, JsValue> {
+    let fixed = decode_image(fixed).map_err(wasm_error)?;
+    let moving = decode_image(moving).map_err(wasm_error)?;
+    let warp = decode_vector_field(warp).map_err(wasm_error)?;
+    let mut chain = vec![
+        Transform::Warp(warp),
+        Transform::Affine(read_matrix(matrix).map_err(wasm_error)?),
+    ];
+    if let Some(value) = preceding_matrix {
+        chain.push(Transform::Affine(read_matrix(&value).map_err(wasm_error)?));
+    }
+    let interpolation = parse_interpolation(interpolation)?;
     let output = reslice_with_background(
         &fixed.grid,
         &moving,

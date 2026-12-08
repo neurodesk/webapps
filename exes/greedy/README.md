@@ -102,14 +102,28 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
 
 - `-V 0` silences the Greedy-style optimizer trace; `-threads N` limits the
   rayon pool (results are identical for any thread count).
-- `-m NCC RxRxR` (`-sv` only) is Greedy's neighbourhood cross-correlation over a box of radius R
+- `-m NCC RxRxR` (affine and deformable) is Greedy's neighbourhood cross-correlation over a box of radius R
   voxels, the unweighted `MultiComponentWeightedNCCImageMetric` with its exact gradient. As in
   Greedy, the radius shrinks where a level is too small for the window, and the fixed image is
   downsampled without the mask. Greedy also adds noise of 0.001 interquartile ranges to NCC's
   inputs; greedy-rs does not, so it stays deterministic, and regularises the variances only with
   Greedy's 0.01. On five T1-to-ICBM 2009c registrations (`-n 100x50x0 -gm`) it gave the same
   correlation with the native warped template as Greedy 1.4 to within 0.004.
-- `-gm MASK` (affine and `-sv`) is Greedy's fixed-image mask. It must be on the fixed grid. At every pyramid level the mask is smoothed and resampled like an image; with NMI, at the coarse levels the fixed image is divided by it where it is at least 0.5 and zeroed elsewhere (Greedy's masked downsampling), and fixed voxels outside it are excluded from the joint histogram and the gradient. With NCC, only the windows centred inside it count, at a mask value of at least 0.5 on each level. This differs from Greedy, which keeps the mask's weights, scores centres where the mask is 1 and dilates it by the radius for the gradient; at coarse levels Greedy therefore drops boundary voxels that greedy-rs keeps. BISON registers unmasked. Use it with whole-head images, rather than registering two skull-stripped images whose mask boundaries differ (for example, at the brainstem cut-off).
+- Repeated `-w WEIGHT -i FIXED MOVING` pairs run multichannel registration in both affine (`-a`)
+  and deformable modes, combining per-channel objectives and gradients as a weighted sum (`-w`
+  applies to the next `-i` pair and resets to `1`).
+- `-gm MASK` (affine and deformable) is Greedy's fixed-image mask. It must be on the fixed grid. At every pyramid level the mask is smoothed and resampled like an image; with NMI, at the coarse levels the fixed image is divided by it where it is at least 0.5 and zeroed elsewhere (Greedy's masked downsampling), and fixed voxels outside it are excluded from the joint histogram and the gradient. With NCC, only the windows centred inside it count, at a mask value of at least 0.5 on each level. This differs from Greedy, which keeps the mask's weights, scores centres where the mask is 1 and dilates it by the radius for the gradient; at coarse levels Greedy therefore drops boundary voxels that greedy-rs keeps. BISON registers unmasked. Use it with whole-head images, rather than registering two skull-stripped images whose mask boundaries differ (for example, at the brainstem cut-off).
+- `-mm MASK` (affine and deformable) is Greedy's moving-image mask: moving samples where the
+  trilinearly sampled moving mask is below `0.5` are excluded from the metric and gradient (and
+  in deformable runs with `-it`, the moving mask is resliced onto the fixed grid alongside the
+  moving images).
+- `-oinv FILE` / `-iw FILE` in deformable mode writes the inverse warp from the negated stationary
+  velocity field (`exp(-v, 6)`), and `-wp VALUE` sets saved warp precision in voxels (default `0.1`;
+  `0` disables quantization). Deformable mode always uses stationary velocity (`-sv` is accepted and
+  optional; unlike C++ Greedy's non-stationary default). Standalone `-iw INWARP OUTWARP` inverts a
+  previously saved warp via damped fixed-point iteration. Reslicing applies `-r` transforms
+  left-to-right and accepts `,1` / `,-1` suffixes (`affine.mat,-1`, `warp.nii.gz,-1`): to map a
+  fixed-space volume back into moving space, pass `-r affine.mat,-1 inverse_warp.nii.gz`.
 - An NMI line-search trial whose overlap falls in one joint bin scores NaN, as Greedy's 0/0 does, so the
   search rejects it instead of aborting.
 - Affine registration uses 12 degrees of freedom by default. `-dof 6` limits
@@ -127,7 +141,11 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
   greedy-rs -d 3 -a -m NMI -i template.nii.gz t1.nii.gz -o head.mat
   greedy-rs -d 3 -a -m NMI -i template.nii.gz t1.nii.gz -gm template_mask.nii.gz -ia head.mat -o aff.mat
   ```
-- Reslicing is linear by default. Use `-ri NN` for masks and label maps.
+- Reslicing is linear by default. Use `-ri NN` for masks and label maps,
+  `-ri BSPLINE [ORDER]` (orders 0–5, default 3) for ITK B-spline interpolation
+  with per-volume precomputed spline coefficients, or `-ri GAUSSIAN SIGMA [ALPHA]`
+  (sigma in mm, default alpha 1.0) matching ITK's `GaussianInterpolateImageFunction`
+  and ANTs `Gaussian[sigma,alpha]`.
   Scalar 4-D inputs are resliced volume by volume with one transform chain;
   their number of time points, temporal spacing, and temporal units are kept.
   Encoded volumes stream to an atomic temporary output instead of retaining a

@@ -7,12 +7,13 @@ use std::{
 use flate2::{Compression, write::GzEncoder};
 
 use greedy_rs_core::{
-    AffineMetric, AffineStart, DEFAULT_AFFINE_JITTER, Error, Grid, Interpolation, Mat4, NiftiImage,
-    NiftiSeries, ScalarType, SvfMetric, Transform, build_pyramid, decode_image, decode_series,
-    decode_vector_field, encode_image, encode_series_header, encode_vector_field, image_centers,
-    nmi_score_gradient_affine, read_matrix, register_affine_masked, register_rigid_masked,
-    register_svf, reslice, reslice_with_background, score_affine, ssd_score_gradient,
-    write_scalars,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DEFAULT_WARP_PRECISION, Error, Grid,
+    Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, build_pyramid,
+    decode_image, decode_series, decode_vector_field, encode_image, encode_series_header,
+    encode_vector_field_with_precision, grids_match, image_centers, invert_warp,
+    ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
+    register_affine_multichannel, register_rigid_multichannel, register_svf_multichannel, reslice,
+    reslice_with_background, score_affine, ssd_score_gradient, write_scalars,
 };
 
 #[derive(Clone, Copy)]
@@ -149,19 +150,24 @@ fn print_help() {
          Source: https://github.com/pyushkevich/greedy\n\
          \n\
          Usage:\n\
-           greedy-rs -d 3 -a -m SSD|NMI -i FIXED MOVING -o AFFINE.mat [OPTIONS]\n\
-           greedy-rs -d 3 -m NMI|NCC RxRxR -i FIXED MOVING [-it AFFINE.mat] -o WARP.nii.gz -sv [OPTIONS]\n\
+           greedy-rs -d 3 -a -m SSD|NMI|NCC RxRxR [-w W] -i FIXED MOVING ... -o AFFINE.mat [OPTIONS]\n\
+           greedy-rs -d 3 [-sv] -m NMI|NCC RxRxR [-w W] -i FIXED MOVING ... [-it AFFINE.mat] -o WARP.nii.gz [-oinv|-iw INV.nii.gz] [OPTIONS]\n\
+           greedy-rs -d 3 -iw INWARP.nii.gz OUTWARP.nii.gz [-wp VALUE]\n\
            greedy-rs -d 3 -rf FIXED -rm MOVING OUTPUT -r TRANSFORM...\n\
          \n\
          Common options:\n\
+           -w WEIGHT       Weight of the next -i pair (default: 1)\n\
            -n LEVELS       Iterations at each pyramid level (default: 100x50x10)\n\
            -dof 6|12       Rigid or affine registration (default: 12)\n\
            -ia-image-centers  Start from aligned image centres (default: the identity)\n\
            -ia FILE        Start from an affine matrix, such as an unmasked -o result\n\
            -jitter SIGMA   Affine sample jitter in moving voxels (default: 0.5)\n\
            -gm MASK        Fixed-image mask: the metric is scored only inside it (fixed grid)\n\
+           -mm MASK        Moving-image mask: moving samples outside it are excluded\n\
+           -oinv, -iw FILE Write inverse warp in deformable mode (or -iw IN OUT standalone)\n\
+           -wp VALUE       Saved warp precision in voxels (default: 0.1; 0 for no quantization)\n\
            -threads N      Limit the Rayon worker pool\n\
-           -ri LINEAR|NN   Reslice interpolation (default: LINEAR)\n\
+           -ri MODE        Reslice interpolation: LINEAR, NN, BSPLINE [ORDER], GAUSSIAN SIGMA [ALPHA]\n\
            -rb VALUE|AUTO  Reslice outside value (default: 0)\n\
            -V 0|1         Disable or enable optimizer output\n\
            -h, --help      Print this help\n\
@@ -181,17 +187,97 @@ fn read(path: &str) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|e| fail(format!("{path}: {e}")))
 }
 
-fn transform(path: &str) -> Transform {
+fn transform(spec: &str) -> Transform {
+    let (path, invert) = if let Some(prefix) = spec.strip_suffix(",-1") {
+        (prefix, true)
+    } else if let Some(prefix) = spec.strip_suffix(",1") {
+        (prefix, false)
+    } else if !Path::new(spec).exists()
+        && let Some((_, suffix)) = spec.rsplit_once(',')
+        && suffix.parse::<f64>().is_ok()
+    {
+        fail(format!(
+            "unsupported transform exponent ,{suffix} in {spec}; only ,1 and ,-1 are supported"
+        ));
+    } else {
+        (spec, false)
+    };
     if Path::new(path)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("mat"))
     {
-        Transform::Affine(
+        let matrix =
             read_matrix(&fs::read_to_string(path).unwrap_or_else(|e| fail(format!("{path}: {e}"))))
-                .unwrap_or_else(|e| fail(e)),
-        )
+                .unwrap_or_else(|e| fail(e));
+        let matrix = if invert {
+            matrix.inverse().unwrap_or_else(|e| fail(e))
+        } else {
+            matrix
+        };
+        Transform::Affine(matrix)
     } else {
-        Transform::Warp(decode_vector_field(&read(path)).unwrap_or_else(|e| fail(e)))
+        let field = decode_vector_field(&read(path)).unwrap_or_else(|e| fail(e));
+        let field = if invert {
+            invert_warp(&field, 40).unwrap_or_else(|e| fail(e))
+        } else {
+            field
+        };
+        Transform::Warp(field)
+    }
+}
+
+fn parse_weight(value: &str) -> f64 {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or_else(|| fail("-w requires a positive finite number"))
+}
+
+fn parse_warp_precision(value: &str) -> f64 {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or_else(|| fail("-wp requires a non-negative finite number"))
+}
+
+fn parse_interpolation(args: &[String], at: &mut usize) -> Interpolation {
+    match take(args, at, "-ri").to_ascii_uppercase().as_str() {
+        "LINEAR" => Interpolation::Linear,
+        "NN" | "NEAREST" => Interpolation::Nearest,
+        "BSPLINE" => {
+            let order = if let Some(next) = args.get(*at + 1).filter(|s| !s.starts_with('-')) {
+                *at += 1;
+                next.parse::<u8>()
+                    .ok()
+                    .filter(|&order| order <= 5)
+                    .unwrap_or_else(|| fail("-ri BSPLINE order must be an integer between 0 and 5"))
+            } else {
+                3
+            };
+            Interpolation::BSpline { order }
+        }
+        "GAUSSIAN" => {
+            let sigma = take(args, at, "-ri GAUSSIAN")
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .unwrap_or_else(|| fail("-ri GAUSSIAN requires a positive finite sigma"));
+            let alpha = if let Some(next) = args.get(*at + 1).filter(|s| !s.starts_with('-')) {
+                *at += 1;
+                next.parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite() && *value > 0.0)
+                    .unwrap_or_else(|| fail("-ri GAUSSIAN alpha must be a positive finite number"))
+            } else {
+                1.0
+            };
+            Interpolation::Gaussian { sigma, alpha }
+        }
+        value => fail(format!(
+            "unsupported interpolation {value}; expected LINEAR, NN, BSPLINE [ORDER], or GAUSSIAN SIGMA [ALPHA]"
+        )),
     }
 }
 
@@ -221,8 +307,8 @@ fn radius(value: &str) -> [usize; 3] {
 }
 
 fn run_affine(args: &[String], jitter: f64) {
-    let mut fixed = None;
-    let mut moving = None;
+    let mut pairs: Vec<(f64, String, String)> = Vec::new();
+    let mut pending_weight: Option<f64> = None;
     let mut output = None;
     let mut metric = AffineMetric::Ssd;
     let mut levels = [100, 50, 10];
@@ -231,6 +317,7 @@ fn run_affine(args: &[String], jitter: f64) {
     let mut verbose = true;
     let mut dof = 12;
     let mut mask = None;
+    let mut moving_mask = None;
     let mut start = AffineStart::Identity;
     let mut at = 0;
     while at < args.len() {
@@ -266,53 +353,85 @@ fn run_affine(args: &[String], jitter: f64) {
                 metric = match take(args, &mut at, "-m").to_ascii_uppercase().as_str() {
                     "SSD" => AffineMetric::Ssd,
                     "NMI" => AffineMetric::Nmi,
+                    "NCC" => AffineMetric::Ncc(radius(&take(args, &mut at, "-m NCC"))),
                     value => fail(format!(
-                        "unsupported affine metric {value}; expected SSD or NMI"
+                        "unsupported affine metric {value}; expected SSD, NMI, or NCC"
                     )),
                 }
             }
+            "-w" => pending_weight = Some(parse_weight(&take(args, &mut at, "-w"))),
             "-i" => {
-                fixed = Some(take(args, &mut at, "-i"));
-                moving = Some(take(args, &mut at, "-i"));
+                let fixed = take(args, &mut at, "-i");
+                let moving = take(args, &mut at, "-i");
+                pairs.push((pending_weight.take().unwrap_or(1.0), fixed, moving));
             }
             "-o" => output = Some(take(args, &mut at, "-o")),
             "-n" => levels = iterations(&take(args, &mut at, "-n")),
             "-gm" => mask = Some(take(args, &mut at, "-gm")),
+            "-mm" => moving_mask = Some(take(args, &mut at, "-mm")),
             flag => fail(format!("unsupported affine option {flag}")),
         }
         at += 1;
     }
-    let fixed =
-        decode_image(&read(&fixed.unwrap_or_else(|| {
-            fail("affine registration requires -i FIXED MOVING")
-        })))
-        .unwrap_or_else(|e| fail(e));
-    let moving =
-        decode_image(&read(&moving.unwrap_or_else(|| {
-            fail("affine registration requires -i FIXED MOVING")
-        })))
-        .unwrap_or_else(|e| fail(e));
+    if pending_weight.is_some() {
+        fail("-w must be followed by an -i FIXED MOVING pair");
+    }
+    if pairs.is_empty() {
+        fail("affine registration requires -i FIXED MOVING");
+    }
+    let channels: Vec<Channel> = pairs
+        .into_iter()
+        .map(|(weight, fixed_path, moving_path)| Channel {
+            fixed: decode_image(&read(&fixed_path)).unwrap_or_else(|e| fail(e)),
+            moving: decode_image(&read(&moving_path)).unwrap_or_else(|e| fail(e)),
+            weight,
+        })
+        .collect();
     if dump_pyramid {
-        for (name, image) in [("fixed", &fixed), ("moving", &moving)] {
-            for (level, mut output) in build_pyramid(image.clone())
-                .unwrap_or_else(|e| fail(e))
-                .into_iter()
-                .enumerate()
-            {
-                output.scalar_type = ScalarType::F32;
-                let path = format!("{dump_prefix}dump_pyramid_group_00_{name}_{level:02}.nii.gz");
-                fs::write(
-                    &path,
-                    encode_image(&output, true).unwrap_or_else(|e| fail(e)),
-                )
-                .unwrap_or_else(|e| fail(format!("{path}: {e}")));
+        for (group, channel) in channels.iter().enumerate() {
+            for (name, image) in [("fixed", &channel.fixed), ("moving", &channel.moving)] {
+                for (level, mut output) in build_pyramid(image.clone())
+                    .unwrap_or_else(|e| fail(e))
+                    .into_iter()
+                    .enumerate()
+                {
+                    output.scalar_type = ScalarType::F32;
+                    let path = format!(
+                        "{dump_prefix}dump_pyramid_group_{group:02}_{name}_{level:02}.nii.gz"
+                    );
+                    fs::write(
+                        &path,
+                        encode_image(&output, true).unwrap_or_else(|e| fail(e)),
+                    )
+                    .unwrap_or_else(|e| fail(format!("{path}: {e}")));
+                }
             }
         }
     }
     let mask = mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
+    let moving_mask =
+        moving_mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
     let matrix = match dof {
-        6 => register_rigid_masked(fixed, moving, mask, start, metric, levels, verbose, jitter),
-        _ => register_affine_masked(fixed, moving, mask, start, metric, levels, verbose, jitter),
+        6 => register_rigid_multichannel(
+            channels,
+            mask,
+            moving_mask,
+            start,
+            metric,
+            levels,
+            verbose,
+            jitter,
+        ),
+        _ => register_affine_multichannel(
+            channels,
+            mask,
+            moving_mask,
+            start,
+            metric,
+            levels,
+            verbose,
+            jitter,
+        ),
     }
     .unwrap_or_else(|e| fail(e));
     let mut text = String::new();
@@ -324,27 +443,28 @@ fn run_affine(args: &[String], jitter: f64) {
 }
 
 fn run_deform(args: &[String]) {
-    let mut fixed = None;
-    let mut moving = None;
-    let mut initial = None;
+    let mut pairs: Vec<(f64, String, String)> = Vec::new();
+    let mut pending_weight: Option<f64> = None;
+    let mut initial: Vec<String> = Vec::new();
     let mut output = None;
+    let mut inverse_output = None;
+    let mut warp_precision = DEFAULT_WARP_PRECISION;
     let mut levels = [100, 50, 10];
-    let mut stationary = false;
     let mut verbose = true;
     let mut mask = None;
+    let mut moving_mask = None;
     let mut dump_moving = false;
     let mut dump_prefix = String::new();
     let mut metric = SvfMetric::Nmi;
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
-            "-sv" => stationary = true,
+            "-sv" | "-float" => {}
             "-dump-moving" => dump_moving = true,
             "-dump-freq" | "-dump-frequency" => {
                 take(args, &mut at, "-dump-freq");
             }
             "-dump-prefix" => dump_prefix = take(args, &mut at, "-dump-prefix"),
-            "-float" => {}
             "-d" => {
                 if take(args, &mut at, "-d") != "3" {
                     fail("only -d 3 is supported");
@@ -360,34 +480,74 @@ fn run_deform(args: &[String]) {
                     )),
                 }
             }
+            "-w" => pending_weight = Some(parse_weight(&take(args, &mut at, "-w"))),
             "-i" => {
-                fixed = Some(take(args, &mut at, "-i"));
-                moving = Some(take(args, &mut at, "-i"));
+                let fixed = take(args, &mut at, "-i");
+                let moving = take(args, &mut at, "-i");
+                pairs.push((pending_weight.take().unwrap_or(1.0), fixed, moving));
             }
-            "-it" => initial = Some(take(args, &mut at, "-it")),
+            "-it" => {
+                initial.push(take(args, &mut at, "-it"));
+                while let Some(next) = args.get(at + 1).filter(|s| !s.starts_with('-')) {
+                    initial.push(next.clone());
+                    at += 1;
+                }
+            }
             "-o" => output = Some(take(args, &mut at, "-o")),
+            "-oinv" => inverse_output = Some(take(args, &mut at, "-oinv")),
+            "-iw" => inverse_output = Some(take(args, &mut at, "-iw")),
+            "-wp" => warp_precision = parse_warp_precision(&take(args, &mut at, "-wp")),
             "-n" => levels = iterations(&take(args, &mut at, "-n")),
             "-gm" => mask = Some(take(args, &mut at, "-gm")),
+            "-mm" => moving_mask = Some(take(args, &mut at, "-mm")),
             flag => fail(format!("unsupported SV registration option {flag}")),
         }
         at += 1;
     }
-    if !stationary {
-        fail("deformable registration requires -sv");
+    if pending_weight.is_some() {
+        fail("-w must be followed by an -i FIXED MOVING pair");
     }
-    let fixed = decode_image(&read(
-        &fixed.unwrap_or_else(|| fail("SV registration requires -i FIXED MOVING")),
-    ))
-    .unwrap_or_else(|e| fail(e));
-    let moving = decode_image(&read(
-        &moving.unwrap_or_else(|| fail("SV registration requires -i FIXED MOVING")),
-    ))
-    .unwrap_or_else(|e| fail(e));
-    let moving = if let Some(initial) = initial {
-        reslice(&fixed.grid, &moving, &[transform(&initial)], None).unwrap_or_else(|e| fail(e))
-    } else {
-        moving
-    };
+    if pairs.is_empty() {
+        fail("SV registration requires -i FIXED MOVING");
+    }
+    if output.is_none() && inverse_output.is_none() {
+        fail("SV registration requires -o OUTPUT.nii.gz or -iw/-oinv INVERSE.nii.gz");
+    }
+    let initial_chain: Vec<Transform> = initial.iter().map(|spec| transform(spec)).collect();
+    let mut channels = Vec::with_capacity(pairs.len());
+    let mut reference_grid: Option<Grid> = None;
+    for (weight, fixed_path, moving_path) in pairs {
+        let fixed = decode_image(&read(&fixed_path)).unwrap_or_else(|e| fail(e));
+        let fixed_grid = reference_grid.get_or_insert_with(|| fixed.grid.clone());
+        let moving = decode_image(&read(&moving_path)).unwrap_or_else(|e| fail(e));
+        let moving = if !initial_chain.is_empty() {
+            reslice(fixed_grid, &moving, &initial_chain, None).unwrap_or_else(|e| fail(e))
+        } else {
+            moving
+        };
+        channels.push(Channel {
+            fixed,
+            moving,
+            weight,
+        });
+    }
+    let fixed_grid = &channels[0].fixed.grid;
+    let moving_mask = moving_mask.map(|path| {
+        let image = decode_image(&read(&path)).unwrap_or_else(|e| fail(e));
+        if !initial_chain.is_empty() {
+            reslice(fixed_grid, &image, &initial_chain, None).unwrap_or_else(|e| fail(e))
+        } else if !grids_match(fixed_grid, &image.grid, 1e-4) {
+            reslice(
+                fixed_grid,
+                &image,
+                &[Transform::Affine(Mat4::IDENTITY)],
+                None,
+            )
+            .unwrap_or_else(|e| fail(e))
+        } else {
+            image
+        }
+    });
     // Dumps mirror greedy -dump-moving: raw voxel-unit fields, one scalar
     // NIfTI per component, for stage-by-stage comparison.
     let dump = |name: &str, field: &greedy_rs_core::VectorField| {
@@ -409,12 +569,68 @@ fn run_deform(args: &[String]) {
         }
     };
     let mask = mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
-    let warp = register_svf(fixed, moving, mask, metric, levels, verbose, dump)
-        .unwrap_or_else(|e| fail(e));
-    let output = output.unwrap_or_else(|| fail("SV registration requires -o OUTPUT.nii.gz"));
+    let warps =
+        register_svf_multichannel(channels, mask, moving_mask, metric, levels, verbose, dump)
+            .unwrap_or_else(|e| fail(e));
+    if let Some(output) = output {
+        fs::write(
+            &output,
+            encode_vector_field_with_precision(
+                &warps.forward,
+                output.ends_with(".gz"),
+                warp_precision,
+            )
+            .unwrap_or_else(|e| fail(e)),
+        )
+        .unwrap_or_else(|e| fail(format!("{output}: {e}")));
+    }
+    if let Some(inverse_output) = inverse_output {
+        fs::write(
+            &inverse_output,
+            encode_vector_field_with_precision(
+                &warps.inverse,
+                inverse_output.ends_with(".gz"),
+                warp_precision,
+            )
+            .unwrap_or_else(|e| fail(e)),
+        )
+        .unwrap_or_else(|e| fail(format!("{inverse_output}: {e}")));
+    }
+}
+
+fn run_invert_warp(args: &[String]) {
+    let mut input = None;
+    let mut output = None;
+    let mut warp_precision = DEFAULT_WARP_PRECISION;
+    let mut at = 0;
+    while at < args.len() {
+        match args[at].as_str() {
+            "-float" => {}
+            "-d" => {
+                if take(args, &mut at, "-d") != "3" {
+                    fail("only -d 3 is supported");
+                }
+            }
+            "-V" => {
+                take(args, &mut at, "-V");
+            }
+            "-iw" => {
+                input = Some(take(args, &mut at, "-iw"));
+                output = Some(take(args, &mut at, "-iw"));
+            }
+            "-wp" => warp_precision = parse_warp_precision(&take(args, &mut at, "-wp")),
+            flag => fail(format!("unsupported warp inversion option {flag}")),
+        }
+        at += 1;
+    }
+    let input = input.unwrap_or_else(|| fail("-iw requires INWARP OUTWARP"));
+    let output = output.unwrap_or_else(|| fail("-iw requires INWARP OUTWARP"));
+    let field = decode_vector_field(&read(&input)).unwrap_or_else(|e| fail(e));
+    let inverted = invert_warp(&field, 40).unwrap_or_else(|e| fail(e));
     fs::write(
         &output,
-        encode_vector_field(&warp, output.ends_with(".gz")).unwrap_or_else(|e| fail(e)),
+        encode_vector_field_with_precision(&inverted, output.ends_with(".gz"), warp_precision)
+            .unwrap_or_else(|e| fail(e)),
     )
     .unwrap_or_else(|e| fail(format!("{output}: {e}")));
 }
@@ -447,7 +663,10 @@ fn run_metric(args: &[String]) {
                 metric = match take(args, &mut at, "-m").to_ascii_uppercase().as_str() {
                     "SSD" => AffineMetric::Ssd,
                     "NMI" => AffineMetric::Nmi,
-                    value => fail(format!("unsupported metric {value}; expected SSD or NMI")),
+                    "NCC" => AffineMetric::Ncc(radius(&take(args, &mut at, "-m NCC"))),
+                    value => fail(format!(
+                        "unsupported metric {value}; expected SSD, NMI, or NCC"
+                    )),
                 }
             }
             "-i" => {
@@ -505,6 +724,7 @@ fn run_metric(args: &[String]) {
         let (value, gradient) = match metric {
             AffineMetric::Ssd => ssd_score_gradient(&fixed, &moving, matrix),
             AffineMetric::Nmi => nmi_score_gradient_affine(&fixed, &moving, matrix),
+            AffineMetric::Ncc(radius) => ncc_score_gradient_affine(&fixed, &moving, radius, matrix),
         }
         .unwrap_or_else(|e| fail(e));
         let scale = [
@@ -513,19 +733,16 @@ fn run_metric(args: &[String]) {
             fixed.grid.dims[1] as f64,
             fixed.grid.dims[2] as f64,
         ];
+        let maximize = matches!(metric, AffineMetric::Nmi | AffineMetric::Ncc(_));
         let gradient: [f64; 12] = std::array::from_fn(|index| {
-            let value = if metric == AffineMetric::Nmi {
+            let value = if maximize {
                 -10_000.0 * gradient[index]
             } else {
                 gradient[index]
             };
             value / scale[index % 4]
         });
-        let cost = if metric == AffineMetric::Nmi {
-            -10_000.0 * value
-        } else {
-            value
-        };
+        let cost = if maximize { -10_000.0 * value } else { value };
         let norm = gradient
             .iter()
             .map(|value| value * value)
@@ -584,8 +801,15 @@ fn main() {
         run_affine(&args, jitter);
         return;
     }
-    if args.iter().any(|arg| arg == "-sv") {
+    let is_reslice = args
+        .iter()
+        .any(|arg| arg == "-rf" || arg == "-rm" || arg == "-r");
+    if !is_reslice && args.iter().any(|arg| arg == "-sv" || arg == "-i") {
         run_deform(&args);
+        return;
+    }
+    if !is_reslice && args.iter().any(|arg| arg == "-iw") {
+        run_invert_warp(&args);
         return;
     }
     let (mut fixed, mut reslices, mut verify, mut chain) = (None, Vec::new(), None, Vec::new());
@@ -610,15 +834,7 @@ fn main() {
                 reslices.push((moving, output));
             }
             "--verify-aligned" => verify = Some(take(&args, &mut at, "--verify-aligned")),
-            "-ri" => {
-                interpolation = match take(&args, &mut at, "-ri").to_ascii_uppercase().as_str() {
-                    "LINEAR" => Interpolation::Linear,
-                    "NN" => Interpolation::Nearest,
-                    value => fail(format!(
-                        "unsupported interpolation {value}; expected LINEAR or NN"
-                    )),
-                }
-            }
+            "-ri" => interpolation = parse_interpolation(&args, &mut at),
             "-rb" => {
                 let value = take(&args, &mut at, "-rb");
                 background = if value.eq_ignore_ascii_case("auto") {
@@ -634,9 +850,10 @@ fn main() {
                 };
             }
             "-r" => {
-                at += 1;
-                chain.extend(args[at..].iter().map(|s| transform(s)));
-                break;
+                while let Some(next) = args.get(at + 1).filter(|s| !s.starts_with('-')) {
+                    chain.push(transform(next));
+                    at += 1;
+                }
             }
             flag => fail(format!("unsupported reslice option {flag}")),
         }
