@@ -36,7 +36,7 @@
 use serde_json::{json, Value};
 
 use super::align::{op_align_averages, op_align_averages_fd, op_align_isis, op_align_mp_subspecs, op_align_mp_subspecs_fd, AlignTo};
-use super::averaging::{op_averaging, op_rmbadaverages, Domain};
+use super::averaging::{op_averaging, op_rmbadaverages, op_takeaverages, Domain};
 use super::basic::{op_addphase, op_autophase, op_filter, op_freqshift, op_leftshift, op_ppmref, op_zeropad};
 use super::coils::{op_addrcvrs, op_getcoilcombos, CoilCombos, CoilMode};
 use super::quality::{op_get_lw, op_get_snr};
@@ -517,6 +517,97 @@ pub fn run_pressproc_auto(raw: &Spectra, raww: Option<&Spectra>, opts: &PressOpt
     quality(&mut report, &out, outw.as_ref());
     hooks.step("Done", 1.0)?;
     Ok(PipelineOutput { out, outw, out_noproc, outw_noproc, report })
+}
+
+/// Run the exact `run_pressproc_auto` preprocessing steps once on the full
+/// dataset, freeze the resulting coil weights, bad-average keep mask,
+/// per-transient drift shifts, and global phase/frequency reference, and
+/// average each requested subset of original transient indices.
+///
+/// Used by the paired transient jackknife so `frozen` and `full` execute the
+/// identical SVS pipeline (without requiring `tr > 0` or fMRS-only guards).
+pub fn run_pressproc_frozen_subsets(
+    raw: &Spectra,
+    raww: Option<&Spectra>,
+    opts: &PressOptions,
+    groups: &[Vec<usize>],
+    progress: &mut dyn FnMut(&str, f32),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Option<Spectra>>, String> {
+    let mut hooks = Hooks { progress, cancelled };
+    if raw.dims.sub_specs > 0 {
+        return Err("These data have subspectra; frozen PRESS jackknife requires unedited data.".into());
+    }
+    let n_raw_avg = if raw.dims.averages > 0 { raw.size(raw.dims.averages) } else { 1 };
+    let co = &opts.coils;
+    let cc = match raww {
+        Some(w) => op_getcoilcombos(w, co.point, co.mode)?,
+        None => op_getcoilcombos(&op_averaging(raw), co.point, co.mode)?,
+    };
+    let out_cc = op_addrcvrs(raw, co.point, co.mode, Some(&cc), false)?.out;
+
+    let mut warnings = Vec::new();
+    let (out_rm, kept_orig): (Spectra, Vec<usize>) = if opts.rm_bad_averages.enabled && out_cc.dims.averages > 0 {
+        let (o, rep) = rm_bad_loop(&out_cc, &opts.rm_bad_averages, &mut hooks, 0.2, &mut warnings)?;
+        let removed: std::collections::HashSet<usize> = rep.removed.into_iter().collect();
+        let kept: Vec<usize> = (0..n_raw_avg).filter(|i| !removed.contains(i)).collect();
+        (o, kept)
+    } else {
+        (out_cc, (0..n_raw_avg).collect())
+    };
+
+    let d = &opts.drift;
+    let aligned = if d.enabled && out_rm.dims.averages > 0 && out_rm.size(out_rm.dims.averages) > 1 {
+        let na = out_rm.size(out_rm.dims.averages);
+        let mut cur = out_rm;
+        let (mut fs_poly, mut phs_poly) = (100.0f64, 1000.0f64);
+        let mut iter = 1;
+        while (fs_poly.abs() > 0.001 || phs_poly.abs() > 0.01) && iter < d.max_iterations {
+            iter += 1;
+            hooks.step("Jackknife: frozen drift alignment", 0.4)?;
+            let a = match d.domain {
+                DriftDomain::Time => op_align_averages(&cur, Some(d.tmax), AlignTo::Median)?,
+                DriftDomain::Freq => op_align_averages_fd(&cur, d.ppmmin, d.ppmmax, d.tmax, AlignTo::Median)?,
+            };
+            fs_poly = slope(&a.fs[..na]);
+            phs_poly = slope(&a.phs[..na]);
+            cur = a.out;
+        }
+        cur
+    } else {
+        out_rm
+    };
+
+    // Derive frozen global phase and frequency reference on the full averaged spectrum.
+    let full_av = op_averaging(&aligned);
+    let full_ls = if opts.leftshift { leftshift_by_own(&full_av)? } else { full_av };
+    let ge = opts.ge_phasing;
+    let full_zf = if ge { op_zeropad(&full_ls, 16.0) } else { op_filter(&op_zeropad(&full_ls, 16.0), 5.0) };
+    let (lo, hi) = if ge { (4.0, 5.5) } else { (2.9, 3.1) };
+    let (full_zf_ph, ph0) = if opts.autophase { op_autophase(&full_zf, lo, hi, 0.0, None)? } else { (full_zf, 0.0) };
+    let frq = if opts.ppmref { op_ppmref(&full_zf_ph, 2.9, 3.1, 3.027, None)?.1 } else { 0.0 };
+
+    // Build each frozen subset by averaging the kept transients in `keep` and applying the frozen ph0/frq.
+    let mut subsets = Vec::with_capacity(groups.len());
+    for keep in groups {
+        let keep_set: std::collections::HashSet<usize> = keep.iter().copied().collect();
+        let positions: Vec<usize> = kept_orig
+            .iter()
+            .enumerate()
+            .filter_map(|(pos, orig)| keep_set.contains(orig).then_some(pos))
+            .collect();
+        if positions.is_empty() {
+            subsets.push(None);
+            continue;
+        }
+        let sub = op_takeaverages(&aligned, &positions)?;
+        let avg = op_averaging(&sub);
+        let ls = if opts.leftshift { leftshift_by_own(&avg)? } else { avg };
+        let ph = op_addphase(&ls, ph0, 0.0, 4.65);
+        let out = op_freqshift(&ph, frq);
+        subsets.push(Some(out));
+    }
+    Ok(subsets)
 }
 
 /// Four alternating alignments (averages, ISIS, averages, ISIS), as

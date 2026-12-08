@@ -4,6 +4,7 @@
 // It is a downloaded document, not an app region: its CSS travels with it and
 // never touches the workspace, which keeps the shared theme. Pure, Node-tested.
 import { spectrumSvg, fitSeries, metaboliteSeries } from "./spectrum-plot.js";
+import { errorBudgetSvg } from "./error-budget.js";
 
 /** %SD above which LCModel's Cramér-Rao estimate marks a value as unreliable. */
 export const SD_LIMIT = 20;
@@ -90,6 +91,44 @@ function concentrationTable(rows, { unit, ratioTo, correction }) {
     return `<tr${classes ? ` class="${classes}"` : ""}><td>${formatConc(r.concentration)}</td><td>${escapeHtml(r.sdPercent)}%</td><td>${r.ratio == null ? "" : formatConc(r.ratio)}</td>${cells}<td>${escapeHtml(r.name)}</td></tr>`;
   }).join("");
   return `<table class="conc"><thead>${head}</thead><tbody>${body}</tbody></table><p class="note">* %SD above ${SD_LIMIT}%: the Cramér-Rao bound says the value is unreliable.</p>`;
+}
+
+/** Per-step pipeline error propagation section (rendered only when errorBudget is enabled). */
+function errorBudgetSection(budget) {
+  if (!budget) return "";
+  const activeSteps = budget.steps.filter((s) => s.assessed);
+  const svg = errorBudgetSvg(budget);
+  const headCols = activeSteps.map((s) => `<th>${escapeHtml(s.label.replace(/ \(.*\)$/, ""))}</th>`).join("");
+  const rows = budget.metabolites
+    .filter((m) => m.status !== "unidentifiable" && m.totalSdPercent != null)
+    .map((m) => {
+      const cells = activeSteps.map((s) => {
+        const st = m.steps[s.id];
+        return `<td>${st?.sdPercent != null ? `${st.sdPercent}% (${st.varianceShare ?? 0}%)` : "—"}</td>`;
+      }).join("");
+      return `<tr${m.combination ? ' class="combination"' : ""}><td>${formatConc(m.value)}</td><td>±${m.totalSdPercent}%</td>${cells}<td>${escapeHtml(m.name)}</td></tr>`;
+    })
+    .join("");
+  const notes = budget.unassessedNotes?.length
+    ? `<p class="note">Unassessed steps: ${escapeHtml(budget.unassessedNotes.join("; "))}</p>`
+    : "";
+  const sens = budget.sensitivities?.length
+    ? `<h3>Discrete method sensitivities (signed % change, separate from variance)</h3><ul>${budget.sensitivities.map((s) => {
+        const items = Object.entries(s.deltasPercent ?? {}).slice(0, 6).map(([k, v]) => {
+          if (typeof v === "object" && v !== null) return `${k}: GM ${v.gmOnly > 0 ? "+" : ""}${v.gmOnly}% / WM ${v.wmOnly > 0 ? "+" : ""}${v.wmOnly}%`;
+          return `${k}: ${v > 0 ? "+" : ""}${v}%`;
+        }).join(", ");
+        return `<li><strong>${escapeHtml(s.label)}</strong>: ${escapeHtml(items)}</li>`;
+      }).join("")}</ul>`
+    : "";
+  return `<section class="page">
+<h2>Pipeline error propagation (${escapeHtml(budget.tier)})</h2>
+<p class="note">Estimand: ${escapeHtml(budget.estimand)} (${escapeHtml(budget.unit)}). Steps combine in quadrature; shares sum to 100% of total propagated variance.</p>
+${svg ? `<figure>${svg}<figcaption>Per-step variance shares across quantified metabolites.</figcaption></figure>` : ""}
+<table class="conc"><thead><tr><th>Value (${escapeHtml(budget.unit)})</th><th>Total SD</th>${headCols}<th>Metabolite</th></tr></thead><tbody>${rows}</tbody></table>
+${notes}
+${sens}
+</section>`;
 }
 
 /** The tissue correction's inputs: fractions, their source and the constants. */
@@ -296,7 +335,7 @@ ${tissueSection(fit.correction)}
 <div class="columns"><div>${preprocessingSection(preprocessing)}</div><div>${preprocessingPlot(spectra)}</div></div>
 ${metabolitePlot ? `<h2>Metabolites</h2>${metabolitePlot}` : ""}
 ${paramsBlock}
-</section>
+</section>${errorBudgetSection(fit.errorBudget)}
 </body>
 </html>
 `;

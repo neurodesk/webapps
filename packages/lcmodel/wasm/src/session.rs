@@ -61,7 +61,7 @@ pub fn family(seq: &str) -> &'static str {
     let s = seq.to_ascii_lowercase();
     if s.contains("special") {
         "SPECIAL"
-    } else if s.contains("slaser") || s.contains("semi") && s.contains("laser") {
+    } else if s.contains("slaser") || s.contains("slsr") || (s.contains("semi") && s.contains("laser")) {
         "sLASER"
     } else if s.contains("laser") {
         "LASER"
@@ -238,30 +238,152 @@ fn configured_detection(named: &[NamedFile], options: &Value) -> Result<Configur
 }
 
 /// Load with explicit water assignments keyed by original primary file paths.
+/// Returns only single-voxel datasets; use [`load_with_mrsi`] for both SVS and MRSI.
 pub fn load_with_options(files: &[(String, &[u8])], options: &Value) -> (Vec<Dataset>, Value) {
+    let (datasets, _mrsi, payload) = load_with_mrsi(files, options);
+    (datasets, payload)
+}
+
+fn validate_water_mrsi_compat(grid: &fida::mrsi::MrGrid, wg: &fida::mrsi::MrGrid) -> Option<String> {
+    if wg.dims != grid.dims {
+        return Some(format!(
+            "Water MRSI dimensions {:?} do not match metabolite grid {:?}.",
+            wg.dims, grid.dims
+        ));
+    }
+    if wg.n_pts != grid.n_pts {
+        return Some(format!(
+            "Water MRSI FID length ({}) does not match metabolite grid ({}).",
+            wg.n_pts, grid.n_pts
+        ));
+    }
+    if (wg.dwelltime - grid.dwelltime).abs() > 1e-3 * grid.dwelltime.max(1e-9) {
+        return Some(format!(
+            "Water MRSI dwell time ({:.6} s) does not match metabolite grid ({:.6} s).",
+            wg.dwelltime, grid.dwelltime
+        ));
+    }
+    if (wg.txfrq - grid.txfrq).abs() > 1e-2 * grid.txfrq.max(1.0) {
+        return Some(format!(
+            "Water MRSI spectrometer frequency ({:.2} MHz) does not match metabolite grid ({:.2} MHz).",
+            wg.txfrq / 1e6,
+            grid.txfrq / 1e6
+        ));
+    }
+    for r in 0..3 {
+        for c in 0..3 {
+            if (wg.geometry.affine[r][c] - grid.geometry.affine[r][c]).abs() > 0.1 {
+                return Some(
+                    "Water MRSI orientation/voxel spacing affine does not match the metabolite grid; voxel-to-voxel pairing would be misaligned.".into(),
+                );
+            }
+        }
+        if (wg.geometry.affine[r][3] - grid.geometry.affine[r][3]).abs() > 0.5 {
+            return Some(
+                "Water MRSI spatial origin is shifted relative to the metabolite grid; voxel-to-voxel pairing would be misaligned.".into(),
+            );
+        }
+    }
+    None
+}
+
+/// Load both single-voxel datasets and multi-voxel MRSI grids from `files`.
+pub fn load_with_mrsi(files: &[(String, &[u8])], options: &Value) -> (Vec<Dataset>, Vec<crate::mrsi::MrsGridEntry>, Value) {
     let named: Vec<NamedFile> = files.iter().map(|(n, b)| NamedFile { name: n.as_str(), bytes: b }).collect();
     let (det, explicit, wildcard, auto_water_fallbacks) = match configured_detection(&named, options) {
         Ok(detection) => detection,
-        Err(error) => return (Vec::new(), json!({"error": error})),
+        Err(error) => return (Vec::new(), Vec::new(), json!({"error": error})),
     };
     let load_options = LoadOptions::default();
-    let loaded = det.pairs.iter().map(|pair| (
-        detect::load_dataset(&pair.metabolite, &named, &load_options),
-        pair.water.as_ref().map(|water| detect::load_dataset(water, &named, &load_options)),
-    ));
     let mut datasets = Vec::new();
+    let mut mrsi_grids = Vec::new();
     let mut summary = Vec::new();
+    let mut mrsi_summary = Vec::new();
     let mut errors = Vec::new();
     let mut wildcard_attached = 0usize;
     let mut first_wildcard_error: Option<String> = None;
-    for (pair, (metab, water)) in det.pairs.iter().zip(loaded) {
-        let primary_name = named[pair.metabolite.files[0]].name;
+    let path_of = |d: &detect::Dataset| d.files.first().map(|&i| files[i].0.clone());
+    for pair in &det.pairs {
+        let primary_idx = pair.metabolite.files[0];
+        let primary_name = named[primary_idx].name;
+        let primary_bytes = named[primary_idx].bytes;
         let assigned = explicit.iter().any(|target| target == primary_name);
         let is_wildcard = wildcard.iter().any(|target| target == primary_name);
+
+        // Route multi-voxel NIfTI-MRS and Siemens RDA CSI to the MRSI loader.
+        if fida::mrsi::is_mrsi(pair.metabolite.format, primary_bytes) {
+            let grid = match fida::mrsi::load_mrsi(pair.metabolite.format, primary_bytes) {
+                Ok(g) => g,
+                Err(e) => {
+                    if assigned && !is_wildcard {
+                        return (Vec::new(), Vec::new(), json!({"error": e}));
+                    }
+                    errors.push(json!({ "file": pair.metabolite.name, "error": e }));
+                    continue;
+                }
+            };
+            let mut water_name = pair.water.as_ref().map(|w| w.name.clone());
+            let mut water_path = pair.water.as_ref().and_then(path_of);
+            let mut water_grid = None;
+            let water_svs = None;
+            if let Some(w_ds) = &pair.water {
+                let w_bytes = named[w_ds.files[0]].bytes;
+                if fida::mrsi::is_mrsi(w_ds.format, w_bytes) {
+                    match fida::mrsi::load_mrsi(w_ds.format, w_bytes) {
+                        Ok(wg) => {
+                            let compat_err = validate_water_mrsi_compat(&grid, &wg);
+                            if let Some(msg) = compat_err {
+                                if assigned && !is_wildcard {
+                                    return (Vec::new(), Vec::new(), json!({ "error": msg }));
+                                }
+                                errors.push(json!({ "file": w_ds.name, "error": msg }));
+                                water_name = None;
+                                water_path = None;
+                            } else {
+                                water_grid = Some(wg);
+                            }
+                        }
+                        Err(e) => {
+                            if assigned && !is_wildcard {
+                                return (Vec::new(), Vec::new(), json!({ "error": e }));
+                            }
+                            errors.push(json!({ "file": w_ds.name, "error": e }));
+                            water_name = None;
+                            water_path = None;
+                        }
+                    }
+                } else {
+                    let msg = "Single-voxel water cannot scale an MRSI grid (voxel volume and coil sensitivity differ); supply a matched MRSI water grid.".to_string();
+                    if assigned && !is_wildcard {
+                        return (Vec::new(), Vec::new(), json!({ "error": msg }));
+                    }
+                    errors.push(json!({ "file": w_ds.name, "error": msg }));
+                    water_name = None;
+                    water_path = None;
+                }
+            }
+            let idx = mrsi_grids.len();
+            let entry = crate::mrsi::MrsGridEntry::new(
+                pair.metabolite.name.clone(),
+                path_of(&pair.metabolite),
+                pair.metabolite.format,
+                water_name,
+                water_path,
+                grid,
+                water_grid,
+                water_svs,
+            );
+            mrsi_summary.push(entry.summary_json(idx));
+            mrsi_grids.push(entry);
+            continue;
+        }
+
+        let metab = detect::load_dataset(&pair.metabolite, &named, &load_options);
+        let water = pair.water.as_ref().map(|w| detect::load_dataset(w, &named, &load_options));
         let mut metab = match metab {
             Ok(m) => m,
             Err(e) => {
-                if assigned && !is_wildcard { return (Vec::new(), json!({"error": e})); }
+                if assigned && !is_wildcard { return (Vec::new(), Vec::new(), json!({"error": e})); }
                 errors.push(json!({ "file": pair.metabolite.name, "error": e }));
                 continue;
             }
@@ -282,7 +404,7 @@ pub fn load_with_options(files: &[(String, &[u8])], options: &Value) -> (Vec<Dat
                 Some(w.out)
             }
             Some(Err(e)) => {
-                if assigned { return (Vec::new(), json!({"error": e})); }
+                if assigned { return (Vec::new(), Vec::new(), json!({"error": e})); }
                 errors.push(json!({ "file": water_name.clone().unwrap_or_default(), "error": e }));
                 water_name = None;
                 None
@@ -315,7 +437,7 @@ pub fn load_with_options(files: &[(String, &[u8])], options: &Value) -> (Vec<Dat
             };
             if let Some(reason) = mismatch {
                 if assigned && !is_wildcard {
-                    return (Vec::new(), json!({"error": reason}));
+                    return (Vec::new(), Vec::new(), json!({"error": reason}));
                 }
                 if is_wildcard && first_wildcard_error.is_none() {
                     first_wildcard_error = Some(reason.to_string());
@@ -434,7 +556,7 @@ pub fn load_with_options(files: &[(String, &[u8])], options: &Value) -> (Vec<Dat
     if !wildcard.is_empty() && wildcard_attached == 0 {
         let reason = first_wildcard_error
             .unwrap_or_else(|| "The shared water reference is not compatible with any loaded dataset.".to_string());
-        return (Vec::new(), json!({ "error": reason }));
+        return (Vec::new(), Vec::new(), json!({ "error": reason }));
     }
     let ignored: Vec<Value> = det.ignored.iter().map(|(n, why)| json!({ "file": n, "reason": why })).collect();
     let unpaired: Vec<Value> = det.unpaired_water.iter().map(|d| json!(d.name)).collect();
@@ -442,11 +564,18 @@ pub fn load_with_options(files: &[(String, &[u8])], options: &Value) -> (Vec<Dat
         "name": image.name,
         "files": image.files.iter().map(|&i| files[i].0.as_str()).collect::<Vec<_>>(),
     })).collect();
-    let mut payload = json!({ "images": images, "datasets": summary, "errors": errors, "ignored": ignored, "unpairedWater": unpaired });
+    let mut payload = json!({
+        "images": images,
+        "datasets": summary,
+        "mrsi": mrsi_summary,
+        "errors": errors,
+        "ignored": ignored,
+        "unpairedWater": unpaired,
+    });
     if !wildcard.is_empty() {
         payload["wildcardWater"] = json!({ "attached": wildcard_attached, "total": datasets.len() });
     }
-    (datasets, payload)
+    (datasets, mrsi_grids, payload)
 }
 
 /// Preprocessing choices from the interface (FID-A defaults when absent).
@@ -859,6 +988,177 @@ pub fn process_fmrs(
         "water": out.water.as_ref().map(|w| spectrum_trace(w, -0.5, 8.5)),
         "bins": bin_json,
         "dynamic": dynamic_json,
+    }))
+}
+
+/// Deterministic paired delete-group jackknife replicates (`full` vs `frozen`)
+/// for quantifying preprocessing-induced uncertainty without double-counting
+/// spectral thermal noise.
+///
+/// For each leave-one-group-out subset `g in 0..G`:
+/// - `full`: re-runs the full preprocessing pipeline on the subset of transients.
+/// - `frozen`: reuses the full-run coil weights, bad-average decisions, drift
+///   shifts/phases, and global phase/frequency reference, averaging only the
+///   kept transients outside group `g`.
+pub fn jackknife_transients(
+    ds: &Dataset,
+    opts: &Options,
+    requested_groups: usize,
+    progress: &mut dyn FnMut(&str, f32),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Value, String> {
+    let fam = family(&ds.metab.seq);
+    let is_edited = fam == "MEGA-PRESS"
+        || (ds.metab.dims.sub_specs > 0 && ds.metab.size(ds.metab.dims.sub_specs) > 1)
+        || (splits_editing(ds.format)
+            && opts.edited.unwrap_or(ds.edit.as_ref().is_some_and(EditCheck::edited)));
+    if is_edited {
+        return Ok(json!({
+            "available": false,
+            "reason": "Paired transient jackknife currently supports unedited spectra (PRESS, sLASER, STEAM).",
+        }));
+    }
+    if fam == "SPECIAL" {
+        return Ok(json!({
+            "available": false,
+            "reason": "Paired transient jackknife currently supports non-ISIS unedited sequences.",
+        }));
+    }
+    let avg_dim = ds.metab.dims.averages;
+    let n_avg = if avg_dim > 0 { ds.metab.size(avg_dim) } else { 1 };
+    if n_avg < 8 {
+        return Ok(json!({
+            "available": false,
+            "reason": if n_avg <= 1 {
+                "Pre-averaged input: individual transients are not available.".to_string()
+            } else {
+                format!("Only {n_avg} transients available; paired jackknife requires at least 8.")
+            },
+        }));
+    }
+    let g_count = requested_groups.clamp(4, 16).min(n_avg / 2);
+    let mut groups: Vec<Vec<usize>> = Vec::with_capacity(g_count);
+    let mut group_sizes: Vec<usize> = Vec::with_capacity(g_count);
+    for g in 0..g_count {
+        let start = (g * n_avg) / g_count;
+        let end = ((g + 1) * n_avg) / g_count;
+        let keep: Vec<usize> = (0..n_avg).filter(|&i| i < start || i >= end).collect();
+        group_sizes.push(end - start);
+        groups.push(keep);
+    }
+
+    let conj = ds.format == Format::GePfile;
+    let conj_metab;
+    let conj_water;
+    let (metab, water): (&Spectra, Option<&Spectra>) = if conj {
+        conj_metab = op_complex_conj(&ds.metab);
+        conj_water = ds.water.as_ref().map(op_complex_conj);
+        (&conj_metab, conj_water.as_ref())
+    } else {
+        (&ds.metab, ds.water.as_ref())
+    };
+    let has_coils = metab.dims.coils > 0 && metab.size(metab.dims.coils) > 1;
+    let seq_label = lcm_seq(&ds.metab.seq, false);
+
+    // 1. Build frozen replicates using the EXACT SVS pipeline (run_pressproc_frozen_subsets
+    //    when multi-coil, or op_align_averages when already coil-combined), avoiding fMRS-only
+    //    TR requirements and guaranteeing full === frozen when preprocessing is disabled.
+    progress("Jackknife: frozen pipeline", 0.1);
+    let frozen_raws: Vec<Option<String>> = if has_coils {
+        let mut o = PressOptions::default();
+        o.rm_bad_averages.enabled = opts.remove_bad_averages;
+        if let Some(sd) = opts.bad_average_sd {
+            o.rm_bad_averages.nsd = sd;
+        }
+        o.drift.enabled = opts.drift_correction;
+        o.autophase = opts.phase_and_reference;
+        o.ppmref = opts.phase_and_reference;
+        o.ge_phasing = ds.ge;
+        let subsets = fida::ops::pipeline::run_pressproc_frozen_subsets(
+            metab,
+            water,
+            &o,
+            &groups,
+            &mut |_, _| {},
+            cancelled,
+        )?;
+        let mut out = Vec::with_capacity(g_count);
+        for s in subsets {
+            match s {
+                Some(spec) => {
+                    let (raw, _) = lcm::lcm_text_with_seq(&spec, spec.te, seq_label)?;
+                    out.push(Some(raw));
+                }
+                None => out.push(None),
+            }
+        }
+        out
+    } else {
+        // Coil-combined multi-average input: align once (if enabled), then average each leave-one-group-out subset.
+        let aligned = if opts.drift_correction {
+            op_align_averages(metab, Some(0.25), AlignTo::Best)?.out
+        } else {
+            metab.clone()
+        };
+        let mut out = Vec::with_capacity(g_count);
+        for keep in &groups {
+            let sub = fida::ops::averaging::op_takeaverages(&aligned, keep)?;
+            let avg = op_averaging(&sub);
+            let (raw, _) = lcm::lcm_text_with_seq(&avg, avg.te, seq_label)?;
+            out.push(Some(raw));
+        }
+        out
+    };
+
+    // 2. Build full replicates by re-running the complete preprocessing pipeline on each delete-group.
+    let mut replicates = Vec::with_capacity(g_count);
+    let mut dropped_groups = 0usize;
+    for (g, keep) in groups.iter().enumerate() {
+        if cancelled() {
+            return Err("Cancelled.".into());
+        }
+        progress(&format!("Jackknife: group {}/{g_count}", g + 1), 0.15 + 0.85 * (g as f32 / g_count as f32));
+        let Some(frozen_raw) = frozen_raws[g].as_ref() else {
+            dropped_groups += 1;
+            continue;
+        };
+        let sub_metab = fida::ops::averaging::op_takeaverages(&ds.metab, keep)?;
+        let sub_ds = Dataset {
+            name: ds.name.clone(),
+            format: ds.format,
+            water_name: ds.water_name.clone(),
+            metab: sub_metab,
+            water: ds.water.clone(),
+            edit: None,
+            ge: ds.ge,
+            transient_indices: keep.clone(),
+            raw_transient_count: keep.len(),
+        };
+        let processed = match process(&sub_ds, opts, &mut |_, _| {}, cancelled) {
+            Ok(p) => p,
+            Err(_) => {
+                dropped_groups += 1;
+                continue;
+            }
+        };
+        let (full_raw, _) = lcm::lcm_text_with_seq(&processed.metab, processed.metab.te, seq_label)?;
+        replicates.push(json!({
+            "group": g,
+            "averages": keep.len(),
+            "dropped": group_sizes[g],
+            "fullRaw": full_raw,
+            "frozenRaw": frozen_raw,
+        }));
+    }
+
+    Ok(json!({
+        "available": true,
+        "groups": replicates.len(),
+        "requestedGroups": g_count,
+        "droppedGroups": dropped_groups,
+        "totalAverages": n_avg,
+        "includesCoilWeightEstimation": has_coils && water.is_none(),
+        "replicates": replicates,
     }))
 }
 

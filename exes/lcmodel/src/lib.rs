@@ -271,6 +271,11 @@ pub struct LcmResult {
     pub stdout: String,
     /// Set when the run stopped on a fatal error.
     pub error: Option<String>,
+    /// Exact unrounded concentration and absolute standard error per metabolite
+    /// (from the last analysed voxel; identical to FINOUT's `concen` and `errcon`
+    /// before `.TABLE`'s integer `%SD` rounding).
+    pub std_errors: BTreeMap<String, f64>,
+    pub concentrations: BTreeMap<String, f64>,
 }
 
 /// Run LCModel on a control file with the named input files available.
@@ -289,5 +294,30 @@ pub fn run_lcmodel(control: &str, files: &[(&str, &[u8])], fdate: &str) -> LcmRe
         Err(e) if e.message == "STOP" => None,
         Err(e) => Some(e.message),
     };
-    LcmResult { outputs: std::mem::take(&mut lcm.io.outputs), stdout: std::mem::take(&mut lcm.io.stdout), error }
+    let mut std_errors = BTreeMap::new();
+    let mut concentrations = BTreeMap::new();
+    if error.is_none() {
+        let nconc = lcm.c.nconc.max(0);
+        for j in 1..=nconc {
+            let name = lcm.c.nacomb[j].trim();
+            if name.is_empty() {
+                continue;
+            }
+            let c = lcm.c.concen[j] as f64;
+            let se = lcm.s_finout.errcon[j] as f64;
+            if c.is_finite() {
+                concentrations.insert(name.to_string(), c);
+            }
+            if se.is_finite() && se >= 0.0 {
+                std_errors.insert(name.to_string(), se);
+            }
+        }
+    }
+    LcmResult {
+        outputs: std::mem::take(&mut lcm.io.outputs),
+        stdout: std::mem::take(&mut lcm.io.stdout),
+        error,
+        std_errors,
+        concentrations,
+    }
 }

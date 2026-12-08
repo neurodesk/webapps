@@ -265,6 +265,113 @@ fn eval_residual_fixed(
         .collect()
 }
 
+/// Rotate real-stacked `[Re(0..B), Im(0..B)]` spectrum vector by angle `theta` (rad).
+fn rotate_window_vec(y_win: &[f64], theta: f64) -> Vec<f64> {
+    let b = y_win.len() / 2;
+    let (s, c) = theta.sin_cos();
+    let mut out = vec![0.0; 2 * b];
+    for i in 0..b {
+        let re = y_win[i];
+        let im = y_win[b + i];
+        out[i] = c * re - s * im;
+        out[b + i] = s * re + c * im;
+    }
+    out
+}
+
+/// Evaluate NNLS cost for a precomputed `phi0 = 0` basis matrix `cols` against `y_rot`.
+fn eval_precomputed_varpro_cost(cols: &[Vec<f64>], y_rot: &[f64]) -> f64 {
+    let m = cols.len();
+    let col_refs: Vec<&[f64]> = cols.iter().map(|c| c.as_slice()).collect();
+    let amps = nnls(&col_refs, y_rot);
+    let mut res = y_rot.to_vec();
+    for i in 0..m {
+        let a = amps[i];
+        if a > 0.0 {
+            let col = &cols[i];
+            for r in 0..res.len() {
+                res[r] -= a * col[r];
+            }
+        }
+    }
+    res.iter().map(|v| v * v).sum()
+}
+
+/// Precomputed basis matrices for the 17-point coarse global frequency grid at `phi0 = 0`.
+#[derive(Clone)]
+struct CoarseGridCache {
+    n0: usize,
+    usable_len: usize,
+    bins: Vec<usize>,
+    init_d: f64,
+    shifts: Vec<(f64, Vec<Vec<f64>>)>,
+}
+
+fn build_coarse_grid(
+    basis_fids: &[Vec<C>],
+    t: &[f64],
+    n0: usize,
+    window: &FitWindow,
+    hzpppm: f64,
+    base_lw_hz: f64,
+) -> CoarseGridCache {
+    let m = basis_fids.len();
+    let max_shift_hz = 0.16 * hzpppm;
+    let steps = 17usize;
+    let init_d = (4.0_f64).max(base_lw_hz * 0.5);
+    let mut shifts = Vec::with_capacity(steps);
+    for s in 0..steps {
+        let frac = -1.0 + 2.0 * (s as f64) / ((steps - 1) as f64);
+        let df_c = frac * max_shift_hz;
+        let mut cols = Vec::with_capacity(m);
+        for fid in basis_fids {
+            let mod_fid = eval_basis_fid(fid, t, 0.0, df_c, init_d, 0.0);
+            cols.push(project_to_window_phased(&mod_fid, n0, window, 0.0));
+        }
+        shifts.push((df_c, cols));
+    }
+    CoarseGridCache {
+        n0,
+        usable_len: window.usable_len,
+        bins: window.bins.clone(),
+        init_d,
+        shifts,
+    }
+}
+
+fn coarse_global_init_from_cache(cache: &CoarseGridCache, m: usize, y_win: &[f64]) -> NonlinearState {
+    // Rotate y_win by -phi0 for each of the 8 phase angles; mathematically
+    // identical to rotating every basis column by +phi0 (8x fewer FFTs, or 0 FFTs when cached!).
+    let y_rots: Vec<(f64, Vec<f64>)> = (0..8)
+        .map(|p| {
+            let phi0 = -PI + (p as f64) * (PI / 4.0);
+            (phi0, rotate_window_vec(y_win, -phi0))
+        })
+        .collect();
+    let mut best_cost = f64::INFINITY;
+    let mut best_phi0 = 0.0;
+    let mut best_df = 0.0;
+    for (df_c, cols) in &cache.shifts {
+        for (phi0, y_rot) in &y_rots {
+            let cost = eval_precomputed_varpro_cost(cols, y_rot);
+            if cost < best_cost {
+                best_cost = cost;
+                best_phi0 = *phi0;
+                best_df = *df_c;
+            }
+        }
+    }
+    NonlinearState {
+        phi0: best_phi0,
+        phi1: 0.0,
+        df_c: best_df,
+        d_c: cache.init_d,
+        g_c: 0.0,
+        delta_f: vec![0.0; m],
+        delta_d: vec![0.0; m],
+    }
+}
+
 /// Coarse global grid search over frequency shift `df_c` and zero-order phase `phi0`
 /// (with moderate initial Lorentzian linewidth) to guarantee global convergence even for
 /// shifted or phase-inverted spectra.
@@ -277,44 +384,8 @@ fn coarse_global_init(
     hzpppm: f64,
     base_lw_hz: f64,
 ) -> NonlinearState {
-    let m = basis_fids.len();
-    let max_shift_hz = 0.16 * hzpppm;
-    let steps = 17usize; // 0.02 ppm spacing across ±0.16 ppm
-    let init_d = (4.0_f64).max(base_lw_hz * 0.5);
-    let mut best_cost = f64::INFINITY;
-    let mut best_state = NonlinearState {
-        phi0: 0.0,
-        phi1: 0.0,
-        df_c: 0.0,
-        d_c: init_d,
-        g_c: 0.0,
-        delta_f: vec![0.0; m],
-        delta_d: vec![0.0; m],
-    };
-
-    for s in 0..steps {
-        let frac = -1.0 + 2.0 * (s as f64) / ((steps - 1) as f64);
-        let df_c = frac * max_shift_hz;
-        // 8 phase angles covering [-pi, pi)
-        for p in 0..8 {
-            let phi0 = -PI + (p as f64) * (PI / 4.0);
-            let st = NonlinearState {
-                phi0,
-                phi1: 0.0,
-                df_c,
-                d_c: init_d,
-                g_c: 0.0,
-                delta_f: vec![0.0; m],
-                delta_d: vec![0.0; m],
-            };
-            let (_, _, cost) = solve_varpro(basis_fids, t, y_win, n0, window, &st);
-            if cost < best_cost {
-                best_cost = cost;
-                best_state = st;
-            }
-        }
-    }
-    best_state
+    let cache = build_coarse_grid(basis_fids, t, n0, window, hzpppm, base_lw_hz);
+    coarse_global_init_from_cache(&cache, basis_fids.len(), y_win)
 }
 
 fn wrap_angle(mut a: f64) -> f64 {
@@ -835,6 +906,81 @@ fn round_sig(v: f64, sig: i32) -> f64 {
     (v * factor).round() / factor
 }
 
+/// Cached resampled basis set + coarse-search FFT matrices for fast multi-voxel
+/// MRSI fitting without re-parsing, re-resampling, or re-FFTing the basis on
+/// every voxel.
+pub struct PreparedBasis {
+    pub basis: BasisSet,
+    pub n: usize,
+    pub dt: f64,
+    pub hzpppm: f64,
+    pub field_mismatch: f64,
+    pub basis_lw_hz: f64,
+    pub basis_per_proton: Option<f64>,
+    pub t: Vec<f64>,
+    pub basis_fids: Vec<Vec<C>>,
+    coarse_cache: Option<CoarseGridCache>,
+}
+
+/// Prepare and cache a `.BASIS` file for an MRSI grid with shared `(n, dt, hzpppm)`.
+pub fn prepare_basis(
+    basis_text: &str,
+    n: usize,
+    dt: f64,
+    hzpppm: f64,
+    ppm_start: f64,
+    ppm_end: f64,
+    background: BackgroundMode,
+    truncation_ms: f64,
+) -> Result<PreparedBasis, String> {
+    if !(hzpppm > 0.0 && dt > 0.0) || n < 16 {
+        return Err("Spectrometer frequency (hzpppm), dwell time (deltat), and FID length must be positive.".into());
+    }
+    let basis = parse_basis(basis_text)?;
+    let field_mismatch = (basis.hzpppm / hzpppm - 1.0).abs();
+    if field_mismatch >= 0.20 {
+        return Err(format!(
+            "Basis set frequency ({:.2} MHz) differs from data ({:.2} MHz) by {:.0}% (limit 20%).",
+            basis.hzpppm,
+            hzpppm,
+            field_mismatch * 100.0
+        ));
+    }
+    let t: Vec<f64> = (0..n).map(|k| k as f64 * dt).collect();
+    let freq_ratio = hzpppm / basis.hzpppm;
+    let badelt_eff = basis.badelt / freq_ratio;
+    let basis_fids: Vec<Vec<C>> = basis
+        .metabolites
+        .iter()
+        .map(|m| resample_basis_fid(&m.fid, badelt_eff, n, dt))
+        .collect();
+    let basis_lw_hz = basis
+        .fwhmba
+        .map(|f| f * basis.hzpppm * freq_ratio)
+        .unwrap_or(1.5 * freq_ratio);
+    let basis_per_proton = calibrate_basis_per_proton(&basis);
+    let trunc_pts = if background == BackgroundMode::Subtract && truncation_ms > 0.0 {
+        ((truncation_ms / 1000.0) / dt).round().clamp(0.0, (n / 4) as f64) as usize
+    } else {
+        0
+    };
+    let coarse_cache = build_fit_window(n, n, dt, hzpppm, ppm_start, ppm_end)
+        .ok()
+        .map(|win| build_coarse_grid(&basis_fids, &t, trunc_pts, &win, hzpppm, basis_lw_hz));
+    Ok(PreparedBasis {
+        basis,
+        n,
+        dt,
+        hzpppm,
+        field_mismatch,
+        basis_lw_hz,
+        basis_per_proton,
+        t,
+        basis_fids,
+        coarse_cache,
+    })
+}
+
 /// Run QUEST time-domain quantification on the given request.
 pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
     let raw = parse_raw(&opts.raw)?;
@@ -864,6 +1010,68 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
 
     let n = raw.fid.len();
     let t: Vec<f64> = (0..n).map(|k| k as f64 * dt).collect();
+    let freq_ratio = hzpppm / basis.hzpppm;
+    let badelt_eff = basis.badelt / freq_ratio;
+    let basis_fids: Vec<Vec<C>> = basis
+        .metabolites
+        .iter()
+        .map(|m| resample_basis_fid(&m.fid, badelt_eff, n, dt))
+        .collect();
+    let basis_lw_hz = basis
+        .fwhmba
+        .map(|f| f * basis.hzpppm * freq_ratio)
+        .unwrap_or(1.5 * freq_ratio);
+    let basis_per_proton = calibrate_basis_per_proton(&basis);
+    let prepared = PreparedBasis {
+        basis,
+        n,
+        dt,
+        hzpppm,
+        field_mismatch,
+        basis_lw_hz,
+        basis_per_proton,
+        t,
+        basis_fids,
+        coarse_cache: None,
+    };
+    run_quest_with_prepared(&prepared, opts)
+}
+
+/// Run QUEST on a single voxel reusing a [`PreparedBasis`] (cached resampled basis
+/// and precomputed coarse-search matrices).
+pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) -> Result<Value, String> {
+    let raw = parse_raw(&opts.raw)?;
+    let n = raw.fid.len();
+    if n != prepared.n {
+        return Err(format!(
+            "Voxel FID length ({n}) does not match prepared basis length ({}).",
+            prepared.n
+        ));
+    }
+    if let Some(req_hz) = opts.hzpppm.or(raw.hzpppm) {
+        if (req_hz - prepared.hzpppm).abs() > 1e-4 * prepared.hzpppm.max(1.0) {
+            return Err(format!(
+                "Voxel frequency ({req_hz:.4} MHz) does not match prepared basis ({:.4} MHz).",
+                prepared.hzpppm
+            ));
+        }
+    }
+    if let Some(req_dt) = opts.deltat.or(raw.deltat) {
+        if (req_dt - prepared.dt).abs() > 1e-5 * prepared.dt.max(1e-9) {
+            return Err(format!(
+                "Voxel dwell time ({req_dt:.6} s) does not match prepared basis ({:.6} s).",
+                prepared.dt
+            ));
+        }
+    }
+    let basis = &prepared.basis;
+    let hzpppm = prepared.hzpppm;
+    let dt = prepared.dt;
+    let field_mismatch = prepared.field_mismatch;
+    let t = &prepared.t;
+    let basis_fids = &prepared.basis_fids;
+    let basis_lw_hz = prepared.basis_lw_hz;
+    let basis_per_proton = prepared.basis_per_proton;
 
     let water_raw = match opts.h2o.as_deref() {
         Some(text) if !text.trim().is_empty() => Some(parse_raw(text)?),
@@ -918,21 +1126,9 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
         (y_fid.clone(), 0)
     };
 
-    // 3. Detect usable (unpadded) FID length, build fit window, and resample basis FIDs
-    //    onto the acquisition dwell grid AND spectrometer frequency (`badelt_eff = badelt * hz_basis / hz_data`).
+    // 3. Detect usable (unpadded) FID length and build fit window.
     let usable_len = usable_fid_length(&y_work);
     let window = build_fit_window(n, usable_len, dt, hzpppm, opts.ppm_start, opts.ppm_end)?;
-    let freq_ratio = hzpppm / basis.hzpppm;
-    let badelt_eff = basis.badelt / freq_ratio;
-    let basis_fids: Vec<Vec<C>> = basis
-        .metabolites
-        .iter()
-        .map(|m| resample_basis_fid(&m.fid, badelt_eff, n, dt))
-        .collect();
-    let basis_lw_hz = basis
-        .fwhmba
-        .map(|f| f * basis.hzpppm * freq_ratio)
-        .unwrap_or(1.5 * freq_ratio);
 
     // 4. Noise variance estimate on unpadded FID tail.
     let sigma2_time = estimate_noise_variance(&y_work, usable_len);
@@ -947,11 +1143,17 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
     };
 
     let y_win_full = project_to_window(&y_work, 0, &window);
+    let cached_coarse = prepared.coarse_cache.as_ref().filter(|c| {
+        c.n0 == trunc_pts && c.usable_len == usable_len && c.bins == window.bins
+    });
 
     let (mut state, mut amps, converged, iters) = if opts.background == BackgroundMode::Subtract && trunc_pts > 0 {
         let y_win_trunc = project_to_window(&y_work, trunc_pts, &window);
-        let init_st = coarse_global_init(&basis_fids, &t, &y_win_trunc, trunc_pts, &window, hzpppm, basis_lw_hz);
-        let (st1, amps1, _, _, _) = optimize_global(&basis_fids, &t, &y_win_trunc, trunc_pts, &window, hzpppm, init_st, 40);
+        let init_st = match cached_coarse {
+            Some(c) => coarse_global_init_from_cache(c, basis_fids.len(), &y_win_trunc),
+            None => coarse_global_init(basis_fids, t, &y_win_trunc, trunc_pts, &window, hzpppm, basis_lw_hz),
+        };
+        let (st1, amps1, _, _, _) = optimize_global(basis_fids, t, &y_win_trunc, trunc_pts, &window, hzpppm, init_st, 40);
 
         // Compute full-record metabolite signal from Stage 1 and extract broad background via HSVD.
         let mut met1 = vec![C::new(0.0, 0.0); n];
@@ -959,7 +1161,7 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
             if amps1[i] > 0.0 {
                 let d_eff = (st1.d_c + st1.delta_d[i]).max(0.0);
                 let f_eff = st1.df_c + st1.delta_f[i];
-                let bf = eval_basis_fid(&basis_fids[i], &t, st1.phi0, f_eff, d_eff, st1.g_c);
+                let bf = eval_basis_fid(&basis_fids[i], t, st1.phi0, f_eff, d_eff, st1.g_c);
                 for j in 0..n {
                     met1[j] += bf[j] * amps1[i];
                 }
@@ -983,11 +1185,14 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
         // Stage 2: subtract broad background and refit on the full record (n0 = 0).
         let y_minus_bg: Vec<C> = y_work.iter().zip(&background_fid).map(|(y, b)| *y - *b).collect();
         let y_win_clean = project_to_window(&y_minus_bg, 0, &window);
-        let (st2, amps2, _, conv2, it2) = optimize_global(&basis_fids, &t, &y_win_clean, 0, &window, hzpppm, st1, 45);
+        let (st2, amps2, _, conv2, it2) = optimize_global(basis_fids, t, &y_win_clean, 0, &window, hzpppm, st1, 45);
         (st2, amps2, conv2, it2)
     } else {
-        let init_st = coarse_global_init(&basis_fids, &t, &y_win_full, 0, &window, hzpppm, basis_lw_hz);
-        let (st, a, _, conv, it) = optimize_global(&basis_fids, &t, &y_win_full, 0, &window, hzpppm, init_st, 50);
+        let init_st = match cached_coarse {
+            Some(c) => coarse_global_init_from_cache(c, basis_fids.len(), &y_win_full),
+            None => coarse_global_init(basis_fids, t, &y_win_full, 0, &window, hzpppm, basis_lw_hz),
+        };
+        let (st, a, _, conv, it) = optimize_global(basis_fids, t, &y_win_full, 0, &window, hzpppm, init_st, 50);
         (st, a, conv, it)
     };
 
@@ -996,8 +1201,8 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
     let y_win_clean = project_to_window(&y_minus_bg, 0, &window);
     if opts.max_shift_ppm > 0.0 || opts.max_damp_hz > 0.0 {
         let (st_ref, a_ref, _) = refine_per_metabolite(
-            &basis_fids,
-            &t,
+            basis_fids,
+            t,
             &y_win_clean,
             0,
             &window,
@@ -1018,7 +1223,7 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
     for i in 0..m_count {
         let d_eff = (state.d_c + state.delta_d[i]).max(0.0);
         let f_eff = state.df_c + state.delta_f[i];
-        let bf = eval_basis_fid(&basis_fids[i], &t, state.phi0, f_eff, d_eff, state.g_c);
+        let bf = eval_basis_fid(&basis_fids[i], t, state.phi0, f_eff, d_eff, state.g_c);
         let a = amps[i];
         if a > 0.0 {
             for j in 0..n {
@@ -1046,16 +1251,11 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
         .sum();
     let residual_rms = (resid_ss / y_win_full.len() as f64).sqrt();
 
-    // Note: Unitary DFT preserves variance of i.i.d. complex Gaussian noise (`sigma2_freq = sigma2_time`)
-    // on the unpadded `usable_len`-point grid. On a zero-filled `n`-point grid, `y_win_full` has
-    // `pad_ratio` variance per bin; compute the unpadded residual variance cleanly via `usable_len / n`
-    // scaling of degrees of freedom so CRLB variance stays calibrated with or without zero-fill.
     let pad_ratio = (usable_len as f64 / n as f64).clamp(0.1, 1.0);
     let sigma2_window = sigma2_time * pad_ratio;
     let active_count = amps.iter().filter(|&&a| a > 0.0).count();
     let eff_obs = (y_win_full.len() as f64 * pad_ratio).round() as isize;
     let dof = (eff_obs - (active_count as isize + 4)).max(1) as f64;
-    // Parseval: sum |resid_padded|^2 over window scales ~1x with pad_ratio relative to unpadded bins.
     let sigma2_resid_unpadded = resid_ss / dof;
     let sigma2_crlb = if sigma2_resid_unpadded > 2.5 * sigma2_time {
         sigma2_resid_unpadded
@@ -1065,8 +1265,8 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
 
     // 8. Cramér-Rao Lower Bounds via Fisher Information Matrix on unpadded `usable_len` grid.
     let (cov_amp, null_basis, fisher_rank) = compute_crlb(
-        &basis_fids,
-        &t,
+        basis_fids,
+        t,
         usable_len,
         dt,
         hzpppm,
@@ -1082,7 +1282,6 @@ pub fn run_quest(opts: &QuestOptions) -> Result<Value, String> {
 
     // 9. Water scaling (matching LCModel WCONC=35880, ATTH2O=0.7, Cr 3.027 ppm reference,
     //    and LCModel's `TRAMP/VOLUME` scaling: metabolite gain divided by water gain).
-    let basis_per_proton = calibrate_basis_per_proton(&basis);
     let (water_scaled, scale_factor, water_amp_t0) = if opts.scale_water {
         if let Some(ref w) = water_raw {
             if let Some(p_ref) = basis_per_proton {

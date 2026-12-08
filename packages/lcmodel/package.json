@@ -28,7 +28,11 @@
     "./node": "./src/node.js",
     "./manifest": "./model.manifest.json",
     "./package.json": "./package.json",
-    "./voxel": "./src/voxel.js"
+    "./voxel": "./src/voxel.js",
+    "./error-budget": "./src/error-budget.js",
+    "./uncertainty-constants": "./src/uncertainty-constants.js",
+    "./mrsi": "./src/mrsi.js",
+    "./mrsi-outputs": "./src/mrsi-outputs.js"
   },
   "files": [
     "bin",

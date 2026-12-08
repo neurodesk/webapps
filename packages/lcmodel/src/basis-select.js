@@ -19,7 +19,7 @@ const TM_POOR = 15;
 
 const SEQUENCE_ALIASES = [
   [/special/i, "SPECIAL"],
-  [/s(emi)?[-_ ]?laser|slaser/i, "sLASER"],
+  [/s(emi)?[-_ ]?laser|slaser|slsr/i, "sLASER"],
   [/laser/i, "LASER"],
   [/steam|svs_st(?![a-z])/i, "STEAM"],
   [/mega/i, "MEGA-PRESS"],

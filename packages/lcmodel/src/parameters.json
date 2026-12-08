@@ -30,7 +30,8 @@
       "slaser-7t-te28-shaped",
       "megapress-3t-te80-diff",
       "megapress-3t-te80-mmsup-diff",
-      "press-7t-te11"
+      "press-7t-te11",
+      "slaser-3t-te40"
     ],
     "default": "auto"
   },
@@ -188,5 +189,22 @@
     "type": "boolean",
     "description": "Tissue correction: also correct metabolite T1 and T2 (literature values at 3 T and 7 T).",
     "default": true
+  },
+  "errorBudget": {
+    "type": "string",
+    "description": "End-to-end per-step uncertainty propagation: off (default), analytic (fast CRLB + water + tissue placement + relaxation Jacobian), or full (adds paired transient jackknife for preprocessing uncertainty).",
+    "enum": [
+      "off",
+      "analytic",
+      "full"
+    ],
+    "default": "off"
+  },
+  "placementSdMm": {
+    "type": "number",
+    "description": "Assumed 1-sigma voxel placement / coregistration uncertainty (mm, isotropic RL/AP/SI) used when propagating MindMap tissue-fraction sensitivity.",
+    "minimum": 0,
+    "maximum": 10,
+    "default": 1
   }
 }

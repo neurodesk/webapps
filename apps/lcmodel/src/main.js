@@ -40,6 +40,7 @@ import {
   applyEditing,
   RANGES,
   checkBasis,
+  computeFitErrorBudget,
   datasetLabel as labelOf,
   defaultRangeText as rangeTextOf,
   describeDataset as describeOf,
@@ -59,14 +60,19 @@ import {
   planGroup,
   rangeUntouched,
   rawInput,
+  recomputeFitErrorBudget,
   reportHtml as reportOf,
   reportVersions,
   resultTexts,
   settingsFrom,
   summarizeReport,
 } from "@neurodesk/lcmodel/pipeline";
+import { fitMrsiGrid } from "@neurodesk/lcmodel/mrsi";
+import { mrsiResultTexts } from "@neurodesk/lcmodel/mrsi-outputs";
+import { renderErrorBudgetView } from "./error-budget-view.js";
 import { renderFmrsTables } from "./fmrs-view.js";
 import { renderGroupTable } from "./group-view.js";
+import { createMrsiViewer } from "./mrsi-view.js";
 import { createTissuePanel } from "./tissue-panel.js";
 import { createWorkerSession } from "./worker-session.js";
 
@@ -86,6 +92,8 @@ const VIEWS = [
   { id: "fit", label: "Fit" },
   { id: "metabolites", label: "Metabolites" },
   { id: "preprocessing", label: "Preprocessing" },
+  { id: "budget", label: "Error budget" },
+  { id: "mrsi", label: "MRSI Map" },
   { id: "fmrs", label: "Time course" },
   { id: "voxel", label: "Voxel" },
   { id: "group", label: "Group" },
@@ -193,7 +201,9 @@ const library = basisLibrary(manifest);
 const results = createResultList({
   element: $("resultList"),
   onView: (stage, result) => {
-    if (stage === "fitReport" || stage === "fmrsReport") openReport(result);
+    if (stage === "fitReport" || stage === "fmrsReport" || stage === "mrsiReport") openReport(result);
+    else if (stage.startsWith("mrsi")) showView("mrsi");
+    else if (stage.startsWith("errorBudget")) showView("budget");
     else if (stage.startsWith("fmrs")) showView("fmrs");
     else if (stage.startsWith("group")) showView("group");
     else if (["gmMap", "wmMap", "csfMap"].includes(stage)) {
@@ -202,6 +212,15 @@ const results = createResultList({
     } else showView(stage === "preprocessing" ? "preprocessing" : stage === "voxelMask" ? "voxel" : "fit");
   },
   onDownload: (_stage, result) => result && downloadFile(result.file ?? result.make()),
+});
+
+const mrsiViewer = createMrsiViewer($("mrsiView"), {
+  onSelectVoxel: (x, y, z) => {
+    if (input?.kind !== "mrsi" || mrsiResult || busy) return;
+    void engine.mrsiVoxelSpectrum(input.index, x, y, z)
+      .then((preview) => mrsiViewer.setPreviewSpectrum(preview))
+      .catch(() => {});
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -240,6 +259,8 @@ let queuedImport = null; // { files, options, events, waterFiles, basis, t1 } qu
 let syncQueuedImport = null; // queuedImport created in the current synchronous drop/Undo turn
 let fmrsResult = null; // completed fMRS run
 let fmrsWindowIndex = -1;
+let mrsiResult = null; // completed MRSI run
+let mrsiPool = []; // parallel workers during an active MRSI run
 let view = "fit";
 let busy = false;
 let runAbort = null; // a group run's stop signal (the footer ×)
@@ -273,7 +294,7 @@ function runJob(job, transfer = []) {
   return ensureWorker().run(job, transfer);
 }
 
-/** The shared pipeline's engine: FID-A, LCModel and QUEST in the worker. */
+/** The shared pipeline's engine: FID-A, LCModel, QUEST and MRSI in the worker. */
 const engine = {
   async process(k, options) {
     await ensureLoaded();
@@ -283,21 +304,45 @@ const engine = {
     await ensureLoaded();
     return runJob({ type: "processFmrs", dataset: k, options });
   },
+  async jackknifeTransients(k, options, groups = 8) {
+    await ensureLoaded();
+    return runJob({ type: "jackknifeTransients", dataset: k, options, groups });
+  },
+  async prepareMrsi(grid, options) {
+    await ensureLoaded();
+    return runJob({ type: "prepareMrsi", grid, options });
+  },
+  async packMrsiVoxel(grid, x, y, z, { includeSpectrum = false } = {}) {
+    await ensureLoaded();
+    return runJob({ type: "packMrsiVoxel", grid, x, y, z, includeSpectrum });
+  },
+  async mrsiVoxelSpectrum(grid, x, y, z) {
+    await ensureLoaded();
+    return runJob({ type: "mrsiVoxelSpectrum", grid, x, y, z });
+  },
+  initQuestBasis: (request) => runJob({ type: "initQuestBasis", ...request }),
+  fitTimeDomainPrepared: (request) => runJob({ type: "fitTimeDomainPrepared", request }),
   fit: (request) => runJob({ type: "fit", ...request }),
   fitTimeDomain: (request) => runJob({ type: "fitTimeDomain", ...request }),
 };
 
+function terminateMrsiPool() {
+  for (const s of mrsiPool) s.terminate();
+  mrsiPool = [];
+}
+
 function cancelWorker() {
+  terminateMrsiPool();
   if (!worker) return;
   worker.terminate();
   worker = null;
   // The module's loaded datasets went with the worker; ensureLoaded reads them again.
-  if (input?.kind === "fida") input.stale = true;
+  if (input?.kind === "fida" || input?.kind === "mrsi") input.stale = true;
 }
 
 /** Read the files into a fresh worker after Cancel, or after a WebAssembly trap. */
 async function ensureLoaded() {
-  if (input?.kind !== "fida" || !input.stale) return;
+  if ((input?.kind !== "fida" && input?.kind !== "mrsi") || !input.stale) return;
   progress.setIndeterminate("Reading the data again…");
   const read = await readSources(input.sources);
   const payload = read.map((s) => ({
@@ -306,7 +351,8 @@ async function ensureLoaded() {
   }));
   const loaded = await runJob({ type: "load", files: payload, options: input.loadOptions }, payload.map((f) => f.bytes));
   if (loaded.error) throw new Error(loaded.error);
-  if (loaded.datasets.length !== input.datasets.length) throw new Error("The files changed since they were loaded. Load them again.");
+  if (input.kind === "fida" && loaded.datasets.length !== input.datasets.length) throw new Error("The files changed since they were loaded. Load them again.");
+  if (input.kind === "mrsi" && !(loaded.mrsi?.length)) throw new Error("The MRSI files changed since they were loaded. Load them again.");
   input.stale = false;
 }
 
@@ -427,8 +473,10 @@ function updateRunButton() {
   const disabled = busy || isReadingEvents() || isReadingBasis() || !input || !acquisitionOk || !basisOk || !fmrsEventsOk || !fmrsInputOk;
   const many = datasetCount() > 1;
   $("runButton").disabled = disabled;
-  $("runButton").textContent = fmrsOn ? "Run fMRS analysis" : many ? `Fit all ${datasetCount()} datasets` : "Preprocess and fit";
-  $("runSelectedButton").hidden = !many || fmrsOn;
+  $("runButton").textContent = input?.kind === "mrsi"
+    ? "Fit MRSI grid"
+    : fmrsOn ? "Run fMRS analysis" : many ? `Fit all ${datasetCount()} datasets` : "Preprocess and fit";
+  $("runSelectedButton").hidden = !many || fmrsOn || input?.kind === "mrsi";
   $("runSelectedButton").disabled = disabled;
 }
 
@@ -448,12 +496,15 @@ function clearResults() {
   $("ratioHeader").hidden = false;
   $("concColumnField").hidden = true;
   tissue.hide();
-  for (const v of VIEWS) if (v.id !== "group" && v.id !== "voxel" && v.id !== "fmrs") setViewEnabled(v.id, false);
+  for (const v of VIEWS) if (!["group", "voxel", "fmrs", "mrsi"].includes(v.id)) setViewEnabled(v.id, false);
   setViewEnabled("fmrs", Boolean(fmrsResult));
+  setViewEnabled("mrsi", input?.kind === "mrsi" || Boolean(mrsiResult));
   renderResultList();
-  $("outputSection").open = hasGroup() || Boolean(fmrsResult);
+  $("outputSection").open = hasGroup() || Boolean(fmrsResult) || Boolean(mrsiResult);
   if (view === "group" && !hasGroup()) showView("fit");
   if (view === "fmrs" && !fmrsResult) showView("fit");
+  if (view === "budget") showView("fit");
+  if (view === "mrsi" && input?.kind !== "mrsi" && !mrsiResult) showView("fit");
 }
 
 function sourceFiles(files) {
@@ -559,6 +610,26 @@ function stageWaterFiles(targetPath, files) {
 
 function waterSources(files) {
   if (!input) throw new Error("Load a spectrum before adding its water reference.");
+  if (input.kind === "mrsi") {
+    const targetPath = input.grids[input.index].path;
+    const previous = (input.loadOptions?.water ?? []).filter((w) => w.targetPath !== "*");
+    const allPrevWaterNames = new Set((input.loadOptions?.water ?? []).flatMap((w) => w.files ?? []));
+    const metabSources = input.sources.filter((s) => !allPrevWaterNames.has(s.name));
+    const keptPrev = previous.filter((w) => w.targetPath !== targetPath);
+    const keptPrevNames = new Set(keptPrev.flatMap((w) => w.files ?? []));
+    const added = stageWaterFiles(targetPath, files);
+    const sources = [...metabSources, ...input.sources.filter((s) => keptPrevNames.has(s.name)), ...added];
+    return {
+      applyAll: false,
+      files,
+      sources,
+      options: { water: [...keptPrev, { targetPath, files: added.map((s) => s.name) }] },
+      targetPath,
+      previous,
+      metabSources,
+      prevSources: input.sources,
+    };
+  }
   const applyAll = datasetCount() > 1 && $("waterAllToggle").checked;
   const targetPath = applyAll ? "*" : input.datasets[input.index].path;
   const previous = (input.loadOptions?.water ?? []).filter((w) => w.targetPath !== "*");
@@ -677,6 +748,9 @@ function residentSpectraFiles() {
   if (input.kind === "fida") {
     const waterNames = new Set((input.loadOptions?.water ?? []).flatMap((w) => w.files ?? []));
     return [...new Set(input.sources.filter((s) => !waterNames.has(s.name)).map((s) => s.file).filter(Boolean))];
+  }
+  if (input.kind === "mrsi") {
+    return [...new Set(input.sources.map((s) => s.file).filter(Boolean))];
   }
   return [...(input.rawFiles ?? []), ...(input.bundledWaterFile ? [input.bundledWaterFile] : [])];
 }
@@ -917,6 +991,12 @@ async function loadFiles(request, signal) {
       const imageNames = new Set((loaded.images ?? []).flatMap((image) => image.files));
       images = loaded.images ?? [];
       sources = finalSources;
+      if (loaded.datasets.length && loaded.mrsi?.length) {
+        throw new Error("Mixed single-voxel and MRSI files cannot be opened together; load them separately.");
+      }
+      if (!loaded.datasets.length && loaded.mrsi?.length > 1) {
+        throw new Error(`Found ${loaded.mrsi.length} MRSI grids; load one MRSI grid (plus its optional matched water MRSI grid) at a time.`);
+      }
       if (loaded.datasets.length) {
         const next = {
           ...fidaInput(loaded),
@@ -935,6 +1015,21 @@ async function loadFiles(request, signal) {
           next.index = next.datasets.findIndex((d) => d.path === assignment.targetPath);
         }
         if (next.index < 0) throw new Error("The selected spectrum could not be paired with this water reference.");
+        change = { kind: assignment ? "water-reference" : "replacement", input: next };
+      } else if (loaded.mrsi?.length) {
+        const next = {
+          kind: "mrsi",
+          grids: loaded.mrsi,
+          index: 0,
+          sources: finalSources
+            .filter((s) => !imageNames.has(s.name))
+            .map(({ name, file, archiveEntry, archiveName }) => ({
+              name,
+              file,
+              ...(archiveEntry ? { archiveEntry, archiveName } : {}),
+            })),
+          loadOptions: finalOptions,
+        };
         change = { kind: assignment ? "water-reference" : "replacement", input: next };
       }
     } else if (sorted.water.length) {
@@ -1048,13 +1143,14 @@ async function loadFiles(request, signal) {
         }
       }
       worker?.terminate();
-      worker = next.kind === "fida" ? candidate.session : null;
-      if (next.kind === "fida") candidate = null;
+      worker = (next.kind === "fida" || next.kind === "mrsi") ? candidate.session : null;
+      if (next.kind === "fida" || next.kind === "mrsi") candidate = null;
       input = next;
       if (input.kind === "fida") syncWaterTargets(input);
       fits.clear();
       fmrsResult = null;
       fmrsWindowIndex = -1;
+      mrsiResult = null;
       if (change.kind === "replacement") {
         spectraSessionId += 1;
         if (pendingDroppedEvents?.controller === controller) pendingDroppedEvents = null;
@@ -1082,11 +1178,25 @@ async function loadFiles(request, signal) {
         if (p.dwellTimeMs) $("dwellInput").value = String(p.dwellTimeMs);
       }
       $("fileInfo").hidden = false;
-      const sourceNames = input.kind === "fida" ? [...new Set(input.sources.map((s) => s.file.name))] : [];
+      const sourceNames = (input.kind === "fida" || input.kind === "mrsi") ? [...new Set(input.sources.map((s) => s.file.name))] : [];
       $("fileInfo").textContent = input.kind === "raw" ? input.name : sourceNames.length > 6 ? `${sourceNames.length} files` : sourceNames.join(", ");
       $("dropZone").classList.add("has-files");
-      $("emptyState").textContent = datasetCount() > 1 ? "Data loaded. Check the basis set, then fit all datasets." : "Data loaded. Check the basis set, then preprocess and fit.";
-      $("emptyState").hidden = false;
+      $("emptyState").textContent = input.kind === "mrsi"
+        ? "MRSI grid loaded. Check the basis set and mask, then fit."
+        : datasetCount() > 1 ? "Data loaded. Check the basis set, then fit all datasets." : "Data loaded. Check the basis set, then preprocess and fit.";
+      $("emptyState").hidden = input.kind === "mrsi";
+      if (input.kind === "mrsi") {
+        if (!automation) $("fitMethod").value = "quest";
+        mrsiViewer.setGrid(input.grids[input.index]);
+        setViewEnabled("mrsi", true);
+        showView("mrsi");
+        const st = mrsiViewer.getState();
+        if (st.selected) {
+          void engine.mrsiVoxelSpectrum(input.index, ...st.selected)
+            .then((preview) => mrsiViewer.setPreviewSpectrum(preview))
+            .catch(() => {});
+        }
+      }
       showDataset();
     }
     if (droppedEvents?.events) {
@@ -1117,7 +1227,9 @@ async function loadFiles(request, signal) {
         throw new Error("QUEST time-domain fitting supports unedited spectra only; switch to LCModel for MEGA-PRESS difference spectra.");
       }
       if (p.fitMethod) $("fitMethod").value = p.fitMethod;
-      const range = defaultRangeText(input.index);
+      if (p.errorBudget) $("errorBudget").value = p.errorBudget;
+      if (p.placementSdMm != null) $("placementSdMm").value = String(p.placementSdMm);
+      const range = input.kind === "mrsi" ? RANGES.plain : defaultRangeText(input.index);
       $("ppmStart").value = String(p.ppmStart ?? range[0]);
       $("ppmEnd").value = String(p.ppmEnd ?? range[1]);
       if (!$("waterScaling").disabled) $("waterScaling").checked = p.waterScaling ?? true;
@@ -1254,6 +1366,10 @@ async function stageFida(files, signal, options) {
 /** What the basis set is matched against, for dataset `k`. */
 function headerFor(k = input?.index) {
   if (!input) return null;
+  if (input.kind === "mrsi") {
+    const h = input.grids[k ?? 0]?.header ?? {};
+    return { hzpppm: h.hzpppm, teMs: h.teMs, tmMs: h.tmMs ?? null, sequence: h.family || h.sequence };
+  }
   return headerOf(input, k, acquisitionFromFields());
 }
 
@@ -1268,15 +1384,20 @@ function acquisitionFromFields() {
 /** The library and the user's own basis set, as the pipeline takes them. */
 const bases = () => ({ library, custom: customBasis });
 
-const isEdited = (k = input?.index) => editedOf(input, k);
+const isEdited = (k = input?.index) => (input?.kind === "mrsi" ? false : editedOf(input, k));
 
 function hasWater() {
   if (!input) return false;
+  if (input.kind === "mrsi") return Boolean(input.grids[input.index]?.water);
   return input.kind === "raw" ? Boolean(input.water) : Boolean(input.datasets[input.index].water);
 }
 
 function describeInput() {
   if (!input) return "";
+  if (input.kind === "mrsi") {
+    const g = input.grids[input.index];
+    return `${g.name} (${g.format}, ${g.dims.join("×")})`;
+  }
   if (input.kind === "raw") return `${input.name} (LCModel .RAW, ${input.points} points)`;
   if (input.datasets.length > 1) return `${input.datasets.length} datasets`;
   return describeOf(input, 0);
@@ -1296,8 +1417,21 @@ function showDataset() {
   }
   $("acquisitionFields").hidden = input?.kind !== "raw";
   const summary = $("datasetSummary");
+  $("mrsiSection").hidden = input?.kind !== "mrsi";
   if (!input) {
     summary.hidden = true;
+  } else if (input.kind === "mrsi") {
+    const g = input.grids[input.index];
+    const h = g.header;
+    summary.hidden = false;
+    summary.textContent = [
+      `MRSI ${g.dims.join("×")}`,
+      h.family || h.sequence || "CSI",
+      `${h.fieldT ? h.fieldT.toFixed(2) : "?"} T`,
+      `TE ${h.teMs} ms`,
+      `${g.mask?.selectedCount ?? 0} of ${g.mask?.totalVoxels ?? 0} voxels in mask`,
+      g.water ? "with water" : "no water reference",
+    ].join(", ");
   } else if (input.kind === "raw") {
     summary.hidden = false;
     summary.textContent = `LCModel .RAW, ${input.points} points${input.water ? ", with water" : ""}${input.header.teMs ? `, TE ${input.header.teMs} ms` : ""}. Fitted without preprocessing.`;
@@ -1316,7 +1450,11 @@ function showDataset() {
   }
   showEditing();
   const water = hasWater();
-  const waterName = input?.kind === "raw" ? input.waterName : input?.datasets[input.index]?.water;
+  const waterName = input?.kind === "raw"
+    ? input.waterName
+    : input?.kind === "mrsi"
+      ? input.grids[input.index]?.water
+      : input?.datasets[input.index]?.water;
   $("waterInfo").hidden = !waterName;
   $("waterInfo").textContent = waterName ? `${waterName} → ${describeInput()}` : "";
   $("waterAllField").hidden = !(datasetCount() > 1);
@@ -1324,7 +1462,7 @@ function showDataset() {
   $("waterScaling").disabled = !water;
   $("waterScaling").checked = water;
   $("ecc").disabled = !water;
-  $("preprocessingSettings").hidden = input?.kind === "raw";
+  $("preprocessingSettings").hidden = input?.kind === "raw" || input?.kind === "mrsi";
   const fmrsUnsupported = !fmrsEligible();
   $("fmrsSection").hidden = fmrsUnsupported;
   if (fmrsUnsupported && $("fmrsMode").value !== "off") {
@@ -1358,8 +1496,9 @@ function showMacromoleculeModel() {
   $("baselineStiffnessField").hidden = edited;
   $("mmModel").disabled = suppressed;
   $("mmModelHint").hidden = !suppressed;
+  $("placementSdField").hidden = $("errorBudget").value === "off";
   const current = [$("ppmStart").value, $("ppmEnd").value];
-  const range = input ? defaultRangeText(input.index) : RANGES.plain;
+  const range = input && input.kind !== "mrsi" ? defaultRangeText(input.index) : RANGES.plain;
   if (rangeUntouched(current)) [$("ppmStart").value, $("ppmEnd").value] = range;
 }
 
@@ -1497,6 +1636,18 @@ function fitSettings() {
       maxShiftPpm: parseNonNeg("questMaxShiftPpm", 0.05),
       maxDampHz: parseNonNeg("questMaxDampHz", 5),
     },
+    errorBudget: $("errorBudget").value || "off",
+    placementSdMm: parseNonNeg("placementSdMm", 1),
+  };
+}
+
+function mrsiSettings() {
+  const snrRaw = $("mrsiSnrThreshold").value.trim();
+  const snr = snrRaw ? Number(snrRaw) : null;
+  return {
+    spatialHamming: $("mrsiHamming").checked,
+    excludeLipids: $("mrsiExcludeLipids").checked,
+    snrThreshold: snr != null && Number.isFinite(snr) && snr > 0 ? snr : null,
   };
 }
 
@@ -1524,11 +1675,12 @@ function recycleWorker() {
   if (!worker) return;
   worker.terminate();
   worker = null;
-  if (input?.kind === "fida") input.stale = true;
+  if (input?.kind === "fida" || input?.kind === "mrsi") input.stale = true;
 }
 
 /** Fit the selected dataset with the chosen basis set and the fields as set. */
 async function run({ throwOnError = false } = {}) {
+  if (input?.kind === "mrsi") return runMrsi({ throwOnError });
   if (!input || busy || isReadingBasis()) {
     if (throwOnError) throw new Error(busy || isReadingBasis() ? "Another job is running." : "No spectroscopy data loaded.");
     return null;
@@ -1543,11 +1695,12 @@ async function run({ throwOnError = false } = {}) {
     progress.setText(text);
     status(text);
   };
+  const settings = fitSettings();
   try {
     const entry = await fitDataset(k, {
       choice: $("basisSelect").value,
       range: [Number($("ppmStart").value), Number($("ppmEnd").value)],
-      settings: fitSettings(),
+      settings,
       onStep: step,
     });
     const segmented = entry.fit.water && tissue.needsSegmentation;
@@ -1560,7 +1713,27 @@ async function run({ throwOnError = false } = {}) {
         log.log(`Tissue correction skipped: ${error.message}`, "warning");
       }
     }
+    // Apply tissue correction before error propagation so Gasparovic/placement Jacobians run against it.
+    const corr = tissue.correct(entry.fit.rows, { waterScaled: entry.fit.water, edited: Boolean(entry.fit.lcm.edited) });
+    if (corr && !corr.reason) entry.fit.correction = corr;
     fits.set(k, entry);
+    if (settings.errorBudget && settings.errorBudget !== "off") {
+      progress.setIndeterminate("Propagating per-step uncertainty…");
+      try {
+        entry.fit.errorBudget = await computeFitErrorBudget(engine, {
+          entry,
+          input,
+          settings,
+          bases: bases(),
+          placement: tissue.placementSensitivity(settings.placementSdMm),
+          onStep: step,
+          log: logLine,
+        });
+      } catch (budgetErr) {
+        if (budgetErr?.name === "AbortError") throw budgetErr;
+        log.log(`Error propagation skipped: ${budgetErr.message}`, "warning");
+      }
+    }
     showEntry(entry, { view: segmented && tissue.source?.kind === "segmentation" ? "voxel" : "fit" });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     progress.end(`Fit done in ${seconds} s`);
@@ -1611,6 +1784,9 @@ async function runGroup({ settings = fitSettings(), explicitBasis = false, throw
   runAbort = controller;
   progress.begin(`Fitting ${n} datasets…`);
   status(`Fitting ${n} datasets. ${plan.description}`);
+  if (settings.errorBudget && settings.errorBudget !== "off") {
+    log.log("Per-step error budget currently applies to single-voxel fits; skipped for group run.");
+  }
   const started = performance.now();
   try {
     for (let k = 0; k < n; k += 1) {
@@ -1683,6 +1859,9 @@ async function runFmrs({ throwOnError = false } = {}) {
   clearResults();
   runAbort = controller;
   progress.begin("Preprocessing fMRS transients…");
+  if (fitSettings().errorBudget !== "off") {
+    log.log("Per-step error budget currently applies to single-voxel fits; skipped for fMRS run.");
+  }
   const started = performance.now();
   const step = (text) => {
     progress.setText(text);
@@ -1881,6 +2060,15 @@ function breakablePlus(text) {
 function renderConcentrations() {
   const { rows, ratioTo } = fit;
   const correction = setCorrection(fit, tissue.correct(rows, { waterScaled: fit.water, edited: Boolean(fit.lcm.edited) }));
+  if (fit.errorBudget) {
+    fit.errorBudget = recomputeFitErrorBudget(currentEntry(), {
+      placement: tissue.placementSensitivity(fitSettings().placementSdMm),
+    });
+    if (view === "budget" && fit.errorBudget) {
+      renderErrorBudgetView($("budgetView"), fit.errorBudget);
+      $("plotLabel").textContent = `Pipeline error propagation (${fit.errorBudget.tier}): quadrature per-step uncertainty (${fit.errorBudget.unit}).`;
+    }
+  }
   $("tissueAdvice").hidden = !correction?.reason;
   $("tissueAdvice").textContent = correction?.reason ?? "";
   // The sidebar has room for one value column after %SD: the ratio, or the
@@ -1928,6 +2116,7 @@ function showResults(next = "fit") {
   setViewEnabled("fit", true);
   setViewEnabled("metabolites", fit.coord.metabolites.length > 0);
   setViewEnabled("preprocessing", Boolean(processed));
+  setViewEnabled("budget", Boolean(fit.errorBudget));
   setViewEnabled("fmrs", Boolean(fmrsResult));
   $("outputSection").open = true;
   $("emptyState").hidden = true;
@@ -2009,9 +2198,19 @@ function fmrsFiles() {
   }));
 }
 
+function mrsiFiles() {
+  if (!mrsiResult) return {};
+  const asFile = ({ name, body, type }) => new File([body], name, { type });
+  return Object.fromEntries(Object.entries(mrsiResultTexts(mrsiResult, VERSIONS)).map(([role, item]) => {
+    const { description, viewable } = item;
+    const result = item.make ? { description, make: () => asFile({ ...item, body: item.make() }) } : { description, file: asFile(item) };
+    return [role, viewable === undefined ? result : { ...result, viewable }];
+  }));
+}
+
 function renderResultList() {
   const entry = fit ? (activeEntry ?? currentEntry()) : null;
-  results.render({ ...fmrsFiles(), ...groupFiles(), ...(entry?.status === STATUS.fitted ? resultFiles(entry) : {}) });
+  results.render({ ...mrsiFiles(), ...fmrsFiles(), ...groupFiles(), ...(entry?.status === STATUS.fitted ? resultFiles(entry) : {}) });
 }
 
 function renderGroup() {
@@ -2050,12 +2249,16 @@ function showView(id) {
   const notice = $("viewerNotice");
   const group = id === "group";
   const fmrs = id === "fmrs" && Boolean(fmrsResult);
+  const budget = id === "budget" && Boolean(fit?.errorBudget);
+  const mrsi = id === "mrsi" && (input?.kind === "mrsi" || Boolean(mrsiResult));
   const fmrsPanel = fmrsPanelSelect.value;
   const fmrsStatsMode = fmrs && fmrsPanel === "stats";
   notice.hidden = true;
-  plot.hidden = group || fmrsStatsMode;
+  plot.hidden = group || fmrsStatsMode || budget || mrsi;
   $("groupView").hidden = !group;
   $("fmrsView").hidden = !fmrsStatsMode;
+  $("budgetView").hidden = !budget;
+  $("mrsiView").hidden = !mrsi;
   groupShow.hidden = !group;
   fmrsPanelSelect.hidden = !fmrs;
   fmrsMetabSelect.hidden = !(fmrs && fmrsPanel === "metabolite" && fmrsMetabSelect.options.length > 0);
@@ -2064,6 +2267,22 @@ function showView(id) {
     plot.replaceChildren();
     $("emptyState").hidden = true;
     void tissue.show();
+    return;
+  }
+  if (budget) {
+    $("emptyState").hidden = true;
+    renderErrorBudgetView($("budgetView"), fit.errorBudget);
+    $("plotLabel").textContent = `Pipeline error propagation (${fit.errorBudget.tier}): quadrature per-step uncertainty (${fit.errorBudget.unit}).`;
+    return;
+  }
+  if (mrsi) {
+    $("emptyState").hidden = true;
+    const g = mrsiResult ?? input?.grids?.[input.index];
+    $("plotLabel").textContent = mrsiResult
+      ? `MRSI ${mrsiResult.dims.join("×")}: ${mrsiResult.fittedCount} voxels fitted (${mrsiResult.method === "quest" ? "QUEST" : "LCModel"}). Click any voxel to inspect its fit.`
+      : g
+        ? `MRSI ${g.dims.join("×")} preview: ${g.mask?.selectedCount ?? 0} voxels in auto-mask. Click Fit MRSI grid to quantify.`
+        : "";
     return;
   }
   if (group) {
@@ -2493,6 +2712,23 @@ $("basisSelect").addEventListener("change", () => {
 $("fitMethod").addEventListener("change", showMacromoleculeModel);
 $("questBackground").addEventListener("change", showMacromoleculeModel);
 $("mmModel").addEventListener("change", showMacromoleculeModel);
+$("errorBudget").addEventListener("change", showMacromoleculeModel);
+$("placementSdMm").addEventListener("input", () => {
+  if (fit?.errorBudget) renderConcentrations();
+});
+for (const id of ["mrsiHamming", "mrsiExcludeLipids", "mrsiSnrThreshold"]) {
+  $(id).addEventListener("change", () => {
+    if (input?.kind !== "mrsi" || busy) return;
+    void engine.prepareMrsi(input.index, mrsiSettings()).then((prep) => {
+      input.grids[input.index].mask = prep.mask;
+      input.grids[input.index].hammingApplied = prep.hammingApplied;
+      mrsiResult = null;
+      clearResults();
+      mrsiViewer.setGrid(input.grids[input.index]);
+      showDataset();
+    }).catch((err) => log.log(`MRSI mask update failed: ${err.message}`, "warning"));
+  });
+}
 $("datasetSelect").addEventListener("change", () => selectDataset(Number($("datasetSelect").value), { keepView: true }));
 groupShow.addEventListener("change", renderGroup);
 for (const id of ["hzpppmInput", "dwellInput"]) $(id).addEventListener("input", () => {
@@ -2564,6 +2800,7 @@ async function whileCancellable(signal, work) {
 async function fitOperation(context) {
   const { signal, progress: report } = context;
   await prepareAutomation(context);
+  if (input?.kind === "mrsi") throw new Error("fit runs on single-voxel data; use the fit-mrsi operation for MRSI grids.");
   const choice = $("basisSelect").value;
   checkBasis(currentHeader(), choice, bases());
   report("Preprocessing and fitting");
@@ -2679,8 +2916,143 @@ async function fitFmrsOperation(context) {
   };
 }
 
+/** Run multi-voxel MRSI quantification across a parallel Web Worker pool. */
+async function runMrsi({ throwOnError = false, mrsiOptions = mrsiSettings() } = {}) {
+  if (input?.kind !== "mrsi" || busy || isReadingBasis()) {
+    if (throwOnError) throw new Error(busy || isReadingBasis() ? "Another job is running." : "No MRSI grid loaded.");
+    return null;
+  }
+  const grid = input.grids[input.index];
+  const controller = new AbortController();
+  runAbort = controller;
+  setBusy(true);
+  mrsiResult = null;
+  clearResults();
+  progress.begin(`Fitting MRSI grid (${grid.dims.join("×")})…`);
+  status(`Fitting MRSI grid ${grid.name}…`);
+  const started = performance.now();
+  const nWorkers = Math.max(1, Math.min(4, Number(navigator.hardwareConcurrency) || 2));
+  const poolHandles = [];
+  for (let i = 0; i < nWorkers; i += 1) {
+    const s = createWorkerSession(() => {});
+    mrsiPool.push(s);
+    poolHandles.push({
+      initQuestBasis: (req) => s.run({ type: "initQuestBasis", ...req }),
+      fitTimeDomainPrepared: (request) => s.run({ type: "fitTimeDomainPrepared", request }),
+      fit: (req) => s.run({ type: "fit", ...req }),
+      fitTimeDomain: (req) => s.run({ type: "fitTimeDomain", ...req }),
+      terminate: () => s.terminate(),
+    });
+  }
+  try {
+    const res = await fitMrsiGrid(engine, {
+      grid,
+      gridIndex: input.index,
+      choice: $("basisSelect").value,
+      range: [Number($("ppmStart").value), Number($("ppmEnd").value)],
+      settings: fitSettings(),
+      bases: bases(),
+      mrsiOptions,
+      pool: poolHandles,
+      signal: controller.signal,
+      onProgress: (fraction, text) => {
+        progress.setProgress(fraction, text);
+        $("statusText").textContent = text;
+      },
+      log: logLine,
+    });
+    mrsiResult = res;
+    mrsiViewer.setResult(res);
+    setViewEnabled("mrsi", true);
+    renderResultList();
+    $("fitSummary").hidden = false;
+    $("fitSummary").textContent = `MRSI ${res.dims.join("×")} · ${res.fittedCount} fitted voxels (${res.method === "quest" ? "QUEST" : "LCModel"})`;
+    $("outputSection").open = true;
+    showView("mrsi");
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    progress.end(`MRSI fit done in ${seconds} s (${res.fittedCount} voxels)`);
+    status(`MRSI fit done in ${seconds} s (${res.fittedCount} voxels)`);
+    return res;
+  } catch (error) {
+    if (error.trap) recycleWorker();
+    if (throwOnError) {
+      progress.end(error.message, { success: false });
+      status(error.message, true);
+      throw error;
+    }
+    if (error.name === "AbortError") {
+      progress.reset("Cancelled");
+      status("Cancelled");
+    } else {
+      progress.end(error.message, { success: false });
+      status(error.message, true);
+      log.open?.();
+    }
+    return null;
+  } finally {
+    terminateMrsiPool();
+    if (runAbort === controller) runAbort = null;
+    setBusy(false);
+  }
+}
+
+async function fitMrsiOperation(context) {
+  const { parameters: p, signal, progress: report } = context;
+  await prepareAutomation({ ...context, parameters: { ...p, fitMethod: p.fitMethod ?? "quest" } });
+  if (input?.kind !== "mrsi") throw new Error("fit-mrsi requires a multi-voxel NIfTI-MRS or Siemens RDA CSI file.");
+  $("mrsiHamming").checked = Boolean(p.spatialHamming);
+  $("mrsiExcludeLipids").checked = Boolean(p.excludeLipids);
+  $("mrsiSnrThreshold").value = p.snrThreshold != null ? String(p.snrThreshold) : "";
+  const choice = $("basisSelect").value;
+  checkBasis(currentHeader(), choice, bases());
+  report("Fitting MRSI grid");
+  const result = await whileCancellable(signal, () => runMrsi({
+    throwOnError: true,
+    mrsiOptions: {
+      spatialHamming: Boolean(p.spatialHamming),
+      excludeLipids: Boolean(p.excludeLipids),
+      snrThreshold: p.snrThreshold ?? null,
+      maxLipidRatio: p.maxLipidRatio ?? 5,
+    },
+  }));
+  const artifacts = Object.entries(mrsiFiles()).map(([role, item]) => ({ role, file: item.file ?? item.make() }));
+  return {
+    artifacts,
+    measurements: {
+      dims: result.dims,
+      unit: result.unit,
+      ratioTo: result.ratioTo,
+      fittedVoxels: result.fittedCount,
+      failedVoxels: result.failedCount,
+      maskedVoxels: result.maskedCount,
+      metabolites: Object.fromEntries(result.metaboliteSummaries.map((m) => [m.name, {
+        reliableVoxels: m.reliableVoxels,
+        medianConcentration: m.medianConcentration,
+        iqrConcentration: m.iqrConcentration,
+        medianRatio: m.medianRatio,
+        iqrRatio: m.iqrRatio,
+        medianSdPercent: m.medianSdPercent,
+      }])),
+    },
+    provenance: {
+      fitMethod: result.method,
+      basisSet: choice === CUSTOM ? customBasis.name : choice,
+      hammingApplied: result.hammingApplied,
+    },
+  };
+}
+
 // T1 DICOM inputs arrive converted, through the shared dcm2niix import.
-registerAppAutomation({ app: APP.id, convertDicom: runDcm2niix, operations: { fit: fitOperation, "fit-group": fitGroupOperation, "fit-fmrs": fitFmrsOperation } });
+registerAppAutomation({
+  app: APP.id,
+  convertDicom: runDcm2niix,
+  operations: {
+    fit: fitOperation,
+    "fit-group": fitGroupOperation,
+    "fit-fmrs": fitFmrsOperation,
+    "fit-mrsi": fitMrsiOperation,
+  },
+});
 
 window.addEventListener("pagehide", () => {
   importAbort?.abort();

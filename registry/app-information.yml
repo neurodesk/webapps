@@ -1359,6 +1359,8 @@ apps:
       - In GABA-edited MEGA-PRESS the fit separates GABA from co-edited macromolecules (MM3co) with a soft constraint to the macromolecule peak at 0.915 ppm, following Zöllner et al. (2022). GABA+ (GABA + MM3co) is robust; the split between GABA and MM3co rests on the model's assumptions.
       - With a T1 image from the same session, MindMap segments it in the browser, the voxel is placed from the spectroscopy header and drawn on the T1, and concentrations are corrected for the voxel's grey matter, white matter and CSF as in Gasparovic et al. 2006, with Osprey's constants.
       - For functional MRS (fMRS), unaveraged multi-transient unedited acquisitions can be binned into sliding windows, event blocks or condition-pooled spectra from a BIDS events.tsv or CSV schedule while preserving transient timestamps and sharing a single compatible water reference (including Siemens OnlyRFoff scans). Optional BOLD linewidth matching equalises bin linewidths via exponential broadening before fitting, LCModel settings expose empirical macromolecule fitting (nsimul=0) and baseline stiffness (dkntmn), and the Time course view reports QC trajectories, windowed temporal GLMs and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024, with Newey-West HAC standard errors conditional on the grand-mean templates).
+      - For MR Spectroscopic Imaging (MRSI / CSI), multi-voxel NIfTI-MRS and Siemens RDA CSI grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering — note edge lipids can wrap across the FOV — and lipid exclusion), quantified across voxels in parallel Web Workers with cached QUEST or LCModel, explored interactively via metabolite/%SD/QC maps and click-to-inspect voxel spectra, and exported as affine-preserving NIfTI-1 (.nii.gz) maps, CSV and HTML report.
+      - Optional end-to-end pipeline error propagation decomposes final concentration uncertainty across preprocessing (paired delete-group transient jackknife in Full mode, avoiding thermal-noise double counting), spectral fit CRLB, water-reference Fisher CRLB, voxel-box placement shifts on MindMap tissue maps, and analytical Gasparovic/Harris relaxation and water-content Jacobians (plus a diagnostic Klose ECC phase-noise estimate not double-counted in the total), reporting discrete method sensitivities separately as signed percent changes.
     packages:
       - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
       - { name: QUEST time-domain fitter (Rust), url: https://github.com/neurodesk/webapps/tree/main/exes/tdfit, role: time-domain QUEST/Subtract-QUEST fitting with AQSES frequency selection }
@@ -1458,6 +1460,38 @@ apps:
         title: Dynamic (2D) spectral fitting
         reference: "Clarke WT, Ligneul C, Cottaar M, Ip IB, Jbabdi S. Universal dynamic fitting of magnetic resonance spectroscopy. Magn Reson Med. 2024;91(6):2229-2246."
         doi: 10.1002/mrm.30001
+      - group: MRSI and uncertainty
+        title: Advanced MR spectroscopic imaging consensus
+        reference: "Maudsley AA, Andronesi OC, Barker PB, Bizzi A, Bogner W, Henning A, Nelson SJ, Posse S, Shungu DC, Soher BJ. Advanced magnetic resonance spectroscopic neuroimaging: Experts' consensus recommendations. NMR Biomed. 2021;34(5):e4309."
+        doi: 10.1002/nbm.4309
+      - group: MRSI and uncertainty
+        title: Spectral fitting uncertainty and Cramér-Rao bounds
+        reference: "Kreis R. The trouble with quality filtering based on relative Cramér-Rao lower bounds. Magn Reson Med. 2016;75(1):15-18."
+        doi: 10.1002/mrm.25568
+      - group: MRSI and uncertainty
+        title: Tissue water relaxation priors at 3 T
+        reference: "Wansapura JP, Holland SK, Dunn RS, Ball WS Jr. NMR relaxation times in the human brain at 3.0 Tesla. J Magn Reson Imaging. 1999;9(4):531-538."
+        doi: "10.1002/(SICI)1522-2586(199904)9:4<531::AID-JMRI4>3.0.CO;2-L"
+      - group: MRSI and uncertainty
+        title: CSF water relaxation priors
+        reference: "Piechnik SK, Evans J, Bary LH, Wise RG, Jezzard P. Functional changes in CSF volume estimated using measurement of water T2 relaxation. Magn Reson Med. 2009;61(3):579-586."
+        doi: 10.1002/mrm.21897
+      - group: MRSI and uncertainty
+        title: Tissue water content priors
+        reference: "Abbas Z, Gras V, Möllenhoff K, Oros-Peusquens AM, Shah NJ. Quantitative water content mapping at clinically relevant field strengths: a comparative study at 1.5 T and 3 T. NeuroImage. 2015;106:404-413."
+        doi: 10.1016/j.neuroimage.2014.11.017
+      - group: MRSI and uncertainty
+        title: Metabolite relaxation priors at 3 T
+        reference: "Puts NAJ, Barker PB, Edden RAE. Measuring the longitudinal relaxation time of GABA in vivo at 3 Tesla. J Magn Reson Imaging. 2013;37(4):999-1003."
+        doi: 10.1002/jmri.23817
+      - group: MRSI and uncertainty
+        title: Tissue water T1 priors at 7 T
+        reference: "Rooney WD, Johnson G, Li X, et al. Magnetic field and tissue dependencies of human brain longitudinal 1H2O relaxation in vivo. Magn Reson Med. 2007;57(2):308-318."
+        doi: 10.1002/mrm.21122
+      - group: MRSI and uncertainty
+        title: Tissue water T2 priors at 7 T
+        reference: "Bartha R, Michaeli S, Merkle H, et al. In vivo 1H2O T2+ measurement in the human occipital lobe at 4 T and 7 T by Carr-Purcell MRI. Magn Reson Med. 2002;47(4):742-750."
+        doi: 10.1002/mrm.10112
       - group: DICOM conversion
         title: dcm2niix
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47-56."
