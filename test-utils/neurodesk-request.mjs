@@ -1,5 +1,5 @@
 const DEFAULT_MAX_RETRY_WINDOW_MS = 55_000;
-const DEFAULT_MAX_RETRIES = 6;
+const DEFAULT_MAX_RETRIES = 8;
 const DEFAULT_INITIAL_DELAY_MS = 4_000;
 const DEFAULT_MAX_DELAY_MS = 14_000;
 const DEFAULT_BACKOFF_FACTOR = 2;
@@ -155,25 +155,32 @@ export function createNeurodeskFetch(options = {}) {
       }
 
       const elapsed = Math.max(0, now() - startedAt);
+      const remaining = maxRetryWindowMs - elapsed;
       const retryAfterMs = response ? parseRetryAfterMs(response.headers, now) : undefined;
       const baseDelay = Math.min(maxDelayMs, initialDelayMs * (backoffFactor ** attempt));
       const minBackoffMs = Math.round(baseDelay * (0.75 + 0.5 * random()));
+      const minFinalDelayMs = Math.min(initialDelayMs, baseDelay);
       let delayMs = minBackoffMs;
+      let canFitRemaining = true;
+
       if (retryAfterMs !== undefined) {
         const hintedDelayMs = Math.round(retryAfterMs + random() * 1000);
-        const remaining = maxRetryWindowMs - elapsed;
-        if (retryAfterMs >= AI_SDK_MAX_RETRY_AFTER_MS && attempt === 0 && remaining >= minBackoffMs) {
-          // The AI SDK ignores Retry-After >= 60s; wait a jittered share of our
-          // inner window once so long hints do not collapse outage tolerance to 62s.
-          const jitteredWindow = Math.round(remaining * (0.85 + 0.15 * random()));
-          delayMs = Math.min(remaining, Math.max(minBackoffMs, Math.min(hintedDelayMs, jitteredWindow)));
-        } else {
-          // Never let a short Retry-After shrink below jittered exponential backoff.
-          delayMs = Math.max(minBackoffMs, hintedDelayMs);
-        }
+        delayMs = Math.max(minBackoffMs, hintedDelayMs);
+        // The AI SDK ignores Retry-After >= 60s; allow fitting long hints into
+        // the remaining inner window so they never collapse outage tolerance.
+        // For valid < 60s hints longer than remaining, delegate to the AI SDK.
+        canFitRemaining = retryAfterMs >= AI_SDK_MAX_RETRY_AFTER_MS || hintedDelayMs <= remaining;
       }
 
-      if (attempt >= maxRetries || elapsed + delayMs > maxRetryWindowMs) {
+      if (delayMs > remaining && canFitRemaining && remaining >= minFinalDelayMs) {
+        const fitted = Math.round(remaining * (0.85 + 0.15 * random()));
+        const floor = retryAfterMs !== undefined && retryAfterMs < AI_SDK_MAX_RETRY_AFTER_MS
+          ? Math.max(minFinalDelayMs, Math.round(retryAfterMs))
+          : minFinalDelayMs;
+        delayMs = Math.min(remaining, Math.max(floor, fitted));
+      }
+
+      if (attempt >= maxRetries || delayMs > remaining) {
         if (response) return response;
         throw networkError;
       }

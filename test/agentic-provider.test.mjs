@@ -284,12 +284,26 @@ test('e2e.config.ts wires neurodeskFetch into the OpenAI-compatible Neurodesk pr
 });
 
 test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 500 outage across Retry-After modes', async () => {
+  const sequence = (values) => {
+    let index = 0;
+    return () => values[index++ % values.length];
+  };
   const scenarios = [
-    { name: 'no Retry-After header', headers: {}, randomValue: 0.5 },
-    { name: 'Retry-After: 60 (ignored by AI SDK)', headers: { 'retry-after': '60' }, randomValue: 0.5 },
-    { name: 'retry-after-ms: 0 (random=0)', headers: { 'retry-after-ms': '0' }, randomValue: 0 },
-    { name: 'retry-after-ms: 0 (random=0.5)', headers: { 'retry-after-ms': '0' }, randomValue: 0.5 },
-    { name: 'retry-after-ms: 0 (random=1)', headers: { 'retry-after-ms': '0' }, randomValue: 1 },
+    { name: 'no Retry-After header', headersForCall: () => ({}), makeRandom: () => () => 0.5 },
+    { name: 'Retry-After: 60 (ignored by AI SDK)', headersForCall: () => ({ 'retry-after': '60' }), makeRandom: () => () => 0.5 },
+    {
+      name: 'alternating unhinted 500 and Retry-After: 60',
+      headersForCall: (call) => (call % 2 === 1 ? {} : { 'retry-after': '60' }),
+      makeRandom: () => sequence([0.2, 0.8, 0.1, 0.9]),
+    },
+    { name: 'retry-after-ms: 0 (random=0)', headersForCall: () => ({ 'retry-after-ms': '0' }), makeRandom: () => () => 0 },
+    { name: 'retry-after-ms: 0 (random=0.5)', headersForCall: () => ({ 'retry-after-ms': '0' }), makeRandom: () => () => 0.5 },
+    { name: 'retry-after-ms: 0 (random=1)', headersForCall: () => ({ 'retry-after-ms': '0' }), makeRandom: () => () => 1 },
+    {
+      name: 'retry-after-ms: 0 (varying adversarial jitter)',
+      headersForCall: () => ({ 'retry-after-ms': '0' }),
+      makeRandom: () => sequence([0.05, 0.1, 0.95, 0.95, 0.0, 1.0, 0.15, 0.9]),
+    },
   ];
 
   const outageDurationMs = 243_000;
@@ -334,7 +348,7 @@ test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 5
             if (virtualClock < outageDurationMs) {
               return new Response(
                 JSON.stringify({ error: { message: 'Internal Server Error' } }),
-                { status: 500, headers: { 'content-type': 'application/json', ...scenario.headers } },
+                { status: 500, headers: { 'content-type': 'application/json', ...scenario.headersForCall(calls) } },
               );
             }
             return new Response(
@@ -355,7 +369,7 @@ test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 5
           },
           sleep: async (ms) => { virtualClock += ms; },
           now: () => virtualClock,
-          random: () => scenario.randomValue,
+          random: scenario.makeRandom(),
           onRetry: () => {},
         }),
       });
@@ -368,7 +382,7 @@ test('createOpenAICompatible + AI SDK outer retries ride out a 243-second HTTP 5
 
       assert.equal(result.text, 'recovered', scenario.name);
       assert.ok(virtualClock >= outageDurationMs, `${scenario.name}: expected recovery after ${outageDurationMs}ms, got ${virtualClock}ms`);
-      assert.ok(calls <= 36, `${scenario.name}: too many requests (${calls}) during 243s outage`);
+      assert.ok(calls <= 42, `${scenario.name}: too many requests (${calls}) during 243s outage`);
       assert.equal(seenBody.max_tokens, 8192, scenario.name);
     } finally {
       globalThis.setTimeout = realSetTimeout;
