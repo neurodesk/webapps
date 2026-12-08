@@ -39,7 +39,7 @@ function buildTicks(low, high, step, maxTicks = 24) {
 
 function markerShape(shapeIdx, cx, cy, r, cls, titleText) {
   const title = `<title>${escapeXml(titleText)}</title>`;
-  const s = shapeIdx % 4;
+  const s = ((shapeIdx % 8) + 8) % 8;
   if (s === 0) {
     return `<circle class="${cls}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}">${title}</circle>`;
   }
@@ -50,7 +50,48 @@ function markerShape(shapeIdx, cx, cy, r, cls, titleText) {
     const pts = `${cx.toFixed(1)},${(cy - r * 1.15).toFixed(1)} ${(cx + r * 1.1).toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r * 1.1).toFixed(1)},${(cy + r).toFixed(1)}`;
     return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
   }
-  const pts = `${cx.toFixed(1)},${(cy - r * 1.2).toFixed(1)} ${(cx + r * 1.2).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r * 1.2).toFixed(1)} ${(cx - r * 1.2).toFixed(1)},${cy.toFixed(1)}`;
+  if (s === 3) {
+    const pts = `${cx.toFixed(1)},${(cy - r * 1.2).toFixed(1)} ${(cx + r * 1.2).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r * 1.2).toFixed(1)} ${(cx - r * 1.2).toFixed(1)},${cy.toFixed(1)}`;
+    return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
+  }
+  if (s === 4) {
+    // Inverted triangle
+    const pts = `${(cx - r * 1.1).toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r * 1.1).toFixed(1)},${(cy - r).toFixed(1)} ${cx.toFixed(1)},${(cy + r * 1.15).toFixed(1)}`;
+    return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
+  }
+  if (s === 5) {
+    // Plus / cross
+    const t = r * 0.38;
+    const pts = [
+      `${(cx - t).toFixed(1)},${(cy - r).toFixed(1)}`,
+      `${(cx + t).toFixed(1)},${(cy - r).toFixed(1)}`,
+      `${(cx + t).toFixed(1)},${(cy - t).toFixed(1)}`,
+      `${(cx + r).toFixed(1)},${(cy - t).toFixed(1)}`,
+      `${(cx + r).toFixed(1)},${(cy + t).toFixed(1)}`,
+      `${(cx + t).toFixed(1)},${(cy + t).toFixed(1)}`,
+      `${(cx + t).toFixed(1)},${(cy + r).toFixed(1)}`,
+      `${(cx - t).toFixed(1)},${(cy + r).toFixed(1)}`,
+      `${(cx - t).toFixed(1)},${(cy + t).toFixed(1)}`,
+      `${(cx - r).toFixed(1)},${(cy + t).toFixed(1)}`,
+      `${(cx - r).toFixed(1)},${(cy - t).toFixed(1)}`,
+      `${(cx - t).toFixed(1)},${(cy - t).toFixed(1)}`,
+    ].join(' ');
+    return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
+  }
+  if (s === 6) {
+    // Pentagon
+    const pts = Array.from({ length: 5 }, (_, k) => {
+      const a = -Math.PI / 2 + (k * 2 * Math.PI) / 5;
+      return `${(cx + Math.cos(a) * r * 1.15).toFixed(1)},${(cy + Math.sin(a) * r * 1.15).toFixed(1)}`;
+    }).join(' ');
+    return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
+  }
+  // 5-point star
+  const pts = Array.from({ length: 10 }, (_, k) => {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const rad = k % 2 === 0 ? r * 1.25 : r * 0.52;
+    return `${(cx + Math.cos(a) * rad).toFixed(1)},${(cy + Math.sin(a) * rad).toFixed(1)}`;
+  }).join(' ');
   return `<polygon class="${cls}" points="${pts}">${title}</polygon>`;
 }
 
@@ -61,6 +102,9 @@ function markerShape(shapeIdx, cx, cy, r, cls, titleText) {
  */
 export function renderVialComparisonSvg({
   rows,
+  secondaryRows = null,
+  primaryLabel = 'Measured',
+  secondaryLabel = 'Raw',
   referenceByVial = null,
   yLabel = 'Signal',
   title = 'Vial measurements',
@@ -71,6 +115,9 @@ export function renderVialComparisonSvg({
   if (!valid.length) {
     return '';
   }
+  const secByVial = new Map(
+    (secondaryRows || []).filter((r) => Number.isFinite(r.value)).map((r) => [r.vial, r.value]),
+  );
   const width = Math.max(420, valid.length * 28 + 80);
   const height = 220;
   const margin = { top: 20, right: 18, bottom: 38, left: 56 };
@@ -88,6 +135,7 @@ export function renderVialComparisonSvg({
     const allVals = [];
     for (const r of valid) {
       allVals.push(r.value);
+      if (secByVial.has(r.vial)) allVals.push(secByVial.get(r.vial));
       if (Number.isFinite(r.yMin)) allVals.push(r.yMin);
       if (Number.isFinite(r.yMax)) allVals.push(r.yMax);
       if (!Number.isFinite(r.yMin) && !Number.isFinite(r.yMax) && Number.isFinite(r.std)) {
@@ -145,8 +193,16 @@ export function renderVialComparisonSvg({
     const barTop = Math.min(yVal, yZero);
     const barHeight = Math.max(1, Math.abs(yZero - yVal));
     parts.push(
-      `<rect class="pk-bar" x="${(cx - barW / 2).toFixed(1)}" y="${barTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barHeight.toFixed(1)}"><title>${escapeXml(`${row.vial}: ${row.value.toPrecision(5)}`)}</title></rect>`,
+      `<rect class="pk-bar" x="${(cx - barW / 2).toFixed(1)}" y="${barTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barHeight.toFixed(1)}"><title>${escapeXml(`${primaryLabel} ${row.vial}: ${row.value.toPrecision(5)}`)}</title></rect>`,
     );
+
+    if (secByVial.has(row.vial)) {
+      const secVal = secByVial.get(row.vial);
+      const ySec = yPos(secVal).toFixed(1);
+      parts.push(
+        `<circle class="pk-ref-marker" cx="${cx.toFixed(1)}" cy="${ySec}" r="4"><title>${escapeXml(`${secondaryLabel} ${row.vial}: ${secVal.toPrecision(5)}`)}</title></circle>`,
+      );
+    }
 
     const errLo = Number.isFinite(row.yMin)
       ? row.yMin
@@ -327,11 +383,24 @@ export function renderCalibrationCurvesSvg({ formulations, temperatureResult = n
 /**
  * Render a pairwise CNR or per-contrast series SVG chart.
  */
-export function renderSeriesLineSvg({ labels, values, yLabel = 'CNR', title = 'Pairwise CNR across contrasts' }) {
+export function renderSeriesLineSvg({
+  labels,
+  values,
+  secondaryValues = null,
+  primaryLabel = 'Preprocessed',
+  secondaryLabel = 'Raw',
+  yLabel = 'CNR',
+  title = 'Pairwise CNR across contrasts',
+}) {
   const pts = (labels || [])
     .map((label, idx) => ({ label, idx, value: values[idx] }))
     .filter((p) => Number.isFinite(p.value));
-  if (!pts.length) {
+  const secPts = Array.isArray(secondaryValues)
+    ? (labels || [])
+        .map((label, idx) => ({ label, idx, value: secondaryValues[idx] }))
+        .filter((p) => Number.isFinite(p.value))
+    : [];
+  if (!pts.length && !secPts.length) {
     return '';
   }
 
@@ -341,7 +410,7 @@ export function renderSeriesLineSvg({ labels, values, yLabel = 'CNR', title = 'P
   const plotW = width - margin.left - margin.right;
   const plotH = height - margin.top - margin.bottom;
 
-  const maxVal = Math.max(...pts.map((p) => p.value), 1);
+  const maxVal = Math.max(...pts.map((p) => p.value), ...secPts.map((p) => p.value), 1);
   if (!Number.isFinite(maxVal)) return '';
   const step = tickStep(maxVal, 4);
   const high = Math.ceil(maxVal / step) * step || step;
@@ -359,16 +428,31 @@ export function renderSeriesLineSvg({ labels, values, yLabel = 'CNR', title = 'P
   parts.push(`<line class="pk-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"/>`);
   parts.push(`<text class="pk-axis-label" transform="translate(14 ${margin.top + plotH / 2}) rotate(-90)" text-anchor="middle">${escapeXml(yLabel)}</text>`);
 
-  const poly = pts.map((p) => `${xPos(p.idx).toFixed(1)},${yPos(p.value).toFixed(1)}`).join(' ');
-  parts.push(`<polyline class="pk-curve" points="${poly}"/>`);
-
-  for (const p of pts) {
-    const cx = xPos(p.idx);
-    const cy = yPos(p.value);
-    parts.push(`<circle class="pk-point" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5"><title>${escapeXml(`${p.label}: ${p.value.toFixed(2)}`)}</title></circle>`);
-    const shortLbl = p.label.length > 12 ? `${p.label.slice(0, 11)}…` : p.label;
-    parts.push(`<text class="pk-tick" x="${cx.toFixed(1)}" y="${height - margin.bottom + 14}" text-anchor="middle">${escapeXml(shortLbl)}</text>`);
+  if (secPts.length) {
+    const secPoly = secPts.map((p) => `${xPos(p.idx).toFixed(1)},${yPos(p.value).toFixed(1)}`).join(' ');
+    parts.push(`<polyline class="pk-curve" stroke-dasharray="4 3" points="${secPoly}"/>`);
+    for (const p of secPts) {
+      const cx = xPos(p.idx);
+      const cy = yPos(p.value);
+      parts.push(`<circle class="pk-ref-marker" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5"><title>${escapeXml(`${secondaryLabel} ${p.label}: ${p.value.toFixed(2)}`)}</title></circle>`);
+    }
   }
+
+  if (pts.length) {
+    const poly = pts.map((p) => `${xPos(p.idx).toFixed(1)},${yPos(p.value).toFixed(1)}`).join(' ');
+    parts.push(`<polyline class="pk-curve" points="${poly}"/>`);
+    for (const p of pts) {
+      const cx = xPos(p.idx);
+      const cy = yPos(p.value);
+      parts.push(`<circle class="pk-point" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5"><title>${escapeXml(`${primaryLabel} ${p.label}: ${p.value.toFixed(2)}`)}</title></circle>`);
+    }
+  }
+
+  (labels || []).forEach((label, idx) => {
+    const cx = xPos(idx);
+    const shortLbl = label.length > 12 ? `${label.slice(0, 11)}…` : label;
+    parts.push(`<text class="pk-tick" x="${cx.toFixed(1)}" y="${height - margin.bottom + 14}" text-anchor="middle">${escapeXml(shortLbl)}</text>`);
+  });
 
   return `<svg class="pk-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(title)}">${parts.join('')}</svg>`;
 }
@@ -377,10 +461,14 @@ export function renderSeriesLineSvg({ labels, values, yLabel = 'CNR', title = 'P
  * Render Vendor vs PhantomKit vs Reference per-vial comparison SVG chart
  * with Measure and Error-bar support.
  */
-export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMode = 'sd' } = {}) {
+export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMode = 'sd', hiddenLabels = null, hiddenKeys = null } = {}) {
   if (!comparison?.vials?.length) {
     return '';
   }
+  const hidden = hiddenKeys instanceof Set ? hiddenKeys : hiddenLabels instanceof Set ? hiddenLabels : new Set(hiddenKeys || hiddenLabels || []);
+  const isHidden = (key, label) => hidden.has(key) || (label != null && hidden.has(label));
+  const showPk = !isHidden(`${comparison.metric}:PhantomKit`, 'PhantomKit');
+  const showRef = !isHidden(`${comparison.metric}:Reference`, 'Reference');
   const vials = comparison.vials;
   const width = Math.max(440, vials.length * 34 + 80);
   const height = 225;
@@ -390,6 +478,7 @@ export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMod
 
   const allVals = [];
   const pkBounds = vials.map((v) => {
+    if (!showPk) return null;
     const pk = comparison.phantomkitByVial[v];
     if (!pk?.row) return null;
     const b = computeErrorBounds(pk.row, measure, errMode, pk.scale);
@@ -398,8 +487,10 @@ export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMod
     if (Number.isFinite(b.yMax)) allVals.push(b.yMax);
     return b;
   });
-  const vndBounds = comparison.vendors.map((vnd) =>
+  const vndBounds = comparison.vendors.map((vnd, vIdx) =>
     vials.map((_, idx) => {
+      const vndKey = `${comparison.metric}:vendor:${vnd.seriesId || vIdx}`;
+      if (isHidden(vndKey, vnd.label)) return null;
       const row = vnd.perVial[idx];
       if (!row?.vendorRow) return null;
       const b = computeErrorBounds(row.vendorRow, measure, errMode, row.vendorScale);
@@ -409,9 +500,11 @@ export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMod
       return b;
     }),
   );
-  for (const v of vials) {
-    const ref = comparison.referenceByVial[v];
-    if (Number.isFinite(ref)) allVals.push(ref);
+  if (showRef) {
+    for (const v of vials) {
+      const ref = comparison.referenceByVial[v];
+      if (Number.isFinite(ref)) allVals.push(ref);
+    }
   }
   if (!allVals.length) {
     return '';
@@ -461,7 +554,7 @@ export function renderVendorComparisonSvg(comparison, { measure = 'mean', errMod
         parts.push(markerShape(vIdx + 1, vx, yPos(vB.y), 4, 'pk-ref-marker', `${vnd.label} ${vial}: ${vB.y.toPrecision(5)}`));
       }
     });
-    const ref = comparison.referenceByVial[vial];
+    const ref = showRef ? comparison.referenceByVial[vial] : null;
     if (Number.isFinite(ref)) {
       const yRef = yPos(ref).toFixed(1);
       parts.push(`<line class="pk-err" x1="${(cx - 7).toFixed(1)}" x2="${(cx + 7).toFixed(1)}" y1="${yRef}" y2="${yRef}"><title>${escapeXml(`Reference ${vial}: ${ref.toPrecision(5)}`)}</title></line>`);
@@ -553,12 +646,18 @@ export function renderSessionCompareSvg(comparison) {
  * Render longitudinal trend over real scan dates using a proportional time axis.
  * Undated sessions are omitted from the time-scaled chart so spacing never misrepresents drift.
  */
-export function renderLongitudinalSvg(trend, { selectedVial = 'ALL' } = {}) {
+export function renderLongitudinalSvg(trend, { selectedVial = 'ALL', visibleVials = null } = {}) {
   const datedSessions = (trend?.sessions || []).filter((s) => s.hasRealDate && Number.isFinite(s.dateMs));
   if (!datedSessions.length || !trend?.vials?.length) {
     return '';
   }
-  const activeVials = selectedVial === 'ALL' ? trend.vials.slice(0, 8) : trend.vials.filter((v) => v === selectedVial);
+  const visibleSet = visibleVials instanceof Set ? visibleVials : Array.isArray(visibleVials) ? new Set(visibleVials) : null;
+  const activeVials =
+    selectedVial !== 'ALL'
+      ? trend.vials.filter((v) => v === selectedVial)
+      : visibleSet
+        ? trend.vials.filter((v) => visibleSet.has(v))
+        : trend.vials.slice(0, 8);
   if (!activeVials.length) return '';
 
   const width = 560;
@@ -612,6 +711,8 @@ export function renderLongitudinalSvg(trend, { selectedVial = 'ALL' } = {}) {
 
   const dashPatterns = ['', '4 2', '2 2', '6 2 2 2'];
   activeVials.forEach((vial, vIdx) => {
+    const stableIdx = trend.vials.indexOf(vial);
+    const shapeIdx = stableIdx >= 0 ? stableIdx : vIdx;
     const ref = trend.referenceByVial[vial];
     if (Number.isFinite(ref)) {
       const yRef = yPos(ref).toFixed(1);
@@ -624,11 +725,11 @@ export function renderLongitudinalSvg(trend, { selectedVial = 'ALL' } = {}) {
         const cx = xPosForMs(sess.dateMs);
         const cy = yPos(val);
         lineCoords.push(`${cx.toFixed(1)},${cy.toFixed(1)}`);
-        parts.push(markerShape(vIdx, cx, cy, 3.5, 'pk-point', `${sess.label} (${sess.dateStr}) Vial ${vial}: ${val.toPrecision(5)}`));
+        parts.push(markerShape(shapeIdx, cx, cy, 3.5, 'pk-point', `${sess.label} (${sess.dateStr}) Vial ${vial}: ${val.toPrecision(5)}`));
       }
     }
     if (lineCoords.length >= 2) {
-      const dash = dashPatterns[vIdx % dashPatterns.length];
+      const dash = dashPatterns[shapeIdx % dashPatterns.length];
       parts.push(`<polyline class="pk-curve" points="${lineCoords.join(' ')}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
     }
   });

@@ -113,6 +113,7 @@ function renderMultiSessionSection(container, multiState, callbacks) {
     metric = 'T1',
     selectedSessionIds = null,
     selectedVial = 'ALL',
+    visibleLongitudinalVials = null,
     referenceTemp = null,
     sectionOpen = null,
   } = multiState || {};
@@ -195,6 +196,23 @@ function renderMultiSessionSection(container, multiState, callbacks) {
     selectedSessionIds instanceof Set ? selectedSessionIds : new Set(eligibleSessions.map((s) => s.id));
 
   const toggleRow = el('div', { class: 'nd-report-controls' });
+  const allChecked = eligibleSessions.every((s) => activeIdSet.has(s.id));
+  toggleRow.append(
+    el('button', {
+      id: 'toggleAllMeanBtn',
+      class: 'nd-btn nd-btn-secondary nd-btn-sm',
+      type: 'button',
+      text: allChecked ? 'Clear all in mean' : 'Include all in mean',
+      onClick: () => {
+        const next = new Set(activeIdSet);
+        for (const s of eligibleSessions) {
+          if (allChecked) next.delete(s.id);
+          else next.add(s.id);
+        }
+        callbacks.onHistoryStateChange?.({ selectedSessionIds: next });
+      },
+    }),
+  );
   eligibleSessions.forEach((sess) => {
     const checked = activeIdSet.has(sess.id);
     const cb = el('input', {
@@ -254,6 +272,9 @@ function renderMultiSessionSection(container, multiState, callbacks) {
 
     const vialRow = el('div', { class: 'nd-report-controls' });
     const activeVial = selectedVial === 'ALL' || trend.vials.includes(selectedVial) ? selectedVial : 'ALL';
+    const defaultVisible = new Set(trend.vials.slice(0, 8));
+    const activeVialSet =
+      visibleLongitudinalVials instanceof Set ? visibleLongitudinalVials : defaultVisible;
     const vialSel = el(
       'select',
       {
@@ -262,7 +283,7 @@ function renderMultiSessionSection(container, multiState, callbacks) {
         onChange: (e) => callbacks.onHistoryStateChange?.({ selectedVial: e.target.value }),
       },
       [
-        el('option', { value: 'ALL', selected: activeVial === 'ALL' ? '' : null, text: 'All vials (top 8)' }),
+        el('option', { value: 'ALL', selected: activeVial === 'ALL' ? '' : null, text: 'All vials (toggle below)' }),
         ...trend.vials.map((v) => el('option', { value: v, selected: v === activeVial ? '' : null, text: `Vial ${v}` })),
       ],
     );
@@ -278,8 +299,40 @@ function renderMultiSessionSection(container, multiState, callbacks) {
     );
     body.append(vialRow);
 
+    if (activeVial === 'ALL' && trend.vials.length > 1) {
+      const vialToggleRow = el('div', { class: 'nd-report-controls' });
+      const allVialsOn = trend.vials.every((v) => activeVialSet.has(v));
+      vialToggleRow.append(
+        el('button', {
+          class: 'nd-btn nd-btn-secondary nd-btn-sm',
+          type: 'button',
+          text: allVialsOn ? 'Reset top 8 vials' : 'Show all vials',
+          onClick: () => {
+            const next = allVialsOn ? new Set(trend.vials.slice(0, 8)) : new Set(trend.vials);
+            callbacks.onHistoryStateChange?.({ visibleLongitudinalVials: next });
+          },
+        }),
+      );
+      const vialSymbols = ['●', '■', '▲', '◆', '▼', '✚', '⬟', '★'];
+      trend.vials.forEach((v, idx) => {
+        const on = activeVialSet.has(v);
+        const cb = el('input', {
+          type: 'checkbox',
+          checked: on ? '' : null,
+          onChange: () => {
+            const next = new Set(activeVialSet);
+            if (on) next.delete(v);
+            else next.add(v);
+            callbacks.onHistoryStateChange?.({ visibleLongitudinalVials: next });
+          },
+        });
+        vialToggleRow.append(el('label', { class: 'nd-check' }, [cb, el('span', { text: `${vialSymbols[idx % vialSymbols.length]} ${v}` })]));
+      });
+      body.append(vialToggleRow);
+    }
+
     if (trend.nDatedSessions >= 1) {
-      appendSvg(body, renderLongitudinalSvg(trend, { selectedVial: activeVial }));
+      appendSvg(body, renderLongitudinalSvg(trend, { selectedVial: activeVial, visibleVials: activeVialSet }));
     }
     body.append(
       renderDataTable(
@@ -330,11 +383,16 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     seriesStats,
     analytics,
     dwiSummary = null,
+    dwiPreprocessing = null,
     snrCnr = null,
+    rawSnrCnr = null,
     diffSnr = null,
+    rawDiffSnr = null,
     vendorComparisons = [],
+    hiddenVendorSeries = null,
     referenceTemperatureC,
     selectedSeriesIdx = 0,
+    selectedSnrContrastIdx = null,
     measure = 'mean',
     errMode = 'sd',
     cnrVial1 = null,
@@ -449,6 +507,13 @@ export function renderPhantomReport(container, state, callbacks = {}) {
   ];
   if (dwiSummary) {
     summaryCards.push(makeCard('DWI model', `${dwiSummary.method} (${dwiSummary.shell})`));
+  }
+  if (dwiPreprocessing) {
+    const parts = [...(dwiPreprocessing.steps || [])];
+    if (dwiPreprocessing.t1CoregisteredToDwi) parts.push('T1→DWI');
+    if (parts.length) {
+      summaryCards.push(makeCard('DWI preproc', parts.join(', ')));
+    }
   }
   if (Number.isFinite(meanSnr)) {
     summaryCards.push(makeCard(snrCnr?.rayleighCorrection ? 'Mean SNR (Rayleigh)' : 'Mean vial SNR', fmt(meanSnr, 1)));
@@ -643,19 +708,57 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     if (snrCnr && snrCnr.vials.length >= 2 && snrCnr.contrasts.length > 0) {
       const activeKey = `${activeStats.id}:${activeStats.volumeIndex ?? 0}`;
       const matchedIdx = Array.isArray(snrCnr.seriesKeys) ? snrCnr.seriesKeys.indexOf(activeKey) : -1;
-      const cIdx = matchedIdx >= 0 ? matchedIdx : 0;
+      const defaultIdx = matchedIdx >= 0 ? matchedIdx : 0;
+      const cIdx =
+        Number.isInteger(selectedSnrContrastIdx) && selectedSnrContrastIdx >= 0 && selectedSnrContrastIdx < snrCnr.contrasts.length
+          ? selectedSnrContrastIdx
+          : defaultIdx;
+
+      if (snrCnr.contrasts.length > 1) {
+        const snrSelRow = el('div', { class: 'nd-report-controls' });
+        snrSelRow.append(
+          el('div', { class: 'nd-field' }, [
+            el('label', { for: 'snrContrastSelect', text: 'SNR contrast / DWI volume' }),
+            el(
+              'select',
+              {
+                id: 'snrContrastSelect',
+                onChange: (e) => callbacks.onSnrContrastChange?.(Number(e.target.value)),
+              },
+              snrCnr.contrasts.map((lbl, idx) => el('option', { value: String(idx), selected: idx === cIdx ? '' : null, text: lbl })),
+            ),
+          ]),
+        );
+        snrBody.append(snrSelRow);
+      }
+
       const snrRows = snrCnr.vials.map((v, idx) => ({ vial: v, value: snrCnr.snr[cIdx]?.[idx] ?? NaN }));
-      if (snrRows.some((r) => Number.isFinite(r.value))) {
+      const rawSnrRows =
+        rawSnrCnr && rawSnrCnr.snr[cIdx]
+          ? rawSnrCnr.vials.map((v, idx) => ({ vial: v, value: rawSnrCnr.snr[cIdx]?.[idx] ?? NaN }))
+          : null;
+      const hasRawSnrOverlay = Boolean(
+        rawSnrRows &&
+          rawSnrRows.some(
+            (r, idx) =>
+              Number.isFinite(r.value) &&
+              (!Number.isFinite(snrRows[idx]?.value) || Math.abs(r.value - snrRows[idx].value) > 1e-6),
+          ),
+      );
+      if (snrRows.some((r) => Number.isFinite(r.value)) || (rawSnrRows && rawSnrRows.some((r) => Number.isFinite(r.value)))) {
         snrBody.append(
           el('p', {
             class: 'nd-report-notes',
-            text: `Per-vial SNR for ${snrCnr.contrasts[cIdx]}${matchedIdx < 0 ? ' (active series is a parametric map; showing first raw signal contrast)' : ''}${snrCnr.rayleighCorrection ? ' · Rayleigh ×0.655 corrected' : ''}.`,
+            text: `Per-vial SNR for ${snrCnr.contrasts[cIdx]}${snrCnr.rayleighCorrection ? ' · Rayleigh ×0.655 corrected' : ''}${hasRawSnrOverlay ? ' · bars = Preprocessed, open circles = Raw DWI' : ''}.`,
           }),
         );
         appendSvg(
           snrBody,
           renderVialComparisonSvg({
-            rows: snrRows,
+            rows: snrRows.some((r) => Number.isFinite(r.value)) ? snrRows : rawSnrRows,
+            secondaryRows: hasRawSnrOverlay && snrRows.some((r) => Number.isFinite(r.value)) ? rawSnrRows : null,
+            primaryLabel: hasRawSnrOverlay ? 'Preprocessed' : 'SNR',
+            secondaryLabel: 'Raw DWI',
             yLabel: 'SNR',
             title: `Per-vial SNR (${snrCnr.contrasts[cIdx]})`,
           }),
@@ -692,11 +795,22 @@ export function renderPhantomReport(container, state, callbacks = {}) {
       snrBody.append(cnrControls);
 
       const pairVals = snrCnr.cnr[v1]?.[v2] || snrCnr.cnr[v2]?.[v1] || snrCnr.contrasts.map(() => 0);
+      const rawPairVals = rawSnrCnr ? rawSnrCnr.cnr[v1]?.[v2] || rawSnrCnr.cnr[v2]?.[v1] || null : null;
+      const hasRawCnrOverlay = Boolean(
+        rawPairVals &&
+          rawPairVals.some(
+            (val, idx) =>
+              Number.isFinite(val) && (!Number.isFinite(pairVals[idx]) || Math.abs(val - pairVals[idx]) > 1e-6),
+          ),
+      );
       appendSvg(
         snrBody,
         renderSeriesLineSvg({
           labels: snrCnr.contrasts,
           values: pairVals,
+          secondaryValues: hasRawCnrOverlay ? rawPairVals : null,
+          primaryLabel: hasRawCnrOverlay ? 'Preprocessed' : 'CNR',
+          secondaryLabel: 'Raw DWI',
           yLabel: `CNR (${v1} vs ${v2})`,
           title: `Pairwise CNR: ${v1} vs ${v2}`,
         }),
@@ -724,10 +838,19 @@ export function renderPhantomReport(container, state, callbacks = {}) {
       const diffRows = diffSnr.vials
         .map((v, idx) => ({ vial: v, value: diffSnr.pairs[activeKey][idx] }))
         .filter((r) => r.vial.toLowerCase() !== 'noise' && Number.isFinite(r.value));
+      const rawDiffRows =
+        rawDiffSnr && rawDiffSnr.pairs?.[activeKey]
+          ? rawDiffSnr.vials
+              .map((v, idx) => ({ vial: v, value: rawDiffSnr.pairs[activeKey][idx] }))
+              .filter((r) => r.vial.toLowerCase() !== 'noise' && Number.isFinite(r.value))
+          : null;
       appendSvg(
         snrBody,
         renderVialComparisonSvg({
           rows: diffRows,
+          secondaryRows: rawDiffRows,
+          primaryLabel: rawDiffRows ? 'Preprocessed' : 'b0 diff SNR',
+          secondaryLabel: 'Raw DWI',
           yLabel: 'b0 diff SNR',
           title: `b0-pair difference SNR (${activeKey})`,
         }),
@@ -738,13 +861,65 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     container.append(snrSection);
   }
 
-  // Vendor Parametric Map Comparison (Measure + Error-bar synchronized + Δ vs Reference)
+  // Vendor Parametric Map Comparison (Measure + Error-bar synchronized + series toggles + viewer switch)
   if (vendorComparisons.length > 0) {
     const vcSection = el('details', { class: 'nd-sidebar-section', id: 'vendorCompareSection', open: '' });
     vcSection.append(el('summary', { class: 'nd-section-title', text: 'Vendor parametric map comparison' }));
     const vcBody = el('div', { class: 'nd-section-content' });
+    const hiddenSet = hiddenVendorSeries instanceof Set ? hiddenVendorSeries : new Set();
 
     for (const comp of vendorComparisons) {
+      const seriesItems = [
+        { key: `${comp.metric}:PhantomKit`, label: 'PhantomKit' },
+        ...comp.vendors.map((v, vIdx) => ({ key: `${comp.metric}:vendor:${v.seriesId || vIdx}`, label: v.label })),
+      ];
+      if (Object.values(comp.referenceByVial || {}).some(Number.isFinite)) {
+        seriesItems.push({ key: `${comp.metric}:Reference`, label: 'Reference' });
+      }
+      const vcToggleRow = el('div', { class: 'nd-report-controls' });
+      const anyHidden = seriesItems.some((item) => hiddenSet.has(item.key));
+      vcToggleRow.append(
+        el('button', {
+          class: 'nd-btn nd-btn-secondary nd-btn-sm',
+          type: 'button',
+          text: anyHidden ? 'Show all series' : 'Hide all series',
+          onClick: () => {
+            const next = new Set(hiddenSet);
+            if (anyHidden) {
+              for (const item of seriesItems) next.delete(item.key);
+            } else {
+              for (const item of seriesItems) next.add(item.key);
+            }
+            callbacks.onVendorSeriesToggle?.(next);
+          },
+        }),
+      );
+      for (const item of seriesItems) {
+        const visible = !hiddenSet.has(item.key);
+        const cb = el('input', {
+          type: 'checkbox',
+          checked: visible ? '' : null,
+          onChange: () => {
+            const next = new Set(hiddenSet);
+            if (visible) next.add(item.key);
+            else next.delete(item.key);
+            callbacks.onVendorSeriesToggle?.(next);
+          },
+        });
+        vcToggleRow.append(el('label', { class: 'nd-check' }, [cb, el('span', { text: item.label })]));
+      }
+      for (const vnd of comp.vendors) {
+        vcToggleRow.append(
+          el('button', {
+            class: 'nd-btn nd-btn-secondary nd-btn-sm',
+            type: 'button',
+            text: `View ${vnd.label} in 3-Plane`,
+            onClick: () => callbacks.onViewSeriesInViewer?.(vnd.seriesId, vnd.label),
+          }),
+        );
+      }
+      vcBody.append(vcToggleRow);
+
       const summaryText = comp.vendors
         .map(
           (v) =>
@@ -754,7 +929,11 @@ export function renderPhantomReport(container, state, callbacks = {}) {
       vcBody.append(el('p', { class: 'nd-report-notes', text: `${comp.metric} comparison — ${summaryText}` }));
       appendSvg(
         vcBody,
-        renderVendorComparisonSvg(comp, { measure: activeMeasure === 'median' ? 'median' : 'mean', errMode }),
+        renderVendorComparisonSvg(comp, {
+          measure: activeMeasure === 'median' ? 'median' : 'mean',
+          errMode,
+          hiddenKeys: hiddenSet,
+        }),
       );
 
       const vcDigits = comp.metric === 'ADC' ? 4 : 1;

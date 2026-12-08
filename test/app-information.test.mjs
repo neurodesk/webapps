@@ -143,6 +143,9 @@ const REQUIRED_METHODS = {
   phantomkit: [
     'github.com/Australian-Imaging-Service/phantomkit',
     '10.1016/j.neuroimage.2010.09.025',
+    'arxiv.org/abs/2011.01355',
+    '10.1002/mrm.26054',
+    '10.1109/TMI.2010.2046908',
     '10.1038/s41592-019-0686-2',
     '10.1016/j.neuroimage.2013.05.028',
     '10.1002/jmri.20969',

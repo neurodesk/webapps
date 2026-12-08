@@ -1737,6 +1737,15 @@ importers:
 
   apps/phantomkit:
     dependencies:
+      '@neurodesk/degibbs':
+        specifier: workspace:*
+        version: link:../../packages/degibbs
+      '@neurodesk/dwidenoise':
+        specifier: workspace:*
+        version: link:../../packages/dwidenoise
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../../packages/n4
       '@neurodesk/phantomkit':
         specifier: workspace:*
         version: link:../../packages/phantomkit

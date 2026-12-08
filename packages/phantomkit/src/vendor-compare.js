@@ -157,7 +157,7 @@ export function buildVendorComparison({
     }
   }
 
-  const vendors = vendorSeriesList.map((vs) => {
+  const vendors = vendorSeriesList.map((vs, idx) => {
     const scaleInfo = metric === 'ADC' ? inferVendorAdcScale(vs.rows) : { scale: 1, unit: 'ms' };
     const byVial = new Map();
     for (const row of vs.rows || []) {
@@ -167,6 +167,7 @@ export function buildVendorComparison({
       byVial.set(row.vial.toUpperCase(), row);
     }
     return {
+      seriesId: vs.id || `vendor-${idx}`,
       label: vs.name || vs.label || `Vendor ${metric}`,
       scale: scaleInfo.scale,
       detectedUnit: scaleInfo.unit,
@@ -265,6 +266,7 @@ export function buildVendorComparison({
     const meanBias = signedDiffs.length ? signedDiffs.reduce((a, b) => a + b, 0) / signedDiffs.length : null;
 
     return {
+      seriesId: vnd.seriesId,
       label: vnd.label,
       scale: vnd.scale,
       detectedUnit: vnd.detectedUnit,

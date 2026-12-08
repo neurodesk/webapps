@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { mockExampleIntegrity } from '../../../test-utils/example-fixture-catalog.mjs';
 import {
+  decodeNifti,
   invRecModel,
   monoExpModel,
   writeFloat32Nifti,
@@ -406,6 +407,18 @@ test('non-identity rigid ANTs registration recovers shifted phantom and extracts
   await page.locator('#imageInput').setInputFiles({ name: 'PET_shifted.nii', mimeType: 'application/octet-stream', buffer: movingPack.nii });
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('PET QA complete', { timeout: 90000 });
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="template_scanner_space"]')).toBeVisible();
+
+  // Verify TemplatePhantom_ScannerSpace.nii.gz is a valid single-gzipped NIfTI on the moving grid
+  const tmplDlPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="template_scanner_space"] .nd-download-btn').click();
+  const tmplBytes = readFileSync(await (await tmplDlPromise).path());
+  const tmplDecoded = await decodeNifti(new Uint8Array(tmplBytes));
+  expect(tmplDecoded.dims.slice(0, 3)).toEqual(dims);
+  expect(Math.abs(tmplDecoded.affine[3] - shiftedHeader.affine[3])).toBeLessThan(1e-3);
+  // Landmark check: Vial E (val=800) centered at (42, 38, 32) in moving space must land near 800
+  const landmarkIdx = 42 + 38 * dims[0] + 32 * dims[0] * dims[1];
+  expect(tmplDecoded.data[landmarkIdx]).toBeGreaterThan(700);
 
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#resultList .nd-volume-toggle[data-stage="vial_stats"] .nd-download-btn').click();
@@ -756,4 +769,260 @@ test('cancelling an active QA run restores controls and permits immediate retry'
   // Retry immediately after cancellation and confirm full completion
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('PET QA complete', { timeout: 30000 });
+});
+
+test('browser-native DWI preprocessing (gradcheck, Patch2Self, mrdegibbs, ANTs N4) and 4D per-frame MESE T2 fit', async ({ context, page }) => {
+  const spiritVials = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'Noise'];
+  // 24x16x8 grid (large enough for mrdegibbs + ANTs N4 shrink=4 bspline fitting)
+  const dims = [24, 16, 8];
+  const nvox = dims[0] * dims[1] * dims[2];
+  const header3d = {
+    dims: [...dims, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  };
+  const makeVialMask = (vIdx) => {
+    const data = new Uint8Array(nvox);
+    const x0 = vIdx + 1;
+    for (let z = 1; z < 7; z += 1) {
+      for (let y = 3; y < 13; y += 1) {
+        data[x0 + y * dims[0] + z * dims[0] * dims[1]] = 1;
+      }
+    }
+    return Buffer.from(writeUint8Nifti(header3d, data, 1));
+  };
+
+  await context.route(/SPIRIT_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('SPIRIT_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(writeFloat32Nifti(header3d, new Float32Array(nvox).fill(100))) });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      const idx = spiritVials.indexOf(match[1]);
+      if (idx >= 0) {
+        return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: makeVialMask(idx) });
+      }
+    }
+    return route.continue();
+  });
+
+  // Synthetic 4D DWI (8 volumes: 2 b0 + 6 non-collinear b=1000) with slight noise + smooth spatial bias
+  const bvals = [0, 0, 1000, 1000, 1000, 1000, 1000, 1000];
+  const bvecs = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [0.7071, 0.7071, 0],
+    [0.7071, 0, 0.7071],
+    [0, 0.7071, 0.7071],
+  ];
+  const dwiData = new Float32Array(nvox * bvals.length);
+  for (let t = 0; t < bvals.length; t += 1) {
+    for (let z = 0; z < dims[2]; z += 1) {
+      for (let y = 0; y < dims[1]; y += 1) {
+        for (let x = 0; x < dims[0]; x += 1) {
+          const v = x + y * dims[0] + z * dims[0] * dims[1];
+          const bias = 0.85 + 0.3 * (x / dims[0]);
+          const isNoiseCol = x === 21;
+          if (isNoiseCol) {
+            dwiData[t * nvox + v] = 5 + ((x * 7 + y * 13 + z * 3 + t * 5) % 7);
+          } else if (x >= 1 && x <= 20 && y >= 2 && y <= 13 && z >= 1 && z <= 6) {
+            const adc = x === 5 ? 0.001817 : 0.0014;
+            const jitter = ((x * 11 + y * 5 + z * 17 + t * 19) % 5) - 2;
+            dwiData[t * nvox + v] = Math.max(1, 500 * bias * Math.exp(-bvals[t] * adc) + jitter);
+          }
+        }
+      }
+    }
+  }
+  const dwiNii = Buffer.from(writeFloat32Nifti({ ...header3d, dims: [...dims, bvals.length] }, dwiData, [...dims, bvals.length]));
+  const bvalBuf = Buffer.from(`${bvals.join(' ')}\n`);
+  const bvecBuf = Buffer.from(
+    `${bvecs.map((v) => v[0]).join(' ')}\n${bvecs.map((v) => v[1]).join(' ')}\n${bvecs.map((v) => v[2]).join(' ')}\n`,
+  );
+
+  // Synthetic 4D multi-TE MESE stack with BIDS EchoTimes array (4 echoes: 20, 40, 80, 160 ms)
+  const echoTimesSec = [0.02, 0.04, 0.08, 0.16];
+  const meseData = new Float32Array(nvox * echoTimesSec.length);
+  for (let t = 0; t < echoTimesSec.length; t += 1) {
+    const teMs = echoTimesSec[t] * 1000;
+    for (let z = 1; z < 7; z += 1) {
+      for (let y = 3; y < 13; y += 1) {
+        for (let x = 1; x <= 20; x += 1) {
+          const trueT2 = x === 1 ? 80 : 120;
+          meseData[t * nvox + x + y * dims[0] + z * dims[0] * dims[1]] = 600 * Math.exp(-teMs / trueT2);
+        }
+        meseData[t * nvox + 21 + y * dims[0] + z * dims[0] * dims[1]] = 4 + ((y + z + t) % 5);
+      }
+    }
+  }
+  const meseNii = Buffer.from(writeFloat32Nifti({ ...header3d, dims: [...dims, echoTimesSec.length] }, meseData, [...dims, echoTimesSec.length]));
+  const meseJson = Buffer.from(JSON.stringify({ SeriesDescription: 't2_mese_4d', EchoTimes: echoTimesSec }));
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#analyticsEngine').selectOption('js');
+
+  await page.locator('#imageInput').setInputFiles([
+    { name: 'SPIRIT_DWI.nii', mimeType: 'application/octet-stream', buffer: dwiNii },
+    { name: 'SPIRIT_DWI.bval', mimeType: 'text/plain', buffer: bvalBuf },
+    { name: 'SPIRIT_DWI.bvec', mimeType: 'text/plain', buffer: bvecBuf },
+    { name: 't2_mese_4d.nii', mimeType: 'application/octet-stream', buffer: meseNii },
+    { name: 't2_mese_4d.json', mimeType: 'application/json', buffer: meseJson },
+  ]);
+
+  await expect(page.locator('#dwiPreprocField')).toBeVisible();
+  await page.locator('#dwiStepGradcheck').check();
+  await page.locator('#dwiStepDenoise').check();
+  await page.locator('#dwiStepDegibbs').check();
+  await page.locator('#dwiStepN4').check();
+
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 90000 });
+
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="dwi_preproc"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="n4_bias_field"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="computed_adc"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="computed_fa"]')).toBeVisible();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="t2_fits"]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.locator('#report')).toContainText('gradcheck, dwidenoise, mrgibbs, dwibiascorrect');
+  await expect(page.locator('#report')).toContainText('T2 spin-echo mono-exponential fits');
+  await expect(page.locator('#snrContrastSelect')).toBeVisible();
+  // Select a diffusion-weighted frame (b=1000) to confirm per-volume Raw vs Preprocessed SNR/CNR
+  const snrOptions = await page.locator('#snrContrastSelect option').allTextContents();
+  const dwOptIdx = snrOptions.findIndex((t) => t.includes('b=1000'));
+  expect(dwOptIdx).toBeGreaterThanOrEqual(0);
+  await page.locator('#snrContrastSelect').selectOption(String(dwOptIdx));
+  await expect(page.locator('#snrCnrSection')).toContainText('bars = Preprocessed, open circles = Raw DWI');
+
+  const snrCsvPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="snr_cnr"] .nd-download-btn').click();
+  const snrCsv = readFileSync(await (await snrCsvPromise).path(), 'utf8');
+  expect(snrCsv).toContain('SNR,');
+  expect(snrCsv).toContain('SNR_raw,');
+  expect(snrCsv).toContain('b0_diff_SNR_raw,');
+
+  const htmlDlPromise = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="qa_report_html"] .nd-download-btn').click();
+  const htmlText = readFileSync(await (await htmlDlPromise).path(), 'utf8');
+  expect(htmlText).toContain('Content-Security-Policy');
+  expect(htmlText).toContain('id="pk-interactive-explorer"');
+  expect(htmlText).toContain('id="phantomkit-data"');
+  expect(htmlText).toContain('"dwibiascorrect"');
+});
+
+test('rigid T1-to-DWI coregistration exports valid T1_in_DWI_space and DWI-space vial atlas landing on shifted vials', async ({ context, page }) => {
+  const spiritVials = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'Noise'];
+  const dims = [48, 48, 48];
+  const nvox = dims[0] * dims[1] * dims[2];
+  const baseHeader = {
+    dims: [...dims, 1],
+    pixdim: [1, 2, 2, 2, 1],
+    sformCode: 1,
+    affine: [2, 0, 0, -48, 0, 2, 0, -48, 0, 0, 2, -48, 0, 0, 0, 1],
+  };
+  // Shift the DWI world origin by +6mm in X relative to T1/template so rigid b0->T1 must recover the 6mm translation
+  const shiftedDwiHeader = {
+    ...baseHeader,
+    affine: [2, 0, 0, -42, 0, 2, 0, -48, 0, 0, 2, -48, 0, 0, 0, 1],
+  };
+  const paintBody = (hdr, peakA, peakB) => {
+    const data = new Float32Array(nvox);
+    const maskA = new Uint8Array(nvox);
+    const maskB = new Uint8Array(nvox);
+    for (let k = 0; k < dims[2]; k += 1) {
+      for (let j = 0; j < dims[1]; j += 1) {
+        for (let i = 0; i < dims[0]; i += 1) {
+          const idx = i + j * dims[0] + k * dims[0] * dims[1];
+          if (Math.hypot(i - 24, j - 24) <= 18 && k >= 8 && k <= 39) {
+            data[idx] = 100;
+          }
+          if (Math.hypot(i - 16, j - 20) <= 3.5 && Math.abs(k - 24) <= 8) {
+            data[idx] = peakA;
+            maskA[idx] = 1;
+          }
+          if (Math.hypot(i - 32, j - 28) <= 3.5 && Math.abs(k - 24) <= 8) {
+            data[idx] = peakB;
+            maskB[idx] = 1;
+          }
+        }
+      }
+    }
+    return { data, maskA, maskB };
+  };
+
+  const t1Pack = paintBody(baseHeader, 700, 350);
+  const emptyMask = Buffer.from(writeUint8Nifti(baseHeader, new Uint8Array(nvox), 1));
+  const maskABuf = Buffer.from(writeUint8Nifti(baseHeader, t1Pack.maskA, 1));
+  const maskBBuf = Buffer.from(writeUint8Nifti(baseHeader, t1Pack.maskB, 1));
+  const t1Nii = Buffer.from(writeFloat32Nifti(baseHeader, t1Pack.data));
+
+  // Build shifted 4D DWI (2 b0 + 2 DW at b=1000) with identical phantom geometry in its own shifted voxel grid
+  const bvals = [0, 0, 1000, 1000];
+  const dwi4d = new Float32Array(nvox * bvals.length);
+  const dwiB0 = paintBody(shiftedDwiHeader, 600, 300).data;
+  for (let t = 0; t < bvals.length; t += 1) {
+    const scale = bvals[t] > 0 ? Math.exp(-bvals[t] * 0.0015) : 1;
+    for (let v = 0; v < nvox; v += 1) {
+      dwi4d[t * nvox + v] = dwiB0[v] * scale;
+    }
+  }
+  const dwiNii = Buffer.from(writeFloat32Nifti({ ...shiftedDwiHeader, dims: [...dims, bvals.length] }, dwi4d, [...dims, bvals.length]));
+  const bvalBuf = Buffer.from(`${bvals.join(' ')}\n`);
+
+  await context.route(/SPIRIT_ImageTemplate\.nii\.gz$|VialsLabelled\/[^/]+\.nii\.gz$/, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('SPIRIT_ImageTemplate.nii.gz')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: t1Nii });
+    }
+    const match = url.match(/VialsLabelled\/([^/]+)\.nii\.gz$/);
+    if (match) {
+      if (match[1] === 'A') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: maskABuf });
+      if (match[1] === 'B') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: maskBBuf });
+      if (spiritVials.includes(match[1])) return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: emptyMask });
+    }
+    return route.continue();
+  });
+
+  await page.goto('/');
+  await page.locator('#phantomSelect').selectOption('SPIRIT');
+  await page.locator('#registrationMode').selectOption('skip');
+  await page.locator('#advancedSettings > summary').click();
+  await page.locator('#registrationPreset').selectOption('fast');
+  await page.locator('#analyticsEngine').selectOption('js');
+
+  await page.locator('#imageInput').setInputFiles([
+    { name: 'SPIRIT_MPRAGE.nii', mimeType: 'application/octet-stream', buffer: t1Nii },
+    { name: 'SPIRIT_DWI.nii', mimeType: 'application/octet-stream', buffer: dwiNii },
+    { name: 'SPIRIT_DWI.bval', mimeType: 'text/plain', buffer: bvalBuf },
+  ]);
+
+  await expect(page.locator('#dwiCoregT1Row')).toBeVisible();
+  await page.locator('#dwiCoregT1').check();
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText('SPIRIT QA complete', { timeout: 90000 });
+
+  // Verify T1_in_DWI_space.nii.gz and vial_labels_in_DWI.nii.gz decode as valid single-gzipped NIfTIs on the DWI grid
+  const t1DwiDl = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="t1_in_dwi"] .nd-download-btn').click();
+  const t1DwiDec = await decodeNifti(new Uint8Array(readFileSync(await (await t1DwiDl).path())));
+  expect(t1DwiDec.dims.slice(0, 3)).toEqual(dims);
+  expect(Math.abs(t1DwiDec.affine[3] - shiftedDwiHeader.affine[3])).toBeLessThan(1e-3);
+  expect(t1DwiDec.data[16 + 20 * dims[0] + 24 * dims[0] * dims[1]]).toBeGreaterThan(600);
+
+  const dwiAtlasDl = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle[data-stage="vial_overlay_dwi"] .nd-download-btn').click();
+  const dwiAtlasDec = await decodeNifti(new Uint8Array(readFileSync(await (await dwiAtlasDl).path())));
+  expect(dwiAtlasDec.dims.slice(0, 3)).toEqual(dims);
+  // Vial A is label 1 at (16, 20, 24) and Vial B is label 2 at (32, 28, 24) in shifted DWI coordinates
+  expect(dwiAtlasDec.data[16 + 20 * dims[0] + 24 * dims[0] * dims[1]]).toBe(1);
+  expect(dwiAtlasDec.data[32 + 28 * dims[0] + 24 * dims[0] * dims[1]]).toBe(2);
 });

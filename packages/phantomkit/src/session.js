@@ -1,15 +1,27 @@
 const VENDOR_T1_PATTERN = /(?:^|[^a-z0-9])(t1[_-]?map|vendor[_-]?t1|scanner[_-]?t1)(?:[^a-z0-9]|$)/i;
 const VENDOR_T2_PATTERN = /(?:^|[^a-z0-9])(t2[_-]?map|vendor[_-]?t2|scanner[_-]?t2)(?:[^a-z0-9]|$)/i;
 const VENDOR_ADC_PATTERN = /(?:^|[^a-z0-9])(vendor[_-]?adc|scanner[_-]?adc)(?:[^a-z0-9]|$)/i;
+const DERIVED_DIFF_PATTERN = /(?:^|[^a-z0-9])(tracew|colfa|color[_-]?fa)(?:[^a-z0-9]|$)/i;
 const OTHER_QUANT_PATTERN = /(?:^|[^a-z0-9])(r1[_-]?map|r2[_-]?map)(?:[^a-z0-9]|$)/i;
 const IR_PATTERN = /(?:^|[^a-z0-9])(se[_-]?ir|ir[_-]?\d+|ti[_-]?\d+)(?:[^a-z0-9]|$)/i;
 const TE_PATTERN = /(?:^|[^a-z0-9])(t2[_-]?se|mese|te[_-]?\d+)(?:[^a-z0-9]|$)/i;
-const ADC_PATTERN = /(?:^|[^a-z0-9])(adc|md|tracew|apparent[_-]?diffusion)(?:[^a-z0-9]|$)/i;
+const ADC_PATTERN = /(?:^|[^a-z0-9])(adc|md|apparent[_-]?diffusion)(?:[^a-z0-9]|$)/i;
 const FA_PATTERN = /(?:^|[^a-z0-9])(fractional[_-]?anisotropy|(?:dti|dwi|tensor)[_-]?fa|fa[_-]?map)(?:[^a-z0-9]|$)|(?:^|[_-])fa$/i;
 const FLIP_ANGLE_PATTERN = /(?:^|[^a-z0-9])(vfa|fa[_-]?\d+)(?:[^a-z0-9]|$)/i;
 const PET_PATTERN = /(?:^|[^a-z0-9])(pet|nema|suv|fdg)(?:[^a-z0-9]|$)/i;
 const T1_REF_PATTERN = /(?:^|[^a-z0-9])(mprage|t1w?|t1[_-]?3d|imagetemplate)(?:[^a-z0-9]|$)/i;
 const DWI_PATTERN = /(?:^|[^a-z0-9])(dwi|diff|dti)(?:[^a-z0-9]|$)/i;
+
+function isDerivedSidecar(sidecar) {
+  const imageType = sidecar?.ImageType;
+  if (Array.isArray(imageType)) {
+    return imageType.some((token) => String(token).toUpperCase() === 'DERIVED');
+  }
+  if (typeof imageType === 'string') {
+    return /\bDERIVED\b/i.test(imageType);
+  }
+  return false;
+}
 
 export const SERIES_ROLES = [
   'reference',
@@ -23,6 +35,7 @@ export const SERIES_ROLES = [
   'vendor_t2',
   'pet',
   'contrast',
+  'derived',
 ];
 
 export function stripNiftiExtension(name) {
@@ -42,6 +55,57 @@ export function normalizeTimeToMs(value) {
     return null;
   }
   return num <= 10 ? Math.round(num * 1000 * 1000) / 1000 : num;
+}
+
+/**
+ * Parse a comma/whitespace-separated string or numeric array of per-frame TI/TE values (ms).
+ * When fromSidecar is true, applies one consistent unit rule to the entire array (BIDS stores
+ * seconds; if max <= 20 the whole array is converted s -> ms, otherwise kept in ms) so mixed
+ * arrays like [0.5, 11] s never split units. Manual user entry is always in milliseconds.
+ */
+export function parsePerFrameTimesMs(input, { fromSidecar = false } = {}) {
+  if (input == null) {
+    return null;
+  }
+  const rawList = Array.isArray(input)
+    ? input
+    : String(input)
+        .trim()
+        .split(/[\s,;]+/)
+        .filter(Boolean);
+  if (rawList.length < 2) {
+    return null;
+  }
+  const nums = rawList.map((token) => Number(token));
+  if (nums.some((v) => !Number.isFinite(v) || v <= 0)) {
+    return null;
+  }
+  if (fromSidecar) {
+    const isSeconds = Math.max(...nums) <= 20;
+    return isSeconds ? nums.map((v) => Math.round(v * 1000 * 1000) / 1000) : nums;
+  }
+  return nums;
+}
+
+export function extractPerFrameTimesMs(sidecar, kind) {
+  if (!sidecar || typeof sidecar !== 'object') {
+    return null;
+  }
+  const candidates =
+    kind === 'ir'
+      ? [sidecar.InversionTimes, sidecar.InversionTime]
+      : kind === 'te'
+        ? [sidecar.EchoTimes, sidecar.EchoTime]
+        : [];
+  for (const val of candidates) {
+    if (Array.isArray(val) && val.length >= 2) {
+      const parsed = parsePerFrameTimesMs(val, { fromSidecar: true });
+      if (parsed) {
+        return parsed;
+      }
+    }
+  }
+  return null;
 }
 
 export function extractScanDate(sidecar = null) {
@@ -112,30 +176,27 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
   const stem = stripNiftiExtension(name);
   const fullLabel = sidecar?.SeriesDescription ? `${stem} ${sidecar.SeriesDescription}` : stem;
   const bvals = options?.bvals || null;
+  const dims = options?.dims || null;
+  const nFrames = Array.isArray(dims) ? Math.max(1, dims[3] || 1) : null;
+  const is4d = nFrames === null ? true : nFrames > 1;
+  const derivedSidecar = isDerivedSidecar(sidecar);
 
   if (String(phantomId).toUpperCase() === 'PET' || PET_PATTERN.test(fullLabel) || sidecar?.Modality === 'PT') {
     return {
       role: 'pet',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
   }
 
-  // Raw 4D DWI with non-zero (b > 10) and b0 (b <= 10) bvals takes priority over generic filename patterns.
-  if (Array.isArray(bvals) && bvals.length >= 2 && bvals.some((b) => b > 10) && bvals.some((b) => b <= 10)) {
-    return {
-      role: 'dwi',
-      paramMs: null,
-      paramSource: 'bval',
-      ambiguous: false,
-    };
-  }
-
+  // Explicit vendor / parametric maps take priority over raw DWI bval detection.
   if (VENDOR_ADC_PATTERN.test(fullLabel)) {
     return {
       role: 'vendor_adc',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
@@ -145,6 +206,7 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
     return {
       role: 'vendor_t1',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
@@ -154,6 +216,17 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
     return {
       role: 'vendor_t2',
       paramMs: null,
+      paramTimesMs: null,
+      paramSource: 'none',
+      ambiguous: false,
+    };
+  }
+
+  if (DERIVED_DIFF_PATTERN.test(fullLabel)) {
+    return {
+      role: 'derived',
+      paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
@@ -163,6 +236,7 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
     return {
       role: 'adc',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
@@ -172,6 +246,7 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
     return {
       role: 'fa',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
@@ -179,28 +254,66 @@ export function classifySeries(name, sidecar = null, phantomId = '120E', options
 
   if (OTHER_QUANT_PATTERN.test(fullLabel)) {
     return {
-      role: 'contrast',
+      role: 'derived',
       paramMs: null,
+      paramTimesMs: null,
       paramSource: 'none',
       ambiguous: false,
     };
   }
 
-  if (IR_PATTERN.test(fullLabel) || (sidecar && sidecar.InversionTime != null && !T1_REF_PATTERN.test(stem))) {
-    const param = extractNumericParam(fullLabel, 'ir', sidecar);
+  // Raw 4D DWI with non-zero (b > 10) and b0 (b <= 10) bvals, excluding DERIVED scanner outputs.
+  if (
+    Array.isArray(bvals) &&
+    bvals.length >= 2 &&
+    bvals.some((b) => b > 10) &&
+    bvals.some((b) => b <= 10) &&
+    !derivedSidecar
+  ) {
+    return {
+      role: 'dwi',
+      paramMs: null,
+      paramTimesMs: null,
+      paramSource: 'bval',
+      ambiguous: false,
+    };
+  }
+
+  if (derivedSidecar) {
+    return {
+      role: 'derived',
+      paramMs: null,
+      paramTimesMs: null,
+      paramSource: 'none',
+      ambiguous: false,
+    };
+  }
+
+  const irPerFrameRaw = is4d ? extractPerFrameTimesMs(sidecar, 'ir') : null;
+  const irPerFrame = irPerFrameRaw && (nFrames === null || irPerFrameRaw.length === nFrames) ? irPerFrameRaw : null;
+  if (IR_PATTERN.test(fullLabel) || irPerFrame || (sidecar && sidecar.InversionTime != null && !Array.isArray(sidecar.InversionTime) && !T1_REF_PATTERN.test(stem))) {
+    const param = irPerFrame
+      ? { value: irPerFrame[0], source: 'sidecar-array', ambiguous: false }
+      : extractNumericParam(fullLabel, 'ir', sidecar);
     return {
       role: 'ir',
       paramMs: param.value,
+      paramTimesMs: irPerFrame,
       paramSource: param.source,
       ambiguous: param.ambiguous,
     };
   }
 
-  if (TE_PATTERN.test(fullLabel)) {
-    const param = extractNumericParam(fullLabel, 'te', sidecar);
+  const tePerFrameRaw = is4d ? extractPerFrameTimesMs(sidecar, 'te') : null;
+  const tePerFrame = tePerFrameRaw && (nFrames === null || tePerFrameRaw.length === nFrames) ? tePerFrameRaw : null;
+  if (TE_PATTERN.test(fullLabel) || tePerFrame) {
+    const param = tePerFrame
+      ? { value: tePerFrame[0], source: 'sidecar-array', ambiguous: false }
+      : extractNumericParam(fullLabel, 'te', sidecar);
     return {
       role: 'te',
       paramMs: param.value,
+      paramTimesMs: tePerFrame,
       paramSource: param.source,
       ambiguous: param.ambiguous,
     };
@@ -244,10 +357,14 @@ export function buildSessionPlan(seriesList, phantomId = '120E') {
       ? {
           role: entry.role,
           paramMs: entry.paramMs ?? null,
+          paramTimesMs: Array.isArray(entry.paramTimesMs) ? entry.paramTimesMs : null,
           paramSource: entry.paramSource ?? 'manual',
           ambiguous: Boolean(entry.ambiguous),
         }
-      : classifySeries(entry.relativePath || entry.name, entry.sidecar || null, phantomId, { bvals: entry.bvals || null });
+      : classifySeries(entry.relativePath || entry.name, entry.sidecar || null, phantomId, {
+          bvals: entry.bvals || null,
+          dims: entry.dims || null,
+        });
     return {
       id: entry.id ?? `series-${index}`,
       name: entry.name,
@@ -259,19 +376,23 @@ export function buildSessionPlan(seriesList, phantomId = '120E') {
       pixdim: entry.pixdim || null,
       role: classified.role,
       paramMs: classified.paramMs,
+      paramTimesMs: classified.paramTimesMs ?? null,
       paramSource: classified.paramSource,
       ambiguous: classified.ambiguous,
       isReference: false,
     };
   });
 
-  // Select the registration reference without mutating an IR/TE series's contrast role.
+  // Select the registration reference without mutating an IR/TE series's contrast role
+  // and without picking scanner-DERIVED / TRACEW / ColFA maps over real acquisitions.
   const reference =
     items.find((item) => item.role === (isPet ? 'pet' : 'reference')) ||
     items.find((item) => item.role === 'contrast') ||
     items.find((item) => item.role === 'te') ||
     items.find((item) => item.role === 'ir') ||
     items.find((item) => item.role === 'dwi') ||
+    items.find((item) => item.role === 'adc') ||
+    items.find((item) => item.role !== 'derived') ||
     items[0] ||
     null;
   if (reference) {
@@ -292,10 +413,15 @@ export function buildSessionPlan(seriesList, phantomId = '120E') {
   const warnings = [];
 
   for (const s of [...irSeries, ...teSeries]) {
-    if (s.dims && s.dims[3] > 1) {
-      warnings.push(
-        `${s.name}: 4D volume (${s.dims[3]} frames) has a single ${s.role === 'ir' ? 'TI' : 'TE'}; per-frame ROI stats will be exported, but 4D relaxometry fitting is skipped until per-frame times are provided.`,
-      );
+    const nFrames = s.dims?.[3] || 1;
+    if (nFrames > 1) {
+      const hasValidPerFrame = Array.isArray(s.paramTimesMs) && s.paramTimesMs.length === nFrames && s.paramTimesMs.every((v) => Number.isFinite(v) && v > 0);
+      if (!hasValidPerFrame) {
+        warnings.push(
+          `${s.name}: 4D volume (${nFrames} frames) needs ${nFrames} comma-separated ${s.role === 'ir' ? 'TI' : 'TE'} values (ms) in Series roles to run relaxometry fitting; per-frame ROI stats will still be exported.`,
+        );
+      }
+      continue;
     }
     if (s.paramMs == null || !Number.isFinite(s.paramMs)) {
       warnings.push(`${s.name}: missing ${s.role === 'ir' ? 'TI' : 'TE'} (ms); set it in the series table before fitting.`);

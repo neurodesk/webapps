@@ -35,6 +35,7 @@ import {
   normalizeQaReportObject,
   parseBvals,
   parseBvecs,
+  parsePerFrameTimesMs,
   parsePhantomKitReportDocument,
   parseStrictCalendarDate,
   runJsAnalytics,
@@ -87,6 +88,7 @@ const multiSessionState = {
   metric: 'T1',
   selectedSessionIds: null,
   selectedVial: 'ALL',
+  visibleLongitudinalVials: null,
   sectionOpen: null,
 };
 
@@ -237,6 +239,8 @@ function updateDwiShellControls() {
   const dwiItems = (sessionPlan?.items || []).filter((i) => i.role === 'dwi' && Array.isArray(i.bvals) && i.bvals.length >= 2);
   if (!dwiItems.length) {
     $('dwiShellField').hidden = true;
+    $('dwiPreprocField').hidden = true;
+    $('dwiCoregT1Row').hidden = true;
     $('dwiShellSelect').replaceChildren(new Option('All shells', 'all', true, true));
     return;
   }
@@ -253,6 +257,12 @@ function updateDwiShellControls() {
   }
   $('dwiShellSelect').value = Array.from($('dwiShellSelect').options).some((o) => o.value === prev) ? prev : 'all';
   $('dwiShellField').hidden = false;
+  $('dwiPreprocField').hidden = false;
+  const refIsT1 = Boolean(sessionPlan?.reference && sessionPlan.reference.role === 'reference');
+  $('dwiCoregT1Row').hidden = !refIsT1;
+  if (!refIsT1) {
+    $('dwiCoregT1').checked = false;
+  }
 }
 
 function renderSeriesEditor() {
@@ -286,6 +296,7 @@ function renderSeriesEditor() {
       item.role = roleSel.value;
       if (item.role !== 'ir' && item.role !== 'te') {
         item.paramMs = null;
+        item.paramTimesMs = null;
         item.ambiguous = false;
       }
       refreshPlanFromEdits();
@@ -293,23 +304,44 @@ function renderSeriesEditor() {
     controls.append(roleSel);
 
     if (item.role === 'ir' || item.role === 'te') {
-      const numInput = document.createElement('input');
-      numInput.type = 'number';
-      numInput.step = 'any';
-      numInput.min = '0.1';
-      numInput.placeholder = item.role === 'ir' ? 'TI ms' : 'TE ms';
-      numInput.setAttribute('aria-label', `${item.role.toUpperCase()} in ms for ${item.name}`);
-      if (item.paramMs != null && Number.isFinite(item.paramMs)) {
-        numInput.value = String(item.paramMs);
+      const nFrames = item.dims?.[3] || 1;
+      if (nFrames > 1) {
+        const listInput = document.createElement('input');
+        listInput.type = 'text';
+        listInput.placeholder = `${nFrames} ${item.role === 'ir' ? 'TI' : 'TE'} ms, comma-separated`;
+        listInput.setAttribute('aria-label', `${item.role.toUpperCase()} per-frame values in ms for ${item.name}`);
+        if (Array.isArray(item.paramTimesMs) && item.paramTimesMs.length) {
+          listInput.value = item.paramTimesMs.join(', ');
+        }
+        listInput.addEventListener('change', () => {
+          const parsed = parsePerFrameTimesMs(listInput.value);
+          item.paramTimesMs = parsed && parsed.length === nFrames ? parsed : null;
+          item.paramMs = item.paramTimesMs ? item.paramTimesMs[0] : null;
+          item.ambiguous = false;
+          item.paramSource = 'manual';
+          refreshPlanFromEdits();
+        });
+        controls.append(listInput);
+      } else {
+        const numInput = document.createElement('input');
+        numInput.type = 'number';
+        numInput.step = 'any';
+        numInput.min = '0.1';
+        numInput.placeholder = item.role === 'ir' ? 'TI ms' : 'TE ms';
+        numInput.setAttribute('aria-label', `${item.role.toUpperCase()} in ms for ${item.name}`);
+        if (item.paramMs != null && Number.isFinite(item.paramMs)) {
+          numInput.value = String(item.paramMs);
+        }
+        numInput.addEventListener('change', () => {
+          const val = Number(numInput.value);
+          item.paramMs = Number.isFinite(val) && val > 0 ? val : null;
+          item.paramTimesMs = null;
+          item.ambiguous = false;
+          item.paramSource = 'manual';
+          refreshPlanFromEdits();
+        });
+        controls.append(numInput);
       }
-      numInput.addEventListener('change', () => {
-        const val = Number(numInput.value);
-        item.paramMs = Number.isFinite(val) && val > 0 ? val : null;
-        item.ambiguous = false;
-        item.paramSource = 'manual';
-        refreshPlanFromEdits();
-      });
-      controls.append(numInput);
     }
 
     row.append(label, controls);
@@ -332,6 +364,7 @@ function refreshPlanFromEdits({ resetRoles = false } = {}) {
         ...entry,
         role: prev?.role,
         paramMs: prev?.paramMs,
+        paramTimesMs: prev?.paramTimesMs,
         paramSource: prev?.paramSource,
         ambiguous: prev?.ambiguous,
       };
@@ -429,6 +462,21 @@ function buildResultMapForOutput(output) {
   if (output.artifacts.warped_reference) {
     resultMap.warped_reference = { description: 'Registered scan (template space)', file: output.artifacts.warped_reference };
   }
+  if (output.artifacts.template_scanner_space) {
+    resultMap.template_scanner_space = { description: 'Template in scanner space (NIfTI)', file: output.artifacts.template_scanner_space };
+  }
+  if (output.artifacts.t1_in_dwi) {
+    resultMap.t1_in_dwi = { description: 'T1 coregistered to DWI (NIfTI)', file: output.artifacts.t1_in_dwi };
+  }
+  if (output.artifacts.vial_overlay_dwi) {
+    resultMap.vial_overlay_dwi = { description: `Vial atlas in DWI space (${output.phantom})`, file: output.artifacts.vial_overlay_dwi };
+  }
+  if (output.artifacts.dwi_preproc) {
+    resultMap.dwi_preproc = { description: 'Preprocessed DWI (NIfTI)', file: output.artifacts.dwi_preproc };
+  }
+  if (output.artifacts.n4_bias_field) {
+    resultMap.n4_bias_field = { description: 'ANTs N4 bias field (NIfTI)', file: output.artifacts.n4_bias_field };
+  }
   if (output.artifacts.computed_adc) {
     resultMap.computed_adc = { description: 'Computed DWI ADC map (NIfTI)', file: output.artifacts.computed_adc };
   }
@@ -452,7 +500,7 @@ function buildResultMapForOutput(output) {
     resultMap.vendor_compare = { description: 'Vendor map comparison (CSV)', file: output.artifacts.vendor_compare };
   }
   resultMap.qa_report = { description: 'Complete QA report (JSON)', file: output.artifacts.qa_report };
-  resultMap.qa_report_html = { description: 'Static QA snapshot (HTML)', file: output.artifacts.qa_report_html };
+  resultMap.qa_report_html = { description: 'Interactive QA report (HTML)', file: output.artifacts.qa_report_html };
   return resultMap;
 }
 
@@ -492,8 +540,11 @@ function refreshReportDerivedArtifacts(output) {
     seriesStats: output.seriesStats,
     analytics: output.analytics,
     dwiSummary: output.dwiSummary,
+    dwiPreprocessing: output.dwiPreprocessing,
     snrCnr: output.snrCnr,
+    rawSnrCnr: output.rawSnrCnr,
     diffSnr: output.diffSnr,
+    rawDiffSnr: output.rawDiffSnr,
     vendorComparisons: output.vendorComparisons,
     warnings: output.warnings,
   });
@@ -505,7 +556,7 @@ function refreshReportDerivedArtifacts(output) {
   const trustedSectionsHtml = buildReportSectionsHtml(output);
   const htmlDoc = buildStandaloneHtmlReport({
     reportJson,
-    title: `PhantomKit QA Snapshot — ${output.phantom} (${stem})`,
+    title: `PhantomKit QA Report — ${output.phantom} (${stem})`,
     trustedSectionsHtml,
   });
   output.artifacts.qa_report_html = new File([htmlDoc], `${stem}_${output.phantom}_qa_report.html`, {
@@ -532,16 +583,25 @@ const results = createResultList({
       }
       return;
     }
-    if ((stage === 'computed_adc' || stage === 'computed_fa') && result?.file && lastOutput) {
+    if (stage === 'vial_overlay_dwi' && result?.file && lastOutput) {
       setViewerView('multiplanar');
       overlayVisible = true;
-      await displayVolumesInViewer(result.file, lastOutput.artifacts.vial_overlay, lastOutput.phantom, stage);
+      const base = lastOutput.artifacts.t1_in_dwi || lastOutput.artifacts.computed_adc || lastOutput.refFile;
+      await displayVolumesInViewer(base, result.file, lastOutput.phantom, 'vial_overlay_dwi');
+      setStatus('Showing DWI-space labeled vial overlay');
+      return;
+    }
+    if ((stage === 'computed_adc' || stage === 'computed_fa' || stage === 't1_in_dwi') && result?.file && lastOutput) {
+      setViewerView('multiplanar');
+      overlayVisible = true;
+      const overlay = lastOutput.artifacts.vial_overlay_dwi || lastOutput.artifacts.vial_overlay;
+      await displayVolumesInViewer(result.file, overlay, lastOutput.phantom, stage);
       setStatus(`Viewing ${result.file.name} with vial overlay`);
       return;
     }
-    if (stage === 'warped_reference' && result?.file) {
+    if ((stage === 'warped_reference' || stage === 'template_scanner_space' || stage === 'dwi_preproc' || stage === 'n4_bias_field') && result?.file) {
       setViewerView('multiplanar');
-      await displayVolumesInViewer(result.file, null, null, 'warped');
+      await displayVolumesInViewer(result.file, null, null, stage);
       setStatus(`Viewing ${result.file.name}`);
       return;
     }
@@ -560,8 +620,30 @@ function renderReportView() {
       metric: multiSessionState.metric,
       selectedSessionIds: multiSessionState.selectedSessionIds,
       selectedVial: multiSessionState.selectedVial,
+      visibleLongitudinalVials: multiSessionState.visibleLongitudinalVials,
       referenceTemp: refTempRaw,
       sectionOpen: multiSessionState.sectionOpen,
+    },
+    onVendorSeriesToggle: (hiddenSet) => {
+      if (!lastOutput) return;
+      lastOutput.hiddenVendorSeries = hiddenSet;
+      renderReportView();
+    },
+    onViewSeriesInViewer: async (seriesId, seriesName) => {
+      if (!lastOutput) return;
+      const entry =
+        loadedSession.find((e) => seriesId && e.id === seriesId) ||
+        loadedSession.find((e) => e.name === seriesName || stripNiftiExtension(e.name) === stripNiftiExtension(seriesName));
+      if (!entry?.file) return;
+      setViewerView('multiplanar');
+      overlayVisible = true;
+      await displayVolumesInViewer(entry.file, lastOutput.artifacts.vial_overlay, lastOutput.phantom, `series:${entry.id}`);
+      setStatus(`Viewing ${entry.name} with vial overlay`);
+    },
+    onSnrContrastChange: (idx) => {
+      if (!lastOutput) return;
+      lastOutput.selectedSnrContrastIdx = idx;
+      renderReportView();
     },
     onTempChange: (temp) => {
       if (!lastOutput) return;
@@ -911,7 +993,7 @@ function cancelActiveWork() {
 function buildAnalyticsInput(phantomId, seriesStats) {
   const eligible = (role) =>
     seriesStats
-      .filter((s) => s.role === role && s.totalVolumes === 1 && !s.ambiguous && Number.isFinite(s.paramMs) && s.paramMs > 0)
+      .filter((s) => s.role === role && (s.totalVolumes === 1 || s.hasPerFrameTimes) && !s.ambiguous && Number.isFinite(s.paramMs) && s.paramMs > 0)
       .sort((a, b) => a.paramMs - b.paramMs);
 
   const irEntries = eligible('ir');
@@ -959,6 +1041,12 @@ async function runPhantomQa() {
   const referenceTemperatureC = $('referenceTemp').value !== '' ? Number($('referenceTemp').value) : 20;
   const rayleighCorrection = Boolean($('rayleighCorrection').checked);
   const dwiShell = $('dwiShellSelect').value || 'all';
+  const dwiSteps = [];
+  if ($('dwiStepGradcheck').checked) dwiSteps.push('gradcheck');
+  if ($('dwiStepDenoise').checked) dwiSteps.push('dwidenoise');
+  if ($('dwiStepDegibbs').checked) dwiSteps.push('mrgibbs');
+  if ($('dwiStepN4').checked) dwiSteps.push('dwibiascorrect');
+  const coregisterT1ToDwi = Boolean($('dwiCoregT1').checked && !$('dwiCoregT1Row').hidden);
   const rawDate = $('scanDateInput').value.trim();
   const validatedDate = rawDate ? parseStrictCalendarDate(rawDate)?.dateStr || null : sessionPlan.scanDate || null;
 
@@ -977,6 +1065,8 @@ async function runPhantomQa() {
       role: item.role,
       ambiguous: Boolean(item.ambiguous),
       paramMs: item.paramMs,
+      paramTimesMs: item.paramTimesMs || null,
+      sidecar: loaded.sidecar || null,
       bvals: loaded.bvals || null,
       bvecs: loaded.bvecs || null,
       bytes: loaded.bytes,
@@ -998,6 +1088,8 @@ async function runPhantomQa() {
       petMaskThreshold,
       rayleighCorrection,
       dwiShell,
+      dwiSteps,
+      coregisterT1ToDwi,
       referenceIndex: refIndex,
       series: seriesSnapshot,
     });
@@ -1048,6 +1140,21 @@ async function runPhantomQa() {
     const warpedRefFile = imagingResult.warpedReferenceGz
       ? new File([imagingResult.warpedReferenceGz], `${stem}_in_${spec.id}_template.nii.gz`, { type: 'application/gzip' })
       : null;
+    const templateScannerFile = imagingResult.templateScannerSpaceGz
+      ? new File([imagingResult.templateScannerSpaceGz], `${stem}_${spec.id}_TemplatePhantom_ScannerSpace.nii.gz`, { type: 'application/gzip' })
+      : null;
+    const t1InDwiFile = imagingResult.t1InDwiGz
+      ? new File([imagingResult.t1InDwiGz], `${stem}_T1_in_DWI_space.nii.gz`, { type: 'application/gzip' })
+      : null;
+    const vialOverlayDwiFile = imagingResult.dwiVialAtlasGz
+      ? new File([imagingResult.dwiVialAtlasGz], `${stem}_${spec.id}_vial_labels_in_DWI.nii.gz`, { type: 'application/gzip' })
+      : null;
+    const dwiPreprocFile = imagingResult.dwiPreprocGz
+      ? new File([imagingResult.dwiPreprocGz], `${stem}_${spec.id}_DWI_preproc.nii.gz`, { type: 'application/gzip' })
+      : null;
+    const n4BiasFile = imagingResult.n4BiasFieldGz
+      ? new File([imagingResult.n4BiasFieldGz], `${stem}_${spec.id}_N4_bias_field.nii.gz`, { type: 'application/gzip' })
+      : null;
     const computedAdcFile = imagingResult.computedAdcGz
       ? new File([imagingResult.computedAdcGz], `${stem}_${spec.id}_computed_ADC.nii.gz`, { type: 'application/gzip' })
       : null;
@@ -1062,7 +1169,11 @@ async function runPhantomQa() {
       : null;
     const snrCnrCsvFile =
       imagingResult.snrCnr || imagingResult.diffSnr
-        ? new File([buildSnrCnrCsv(imagingResult.snrCnr, imagingResult.diffSnr)], `${stem}_${spec.id}_snr_cnr.csv`, { type: 'text/csv' })
+        ? new File(
+            [buildSnrCnrCsv(imagingResult.snrCnr, imagingResult.diffSnr, imagingResult.rawSnrCnr, imagingResult.rawDiffSnr)],
+            `${stem}_${spec.id}_snr_cnr.csv`,
+            { type: 'text/csv' },
+          )
         : null;
 
     const output = {
@@ -1077,12 +1188,17 @@ async function runPhantomQa() {
       planSnapshot,
       seriesStats: imagingResult.seriesStats,
       dwiSummary: imagingResult.dwiSummary || null,
+      dwiPreprocessing: imagingResult.dwiPreprocessing || null,
       snrCnr: imagingResult.snrCnr || null,
+      rawSnrCnr: imagingResult.rawSnrCnr || null,
       diffSnr: imagingResult.diffSnr || null,
+      rawDiffSnr: imagingResult.rawDiffSnr || null,
       vendorComparisons: [],
+      hiddenVendorSeries: new Set(),
       analytics,
       referenceTemperatureC,
       selectedSeriesIdx: 0,
+      selectedSnrContrastIdx: null,
       measure: 'mean',
       errMode: 'sd',
       cnrVial1: null,
@@ -1092,7 +1208,12 @@ async function runPhantomQa() {
       normalizedSession: null,
       artifacts: {
         vial_overlay: vialOverlayFile,
+        vial_overlay_dwi: vialOverlayDwiFile,
         warped_reference: warpedRefFile,
+        template_scanner_space: templateScannerFile,
+        t1_in_dwi: t1InDwiFile,
+        dwi_preproc: dwiPreprocFile,
+        n4_bias_field: n4BiasFile,
         computed_adc: computedAdcFile,
         computed_fa: computedFaFile,
         vial_stats: statsCsvFile,
@@ -1221,6 +1342,24 @@ registerAppAutomation({
         if (parameters.analyticsEngine) $('analyticsEngine').value = parameters.analyticsEngine;
         if (parameters.petMaskThreshold != null) $('petMaskThreshold').value = String(parameters.petMaskThreshold);
         if (parameters.rayleighCorrection != null) $('rayleighCorrection').checked = Boolean(parameters.rayleighCorrection);
+        const wantedSteps = new Set();
+        if (parameters.dwiSteps != null) {
+          if (!Array.isArray(parameters.dwiSteps)) {
+            throw new Error('Invalid dwiSteps; expected an array of step names.');
+          }
+          const validSteps = new Set(['gradcheck', 'dwidenoise', 'mrgibbs', 'dwibiascorrect']);
+          for (const step of parameters.dwiSteps) {
+            if (!validSteps.has(step)) {
+              throw new Error(`Invalid dwiSteps entry "${step}"; expected one of gradcheck, dwidenoise, mrgibbs, dwibiascorrect.`);
+            }
+            wantedSteps.add(step);
+          }
+        }
+        $('dwiStepGradcheck').checked = wantedSteps.has('gradcheck');
+        $('dwiStepDenoise').checked = wantedSteps.has('dwidenoise');
+        $('dwiStepDegibbs').checked = wantedSteps.has('mrgibbs');
+        $('dwiStepN4').checked = wantedSteps.has('dwibiascorrect');
+        $('dwiCoregT1').checked = Boolean(parameters.coregisterT1ToDwi);
 
         const pairedSidecars = inputDetails?.images?.sidecars || [];
         const allFiles = [...inputs.images, ...pairedSidecars];

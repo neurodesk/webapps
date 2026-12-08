@@ -9,7 +9,7 @@
  *   full-rank tensor fits and writing NaN for unfitted voxels)
  * - Exact b0-pair difference SNR matching upstream PhantomKit _compute_diff_snr
  */
-import { writeFloat32Nifti } from './nifti.js';
+import { writeFloat32Nifti, writeUint8Nifti } from './nifti.js';
 
 export const DEFAULT_B0_THRESHOLD = 10;
 
@@ -650,5 +650,137 @@ export function computeB0DiffSnr(decoded4d, labelData, vialNames, bvals, options
     n_b0: b0Indices.length,
     b0Indices,
     pairs,
+  };
+}
+
+/**
+ * Validate FSL bval/bvec gradient tables for DWI quality assurance (gradcheck).
+ * Reports b0/DW counts, shell structure, full-rank DTI solvability, zero-norm DW vectors,
+ * and unique vs. antipodal direction coverage.
+ */
+export function checkDwiGradients(bvals, bvecs = null, options = {}) {
+  const { b0Threshold = DEFAULT_B0_THRESHOLD } = options;
+  const warnings = [];
+  if (!Array.isArray(bvals) || bvals.length < 2) {
+    return {
+      ok: false,
+      nVols: Array.isArray(bvals) ? bvals.length : 0,
+      nB0: 0,
+      nDw: 0,
+      shells: [],
+      hasBvecs: false,
+      tensorRankOk: false,
+      uniqueDirections: 0,
+      zeroNormDwIndices: [],
+      warnings: ['DWI gradient check requires at least 2 b-values.'],
+    };
+  }
+
+  const shellInfo = classifyDwiShells(bvals, { b0Threshold });
+  if (shellInfo.b0Indices.length === 0) {
+    warnings.push(`No b0 volumes found (b <= ${b0Threshold} s/mm²).`);
+  }
+  if (shellInfo.dwIndices.length === 0) {
+    warnings.push(`No diffusion-weighted volumes found (b > ${b0Threshold} s/mm²).`);
+  }
+
+  const hasBvecs = Array.isArray(bvecs) && bvecs.length === bvals.length;
+  const zeroNormDwIndices = [];
+  const uniqueDirs = [];
+
+  if (!hasBvecs) {
+    warnings.push('No matching .bvec file supplied; only isotropic mono-exponential ADC can be fitted.');
+  } else {
+    for (const idx of shellInfo.dwIndices) {
+      const [gx, gy, gz] = bvecs[idx];
+      const norm = Math.hypot(gx, gy, gz);
+      if (!(norm > 1e-6)) {
+        zeroNormDwIndices.push(idx);
+        continue;
+      }
+      const ux = gx / norm;
+      const uy = gy / norm;
+      const uz = gz / norm;
+      const isDup = uniqueDirs.some(([vx, vy, vz]) => Math.abs(ux * vx + uy * vy + uz * vz) > 0.999);
+      if (!isDup) {
+        uniqueDirs.push([ux, uy, uz]);
+      }
+    }
+    if (zeroNormDwIndices.length > 0) {
+      warnings.push(`${zeroNormDwIndices.length} diffusion-weighted volume(s) have zero-norm gradient vectors (indices: ${zeroNormDwIndices.join(', ')}).`);
+    }
+  }
+
+  const allIndices = Array.from({ length: bvals.length }, (_, i) => i);
+  const tensorRankOk = hasBvecs ? canFitFullTensor(allIndices, bvals, bvecs, b0Threshold) : false;
+  if (hasBvecs && !tensorRankOk) {
+    warnings.push(`Gradient directions are rank-deficient for 6-component DTI (${uniqueDirs.length} unique non-collinear directions).`);
+  }
+
+  return {
+    ok: warnings.length === 0,
+    nVols: bvals.length,
+    nB0: shellInfo.b0Indices.length,
+    nDw: shellInfo.dwIndices.length,
+    shells: shellInfo.shells.map((s) => s.bValue),
+    hasBvecs,
+    tensorRankOk,
+    uniqueDirections: uniqueDirs.length,
+    zeroNormDwIndices,
+    warnings,
+  };
+}
+
+/**
+ * Compute mean b0 volume and a binary foreground mask (thresholded fraction of max b0)
+ * for browser-native ANTs N4 bias-field correction (`dwibiascorrect ants`).
+ */
+export function buildDwiForegroundMask(decoded4d, bvals, options = {}) {
+  const { b0Threshold = DEFAULT_B0_THRESHOLD, thresholdFraction = 0.1 } = options;
+  const [nx, ny, nz, ntRaw] = decoded4d.dims;
+  const nVols = Math.max(1, ntRaw || 1);
+  const nvox = nx * ny * nz;
+  const shellInfo = classifyDwiShells(bvals, { b0Threshold });
+  const b0Indices = shellInfo.b0Indices.length ? shellInfo.b0Indices : [0];
+
+  const b0MeanData = new Float32Array(nvox);
+  let maxVal = 0;
+  for (let v = 0; v < nvox; v += 1) {
+    let sum = 0;
+    let count = 0;
+    for (let k = 0; k < b0Indices.length; k += 1) {
+      const idx = b0Indices[k];
+      if (idx >= nVols) continue;
+      const val = decoded4d.data[idx * nvox + v];
+      if (Number.isFinite(val)) {
+        sum += val;
+        count += 1;
+      }
+    }
+    const mean = count > 0 ? sum / count : 0;
+    b0MeanData[v] = mean > 0 ? mean : 0;
+    if (b0MeanData[v] > maxVal) {
+      maxVal = b0MeanData[v];
+    }
+  }
+
+  const cutoff = maxVal * thresholdFraction;
+  const maskData = new Uint8Array(nvox);
+  let maskVoxels = 0;
+  for (let v = 0; v < nvox; v += 1) {
+    if (b0MeanData[v] > cutoff) {
+      maskData[v] = 1;
+      maskVoxels += 1;
+    }
+  }
+  const header3d = { ...decoded4d, dims: [nx, ny, nz, 1] };
+  return {
+    header3d,
+    b0MeanData,
+    b0MeanNifti: writeFloat32Nifti(header3d, b0MeanData),
+    maskData,
+    maskNifti: writeUint8Nifti(header3d, maskData, 1),
+    maskVoxels,
+    maxVal,
   };
 }

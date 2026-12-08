@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
+  OFFLINE_EXPLORER_SCRIPT,
+  OFFLINE_EXPLORER_SCRIPT_SHA256,
   PHANTOMS,
   RAYLEIGH_CORRECTION_FACTOR,
   UPSTREAM_COMMIT,
+  buildDwiForegroundMask,
   buildLongitudinalCsv,
   buildLongitudinalTrend,
   buildMriRigidArgs,
@@ -20,6 +24,7 @@ import {
   buildVendorComparison,
   buildVialLabelColormap,
   buildVialStatsCsv,
+  checkDwiGradients,
   classifyDwiShells,
   classifySeries,
   combineVialMasks,
@@ -32,6 +37,7 @@ import {
   estimatePhantomTemperatures,
   estimateTemperature,
   extract3dVolume,
+  extractPerFrameTimesMs,
   extractVialStats,
   fitDiffusionTensorVolume,
   fitT1InversionRecovery,
@@ -45,6 +51,7 @@ import {
   padSingleSliceVolume,
   parseBvals,
   parseBvecs,
+  parsePerFrameTimesMs,
   parsePhantomKitReportDocument,
   regridLabelsNearest,
   renderCalibrationCurvesSvg,
@@ -660,4 +667,137 @@ test('Vendor comparison, Mean+Median fits, multi-session Group Mean, longitudina
     assert.ok(svg.startsWith('<svg'), 'Expected SVG markup');
     assert.ok(!/#[0-9a-f]{3,8}\b/i.test(svg), 'SVG charts must contain zero hardcoded colour literals');
   }
+});
+
+test('DERIVED/TRACEW/ColFA classification, 4D per-frame TI/TE parsing, gradcheck, DWI mask, and interactive HTML export', async () => {
+  // TRACEW, ColFA, and DERIVED ImageType get 'derived' role and never become automatic registration reference
+  assert.equal(classifySeries('ep2d_diff_TRACEW.nii.gz', null, 'SPIRIT').role, 'derived');
+  assert.equal(classifySeries('ep2d_diff_ColFA.nii.gz', null, 'SPIRIT').role, 'derived');
+  assert.equal(
+    classifySeries('derived_dwi.nii.gz', { ImageType: ['DERIVED', 'PRIMARY', 'DIFFUSION'] }, 'SPIRIT', { bvals: [0, 1000] }).role,
+    'derived',
+  );
+  // Filename-named ADC map with stray bvals must stay 'adc', never enter raw DWI
+  assert.equal(classifySeries('scanner_ADC.nii.gz', null, 'SPIRIT', { bvals: [0, 1000] }).role, 'vendor_adc');
+  assert.equal(classifySeries('ADC.nii.gz', null, 'SPIRIT', { bvals: [0, 1000] }).role, 'adc');
+
+  // DWI-only session containing TRACEW + ColFA + raw DWI must select raw DWI as reference
+  const dwiOnlyPlan = buildSessionPlan(
+    [
+      { name: 'ep2d_diff_TRACEW.nii.gz', dims: [16, 16, 4, 1] },
+      { name: 'ep2d_diff_ColFA.nii.gz', dims: [16, 16, 4, 1] },
+      { name: 'ep2d_diff_raw.nii.gz', dims: [16, 16, 4, 8], bvals: [0, 0, 1000, 1000, 1000, 1000, 1000, 1000] },
+    ],
+    'SPIRIT',
+  );
+  assert.equal(dwiOnlyPlan.reference.name, 'ep2d_diff_raw.nii.gz');
+
+  // 4D per-frame TI/TE sidecar arrays (consistent whole-array unit conversion!) and generic filename classification
+  assert.deepEqual(parsePerFrameTimesMs('50, 100, 200, 400'), [50, 100, 200, 400]);
+  assert.deepEqual(parsePerFrameTimesMs([0.5, 11], { fromSidecar: true }), [500, 11000]);
+  assert.deepEqual(extractPerFrameTimesMs({ EchoTimes: [0.02, 0.04, 0.08] }, 'te'), [20, 40, 80]);
+  assert.equal(
+    classifySeries('scan_01.nii.gz', { EchoTime: [0.02, 0.04, 0.08] }, 'SPIRIT', { dims: [16, 16, 4, 3] }).role,
+    'te',
+  );
+  // 3D series must NOT adopt a mismatched multi-frame array
+  assert.equal(
+    classifySeries('t2_se_TE_40.nii.gz', { EchoTime: [0.02, 0.04, 0.08] }, 'SPIRIT', { dims: [16, 16, 4, 1] }).paramTimesMs,
+    null,
+  );
+  const plan4d = buildSessionPlan(
+    [
+      {
+        name: 't2_mese_4d.nii.gz',
+        dims: [16, 16, 4, 3],
+        sidecar: { EchoTimes: [0.02, 0.04, 0.08] },
+      },
+    ],
+    'SPIRIT',
+  );
+  assert.equal(plan4d.teSeries.length, 1);
+  assert.deepEqual(plan4d.teSeries[0].paramTimesMs, [20, 40, 80]);
+  assert.equal(plan4d.warnings.length, 0);
+
+  // gradcheck: full-rank passes; zero-norm and coplanar fail cleanly
+  const goodBvals = [0, 0, 1000, 1000, 1000, 1000, 1000, 1000];
+  const goodBvecs = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [0.7071, 0.7071, 0],
+    [0.7071, 0, 0.7071],
+    [0, 0.7071, 0.7071],
+  ];
+  const gcGood = checkDwiGradients(goodBvals, goodBvecs);
+  assert.equal(gcGood.ok, true);
+  assert.equal(gcGood.tensorRankOk, true);
+  assert.equal(gcGood.uniqueDirections, 6);
+
+  const gcBad = checkDwiGradients(goodBvals, goodBvecs.map((v, i) => (i === 2 ? [0, 0, 0] : [v[0], v[1], 0])));
+  assert.equal(gcBad.ok, false);
+  assert.equal(gcBad.tensorRankOk, false);
+  assert.deepEqual(gcBad.zeroNormDwIndices, [2, 4]);
+  assert.ok(gcBad.warnings.length >= 2);
+
+  // DWI foreground mask for ANTs N4
+  const dwi4d = {
+    dims: [4, 4, 2, 2],
+    pixdim: [1, 2, 2, 2, 1, 1, 1, 1],
+    affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+    sformCode: 1,
+    littleEndian: true,
+    data: new Float32Array(4 * 4 * 2 * 2),
+  };
+  for (let i = 0; i < 16; i += 1) {
+    dwi4d.data[i] = 1000; // slice 0 foreground in b0
+    dwi4d.data[32 + i] = 400; // slice 0 in DW
+  }
+  const fg = buildDwiForegroundMask(dwi4d, [0, 1000]);
+  assert.equal(fg.maskVoxels, 16);
+  assert.equal(fg.maxVal, 1000);
+  const decodedMask = await decodeNifti(fg.maskNifti);
+  assert.deepEqual(decodedMask.dims.slice(0, 3), [4, 4, 2]);
+
+  // Dual-series SVG overlays (Raw vs Preprocessed) + hiddenLabels + visibleVials + offline interactive HTML
+  const dualBar = renderVialComparisonSvg({
+    rows: [{ vial: 'A', value: 45 }, { vial: 'B', value: 30 }],
+    secondaryRows: [{ vial: 'A', value: 38 }, { vial: 'B', value: 26 }],
+    primaryLabel: 'Preprocessed',
+    secondaryLabel: 'Raw',
+  });
+  assert.ok(dualBar.includes('Preprocessed A') && dualBar.includes('Raw A'));
+  const dualLine = renderSeriesLineSvg({
+    labels: ['Vol 0', 'Vol 1'],
+    values: [22, 18],
+    secondaryValues: [19, 15],
+  });
+  assert.ok(dualLine.includes('stroke-dasharray') && dualLine.includes('Raw Vol 0'));
+  const html = buildStandaloneHtmlReport({
+    reportJson: JSON.stringify({
+      phantom: 'SPIRIT',
+      execution: { scanDate: '2026-05-01', analyticsEngine: 'js', timestamp: '2026-05-01T00:00:00Z' },
+      vialStats: [{ name: 'T1', role: 'reference', rows: [{ vial: 'A', count: 1, mean: 100, std: null, median: 100, min: 100, max: 100, p25: 100, p75: 100, mean_mad: 0, median_mad: 0, snr: 20 }] }],
+    }),
+    title: 'Interactive Test',
+  });
+  const actualHash = createHash('sha256').update(OFFLINE_EXPLORER_SCRIPT, 'utf8').digest('base64');
+  assert.equal(OFFLINE_EXPLORER_SCRIPT_SHA256, actualHash, 'CSP SHA-256 hash must match OFFLINE_EXPLORER_SCRIPT');
+  assert.ok(html.includes(`script-src 'sha256-${actualHash}'`));
+  assert.ok(html.includes('id="pk-interactive-explorer"'));
+  assert.ok(html.includes('id="pk-off-measure"'));
+  assert.ok(html.includes('id="phantomkit-data"'));
+
+  // Raw + Preprocessed SNR/CNR CSV export
+  const rawProcCsv = buildSnrCnrCsv(
+    { contrasts: ['DWI (b=0)'], vials: ['A'], snr: [[40]], cnr: {}, rayleighFactor: 1 },
+    { vials: ['A'], pairs: { '0_1': [50] } },
+    { contrasts: ['DWI (b=0)'], vials: ['A'], snr: [[32]], cnr: {}, rayleighFactor: 1 },
+    { vials: ['A'], pairs: { '0_1': [41] } },
+  );
+  assert.ok(rawProcCsv.includes('SNR,DWI (b=0),A,40,1'));
+  assert.ok(rawProcCsv.includes('SNR_raw,DWI (b=0),A,32,1'));
+  assert.ok(rawProcCsv.includes('b0_diff_SNR_raw,b0_0_1,A,41,1'));
 });

@@ -2455,7 +2455,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: Australian-Imaging-Service/phantomkit@22aae4e1df118824ce66e9b4803070d164155763
-    license: Apache-2.0
+    license: Apache-2.0 AND BSD-3-Clause AND MPL-2.0
     maintainers: [neurodesk]
     support_status: active
     shell: imaging-workspace

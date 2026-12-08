@@ -81,6 +81,31 @@
                   <option value="all" selected>All shells</option>
                 </select>
               </div>
+              <div class="nd-field" id="dwiPreprocField" hidden>
+                <label>DWI preprocessing
+                  <span class="nd-info-icon" tabindex="0" aria-label="About browser DWI preprocessing">i<span class="nd-info-tooltip">Optional browser-native DWI steps run in WebAssembly before tensor fitting: gradient check, Patch2Self denoising, MRtrix mrdegibbs unringing, ANTs N4 bias correction, and optional rigid T1-to-DWI coregistration.</span></span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepGradcheck" type="checkbox" />
+                  <span>Gradient check (gradcheck)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepDenoise" type="checkbox" />
+                  <span>Denoise (Patch2Self)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepDegibbs" type="checkbox" />
+                  <span>Gibbs unringing (mrdegibbs)</span>
+                </label>
+                <label class="nd-check">
+                  <input id="dwiStepN4" type="checkbox" />
+                  <span>Bias correction (ANTs N4)</span>
+                </label>
+                <label class="nd-check" id="dwiCoregT1Row" hidden>
+                  <input id="dwiCoregT1" type="checkbox" />
+                  <span>Coregister T1 to DWI (ANTs rigid)</span>
+                </label>
+              </div>
               <div class="nd-field" id="rayleighField">
                 <label class="nd-check">
                   <input id="rayleighCorrection" type="checkbox" />
@@ -138,9 +163,9 @@
 
     <template id="aboutContent">
       <p>PhantomKit automates quantitative MRI and PET scanner quality assurance for the Gold Standard Phantom 120E, SPIRIT MRI phantom, and NEMA PET phantom directly in the browser.</p>
-      <p><strong>Alignment, DWI tensor fitting, and ROI extraction.</strong> DICOM folders and NIfTI sessions are imported locally with dcm2niix in WebAssembly, pairing anonymized BIDS JSON sidecars (InversionTime, EchoTime) and FSL .bval/.bvec files. Raw 4D DWI acquisitions with b0 volumes (b ≤ 10 s/mm²) are fitted voxel-wise with iterative weighted log-linear least squares (WLLS, after Veraart et al. 2013) to export ADC and FA maps (with automatic isotropic mono-exponential WLLS ADC fallback when gradients are absent or rank-deficient) plus b0-pair difference SNR. Reference scans are rigidly aligned to the pinned phantom template using ANTs 2.6.2 (3D float32, deterministic seed 42; masked mutual information for PET), and the pairwise-disjoint labeled vial atlas is propagated into scanner space via inverse affine and nearest-neighbor regridding.</p>
-      <p><strong>Relaxometry, calibration, vendor comparison, and longitudinal tracking.</strong> Multi-TI inversion recovery and multi-TE spin echo series are fitted independently for Mean and Median measures (bounded multi-start TRF with deterministic seed 42 and 95% CI bands), and PVP ADC temperature inversion runs in Pyodide (NumPy and SciPy) with a verified built-in JavaScript fallback. The Report tab includes Measure (Mean/Median/Max) and Error-bar (±SD, ±SE, ±2 SE, ±MAD, IQR, Min–Max, None) toggles, Rayleigh SNR and pairwise CNR on raw signal contrasts, vendor parametric map comparison (ADC, T1, T2 without interpolating vendor maps), multi-session Group Mean comparison, longitudinal drift tracking from exported JSON or upstream HTML reports (set Scan date in Advanced settings for anonymized DICOMs), and static offline HTML snapshot export.</p>
-      <p><strong>Limits.</strong> Full MRtrix3 MP-PCA denoising, FSL topup/eddy distortion correction, and separate T1-to-DWI coregistration are not run in-browser (cross-series propagation assumes shared scanner coordinates); use the upstream PhantomKit container for full multi-step DWI preprocessing.</p>
+      <p><strong>Alignment, DWI preprocessing, and ROI extraction.</strong> DICOM folders and NIfTI sessions are imported locally with dcm2niix in WebAssembly, pairing anonymized BIDS JSON sidecars (InversionTime/InversionTimes, EchoTime/EchoTimes) and FSL .bval/.bvec files while filtering derived TRACEW/ColFA maps. Raw 4D DWI series support optional browser-native preprocessing in WebAssembly (gradient table check, Patch2Self denoising, MRtrix mrdegibbs unringing, ANTs N4 bias-field correction, and rigid T1-to-DWI coregistration) before iterative WLLS diffusion tensor fitting (Veraart et al. 2013) to export ADC, FA, preprocessed DWI, and N4 bias maps plus Raw vs Preprocessed SNR/CNR and b0-pair difference SNR. Reference scans are rigidly aligned to the pinned phantom template using ANTs 2.6.2 (3D float32, deterministic seed 42; masked mutual information for PET), exporting both scanner-space vial labels and TemplatePhantom_ScannerSpace.</p>
+      <p><strong>Relaxometry, calibration, vendor comparison, and longitudinal tracking.</strong> Multi-TI inversion recovery and multi-TE spin echo series (3D multi-file or 4D per-frame timed) are fitted independently for Mean and Median measures (bounded multi-start TRF with deterministic seed 42 and 95% CI bands), and PVP ADC temperature inversion runs in Pyodide (NumPy and SciPy) with a verified built-in JavaScript fallback. The Report tab includes Measure (Mean/Median/Max) and Error-bar (±SD, ±SE, ±2 SE, ±MAD, IQR, Min–Max, None) toggles, Rayleigh SNR and pairwise CNR on raw signal contrasts, vendor parametric map comparison (ADC, T1, T2 with series toggles and 3-Plane overlay switching), multi-session Group Mean comparison, longitudinal drift tracking with per-vial toggles, and self-contained interactive offline HTML report export.</p>
+      <p><strong>Limits and browser substitutions.</strong> Browser gradient check is diagnostic only (it reports bval/bvec issues without rewriting or flipping bvecs as MRtrix dwigradcheck does); browser DWI denoising uses DIPY Patch2Self rather than MRtrix MP-PCA dwidenoise; ANTs N4 foreground masking uses a 10% max-b0 threshold rather than MRtrix dwi2mask Otsu thresholding (and is skipped on single-slice/thin volumes); and reverse phase-encoding susceptibility/eddy distortion correction (FSL topup/eddy) is not run in-browser. Use the upstream PhantomKit container or Neurodesk SDC/DWI Correct when full FSL topup/eddy preprocessing is required.</p>
     </template>
     <template id="privacyContent">
       <p>Images, DICOM files, and longitudinal QA reports are processed locally in this browser and are never uploaded. Phantom templates and example scans are downloaded from pinned upstream commits on Hugging Face and GitHub, and optional SciPy relaxometry and calibration routines run locally in Pyodide loaded from jsDelivr.</p>

@@ -80,6 +80,25 @@
           "default": "all",
           "description": "DWI b-value shell filter ('all' or numeric b-value in s/mm^2)."
         },
+        "dwiSteps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "gradcheck",
+              "dwidenoise",
+              "mrgibbs",
+              "dwibiascorrect"
+            ],
+            "description": "DWI preprocessing step identifier."
+          },
+          "description": "Optional browser-native DWI preprocessing steps run before tensor fitting."
+        },
+        "coregisterT1ToDwi": {
+          "type": "boolean",
+          "default": false,
+          "description": "Rigidly coregister the structural reference to mean b0 with ANTs and export T1_in_DWI_space."
+        },
         "scanDate": {
           "type": "string",
           "description": "Optional ISO scan date (YYYY-MM-DD) recorded for longitudinal tracking."
@@ -92,7 +111,37 @@
           "minimum": 1,
           "maximum": 1
         },
+        "vial_overlay_dwi": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
         "warped_reference": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "template_scanner_space": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t1_in_dwi": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dwi_preproc": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "n4_bias_field": {
           "type": "neuro:volume",
           "mediaType": "application/gzip",
           "minimum": 0,
