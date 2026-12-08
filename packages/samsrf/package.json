@@ -17,6 +17,7 @@
     "./inputs": "./src/inputs.js",
     "./inspect": "./src/inspect.js",
     "./nifti": "./src/nifti.js",
+    "./bilateral": "./src/bilateral.js",
     "./wasm": "./wasm/samsrf_wasm.js",
     "./package.json": "./package.json"
   },

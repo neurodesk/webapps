@@ -91,7 +91,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
   compareMapEl.addEventListener("change", () => onCompareMapChange?.(compareMapEl.value));
   csvBtn.addEventListener("click", () => onDownloadCsv?.());
 
-  function render({ inspector, compareInspector, compareLabel, outName, vertex, r2Threshold, comparison, compareMap }) {
+  function render({ inspector, compareInspector, compareLabel, outName, vertex, r2Threshold, comparison, compareMap, nvertLh = null }) {
     if (!inspector) {
       vertexEl.value = "";
       vertexEl.disabled = true;
@@ -139,11 +139,16 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
     const unitTitle = isVolume ? "Voxel" : "Vertex";
     vertexLabelEl.innerHTML = `${unitTitle} <small>0-based</small>`;
     const r2Val = inspector.rawR2Name ? params.values[inspector.rawR2Name] : NaN;
+    const bilateralSide = !isVolume && Number.isInteger(nvertLh) && nvertLh > 0 && nvertLh < inspector.vertexCount
+      ? (vertex < nvertLh ? `LH #${vertex + 1}` : `RH #${vertex - nvertLh + 1}`)
+      : null;
     const leadParts = [
       outName,
       isVolume && params.ijk
         ? `Voxel ${vertex} (${params.ijk.join(", ")})`
-        : `Vertex ${vertex} (MATLAB #${params.matlabIndex})`,
+        : bilateralSide
+          ? `Vertex ${vertex} (${bilateralSide})`
+          : `Vertex ${vertex} (MATLAB #${params.matlabIndex})`,
     ];
     if (inspector.rawR2Name) leadParts.push(`R² = ${formatNumber(r2Val)}`);
     if (Number.isFinite(params.values.Polar)) leadParts.push(`Polar = ${formatNumber(params.values.Polar)}°`);
@@ -271,6 +276,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
     const rows = [
       [`${unitTitle} (0-based)`, String(vertex)],
       [isVolume ? "Linear index (MATLAB 1-based)" : "Vertex (MATLAB 1-based)", String(params.matlabIndex)],
+      ...(bilateralSide ? [["Hemisphere vertex (1-based)", bilateralSide]] : []),
       ...(params.ijk ? [["Voxel (i, j, k)", params.ijk.join(", ")]] : []),
       ...(params.mm ? [["World (mm)", params.mm.map((v) => Number(v.toFixed(2))).join(", ")]] : []),
       ["Analysed in ROI", params.analysed ? "Yes" : "No"],

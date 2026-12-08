@@ -3,7 +3,7 @@
 // the unified result structure used by both the viewer and the inspector.
 // Pure (no DOM) so it can be unit-tested under Node.
 import { unzipSync } from "fflate";
-import { hemisphereOf } from "@neurodesk/samsrf/inputs";
+import { splitMaps } from "@neurodesk/samsrf/bilateral";
 import {
   decompressNifti,
   exportConvention,
@@ -19,7 +19,7 @@ import {
   validateVolumeDescriptor,
   volumeDescriptor,
 } from "./engine.js";
-import { mapKind } from "./display.js";
+import { hemisphereOf, mapKind } from "./display.js";
 
 const OUTPUT_SUFFIXES = [
   "pol", "ecc", "r^2", "nr^2", "x0", "y0", "sigma", "fwhm", "beta", "baseline",
@@ -104,6 +104,42 @@ function suffixRowOf(name) {
     if (stem.endsWith(`_${suffix}`)) return SUFFIX_TO_ROW[suffix] ?? suffix;
   }
   return null;
+}
+
+function bilateralStemOfPrefix(prefix) {
+  const match = /^(lh|rh|bi)([._-])(.+)$/i.exec(prefix);
+  if (!match) return null;
+  return { side: match[1].toLowerCase(), sep: match[2], stem: match[3] };
+}
+
+function bilateralPrefixStem(prefixes) {
+  const parts = [...prefixes].map(bilateralStemOfPrefix);
+  if (parts.some((part) => !part)) return null;
+  const stems = new Set(parts.map((part) => part.stem.toLowerCase()));
+  if (stems.size !== 1) return null;
+  const sides = new Set(parts.map((part) => part.side));
+  if (sides.has("lh") && sides.has("rh")) return parts[0].stem;
+  if (sides.has("bi") && (sides.has("lh") || sides.has("rh"))) return parts[0].stem;
+  return null;
+}
+
+function validNvertLh(value, totalVertices = null) {
+  if (!Number.isInteger(value) || value <= 0) return null;
+  if (totalVertices !== null && value >= totalVertices) return null;
+  return value;
+}
+
+function stripBilateralRowPrefix(fileName, sharedStem) {
+  const base = stripMapExtension(fileName.split(/[\\/]/).pop()) ?? fileName.replace(/\.gii$/i, "");
+  const withoutSide = base.replace(/^(?:lh|rh|bi)[._-]/i, "");
+  if (sharedStem) {
+    const normStem = sharedStem.replaceAll(" ", "_").toLowerCase();
+    const normWithout = withoutSide.replaceAll(" ", "_").toLowerCase();
+    if (normWithout.startsWith(`${normStem}_`) && withoutSide.length > sharedStem.length + 1) {
+      return withoutSide.slice(sharedStem.length + 1);
+    }
+  }
+  return withoutSide;
 }
 
 async function sha256Hex(bytes) {
@@ -245,7 +281,10 @@ export async function loadSavedResultEntries(entries) {
   );
   if (provenance?.prefix) prefixes.add(provenance.prefix);
   const normalizedPrefixes = new Set([...prefixes].map((p) => p.replaceAll(" ", "_")));
-  if (normalizedPrefixes.size > 1) {
+  const losslessSide = losslessEntry ? hemisphereOf(losslessEntry.name) : null;
+  const allowBilateralPrefixes = !losslessEntry || losslessSide === "bi" || provenance?.options?.hemisphere === "bi";
+  const bilateralStem = normalizedPrefixes.size > 1 && allowBilateralPrefixes ? bilateralPrefixStem(normalizedPrefixes) : null;
+  if (normalizedPrefixes.size > 1 && !bilateralStem) {
     throw new Error(`Results mix multiple prefixes: ${[...prefixes].join(", ")}.`);
   }
 
@@ -269,6 +308,7 @@ export async function loadSavedResultEntries(entries) {
     ?? (losslessEntry && resultPrefixOf(losslessEntry.name))
     ?? (provenanceEntry && resultPrefixOf(provenanceEntry.name))
     ?? (modelEntry && resultPrefixOf(modelEntry.name))
+    ?? (bilateralStem ? `bi_${bilateralStem}` : null)
     ?? (mapEntries[0] && resultPrefixOf(mapEntries[0].name))
     ?? "samsrf_results";
   const convention = exportConvention(provenance?.exportConvention ?? model?.Export_Convention);
@@ -276,6 +316,7 @@ export async function loadSavedResultEntries(entries) {
   let merged;
   let mapsPrecision = "float64";
   let integrityVerified = null;
+  let nvertLh = validNvertLh(provenance?.options?.nvertLh ?? null);
   let provenanceVolume = null;
   if (provenance?.volume != null) {
     try {
@@ -341,23 +382,69 @@ export async function loadSavedResultEntries(entries) {
     const mapFiles = provenance?.mapFiles ?? {};
     const fileForRow = new Map(Object.entries(mapFiles));
     const existingByName = new Map(expanded.map((entry) => [entry.name, entry]));
+    if (!isVol && !nvertLh && giiEntries.length) {
+      const lhEntry = giiEntries.find((entry) => hemisphereOf(entry.name) === "lh");
+      const rhEntry = giiEntries.find((entry) => hemisphereOf(entry.name) === "rh");
+      if (lhEntry && rhEntry) {
+        const [lhGii, rhGii] = await Promise.all([readGifti(lhEntry.bytes), readGifti(rhEntry.bytes)]);
+        const lhCount = lhGii.arrays[0]?.data?.length ?? 0;
+        const rhCount = rhGii.arrays[0]?.data?.length ?? 0;
+        if (lhCount > 0 && rhCount > 0 && lhCount + rhCount === merged.maps.vertices) {
+          nvertLh = lhCount;
+        }
+      }
+    }
+    if (nvertLh !== null && nvertLh >= merged.maps.vertices) {
+      throw new Error(`Bilateral LH vertex count (${nvertLh}) must be smaller than total vertices (${merged.maps.vertices}).`);
+    }
     const synthesized = [];
-    const missingMapRows = [...maps.keys()].filter((name) => {
-      const fileName = fileForRow.get(name)
-        ?? (name === "Polar" ? `${outName}_pol.${ext}` : name === "Eccentricity" ? `${outName}_ecc.${ext}` : `${outName}_${name.toLowerCase()}.${ext}`.replaceAll(" ", "_"));
-      mapOf.set(fileName, name);
-      return !existingByName.has(fileName);
-    });
-    if (missingMapRows.length) {
-      const exported = isVol
-        ? await exportResultNiis(merged.maps, outName, volume, convention)
-        : await exportResultGiis(merged.maps, outName, convention);
-      for (const file of exported) {
-        if (!existingByName.has(file.name)) {
-          synthesized.push({ name: file.name, bytes: file.bytes });
-          if (!mapOf.has(file.name)) {
-            const inferredRow = suffixRowOf(file.name) ?? stripMapExtension(file.name);
-            if (inferredRow && maps.has(inferredRow)) mapOf.set(file.name, inferredRow);
+    if (!isVol && nvertLh) {
+      const stem = outName.replace(/^bi([._-])?/i, "");
+      const lhPrefix = `lh_${stem}`;
+      const rhPrefix = `rh_${stem}`;
+      const missingSplitRows = [...maps.keys()].filter((name) => {
+        const suffix = name === "Polar" ? "pol" : name === "Eccentricity" ? "ecc" : name.toLowerCase().replaceAll(" ", "_");
+        const legacyFile = fileForRow.get(name);
+        const lhName = fileForRow.get(`lh:${name}`) ?? (legacyFile && hemisphereOf(legacyFile) === "lh" ? legacyFile : `${lhPrefix}_${suffix}.gii`);
+        const rhName = fileForRow.get(`rh:${name}`) ?? (legacyFile && hemisphereOf(legacyFile) === "rh" ? legacyFile : `${rhPrefix}_${suffix}.gii`);
+        mapOf.set(lhName, name);
+        mapOf.set(rhName, name);
+        return !existingByName.has(lhName) || !existingByName.has(rhName);
+      });
+      if (missingSplitRows.length) {
+        const { lh, rh } = splitMaps(merged.maps, nvertLh);
+        const exported = [
+          ...(await exportResultGiis(lh, lhPrefix, convention)),
+          ...(await exportResultGiis(rh, rhPrefix, convention)),
+        ];
+        for (const file of exported) {
+          if (!existingByName.has(file.name)) {
+            synthesized.push({ name: file.name, bytes: file.bytes });
+            if (!mapOf.has(file.name)) {
+              const inferredRow = suffixRowOf(file.name) ?? stripBilateralRowPrefix(file.name, stem);
+              if (inferredRow && maps.has(inferredRow)) mapOf.set(file.name, inferredRow);
+            }
+          }
+        }
+      }
+    } else {
+      const missingMapRows = [...maps.keys()].filter((name) => {
+        const fileName = fileForRow.get(name)
+          ?? (name === "Polar" ? `${outName}_pol.${ext}` : name === "Eccentricity" ? `${outName}_ecc.${ext}` : `${outName}_${name.toLowerCase()}.${ext}`.replaceAll(" ", "_"));
+        mapOf.set(fileName, name);
+        return !existingByName.has(fileName);
+      });
+      if (missingMapRows.length) {
+        const exported = isVol
+          ? await exportResultNiis(merged.maps, outName, volume, convention)
+          : await exportResultGiis(merged.maps, outName, convention);
+        for (const file of exported) {
+          if (!existingByName.has(file.name)) {
+            synthesized.push({ name: file.name, bytes: file.bytes });
+            if (!mapOf.has(file.name)) {
+              const inferredRow = suffixRowOf(file.name) ?? stripMapExtension(file.name);
+              if (inferredRow && maps.has(inferredRow)) mapOf.set(file.name, inferredRow);
+            }
           }
         }
       }
@@ -412,24 +499,80 @@ export async function loadSavedResultEntries(entries) {
     }
   } else {
     mapsPrecision = "float32";
-    const fileToRow = new Map(Object.entries(provenance?.mapFiles ?? {}).map(([row, file]) => [file, row]));
+    const fileToRow = new Map(Object.entries(provenance?.mapFiles ?? {}).map(([row, file]) => [file, row.replace(/^(?:lh|rh):/, "")]));
+    const lhEntries = giiEntries.filter((entry) => hemisphereOf(entry.name) === "lh");
+    const rhEntries = giiEntries.filter((entry) => hemisphereOf(entry.name) === "rh");
+    const otherEntries = giiEntries.filter((entry) => {
+      const h = hemisphereOf(entry.name);
+      return h !== "lh" && h !== "rh";
+    });
     const parsedRows = [];
     let vertexCount = null;
-    for (const entry of giiEntries) {
-      const gii = await readGifti(entry.bytes);
-      if (gii.arrays.length !== 1 || !isScalarGiftiArray(gii.arrays[0])) {
-        throw new Error(`${entry.name}: expected a single 1D scalar map array (not a multi-volume functional run).`);
+    if (lhEntries.length && rhEntries.length) {
+      if (otherEntries.length) {
+        throw new Error(`Results mix split hemisphere GIfTIs with unsplit file ${otherEntries[0].name}.`);
       }
-      const values = gii.arrays[0].data;
-      if (vertexCount === null) vertexCount = values.length;
-      else if (values.length !== vertexCount) throw new Error(`${entry.name}: vertex count ${values.length} differs from ${vertexCount}.`);
-      const rowName = fileToRow.get(entry.name) ?? suffixRowOf(entry.name) ?? entry.name.replace(/\.gii$/i, "");
-      if (maps.has(rowName)) throw new Error(`Duplicate map row ${rowName} (${entry.name}).`);
-      maps.set(rowName, Float32Array.from(values));
-      mapOf.set(entry.name, rowName);
-      parsedRows.push({ name: rowName, data: values });
+      const readSide = async (sideEntries, sideLabel) => {
+        const byRow = new Map();
+        let sideCount = null;
+        for (const entry of sideEntries) {
+          const gii = await readGifti(entry.bytes);
+          if (gii.arrays.length !== 1 || !isScalarGiftiArray(gii.arrays[0])) {
+            throw new Error(`${entry.name}: expected a single 1D scalar map array (not a multi-volume functional run).`);
+          }
+          const values = gii.arrays[0].data;
+          if (sideCount === null) sideCount = values.length;
+          else if (values.length !== sideCount) throw new Error(`${entry.name}: ${sideLabel} vertex count ${values.length} differs from ${sideCount}.`);
+          const sharedStem = bilateralStem ?? outName.replace(/^bi[._-]?/i, "");
+          const rowName = fileToRow.get(entry.name) ?? suffixRowOf(entry.name) ?? stripBilateralRowPrefix(entry.name, sharedStem);
+          if (byRow.has(rowName)) throw new Error(`Duplicate ${sideLabel} map row ${rowName} (${entry.name}).`);
+          byRow.set(rowName, { entry, values });
+        }
+        return { byRow, sideCount };
+      };
+      const lh = await readSide(lhEntries, "LH");
+      const rh = await readSide(rhEntries, "RH");
+      for (const rowName of lh.byRow.keys()) {
+        if (!rh.byRow.has(rowName)) throw new Error(`Bilateral results are missing the RH ${rowName} GIfTI map.`);
+      }
+      for (const rowName of rh.byRow.keys()) {
+        if (!lh.byRow.has(rowName)) throw new Error(`Bilateral results are missing the LH ${rowName} GIfTI map.`);
+      }
+      if (nvertLh !== null && nvertLh !== lh.sideCount) {
+        throw new Error(`Provenance LH vertex count (${nvertLh}) does not match LH GIfTI vertex count (${lh.sideCount}).`);
+      }
+      nvertLh = lh.sideCount;
+      vertexCount = lh.sideCount + rh.sideCount;
+      for (const [rowName, lhItem] of lh.byRow.entries()) {
+        const rhItem = rh.byRow.get(rowName);
+        const combined = new Float32Array(vertexCount);
+        combined.set(lhItem.values, 0);
+        combined.set(rhItem.values, lh.sideCount);
+        maps.set(rowName, combined);
+        mapOf.set(lhItem.entry.name, rowName);
+        mapOf.set(rhItem.entry.name, rowName);
+        parsedRows.push({ name: rowName, data: combined });
+      }
+    } else {
+      for (const entry of giiEntries) {
+        const gii = await readGifti(entry.bytes);
+        if (gii.arrays.length !== 1 || !isScalarGiftiArray(gii.arrays[0])) {
+          throw new Error(`${entry.name}: expected a single 1D scalar map array (not a multi-volume functional run).`);
+        }
+        const values = gii.arrays[0].data;
+        if (vertexCount === null) vertexCount = values.length;
+        else if (values.length !== vertexCount) throw new Error(`${entry.name}: vertex count ${values.length} differs from ${vertexCount}.`);
+        const rowName = fileToRow.get(entry.name) ?? suffixRowOf(entry.name) ?? entry.name.replace(/\.gii$/i, "");
+        if (maps.has(rowName)) throw new Error(`Duplicate map row ${rowName} (${entry.name}).`);
+        maps.set(rowName, Float32Array.from(values));
+        mapOf.set(entry.name, rowName);
+        parsedRows.push({ name: rowName, data: values });
+      }
     }
     if (!parsedRows.length) throw new Error("GIfTI results must include at least one scalar map.");
+    if (nvertLh !== null && nvertLh >= vertexCount) {
+      throw new Error(`Bilateral LH vertex count (${nvertLh}) must be smaller than total vertices (${vertexCount}).`);
+    }
     const flat = new Float64Array(parsedRows.length * vertexCount);
     parsedRows.forEach((row, index) => flat.set(row.data, index * vertexCount));
     merged = {
@@ -454,7 +597,9 @@ export async function loadSavedResultEntries(entries) {
   }
 
   const space = volume || provenance?.space === "volume" || niiEntries.length || /^vol_/i.test(outName) ? "volume" : "surface";
-  const hemisphere = space === "volume" ? "vol" : (provenance?.options?.hemisphere ?? hemisphereOf(outName));
+  const hemisphere = space === "volume"
+    ? "vol"
+    : (nvertLh ? "bi" : (provenance?.options?.hemisphere ?? hemisphereOf(outName) ?? "srf"));
   const analysis = provenance?.analysis ?? inferAnalysis(model, merged.maps.values, merged, outName);
   const r2 = [...maps.keys()].find((name) => mapKind(name) === "r2") ?? null;
   return {
@@ -463,6 +608,7 @@ export async function loadSavedResultEntries(entries) {
     volume,
     outName,
     hemisphere,
+    nvertLh: validNvertLh(nvertLh, merged.maps.vertices),
     model,
     provenance,
     exportConvention: convention,

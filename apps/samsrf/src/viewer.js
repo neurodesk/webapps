@@ -4,11 +4,15 @@
 //   crosshair picking converted through the inverse native affine so LAS/oblique volumes map accurately.
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { readFreeSurferCurv, writeMz3, writeMz3Scalars } from "@neurodesk/webapp-components/file-io/mesh";
+import { hemisphereOf as fileHemisphere } from "@neurodesk/samsrf/inputs";
 import { POLAR_COLORMAP, POLAR_COLORMAP_POINTS, cameraFor } from "./display.js";
 import {
+  combineMeshes,
+  combineScalars,
   indexToVoxel,
   invertAffine,
   mmToVoxel,
+  nvertLhFromFaces,
   readSurfaceMesh,
   voxelToIndex,
   voxelToMm,
@@ -28,10 +32,19 @@ const VOLUME_SLICE_TYPES = Object.freeze({
   render: SLICE_TYPE.RENDER,
 });
 
-async function curvatureLayer(file) {
+function shadeCurvature(curvature) {
+  return curvature.map((value) => 1.5 - Math.max(-CURVATURE_RANGE, Math.min(CURVATURE_RANGE, value)) / (2 * CURVATURE_RANGE));
+}
+
+async function curvatureLayer(file, partnerFile = null, { nvertLh = null, nvertRh = null } = {}) {
+  if (partnerFile || (nvertLh !== null && nvertRh !== null)) {
+    const lhCurv = file ? readFreeSurferCurv(new Uint8Array(await file.arrayBuffer())) : new Float32Array(nvertLh);
+    const rhCurv = partnerFile ? readFreeSurferCurv(new Uint8Array(await partnerFile.arrayBuffer())) : new Float32Array(nvertRh);
+    const combined = combineScalars(lhCurv, rhCurv, { expectedLh: nvertLh, expectedRh: nvertRh, label: "Curvature" });
+    return new File([writeMz3Scalars(shadeCurvature(combined))], `${file?.name ?? partnerFile.name}.bi.mz3`);
+  }
   const curvature = readFreeSurferCurv(new Uint8Array(await file.arrayBuffer()));
-  const shade = curvature.map((value) => 1.5 - Math.max(-CURVATURE_RANGE, Math.min(CURVATURE_RANGE, value)) / (2 * CURVATURE_RANGE));
-  return new File([writeMz3Scalars(shade)], `${file.name}.mz3`);
+  return new File([writeMz3Scalars(shadeCurvature(curvature))], `${file.name}.mz3`);
 }
 
 /**
@@ -102,9 +115,33 @@ export function mmToFlatVoxel(mm, volumeDesc, invAffine = volumeDesc?.affine ? i
 
 // NiiVue's FreeSurfer reader needs the optional tags after the faces, which MATLAB's
 // write_surf leaves out, so every surface is read by the engine and drawn from mz3.
-async function meshFile(file) {
+async function meshFile(file, partnerFile = null, role = "mesh") {
+  if (partnerFile) {
+    const [lh, rh] = await Promise.all([
+      readSurfaceMesh({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }),
+      readSurfaceMesh({ name: partnerFile.name, bytes: new Uint8Array(await partnerFile.arrayBuffer()) }),
+    ]);
+    const combined = combineMeshes(lh, rh, role);
+    return {
+      url: new File([writeMz3(combined.vertices, combined.faces)], `${file.name}+${partnerFile.name}.mz3`),
+      vertices: combined.vertices,
+      faces: combined.faces,
+      nvertLh: combined.nvertLh,
+      nvertRh: combined.nvertRh,
+      bilateral: true,
+    };
+  }
   const { vertices, faces } = await readSurfaceMesh({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
-  return { url: new File([writeMz3(vertices, faces)], `${file.name}.mz3`), vertices, faces };
+  const isBi = fileHemisphere(file.name) === "bi";
+  const nvertLh = isBi ? nvertLhFromFaces(faces, vertices.length / 3) : null;
+  return {
+    url: new File([writeMz3(vertices, faces)], `${file.name}.mz3`),
+    vertices,
+    faces,
+    nvertLh,
+    nvertRh: nvertLh !== null ? vertices.length / 3 - nvertLh : null,
+    bilateral: isBi,
+  };
 }
 
 export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] })) {
@@ -116,6 +153,9 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
     nv.addColormap(POLAR_COLORMAP, POLAR_COLORMAP_POINTS);
   });
   let surface = null;
+  let partnerSurface = null;
+  let surfaceNvertLh = null;
+  let surfaceBilateral = false;
   let meshData = null;
   let mapLayer = -1;
   let hasMap = false;
@@ -124,6 +164,12 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
   let invAffine = null;
   let hasVolumeOverlay = false;
   let suppressLocationPick = false;
+
+  function ensureColormap(name, cmapPoints) {
+    if (!cmapPoints || typeof nv.addColormap !== "function") return name;
+    const canonical = nv.addColormap(name, cmapPoints);
+    return typeof canonical === "string" && canonical ? canonical : name;
+  }
 
   // NiiVue's mesh/volume calls await file reads and GPU uploads, and calls that overlap act on each
   // other's scene, so each change of the scene starts when the one before it has finished.
@@ -215,6 +261,15 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
     get surfaceFile() {
       return committedSceneCall === sceneCalls ? surface : null;
     },
+    get partnerSurfaceFile() {
+      return committedSceneCall === sceneCalls ? partnerSurface : null;
+    },
+    get nvertLh() {
+      return committedSceneCall === sceneCalls ? surfaceNvertLh : null;
+    },
+    get isBilateral() {
+      return committedSceneCall === sceneCalls && surfaceBilateral;
+    },
     get volumeDescriptor() {
       return committedSceneCall === sceneCalls ? volumeDesc : null;
     },
@@ -230,17 +285,25 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
     },
     pickVertex,
     /**
-     * Show a surface, shaded by curvature when a curv file is given, or none for null. Drops any
-     * map or volume. A replaced load resolves false without becoming the shown surface or reporting an error.
+     * Show a single or paired bilateral surface, shaded by curvature when given, or none for null.
+     * Drops any map or volume. A replaced load resolves false without mutating state or throwing.
      */
-    async showSurface(mesh, curvature) {
+    async showSurface(mesh, curvature, { partnerMesh = null, partnerCurvature = null, role = "mesh" } = {}) {
       const call = ++sceneCalls;
       const replaced = () => call !== sceneCalls;
       // Files are read outside the queue, so a slow read cannot hold up the scene that replaces it.
-      const files = await Promise.all([mesh && meshFile(mesh), mesh && curvature && curvatureLayer(curvature)]).then(
-        (urls) => ({ urls }),
-        (error) => ({ error }),
-      );
+      const files = await (async () => {
+        if (!mesh) return { urls: [null, null] };
+        const built = await meshFile(mesh, partnerMesh, role);
+        const hasAnyCurv = Boolean(curvature || partnerCurvature);
+        const curvUrl = hasAnyCurv
+          ? await curvatureLayer(curvature, partnerCurvature, {
+            nvertLh: partnerMesh ? built.nvertLh : null,
+            nvertRh: partnerMesh ? built.nvertRh : null,
+          })
+          : null;
+        return { urls: [built, curvUrl] };
+      })().catch((error) => ({ error }));
       if (replaced()) return false;
       return change(async () => {
         if (replaced()) return false;
@@ -250,6 +313,9 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
         hasVolumeOverlay = false;
         await nv.removeAllMeshes();
         surface = null;
+        partnerSurface = null;
+        surfaceNvertLh = null;
+        surfaceBilateral = false;
         meshData = null;
         mapLayer = -1;
         hasMap = false;
@@ -262,15 +328,19 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
           return true;
         }
         const [meshBuilt, curvatureUrl] = files.urls;
-        await nv.addMesh({ url: meshBuilt.url, name: mesh.name, color: [0.7, 0.7, 0.7, 1] });
+        const meshName = partnerMesh ? `${mesh.name}+${partnerMesh.name}` : mesh.name;
+        await nv.addMesh({ url: meshBuilt.url, name: meshName, color: [0.7, 0.7, 0.7, 1] });
         // NiiVue logs a mesh it cannot load and resolves without adding it.
         if (!nv.meshes[0]?.positions?.length) {
           await nv.removeAllMeshes();
-          throw new Error(`${mesh.name}: the viewer could not draw this surface.`);
+          throw new Error(`${meshName}: the viewer could not draw this surface.`);
         }
-        if (curvatureUrl) await nv.addMeshLayer(0, { url: curvatureUrl, name: curvature.name, ...CURVATURE });
+        if (curvatureUrl) await nv.addMeshLayer(0, { url: curvatureUrl, name: curvature?.name ?? partnerCurvature?.name ?? "curv", ...CURVATURE });
         if (replaced()) return false;
         surface = mesh;
+        partnerSurface = partnerMesh;
+        surfaceNvertLh = meshBuilt.nvertLh;
+        surfaceBilateral = meshBuilt.bilateral;
         committedSceneCall = call;
         meshData = { vertices: meshBuilt.vertices, faces: meshBuilt.faces };
         mapLayer = curvatureUrl ? 1 : 0;
@@ -291,6 +361,9 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
         if (replaced()) return false;
         await nv.removeAllMeshes();
         surface = null;
+        partnerSurface = null;
+        surfaceNvertLh = null;
+        surfaceBilateral = false;
         meshData = null;
         mapLayer = -1;
         hasMap = false;
@@ -322,9 +395,10 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
         throw error;
       });
     },
-    /** Draw an encoded map (display.js encodeOverlay) on the surface or volume, or remove it with null. */
-    showMap(encoded, colormap, opacity = 1) {
+    /** Draw an encoded map (display.js encodeOverlay/encodePolarOverlay) on the surface or volume, or remove it with null. */
+    showMap(encoded, colormap, opacity = 1, cmapPoints = null) {
       return change(async () => {
+        const resolvedCmap = encoded ? ensureColormap(colormap, cmapPoints) : colormap;
         if (volumeDesc && committedSceneCall === sceneCalls) {
           if (hasVolumeOverlay && nv.volumes?.length > 1 && typeof nv.removeVolume === "function") {
             await nv.removeVolume(1);
@@ -342,7 +416,7 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
             await nv.addVolume({
               url,
               name: "map.nii",
-              colormap,
+              colormap: resolvedCmap,
               calMin: 1,
               calMax: 2,
               colormapType: 0,
@@ -369,10 +443,11 @@ export function createSurfaceViewer(canvasId, nv = new NiiVue({ isDragDropEnable
         }
         if (!encoded) return;
         if (encoded.length !== nv.meshes[0].positions.length / 3) {
-          throw new Error(`The maps have ${encoded.length} vertices but ${surface.name} has ${nv.meshes[0].positions.length / 3}.`);
+          const meshName = partnerSurface ? `${surface.name}+${partnerSurface.name}` : surface.name;
+          throw new Error(`The maps have ${encoded.length} vertices but ${meshName} has ${nv.meshes[0].positions.length / 3}.`);
         }
         const url = new File([writeMz3Scalars(encoded)], "map.mz3");
-        await nv.addMeshLayer(0, { url, name: "map", colormap, calMin: 1, calMax: 2, colormapType: 0, isTransparentBelowCalMin: true, opacity, isColorbarVisible: false });
+        await nv.addMeshLayer(0, { url, name: "map", colormap: resolvedCmap, calMin: 1, calMax: 2, colormapType: 0, isTransparentBelowCalMin: true, opacity, isColorbarVisible: false });
         hasMap = true;
       });
     },

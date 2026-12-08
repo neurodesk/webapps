@@ -46,6 +46,17 @@ export {
   writeFloat32Nifti,
 } from './nifti.js';
 export { createInspector, formatTimecourseCsv } from './inspect.js';
+export {
+  BILATERAL_X_SHIFTS,
+  combineLabels,
+  combineMeshes,
+  combinePreprocessed,
+  combineScalars,
+  hemisphereStem,
+  nvertLhFromFaces,
+  pairHemisphereRuns,
+  splitMaps,
+} from './bilateral.js';
 
 export function init(input) {
   return wasmInit(input === undefined ? undefined : { module_or_path: input });
