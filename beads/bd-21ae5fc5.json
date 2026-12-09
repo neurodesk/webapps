@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "bd-21ae5fc5",
-  "revision": 3,
-  "stateRevision": 3,
+  "revision": 4,
+  "stateRevision": 4,
   "title": "Unused re-export shim apps/histo2mri/src/core/nmi.js",
   "summary": "apps/histo2mri/src/core/nmi.js only re-exports `@neurodesk/histo2mri`/core/nmi. No file in the app imports it; the only match for \"core/nmi\" is the file itself. Safe to delete after confirming no external path consumers.",
   "kind": "maintenance",
@@ -45,13 +45,18 @@
       "at": "2026-12-09T11:16:40.068Z",
       "actor": "ubuntu",
       "note": "Closed: Removed unused apps/histo2mri/src/core/nmi.js re-export shim and resolved its unused-code baseline entry"
+    },
+    {
+      "at": "2026-12-09T11:18:10.914Z",
+      "actor": "ubuntu",
+      "note": "Closed: Removed unused apps/histo2mri/src/core/nmi.js re-export shim and its config/unused-code-baseline.json entry in PR #1047."
     }
   ],
   "createdAt": "2026-12-01T04:04:33.452Z",
-  "updatedAt": "2026-12-09T11:16:40.068Z",
-  "stateUpdatedAt": "2026-12-09T11:16:40.068Z",
+  "updatedAt": "2026-12-09T11:18:10.914Z",
+  "stateUpdatedAt": "2026-12-09T11:18:10.914Z",
   "lastSeenAt": "2026-12-01T04:04:33.452Z",
-  "closedAt": "2026-12-09T11:16:40.068Z",
+  "closedAt": "2026-12-09T11:18:10.914Z",
   "reopenedAt": null,
-  "closeReason": "Removed unused apps/histo2mri/src/core/nmi.js re-export shim and resolved its unused-code baseline entry"
+  "closeReason": "Removed unused apps/histo2mri/src/core/nmi.js re-export shim and its config/unused-code-baseline.json entry in PR #1047."
 }
