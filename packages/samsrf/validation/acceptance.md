@@ -413,8 +413,9 @@ holds the web engine against the pinned source recording (run 42928350417), map
 by map, in both precisions. This is interim evidence against **source** MATLAB
 and does not establish compiled-image parity. The comparison applies no
 tolerance. CI holds the committed module's default (`current`) to the outcome
-frozen in `matlab/web-cli-outcome.json` against the recording's AMD host: 20 of
-24 runs and 163 of 168 maps are exact (up from 18 and 157 after #874). The
+frozen in `matlab/web-cli-outcome.json` against the recording's AMD host: 21 of
+24 runs and 170 of 175 maps are exact (up from 20 and 163 once single RC 2D
+fits were enabled, and from 18 and 157 after #874). The
 other references are in [Current state after #895](#current-state-after-895).
 What still differs under the default (matlab/README "Double detrend and z-score"
 lists the causes found so far):
@@ -423,7 +424,7 @@ lists the causes found so far):
 | --- | --- | --- |
 | Double CF hull: y0 differs in `Srf.Data` at 7 and 5 vertices (centroids, down from 16 and 12 after #902); the float32 GIfTIs are exact | `cf_hull_lh_double`, `cf_hull_smooth_global_lh_double` | #732 |
 | Double global regression by normal equations (the default only): R² (up to 147 ULP), Beta and Suppression of the smoothed, globally corrected CF run at 8 to 13 vertices; `matlab-amd` makes them exact | `cf_hull_smooth_global_lh_double` | #897 |
-| Public refusals: single RC Gaussian, single CF Gaussian | 2 runs | #729 |
+| Public refusal: single CF Gaussian (`Fit_pRF = 1`) | 1 run | #729 |
 
 On the Intel host no run is exact and 63 of 168 maps are by default (matlab/README
 "Double detrend and z-score"); under `matlab-intel` 10 of its 12 double runs

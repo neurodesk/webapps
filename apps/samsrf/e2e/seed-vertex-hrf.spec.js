@@ -126,10 +126,17 @@ test("Gaussian prefit seeds DoG via Use last results and records provenance", as
   await expect(page.locator('[data-seed-number="Delta"]')).toHaveValue("0.5");
   await expect(page.locator("#runButton")).toBeEnabled();
 
-  // Clearing Delta to unset still blocks Run clearly, and restoring 0.5 re-enables it.
+  // Clearing Delta to unset blocks Run and survives editing TR (never resurrects auto 0.5).
   await page.locator('[data-seed-select="Delta"]').selectOption("unset:");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#runHint")).toContainText("seed values for Delta");
+  await page.locator("#tr").fill("2");
+  await page.locator("#tr").dispatchEvent("change");
+  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("unset:");
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await page.locator("#tr").fill("1");
+  await page.locator("#tr").dispatchEvent("change");
+  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("unset:");
   await page.locator('[data-seed-select="Delta"]').selectOption("constant:");
   await page.locator('[data-seed-number="Delta"]').fill("0.5");
   await expect(page.locator("#runButton")).toBeEnabled();

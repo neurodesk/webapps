@@ -40,8 +40,8 @@ never depends on the machine running the analysis.
 These are arithmetic references, not a promise of universal MATLAB parity.
 The recorded AMD and Intel MATLAB builds disagree for identical inputs. Intel
 requires at least two volumes, and supports both `nonnegative` and `samsrf` CSS
-conventions as well as single precision (except the universal single RC 2D and
-single CF Gaussian refusals). Unsupported choices are refused, not silently
+conventions as well as single precision (except the universal single CF
+Gaussian refusal). Unsupported choices are refused, not silently
 routed to AMD. Twelve CF hull `y0` values (1 ULP, float32 GIfTIs exact) and
 mixed complex-single dot on Intel (`prf_css_lh_single` complex vertices) remain
 open. The recorded QR evidence covers finite two-column designs; other
