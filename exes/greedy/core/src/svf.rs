@@ -3,7 +3,7 @@ use crate::nmi::{
     check_mask_grid, corner_gradient, histogram_sample, joint_histogram, mask_bins, masked_pyramid,
     score_gradient_from_histogram,
 };
-use crate::par::for_each_z;
+use crate::par::{for_each_z, map_z};
 use crate::reslice::trilinear_scalar;
 use crate::{
     Channel, Error, Grid, NiftiImage, Result, VectorField, bin_image, build_pyramid, grids_match,
@@ -254,68 +254,498 @@ fn lps_to_voxel(field: &VectorField) -> Result<VectorField> {
     })
 }
 
-/// Computes the inverse of a saved physical-LPS displacement field using
-/// damped fixed-point iteration in voxel space (`v_{k+1}(x) = -u(x + v_k(x))`).
-/// Triggers relaxation whenever the step residual stalls or grows so 2-cycle
-/// oscillations (e.g. uniform linear expansion `u(x) = x - c`) converge cleanly.
-pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField> {
-    let forward = lps_to_voxel(field)?;
-    let dims = forward.grid.dims;
-    let mut inverse = VectorField {
-        grid: forward.grid.clone(),
-        data: forward.data.iter().map(|v| [-v[0], -v[1], -v[2]]).collect(),
-    };
-    let mut next = vec![[0.0_f32; 3]; inverse.data.len()];
-    let mut previous_residual = f64::INFINITY;
-    let mut relaxation = 1.0_f32;
-    let steps = iterations.max(1);
-    for _ in 0..steps {
-        for_each_z(&mut next, dims[2], |z, slab| {
-            for (row, y) in slab.chunks_exact_mut(dims[0]).zip(0..dims[1]) {
-                let line = dims[0] * (y + dims[1] * z);
-                for (x, out) in row.iter_mut().enumerate() {
-                    let v = inverse.data[line + x];
-                    let u = sample_voxel(
-                        &forward,
-                        [
-                            x as f64 + v[0] as f64,
-                            y as f64 + v[1] as f64,
-                            z as f64 + v[2] as f64,
-                        ],
-                    );
-                    *out = [-u[0], -u[1], -u[2]];
+/// Clamped-to-edge trilinear value and exact 3×3 Jacobian `du[component][axis]`
+/// of `field` at voxel coordinates. Inside `[0, dims - 1]` this matches
+/// `sample_voxel` identically; outside the grid it extends boundary values
+/// constantly with zero normal derivative so diffeomorphisms with large border
+/// displacements (e.g. rotations) do not hit a zero-padding cliff.
+fn sample_voxel_clamped_with_jacobian(
+    field: &VectorField,
+    voxel: [f64; 3],
+) -> ([f64; 3], [[f64; 3]; 3]) {
+    let dims = field.grid.dims;
+    let mut base = [0_usize; 3];
+    let mut fraction = [0.0_f64; 3];
+    let mut clamped = [false; 3];
+    for axis in 0..3 {
+        if dims[axis] <= 1 {
+            base[axis] = 0;
+            fraction[axis] = 0.0;
+            clamped[axis] = true;
+        } else {
+            let max_coord = (dims[axis] - 1) as f64;
+            if voxel[axis] < 0.0 {
+                base[axis] = 0;
+                fraction[axis] = 0.0;
+                clamped[axis] = true;
+            } else if voxel[axis] > max_coord {
+                base[axis] = dims[axis] - 2;
+                fraction[axis] = 1.0;
+                clamped[axis] = true;
+            } else if voxel[axis] == max_coord {
+                base[axis] = dims[axis] - 2;
+                fraction[axis] = 1.0;
+            } else {
+                let floor = voxel[axis].floor();
+                base[axis] = floor as usize;
+                fraction[axis] = voxel[axis] - floor;
+            }
+        }
+    }
+    let mut value = [0.0_f64; 3];
+    let mut jacobian = [[0.0_f64; 3]; 3];
+    let step_x = usize::from(dims[0] > 1);
+    let step_y = usize::from(dims[1] > 1);
+    let step_z = usize::from(dims[2] > 1);
+    for dz in 0..2_usize {
+        let wz = if dz == 1 {
+            fraction[2]
+        } else {
+            1.0 - fraction[2]
+        };
+        let sz = if clamped[2] {
+            0.0
+        } else if dz == 1 {
+            1.0
+        } else {
+            -1.0
+        };
+        let z = base[2] + dz * step_z;
+        for dy in 0..2_usize {
+            let wy = if dy == 1 {
+                fraction[1]
+            } else {
+                1.0 - fraction[1]
+            };
+            let sy = if clamped[1] {
+                0.0
+            } else if dy == 1 {
+                1.0
+            } else {
+                -1.0
+            };
+            let y = base[1] + dy * step_y;
+            for dx in 0..2_usize {
+                let wx = if dx == 1 {
+                    fraction[0]
+                } else {
+                    1.0 - fraction[0]
+                };
+                let sx = if clamped[0] {
+                    0.0
+                } else if dx == 1 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let x = base[0] + dx * step_x;
+                let sample = field.data[x + dims[0] * (y + dims[1] * z)];
+                let w = wx * wy * wz;
+                let gx = sx * wy * wz;
+                let gy = wx * sy * wz;
+                let gz = wx * wy * sz;
+                for c in 0..3 {
+                    let s = sample[c] as f64;
+                    value[c] += s * w;
+                    jacobian[c][0] += s * gx;
+                    jacobian[c][1] += s * gy;
+                    jacobian[c][2] += s * gz;
                 }
             }
-        });
-        let residual = inverse
-            .data
-            .iter()
-            .zip(&next)
-            .map(|(old, candidate)| {
-                let dx = (candidate[0] - old[0]) as f64;
-                let dy = (candidate[1] - old[1]) as f64;
-                let dz = (candidate[2] - old[2]) as f64;
-                (dx * dx + dy * dy + dz * dz).sqrt()
-            })
-            .fold(0.0_f64, f64::max);
-        if residual < 1e-5 {
-            std::mem::swap(&mut inverse.data, &mut next);
+        }
+    }
+    (value, jacobian)
+}
+
+fn cell_jacobian_det(corners: &[[[[f64; 3]; 2]; 2]; 2], f: [f64; 3]) -> f64 {
+    let mut du = [[0.0_f64; 3]; 3];
+    for (dz, z_plane) in corners.iter().enumerate() {
+        let wz = if dz == 1 { f[2] } else { 1.0 - f[2] };
+        let sz = if dz == 1 { 1.0 } else { -1.0 };
+        for (dy, y_row) in z_plane.iter().enumerate() {
+            let wy = if dy == 1 { f[1] } else { 1.0 - f[1] };
+            let sy = if dy == 1 { 1.0 } else { -1.0 };
+            for (dx, &sample) in y_row.iter().enumerate() {
+                let wx = if dx == 1 { f[0] } else { 1.0 - f[0] };
+                let sx = if dx == 1 { 1.0 } else { -1.0 };
+                let gx = sx * wy * wz;
+                let gy = wx * sy * wz;
+                let gz = wx * wy * sz;
+                for c in 0..3 {
+                    du[c][0] += sample[c] * gx;
+                    du[c][1] += sample[c] * gy;
+                    du[c][2] += sample[c] * gz;
+                }
+            }
+        }
+    }
+    let j = [
+        [1.0 + du[0][0], du[0][1], du[0][2]],
+        [du[1][0], 1.0 + du[1][1], du[1][2]],
+        [du[2][0], du[2][1], 1.0 + du[2][2]],
+    ];
+    j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1])
+        - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0])
+        + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0])
+}
+
+type Bezier222 = [[[f64; 3]; 3]; 3];
+
+fn eval_bezier_center(b: &Bezier222) -> f64 {
+    const W: [f64; 3] = [0.25, 0.5, 0.25];
+    let mut sum = 0.0;
+    for (iz, z_plane) in b.iter().enumerate() {
+        for (iy, y_row) in z_plane.iter().enumerate() {
+            for (ix, &val) in y_row.iter().enumerate() {
+                sum += W[iz] * W[iy] * W[ix] * val;
+            }
+        }
+    }
+    sum
+}
+
+fn split_bezier_axis(b: &Bezier222, axis: usize) -> (Bezier222, Bezier222) {
+    let mut left = [[[0.0; 3]; 3]; 3];
+    let mut right = [[[0.0; 3]; 3]; 3];
+    for a in 0..3 {
+        for c in 0..3 {
+            let [b0, b1, b2] = match axis {
+                0 => [b[a][c][0], b[a][c][1], b[a][c][2]],
+                1 => [b[a][0][c], b[a][1][c], b[a][2][c]],
+                _ => [b[0][a][c], b[1][a][c], b[2][a][c]],
+            };
+            let m01 = 0.5 * (b0 + b1);
+            let m12 = 0.5 * (b1 + b2);
+            let mid = 0.5 * (m01 + m12);
+            match axis {
+                0 => {
+                    left[a][c] = [b0, m01, mid];
+                    right[a][c] = [mid, m12, b2];
+                }
+                1 => {
+                    left[a][0][c] = b0;
+                    left[a][1][c] = m01;
+                    left[a][2][c] = mid;
+                    right[a][0][c] = mid;
+                    right[a][1][c] = m12;
+                    right[a][2][c] = b2;
+                }
+                _ => {
+                    left[0][a][c] = b0;
+                    left[1][a][c] = m01;
+                    left[2][a][c] = mid;
+                    right[0][a][c] = mid;
+                    right[1][a][c] = m12;
+                    right[2][a][c] = b2;
+                }
+            }
+        }
+    }
+    (left, right)
+}
+
+#[allow(clippy::needless_range_loop)]
+fn sharpest_axis(b: &Bezier222) -> usize {
+    let mut curv = [0.0_f64; 3];
+    for a in 0..3 {
+        for c in 0..3 {
+            curv[0] = curv[0].max((b[a][c][0] - 2.0 * b[a][c][1] + b[a][c][2]).abs());
+            curv[1] = curv[1].max((b[a][0][c] - 2.0 * b[a][1][c] + b[a][2][c]).abs());
+            curv[2] = curv[2].max((b[0][a][c] - 2.0 * b[1][a][c] + b[2][a][c]).abs());
+        }
+    }
+    if curv[0] >= curv[1] && curv[0] >= curv[2] {
+        0
+    } else if curv[1] >= curv[2] {
+        1
+    } else {
+        2
+    }
+}
+
+/// Certifies that the degree-(2,2,2) Bernstein polynomial `b` is strictly
+/// positive on `[0, 1]^3`, returning `Some(value <= 0)` if a non-positive
+/// value or uncertified near-zero fold is found.
+fn find_nonpositive_bezier(b: &Bezier222, depth: usize) -> Option<f64> {
+    for &iz in &[0, 2] {
+        for &iy in &[0, 2] {
+            for &ix in &[0, 2] {
+                let v = b[iz][iy][ix];
+                if !v.is_finite() || v <= 0.0 {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    let center = eval_bezier_center(b);
+    if !center.is_finite() || center <= 0.0 {
+        return Some(center);
+    }
+    let mut min_ctrl = f64::INFINITY;
+    for z_plane in b {
+        for y_row in z_plane {
+            for &val in y_row {
+                if !val.is_finite() {
+                    return Some(val);
+                }
+                min_ctrl = min_ctrl.min(val);
+            }
+        }
+    }
+    if min_ctrl > 0.0 {
+        return None;
+    }
+    if depth == 0 {
+        return Some(min_ctrl);
+    }
+    let axis = sharpest_axis(b);
+    let (left, right) = split_bezier_axis(b, axis);
+    find_nonpositive_bezier(&left, depth - 1).or_else(|| find_nonpositive_bezier(&right, depth - 1))
+}
+
+#[allow(clippy::needless_range_loop)]
+fn cell_fold_det(corners: &[[[[f64; 3]; 2]; 2]; 2]) -> Option<f64> {
+    const COORDS: [f64; 3] = [0.0, 0.5, 1.0];
+    let mut b: Bezier222 = [[[0.0; 3]; 3]; 3];
+    for (iz, &fz) in COORDS.iter().enumerate() {
+        for (iy, &fy) in COORDS.iter().enumerate() {
+            for (ix, &fx) in COORDS.iter().enumerate() {
+                let det = cell_jacobian_det(corners, [fx, fy, fz]);
+                if !det.is_finite() || det <= 0.0 {
+                    return Some(det);
+                }
+                b[iz][iy][ix] = det;
+            }
+        }
+    }
+    // Convert (0, 0.5, 1)^3 nodal samples of the degree-(2,2,2) determinant
+    // polynomial into its exact tensor-product Bernstein control points.
+    for z_plane in &mut b {
+        for y_row in z_plane {
+            y_row[1] = 2.0 * y_row[1] - 0.5 * (y_row[0] + y_row[2]);
+        }
+    }
+    for z_plane in &mut b {
+        for ix in 0..3 {
+            z_plane[1][ix] = 2.0 * z_plane[1][ix] - 0.5 * (z_plane[0][ix] + z_plane[2][ix]);
+        }
+    }
+    for iy in 0..3 {
+        for ix in 0..3 {
+            b[1][iy][ix] = 2.0 * b[1][iy][ix] - 0.5 * (b[0][iy][ix] + b[2][iy][ix]);
+        }
+    }
+    find_nonpositive_bezier(&b, 18)
+}
+
+/// Certifies that `det(I + Du) > 0` throughout every trilinear cell `[0, 1]^3`
+/// using the exact degree-(2,2,2) Bernstein representation of the Jacobian
+/// determinant with adaptive de Casteljau subdivision.
+fn check_invertible(forward: &VectorField) -> Result<()> {
+    let dims = forward.grid.dims;
+    if dims.iter().any(|&d| d < 2) {
+        return Ok(());
+    }
+    let slab_errors = map_z(dims[2] - 1, |z| {
+        for y in 0..dims[1] - 1 {
+            for x in 0..dims[0] - 1 {
+                let mut corners = [[[[0.0_f64; 3]; 2]; 2]; 2];
+                for (dz, z_plane) in corners.iter_mut().enumerate() {
+                    for (dy, y_row) in z_plane.iter_mut().enumerate() {
+                        for (dx, slot) in y_row.iter_mut().enumerate() {
+                            let s =
+                                forward.data[(x + dx) + dims[0] * ((y + dy) + dims[1] * (z + dz))];
+                            *slot = [s[0] as f64, s[1] as f64, s[2] as f64];
+                        }
+                    }
+                }
+                if let Some(det) = cell_fold_det(&corners) {
+                    return Some((x, y, z, det));
+                }
+            }
+        }
+        None
+    });
+    if let Some((x, y, z, det)) = slab_errors.into_iter().flatten().next() {
+        return Err(Error(format!(
+            "warp is non-invertible (Jacobian determinant {det:.4} <= 0 at cell ({x}, {y}, {z}))"
+        )));
+    }
+    Ok(())
+}
+
+fn solve_3x3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    let c00 = a[1][1] * a[2][2] - a[1][2] * a[2][1];
+    let c01 = a[1][2] * a[2][0] - a[1][0] * a[2][2];
+    let c02 = a[1][0] * a[2][1] - a[1][1] * a[2][0];
+    let det = a[0][0] * c00 + a[0][1] * c01 + a[0][2] * c02;
+    if !det.is_finite() || det.abs() <= 1e-12 {
+        return None;
+    }
+    let c10 = a[0][2] * a[2][1] - a[0][1] * a[2][2];
+    let c11 = a[0][0] * a[2][2] - a[0][2] * a[2][0];
+    let c12 = a[0][1] * a[2][0] - a[0][0] * a[2][1];
+    let c20 = a[0][1] * a[1][2] - a[0][2] * a[1][1];
+    let c21 = a[0][2] * a[1][0] - a[0][0] * a[1][2];
+    let c22 = a[0][0] * a[1][1] - a[0][1] * a[1][0];
+    let inv = 1.0 / det;
+    Some([
+        (c00 * b[0] + c10 * b[1] + c20 * b[2]) * inv,
+        (c01 * b[0] + c11 * b[1] + c21 * b[2]) * inv,
+        (c02 * b[0] + c12 * b[1] + c22 * b[2]) * inv,
+    ])
+}
+
+fn vec3_norm(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn eval_residual(forward: &VectorField, pos: [f64; 3], v: [f64; 3]) -> ([f64; 3], f64) {
+    let (u, _) =
+        sample_voxel_clamped_with_jacobian(forward, [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
+    let r = [v[0] + u[0], v[1] + u[1], v[2] + u[2]];
+    (r, vec3_norm(r))
+}
+
+fn solve_voxel_inverse(
+    forward: &VectorField,
+    pos: [f64; 3],
+    initial: [f64; 3],
+    steps: usize,
+) -> ([f64; 3], f64) {
+    let mut v = initial;
+    let (mut r, mut err) = eval_residual(forward, pos, v);
+    for _ in 0..steps {
+        if err < 1e-6 {
             break;
         }
-        if residual >= 0.99 * previous_residual {
-            relaxation = (relaxation * 0.5).max(0.125);
-        }
-        if relaxation < 1.0 {
-            let keep = 1.0 - relaxation;
-            for (old, candidate) in inverse.data.iter_mut().zip(&next) {
-                for axis in 0..3 {
-                    old[axis] = keep * old[axis] + relaxation * candidate[axis];
-                }
+        let (_, du) = sample_voxel_clamped_with_jacobian(
+            forward,
+            [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]],
+        );
+        let jacobian = [
+            [1.0 + du[0][0], du[0][1], du[0][2]],
+            [du[1][0], 1.0 + du[1][1], du[1][2]],
+            [du[2][0], du[2][1], 1.0 + du[2][2]],
+        ];
+        let step = solve_3x3(jacobian, [-r[0], -r[1], -r[2]]).unwrap_or_else(|| {
+            let grad = [
+                jacobian[0][0] * r[0] + jacobian[1][0] * r[1] + jacobian[2][0] * r[2],
+                jacobian[0][1] * r[0] + jacobian[1][1] * r[1] + jacobian[2][1] * r[2],
+                jacobian[0][2] * r[0] + jacobian[1][2] * r[1] + jacobian[2][2] * r[2],
+            ];
+            let g2 = grad[0] * grad[0] + grad[1] * grad[1] + grad[2] * grad[2];
+            if g2 > 1e-18 {
+                let scale = (err * err) / g2;
+                [-grad[0] * scale, -grad[1] * scale, -grad[2] * scale]
+            } else {
+                [-r[0], -r[1], -r[2]]
             }
-        } else {
-            std::mem::swap(&mut inverse.data, &mut next);
+        });
+        let mut accepted = false;
+        let mut alpha = 1.0_f64;
+        for _ in 0..12 {
+            let cand = [
+                v[0] + alpha * step[0],
+                v[1] + alpha * step[1],
+                v[2] + alpha * step[2],
+            ];
+            let (cand_r, cand_err) = eval_residual(forward, pos, cand);
+            if cand_err < err {
+                v = cand;
+                r = cand_r;
+                err = cand_err;
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
         }
-        previous_residual = residual;
+        if !accepted {
+            let mut fp_alpha = 0.5_f64;
+            for _ in 0..12 {
+                let cand = [
+                    v[0] - fp_alpha * r[0],
+                    v[1] - fp_alpha * r[1],
+                    v[2] - fp_alpha * r[2],
+                ];
+                let (cand_r, cand_err) = eval_residual(forward, pos, cand);
+                if cand_err < err {
+                    v = cand;
+                    r = cand_r;
+                    err = cand_err;
+                    accepted = true;
+                    break;
+                }
+                fp_alpha *= 0.5;
+            }
+        }
+        if !accepted {
+            break;
+        }
+    }
+    (v, err)
+}
+
+/// Computes the inverse of a saved physical-LPS displacement field by solving
+/// `v(x) + u(x + v(x)) = 0` in voxel space against the edge-clamped field
+/// extension using per-voxel damped 3D Newton iteration. Rejects non-invertible
+/// (folded or collapsing) fields where `det(I + Du) <= 0` at any cell corner,
+/// face centre, or cell centre, and fails if the final composition residual
+/// exceeds 0.01 voxels.
+pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField> {
+    let forward = lps_to_voxel(field)?;
+    check_invertible(&forward)?;
+    let dims = forward.grid.dims;
+    let steps = iterations.max(1);
+    let mut inverse = VectorField {
+        grid: forward.grid.clone(),
+        data: vec![[0.0_f32; 3]; forward.data.len()],
+    };
+    for_each_z(&mut inverse.data, dims[2], |z, slab| {
+        for (row, y) in slab.chunks_exact_mut(dims[0]).zip(0..dims[1]) {
+            let line = dims[0] * (y + dims[1] * z);
+            for (x, out) in row.iter_mut().enumerate() {
+                let pos = [x as f64, y as f64, z as f64];
+                let (mut best_v, best_err) = solve_voxel_inverse(&forward, pos, [0.0; 3], steps);
+                if best_err > 1e-5 {
+                    let u0 = forward.data[line + x];
+                    let clamped = std::array::from_fn(|axis| {
+                        let target = (pos[axis] - u0[axis] as f64)
+                            .clamp(0.0, (dims[axis].saturating_sub(1)) as f64);
+                        target - pos[axis]
+                    });
+                    let (alt_v, alt_err) = solve_voxel_inverse(&forward, pos, clamped, steps);
+                    if alt_err < best_err {
+                        best_v = alt_v;
+                    }
+                }
+                *out = [best_v[0] as f32, best_v[1] as f32, best_v[2] as f32];
+            }
+        }
+    });
+    let mut max_residual = 0.0_f64;
+    for z in 0..dims[2] {
+        for y in 0..dims[1] {
+            let line = dims[0] * (y + dims[1] * z);
+            for x in 0..dims[0] {
+                let index = line + x;
+                let pos = [x as f64, y as f64, z as f64];
+                let v = inverse.data[index];
+                let (_, err) =
+                    eval_residual(&forward, pos, [v[0] as f64, v[1] as f64, v[2] as f64]);
+                if !err.is_finite() {
+                    return Err(Error(
+                        "warp inversion produced non-finite displacement".into(),
+                    ));
+                }
+                max_residual = max_residual.max(err);
+            }
+        }
+    }
+    if max_residual > 1e-2 {
+        return Err(Error(format!(
+            "warp inversion did not converge (max composition residual {max_residual:.4} voxels)"
+        )));
     }
     Ok(voxel_to_lps(inverse))
 }
@@ -445,6 +875,32 @@ pub fn register_svf_with_inverse(
 }
 
 /// Multichannel stationary-velocity registration (`-w W -i FIXED MOVING`) with
+/// optional fixed (`-gm`) and moving (`-mm`) masks, computing the inverse warp
+/// (`exp(-v, 6)`) only when `compute_inverse` is true.
+#[allow(clippy::too_many_arguments)]
+pub fn register_svf_multichannel_optional_inverse(
+    channels: Vec<Channel>,
+    fixed_mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    metric: SvfMetric,
+    iterations: [usize; 3],
+    verbose: bool,
+    compute_inverse: bool,
+    dump: impl FnMut(&str, &VectorField),
+) -> Result<(VectorField, Option<VectorField>)> {
+    register_svf_internal(
+        channels,
+        fixed_mask,
+        moving_mask,
+        metric,
+        iterations,
+        verbose,
+        compute_inverse,
+        dump,
+    )
+}
+
+/// Multichannel stationary-velocity registration (`-w W -i FIXED MOVING`) with
 /// optional fixed (`-gm`) and moving (`-mm`) masks, returning both the forward
 /// warp (`exp(v, 6)`) and inverse warp (`exp(-v, 6)`). Every fixed image,
 /// moving image, and mask must already lie on the fixed grid.
@@ -457,7 +913,7 @@ pub fn register_svf_multichannel(
     verbose: bool,
     dump: impl FnMut(&str, &VectorField),
 ) -> Result<SvfWarps> {
-    let (forward, inverse) = register_svf_internal(
+    let (forward, inverse) = register_svf_multichannel_optional_inverse(
         channels,
         fixed_mask,
         moving_mask,
@@ -484,6 +940,11 @@ fn register_svf_internal(
     compute_inverse: bool,
     mut dump: impl FnMut(&str, &VectorField),
 ) -> Result<(VectorField, Option<VectorField>)> {
+    if matches!(metric, SvfMetric::Ncc([0, 0, 0])) {
+        return Err(Error(
+            "NCC radius must have at least one non-zero component".into(),
+        ));
+    }
     if channels.is_empty() {
         return Err(Error(
             "SV registration requires at least one -i FIXED MOVING pair".into(),
@@ -509,13 +970,27 @@ fn register_svf_internal(
     }
     if let Some(mask) = &fixed_mask {
         check_mask_grid(mask, &fixed_grid)?;
+        let has_foreground = match metric {
+            SvfMetric::Nmi => mask.data.iter().any(|&v| v > 0.0),
+            SvfMetric::Ncc(_) => mask.data.iter().any(|&v| v >= 0.5),
+        };
+        if !has_foreground {
+            return Err(Error(
+                "fixed mask (-gm) contains no foreground voxels".into(),
+            ));
+        }
     }
-    if let Some(mask) = &moving_mask
-        && !grids_match(&fixed_grid, &mask.grid, 1e-4)
-    {
-        return Err(Error(
-            "SV registration requires moving mask resampled onto the fixed grid".into(),
-        ));
+    if let Some(mask) = &moving_mask {
+        if !grids_match(&fixed_grid, &mask.grid, 1e-4) {
+            return Err(Error(
+                "SV registration requires moving mask resampled onto the fixed grid".into(),
+            ));
+        }
+        if mask.data.iter().all(|&v| v < 0.5) {
+            return Err(Error(
+                "moving mask (-mm) contains no foreground voxels".into(),
+            ));
+        }
     }
     let mut fixed_pyramids = Vec::with_capacity(channels.len());
     let mut moving_pyramids = Vec::with_capacity(channels.len());
@@ -547,6 +1022,44 @@ fn register_svf_internal(
         weights.push(channel.weight);
     }
     let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
+    if let Some(level_masks) = &masks {
+        let any_active_level = iterations.iter().any(|&n| n > 0);
+        let any_active_foreground = iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_masks[level].iter().any(|&v| v));
+        if any_active_level && !any_active_foreground {
+            return Err(Error(
+                "fixed mask (-gm) has no foreground voxels at any active resolution level".into(),
+            ));
+        }
+    }
+    if let Some(level_mm) = &moving_mask_levels {
+        let any_active_level = iterations.iter().any(|&n| n > 0);
+        let any_active_foreground = iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_mm[level].data.iter().any(|&v| v >= 0.5));
+        if any_active_level && !any_active_foreground {
+            return Err(Error(
+                "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
+            ));
+        }
+    }
+    if let (Some(level_masks), Some(level_mm)) = (&masks, &moving_mask_levels) {
+        let any_active_level = iterations.iter().any(|&n| n > 0);
+        let any_shared_foreground = iterations.iter().enumerate().any(|(level, &n)| {
+            n > 0
+                && level_masks[level].iter().any(|&v| v)
+                && level_mm[level].data.iter().any(|&v| v >= 0.5)
+        });
+        if any_active_level && !any_shared_foreground {
+            return Err(Error(
+                "fixed mask (-gm) and moving mask (-mm) share no active resolution level with foreground voxels"
+                    .into(),
+            ));
+        }
+    }
     let mut velocity = VectorField {
         grid: fixed_pyramids[0][0].grid.clone(),
         data: vec![[0.0; 3]; fixed_pyramids[0][0].data.len()],
@@ -565,7 +1078,13 @@ fn register_svf_internal(
             continue;
         }
         let mask = masks.as_ref().map(|m| m[level].as_slice());
+        if mask.is_some_and(|m| m.iter().all(|&v| !v)) {
+            continue;
+        }
         let moving_mask_level = moving_mask_levels.as_ref().map(|m| &m[level]);
+        if moving_mask_level.is_some_and(|m| m.data.iter().all(|&v| v < 0.5)) {
+            continue;
+        }
         let bins: Option<Vec<(Vec<u8>, Vec<u8>)>> = match metric {
             SvfMetric::Nmi => Some(
                 fixed_pyramids
@@ -627,6 +1146,16 @@ fn register_svf_internal(
                         }
                     }
                 }
+            }
+            if !total_score.is_finite()
+                || gradient
+                    .data
+                    .iter()
+                    .any(|v| !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite())
+            {
+                return Err(Error(
+                    "SV registration metric is undefined (no valid overlapping voxels)".into(),
+                ));
             }
             if verbose {
                 println!("Level {level:03}  Iter {iteration:05}    Energy = {total_score:.6}");

@@ -12,8 +12,8 @@ import { loadGreedySingleThread } from '../src/single.js';
 
 const N = 32;
 
-// A 2 mm float32 NIfTI-1 volume with a smooth ellipsoid and texture.
-function phantom() {
+// A 2 mm float32 NIfTI-1 volume built from a voxel function.
+function makeVolume(fn) {
   const bytes = new Uint8Array(352 + 4 * N ** 3);
   const view = new DataView(bytes.buffer);
   view.setInt32(0, 348, true);
@@ -26,18 +26,29 @@ function phantom() {
   view.setInt16(254, 1, true);
   [[2, 0, 0, -32], [0, 2, 0, -32], [0, 0, 2, -32]].forEach((row, r) => row.forEach((value, c) => view.setFloat32(280 + 16 * r + 4 * c, value, true)));
   bytes.set([0x6e, 0x2b, 0x31, 0x00], 344);
-  const c = N / 2;
   let offset = 352;
   for (let z = 0; z < N; z++) {
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        const r = Math.hypot((x - c) / 9, (y - c) / 7, (z - c) / 6);
-        view.setFloat32(offset, 100 / (1 + Math.exp((r - 1) * 8)) + 10 * Math.sin(x / 2) * Math.cos(y / 3), true);
+        view.setFloat32(offset, fn(x, y, z), true);
         offset += 4;
       }
     }
   }
   return bytes;
+}
+
+function phantom() {
+  const c = N / 2;
+  return makeVolume((x, y, z) => {
+    const r = Math.hypot((x - c) / 9, (y - c) / 7, (z - c) / 6);
+    return 100 / (1 + Math.exp((r - 1) * 8)) + 10 * Math.sin(x / 2) * Math.cos(y / 3);
+  });
+}
+
+function binaryMask() {
+  const c = N / 2;
+  return makeVolume((x, y, z) => (Math.hypot((x - c) / 10, (y - c) / 8, (z - c) / 7) < 1.1 ? 1 : 0));
 }
 
 test('the single-threaded build runs without a thread pool', async () => {
@@ -122,12 +133,24 @@ test('single-threaded WASM supports multichannel registration, inverse warps, an
   });
   assert.ok(Math.abs(at(roundTrip, 14, 16, 16) - at(moving, 14, 16, 16)) < 5.0);
 
-  // Single-channel affine and rigid NCC with a fixed mask (issue #1044).
-  const affNcc = registerAffineGreedy({ api, fixed, moving, mask: fixed, metric: 'NCC 2x2x2', iterations: '20x10x5' });
+  // Single-channel affine and rigid NCC with a binary fixed mask (issue #1044).
+  const mask = binaryMask();
+  const affNcc = registerAffineGreedy({ api, fixed, moving, mask, metric: 'NCC 2x2x2', iterations: '20x10x5' });
   const affRows = affNcc.trim().split('\n').map((line) => line.split(' ').map(Number));
   assert.ok(Math.abs(affRows[0][3] + 4) < 0.8, `affine NCC x translation ${affRows[0][3]}`);
 
-  const rigNcc = registerRigidGreedy({ api, fixed, moving, mask: fixed, metric: 'NCC 2x2x2', iterations: '20x10x5' });
+  const rigNcc = registerRigidGreedy({ api, fixed, moving, mask, metric: 'NCC 2x2x2', iterations: '20x10x5' });
   const rigRows = rigNcc.trim().split('\n').map((line) => line.split(' ').map(Number));
   assert.ok(Math.abs(rigRows[0][3] + 4) < 0.8, `rigid NCC x translation ${rigRows[0][3]}`);
+
+  // Empty fixed mask and 0x0x0 NCC radius fail explicitly rather than returning a perturbed matrix.
+  const emptyMask = makeVolume(() => 0);
+  assert.throws(
+    () => registerAffineGreedy({ api, fixed, moving, mask: emptyMask, metric: 'NCC 2x2x2', iterations: '1x1x1' }),
+    /no foreground voxels/,
+  );
+  assert.throws(
+    () => registerAffineGreedy({ api, fixed, moving, metric: 'NCC 0x0x0', iterations: '1x1x1' }),
+    /non-zero/,
+  );
 });

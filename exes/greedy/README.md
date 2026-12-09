@@ -113,15 +113,17 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
   and deformable modes, combining per-channel objectives and gradients as a weighted sum (`-w`
   applies to the next `-i` pair and resets to `1`).
 - `-gm MASK` (affine and deformable) is Greedy's fixed-image mask. It must be on the fixed grid. At every pyramid level the mask is smoothed and resampled like an image; with NMI, at the coarse levels the fixed image is divided by it where it is at least 0.5 and zeroed elsewhere (Greedy's masked downsampling), and fixed voxels outside it are excluded from the joint histogram and the gradient. With NCC, only the windows centred inside it count, at a mask value of at least 0.5 on each level. This differs from Greedy, which keeps the mask's weights, scores centres where the mask is 1 and dilates it by the radius for the gradient; at coarse levels Greedy therefore drops boundary voxels that greedy-rs keeps. BISON registers unmasked. Use it with whole-head images, rather than registering two skull-stripped images whose mask boundaries differ (for example, at the brainstem cut-off).
-- `-mm MASK` (affine and deformable) is Greedy's moving-image mask: moving samples where the
-  trilinearly sampled moving mask is below `0.5` are excluded from the metric and gradient (and
-  in deformable runs with `-it`, the moving mask is resliced onto the fixed grid alongside the
-  moving images).
+- `-mm MASK` (affine and deformable) is Greedy's moving-image mask: where the trilinearly sampled
+  moving mask is below `0.5`, NMI and SSD exclude the sample from the metric and gradient, while
+  NCC zeroes the moving sample and gradient within unweighted box sums (matching C++ Greedy 1.3).
+  In deformable runs with `-it`, the moving mask is resliced onto the fixed grid alongside the
+  moving images.
 - `-oinv FILE` / `-iw FILE` in deformable mode writes the inverse warp from the negated stationary
   velocity field (`exp(-v, 6)`), and `-wp VALUE` sets saved warp precision in voxels (default `0.1`;
   `0` disables quantization). Deformable mode always uses stationary velocity (`-sv` is accepted and
   optional; unlike C++ Greedy's non-stationary default). Standalone `-iw INWARP OUTWARP` inverts a
-  previously saved warp via damped fixed-point iteration. Reslicing applies `-r` transforms
+  previously saved warp via per-voxel damped 3D Newton iteration and fails if the final composition
+  residual exceeds `0.01` voxels (for example on non-invertible or folded fields). Reslicing applies `-r` transforms
   left-to-right and accepts `,1` / `,-1` suffixes (`affine.mat,-1`, `warp.nii.gz,-1`): to map a
   fixed-space volume back into moving space, pass `-r affine.mat,-1 inverse_warp.nii.gz`.
 - An NMI line-search trial whose overlap falls in one joint bin scores NaN, as Greedy's 0/0 does, so the

@@ -36,7 +36,8 @@ pub use reslice::{
 };
 pub use svf::{
     SvfMetric, SvfWarps, invert_warp, register_nmi_svf, register_nmi_svf_masked, register_svf,
-    register_svf_multichannel, register_svf_with_inverse,
+    register_svf_multichannel, register_svf_multichannel_optional_inverse,
+    register_svf_with_inverse,
 };
 
 use std::{error::Error as StdError, fmt};
