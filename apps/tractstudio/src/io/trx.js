@@ -1,0 +1,247 @@
+// TRX (.trx) tractogram reader and writer following the tee-ar-ex specification.
+// Coordinates in TRX are stored in RAS+ millimetres (voxel-center origin).
+
+import { unzipSync, zipSync } from "fflate";
+import { computePointsBounds } from "../coordinates/affine.js";
+
+function toUint8(bufferLike) {
+  if (bufferLike instanceof Uint8Array) return bufferLike;
+  if (bufferLike instanceof ArrayBuffer) return new Uint8Array(bufferLike);
+  if (ArrayBuffer.isView(bufferLike)) {
+    return new Uint8Array(bufferLike.buffer, bufferLike.byteOffset, bufferLike.byteLength);
+  }
+  throw new Error("Expected ArrayBuffer or TypedArray for TRX input.");
+}
+
+function float16ToFloat32(bits) {
+  const sign = (bits & 0x8000) !== 0 ? -1 : 1;
+  const exp = (bits >> 10) & 0x1f;
+  const frac = bits & 0x03ff;
+  if (exp === 0) return sign * Math.pow(2, -14) * (frac / 1024);
+  if (exp === 31) return frac === 0 ? sign * Infinity : Number.NaN;
+  return sign * Math.pow(2, exp - 15) * (1 + frac / 1024);
+}
+
+function decodeNumericArray(bytes, ext) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (ext === "float32") {
+    const out = new Float32Array(bytes.byteLength / 4);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getFloat32(i * 4, true);
+    return out;
+  }
+  if (ext === "float64") {
+    const out = new Float32Array(bytes.byteLength / 8);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getFloat64(i * 8, true);
+    return out;
+  }
+  if (ext === "float16") {
+    const out = new Float32Array(bytes.byteLength / 2);
+    for (let i = 0; i < out.length; i += 1) out[i] = float16ToFloat32(view.getUint16(i * 2, true));
+    return out;
+  }
+  if (ext === "uint64") {
+    const out = new Uint32Array(bytes.byteLength / 8);
+    for (let i = 0; i < out.length; i += 1) out[i] = Number(view.getBigUint64(i * 8, true));
+    return out;
+  }
+  if (ext === "uint32") {
+    const out = new Uint32Array(bytes.byteLength / 4);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getUint32(i * 4, true);
+    return out;
+  }
+  if (ext === "uint16") {
+    const out = new Uint32Array(bytes.byteLength / 2);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getUint16(i * 2, true);
+    return out;
+  }
+  if (ext === "uint8") {
+    return Uint32Array.from(bytes);
+  }
+  if (ext === "int32") {
+    const out = new Float32Array(bytes.byteLength / 4);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getInt32(i * 4, true);
+    return out;
+  }
+  if (ext === "int16") {
+    const out = new Float32Array(bytes.byteLength / 2);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getInt16(i * 2, true);
+    return out;
+  }
+  throw new Error(`Unsupported TRX binary array dtype: .${ext}`);
+}
+
+function parseEntryMeta(filename) {
+  const parts = filename.split(".");
+  const dtype = parts.at(-1).toLowerCase();
+  const name = parts.slice(0, -1).join(".");
+  return { name, dtype };
+}
+
+export function parseTrx(bufferLike) {
+  const bytes = toUint8(bufferLike);
+  const files = unzipSync(bytes);
+  const headerRaw = files["header.json"];
+  if (!headerRaw) {
+    throw new Error("Invalid TRX archive: missing header.json.");
+  }
+  const header = JSON.parse(new TextDecoder("utf-8").decode(headerRaw));
+
+  const posEntry = Object.keys(files).find((k) => /^positions\.3\.(float16|float32|float64)$/i.test(k));
+  const offEntry = Object.keys(files).find((k) => /^offsets\.(uint32|uint64|uint16|uint8)$/i.test(k));
+  if (!posEntry || !offEntry) {
+    throw new Error("Invalid TRX archive: missing positions.3.* or offsets.* entries.");
+  }
+
+  const posDtype = posEntry.split(".").at(-1).toLowerCase();
+  const offDtype = offEntry.split(".").at(-1).toLowerCase();
+  const vertices = decodeNumericArray(files[posEntry], posDtype);
+  const rawOffsets = decodeNumericArray(files[offEntry], offDtype);
+
+  const nbVertices = header.NB_VERTICES ?? Math.floor(vertices.length / 3);
+  const nbStreamlines = header.NB_STREAMLINES ?? (rawOffsets.length > 0 ? rawOffsets.length - 1 : 0);
+
+  // TRX offsets may omit the trailing fence-post (length === NB_STREAMLINES) or include it (NB_STREAMLINES + 1).
+  let offsets;
+  if (rawOffsets.length === nbStreamlines + 1) {
+    offsets = rawOffsets instanceof Uint32Array ? rawOffsets : Uint32Array.from(rawOffsets);
+  } else {
+    offsets = new Uint32Array(nbStreamlines + 1);
+    offsets.set(rawOffsets.subarray(0, nbStreamlines), 0);
+    offsets[nbStreamlines] = nbVertices;
+  }
+
+  const dpv = {};
+  const dps = {};
+  const groups = {};
+
+  for (const [entryPath, entryBytes] of Object.entries(files)) {
+    if (!entryBytes || entryBytes.byteLength === 0) continue;
+    if (entryPath.startsWith("dpv/")) {
+      const rel = entryPath.slice(4);
+      const { name, dtype } = parseEntryMeta(rel);
+      const arr = decodeNumericArray(entryBytes, dtype);
+      if (arr.length === nbVertices) {
+        dpv[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+      }
+    } else if (entryPath.startsWith("dps/")) {
+      const rel = entryPath.slice(4);
+      const { name, dtype } = parseEntryMeta(rel);
+      const arr = decodeNumericArray(entryBytes, dtype);
+      if (arr.length === nbStreamlines) {
+        dps[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+      }
+    } else if (entryPath.startsWith("groups/")) {
+      const rel = entryPath.slice(7);
+      const { name, dtype } = parseEntryMeta(rel);
+      const arr = decodeNumericArray(entryBytes, dtype);
+      groups[name] = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
+    }
+  }
+
+  return {
+    format: "trx",
+    vertices: vertices instanceof Float32Array ? vertices : Float32Array.from(vertices),
+    offsets,
+    dpv,
+    dps,
+    groups,
+    sourceHeader: {
+      format: "trx",
+      header,
+    },
+    warnings: [],
+  };
+}
+
+function toLittleEndianBytes(typedArray) {
+  const bytes = new Uint8Array(typedArray.byteLength);
+  const view = new DataView(bytes.buffer);
+  if (typedArray instanceof Float32Array) {
+    for (let i = 0; i < typedArray.length; i += 1) view.setFloat32(i * 4, typedArray[i], true);
+  } else if (typedArray instanceof Uint32Array) {
+    for (let i = 0; i < typedArray.length; i += 1) view.setUint32(i * 4, typedArray[i], true);
+  } else if (typedArray instanceof BigUint64Array) {
+    for (let i = 0; i < typedArray.length; i += 1) view.setBigUint64(i * 8, typedArray[i], true);
+  } else {
+    throw new Error(`Unsupported TRX output typed array: ${typedArray?.constructor?.name}`);
+  }
+  return bytes;
+}
+
+/**
+ * Serialize streamlines to uncompressed TRX (.trx) archive per tee-ar-ex spec.
+ */
+export function writeTrx({
+  vertices,
+  offsets,
+  dpv = {},
+  dps = {},
+  groups = {},
+  sourceHeader = null,
+  referenceVolume = null,
+}) {
+  const nbStreamlines = offsets.length - 1;
+  const nbVertices = offsets[nbStreamlines];
+
+  let voxelToRasmm;
+  let dimensions;
+  if (sourceHeader?.format === "trx" && sourceHeader.header?.VOXEL_TO_RASMM && sourceHeader.header?.DIMENSIONS) {
+    voxelToRasmm = sourceHeader.header.VOXEL_TO_RASMM;
+    dimensions = sourceHeader.header.DIMENSIONS;
+  } else if (referenceVolume?.affine && referenceVolume?.dims) {
+    voxelToRasmm = referenceVolume.affine;
+    dimensions = referenceVolume.dims.slice(0, 3);
+  } else {
+    const bounds = computePointsBounds(vertices);
+    const minX = Math.floor(bounds.min[0]) - 2;
+    const minY = Math.floor(bounds.min[1]) - 2;
+    const minZ = Math.floor(bounds.min[2]) - 2;
+    voxelToRasmm = [
+      [1, 0, 0, minX],
+      [0, 1, 0, minY],
+      [0, 0, 1, minZ],
+      [0, 0, 0, 1],
+    ];
+    dimensions = [
+      Math.max(4, Math.ceil(bounds.max[0]) - minX + 4),
+      Math.max(4, Math.ceil(bounds.max[1]) - minY + 4),
+      Math.max(4, Math.ceil(bounds.max[2]) - minZ + 4),
+    ];
+  }
+
+  const headerObj = {
+    VOXEL_TO_RASMM: voxelToRasmm,
+    DIMENSIONS: dimensions,
+    NB_VERTICES: nbVertices,
+    NB_STREAMLINES: nbStreamlines,
+  };
+
+  // trx-python requires offsets.uint64 with NB_STREAMLINES + 1 entries (or uint32; uint64 is canonical in trx-python).
+  const offsets64 = new BigUint64Array(nbStreamlines + 1);
+  for (let i = 0; i <= nbStreamlines; i += 1) offsets64[i] = BigInt(offsets[i]);
+
+  const entries = {
+    "header.json": new TextEncoder().encode(JSON.stringify(headerObj)),
+    "positions.3.float32": toLittleEndianBytes(vertices.subarray(0, nbVertices * 3)),
+    "offsets.uint64": toLittleEndianBytes(offsets64),
+  };
+
+  for (const [name, arr] of Object.entries(dpv)) {
+    if (!arr || arr.length !== nbVertices) continue;
+    const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+    entries[`dpv/${name}.float32`] = toLittleEndianBytes(f32);
+  }
+  for (const [name, arr] of Object.entries(dps)) {
+    if (!arr || arr.length !== nbStreamlines) continue;
+    const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+    entries[`dps/${name}.float32`] = toLittleEndianBytes(f32);
+  }
+  for (const [name, arr] of Object.entries(groups)) {
+    if (!arr || arr.length === 0) continue;
+    const u32 = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
+    entries[`groups/${name}.uint32`] = toLittleEndianBytes(u32);
+  }
+
+  // TRX spec specifies stored (uncompressed) ZIP for memory-mappable binary access.
+  return zipSync(entries, { level: 0 });
+}
