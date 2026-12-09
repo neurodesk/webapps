@@ -191,7 +191,7 @@ test("multichannel SVF passes deformation restriction weights only when given", 
   assert.equal(lastSession().restrict, undefined);
   registerMultichannelSvfGreedy({ api, channels, restrictDeformation: [0.1, 1, 0.1] });
   assert.deepEqual(lastSession().restrict, [0.1, 1, 0.1]);
-  for (const restrictDeformation of [[0, 0, 0], [1, 1], [1, -1, 1], [NaN, 1, 1]]) {
+  for (const restrictDeformation of [[0, 0, 0], [1, 1], [1, -1, 1], [NaN, 1, 1], [1e300, 1, 1], [1e-50, 0, 0], { length: 3 }]) {
     assert.throws(() => registerMultichannelSvfGreedy({ api, channels, restrictDeformation }), /restrictDeformation/);
   }
 });

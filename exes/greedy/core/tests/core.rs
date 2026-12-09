@@ -2193,7 +2193,13 @@ fn restriction_weights_follow_voxel_axes_not_physical_axes() {
 fn restriction_weights_must_be_non_negative_and_not_all_zero() {
     let n = 8;
     let channels = shifted_blob_channel(grid([n; 3]), [3.0, 3.0, 3.0], [1.0, 0.0, 0.0]);
-    for weights in [[0.0, 0.0, 0.0], [1.0, -0.1, 1.0], [f64::NAN, 1.0, 1.0]] {
+    for weights in [
+        [0.0, 0.0, 0.0],
+        [1.0, -0.1, 1.0],
+        [f64::NAN, 1.0, 1.0],
+        [1e300, 1.0, 1.0],
+        [1e-50, 0.0, 0.0],
+    ] {
         let error = register_svf_multichannel_restricted(
             channels.clone(),
             None,

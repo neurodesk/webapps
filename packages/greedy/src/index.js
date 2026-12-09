@@ -151,8 +151,11 @@ export function registerMultichannelSvfGreedy({
 }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!Array.isArray(channels) || channels.length === 0) throw new Error("At least one registration channel is required.");
-  if (restrictDeformation !== null && (restrictDeformation.length !== 3 || [...restrictDeformation].some((w) => !Number.isFinite(w) || w < 0) || [...restrictDeformation].every((w) => w === 0))) {
-    throw new Error("restrictDeformation takes three finite, non-negative weights that are not all zero.");
+  if (restrictDeformation !== null) {
+    const weights = (Array.isArray(restrictDeformation) || ArrayBuffer.isView(restrictDeformation)) ? [...restrictDeformation] : null;
+    if (!weights || weights.length !== 3 || weights.some((w) => !Number.isFinite(w) || w < 0 || !Number.isFinite(Math.fround(w))) || weights.every((w) => Math.fround(w) === 0)) {
+      throw new Error("restrictDeformation takes three finite, non-negative weights that are not all zero.");
+    }
   }
   const session = new api.RegistrationChannels();
   try {

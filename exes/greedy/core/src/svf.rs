@@ -977,12 +977,16 @@ fn register_svf_internal(
     compute_inverse: bool,
     mut dump: impl FnMut(&str, &VectorField),
 ) -> Result<(VectorField, Option<VectorField>)> {
-    if restrict.iter().any(|w| !w.is_finite() || *w < 0.0) || restrict.iter().all(|w| *w == 0.0) {
+    let weights_f32 = restrict.map(|w| w as f32);
+    if restrict.iter().any(|w| !w.is_finite() || *w < 0.0)
+        || weights_f32.iter().any(|w| !w.is_finite())
+        || weights_f32.iter().all(|w| *w == 0.0)
+    {
         return Err(Error(
             "deformation restriction weights must be finite, non-negative and not all zero".into(),
         ));
     }
-    let restrict_weights = (restrict != UNRESTRICTED).then(|| restrict.map(|w| w as f32));
+    let restrict_weights = (restrict != UNRESTRICTED).then_some(weights_f32);
     if matches!(metric, SvfMetric::Ncc([0, 0, 0])) {
         return Err(Error(
             "NCC radius must have at least one non-zero component".into(),

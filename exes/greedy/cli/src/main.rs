@@ -304,7 +304,11 @@ fn restrict_weights(value: &str) -> [f64; 3] {
         .collect::<Result<Vec<_>, _>>()
         .unwrap_or_else(|_| fail(usage));
     let weights: [f64; 3] = values.try_into().unwrap_or_else(|_| fail(usage));
-    if weights.iter().any(|w| !w.is_finite() || *w < 0.0) || weights.iter().all(|w| *w == 0.0) {
+    let weights_f32 = weights.map(|w| w as f32);
+    if weights.iter().any(|w| !w.is_finite() || *w < 0.0)
+        || weights_f32.iter().any(|w| !w.is_finite())
+        || weights_f32.iter().all(|w| *w == 0.0)
+    {
         fail("-restrict-deformation weights must be finite, non-negative and not all zero");
     }
     weights

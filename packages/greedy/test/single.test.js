@@ -154,3 +154,44 @@ test('single-threaded WASM supports multichannel registration, inverse warps, an
     /non-zero/,
   );
 });
+
+test('single-threaded WASM restricts SVF deformation to weighted voxel axes', async () => {
+  const api = await loadGreedySingleThread();
+  const fixed = phantom();
+  const moving = resliceAffineGreedy({
+    api,
+    fixed,
+    moving: fixed,
+    matrix: '1 0 0 4\n0 1 0 4\n0 0 1 0\n0 0 0 1\n',
+  });
+  const { warp, inverseWarp } = registerMultichannelSvfGreedy({
+    api,
+    channels: [{ fixed, moving }],
+    metric: 'NCC 2x2x2',
+    iterations: '0x10x10',
+    warpPrecision: 0,
+    restrictDeformation: [0, 1, 0],
+  });
+  const voxels = N ** 3;
+  for (const [label, field] of [['forward', warp], ['inverse', inverseWarp]]) {
+    const view = new DataView(field.buffer, field.byteOffset);
+    let maxY = 0;
+    for (let i = 0; i < voxels; i++) {
+      const dx = view.getFloat32(352 + 4 * i, true);
+      const dy = view.getFloat32(352 + 4 * (voxels + i), true);
+      const dz = view.getFloat32(352 + 4 * (2 * voxels + i), true);
+      assert.equal(Math.abs(dx), 0, `${label} warp moved along x at voxel ${i}: ${dx}`);
+      assert.equal(Math.abs(dz), 0, `${label} warp moved along z at voxel ${i}: ${dz}`);
+      if (Math.abs(dy) > maxY) maxY = Math.abs(dy);
+    }
+    assert.ok(maxY > 0.3, `${label} warp did not move along y: max |dy| = ${maxY}`);
+  }
+  const session = new api.RegistrationChannels();
+  try {
+    for (const bad of [[0, 0, 0], [1, 1], [1, -1, 1], [1e300, 1, 1], [1e-50, 0, 0]]) {
+      assert.throws(() => session.set_restrict_deformation(Float64Array.from(bad)));
+    }
+  } finally {
+    session.free();
+  }
+});
