@@ -121,7 +121,7 @@ test("forward precision and CSS conventions survive JSON and radius edits", () =
   assert.throws(() => parseModel(JSON.stringify({ ...model, Css_Convention: "unknown" }), "prf"), /Css_Convention/);
 });
 
-test("reverse correlation takes single precision except for 2D fits", () => {
+test("reverse correlation takes single precision for both convex hull and 2D fits", () => {
   const cf = buildModel("example-cf", { dataPrecision: "single" });
   assert.equal(cf.Data_Precision, "single");
   assert.deepEqual(parseModel(JSON.stringify(cf), "cf"), cf);

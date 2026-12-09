@@ -1804,7 +1804,7 @@ downloads cannot show: x0, y0 and Fwhm of `rc_hull_lh_double` and
 Suppression of `cf_hull_smooth_global_lh_double`, at 8 to 18 vertices each and
 by at most 147 ULPs (2.2e-14 relative). Those were the maps and counts the #874
 snapshot of `web-cli-outcome.json` recorded against the pinned AMD host (the
-current `web-cli-outcome.json` records 20 exact runs and 163 of 168 maps). Both
+current `web-cli-outcome.json` records 21 exact runs and 170 of 175 maps). Both
 engine runners
 compute 22 runs (18 exact, 157 of 168 maps), equal to each other byte for
 byte, and main's unchanged Node runner (#874) writes the same 236 files: an
@@ -2111,8 +2111,9 @@ it (R^2 and Beta at zero-based vertices 2, 6 and 11, Suppression at 6), the Inte
 described above. The matrix then has 18 of 24 runs and 160 of 168 maps exact on AMD (157
 on main) and 57 maps on Intel (57 on main). At #895 that was the `matlab-amd`
 outcome while that snapshot of `web-cli-outcome.json` held the default's 157 of
-168 (after #902 and #916, `web-cli-outcome.json` holds 20 exact runs and 163 of
-168 maps, and `matlab-amd` reaches 166 of 168).
+168 (after #902 and #916 that reached 20 exact runs and 163 of 168 maps, with
+`matlab-amd` at 166 of 168; with single RC 2D fits enabled, `web-cli-outcome.json`
+holds 21 exact runs and 170 of 175 maps, and `matlab-amd` reaches 173 of 175).
 No geometry value changes on either host. Canonical build
 [44286145940](https://github.com/neurodesk/webapps/actions/runs/44286145940) produced the
 combined module `cc528cf6`, whose maps equal its local rebuild's on both hosts; in
