@@ -1647,8 +1647,7 @@ fn invert_warp_converges_on_steep_20x_expansion_and_3x_diffeomorphism_and_reject
     };
     let collapse_err = invert_warp(&collapsing, 40).unwrap_err();
     assert!(
-        collapse_err.to_string().contains("non-invertible")
-            || collapse_err.to_string().contains("did not converge"),
+        collapse_err.to_string().contains("non-invertible"),
         "unexpected collapsing error: {collapse_err}"
     );
 
@@ -1666,10 +1665,82 @@ fn invert_warp_converges_on_steep_20x_expansion_and_3x_diffeomorphism_and_reject
     };
     let folded_err = invert_warp(&folded, 40).unwrap_err();
     assert!(
-        folded_err.to_string().contains("non-invertible")
-            || folded_err.to_string().contains("did not converge"),
+        folded_err.to_string().contains("non-invertible"),
         "unexpected folded error: {folded_err}"
     );
+
+    // 5. Single-voxel fold spike u_x(2,2,2) = -1.5 on 5^3 (cell centres stay > 0, edge folds):
+    //    corner Jacobian check must reject it as non-invertible.
+    let mut spike = VectorField {
+        grid: grid([5, 5, 5]),
+        data: vec![[0.0_f32; 3]; 125],
+    };
+    spike.data[2 + 5 * (2 + 5 * 2)] = [-1.5, 0.0, 0.0];
+    let spike_err = invert_warp(&spike, 40).unwrap_err();
+    assert!(
+        spike_err.to_string().contains("non-invertible"),
+        "single-voxel fold spike was not rejected: {spike_err}"
+    );
+
+    // 6. Rigid 25-degree rotation on 48x40x36 (large border displacements leaving the domain):
+    //    must succeed and match the analytic inverse rotation in the interior.
+    let rdims = [48_usize, 40, 36];
+    let angle = 25.0_f64.to_radians();
+    let (s, c) = (angle.sin(), angle.cos());
+    let (cx, cy) = (24.0_f64, 20.0_f64);
+    let rot_field = VectorField {
+        grid: grid(rdims),
+        data: (0..rdims[0] * rdims[1] * rdims[2])
+            .map(|i| {
+                let x = (i % rdims[0]) as f64 - cx;
+                let y = ((i / rdims[0]) % rdims[1]) as f64 - cy;
+                let ux = (c * x - s * y) - x;
+                let uy = (s * x + c * y) - y;
+                [ux as f32, uy as f32, 0.0]
+            })
+            .collect(),
+    };
+    let inv_rot = invert_warp(&rot_field, 40).unwrap();
+    let test_pt = [28_usize, 22, 18];
+    let idx = test_pt[0] + rdims[0] * (test_pt[1] + rdims[1] * test_pt[2]);
+    let rx = test_pt[0] as f64 - cx;
+    let ry = test_pt[1] as f64 - cy;
+    let expected_vx = (c * rx + s * ry) - rx;
+    let expected_vy = (-s * rx + c * ry) - ry;
+    assert!(
+        (inv_rot.data[idx][0] as f64 - expected_vx).abs() < 1e-4
+            && (inv_rot.data[idx][1] as f64 - expected_vy).abs() < 1e-4,
+        "25-deg rotation inverse mismatch: {:?} vs ({expected_vx}, {expected_vy})",
+        inv_rot.data[idx]
+    );
+
+    // 7. Smooth 3D sine diffeomorphism with 4-voxel amplitude (both float and 0.1-quantized):
+    //    must succeed despite non-zero border displacement.
+    let sn = 32_usize;
+    let make_sines = |quantize: bool| VectorField {
+        grid: grid([sn; 3]),
+        data: (0..sn * sn * sn)
+            .map(|i| {
+                let x = (i % sn) as f64;
+                let y = ((i / sn) % sn) as f64;
+                let z = (i / (sn * sn)) as f64;
+                let k = 2.0 * std::f64::consts::PI / (sn as f64 * 2.0);
+                let mut u = [
+                    4.0 * (k * y).sin() * (k * z).cos(),
+                    4.0 * (k * z).sin() * (k * x).cos(),
+                    4.0 * (k * x).sin() * (k * y).cos(),
+                ];
+                if quantize {
+                    for v in &mut u {
+                        *v = (*v * 10.0).round() / 10.0;
+                    }
+                }
+                [u[0] as f32, u[1] as f32, u[2] as f32]
+            })
+            .collect(),
+    };
+    assert!(invert_warp(&make_sines(false), 40).is_ok());
+    assert!(invert_warp(&make_sines(true), 40).is_ok());
 }
 
 #[test]
@@ -1796,7 +1867,7 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
     let tiny_ok = register_affine_masked(
         fixed.clone(),
         moving.clone(),
-        Some(tiny_mask),
+        Some(tiny_mask.clone()),
         AffineStart::Identity,
         AffineMetric::Ncc([2; 3]),
         [2, 2, 2],
@@ -1805,6 +1876,51 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
     )
     .unwrap();
     assert!(tiny_ok.0.iter().flatten().all(|v| v.is_finite()));
+
+    // 3b. A small 2x2x2 moving mask (-mm) vanishes at 4x coarse level 0, skips empty coarse
+    //     levels for NMI/SSD instead of failing with NaN, and fails explicitly if only level 0 runs.
+    let tiny_mm = mask_image(n, |[x, y, z]| {
+        (7..=8).contains(&x) && (7..=8).contains(&y) && (7..=8).contains(&z)
+    });
+    let tiny_mm_coarse_err = register_affine_multichannel(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        Some(tiny_mm.clone()),
+        AffineStart::Identity,
+        AffineMetric::Ssd,
+        [2, 0, 0],
+        false,
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        tiny_mm_coarse_err
+            .to_string()
+            .contains("no foreground voxels at any active resolution level"),
+        "tiny -mm coarse-only: {tiny_mm_coarse_err}"
+    );
+    for metric in [AffineMetric::Nmi, AffineMetric::Ssd] {
+        let tiny_mm_ok = register_affine_multichannel(
+            vec![Channel {
+                fixed: fixed.clone(),
+                moving: moving.clone(),
+                weight: 1.0,
+            }],
+            None,
+            Some(tiny_mm.clone()),
+            AffineStart::Identity,
+            metric,
+            [2, 2, 2],
+            false,
+            0.0,
+        )
+        .unwrap();
+        assert!(tiny_mm_ok.0.iter().flatten().all(|v| v.is_finite()));
+    }
 
     // 4. NCC radius 0x0x0 must fail in affine, rigid, and SVF modes.
     let zero_aff = register_affine(

@@ -3,7 +3,7 @@ use crate::nmi::{
     check_mask_grid, corner_gradient, histogram_sample, joint_histogram, mask_bins, masked_pyramid,
     score_gradient_from_histogram,
 };
-use crate::par::for_each_z;
+use crate::par::{for_each_z, map_z};
 use crate::reslice::trilinear_scalar;
 use crate::{
     Channel, Error, Grid, NiftiImage, Result, VectorField, bin_image, build_pyramid, grids_match,
@@ -254,60 +254,92 @@ fn lps_to_voxel(field: &VectorField) -> Result<VectorField> {
     })
 }
 
-/// Trilinear value and exact 3×3 Jacobian `du[component][axis]` of `field` at
-/// voxel coordinates. Points on the upper face `dims[axis] - 1` evaluate the
-/// interior cell `[dims - 2, dims - 1]` with `fraction = 1` so boundary
-/// derivatives reflect the interior field rather than zero-padded exterior.
-fn sample_voxel_with_jacobian(field: &VectorField, voxel: [f64; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+/// Clamped-to-edge trilinear value and exact 3×3 Jacobian `du[component][axis]`
+/// of `field` at voxel coordinates. Inside `[0, dims - 1]` this matches
+/// `sample_voxel` identically; outside the grid it extends boundary values
+/// constantly with zero normal derivative so diffeomorphisms with large border
+/// displacements (e.g. rotations) do not hit a zero-padding cliff.
+fn sample_voxel_clamped_with_jacobian(
+    field: &VectorField,
+    voxel: [f64; 3],
+) -> ([f64; 3], [[f64; 3]; 3]) {
     let dims = field.grid.dims;
-    let mut base = [0_isize; 3];
+    let mut base = [0_usize; 3];
     let mut fraction = [0.0_f64; 3];
+    let mut clamped = [false; 3];
     for axis in 0..3 {
-        if dims[axis] >= 2 && voxel[axis] == (dims[axis] - 1) as f64 {
-            base[axis] = dims[axis] as isize - 2;
-            fraction[axis] = 1.0;
+        if dims[axis] <= 1 {
+            base[axis] = 0;
+            fraction[axis] = 0.0;
+            clamped[axis] = true;
         } else {
-            let floor = voxel[axis].floor();
-            base[axis] = floor as isize;
-            fraction[axis] = voxel[axis] - floor;
+            let max_coord = (dims[axis] - 1) as f64;
+            if voxel[axis] < 0.0 {
+                base[axis] = 0;
+                fraction[axis] = 0.0;
+                clamped[axis] = true;
+            } else if voxel[axis] > max_coord {
+                base[axis] = dims[axis] - 2;
+                fraction[axis] = 1.0;
+                clamped[axis] = true;
+            } else if voxel[axis] == max_coord {
+                base[axis] = dims[axis] - 2;
+                fraction[axis] = 1.0;
+            } else {
+                let floor = voxel[axis].floor();
+                base[axis] = floor as usize;
+                fraction[axis] = voxel[axis] - floor;
+            }
         }
     }
     let mut value = [0.0_f64; 3];
     let mut jacobian = [[0.0_f64; 3]; 3];
+    let step_x = usize::from(dims[0] > 1);
+    let step_y = usize::from(dims[1] > 1);
+    let step_z = usize::from(dims[2] > 1);
     for dz in 0..2_usize {
         let wz = if dz == 1 {
             fraction[2]
         } else {
             1.0 - fraction[2]
         };
-        let sz = if dz == 1 { 1.0 } else { -1.0 };
-        let z = base[2] + dz as isize;
-        if z < 0 || z >= dims[2] as isize {
-            continue;
-        }
+        let sz = if clamped[2] {
+            0.0
+        } else if dz == 1 {
+            1.0
+        } else {
+            -1.0
+        };
+        let z = base[2] + dz * step_z;
         for dy in 0..2_usize {
             let wy = if dy == 1 {
                 fraction[1]
             } else {
                 1.0 - fraction[1]
             };
-            let sy = if dy == 1 { 1.0 } else { -1.0 };
-            let y = base[1] + dy as isize;
-            if y < 0 || y >= dims[1] as isize {
-                continue;
-            }
+            let sy = if clamped[1] {
+                0.0
+            } else if dy == 1 {
+                1.0
+            } else {
+                -1.0
+            };
+            let y = base[1] + dy * step_y;
             for dx in 0..2_usize {
                 let wx = if dx == 1 {
                     fraction[0]
                 } else {
                     1.0 - fraction[0]
                 };
-                let sx = if dx == 1 { 1.0 } else { -1.0 };
-                let x = base[0] + dx as isize;
-                if x < 0 || x >= dims[0] as isize {
-                    continue;
-                }
-                let sample = field.data[x as usize + dims[0] * (y as usize + dims[1] * z as usize)];
+                let sx = if clamped[0] {
+                    0.0
+                } else if dx == 1 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let x = base[0] + dx * step_x;
+                let sample = field.data[x + dims[0] * (y + dims[1] * z)];
                 let w = wx * wy * wz;
                 let gx = sx * wy * wz;
                 let gy = wx * sy * wz;
@@ -323,6 +355,93 @@ fn sample_voxel_with_jacobian(field: &VectorField, voxel: [f64; 3]) -> ([f64; 3]
         }
     }
     (value, jacobian)
+}
+
+fn cell_jacobian_det(corners: &[[[[f64; 3]; 2]; 2]; 2], f: [f64; 3]) -> f64 {
+    let mut du = [[0.0_f64; 3]; 3];
+    for (dz, z_plane) in corners.iter().enumerate() {
+        let wz = if dz == 1 { f[2] } else { 1.0 - f[2] };
+        let sz = if dz == 1 { 1.0 } else { -1.0 };
+        for (dy, y_row) in z_plane.iter().enumerate() {
+            let wy = if dy == 1 { f[1] } else { 1.0 - f[1] };
+            let sy = if dy == 1 { 1.0 } else { -1.0 };
+            for (dx, &sample) in y_row.iter().enumerate() {
+                let wx = if dx == 1 { f[0] } else { 1.0 - f[0] };
+                let sx = if dx == 1 { 1.0 } else { -1.0 };
+                let gx = sx * wy * wz;
+                let gy = wx * sy * wz;
+                let gz = wx * wy * sz;
+                for c in 0..3 {
+                    du[c][0] += sample[c] * gx;
+                    du[c][1] += sample[c] * gy;
+                    du[c][2] += sample[c] * gz;
+                }
+            }
+        }
+    }
+    let j = [
+        [1.0 + du[0][0], du[0][1], du[0][2]],
+        [du[1][0], 1.0 + du[1][1], du[1][2]],
+        [du[2][0], du[2][1], 1.0 + du[2][2]],
+    ];
+    j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1])
+        - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0])
+        + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0])
+}
+
+/// Checks every cell's 8 corners, 6 face centres, and cell centre for a
+/// non-positive Jacobian determinant `det(I + Du) <= 0`.
+fn check_invertible(forward: &VectorField) -> Result<()> {
+    const SAMPLE_POINTS: [[f64; 3]; 15] = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 1.0],
+        [0.5, 0.0, 0.5],
+        [0.5, 1.0, 0.5],
+        [0.0, 0.5, 0.5],
+        [1.0, 0.5, 0.5],
+        [0.5, 0.5, 0.5],
+    ];
+    let dims = forward.grid.dims;
+    if dims.iter().any(|&d| d < 2) {
+        return Ok(());
+    }
+    let slab_errors = map_z(dims[2] - 1, |z| {
+        for y in 0..dims[1] - 1 {
+            for x in 0..dims[0] - 1 {
+                let mut corners = [[[[0.0_f64; 3]; 2]; 2]; 2];
+                for (dz, z_plane) in corners.iter_mut().enumerate() {
+                    for (dy, y_row) in z_plane.iter_mut().enumerate() {
+                        for (dx, slot) in y_row.iter_mut().enumerate() {
+                            let s =
+                                forward.data[(x + dx) + dims[0] * ((y + dy) + dims[1] * (z + dz))];
+                            *slot = [s[0] as f64, s[1] as f64, s[2] as f64];
+                        }
+                    }
+                }
+                for point in SAMPLE_POINTS {
+                    let det = cell_jacobian_det(&corners, point);
+                    if !det.is_finite() || det <= 0.0 {
+                        return Some((x, y, z, det));
+                    }
+                }
+            }
+        }
+        None
+    });
+    if let Some((x, y, z, det)) = slab_errors.into_iter().flatten().next() {
+        return Err(Error(format!(
+            "warp is non-invertible (Jacobian determinant {det:.4} <= 0 at cell ({x}, {y}, {z}))"
+        )));
+    }
+    Ok(())
 }
 
 fn solve_3x3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
@@ -352,8 +471,9 @@ fn vec3_norm(v: [f64; 3]) -> f64 {
 }
 
 fn eval_residual(forward: &VectorField, pos: [f64; 3], v: [f64; 3]) -> ([f64; 3], f64) {
-    let u = sample_voxel(forward, [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
-    let r = [v[0] + u[0] as f64, v[1] + u[1] as f64, v[2] + u[2] as f64];
+    let (u, _) =
+        sample_voxel_clamped_with_jacobian(forward, [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
+    let r = [v[0] + u[0], v[1] + u[1], v[2] + u[2]];
     (r, vec3_norm(r))
 }
 
@@ -369,8 +489,10 @@ fn solve_voxel_inverse(
         if err < 1e-6 {
             break;
         }
-        let (_, du) =
-            sample_voxel_with_jacobian(forward, [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
+        let (_, du) = sample_voxel_clamped_with_jacobian(
+            forward,
+            [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]],
+        );
         let jacobian = [
             [1.0 + du[0][0], du[0][1], du[0][2]],
             [du[1][0], 1.0 + du[1][1], du[1][2]],
@@ -435,39 +557,15 @@ fn solve_voxel_inverse(
 }
 
 /// Computes the inverse of a saved physical-LPS displacement field by solving
-/// `v(x) + u(x + v(x)) = 0` in voxel space with per-voxel damped 3D Newton
-/// iteration. Rejects non-invertible (folded or collapsing) fields where the
-/// Jacobian determinant `det(I + Du) <= 0` at any cell centre, and fails if
-/// the final composition residual `max ||v(x) + u(x + v(x))||` exceeds 0.01
-/// voxels.
+/// `v(x) + u(x + v(x)) = 0` in voxel space against the edge-clamped field
+/// extension using per-voxel damped 3D Newton iteration. Rejects non-invertible
+/// (folded or collapsing) fields where `det(I + Du) <= 0` at any cell corner,
+/// face centre, or cell centre, and fails if the final composition residual
+/// exceeds 0.01 voxels.
 pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField> {
     let forward = lps_to_voxel(field)?;
+    check_invertible(&forward)?;
     let dims = forward.grid.dims;
-    if dims.iter().all(|&d| d >= 2) {
-        for z in 0..dims[2] - 1 {
-            for y in 0..dims[1] - 1 {
-                for x in 0..dims[0] - 1 {
-                    let (_, du) = sample_voxel_with_jacobian(
-                        &forward,
-                        [x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5],
-                    );
-                    let j = [
-                        [1.0 + du[0][0], du[0][1], du[0][2]],
-                        [du[1][0], 1.0 + du[1][1], du[1][2]],
-                        [du[2][0], du[2][1], 1.0 + du[2][2]],
-                    ];
-                    let det = j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1])
-                        - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0])
-                        + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0]);
-                    if !det.is_finite() || det <= 0.0 {
-                        return Err(Error(format!(
-                            "warp is non-invertible (Jacobian determinant {det:.4} <= 0 at cell ({x}, {y}, {z}))"
-                        )));
-                    }
-                }
-            }
-        }
-    }
     let steps = iterations.max(1);
     let mut inverse = VectorField {
         grid: forward.grid.clone(),
@@ -478,8 +576,7 @@ pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField
             let line = dims[0] * (y + dims[1] * z);
             for (x, out) in row.iter_mut().enumerate() {
                 let pos = [x as f64, y as f64, z as f64];
-                let (mut best_v, mut best_err) =
-                    solve_voxel_inverse(&forward, pos, [0.0; 3], steps);
+                let (mut best_v, best_err) = solve_voxel_inverse(&forward, pos, [0.0; 3], steps);
                 if best_err > 1e-5 {
                     let u0 = forward.data[line + x];
                     let clamped = std::array::from_fn(|axis| {
@@ -490,10 +587,8 @@ pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField
                     let (alt_v, alt_err) = solve_voxel_inverse(&forward, pos, clamped, steps);
                     if alt_err < best_err {
                         best_v = alt_v;
-                        best_err = alt_err;
                     }
                 }
-                let _ = best_err;
                 *out = [best_v[0] as f32, best_v[1] as f32, best_v[2] as f32];
             }
         }
@@ -809,6 +904,18 @@ fn register_svf_internal(
             ));
         }
     }
+    if let Some(level_mm) = &moving_mask_levels {
+        let any_active_level = iterations.iter().any(|&n| n > 0);
+        let any_active_foreground = iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_mm[level].data.iter().any(|&v| v >= 0.5));
+        if any_active_level && !any_active_foreground {
+            return Err(Error(
+                "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
+            ));
+        }
+    }
     let mut velocity = VectorField {
         grid: fixed_pyramids[0][0].grid.clone(),
         data: vec![[0.0; 3]; fixed_pyramids[0][0].data.len()],
@@ -831,6 +938,9 @@ fn register_svf_internal(
             continue;
         }
         let moving_mask_level = moving_mask_levels.as_ref().map(|m| &m[level]);
+        if moving_mask_level.is_some_and(|m| m.data.iter().all(|&v| v < 0.5)) {
+            continue;
+        }
         let bins: Option<Vec<(Vec<u8>, Vec<u8>)>> = match metric {
             SvfMetric::Nmi => Some(
                 fixed_pyramids

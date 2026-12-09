@@ -950,7 +950,7 @@ fn lbfgs(
     let (mut value, mut gradient) = evaluate(x)?;
     if !value.is_finite() || gradient.iter().any(|entry| !entry.is_finite()) {
         return Err(Error(
-            "registration metric is undefined at the starting transform (masks leave no overlapping voxels)"
+            "registration metric is undefined at the starting transform (no valid overlapping voxels)"
                 .into(),
         ));
     }
@@ -1377,6 +1377,16 @@ pub fn register_multichannel(
             "fixed mask (-gm) has no foreground voxels at any active resolution level".into(),
         ));
     }
+    if let Some(level_mm) = &moving_mask_levels
+        && !iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_mm[level].data.iter().any(|&v| v >= 0.5))
+    {
+        return Err(Error(
+            "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
+        ));
+    }
     let scale = affine_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
         &fixed_pyramids[0][0].grid,
@@ -1394,6 +1404,10 @@ pub fn register_multichannel(
         if level_mask.is_some_and(|m| m.iter().all(|&v| !v)) {
             continue;
         }
+        let level_moving_mask = moving_mask_levels.as_ref().map(|m| &m[level]);
+        if level_moving_mask.is_some_and(|m| m.data.iter().all(|&v| v < 0.5)) {
+            continue;
+        }
         let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
             .map(|ch| {
                 (
@@ -1406,7 +1420,7 @@ pub fn register_multichannel(
         transform = optimize_channels(
             &level_channels,
             level_mask,
-            moving_mask_levels.as_ref().map(|m| &m[level]),
+            level_moving_mask,
             transform,
             metric,
             AffineOptions {
@@ -1507,6 +1521,16 @@ pub fn register_rigid_multichannel(
             "fixed mask (-gm) has no foreground voxels at any active resolution level".into(),
         ));
     }
+    if let Some(level_mm) = &moving_mask_levels
+        && !iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_mm[level].data.iter().any(|&v| v >= 0.5))
+    {
+        return Err(Error(
+            "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
+        ));
+    }
     let scale = rigid_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
         &fixed_pyramids[0][0].grid,
@@ -1533,6 +1557,10 @@ pub fn register_rigid_multichannel(
         if level_mask.is_some_and(|m| m.iter().all(|&v| !v)) {
             continue;
         }
+        let level_moving_mask = moving_mask_levels.as_ref().map(|m| &m[level]);
+        if level_moving_mask.is_some_and(|m| m.data.iter().all(|&v| v < 0.5)) {
+            continue;
+        }
         let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
             .map(|ch| {
                 (
@@ -1545,7 +1573,7 @@ pub fn register_rigid_multichannel(
         transform = optimize_rigid_channels(
             &level_channels,
             level_mask,
-            moving_mask_levels.as_ref().map(|m| &m[level]),
+            level_moving_mask,
             transform,
             metric,
             AffineOptions {

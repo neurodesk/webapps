@@ -158,7 +158,8 @@ fn ncc_window_terms(
         sums[1][index] = patch * q_m;
         sums[2][index] = sum_m * q_m - sum_f * q_fm;
     }
-    let [mut t0, mut t1, mut t2, _, _] = sums;
+    let [mut t0, mut t1, mut t2, drop3, drop4] = sums;
+    drop((drop3, drop4));
     box_sum(&mut t0, dims, radius);
     box_sum(&mut t1, dims, radius);
     box_sum(&mut t2, dims, radius);
