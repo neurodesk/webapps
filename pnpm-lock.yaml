@@ -1905,6 +1905,9 @@ importers:
       '@neurodesk/ants-denoise':
         specifier: workspace:*
         version: link:../../packages/ants-denoise
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
       '@neurodesk/hmc-registration':
         specifier: workspace:*
         version: link:../../packages/hmc-registration
@@ -3280,6 +3283,9 @@ importers:
       '@neurodesk/ants-denoise':
         specifier: workspace:*
         version: link:../ants-denoise
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../greedy
       '@neurodesk/hmc':
         specifier: workspace:*
         version: link:../hmc

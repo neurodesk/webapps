@@ -23,6 +23,7 @@ import { PRIOR_FILES, acquisition } from "@neurodesk/sdc/syn";
 import registrationWorker from "@neurodesk/hmc-registration/worker?worker&url";
 import denoiseWorker from "@neurodesk/ants-denoise/worker?worker&url";
 import n4Worker from "@neurodesk/sdc/syn/n4-worker?worker&url";
+import greedyWorker from "@neurodesk/greedy/worker?worker&url";
 import fieldFitUrl from "@neurodesk/sdc/field-fit.wasm?url";
 import priorManifest from "../../../models/sdc.manifest.json";
 import { APP } from "./config.js";
@@ -112,7 +113,7 @@ function setBusy(busy) {
   $("imageInput").disabled = busy;
   $("resultList").inert = busy;
   exampleControl?.setDisabled(busy);
-  for (const id of ["method", "direction", "readout", "prior", "clearMasks"]) $(id).disabled = busy;
+  for (const id of ["method", "direction", "readout", "prior", "registration", "clearMasks"]) $(id).disabled = busy;
   for (const field of Object.values(maskFields)) field.disabled = busy || !isSyn();
   $("reference").disabled = busy || !pair;
   $("runButton").disabled = busy || !(isSyn() ? syn : pair);
@@ -409,6 +410,7 @@ function runSynWorker(inputs, signal, onProgress) {
     registrationWorker: absolute(registrationWorker),
     denoiseWorker: absolute(denoiseWorker),
     n4Worker: absolute(n4Worker),
+    greedyWorker: absolute(greedyWorker),
     // The module loads n4-bias.wasm beside itself, so the composite site can share one copy.
     n4Kernel: { module: `${base}n4/n4-bias.mjs` },
     fieldFit: absolute(fieldFitUrl),
@@ -485,8 +487,10 @@ async function correctSyn(signal) {
       epiMask: await read(masks.dwi),
       t1wMask: await read(masks.t1w),
       prior,
+      registration: $("registration").value,
       ...options,
     }, controller.signal, onProgress);
+    log.log(`Registration: ${result.provenance.RegistrationBackend === "greedy" ? "greedy" : "ANTs"}`);
     log.log(`SyN-SDC finished in ${((performance.now() - started) / 60000).toFixed(1)} min`);
     if (result.qc.mindgrab.length) log.log(`MindGrab brain masks on ${result.qc.mindgrab.join(", ")}`);
     log.log(`Phase encoding ${result.provenance.PhaseEncodingDirection} (${result.provenance.PhaseEncodingDirectionSource}), total readout time ${result.provenance.TotalReadoutTime} s (${result.provenance.TotalReadoutTimeSource})`);
