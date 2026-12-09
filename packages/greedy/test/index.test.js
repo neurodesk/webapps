@@ -61,6 +61,9 @@ const api = {
     set_moving_mask(mask) {
       this.movingMask = mask[0];
     }
+    set_restrict_deformation(weights) {
+      this.restrict = [...weights];
+    }
     register_affine(dof, metric, iterations, imageCenters, initial) {
       return `mc-aff:${dof}:${metric}:${iterations}:${imageCenters}:${initial}:${this.fixedMask}:${this.movingMask}:${this.channels.length}`;
     }
@@ -179,6 +182,18 @@ test("multichannel registration, inverse warps, and transform chains forward opt
   );
   assert.equal(created.length, 5);
   assert.ok(created.every((instance) => instance.freed), "every WASM handle must be freed");
+});
+
+test("multichannel SVF passes deformation restriction weights only when given", () => {
+  const channels = [{ fixed: Uint8Array.of(1), moving: Uint8Array.of(2) }];
+  const lastSession = () => created.findLast((item) => item instanceof api.RegistrationChannels);
+  registerMultichannelSvfGreedy({ api, channels });
+  assert.equal(lastSession().restrict, undefined);
+  registerMultichannelSvfGreedy({ api, channels, restrictDeformation: [0.1, 1, 0.1] });
+  assert.deepEqual(lastSession().restrict, [0.1, 1, 0.1]);
+  for (const restrictDeformation of [[0, 0, 0], [1, 1], [1, -1, 1], [NaN, 1, 1]]) {
+    assert.throws(() => registerMultichannelSvfGreedy({ api, channels, restrictDeformation }), /restrictDeformation/);
+  }
 });
 
 test("linear registrations start from an initial matrix when one is given", () => {

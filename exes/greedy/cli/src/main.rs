@@ -8,12 +8,12 @@ use flate2::{Compression, write::GzEncoder};
 
 use greedy_rs_core::{
     AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DEFAULT_WARP_PRECISION, Error, Grid,
-    Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, build_pyramid,
-    decode_image, decode_series, decode_vector_field, encode_image, encode_series_header,
-    encode_vector_field_with_precision, grids_match, image_centers, invert_warp,
-    ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
+    Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, UNRESTRICTED,
+    build_pyramid, decode_image, decode_series, decode_vector_field, encode_image,
+    encode_series_header, encode_vector_field_with_precision, grids_match, image_centers,
+    invert_warp, ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
     register_affine_multichannel, register_rigid_multichannel,
-    register_svf_multichannel_optional_inverse, reslice, reslice_with_background, score_affine,
+    register_svf_multichannel_restricted, reslice, reslice_with_background, score_affine,
     ssd_score_gradient, write_scalars,
 };
 
@@ -167,6 +167,8 @@ fn print_help() {
            -mm MASK        Moving-image mask: moving samples outside it are excluded\n\
            -oinv, -iw FILE Write inverse warp in deformable mode (or -iw IN OUT standalone)\n\
            -wp VALUE       Saved warp precision in voxels (default: 0.1; 0 for no quantization)\n\
+           -restrict-deformation WxWxW  Deformable mode: scale each update along the fixed grid's\n\
+                           i, j, k axes, as ANTs' --restrict-deformation (default: 1x1x1)\n\
            -threads N      Limit the Rayon worker pool\n\
            -ri MODE        Reslice interpolation: LINEAR, NN, BSPLINE [ORDER], GAUSSIAN SIGMA [ALPHA]\n\
            -rb VALUE|AUTO  Reslice outside value (default: 0)\n\
@@ -291,6 +293,21 @@ fn iterations(value: &str) -> [usize; 3] {
     values
         .try_into()
         .unwrap_or_else(|_| fail("-n must contain exactly three levels"))
+}
+
+/// ANTs' `--restrict-deformation` weights: three x-separated non-negative numbers, not all zero.
+fn restrict_weights(value: &str) -> [f64; 3] {
+    let usage = "-restrict-deformation takes three x-separated weights such as 0.1x1x0.1";
+    let values = value
+        .split('x')
+        .map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_else(|_| fail(usage));
+    let weights: [f64; 3] = values.try_into().unwrap_or_else(|_| fail(usage));
+    if weights.iter().any(|w| !w.is_finite() || *w < 0.0) || weights.iter().all(|w| *w == 0.0) {
+        fail("-restrict-deformation weights must be finite, non-negative and not all zero");
+    }
+    weights
 }
 
 /// Greedy's NCC radius: `2x2x2`, or one value for every axis.
@@ -461,6 +478,7 @@ fn run_deform(args: &[String]) {
     let mut dump_moving = false;
     let mut dump_prefix = String::new();
     let mut metric = SvfMetric::Nmi;
+    let mut restrict = UNRESTRICTED;
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
@@ -505,6 +523,9 @@ fn run_deform(args: &[String]) {
             "-n" => levels = iterations(&take(args, &mut at, "-n")),
             "-gm" => mask = Some(take(args, &mut at, "-gm")),
             "-mm" => moving_mask = Some(take(args, &mut at, "-mm")),
+            "-restrict-deformation" => {
+                restrict = restrict_weights(&take(args, &mut at, "-restrict-deformation"))
+            }
             flag => fail(format!("unsupported SV registration option {flag}")),
         }
         at += 1;
@@ -574,12 +595,13 @@ fn run_deform(args: &[String]) {
         }
     };
     let mask = mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
-    let (forward, inverse) = register_svf_multichannel_optional_inverse(
+    let (forward, inverse) = register_svf_multichannel_restricted(
         channels,
         mask,
         moving_mask,
         metric,
         levels,
+        restrict,
         verbose,
         inverse_output.is_some(),
         dump,

@@ -7,8 +7,9 @@ use greedy_rs_core::{
     nmi_score_gradient_affine, register_affine, register_affine_masked,
     register_affine_multichannel, register_nmi_svf, register_nmi_svf_masked, register_rigid,
     register_rigid_masked, register_rigid_multichannel, register_svf, register_svf_multichannel,
-    register_svf_multichannel_optional_inverse, register_svf_with_inverse, reslice,
-    reslice_with_background, reslice_with_interpolation, score_affine, ssd_score_gradient,
+    register_svf_multichannel_optional_inverse, register_svf_multichannel_restricted,
+    register_svf_with_inverse, reslice, reslice_with_background, reslice_with_interpolation,
+    score_affine, ssd_score_gradient,
 };
 
 fn grid(dims: [usize; 3]) -> Grid {
@@ -2076,4 +2077,135 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
     .unwrap();
     assert_eq!(fwd.data.len(), n * n * n);
     assert!(inv.is_none());
+}
+
+/// A blob at `fixed_centre` and one shifted by `shift` voxels, on `grid`, as one channel.
+fn shifted_blob_channel(grid: Grid, fixed_centre: [f32; 3], shift: [f32; 3]) -> Vec<Channel> {
+    let n = grid.dims[0];
+    let image = |centre: [f32; 3]| NiftiImage {
+        grid: grid.clone(),
+        data: (0..n * n * n).map(blob(n, centre, 4.0)).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving_centre = [0, 1, 2].map(|a| fixed_centre[a] + shift[a]);
+    vec![Channel {
+        fixed: image(fixed_centre),
+        moving: image(moving_centre),
+        weight: 1.0,
+    }]
+}
+
+fn restricted_warp(
+    channels: Vec<Channel>,
+    restrict: [f64; 3],
+    iterations: [usize; 3],
+) -> VectorField {
+    register_svf_multichannel_restricted(
+        channels,
+        None,
+        None,
+        SvfMetric::Ncc([2; 3]),
+        iterations,
+        restrict,
+        false,
+        false,
+        |_, _| {},
+    )
+    .unwrap()
+    .0
+}
+
+#[test]
+fn restricted_svf_moves_only_along_weighted_voxel_axes() {
+    // The moving blob is shifted 2 voxels along i and along j. Weights 0x1x0 (ANTs
+    // --restrict-deformation) leave i and k exactly still while j follows the shift.
+    // sdcflows' 0.1x1x0.1 is soft: it slows i (here after 5 iterations) but, given
+    // enough iterations on an easy shift, i still converges, as in ANTs.
+    let n = 24;
+    let channels = shifted_blob_channel(grid([n; 3]), [11.0, 11.0, 12.0], [2.0, 2.0, 0.0]);
+    let centre = 11 + n * (11 + n * 12);
+    let long = [0, 30, 30];
+    let free = restricted_warp(channels.clone(), [1.0, 1.0, 1.0], long);
+    let only_j = restricted_warp(channels.clone(), [0.0, 1.0, 0.0], long);
+    assert!(
+        free.data[centre][0] > 0.3 && free.data[centre][1] > 0.3,
+        "{:?}",
+        free.data[centre]
+    );
+    assert!(only_j.data.iter().all(|v| v[0] == 0.0 && v[2] == 0.0));
+    assert!(only_j.data[centre][1] > 0.3, "{:?}", only_j.data[centre]);
+    let short = [0, 0, 5];
+    let free = restricted_warp(channels.clone(), [1.0, 1.0, 1.0], short).data[centre];
+    let damped = restricted_warp(channels, [0.1, 1.0, 0.1], short).data[centre];
+    assert!(
+        damped[0] > 0.0 && damped[0] < 0.5 * free[0] && damped[0] < 0.5 * damped[1],
+        "{free:?} {damped:?}"
+    );
+}
+
+#[test]
+fn unit_restriction_is_the_unrestricted_registration_bit_for_bit() {
+    let n = 24;
+    let channels = shifted_blob_channel(grid([n; 3]), [11.0, 11.0, 12.0], [2.0, 2.0, 0.0]);
+    let (plain, plain_inverse) = register_svf_multichannel_optional_inverse(
+        channels.clone(),
+        None,
+        None,
+        SvfMetric::Nmi,
+        [0, 5, 3],
+        false,
+        true,
+        |_, _| {},
+    )
+    .unwrap();
+    let (unit, unit_inverse) = register_svf_multichannel_restricted(
+        channels,
+        None,
+        None,
+        SvfMetric::Nmi,
+        [0, 5, 3],
+        [1.0, 1.0, 1.0],
+        false,
+        true,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(plain.data, unit.data);
+    assert_eq!(plain_inverse.unwrap().data, unit_inverse.unwrap().data);
+}
+
+#[test]
+fn restriction_weights_follow_voxel_axes_not_physical_axes() {
+    // Voxel axis i runs along physical (LPS) y and j along x. The blob is shifted 2 voxels
+    // along j only, so 0x1x0 must recover it, as a physical displacement along x.
+    let n = 24;
+    let mut swapped = grid([n; 3]);
+    swapped.lps_from_voxel.0[0] = [0.0, 1.0, 0.0, 0.0];
+    swapped.lps_from_voxel.0[1] = [1.0, 0.0, 0.0, 0.0];
+    let channels = shifted_blob_channel(swapped, [11.0, 11.0, 12.0], [0.0, 2.0, 0.0]);
+    let warp = restricted_warp(channels, [0.0, 1.0, 0.0], [0, 30, 30]);
+    let centre = warp.data[11 + n * (11 + n * 12)];
+    assert!(centre[0] > 0.3, "{centre:?}");
+    assert!(warp.data.iter().all(|v| v[1] == 0.0 && v[2] == 0.0));
+}
+
+#[test]
+fn restriction_weights_must_be_non_negative_and_not_all_zero() {
+    let n = 8;
+    let channels = shifted_blob_channel(grid([n; 3]), [3.0, 3.0, 3.0], [1.0, 0.0, 0.0]);
+    for weights in [[0.0, 0.0, 0.0], [1.0, -0.1, 1.0], [f64::NAN, 1.0, 1.0]] {
+        let error = register_svf_multichannel_restricted(
+            channels.clone(),
+            None,
+            None,
+            SvfMetric::Nmi,
+            [0, 0, 1],
+            weights,
+            false,
+            false,
+            |_, _| {},
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("restriction weights"), "{error}");
+    }
 }

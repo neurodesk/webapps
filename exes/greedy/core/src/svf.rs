@@ -18,6 +18,9 @@ pub enum SvfMetric {
     Ncc([usize; 3]),
 }
 
+/// Per-axis update weights that leave the registration unrestricted.
+pub const UNRESTRICTED: [f64; 3] = [1.0, 1.0, 1.0];
+
 /// The forward and inverse physical-LPS displacement fields of a stationary-velocity registration.
 #[derive(Clone, Debug)]
 pub struct SvfWarps {
@@ -839,6 +842,7 @@ pub fn register_svf(
         None,
         metric,
         iterations,
+        UNRESTRICTED,
         verbose,
         false,
         dump,
@@ -894,6 +898,38 @@ pub fn register_svf_multichannel_optional_inverse(
         moving_mask,
         metric,
         iterations,
+        UNRESTRICTED,
+        verbose,
+        compute_inverse,
+        dump,
+    )
+}
+
+/// `register_svf_multichannel_optional_inverse` with ANTs' `--restrict-deformation`:
+/// each iteration's metric gradient is scaled per axis of the fixed image's voxel
+/// grid (i, j, k) before it is smoothed and normalized. A weight of 0 freezes that
+/// axis; sdcflows' SyN-SDC uses 1 on the phase-encoding axis and 0.1 on the others.
+/// Weights must be finite, non-negative and not all zero; `[1, 1, 1]` is the
+/// unrestricted registration, bit for bit.
+#[allow(clippy::too_many_arguments)]
+pub fn register_svf_multichannel_restricted(
+    channels: Vec<Channel>,
+    fixed_mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    metric: SvfMetric,
+    iterations: [usize; 3],
+    restrict: [f64; 3],
+    verbose: bool,
+    compute_inverse: bool,
+    dump: impl FnMut(&str, &VectorField),
+) -> Result<(VectorField, Option<VectorField>)> {
+    register_svf_internal(
+        channels,
+        fixed_mask,
+        moving_mask,
+        metric,
+        iterations,
+        restrict,
         verbose,
         compute_inverse,
         dump,
@@ -936,10 +972,17 @@ fn register_svf_internal(
     moving_mask: Option<NiftiImage>,
     metric: SvfMetric,
     iterations: [usize; 3],
+    restrict: [f64; 3],
     verbose: bool,
     compute_inverse: bool,
     mut dump: impl FnMut(&str, &VectorField),
 ) -> Result<(VectorField, Option<VectorField>)> {
+    if restrict.iter().any(|w| !w.is_finite() || *w < 0.0) || restrict.iter().all(|w| *w == 0.0) {
+        return Err(Error(
+            "deformation restriction weights must be finite, non-negative and not all zero".into(),
+        ));
+    }
+    let restrict_weights = (restrict != UNRESTRICTED).then(|| restrict.map(|w| w as f32));
     if matches!(metric, SvfMetric::Ncc([0, 0, 0])) {
         return Err(Error(
             "NCC radius must have at least one non-zero component".into(),
@@ -1164,6 +1207,13 @@ fn register_svf_internal(
                 &format!("gradient_lev{level:02}_iter{iteration:04}"),
                 &gradient,
             );
+            if let Some(weights) = restrict_weights {
+                for g in &mut gradient.data {
+                    for axis in 0..3 {
+                        g[axis] *= weights[axis];
+                    }
+                }
+            }
             gradient = smooth_field(&gradient, [1.732_050_8; 3])?;
             normalize(&mut gradient, 1.0);
             dump(
