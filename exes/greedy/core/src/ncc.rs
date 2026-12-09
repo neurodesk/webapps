@@ -20,12 +20,42 @@ pub(crate) fn adjust_radius(radius: [usize; 3], dims: [usize; 3]) -> [usize; 3] 
     })
 }
 
+trait BoxScalar: Copy {
+    fn from_f64(v: f64) -> Self;
+    fn to_f64(self) -> f64;
+}
+
+impl BoxScalar for f32 {
+    fn from_f64(v: f64) -> Self {
+        v as f32
+    }
+    fn to_f64(self) -> f64 {
+        self as f64
+    }
+}
+
+impl BoxScalar for f64 {
+    fn from_f64(v: f64) -> Self {
+        v
+    }
+    fn to_f64(self) -> f64 {
+        self
+    }
+}
+
 /// In place: each value becomes the sum of the values within `radius` along
 /// `axis`, the window cut off at the image edge (Greedy's
-/// `OneDimensionalInPlaceAccumulateFilter`). Accumulated and stored in `f64`
-/// so high-intensity flat regions do not lose mantissa precision in `sum_ff`
-/// before subtracting `sum_f * sum_f`.
-fn box_axis(data: &mut [f64], dims: [usize; 3], axis: usize, radius: usize, line: &mut Vec<f64>) {
+/// `OneDimensionalInPlaceAccumulateFilter`). Deformable SVF NCC stores `f32`
+/// (matching C++ Greedy's `float` deformable metric and preserving downstream
+/// pinned outputs); affine NCC stores `f64` so high-intensity flat regions do
+/// not lose mantissa precision in `sum_ff` before subtracting `sum_f * sum_f`.
+fn box_axis<T: BoxScalar>(
+    data: &mut [T],
+    dims: [usize; 3],
+    axis: usize,
+    radius: usize,
+    line: &mut Vec<f64>,
+) {
     if radius == 0 {
         return;
     }
@@ -44,7 +74,7 @@ fn box_axis(data: &mut [f64], dims: [usize; 3], axis: usize, radius: usize, line
                 _ => a + dims[0] * b,
             };
             line.clear();
-            line.extend((0..length).map(|i| data[start + i * stride]));
+            line.extend((0..length).map(|i| data[start + i * stride].to_f64()));
             let mut sum: f64 = line[..radius.min(length)].iter().sum();
             for i in 0..length {
                 if i + radius < length {
@@ -53,13 +83,13 @@ fn box_axis(data: &mut [f64], dims: [usize; 3], axis: usize, radius: usize, line
                 if i > radius {
                     sum -= line[i - radius - 1];
                 }
-                data[start + i * stride] = sum;
+                data[start + i * stride] = T::from_f64(sum);
             }
         }
     }
 }
 
-fn box_sum(data: &mut [f64], dims: [usize; 3], radius: [usize; 3]) {
+fn box_sum<T: BoxScalar>(data: &mut [T], dims: [usize; 3], radius: [usize; 3]) {
     let mut line = Vec::new();
     for (axis, &radius) in radius.iter().enumerate() {
         box_axis(data, dims, axis, radius, &mut line);
@@ -110,25 +140,25 @@ fn sample_with_gradient(image: &NiftiImage, voxel: [f64; 3]) -> (f64, [f64; 3]) 
 
 /// Shared two-pass box-window NCC computation over `fixed` and `warped`.
 /// Returns `(metric_sum, valid_voxel_count, second_pass_terms)`.
-fn ncc_window_terms(
+fn ncc_window_terms<T: BoxScalar>(
     fixed: &NiftiImage,
     warped: impl Iterator<Item = f64>,
     mask: Option<&[bool]>,
     radius: [usize; 3],
-) -> (f64, usize, [Vec<f64>; 3]) {
+) -> (f64, usize, [Vec<T>; 3]) {
     let dims = fixed.grid.dims;
     let radius = adjust_radius(radius, dims);
     let patch = radius.iter().map(|&r| (2 * r + 1) as f64).product::<f64>();
     let count = fixed.data.len();
-    // First pass: the window sums of f, m, f², m² and fm in f64.
-    let mut sums: [Vec<f64>; 5] = std::array::from_fn(|_| Vec::with_capacity(count));
+    // First pass: the window sums of f, m, f², m² and fm.
+    let mut sums: [Vec<T>; 5] = std::array::from_fn(|_| Vec::with_capacity(count));
     for (&f, m) in fixed.data.iter().zip(warped) {
         let f = f as f64;
-        sums[0].push(f);
-        sums[1].push(m);
-        sums[2].push(f * f);
-        sums[3].push(m * m);
-        sums[4].push(f * m);
+        sums[0].push(T::from_f64(f));
+        sums[1].push(T::from_f64(m));
+        sums[2].push(T::from_f64(f * f));
+        sums[3].push(T::from_f64(m * m));
+        sums[4].push(T::from_f64(f * m));
     }
     for sum in &mut sums {
         box_sum(sum, dims, radius);
@@ -139,13 +169,13 @@ fn ncc_window_terms(
     let mut valid = 0_usize;
     for index in 0..count {
         if mask.is_some_and(|mask| !mask[index]) {
-            sums[0][index] = 0.0;
-            sums[1][index] = 0.0;
-            sums[2][index] = 0.0;
+            sums[0][index] = T::from_f64(0.0);
+            sums[1][index] = T::from_f64(0.0);
+            sums[2][index] = T::from_f64(0.0);
             continue;
         }
         valid += 1;
-        let [sum_f, sum_m, sum_ff, sum_mm, sum_fm] = sums.each_ref().map(|s| s[index]);
+        let [sum_f, sum_m, sum_ff, sum_mm, sum_fm] = sums.each_ref().map(|s| s[index].to_f64());
         let var_f = patch * sum_ff - sum_f * sum_f + EPS;
         let var_m = patch * sum_mm - sum_m * sum_m + EPS;
         let cov = patch * sum_fm - sum_f * sum_m;
@@ -154,9 +184,9 @@ fn ncc_window_terms(
         metric += ncc;
         let q_fm = cov.abs() * one_over_denominator;
         let q_m = ncc / var_m;
-        sums[0][index] = patch * q_fm;
-        sums[1][index] = patch * q_m;
-        sums[2][index] = sum_m * q_m - sum_f * q_fm;
+        sums[0][index] = T::from_f64(patch * q_fm);
+        sums[1][index] = T::from_f64(patch * q_m);
+        sums[2][index] = T::from_f64(sum_m * q_m - sum_f * q_fm);
     }
     let [mut t0, mut t1, mut t2, drop3, drop4] = sums;
     drop((drop3, drop4));
@@ -229,12 +259,15 @@ pub(crate) fn ncc_gradient_masked(
             moving_gradient.push(gradient);
         }
     }
-    let (metric, valid, terms) = ncc_window_terms(fixed, warped.iter().copied(), mask, radius);
+    let (metric, valid, terms) =
+        ncc_window_terms::<f32>(fixed, warped.iter().copied(), mask, radius);
     let data = (0..count)
         .map(|index| {
             let f = fixed.data[index] as f64;
             let m = warped[index];
-            let derivative = 2.0 * (terms[0][index] * f - terms[1][index] * m + terms[2][index]);
+            let derivative = 2.0
+                * (terms[0][index] as f64 * f - terms[1][index] as f64 * m
+                    + terms[2][index] as f64);
             moving_gradient[index].map(|g| (g * derivative) as f32)
         })
         .collect();
@@ -301,7 +334,7 @@ pub(crate) fn ncc_affine_voxel_sums(
         }
     });
     let (metric, valid, terms) =
-        ncc_window_terms(fixed, sampled.iter().map(|s| s.0), fixed_mask, radius);
+        ncc_window_terms::<f64>(fixed, sampled.iter().map(|s| s.0), fixed_mask, radius);
     if valid == 0 {
         return Err(Error(
             "fixed mask (-gm) leaves no foreground voxels for NCC".into(),

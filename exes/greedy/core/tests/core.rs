@@ -1947,7 +1947,7 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
     //     empty coarse levels and produces finite warps or errors cleanly, and a 1-voxel -mm/-gm
     //     (single-bin histogram, 0/0 NMI) must fail explicitly with an undefined-metric error.
     for iters in [[2, 2, 2], [0, 0, 2]] {
-        if let Ok((fwd, inv)) = register_svf_multichannel_optional_inverse(
+        let (fwd, inv) = register_svf_multichannel_optional_inverse(
             vec![Channel {
                 fixed: fixed.clone(),
                 moving: moving.clone(),
@@ -1960,17 +1960,17 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
             false,
             true,
             |_, _| {},
-        ) {
-            assert!(
-                fwd.data.iter().all(|v| v.iter().all(|c| c.is_finite()))
-                    && inv
-                        .unwrap()
-                        .data
-                        .iter()
-                        .all(|v| v.iter().all(|c| c.is_finite())),
-                "tiny -mm SVF NMI ({iters:?}) returned non-finite warp"
-            );
-        }
+        )
+        .unwrap();
+        assert!(
+            fwd.data.iter().all(|v| v.iter().all(|c| c.is_finite()))
+                && inv
+                    .unwrap()
+                    .data
+                    .iter()
+                    .all(|v| v.iter().all(|c| c.is_finite())),
+            "tiny -mm SVF NMI ({iters:?}) returned non-finite warp"
+        );
     }
     let single_vox_mm_err = register_svf_multichannel_optional_inverse(
         vec![Channel {
