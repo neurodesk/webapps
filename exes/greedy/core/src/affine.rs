@@ -1387,6 +1387,18 @@ pub fn register_multichannel(
             "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
         ));
     }
+    if let (Some(level_masks), Some(level_mm)) = (&masks, &moving_mask_levels)
+        && !iterations.iter().enumerate().any(|(level, &n)| {
+            n > 0
+                && level_masks[level].iter().any(|&v| v)
+                && level_mm[level].data.iter().any(|&v| v >= 0.5)
+        })
+    {
+        return Err(Error(
+            "fixed mask (-gm) and moving mask (-mm) share no active resolution level with foreground voxels"
+                .into(),
+        ));
+    }
     let scale = affine_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
         &fixed_pyramids[0][0].grid,
@@ -1529,6 +1541,18 @@ pub fn register_rigid_multichannel(
     {
         return Err(Error(
             "moving mask (-mm) has no foreground voxels at any active resolution level".into(),
+        ));
+    }
+    if let (Some(level_masks), Some(level_mm)) = (&masks, &moving_mask_levels)
+        && !iterations.iter().enumerate().any(|(level, &n)| {
+            n > 0
+                && level_masks[level].iter().any(|&v| v)
+                && level_mm[level].data.iter().any(|&v| v >= 0.5)
+        })
+    {
+        return Err(Error(
+            "fixed mask (-gm) and moving mask (-mm) share no active resolution level with foreground voxels"
+                .into(),
         ));
     }
     let scale = rigid_scale(&fixed_pyramids[0][0].grid);

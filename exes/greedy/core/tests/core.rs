@@ -1682,6 +1682,27 @@ fn invert_warp_converges_on_steep_20x_expansion_and_3x_diffeomorphism_and_reject
         "single-voxel fold spike was not rejected: {spike_err}"
     );
 
+    // 5b. Interior-cell quadratic fold u(x,y,z) = (2, -4xy, -5xz) on 2x2x2:
+    //     det(I + Du) = (1 - 4x)(1 - 5x) is > 0 at all 15 corner/face/centre samples
+    //     but negative on 0.2 < x < 0.25; Bernstein certification must reject it.
+    let mut interior_fold = VectorField {
+        grid: grid([2, 2, 2]),
+        data: vec![[0.0_f32; 3]; 8],
+    };
+    for z in 0..2_usize {
+        for y in 0..2_usize {
+            for x in 0..2_usize {
+                interior_fold.data[x + 2 * (y + 2 * z)] =
+                    [2.0, -4.0 * (x * y) as f32, -5.0 * (x * z) as f32];
+            }
+        }
+    }
+    let interior_fold_err = invert_warp(&interior_fold, 40).unwrap_err();
+    assert!(
+        interior_fold_err.to_string().contains("non-invertible"),
+        "interior-cell quadratic fold was not rejected: {interior_fold_err}"
+    );
+
     // 6. Rigid 25-degree rotation on 48x40x36 (large border displacements leaving the domain):
     //    must succeed and match the analytic inverse rotation in the interior.
     let rdims = [48_usize, 40, 36];
@@ -1921,6 +1942,74 @@ fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
         .unwrap();
         assert!(tiny_mm_ok.0.iter().flatten().all(|v| v.is_finite()));
     }
+
+    // 3c. SVF NMI with a tiny mask must never return an all-NaN warp: a 2x2x2 -mm either skips
+    //     empty coarse levels and produces finite warps or errors cleanly, and a 1-voxel -mm/-gm
+    //     (single-bin histogram, 0/0 NMI) must fail explicitly with an undefined-metric error.
+    for iters in [[2, 2, 2], [0, 0, 2]] {
+        if let Ok((fwd, inv)) = register_svf_multichannel_optional_inverse(
+            vec![Channel {
+                fixed: fixed.clone(),
+                moving: moving.clone(),
+                weight: 1.0,
+            }],
+            None,
+            Some(tiny_mm.clone()),
+            SvfMetric::Nmi,
+            iters,
+            false,
+            true,
+            |_, _| {},
+        ) {
+            assert!(
+                fwd.data.iter().all(|v| v.iter().all(|c| c.is_finite()))
+                    && inv
+                        .unwrap()
+                        .data
+                        .iter()
+                        .all(|v| v.iter().all(|c| c.is_finite())),
+                "tiny -mm SVF NMI ({iters:?}) returned non-finite warp"
+            );
+        }
+    }
+    let single_vox_mm_err = register_svf_multichannel_optional_inverse(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        Some(tiny_mask.clone()),
+        SvfMetric::Nmi,
+        [0, 0, 2],
+        false,
+        true,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert!(
+        single_vox_mm_err.to_string().contains("undefined"),
+        "1-voxel -mm SVF NMI did not return undefined metric error: {single_vox_mm_err}"
+    );
+    let single_vox_gm_err = register_svf_multichannel_optional_inverse(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        Some(tiny_mask),
+        None,
+        SvfMetric::Nmi,
+        [0, 0, 2],
+        false,
+        true,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert!(
+        single_vox_gm_err.to_string().contains("undefined"),
+        "1-voxel -gm SVF NMI did not return undefined metric error: {single_vox_gm_err}"
+    );
 
     // 4. NCC radius 0x0x0 must fail in affine, rigid, and SVF modes.
     let zero_aff = register_affine(

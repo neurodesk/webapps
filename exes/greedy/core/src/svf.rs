@@ -389,26 +389,159 @@ fn cell_jacobian_det(corners: &[[[[f64; 3]; 2]; 2]; 2], f: [f64; 3]) -> f64 {
         + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0])
 }
 
-/// Checks every cell's 8 corners, 6 face centres, and cell centre for a
-/// non-positive Jacobian determinant `det(I + Du) <= 0`.
+type Bezier222 = [[[f64; 3]; 3]; 3];
+
+fn eval_bezier_center(b: &Bezier222) -> f64 {
+    const W: [f64; 3] = [0.25, 0.5, 0.25];
+    let mut sum = 0.0;
+    for (iz, z_plane) in b.iter().enumerate() {
+        for (iy, y_row) in z_plane.iter().enumerate() {
+            for (ix, &val) in y_row.iter().enumerate() {
+                sum += W[iz] * W[iy] * W[ix] * val;
+            }
+        }
+    }
+    sum
+}
+
+fn split_bezier_axis(b: &Bezier222, axis: usize) -> (Bezier222, Bezier222) {
+    let mut left = [[[0.0; 3]; 3]; 3];
+    let mut right = [[[0.0; 3]; 3]; 3];
+    for a in 0..3 {
+        for c in 0..3 {
+            let [b0, b1, b2] = match axis {
+                0 => [b[a][c][0], b[a][c][1], b[a][c][2]],
+                1 => [b[a][0][c], b[a][1][c], b[a][2][c]],
+                _ => [b[0][a][c], b[1][a][c], b[2][a][c]],
+            };
+            let m01 = 0.5 * (b0 + b1);
+            let m12 = 0.5 * (b1 + b2);
+            let mid = 0.5 * (m01 + m12);
+            match axis {
+                0 => {
+                    left[a][c] = [b0, m01, mid];
+                    right[a][c] = [mid, m12, b2];
+                }
+                1 => {
+                    left[a][0][c] = b0;
+                    left[a][1][c] = m01;
+                    left[a][2][c] = mid;
+                    right[a][0][c] = mid;
+                    right[a][1][c] = m12;
+                    right[a][2][c] = b2;
+                }
+                _ => {
+                    left[0][a][c] = b0;
+                    left[1][a][c] = m01;
+                    left[2][a][c] = mid;
+                    right[0][a][c] = mid;
+                    right[1][a][c] = m12;
+                    right[2][a][c] = b2;
+                }
+            }
+        }
+    }
+    (left, right)
+}
+
+#[allow(clippy::needless_range_loop)]
+fn sharpest_axis(b: &Bezier222) -> usize {
+    let mut curv = [0.0_f64; 3];
+    for a in 0..3 {
+        for c in 0..3 {
+            curv[0] = curv[0].max((b[a][c][0] - 2.0 * b[a][c][1] + b[a][c][2]).abs());
+            curv[1] = curv[1].max((b[a][0][c] - 2.0 * b[a][1][c] + b[a][2][c]).abs());
+            curv[2] = curv[2].max((b[0][a][c] - 2.0 * b[1][a][c] + b[2][a][c]).abs());
+        }
+    }
+    if curv[0] >= curv[1] && curv[0] >= curv[2] {
+        0
+    } else if curv[1] >= curv[2] {
+        1
+    } else {
+        2
+    }
+}
+
+/// Certifies that the degree-(2,2,2) Bernstein polynomial `b` is strictly
+/// positive on `[0, 1]^3`, returning `Some(value <= 0)` if a non-positive
+/// value or uncertified near-zero fold is found.
+fn find_nonpositive_bezier(b: &Bezier222, depth: usize) -> Option<f64> {
+    for &iz in &[0, 2] {
+        for &iy in &[0, 2] {
+            for &ix in &[0, 2] {
+                let v = b[iz][iy][ix];
+                if !v.is_finite() || v <= 0.0 {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    let center = eval_bezier_center(b);
+    if !center.is_finite() || center <= 0.0 {
+        return Some(center);
+    }
+    let mut min_ctrl = f64::INFINITY;
+    for z_plane in b {
+        for y_row in z_plane {
+            for &val in y_row {
+                if !val.is_finite() {
+                    return Some(val);
+                }
+                min_ctrl = min_ctrl.min(val);
+            }
+        }
+    }
+    if min_ctrl > 0.0 {
+        return None;
+    }
+    if depth == 0 {
+        return Some(min_ctrl);
+    }
+    let axis = sharpest_axis(b);
+    let (left, right) = split_bezier_axis(b, axis);
+    find_nonpositive_bezier(&left, depth - 1).or_else(|| find_nonpositive_bezier(&right, depth - 1))
+}
+
+#[allow(clippy::needless_range_loop)]
+fn cell_fold_det(corners: &[[[[f64; 3]; 2]; 2]; 2]) -> Option<f64> {
+    const COORDS: [f64; 3] = [0.0, 0.5, 1.0];
+    let mut b: Bezier222 = [[[0.0; 3]; 3]; 3];
+    for (iz, &fz) in COORDS.iter().enumerate() {
+        for (iy, &fy) in COORDS.iter().enumerate() {
+            for (ix, &fx) in COORDS.iter().enumerate() {
+                let det = cell_jacobian_det(corners, [fx, fy, fz]);
+                if !det.is_finite() || det <= 0.0 {
+                    return Some(det);
+                }
+                b[iz][iy][ix] = det;
+            }
+        }
+    }
+    // Convert (0, 0.5, 1)^3 nodal samples of the degree-(2,2,2) determinant
+    // polynomial into its exact tensor-product Bernstein control points.
+    for z_plane in &mut b {
+        for y_row in z_plane {
+            y_row[1] = 2.0 * y_row[1] - 0.5 * (y_row[0] + y_row[2]);
+        }
+    }
+    for z_plane in &mut b {
+        for ix in 0..3 {
+            z_plane[1][ix] = 2.0 * z_plane[1][ix] - 0.5 * (z_plane[0][ix] + z_plane[2][ix]);
+        }
+    }
+    for iy in 0..3 {
+        for ix in 0..3 {
+            b[1][iy][ix] = 2.0 * b[1][iy][ix] - 0.5 * (b[0][iy][ix] + b[2][iy][ix]);
+        }
+    }
+    find_nonpositive_bezier(&b, 18)
+}
+
+/// Certifies that `det(I + Du) > 0` throughout every trilinear cell `[0, 1]^3`
+/// using the exact degree-(2,2,2) Bernstein representation of the Jacobian
+/// determinant with adaptive de Casteljau subdivision.
 fn check_invertible(forward: &VectorField) -> Result<()> {
-    const SAMPLE_POINTS: [[f64; 3]; 15] = [
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-        [1.0, 1.0, 0.0],
-        [0.0, 0.0, 1.0],
-        [1.0, 0.0, 1.0],
-        [0.0, 1.0, 1.0],
-        [1.0, 1.0, 1.0],
-        [0.5, 0.5, 0.0],
-        [0.5, 0.5, 1.0],
-        [0.5, 0.0, 0.5],
-        [0.5, 1.0, 0.5],
-        [0.0, 0.5, 0.5],
-        [1.0, 0.5, 0.5],
-        [0.5, 0.5, 0.5],
-    ];
     let dims = forward.grid.dims;
     if dims.iter().any(|&d| d < 2) {
         return Ok(());
@@ -426,11 +559,8 @@ fn check_invertible(forward: &VectorField) -> Result<()> {
                         }
                     }
                 }
-                for point in SAMPLE_POINTS {
-                    let det = cell_jacobian_det(&corners, point);
-                    if !det.is_finite() || det <= 0.0 {
-                        return Some((x, y, z, det));
-                    }
+                if let Some(det) = cell_fold_det(&corners) {
+                    return Some((x, y, z, det));
                 }
             }
         }
@@ -916,6 +1046,20 @@ fn register_svf_internal(
             ));
         }
     }
+    if let (Some(level_masks), Some(level_mm)) = (&masks, &moving_mask_levels) {
+        let any_active_level = iterations.iter().any(|&n| n > 0);
+        let any_shared_foreground = iterations.iter().enumerate().any(|(level, &n)| {
+            n > 0
+                && level_masks[level].iter().any(|&v| v)
+                && level_mm[level].data.iter().any(|&v| v >= 0.5)
+        });
+        if any_active_level && !any_shared_foreground {
+            return Err(Error(
+                "fixed mask (-gm) and moving mask (-mm) share no active resolution level with foreground voxels"
+                    .into(),
+            ));
+        }
+    }
     let mut velocity = VectorField {
         grid: fixed_pyramids[0][0].grid.clone(),
         data: vec![[0.0; 3]; fixed_pyramids[0][0].data.len()],
@@ -1002,6 +1146,16 @@ fn register_svf_internal(
                         }
                     }
                 }
+            }
+            if !total_score.is_finite()
+                || gradient
+                    .data
+                    .iter()
+                    .any(|v| !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite())
+            {
+                return Err(Error(
+                    "SV registration metric is undefined (no valid overlapping voxels)".into(),
+                ));
             }
             if verbose {
                 println!("Level {level:03}  Iter {iteration:05}    Energy = {total_score:.6}");
