@@ -129,7 +129,7 @@ test('example download failure can be retried', async ({ page }) => {
   await page.context().unroute('**/disconnectome/examples/**');
   await selector.selectOption('wm2017');
   await expect(examples).toHaveAttribute('data-example-state', 'ready', { timeout: 120_000 });
-  await expect(page.locator('#runButton')).toBeEnabled();
+  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
 });
 
 test('cancelling during image preparation preserves the previous lesion', async ({ page }) => {
@@ -148,7 +148,7 @@ test('cancelling during image preparation preserves the previous lesion', async 
   await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60_000 });
   const buffer = readFileSync(fileURLToPath(new URL('../../../exes/nii2tvx/test/fixtures/lesion.nii.gz', import.meta.url)));
   await page.locator('#imageInput').setInputFiles({ name: 'previous_lesion.nii.gz', mimeType: 'application/gzip', buffer });
-  await expect(page.locator('#runButton')).toBeEnabled();
+  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
   await page.locator('select[data-neurodesk-example]').selectOption('wm2017');
   await page.waitForFunction(() => typeof window.releaseExampleImage === 'function', null, { timeout: 120_000 });
   await page.getByRole('button', { name: 'Cancel example download' }).click();

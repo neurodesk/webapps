@@ -24,6 +24,7 @@ const INDEPENDENT_CHECK_PATHS = [
   /^\.github\/aw\//,
   INDEPENDENT_CONFIG,
   /^config\/dependency-/,
+  /^config\/unused-code-baseline\.json$/,
   /^templates\//,
 ];
 // Lint and quality tooling run in workspace-contracts or quality.yml rather
