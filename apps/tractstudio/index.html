@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TractStudio — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <!-- 1. Input: tractogram (.tck/.trk/.trx), MRI (.nii/.nii.gz/DICOM), or history (.json). -->
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input data</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose tractogram, NIfTI, DICOM, or history files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop .tck/.trk/.trx, NIfTI/DICOM, or history .json</span>
+          </label>
+          <p id="tractInfo" class="nd-file-info" hidden></p>
+          <p id="volumeInfo" class="nd-file-info" hidden></p>
+          <p id="alignmentWarning" class="nd-message warning" hidden></p>
+          <button id="loadSyntheticBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Load synthetic validation bundle</button>
+        </div>
+      </details>
+
+      <!-- Workspace mode switcher: Visualize | Edit | Quality Control | Quantify -->
+      <div class="ts-workspace-strip" role="tablist" aria-label="TractStudio workspaces">
+        <button id="tabVisualize" class="nd-view-tab active" type="button" role="tab" aria-selected="true" data-workspace="visualize">Visualize</button>
+        <button id="tabEdit" class="nd-view-tab" type="button" role="tab" aria-selected="false" data-workspace="edit">Edit</button>
+        <button id="tabQc" class="nd-view-tab" type="button" role="tab" aria-selected="false" data-workspace="qc">QC</button>
+        <button id="tabQuantify" class="nd-view-tab" type="button" role="tab" aria-selected="false" data-workspace="quantify">Quantify</button>
+      </div>
+
+      <!-- WORKSPACE 1: VISUALIZE -->
+      <details class="nd-sidebar-section" id="visualizeSection" data-pane="visualize" open>
+        <summary class="nd-section-title">Display &amp; colouring</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="colorMode">Streamline colour</label>
+            <select id="colorMode">
+              <option value="local" selected>Local direction (RGB)</option>
+              <option value="global">Global direction (RGB)</option>
+              <option value="bundle">Bundle colour</option>
+              <option value="review">Review classification</option>
+              <option value="length">Streamline length (mm)</option>
+              <option value="scalar">Per-vertex / per-streamline scalar</option>
+            </select>
+          </div>
+          <div class="nd-field" id="scalarKeyField" hidden>
+            <label for="scalarKeySelect">Scalar array</label>
+            <select id="scalarKeySelect"></select>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="fiberRadius">Radius <small>mm</small></label>
+              <input id="fiberRadius" type="number" min="0.05" max="3" step="0.05" value="0.45" />
+            </div>
+            <div class="nd-field">
+              <label for="tractOpacity">Opacity</label>
+              <input id="tractOpacity" type="number" min="0.1" max="1" step="0.1" value="1.0" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="decimationSelect">Display LOD
+                <span class="nd-info-icon" tabindex="0" aria-label="About display level of detail">i<span class="nd-info-tooltip">Display decimation reduces rendered tube density for speed. Picking, brushing, lasso, ROI, quantification, and export always use full-resolution geometry.</span></span>
+              </label>
+              <select id="decimationSelect">
+                <option value="1" selected>Full (1×)</option>
+                <option value="2">1 in 2</option>
+                <option value="4">1 in 4</option>
+                <option value="8">1 in 8</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="volumeRender3D">3D MRI</label>
+              <select id="volumeRender3D">
+                <option value="slices" selected>Slices</option>
+                <option value="composite">Volume</option>
+                <option value="off">Hidden</option>
+              </select>
+            </div>
+          </div>
+          <p id="lodNotice" class="nd-hint" hidden>Display decimated; selection &amp; export stay full-res.</p>
+          <label class="nd-check"><input id="showRejected" type="checkbox" /> Show rejected streamlines</label>
+          <label class="nd-check"><input id="showEndpoints" type="checkbox" /> Show streamline endpoints</label>
+          <details class="nd-sidebar-section" id="clipPlaneSettings">
+            <summary class="nd-section-title">3D Clipping plane</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="clipEnabled" type="checkbox" /> Enable clipping plane</label>
+              <div class="nd-field">
+                <label for="clipDepth">Depth <small id="clipDepthVal">0.0</small></label>
+                <input id="clipDepth" type="range" min="-0.5" max="0.5" step="0.02" value="0" />
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="clipAzimuth">Azimuth°</label>
+                  <input id="clipAzimuth" type="number" min="0" max="360" step="15" value="180" />
+                </div>
+                <div class="nd-field">
+                  <label for="clipElevation">Elevation°</label>
+                  <input id="clipElevation" type="number" min="-90" max="90" step="15" value="0" />
+                </div>
+              </div>
+            </div>
+          </details>
+          <details class="nd-sidebar-section" id="coordTransformSettings">
+            <summary class="nd-section-title">Coordinate transform (RAS+ mm)</summary>
+            <div class="nd-section-content">
+              <p class="nd-hint">Explicit non-destructive transform; source stays intact.</p>
+              <div class="nd-row">
+                <div class="nd-field"><label for="txX">ΔX</label><input id="txX" type="number" step="1" value="0" /></div>
+                <div class="nd-field"><label for="txY">ΔY</label><input id="txY" type="number" step="1" value="0" /></div>
+                <div class="nd-field"><label for="txZ">ΔZ</label><input id="txZ" type="number" step="1" value="0" /></div>
+              </div>
+              <div class="nd-row">
+                <button id="applyTranslateBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Apply shift</button>
+                <button id="flipLpsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Flip LPS↔RAS</button>
+                <button id="resetTransformBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="bundlesSection" data-pane="visualize">
+        <summary class="nd-section-title">Bundles</summary>
+        <div class="nd-section-content">
+          <div id="bundleList" class="ts-bundle-list"></div>
+          <div class="nd-row">
+            <button id="extractBundleBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>New bundle from selection</button>
+            <button id="showAllBundlesBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>All</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- WORKSPACE 2: EDIT -->
+      <details class="nd-sidebar-section" id="editToolSection" data-pane="edit" hidden open>
+        <summary class="nd-section-title">Interactive selection</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="editToolSelect">Active tool <small>1–4</small></label>
+            <select id="editToolSelect">
+              <option value="navigate">1 · Navigate (orbit / crosshair)</option>
+              <option value="pick">2 · Individual pick (click streamline)</option>
+              <option value="brush">3 · 3D Spherical brush (segment-aware)</option>
+              <option value="lasso">4 · 2D Screen-space lasso</option>
+            </select>
+          </div>
+          <div class="nd-field" id="brushControlsField" hidden>
+            <div class="nd-row">
+              <div class="nd-field">
+                <label for="brushRadius">Brush radius <small>mm</small></label>
+                <input id="brushRadius" type="number" min="0.1" max="50" step="0.5" value="8" />
+              </div>
+              <div class="nd-field">
+                <label for="brushDepth">Depth offset <small>mm</small></label>
+                <input id="brushDepth" type="number" min="-150" max="150" step="2" value="0" />
+              </div>
+            </div>
+            <label for="brushAction">Brush drag mode</label>
+            <select id="brushAction">
+              <option value="select">Add to selection</option>
+              <option value="deselect">Remove from selection</option>
+              <option value="reject">Reject directly</option>
+              <option value="restore">Restore to unreviewed</option>
+            </select>
+          </div>
+          <div class="nd-field" id="lassoControlsField" hidden>
+            <label for="lassoMode">Lasso mode <small>2D screen projection</small></label>
+            <select id="lassoMode">
+              <option value="visible-intersect">Visible intersecting lasso</option>
+              <option value="all-intersect">All intersecting projection</option>
+              <option value="endpoints">Endpoints inside lasso</option>
+              <option value="contained">Fully contained in lasso</option>
+            </select>
+            <label for="lassoAction">Lasso action</label>
+            <select id="lassoAction">
+              <option value="replace">Replace selection</option>
+              <option value="select">Add to selection</option>
+              <option value="deselect">Remove from selection</option>
+              <option value="reject">Reject directly</option>
+              <option value="restore">Restore to unreviewed</option>
+            </select>
+          </div>
+          <div id="pickedDetails" class="ts-stat-grid" hidden></div>
+          <div class="nd-row">
+            <button id="acceptSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Accept (A)</button>
+            <button id="rejectSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reject (R)</button>
+          </div>
+          <div class="nd-row">
+            <button id="uncertainSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Uncertain (U)</button>
+            <button id="restoreSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Restore (E)</button>
+          </div>
+          <div class="nd-row">
+            <button id="clearSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear sel</button>
+            <button id="restoreAllBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Restore all</button>
+          </div>
+          <div class="nd-row">
+            <button id="undoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Undo</button>
+            <button id="redoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Redo</button>
+          </div>
+          <p id="reviewSummary" class="nd-file-info"></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="roiSection" data-pane="edit" hidden>
+        <summary class="nd-section-title">ROI selection (3D volumetric)</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="roiLogic">Rule</label>
+              <select id="roiLogic">
+                <option value="and">AND (include)</option>
+                <option value="or">OR (union)</option>
+                <option value="not">NOT (exclude)</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="roiCriterion">Criterion</label>
+              <select id="roiCriterion">
+                <option value="any">Any intersection</option>
+                <option value="either-endpoint">Either endpoint</option>
+                <option value="both-endpoints">Both endpoints</option>
+                <option value="contained">Full containment</option>
+              </select>
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="roiRadius">Sphere r <small>mm</small></label>
+              <input id="roiRadius" type="number" min="0.2" max="80" step="1" value="12" />
+            </div>
+            <div class="nd-field">
+              <label for="roiBoxHalf">Box half <small>mm</small></label>
+              <input id="roiBoxHalf" type="number" min="0.2" max="80" step="1" value="12" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <button id="addSphereRoiBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>+ Sphere ROI</button>
+            <button id="addBoxRoiBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>+ Box ROI</button>
+          </div>
+          <label class="nd-file" id="roiMaskDrop">
+            <input id="roiMaskInput" type="file" data-neurodesk-input="mask" aria-label="Load NIfTI binary or label ROI mask" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Load NIfTI ROI mask (.nii/.nii.gz)</span>
+          </label>
+          <div id="roiList" class="ts-roi-list"></div>
+          <div class="nd-row">
+            <button id="applyRoiSelectBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Select by ROIs</button>
+            <button id="clearRoisBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear ROIs</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- WORKSPACE 3: QUALITY CONTROL -->
+      <details class="nd-sidebar-section" id="qcGeomSection" data-pane="qc" hidden open>
+        <summary class="nd-section-title">Geometric QC flags</summary>
+        <div class="nd-section-content">
+          <p class="nd-hint">Flags suspicious streamlines into selection for review.</p>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="qcMinLen">Min len <small>mm</small></label>
+              <input id="qcMinLen" type="number" min="0" max="500" step="5" value="20" />
+            </div>
+            <div class="nd-field">
+              <label for="qcMaxLen">Max len <small>mm</small></label>
+              <input id="qcMaxLen" type="number" min="0" max="1000" step="10" value="250" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="qcMaxAngle">Max turn <small>deg</small></label>
+              <input id="qcMaxAngle" type="number" min="0" max="180" step="5" value="90" />
+            </div>
+            <div class="nd-field">
+              <label for="qcMaxTort">Max tortuosity</label>
+              <input id="qcMaxTort" type="number" min="0" max="50" step="0.5" value="4" />
+            </div>
+          </div>
+          <label class="nd-check"><input id="qcFlagLoops" type="checkbox" checked /> Flag closed loops</label>
+          <div class="nd-row">
+            <button id="qcFlagBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Select flagged</button>
+            <button id="qcRejectFlaggedBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reject flagged</button>
+          </div>
+          <p id="qcSummary" class="nd-file-info"></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="qcClusterSection" data-pane="qc" hidden>
+        <summary class="nd-section-title">QuickBundles clustering</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="qbThreshold">MDF thresh <small>mm</small></label>
+              <input id="qbThreshold" type="number" min="1" max="60" step="1" value="15" />
+            </div>
+            <div class="nd-field">
+              <label for="qbSmallMax">Small ≤ <small>count</small></label>
+              <input id="qbSmallMax" type="number" min="1" max="100" step="1" value="3" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <button id="runClusterBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Cluster streamlines</button>
+            <button id="selectSmallClustersBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Select small</button>
+          </div>
+          <div id="clusterList" class="ts-cluster-list"></div>
+        </div>
+      </details>
+
+      <!-- WORKSPACE 4: QUANTIFY -->
+      <details class="nd-sidebar-section" id="quantStatsSection" data-pane="quantify" hidden open>
+        <summary class="nd-section-title">Bundle statistics (Original vs Refined)</summary>
+        <div class="nd-section-content">
+          <p class="nd-hint">Streamline count is geometric, not axon count.</p>
+          <div id="quantStatGrid" class="ts-stat-grid"></div>
+          <div id="lengthHistogramHost"></div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="quantTractometrySection" data-pane="quantify" hidden open>
+        <summary class="nd-section-title">Scalar sampling &amp; along-tract profile</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="quantVolumeSelect">Scalar MRI</label>
+              <select id="quantVolumeSelect"><option value="">No MRI loaded</option></select>
+            </div>
+            <div class="nd-field">
+              <label for="quantInterp">Interpolation</label>
+              <select id="quantInterp">
+                <option value="trilinear" selected>Trilinear</option>
+                <option value="nearest">Nearest (label)</option>
+              </select>
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="quantNodes">Nodes</label>
+              <select id="quantNodes">
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="quantVoxelRes">Grid <small>mm</small></label>
+              <input id="quantVoxelRes" type="number" min="0.2" max="10" step="0.5" value="2.0" />
+            </div>
+          </div>
+          <button id="sampleScalarBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Sample MRI along tract</button>
+          <p id="scalarSummary" class="nd-file-info" hidden></p>
+          <div id="profileChartHost"></div>
+          <button id="exportProfileCsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Download profile (.csv)</button>
+        </div>
+      </details>
+
+      <!-- Export & Reproducibility (always reachable; holds the single primary action) -->
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Export &amp; provenance</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="exportSubset">Subset</label>
+              <select id="exportSubset">
+                <option value="retained" selected>Refined (retained)</option>
+                <option value="accepted">Accepted only</option>
+                <option value="rejected">Rejected only</option>
+                <option value="uncertain">Uncertain only</option>
+                <option value="selected">Selected only</option>
+                <option value="all">Original (all)</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="exportFormat">Format</label>
+              <select id="exportFormat">
+                <option value="tck" selected>MRtrix (.tck)</option>
+                <option value="trk">TrackVis (.trk)</option>
+                <option value="trx">TRX (.trx)</option>
+              </select>
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Prepare refined export</button>
+          <div id="resultList"></div>
+          <button id="exportHistoryBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Download history (.json)</button>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <!-- Quick edit strip styled by shared .nd-mask-editor vocabulary -->
+      <div class="nd-mask-editor" id="editStrip" aria-label="Streamline editing tools">
+        <span class="nd-viewer-label">Tool</span>
+        <div class="nd-tool-group" role="group" aria-label="Selection tool">
+          <button class="nd-tool-btn active" type="button" data-tool="navigate" aria-pressed="true" title="Orbit &amp; crosshair (1)">Navigate</button>
+          <button class="nd-tool-btn" type="button" data-tool="pick" aria-pressed="false" title="Click individual streamline (2)">Pick</button>
+          <button class="nd-tool-btn" type="button" data-tool="brush" aria-pressed="false" title="3D spherical brush (3)">Brush</button>
+          <button class="nd-tool-btn" type="button" data-tool="lasso" aria-pressed="false" title="2D screen-space lasso (4)">Lasso</button>
+        </div>
+        <div class="nd-tool-group" role="group" aria-label="Classification actions">
+          <button id="quickAcceptBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Accept selected (A)">Accept</button>
+          <button id="quickRejectBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Reject selected (R)">Reject</button>
+          <button id="quickRestoreBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Restore selected (E)">Restore</button>
+          <button id="quickUndoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+          <button id="quickRedoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+        </div>
+      </div>
+
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Tractography and MRI viewer"></canvas>
+        <canvas id="interactionOverlay" class="ts-overlay" aria-hidden="true"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a tractogram (.tck, .trk, .trx) or MRI, or choose an example.</p>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary">Load a tractogram to inspect or refine streamlines</span>
+        <span id="selectionInfo" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel operation" aria-label="Cancel operation" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p><strong>TractStudio</strong> is an interactive, browser-native Neurodesk workspace for visualizing, manually refining, quality-controlling, and quantifying diffusion MRI tractograms produced by MRtrix3, DIPY, DSI Studio, TractSeg, Scilpy, and compatible software.</p>
+      <p>All coordinates are represented internally in <strong>RAS+ millimetres (voxel-center origin)</strong>. TrackVis (.trk) files are converted with exact NiBabel voxel-corner and <code>voxel_order</code> transforms; MRtrix3 (.tck) and TRX (.trx) files are read and written directly in RAS+ mm without silent registration, smoothing, or resampling.</p>
+      <p>Editing is strictly non-destructive: source geometry stays immutable while selection masks, review states (Unreviewed, Accepted, Rejected, Uncertain), bundle memberships, and reversible JSON provenance histories are tracked independently. Automated geometric quality control and QuickBundles clustering flag streamlines for human review rather than silently deleting them.</p>
+      <p><strong>Scientific notes:</strong> Streamline count is a geometric count and must not be interpreted as axon count. Descriptive changes in scalar metrics or along-tract profiles during refinement do not establish anatomical accuracy without independent validation. Research use only.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All tractograms, MRI volumes, ROI masks, and editing histories remain local to your browser and are never uploaded to external services. Example datasets are fetched directly from Hugging Face at pinned revisions.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
