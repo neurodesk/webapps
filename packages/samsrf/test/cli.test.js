@@ -178,7 +178,7 @@ test('the CLI applies and records the selected legacy export convention', async 
   }
 });
 
-test('a single-precision rc run writes the in-process single job and refuses single 2D fits', async t => {
+test('a single-precision rc run writes the in-process single job for both convex hull and 2D fits', async t => {
   const work = scratch(t);
   const modelPath = join(work, 'model.json');
   const apertures = join(work, 'aps.mat');
@@ -217,7 +217,7 @@ test('a single-precision rc run writes the in-process single job and refuses sin
   const fitOut = join(work, 'single-fit');
   const fitRes = await run(['rc', modelPath, fitOut, '--runs', runPath, '--apertures', apertures, '--no-normalise']);
   assert.equal(fitRes.code, 0, fitRes.stderr);
-  const fitJob = createJob(analysisSpec(readAnalysisInputs({ runs: [runPath], apertures }), 'rc', fit, { normalise: 'none' }));
+  const fitJob = createJob(analysisSpec(readAnalysisInputs({ runs: [runPath], apertures, normalise: 'none', precision: 'single' }), 'rc', fit));
   let fitExpected;
   let fitLossless;
   try {

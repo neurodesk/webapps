@@ -982,8 +982,10 @@ test("default forward preset uses the standard exponential grid and Use MATLAB f
 
   await page.locator("#analysis").selectOption("cf");
   const cfModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  delete cfModel.Data_Precision;
   await page.locator("#modelJson").fill(JSON.stringify({ ...cfModel, Fit_pRF: 1 }, null, 2));
   await page.locator("#modelJson").dispatchEvent("change");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
   await page.locator("#matlabSettingsBtn").click();
   await expect(page.locator("#statusText")).toHaveText("Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
   await expect(page.locator("#dataPrecision")).toHaveValue("double");
