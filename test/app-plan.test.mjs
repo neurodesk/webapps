@@ -168,10 +168,15 @@ test('contract tests, tooling, docs and other workflows select no apps and no si
     'scripts/quality/package.json',
     'eslint.config.js',
     'config/dependency-baseline.json',
+    'config/unused-code-baseline.json',
     'templates/app-template/index.html',
   ], await graph);
   assert.deepEqual(plan.selected, []);
   assert.equal(plan.site, false);
+
+  const paired = createAppPlan(registry, ['apps/histo2mri/src/core/nmi.js', 'config/unused-code-baseline.json'], await graph);
+  assert.deepEqual(paired.selected.map((app) => app.id), ['histo2mri']);
+  assert.equal(paired.allApps, false);
 });
 
 test('root files the per-app CI jobs run select the complete catalog', async () => {
