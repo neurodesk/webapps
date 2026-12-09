@@ -2490,3 +2490,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: tractstudio
+    path: tractstudio
+    catalog: neuro
+    title: TractStudio
+    description: Visualize, refine, QC, and quantify MRI tractograms.
+    categories: [diffusion-imaging, visualization]
+    keywords: [tractography, streamlines, diffusion MRI, TCK, TRK, TRX, editing, quality control, tractometry, white matter]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

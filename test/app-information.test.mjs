@@ -167,6 +167,14 @@ const REQUIRED_METHODS = {
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',
   ],
+  tractstudio: [
+    '10.1016/j.neuroimage.2019.116137',
+    '10.3389/fnins.2012.00175',
+    'github.com/tee-ar-ex/trx-python',
+    '10.5281/zenodo.19656193',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
