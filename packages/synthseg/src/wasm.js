@@ -7,7 +7,26 @@ const TISSUES = ['gm', 'wm', 'csf'];
 
 /** @param source a Response, a Promise of one, an ArrayBuffer/TypedArray or a WebAssembly.Module */
 export async function loadSynthseg(source) {
-  const wasm = await instantiate(await source);
+  return bindSynthseg(await instantiate(await source));
+}
+
+/**
+ * wasm32 exports return i32, so a pointer past 2 GiB arrives as a negative number. The module may
+ * grow to 4 GiB (default mode holds two posterior sets), and every export returns a pointer, a
+ * length or nothing, so read each number unsigned.
+ */
+function unsigned(exports) {
+  // A wrapped copy: the exports object is frozen, so a Proxy may not return a different function.
+  return Object.fromEntries(Object.entries(exports).map(([name, value]) => [name,
+    typeof value === 'function' ? (...args) => {
+      const result = value(...args);
+      return typeof result === 'number' ? result >>> 0 : result;
+    } : value]));
+}
+
+/** Exported for tests, which pass fake exports to reach pointers past 2 GiB. */
+export function bindSynthseg(exports) {
+  const wasm = unsigned(exports);
   const u8 = () => new Uint8Array(wasm.memory.buffer);
   const text = (ptr, len) => new TextDecoder().decode(u8().subarray(ptr, ptr + len));
   const check = () => new Error(text(wasm.seg_error_ptr(), wasm.seg_error_len()) || 'SynthSeg preprocessing failed.');
