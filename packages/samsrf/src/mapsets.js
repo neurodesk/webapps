@@ -646,10 +646,10 @@ function splitTopLevelArgs(text) {
 function isStandardDogPrfFunction(model, base) {
   const fn = typeof model?.Prf_Function === 'string' ? model.Prf_Function.trim() : '';
   if (!fn) return false;
-  const header = fn.match(/^@\s*\(\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?\s*\)\s*(.+)$/);
+  const header = fn.match(/^@\s*\(\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?\s*\)\s*(.+)$/s);
   if (!header) return false;
   const [, pVar, arg2, arg3, body] = header;
-  const call = body.trim().match(/^prf_dog_rf\s*\((.*)\)\s*$/);
+  const call = body.trim().match(/^prf_dog_rf\s*\((.*)\)\s*$/s);
   if (!call) return false;
   const args = splitTopLevelArgs(call[1]);
   const expectedDomain = arg3 ? [arg2, arg3] : [arg2];

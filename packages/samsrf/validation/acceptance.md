@@ -90,8 +90,9 @@ classifies only the universal single CF Gaussian run (`cf_gaussian_lh_single`)
 as `refused` across all three references. On Intel Xeon Platinum 8573C,
 `matlab-intel` reproduces 10 of 12 double runs (90 of 92 double maps, leaving
 only the same 12 CF hull `y0` values as AMD) and 10 of 11 runnable
-single-precision runs bit for bit (all 75 maps of those 10 runs, including
-`rc_gaussian_lh_single`, plus `Noise Ceiling` of `prf_css_lh_single`), leaving
+single-precision runs bit for bit (all 74 maps of those 10 runs, including
+`rc_gaussian_lh_single`, plus `Noise Ceiling` of `prf_css_lh_single`, for 75 of
+83 single maps and 165 of 175 maps total), leaving
 only the 12 complex vertices of `prf_css_lh_single` (mixed complex-double ×
 real-single dot order not pre-registered). The `matlab-amd` and `matlab-intel` double counts agree with
 the reviewed accounting in
@@ -340,8 +341,8 @@ results MATLAB stores as real). Recorded single-precision reverse-correlation
 profiles and global-regression residuals also equal MATLAB's on the AMD hosts.
 
 **Intel AVX-512 branch:** since #895 an explicit option, not a host policy.
-`matlab-intel` reproduces Intel's recorded finite double designs; its single
-precision is refused. No reference host was chosen and `current` stays the
+`matlab-intel` reproduces Intel's recorded finite double and single two-column
+designs (except the universal single CF Gaussian refusal). No reference host was chosen and `current` stays the
 default. See [Intel AVX-512 and the reference host](matlab/README.md#intel-avx-512-and-the-reference-host)
 and [Open numerical limits](#open-numerical-limits).
 

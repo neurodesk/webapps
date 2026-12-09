@@ -28,11 +28,11 @@ outcome was 18 exact AMD runs and 157/168 maps, the Intel double option retained
 110 real-double hull discrepancies, and source MATLAB inputs were unattested.
 After #902, #915–#919, #921, #922, and #925, the frozen AMD default reached 20 exact runs and 163/168
 maps (`matlab-amd`: 166/168), and enabling single RC 2D fits brings it to 21 exact runs and 170/175
-maps (`cf_gaussian_lh_single` remains the sole refusal); `run_source_cli.m` attests source inputs
-prospectively (verified in Build 5), `matlab-intel` on Intel Xeon Platinum
-8573C reaches 19 exact runs and 158/168 maps (10/12 double + 9/10 runnable
-single-precision runs exact, leaving only the 12 CF hull `y0` values and the 12
-complex vertices of `prf_css_lh_single`), the two `dnrm2` near-tie misses
+maps (`matlab-amd`: 21 exact runs and 173/175 maps; `cf_gaussian_lh_single` remains the sole refusal);
+`run_source_cli.m` attests source inputs prospectively (verified in Build 5), `matlab-intel` on Intel
+Xeon Platinum 8573C reaches 20 exact runs and 165/175 maps (10/12 double + 10/11 runnable
+single-precision runs exact, including `rc_gaussian_lh_single`, leaving only the 12 CF hull `y0` values
+and the 12 complex vertices of `prf_css_lh_single`), the two `dnrm2` near-tie misses
 and Intel nonnegative CSS are resolved (pinned in
 `intel-norm-single-css-reference.json`, run 45286336873, Hugging Face commit
 `54645a921b7c442085b2db974ad78ed8b89d00d9`), and Build 5 is published privately
@@ -2550,9 +2550,13 @@ AMD); it does not distinguish signed zeros.
 #### Remaining limits
 
 - The default and `matlab-amd` follow MKL's AMD branch. `matlab-intel` (#895) follows
-  the Intel `AVX512_E1` branch for the recorded finite real and complex two-column
-  designs (next section); `dnrm2` near ties, the single kernels and the paths listed
-  there are not identified, and Intel single analyses are refused.
+  the Intel `AVX512_E1` branch for both double and single precision (except the
+  universal single CF Gaussian refusal), using the portable software x87 80-bit
+  `dnrm2`/`dznrm2` and AVX512_E1 single-precision BLAS and two-column QR kernels
+  (history: at #895 before #731's Intel single-precision work, `dnrm2` near ties and
+  Intel single kernels were not yet identified and Intel single analyses were refused);
+  mixed complex-double × real-single dot (`prf_css_lh_single`'s 12 complex vertices)
+  and unrecorded shapes/paths remain open.
 - Signed zeros of MATLAB results that MATLAB itself returns as real cannot be
   recorded through MATLAB. A MEX-level recording of `?trsm`'s own output could
   show MKL's sign there, but MATLAB's visible result has none, so it would not

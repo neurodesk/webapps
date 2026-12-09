@@ -178,13 +178,21 @@ test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HR
     Delta: { mode: 'constant', value: 0.5 },
   });
 
-  // Coordinate-domain (P, X, Y) standard prf_dog_rf also gets the balanced triple.
+  // Coordinate-domain (P, X, Y) and multi-line standard prf_dog_rf also get the balanced triple.
   const dogXyModel = {
     ...dogModel,
     Prf_Function: '@(P, X, Y) prf_dog_rf(P(1), P(2), P(3), P(4), P(5), X, Y)',
   };
   assert.deepEqual(
     samsrf.autoSeedMapping(dogXyModel, ['R^2', 'x0', 'y0', 'Sigma']).Delta,
+    { mode: 'constant', value: 0.5 },
+  );
+  const dogMultilineModel = {
+    ...dogModel,
+    Prf_Function: '@(P, ApWidth)\n  prf_dog_rf(\n    P(1), P(2),\n    P(3), P(4), P(5),\n    ApWidth\n  )',
+  };
+  assert.deepEqual(
+    samsrf.autoSeedMapping(dogMultilineModel, ['R^2', 'x0', 'y0', 'Sigma']).Delta,
     { mode: 'constant', value: 0.5 },
   );
 
