@@ -83,15 +83,6 @@ function forward({ name, prf, params, scaled, positive, polar = true, grid, hook
 }
 
 const PRESET_LIST = [
-  ["example-gaussian", "2D Gaussian (SamSrf example)", forward({
-    name: "pRF_Gaussian",
-    prf: "@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
-    params: ["x0", "y0", "Sigma"],
-    scaled: [1, 1, 1],
-    positive: [0, 0, 1],
-    hookeJeeves: [0.01, 0.01, 0.01],
-    grid: () => [colon(0, 10, 350), colon(0.5, 0.5, 15), colon(0.5, 0.5, 12)],
-  })],
   ["gaussian", "2D Gaussian", forward({
     name: "pRF_Gaussian",
     prf: "@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
@@ -100,6 +91,15 @@ const PRESET_LIST = [
     positive: [0, 0, 1],
     hookeJeeves: [0.01, 0.01, 0.01],
     grid: (sf) => [colon(0, 10, 350), powers(-5, 0.2, 0.6, sf), powers(-5.6, 0.2, 1, sf)],
+  })],
+  ["example-gaussian", "2D Gaussian (SamSrf example, linear grid)", forward({
+    name: "pRF_Gaussian",
+    prf: "@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)",
+    params: ["x0", "y0", "Sigma"],
+    scaled: [1, 1, 1],
+    positive: [0, 0, 1],
+    hookeJeeves: [0.01, 0.01, 0.01],
+    grid: () => [colon(0, 10, 350), colon(0.5, 0.5, 15), colon(0.5, 0.5, 12)],
   })],
   ["dog", "Difference of Gaussians", forward({
     name: "pRF_DoG",
@@ -260,6 +260,49 @@ export function withInputNames(model, analysis, { apertures, seed, template, sub
   return next;
 }
 
+/**
+ * Returns the exact refusal message when `Data_Precision: "single"` is unsupported for this
+ * analysis and model, or `null` when single precision is supported.
+ */
+export function singleUnsupportedReason(model, analysis) {
+  if (analysis === "cf" && Number(model?.Fit_pRF) === 1) {
+    return "Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.";
+  }
+  if (analysis === "rc" && typeof model?.Prf_Function === "string") {
+    return "Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.";
+  }
+  return null;
+}
+
+/**
+ * Patches fit-precision and CSS settings on an existing model to match stock MATLAB SamSrf
+ * without resetting search grids, HRF, fine-fit optimizer, thresholds, arithmetic reference,
+ * or export convention.
+ */
+export function applyMatlabFitSettings(model, analysis, { volumetric = false } = {}) {
+  const refusal = singleUnsupportedReason(model, analysis);
+  if (refusal) return { model, changed: false, notes: [], error: refusal };
+  const next = { ...model };
+  const notes = [];
+  let changed = false;
+  if (next.Data_Precision !== "single") {
+    next.Data_Precision = "single";
+    changed = true;
+  }
+  notes.push("Data_Precision=single");
+  if (volumetric) {
+    notes.push("volumetric NIfTI preprocessing stays double");
+  }
+  if (analysis === "prf" && next.Compressive_Nonlinearity) {
+    if (next.Css_Convention !== "samsrf") {
+      next.Css_Convention = "samsrf";
+      changed = true;
+    }
+    notes.push("Css_Convention=samsrf");
+  }
+  return { model: changed ? next : model, changed, notes, error: null };
+}
+
 /** Parse the advanced JSON view. Throws a message a person can act on. */
 export function parseModel(text, analysis) {
   let model;
@@ -274,8 +317,10 @@ export function parseModel(text, analysis) {
   arithmeticReference(model.Arithmetic_Reference);
   if (model.Data_Precision !== undefined && !["single", "double"].includes(model.Data_Precision)) throw new Error("Data_Precision must be single or double.");
   if (model.Css_Convention !== undefined && !["nonnegative", "samsrf"].includes(model.Css_Convention)) throw new Error("Css_Convention must be nonnegative or samsrf.");
-  if (analysis === "cf" && model.Data_Precision === "single" && Number(model.Fit_pRF) === 1) throw new Error("Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
-  if (analysis === "rc" && model.Data_Precision === "single" && typeof model.Prf_Function === "string") throw new Error("Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
+  if (model.Data_Precision === "single") {
+    const refusal = singleUnsupportedReason(model, analysis);
+    if (refusal) throw new Error(refusal);
+  }
   if (analysis === "prf") {
     for (const key of ["Prf_Function", "Param_Names", "Scaled_Param", "Only_Positive", "Scaling_Factor", "TR", "Hrf"]) {
       if (!(key in model)) throw new Error(`A forward-model pRF model needs ${key}.`);

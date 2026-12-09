@@ -11,6 +11,8 @@ import {
   mapOrder,
   mapStyle,
   polarWheelFraction,
+  thresholdRowLabel,
+  thresholdRowName,
 } from "../src/display.js";
 
 test("SamSrf map names are recognised", () => {
@@ -94,4 +96,39 @@ test("SamSrf defaults and polar wheel mirroring follow samsrf_surf.m conventions
   const unmirrored = encodePolarOverlay(biAngles, biR2, 0.1, { hemisphere: "bi", nvertLh: 2, mirror: false });
   assert.equal(unmirrored[0], 1.75);
   assert.equal(unmirrored[2], 1.25);
+});
+
+test("thresholdRowName prefers nR^2 over R^2 regardless of insertion order without widening mapKind", () => {
+  assert.equal(mapKind("nR^2"), "other");
+  assert.equal(mapKind("R^2"), "r2");
+  assert.equal(thresholdRowName(["R^2", "nR^2", "x0"]), "nR^2");
+  assert.equal(thresholdRowName(["nR^2", "R^2", "x0"]), "nR^2");
+  assert.equal(thresholdRowName(["nr2", "nR^2", "R^2"]), "nR^2");
+  assert.equal(thresholdRowName(["nR²", "R^2"]), "nR²");
+  assert.equal(thresholdRowName(["x0", "R^2", "y0"]), "R^2");
+  assert.equal(thresholdRowName(["x0", "y0", "Sigma"]), null);
+  assert.equal(thresholdRowLabel("nR^2"), "nR²");
+  assert.equal(thresholdRowLabel("nR²"), "nR²");
+  assert.equal(thresholdRowLabel("R^2"), "R²");
+  assert.equal(thresholdRowLabel(null), null);
+
+  // Normalized values above 1 stay visible under strict > threshold, while +Infinity and NaN are excluded identically to Inspect.
+  const values = Float32Array.from([2, 8, 5, 99, 77]);
+  const rawR2 = Float32Array.from([0.06, 0.5, 0.3, Infinity, Number.NaN]);
+  const normR2 = Float32Array.from([0.2, 0.05, 1.4, Infinity, Number.NaN]);
+  assert.equal(countShown(rawR2, 0.1), 2);
+  assert.equal(countShown(normR2, 0.1), 2);
+  const encNorm = encodeOverlay(values, normR2, 0.1, [0, 10]);
+  assert.ok(encNorm[0] >= 1 && encNorm[1] === 0 && encNorm[2] >= 1, "nR^2 masks v1 out and keeps v0 and >1 v2");
+  assert.equal(encNorm[3], 0, "+Infinity quality value is excluded from scalar overlays");
+  assert.equal(encNorm[4], 0, "NaN quality value is excluded from scalar overlays");
+  const encPolar = encodePolarOverlay(Float32Array.from([0, 90, 180, 45, -45]), normR2, 0.1);
+  assert.ok(encPolar[0] >= 1 && encPolar[1] === 0 && encPolar[2] >= 1);
+  assert.equal(encPolar[3], 0, "+Infinity quality value is excluded from polar overlays");
+  assert.equal(encPolar[4], 0, "NaN quality value is excluded from polar overlays");
+  const style = mapStyle("Sigma", Float32Array.from([2, 8, 5, 4, 6, 99, 77]), {
+    r2: Float32Array.from([0.2, 0.05, 1.4, 0.5, 0.6, Infinity, Number.NaN]),
+    threshold: 0.1,
+  });
+  assert.ok(style.window[1] <= 6, "non-finite quality vertices do not inflate the display window");
 });

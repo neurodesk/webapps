@@ -7,7 +7,7 @@
 // drawn with calMin 1 and calMax 2. The window and the R² threshold therefore
 // live here, not in NiiVue.
 
-import { hemisphereOf as fileHemisphere } from "@neurodesk/samsrf/inputs";
+import { findThresholdR2Name, hemisphereOf as fileHemisphere, isRawR2Name, thresholdR2Label } from "@neurodesk/samsrf/inputs";
 import { activeSchemeForKind, defaultColourState } from "./colour-schemes.js";
 
 export const POLAR_COLORMAP = "samsrf-romao-rev";
@@ -27,7 +27,7 @@ export const POLAR_COLORMAP_POINTS = Object.freeze({
 export function mapKind(name) {
   if (/^polar/i.test(name)) return "polar";
   if (/^eccentricity/i.test(name)) return "eccentricity";
-  if (/^(r\^?2|r²)$/i.test(name.trim())) return "r2";
+  if (isRawR2Name(name)) return "r2";
   if (/sigma|fwhm|centre|surround|size/i.test(name)) return "size";
   return "other";
 }
@@ -36,6 +36,20 @@ const LABELS = { polar: "Polar angle", eccentricity: "Eccentricity", r2: "R²" }
 
 export function mapLabel(name) {
   return LABELS[mapKind(name)] ?? name;
+}
+
+/**
+ * Selects the quality row used to threshold displayed maps (matching MATLAB's `samsrf_surf`,
+ * which masks on row 1 of `Srf.Data`: `nR^2` when averaged runs exist, otherwise `R^2`).
+ * Delegates to the shared canonical resolver in `@neurodesk/samsrf/inputs`.
+ */
+export function thresholdRowName(names) {
+  return findThresholdR2Name(names);
+}
+
+/** Display label for a threshold quality row (`"nR²"` or `"R²"`), or `null` when absent. */
+export function thresholdRowLabel(name) {
+  return thresholdR2Label(name);
 }
 
 /** The order maps are offered in: the four retinotopy maps first. */
@@ -63,7 +77,7 @@ export function mapStyle(name, values, { r2, threshold, scalingFactor, colourSta
 function shownValues(values, r2, threshold) {
   const shown = [];
   for (let index = 0; index < values.length; index++) {
-    if (r2[index] > threshold && Number.isFinite(values[index])) shown.push(values[index]);
+    if (Number.isFinite(r2[index]) && r2[index] > threshold && Number.isFinite(values[index])) shown.push(values[index]);
   }
   return shown;
 }
@@ -104,7 +118,7 @@ export function encodePolarOverlay(values, r2, threshold, { hemisphere = "lh", n
   const canMirrorBi = hemisphere === "bi" && Number.isInteger(nvertLh) && nvertLh > 0 && nvertLh < values.length;
   for (let index = 0; index < values.length; index++) {
     const value = values[index];
-    if (!(r2[index] > threshold) || !Number.isFinite(value)) continue;
+    if (!(Number.isFinite(r2[index]) && r2[index] > threshold) || !Number.isFinite(value)) continue;
     let side = "lh";
     if (mirror) {
       if (hemisphere === "rh") side = "rh";
@@ -125,7 +139,7 @@ export function encodeOverlay(values, r2, threshold, [low, high]) {
   const span = high - low || 1;
   for (let index = 0; index < values.length; index++) {
     const value = values[index];
-    if (!(r2[index] > threshold) || !Number.isFinite(value)) continue;
+    if (!(Number.isFinite(r2[index]) && r2[index] > threshold) || !Number.isFinite(value)) continue;
     encoded[index] = 1 + Math.min(1, Math.max(0, (value - low) / span));
   }
   return encoded;
@@ -134,7 +148,7 @@ export function encodeOverlay(values, r2, threshold, [low, high]) {
 /** How many vertices a threshold keeps, for the info bar. */
 export function countShown(r2, threshold) {
   let count = 0;
-  for (const value of r2) if (value > threshold) count++;
+  for (const value of r2) if (Number.isFinite(value) && value > threshold) count++;
   return count;
 }
 

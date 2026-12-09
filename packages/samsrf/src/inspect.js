@@ -3,7 +3,7 @@
 // Imports the WebAssembly glue directly so index.js can re-export without a module cycle.
 import * as core from '../wasm/samsrf_wasm.js';
 import { Apertures } from '../wasm/samsrf_wasm.js';
-import { isSubjectHrf } from './inputs.js';
+import { findRawR2Name, findThresholdR2Name, isSubjectHrf } from './inputs.js';
 import { indexToVoxel, sameNiftiGrid, spatialUnitToMm, voxelToMm } from './nifti.js';
 
 /** Default 2D spatial grid resolution (side x side) for pRF profile heatmaps. */
@@ -389,16 +389,19 @@ export function createInspector(initialSpec, merged, meta = {}) {
   }
 
   // Never fall back to an unrelated map (like x0) when R^2 is absent.
-  const rawR2Name = allRows.has('R^2')
-    ? 'R^2'
-    : (maps.values.find((name) => name.toLowerCase() === 'r^2') ?? null);
+  const rawR2Name = findRawR2Name(allRows.keys());
+  const thresholdR2Name = findThresholdR2Name(allRows.keys());
   const r2Row = rawR2Name ? allRows.get(rawR2Name) : null;
+  const thresholdR2Row = thresholdR2Name ? allRows.get(thresholdR2Name) : null;
 
   const analysed = merged.analysed instanceof Uint32Array
     ? merged.analysed
     : Uint32Array.from(
       Array.from({ length: vertices }, (_, vertex) => vertex).filter((vertex) => {
-        if (r2Row) return Number.isFinite(r2Row[vertex]) && r2Row[vertex] > 0;
+        if (thresholdR2Row || r2Row) {
+          return (thresholdR2Row && Number.isFinite(thresholdR2Row[vertex]) && thresholdR2Row[vertex] > 0)
+            || (r2Row && Number.isFinite(r2Row[vertex]) && r2Row[vertex] > 0);
+        }
         for (const row of allRows.values()) {
           if (Number.isFinite(row[vertex]) && row[vertex] !== 0) return true;
         }
@@ -1254,7 +1257,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
     const ys = [];
     for (let i = 0; i < analysed.length; i += 1) {
       const v = analysed[i];
-      if (r2Row && !(Number.isFinite(r2Row[v]) && r2Row[v] > r2Threshold)) continue;
+      if (thresholdR2Row && !(Number.isFinite(thresholdR2Row[v]) && thresholdR2Row[v] > r2Threshold)) continue;
       const x = xRow[v];
       const y = yRow[v];
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
@@ -1296,7 +1299,8 @@ export function createInspector(initialSpec, merged, meta = {}) {
     }
     const xRow = allRows.get(rowName);
     const yRow = other.rowValues(rowName);
-    const otherR2 = other.rawR2Name ? other.rowValues(other.rawR2Name) : null;
+    const otherThresholdName = other.thresholdR2Name ?? other.rawR2Name ?? null;
+    const otherR2 = otherThresholdName ? other.rowValues(otherThresholdName) : null;
     if (!xRow || !yRow) {
       return { points: [], count: 0, pearsonR: NaN, mae: NaN, rmse: NaN, bias: NaN, circular: myUnit === 'deg-angle' };
     }
@@ -1309,7 +1313,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
     let diffSum = 0;
     for (let i = 0; i < analysed.length; i += 1) {
       const v = analysed[i];
-      if (r2Row && !(Number.isFinite(r2Row[v]) && r2Row[v] > r2Threshold)) continue;
+      if (thresholdR2Row && !(Number.isFinite(thresholdR2Row[v]) && thresholdR2Row[v] > r2Threshold)) continue;
       if (otherR2 && !(Number.isFinite(otherR2[v]) && otherR2[v] > r2Threshold)) continue;
       const x = xRow[v];
       const y = yRow[v];
@@ -1345,6 +1349,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
     volume,
     vertexCount: vertices,
     rawR2Name,
+    thresholdR2Name,
     hasTimeSeries: Boolean(spec?.data),
     rowNames: () => [...allRows.keys()],
     rowValues: (name) => allRows.get(name) ?? null,

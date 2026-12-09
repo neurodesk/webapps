@@ -413,3 +413,113 @@ test('reordered loose GIfTI rows, supplied Polar/Ecc, missing R^2, circular Pola
   const cfCsv = formatTimecourseCsv({ analysis: 'cf', times: [0, 1], observed: [1, 2], predicted: [3, 4] });
   assert.match(cfCsv, /^volume,observed,seed_vx\n/);
 });
+
+test('inspector thresholds scatter and compareWith on nR^2 when present while keeping rawR2Name on R^2', () => {
+  // Put R^2 before nR^2 to verify selection is independent of row insertion order.
+  // v0: raw R^2=0.06 (<0.1), nR^2=0.25 (>0.1) -> included by nR^2 threshold
+  // v1: raw R^2=0.50 (>0.1), nR^2=0.05 (<0.1) -> excluded by nR^2 threshold, still peak raw R^2
+  // v2: raw R^2=0.30 (>0.1), nR^2=1.40 (>1)   -> preserved >1 nR^2 included
+  const insNorm = createInspector(null, {
+    maps: {
+      values: ['R^2', 'nR^2', 'Noise Ceiling', 'x0', 'y0'],
+      vertices: 3,
+      data: Float64Array.of(
+        0.06, 0.5, 0.3,
+        0.25, 0.05, 1.4,
+        0.24, 0.9, 0.21,
+        1, 2, 3,
+        4, 5, 6,
+      ),
+    },
+    raw: null,
+    analysed: Uint32Array.of(0, 1, 2),
+    imaginary: null,
+  }, { analysis: 'prf', hemisphere: 'lh' });
+
+  // Second result has only R^2 (e.g. single-run or RC): compareWith resolves threshold row per result.
+  const insRawOnly = createInspector(null, {
+    maps: {
+      values: ['R^2', 'x0', 'y0'],
+      vertices: 3,
+      data: Float64Array.of(
+        0.4, 0.5, 0.05,
+        1.5, 2.5, 3.5,
+        4.5, 5.5, 6.5,
+      ),
+    },
+    raw: null,
+    analysed: Uint32Array.of(0, 1, 2),
+    imaginary: null,
+  }, { analysis: 'rc', hemisphere: 'lh' });
+
+  try {
+    assert.equal(insNorm.rawR2Name, 'R^2');
+    assert.equal(insNorm.thresholdR2Name, 'nR^2');
+    assert.equal(insNorm.peakVertex().vertex, 1, 'Peak R^2 uses raw R^2');
+
+    const sc = insNorm.scatter('x0', 'y0', { r2Threshold: 0.1 });
+    assert.deepEqual(sc.points.map((p) => p.vertex), [0, 2]);
+
+    const r2Ceil = insNorm.scatter('Noise Ceiling', insNorm.rawR2Name, { r2Threshold: 0.1 });
+    assert.deepEqual(r2Ceil.points.map((p) => p.vertex), [0, 2]);
+
+    assert.equal(insRawOnly.rawR2Name, 'R^2');
+    assert.equal(insRawOnly.thresholdR2Name, 'R^2');
+    // v0 passes insNorm.nR^2 (0.25 > 0.1) AND insRawOnly.R^2 (0.4 > 0.1).
+    // v1 fails insNorm.nR^2 (0.05); v2 fails insRawOnly.R^2 (0.05).
+    const cmp = insNorm.compareWith(insRawOnly, 'x0', { r2Threshold: 0.1 });
+    assert.deepEqual(cmp.points.map((p) => p.vertex), [0]);
+  } finally {
+    insNorm.free();
+    insRawOnly.free();
+  }
+
+  // Loose-map ROI inference (analysed: null) keeps vertices with positive R^2 OR nR^2 so raw R^2
+  // peak selection never drops a vertex with nR^2 <= 0, while scatter filters on thresholdR2Row (nR^2).
+  const insLoose = createInspector(null, {
+    maps: {
+      values: ['R^2', 'nR^2', 'x0', 'y0'],
+      vertices: 2,
+      data: Float64Array.of(
+        0.9, 0.4,
+        0, 0.5,
+        1, 2,
+        3, 4,
+      ),
+    },
+    raw: null,
+    analysed: null,
+    imaginary: null,
+  }, { analysis: 'prf', hemisphere: 'lh' });
+  try {
+    assert.deepEqual(Array.from(insLoose.analysedVertices()), [0, 1]);
+    assert.equal(insLoose.peakVertex().vertex, 0, 'Peak R^2 stays on the highest raw R^2 vertex even when nR^2 is 0');
+    assert.equal(insLoose.peakVertex().value, 0.9);
+    assert.deepEqual(insLoose.scatter('x0', 'y0', { r2Threshold: 0.1 }).points.map((p) => p.vertex), [1]);
+  } finally {
+    insLoose.free();
+  }
+
+  // Exact 'nR^2' takes precedence over an earlier 'nr2' alias, matching Viewer and seed gating.
+  const insAlias = createInspector(null, {
+    maps: {
+      values: ['nr2', 'nR^2', 'x0', 'y0'],
+      vertices: 2,
+      data: Float64Array.of(
+        0.9, 0.01,
+        0.01, 0.9,
+        1, 2,
+        3, 4,
+      ),
+    },
+    raw: null,
+    analysed: Uint32Array.of(0, 1),
+    imaginary: null,
+  }, { analysis: 'prf', hemisphere: 'lh' });
+  try {
+    assert.equal(insAlias.thresholdR2Name, 'nR^2');
+    assert.deepEqual(insAlias.scatter('x0', 'y0', { r2Threshold: 0.1 }).points.map((p) => p.vertex), [1]);
+  } finally {
+    insAlias.free();
+  }
+});

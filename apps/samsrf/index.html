@@ -32,7 +32,7 @@
           </div>
           <div class="nd-field">
             <label for="preset">Model
-              <span class="nd-info-icon" tabindex="0" aria-label="About the model presets">i<span class="nd-info-tooltip">The SamSrf example models and the standard models in SamSrf's Models folder. Edit any field in Advanced settings.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the model presets">i<span class="nd-info-tooltip">Standard SamSrf models (scaled exponential grids) and the SamSrf example linear-grid model. Edit any field in Advanced settings.</span></span>
             </label>
             <select id="preset"></select>
           </div>
@@ -103,12 +103,19 @@
                 </select>
               </div>
               <div class="nd-field" data-analysis="prf">
-                <label for="fineFitThreshold">Fine-fit threshold <small>R²</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the fine-fit threshold">i<span class="nd-info-tooltip">Only vertices whose coarse fit reaches this R² go on to the fine fit (Fine_Fit_Threshold).</span></span>
+                <label for="fineFitThreshold">Fine-fit threshold <small>R² / nR²</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the fine-fit threshold">i<span class="nd-info-tooltip">Only vertices reaching this quality pass to fine fit (Fine_Fit_Threshold). Seeded fits gate on stored nR² when present, else R², matching MATLAB.</span></span>
                 </label>
                 <input id="fineFitThreshold" type="number" min="0" max="1" step="0.01" value="0.01" />
               </div>
               <label class="nd-check" data-analysis="prf"><input id="coarseOnly" type="checkbox" /> Coarse fit only</label>
+              <div class="nd-field">
+                <div class="nd-heading-inline">
+                  <span class="nd-label">MATLAB compatibility</span>
+                  <span><button type="button" class="nd-info-icon" aria-label="About MATLAB fit settings">i</button><span class="nd-info-tooltip">Sets single fit precision (and SamSrf complex CSS powers when CSS is active) without changing grids, HRF, arithmetic reference, or export convention.</span></span>
+                </div>
+                <button id="matlabSettingsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Use MATLAB fit settings</button>
+              </div>
               <div class="nd-field">
                 <label for="dataPrecision">Fit precision
                   <span class="nd-info-icon" tabindex="0" aria-label="About fit precision">i<span class="nd-info-tooltip">MATLAB stores observations as single precision by default. This option reproduces its mixed arithmetic; fitted parameters remain double during optimization. 2D Gaussian fits after reverse correlation run in double only.</span></span>

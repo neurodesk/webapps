@@ -1,7 +1,7 @@
 // Renders the SamSrf Inspect report (.nd-viewer-report) using pure SVG charts from
 // charts.js and the shared imaging-workspace vocabulary (zero app CSS, zero inline styles).
 import { cfProfileSvg, profileHeatmapSvg, scatterSvg, timecourseSvg } from "./charts.js";
-import { mapLabel } from "./display.js";
+import { mapLabel, thresholdRowLabel } from "./display.js";
 
 function escapeHtml(text) {
   return String(text)
@@ -197,6 +197,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
       ].join(""));
     }
 
+    const filterLabel = thresholdRowLabel(inspector.thresholdR2Name ?? inspector.rawR2Name);
     // 3. Comparison scatter figure
     let scatterCaption = "";
     let scatterMarkup = "";
@@ -208,7 +209,11 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
             ? `${Number.isFinite(cmp.pearsonR) ? `, r_circ = ${formatNumber(cmp.pearsonR)}` : ""}, circular MAE = ${formatNumber(cmp.mae)}°`
             : `${Number.isFinite(cmp.pearsonR) ? `, r = ${formatNumber(cmp.pearsonR)}` : ""}, MAE = ${formatNumber(cmp.mae)}`)
           : "";
-        scatterCaption = `${mapLabel(compareMap)}: ${outName} vs ${compareLabel} · n = ${cmp.count}${stats}`;
+        const compareFilter = thresholdRowLabel(compareInspector.thresholdR2Name ?? compareInspector.rawR2Name);
+        const cmpFilter = filterLabel && compareFilter && filterLabel !== compareFilter
+          ? `${filterLabel} / ${compareFilter}`
+          : (filterLabel ?? compareFilter);
+        scatterCaption = `${mapLabel(compareMap)}: ${outName} vs ${compareLabel}${cmpFilter ? ` (${cmpFilter} > ${r2Threshold.toFixed(2)})` : ""} · n = ${cmp.count}${stats}`;
         scatterMarkup = scatterSvg({
           points: cmp.points,
           xLabel: outName,
@@ -229,7 +234,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
       if (sizeRow && inspector.rowValues("Eccentricity")) {
         const sc = inspector.scatter("Eccentricity", sizeRow, { r2Threshold, selectedVertex: vertex });
         const sizeLabel = sizeRow === "Fwhm" && inspector.analysis === "cf" ? "CF FWHM (mm)" : mapLabel(sizeRow);
-        scatterCaption = `Eccentricity vs. ${sizeLabel}${inspector.rawR2Name ? ` (R² > ${r2Threshold.toFixed(2)})` : ""} · n = ${sc.count}${Number.isFinite(sc.pearsonR) ? `, r = ${formatNumber(sc.pearsonR)}` : ""}`;
+        scatterCaption = `Eccentricity vs. ${sizeLabel}${filterLabel ? ` (${filterLabel} > ${r2Threshold.toFixed(2)})` : ""} · n = ${sc.count}${Number.isFinite(sc.pearsonR) ? `, r = ${formatNumber(sc.pearsonR)}` : ""}`;
         scatterMarkup = scatterSvg({
           points: sc.points,
           xLabel: "Eccentricity (°)",
@@ -244,7 +249,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
     } else if (activeComparison === "r2-ceiling") {
       if (inspector.rowValues("Noise Ceiling") && inspector.rawR2Name) {
         const sc = inspector.scatter("Noise Ceiling", inspector.rawR2Name, { r2Threshold, selectedVertex: vertex });
-        scatterCaption = `R² vs. Noise Ceiling (R² > ${r2Threshold.toFixed(2)}) · n = ${sc.count}${Number.isFinite(sc.pearsonR) ? `, r = ${formatNumber(sc.pearsonR)}` : ""}`;
+        scatterCaption = `R² vs. Noise Ceiling${filterLabel ? ` (${filterLabel} > ${r2Threshold.toFixed(2)})` : ""} · n = ${sc.count}${Number.isFinite(sc.pearsonR) ? `, r = ${formatNumber(sc.pearsonR)}` : ""}`;
         scatterMarkup = scatterSvg({
           points: sc.points,
           xLabel: "Noise Ceiling",
@@ -259,7 +264,7 @@ export function createInspectView(container, { onVertexChange, onPeakClick, onCo
       }
     } else {
       const sc = inspector.scatter("x0", "y0", { r2Threshold, selectedVertex: vertex });
-      scatterCaption = `Visual field coverage${inspector.rawR2Name ? ` (R² > ${r2Threshold.toFixed(2)})` : ""} · n = ${sc.count}`;
+      scatterCaption = `Visual field coverage${filterLabel ? ` (${filterLabel} > ${r2Threshold.toFixed(2)})` : ""} · n = ${sc.count}`;
       scatterMarkup = scatterSvg({
         points: sc.points,
         xLabel: "x0 (°)",

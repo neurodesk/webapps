@@ -234,7 +234,7 @@ MATLAB execution.
 
 | Signature | Description |
 | --- | --- |
-| `createJob(spec, onProgress?) → Job` | Prepares an analysis (for `prf`, the search space: `onProgress(done, total)` reports grid points). `spec` is `{ kind: 'prf' \| 'rc' \| 'cf', model: string, apertures?: Uint8Array /* Apertures.serialize() */, hrf?: Float64Array \| 'fit' \| 'none', vertexHrf?: { values: string[], vertices, data: Float64Array }, data: { volumes, vertices: Uint32Array, courses: Float64Array /* vertex-major */ }, roi?: Uint32Array, noiseCeiling?: Float64Array, globalSignal?: Float64Array, seed?: { vertices: Uint32Array, template: { values: string[], vertices, data: Float64Array } }, surface?: { vertices: Float64Array, faces: Uint32Array }, area?: Float64Array, seedFineFit?: { values, data }, totalVertices: number }`. `data.vertices` are the vertices with a time course (0-based, any order); `roi` is `mver` in label order (default: every kept vertex) and must be a subset of them; `noiseCeiling` is per kept vertex; `globalSignal` is per volume (`cf` with `Global_Signal_Correction`); `seed` (cf) is the seed label in file order and the template maps over every vertex (`readBensonTemplate`); `surface` is needed for `Smoothing`; `area` (cf) is `Srf.Area` over every vertex; `seedFineFit` (prf) replaces the coarse fit with `R^2` and parameter rows over every vertex; `vertexHrf` (prf and rc) supplies per-vertex double-gamma HRF rows (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, accepting legacy `R/U`). `hrf` overrides the model's HRF for single-kernel file-backed fits. |
+| `createJob(spec, onProgress?) → Job` | Prepares an analysis (for `prf`, the search space: `onProgress(done, total)` reports grid points). `spec` is `{ kind: 'prf' \| 'rc' \| 'cf', model: string, apertures?: Uint8Array /* Apertures.serialize() */, hrf?: Float64Array \| 'fit' \| 'none', vertexHrf?: { values: string[], vertices, data: Float64Array }, data: { volumes, vertices: Uint32Array, courses: Float64Array /* vertex-major */ }, roi?: Uint32Array, noiseCeiling?: Float64Array, globalSignal?: Float64Array, seed?: { vertices: Uint32Array, template: { values: string[], vertices, data: Float64Array } }, surface?: { vertices: Float64Array, faces: Uint32Array }, area?: Float64Array, seedFineFit?: { values, data }, totalVertices: number }`. `data.vertices` are the vertices with a time course (0-based, any order); `roi` is `mver` in label order (default: every kept vertex) and must be a subset of them; `noiseCeiling` is per kept vertex; `globalSignal` is per volume (`cf` with `Global_Signal_Correction`); `seed` (cf) is the seed label in file order and the template maps over every vertex (`readBensonTemplate`); `surface` is needed for `Smoothing`; `area` (cf) is `Srf.Area` over every vertex; `seedFineFit` (prf) replaces the coarse fit with a quality row (`nR^2` when present, else `R^2`) and parameter rows over every vertex; `vertexHrf` (prf and rc) supplies per-vertex double-gamma HRF rows (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, accepting legacy `R/U`). `hrf` overrides the model's HRF for single-kernel file-backed fits. |
 | `job.vertexCount` | `length(mver)`: the vertices the job analyses. |
 | `job.analysed` | Those vertices, in label order. |
 | `job.values` | `Srf.Values` of the per-vertex rows (before the noise ceiling and `nR^2`). |
@@ -283,8 +283,9 @@ What each analysis implements, and the SamSrf options the job refuses with
 | `inspector.parameters(v) → object` | Returns `{ vertex, matlabIndex, analysed, analysis, hemisphere, values, raw, hasImaginary, seedVertex, seedMatlabIndex, seedTemplate }` for 0-based vertex `v`. |
 | `inspector.timecourse(v) → object` | Observed vs. predicted time course for vertex `v` (`{ analysis, vertex, times, observed, predicted, predictedLabel?, savedR2, traceR2, exactR2?, parity, note }`). Always verifies the replayed `r²` against `savedR2` and downgrades `parity` to `'mismatch'` when attached runs, apertures, HRF, or preprocessing disagree. For `prf`, evaluates `prfProfile`, `predictTimecourse`, optional CSS power (skipping `Exponent` on coarse-only fits and following SamSrf's `AmpRat` post-fit convention when SamSrf CSS and fitted HRF are combined), and `hrf.convolve` (applying downsampling even for `Hrf = 1`). For `cf`, returns target vs. peak seed `Vx` (with ROI-scoped `removeNoise` global-signal regression). For `rc`, returns observed vs. OLS-scaled peak pixel regressor (distinct from saved RC `Beta`). |
 | `inspector.profile(v) → object` | Returns `{ kind: '2d-prf', grid, side, height?, extent, peak, note }` for `prf`/`rc`, `{ kind: 'cf-seed-profile', points, peakIndex, extent, note }` for `cf` in template visual space, or `{ kind: 'unavailable', note }`. |
-| `inspector.scatter(xRowName, yRowName, options?) → object` | Cross-vertex scatter `{ points, count, pearsonR, medianX, medianY }` over analysed vertices filtered by `r2Threshold` (when `R^2` is present) and downsampled deterministically to `maxPoints`. |
-| `inspector.compareWith(otherInspector, rowName, options?) → object` | Vertex-by-vertex comparison `{ points, count, pearsonR, mae, rmse, bias, circular }` between two compatible inspectors on `rowName`. Rejects vertex-count, opposite-hemisphere, and physical-unit mismatches (e.g. CF `Fwhm` in mm vs. RC `Fwhm` in °); uses wrapped circular error and circular correlation for `Polar`. |
+| `inspector.scatter(xRowName, yRowName, options?) → object` | Cross-vertex scatter `{ points, count, pearsonR, medianX, medianY }` over analysed vertices filtered by `r2Threshold` against `thresholdR2Name` (`nR^2` when present, else `R^2`) and downsampled deterministically to `maxPoints`. |
+| `inspector.compareWith(otherInspector, rowName, options?) → object` | Vertex-by-vertex comparison `{ points, count, pearsonR, mae, rmse, bias, circular }` between two compatible inspectors on `rowName`, filtering each inspector on its own `thresholdR2Name` (`nR^2` when present, else `R^2`). Rejects vertex-count, opposite-hemisphere, and physical-unit mismatches (e.g. CF `Fwhm` in mm vs. RC `Fwhm` in °); uses wrapped circular error and circular correlation for `Polar`. |
+| `inspector.rawR2Name`, `inspector.thresholdR2Name` | Row names resolved for raw `R^2` (used by `peakVertex` and `R² vs. Noise Ceiling`) and for scatter/comparison thresholding (`nR^2` when present, else `R^2`, or `null`). |
 | `inspector.peakVertex(rowName?) → { vertex, value } \| null` | Analysed vertex with the highest finite value in `rowName` (default `rawR2Name`). |
 | `inspector.rowUnit(name) → string` | Physical unit tag for `name` under this analysis (`'r2'`, `'deg'`, `'deg-angle'`, `'mm'`, `'vertex'`, `'signal'`, etc.). |
 | `inspector.free()` | Releases any deserialised `Apertures` handle and cached buffers held by the inspector. |
@@ -360,7 +361,7 @@ after `--runs` up to the next option is a run. The other options:
 | `--surf DIR` | Reads `<hemisphere>.white` (for `Smoothing`) and `<hemisphere>.area` (for `cf`) from a FreeSurfer `surf` folder. `--white FILE` and `--area FILE` name them one by one. |
 | `--hemisphere NAME` | `lh`, `rh`, `bi` or `srf`. Inferred from matching FreeSurfer or BIDS names across runs, labels, template and anatomy. CF requires `lh` or `rh`; conflicting names are rejected. |
 | `--hrf FILE ...` | Either a subject HRF fit (`hrf_*.mat` holding `fP`, e.g. `Hrf: "hrf_fit"` reads `hrf_fit.mat`, kernel `hrf.oldSchool(TR, fP)`) or vertex-wise HRF parameter maps (`.zip`, `_lossless.bin`, `.gii` or 3D `.nii` holding `RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, accepting legacy `R/U`), for `prf` and `rc`. Refused for `cf`, and held strictly to `model.Hrf`. |
-| `--seed-maps FILE ...` | Prefit parameter maps (`.zip`, `_lossless.bin`, `.gii` or 3D `.nii`) for `Seed_Fine_Fit`; `prf` only (surface or volume). |
+| `--seed-maps FILE ...` | Prefit parameter maps (`.zip`, `_lossless.bin`, `.gii` or 3D `.nii`) for `Seed_Fine_Fit`; `prf` only (surface or volume). `Fine_Fit_Threshold` gates on stored `nR^2` when present, else `R^2`, else synthetic `1`/`0` for finite seeds. |
 | `--seed-map NAME=SPEC` | Override one `Seed_Fine_Fit` parameter (e.g. `Surround=Sigma*2`, `Delta=0.5`, `Theta=@lh_theta.gii`, or `Exponent=default`); repeatable, `prf` only. Intentional divergence from pinned MATLAB `samsrf_fit_prf.m`: under CSS + `Hrf: "Inf"`, the port accepts a complete `base + Exponent + 5 HRF` (`n + 6`) seed vector as supplied (MATLAB checks row count before adding HRF names and appends an extra exponent) and refuses ambiguous `n + 5` rows. |
 | `--no-normalise` | Keeps each run as it is (`samsrf_gii2srf` with normalisation off); default detrend and z-score. |
 | `--concatenate` | Concatenates the runs; default average, with the noise ceiling for two or more runs. |
@@ -414,12 +415,27 @@ runs. Earlier releases zeroed vertices outside V1–V3: pRF inputs within that
 ROI were unchanged, but CF's global-signal regressor was different. Use the
 current pinned example when comparing CF maps.
 
-Presets follow SamSrf's model scripts except horizontal tuning, which follows
-the GUI `.mod` grid (unscaled Mu). Circular tuning fixes the scale at 1.
-Imported or manually edited JSON grids are preserved when the radius changes.
-Custom HRF kernels can be supplied in JSON. The app loads a subject's HRF fit
-(`hrf_*.mat`, SamSrf's `fP`) through its HRF field (#877). Model wrapper scripts can additionally wrap angles or derive aspect
-ratio; this app implements the `SamSrfAnalysis` path without those wrappers.
+The forward-model pRF app defaults to the standard `2D Gaussian` exponential
+search grid (`gaussian`, matching `Models/Standard_2d_Gaussian_Prf.m`);
+`example-gaussian` remains selectable for SamSrf's linear example grid. Presets
+follow SamSrf's model scripts except horizontal tuning, which follows the GUI
+`.mod` grid (unscaled Mu). Circular tuning fixes the scale at 1. Imported or
+manually edited JSON grids are preserved when the radius changes. Custom HRF
+kernels can be supplied in JSON. The app loads a subject's HRF fit (`hrf_*.mat`,
+SamSrf's `fP`) through its HRF field (#877); note that unpatched stock SamSrf
+10.4 transposes `hrf_*` kernels into a row vector and mistakes them for
+vertex-wise HRFs. Model wrapper scripts can additionally wrap angles or derive
+aspect ratio; this app implements the `SamSrfAnalysis` path without those
+wrappers.
+
+In **Advanced settings**, **Use MATLAB fit settings** sets
+`Data_Precision: "single"` (for supported models; volumetric NIfTI runs keep
+double preprocessing) and `Css_Convention: "samsrf"` (when
+`Compressive_Nonlinearity` is enabled) without altering search grids, HRF,
+`Arithmetic_Reference`, or `Export_Convention`. Viewer map thresholding,
+inspector scatters, and `Seed_Fine_Fit` quality-row selection (`buildSeedMatrix`,
+`qualityRow: 'auto'`) prefer stored `nR^2` when present and fall back to `R^2`,
+matching MATLAB `samsrf_surf` and row-1 seed gating.
 
 Pick the `Arithmetic_Reference` for the MKL branch the MATLAB run reports:
 `matlab-amd` for `CNR branch auto` on AMD, `matlab-intel` for `AVX512_E1` on

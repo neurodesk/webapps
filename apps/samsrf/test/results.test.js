@@ -488,3 +488,43 @@ test("bilateral engine mergeShards round-trips custom Param_Names and enforces b
   assert.equal(looseNoProv.nvertLh, 3);
   assert.ok(looseNoProv.maps.has("customwidth") || looseNoProv.maps.has("CustomWidth"));
 });
+
+test("loadSavedResultEntries resolves thresholdRow to nR^2 then R^2 then null while keeping raw r2", async () => {
+  const withNorm = exportGiis({
+    values: ["R^2", "nR^2", "x0"],
+    vertices: 3,
+    data: Float64Array.of(0.06, 0.5, 0.3, 0.25, 0.05, 1.4, 1, 2, 3),
+  }, "lh_pRF_Gaussian");
+  const loadedNorm = await loadSavedResultEntries(withNorm.map(({ name, bytes }) => ({ name, bytes })));
+  assert.equal(loadedNorm.r2, "R^2");
+  assert.equal(loadedNorm.thresholdRow, "nR^2");
+
+  // Prefixed loose-map aliases (e.g. *_nr2.gii, *_r2.gii) resolve to nR^2 and R^2.
+  const aliased = withNorm.map(({ name, bytes }) => ({
+    name: name.replace(/_nr\^2\.gii$/i, "_nr2.gii").replace(/_r\^2\.gii$/i, "_r2.gii"),
+    bytes,
+  }));
+  assert.equal(isOutputMapName("lh_pRF_Gaussian_nr2.gii"), true);
+  assert.equal(isOutputMapName("lh_pRF_Gaussian_r2.gii"), true);
+  const loadedAliased = await loadSavedResultEntries(aliased);
+  assert.equal(loadedAliased.r2, "R^2");
+  assert.equal(loadedAliased.thresholdRow, "nR^2");
+
+  const onlyRaw = exportGiis({
+    values: ["R^2", "x0"],
+    vertices: 3,
+    data: Float64Array.of(0.4, 0.5, 0.05, 1, 2, 3),
+  }, "lh_pRF_Rcp");
+  const loadedRaw = await loadSavedResultEntries(onlyRaw.map(({ name, bytes }) => ({ name, bytes })));
+  assert.equal(loadedRaw.r2, "R^2");
+  assert.equal(loadedRaw.thresholdRow, "R^2");
+
+  const noQuality = exportGiis({
+    values: ["x0", "y0"],
+    vertices: 3,
+    data: Float64Array.of(1, 2, 3, 4, 5, 6),
+  }, "lh_pRF_Loose");
+  const loadedNone = await loadSavedResultEntries(noQuality.map(({ name, bytes }) => ({ name, bytes })));
+  assert.equal(loadedNone.r2, null);
+  assert.equal(loadedNone.thresholdRow, null);
+});
