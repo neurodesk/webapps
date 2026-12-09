@@ -498,21 +498,21 @@ and the [open numerical limits](validation/acceptance.md#open-numerical-limits).
   `"Data_Precision": "single"`: processed courses and noise ceilings are
   rounded before selection, the fitting objective uses mixed single/double
   arithmetic, and saved maps are rounded as in SamSrf. Reverse correlation
-  with the convex hull (`rc` without `Prf_Function`) and connective fields with
+  (both convex hull and 2D `Prf_Function` fits) and connective fields with
   `Fit_pRF` 0 or -1 follow MATLAB's single correlations, regressions, smoothing,
   thresholds and medians; preprocessing's `precision` option makes the global
-  signal single too. Single `cf` Gaussian and `rc` 2D fits remain refused:
+  signal single too. Single `rc` 2D fits evaluate `samsrf_fit2dprf`'s objective
+  and `R^2` in single as MATLAB does, equal MATLAB's recorded AMD maps from raw
+  runs, and replay bit-identically from both hosts' recorded profiles (including
+  `Hooke_Jeeves_Steps` on focused probes); on Intel AVX-512 hosts, unmodeled
+  profile rounding can still move Nelder-Mead trajectories on some vertices.
+  Single `cf` Gaussian (`Fit_pRF = 1`) fits remain refused:
   no end-to-end acceptance bound is established outside the recorded cases.
   Internal raw-input CF tests match the AMD reference, but the empirical single
   `exp`, `sin` and `cos` candidates retain discrepancies. On the whole X001
   Benson atlases, 10 LH and 9 RH vertices have a one-ULP coordinate difference;
   affected seed regions can change Gaussian fits. The internal evidence does
-  not enable those fits through the API, command line or app. Internally, single
-  `rc` 2D fits evaluate `samsrf_fit2dprf`'s objective and `R^2` in single as
-  MATLAB does and equal its recorded maps on the AMD host from raw runs. With
-  `Hooke_Jeeves_Steps` on the same three cases' profiles they keep and reject
-  the same fits as MATLAB and give each kept fit's parameters and `R^2` bit for
-  bit (focused probes). They stay refused for the same reason.
+  not enable single `cf` Gaussian fits through the API, command line or app.
   [validation/matlab/README.md](validation/matlab/README.md#reverse-correlation-port-gates)
   lists the limits and the remaining MKL differences. It does not promise
   bit parity: MATLAB's BLAS backend, coarse matrix products and the final GLM can differ by single-

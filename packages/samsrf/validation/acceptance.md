@@ -209,21 +209,24 @@ and on Intel under `matlab-intel`).
 
 ### 2. Single-precision and Intel paths (#731; historical #729)
 
-**Single RC 2D (Gaussian) and single CF Gaussian fits.**
+**Single RC 2D (Gaussian) fits (enabled) and single CF Gaussian fits (refused).**
 
-- Evidence: internal gates equal MATLAB's AMD maps for three RC 2D and twelve
-  CF Gaussian cases (`revcor_reference.rs`), and Hooke-Jeeves replays on one
-  subject (#729 rows below). Not covered: 18 recorded single `exp` inputs,
-  19 whole-atlas template coordinates (10 LH, 9 RH vertices, one ULP), and the
-  Intel host's maps.
-- Product: refused under every reference, before the reference is checked:
-  "Data_Precision=single with a Prf_Function fit is not supported by this port"
-  (`rc`) and "Data_Precision=single with Fit_pRF=1 is not supported by this
-  port" (`cf`). The matrix lists `rc_gaussian_lh_single` and
-  `cf_gaussian_lh_single` as refused.
-- To move it: an end-to-end acceptance bound, or MATLAB's single `exp`, `sin`
-  and `cos` at these inputs, shown on recordings not read before the rule is
-  frozen.
+- Evidence: end-to-end gates equal MATLAB's AMD maps for all three RC 2D cases
+  (`revcor_reference.rs`, `compare-revcor.mjs`, `web-cli-outcome.json`), and
+  both hosts' recorded profiles replay bit-for-bit (including Hooke-Jeeves on
+  focused probes). On unrecorded Intel AVX-512 profiles, small profile rounding
+  differences can still branch Nelder-Mead trajectories (not bit-parity). For
+  single CF Gaussian (`Fit_pRF = 1`), internal gates match twelve AMD cases, but
+  18 recorded single `exp` inputs, 19 whole-atlas Benson template coordinates
+  (10 LH, 9 RH vertices, one ULP), and Intel host maps remain open.
+- Product: single RC 2D (`Prf_Function`) fits run under every reference
+  (`rc_gaussian_lh_single` exact on AMD). Single CF Gaussian fits remain refused
+  under every reference, before the reference is checked:
+  "Data_Precision=single with Fit_pRF=1 is not supported by this port" (`cf`,
+  `cf_gaussian_lh_single` refused in the matrix).
+- To move CF Gaussian: an end-to-end acceptance bound, or MATLAB's single `exp`,
+  `sin` and `cos` at these inputs, shown on recordings not read before the rule
+  is frozen.
 
 **`matlab-intel` single-precision analyses (resolved for BLAS and two-column QR; mixed complex-single dot open).**
 

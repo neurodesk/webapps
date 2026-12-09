@@ -432,14 +432,14 @@ class LosslessComplex(Base):
 
 
 class Statuses(Base):
-    ids = ['rc_hull_lh_single', 'rc_gaussian_lh_single', 'prf_custom_hrf_lh_double']
+    ids = ['rc_hull_lh_single', 'cf_gaussian_lh_single', 'prf_custom_hrf_lh_double']
 
     def classes(self, report=None):
         return {run['id']: run['class'] for run in (report or self.x.ui_report())['runs']}
 
     def test_expected_refusal_is_listed_not_agreement_and_a_subject_hrf_run_completes(self):
         report = self.x.ui_report()
-        self.assertEqual(self.classes(report), {'rc_hull_lh_single': 'exact', 'rc_gaussian_lh_single': 'refused',
+        self.assertEqual(self.classes(report), {'rc_hull_lh_single': 'exact', 'cf_gaussian_lh_single': 'refused',
                                                 'prf_custom_hrf_lh_double': 'exact'})
         self.assertEqual(report['summary']['completedRuns'], 2)
         self.assertEqual(report['summary']['unsupportedRuns'], 0)
@@ -458,25 +458,25 @@ class Statuses(Base):
 
     def test_a_page_error_makes_a_result_ui_error_and_a_refusal_failed(self):
         for run_id, expected in (('rc_hull_lh_single', 'ui-error'), ('prf_custom_hrf_lh_double', 'ui-error'),
-                                 ('rc_gaussian_lh_single', 'failed')):
+                                 ('cf_gaussian_lh_single', 'failed')):
             with self.subTest(run=run_id):
                 self.x.write_ui()
                 self.x.edit_ui(run_id, pageErrors=['Uncaught TypeError'])
                 self.assertEqual(self.classes()[run_id], expected)
 
     def test_refusals_count_only_with_the_exact_expected_text_and_nothing_offered(self):
-        for run_id, change in (('rc_gaussian_lh_single', {'message': 'The model JSON is not valid: Unexpected end of JSON input'}),
-                               ('rc_gaussian_lh_single', {'message': 'Fit_pRF 2 is not supported by this port'})):
+        for run_id, change in (('cf_gaussian_lh_single', {'message': 'The model JSON is not valid: Unexpected end of JSON input'}),
+                               ('cf_gaussian_lh_single', {'message': 'Fit_pRF 2 is not supported by this port'})):
             with self.subTest(run=run_id, change=change):
                 self.x.write_ui()
                 self.x.edit_ui(run_id, **change)
                 self.assertEqual(self.classes()[run_id], 'failed')
         self.x.write_ui()
-        directory = self.x.ui / 'rc_gaussian_lh_single'
+        directory = self.x.ui / 'cf_gaussian_lh_single'
         directory.mkdir()
         shutil.copyfile(next((self.x.ui / 'rc_hull_lh_single').glob('*.zip')), directory / 'maps.zip')
-        self.x.edit_ui('rc_gaussian_lh_single', zip='maps.zip', zipSha256=sha((directory / 'maps.zip').read_bytes()))
-        self.assertEqual(self.classes()['rc_gaussian_lh_single'], 'failed')
+        self.x.edit_ui('cf_gaussian_lh_single', zip='maps.zip', zipSha256=sha((directory / 'maps.zip').read_bytes()))
+        self.assertEqual(self.classes()['cf_gaussian_lh_single'], 'failed')
 
     def test_the_former_subject_hrf_refusal_is_a_failure(self):
         self.x.ui_status = {'prf_custom_hrf_lh_double': 'unsupported'}
@@ -487,17 +487,17 @@ class Statuses(Base):
     def test_unexpected_statuses_fail(self):
         for run_id, status in (('rc_hull_lh_single', 'refused'), ('rc_hull_lh_single', 'failed'),
                                ('rc_hull_lh_single', 'unsupported'),
-                               ('rc_gaussian_lh_single', 'succeeded'), ('prf_custom_hrf_lh_double', 'unsupported')):
+                               ('cf_gaussian_lh_single', 'succeeded'), ('prf_custom_hrf_lh_double', 'unsupported')):
             with self.subTest(run=run_id, status=status):
                 self.x.ui_status = {run_id: status}
                 self.x.write_ui()
                 self.assertEqual(self.classes()[run_id], 'failed')
 
     def test_matlab_failure_fails_even_when_the_ui_refuses(self):
-        self.x.receipt['rc_gaussian_lh_single'] = 'failed'
+        self.x.receipt['cf_gaussian_lh_single'] = 'failed'
         self.x.write()
         self.x.write_ui()
-        self.assertEqual(self.classes()['rc_gaussian_lh_single'], 'failed')
+        self.assertEqual(self.classes()['cf_gaussian_lh_single'], 'failed')
 
 
 class InventoryErrors(Base):
@@ -759,7 +759,7 @@ class CommandLine(unittest.TestCase):
         result, report = self.cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((report['summary']['completedRuns'], report['summary']['refusedRuns'],
-                          report['summary']['unsupportedRuns']), (22, 2, 0))
+                          report['summary']['unsupportedRuns']), (23, 1, 0))
         self.assertTrue(report['plan']['canonical'])
         run_id = 'rc_hull_lh_single'
         names = compare_cli.expected_results(PLAN[run_id])[2]
@@ -808,10 +808,10 @@ class CommandLine(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stderr)
                 run = next(run for run in report['runs'] if run['id'] == run_id)
                 self.assertEqual((run['class'], run['downloads']), ('ui-error', 'exact'))
-                self.assertEqual(report['summary']['completedRuns'], 21)
+                self.assertEqual(report['summary']['completedRuns'], 22)
 
     def test_ui_error_invalidates_an_otherwise_expected_refusal(self):
-        for run_id in ('rc_gaussian_lh_single', 'cf_gaussian_lh_single'):
+        for run_id in ('cf_gaussian_lh_single',):
             with self.subTest(run=run_id):
                 self.x.write_ui()
                 self.x.edit_ui(run_id, uiError=LAYERS)
@@ -821,7 +821,7 @@ class CommandLine(unittest.TestCase):
                 self.assertEqual(run['class'], 'failed')
 
     def test_refused_routes_still_require_complete_matlab_outputs(self):
-        for run_id in ('rc_gaussian_lh_single', 'cf_gaussian_lh_single'):
+        for run_id in ('cf_gaussian_lh_single',):
             for mutation in ('missing', 'extra'):
                 with self.subTest(run=run_id, mutation=mutation):
                     self.x.write()
@@ -925,7 +925,7 @@ class RunTranslation(unittest.TestCase):
         runs = cli_plan.plan()['runs']
         outcomes = json.loads(node(script, json.dumps(runs)))
         self.assertEqual(outcomes, [ui_cli.expected_ui_outcome(run) for run in runs])
-        self.assertEqual(sorted(outcome['status'] for outcome in outcomes).count('succeeded'), 22)
+        self.assertEqual(sorted(outcome['status'] for outcome in outcomes).count('succeeded'), 23)
 
     def test_a_subject_hrf_run_gives_the_app_its_file(self):
         for run_id in ('prf_custom_hrf_lh_double', 'rc_custom_hrf_lh_single'):
@@ -972,12 +972,12 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.record('rc_custom_hrf_lh_double', outcome='Worker crashed: out of memory')['status'], 'failed')
 
     def test_only_the_expected_model_refusal_is_refused(self):
-        refusal = ui_cli.MODEL_REFUSALS['rc']
-        record = self.record('rc_gaussian_lh_single', model=refusal)
+        refusal = ui_cli.MODEL_REFUSALS['cf']
+        record = self.record('cf_gaussian_lh_single', model=refusal)
         self.assertEqual((record['status'], record['stage'], record['message']), ('refused', 'model', refusal))
-        for text in ('The model JSON is not valid: Unexpected end of JSON input', ui_cli.MODEL_REFUSALS['cf']):
+        for text in ('The model JSON is not valid: Unexpected end of JSON input', 'Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.'):
             with self.subTest(text=text):
-                self.assertEqual(self.record('rc_gaussian_lh_single', model=text)['status'], 'failed')
+                self.assertEqual(self.record('cf_gaussian_lh_single', model=text)['status'], 'failed')
         self.assertEqual(self.record('rc_hull_lh_single', outcome='Fit_pRF 2 is not supported by this port')['status'],
                          'failed')
 

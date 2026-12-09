@@ -35,7 +35,6 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const OUTCOME = { prf: 'pRF maps ready', rc: 'Reverse-correlation maps ready', cf: 'Connective field maps ready' };
 // apps/samsrf/src/models.js parseModel, shown when the model loads.
 const MODEL_REFUSALS = {
-  rc: 'Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.',
   cf: 'Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.',
 };
 

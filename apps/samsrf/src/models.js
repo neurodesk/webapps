@@ -268,9 +268,6 @@ export function singleUnsupportedReason(model, analysis) {
   if (analysis === "cf" && Number(model?.Fit_pRF) === 1) {
     return "Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.";
   }
-  if (analysis === "rc" && typeof model?.Prf_Function === "string") {
-    return "Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.";
-  }
   return null;
 }
 

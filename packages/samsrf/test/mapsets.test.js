@@ -172,9 +172,9 @@ test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HR
   assert.deepEqual(auto, {
     x0: { mode: 'source', source: 'x0', scale: 1 },
     y0: { mode: 'source', source: 'y0', scale: 1 },
-    Centre: { mode: 'source', source: 'Sigma', scale: 1 },
+    Centre: { mode: 'source', source: 'Sigma', scale: Math.SQRT2 },
     Surround: { mode: 'source', source: 'Sigma', scale: 2 },
-    Delta: { mode: 'unset' },
+    Delta: { mode: 'constant', value: 0.5 },
   });
 
   const sourceSet = {
@@ -195,13 +195,19 @@ test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HR
   };
 
   assert.throws(
-    () => samsrf.buildSeedMatrix(dogModel, sourceSet, auto),
+    () => samsrf.buildSeedMatrix(dogModel, sourceSet, { ...auto, Delta: { mode: 'unset' } }),
     /Seed parameter "Delta" has no seed assigned/,
   );
 
-  const built = samsrf.buildSeedMatrix(dogModel, sourceSet, { ...auto, Delta: { mode: 'constant', value: 0.5 } });
+  // Non-DoG custom models with Delta (without Gaussian->DoG fallback) still leave Delta unset.
+  const customDelta = { Name: 'Custom', Param_Names: ['x0', 'y0', 'Delta'], Compressive_Nonlinearity: false, Hrf: 0 };
+  assert.deepEqual(samsrf.autoSeedMapping(customDelta, ['R^2', 'x0', 'y0', 'Sigma']).Delta, { mode: 'unset' });
+
+  const built = samsrf.buildSeedMatrix(dogModel, sourceSet, auto);
   assert.deepEqual(built.values, ['R^2', 'x0', 'y0', 'Centre', 'Surround', 'Delta']);
   assert.deepEqual(Array.from(built.data.subarray(0, 2)), [0.8, 0.0]);
+  assert.ok(Math.abs(built.data[6] - 1.5 * Math.SQRT2) < 1e-12);
+  assert.equal(built.data[7], 0.0);
   assert.deepEqual(Array.from(built.data.subarray(8, 10)), [3.0, 0.0]);
   assert.deepEqual(Array.from(built.data.subarray(10, 12)), [0.5, 0.5]);
 

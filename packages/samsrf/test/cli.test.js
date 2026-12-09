@@ -212,11 +212,25 @@ test('a single-precision rc run writes the in-process single job and refuses sin
   assert.equal(read.precision, 'single');
   assert.ok(read.maps.data.every((value) => Object.is(Math.fround(value), value)));
   assert.deepEqual(read.raw.values, ['R^2', 'x0', 'y0', 'Fwhm', 'Beta']);
-  const fit = { ...model, Prf_Function: '@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)', Param_Names: ['x0', 'y0', 'Sigma'], Scaled_Param: [1, 1, 1], SeedPar_Function: '@(V)[V(2:3);V(4)]' };
+  const fit = { ...model, Name: 'SingleFit', Prf_Function: '@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)', Param_Names: ['x0', 'y0', 'Sigma'], Scaled_Param: [1, 1, 1], SeedPar_Function: '@(V)[V(2:3);V(4)]' };
   writeFileSync(modelPath, JSON.stringify(fit));
-  const refused = await run(['rc', modelPath, join(work, 'refused'), '--runs', runPath, '--apertures', apertures, '--no-normalise']);
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /Data_Precision=single with a Prf_Function fit/);
+  const fitOut = join(work, 'single-fit');
+  const fitRes = await run(['rc', modelPath, fitOut, '--runs', runPath, '--apertures', apertures, '--no-normalise']);
+  assert.equal(fitRes.code, 0, fitRes.stderr);
+  const fitJob = createJob(analysisSpec(readAnalysisInputs({ runs: [runPath], apertures }), 'rc', fit, { normalise: 'none' }));
+  let fitExpected;
+  let fitLossless;
+  try {
+    const merged = runJob(fitJob, 1);
+    fitExpected = exportGiis(merged.maps, 'lh_SingleFit_Rcp');
+    fitLossless = writeLossless(merged, { precision: 'single' });
+  } finally {
+    fitJob.free();
+  }
+  for (const { name, bytes } of fitExpected) assert.ok(Buffer.from(bytes).equals(readFileSync(join(fitOut, name))), name);
+  assert.ok(Buffer.from(fitLossless).equals(readFileSync(join(fitOut, 'lh_SingleFit_Rcp_lossless.bin'))));
+  const fitProv = JSON.parse(readFileSync(join(fitOut, 'lh_SingleFit_Rcp_provenance.json'), 'utf8'));
+  assert.equal(fitProv.model.Data_Precision, 'single');
 });
 
 test('a short rc run writes the GIfTIs an in-process job writes', { skip: !dir && 'set SAMSRF_WEBAPP_EXAMPLE_DIR' }, async (t) => {

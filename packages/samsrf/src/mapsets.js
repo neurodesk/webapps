@@ -626,8 +626,10 @@ export function fineParamNames(model) {
  * Computes the default seed mapping from a source map set's row names to a target pRF model's
  * fine-fit parameters:
  * - exact case-insensitive matches for base params (excluding R^2, Beta, Baseline, Polar, Eccentricity, etc.),
- * - well-defined cross-model Gaussian->DoG/elliptical fallbacks (Sigma -> Centre x1, Surround x2, Sigma1 x1, Sigma2 x1),
- * - leaves genuinely new parameters (Delta, Theta, Kappa, Mu, etc.) as `{ mode: 'unset' }` so the caller supplies them explicitly,
+ * - well-defined cross-model Gaussian->DoG/elliptical fallbacks:
+ *   - Gaussian -> DoG (`Sigma` -> `Centre * sqrt(2)`, `Surround * 2`, and `Delta = 0.5` when both `Centre` and `Surround` fall back from `Sigma`, matching SamSrf's `FitDoG.m` zero-DC balanced DoG triple),
+ *   - Gaussian -> elliptical (`Sigma` -> `Sigma1 * 1`, `Sigma2 * 1`),
+ * - leaves genuinely new parameters (`Theta`, `Kappa`, `Mu`, or `Delta` outside Gaussian->DoG fallback) as `{ mode: 'unset' }` so the caller supplies them explicitly,
  * - matches optional Exponent/HRF rows when present in the source, otherwise `{ mode: 'default' }`.
  */
 export function autoSeedMapping(model, sourceValues = []) {
@@ -641,6 +643,14 @@ export function autoSeedMapping(model, sourceValues = []) {
     return selectable.find((name) => name.toLowerCase() === lower) ?? null;
   };
   const sigmaSource = findSelectable('Sigma');
+  const baseLower = new Set(base.map((name) => name.toLowerCase()));
+  const dogSigmaFallback = Boolean(
+    sigmaSource
+    && baseLower.has('centre')
+    && baseLower.has('surround')
+    && !findSelectable('Centre')
+    && !findSelectable('Surround'),
+  );
   const mapping = {};
 
   for (const param of base) {
@@ -651,9 +661,11 @@ export function autoSeedMapping(model, sourceValues = []) {
     }
     const lower = param.toLowerCase();
     if (sigmaSource && lower === 'centre') {
-      mapping[param] = { mode: 'source', source: sigmaSource, scale: 1 };
+      mapping[param] = { mode: 'source', source: sigmaSource, scale: Math.SQRT2 };
     } else if (sigmaSource && lower === 'surround') {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: 2 };
+    } else if (dogSigmaFallback && lower === 'delta') {
+      mapping[param] = { mode: 'constant', value: 0.5 };
     } else if (sigmaSource && (lower === 'sigma1' || lower === 'sigma2')) {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: 1 };
     } else {
