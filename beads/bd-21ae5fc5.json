@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-21ae5fc5",
-  "revision": 2,
-  "stateRevision": 2,
+  "revision": 3,
+  "stateRevision": 3,
   "title": "Unused re-export shim apps/histo2mri/src/core/nmi.js",
   "summary": "apps/histo2mri/src/core/nmi.js only re-exports `@neurodesk/histo2mri`/core/nmi. No file in the app imports it; the only match for \"core/nmi\" is the file itself. Safe to delete after confirming no external path consumers.",
   "kind": "maintenance",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -40,13 +40,18 @@
       "at": "2026-12-09T02:33:22.173Z",
       "actor": "gh-aw/beads-pr-worker",
       "note": "Draft PR #1047 opened (beads/bd-21ae5fc5-histo2mri-69cda491f0084b16, 1 file(s)): https://github.com/neurodesk/webapps/pull/1047"
+    },
+    {
+      "at": "2026-12-09T11:16:40.068Z",
+      "actor": "ubuntu",
+      "note": "Closed: Removed unused apps/histo2mri/src/core/nmi.js re-export shim and resolved its unused-code baseline entry"
     }
   ],
   "createdAt": "2026-12-01T04:04:33.452Z",
-  "updatedAt": "2026-12-09T02:33:22.173Z",
-  "stateUpdatedAt": "2026-12-09T02:33:22.173Z",
+  "updatedAt": "2026-12-09T11:16:40.068Z",
+  "stateUpdatedAt": "2026-12-09T11:16:40.068Z",
   "lastSeenAt": "2026-12-01T04:04:33.452Z",
-  "closedAt": null,
+  "closedAt": "2026-12-09T11:16:40.068Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Removed unused apps/histo2mri/src/core/nmi.js re-export shim and resolved its unused-code baseline entry"
 }
