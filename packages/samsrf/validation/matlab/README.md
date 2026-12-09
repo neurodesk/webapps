@@ -14,7 +14,7 @@ The earlier test-only and blocked-shipping statements below describe their
 historical heads. This change preserves the old production result by default;
 it does not waive #876's losses under an implicit AMD default. Under #730 and
 #731, `matlab-intel` now supports both double and single precision (except the
-universal single RC/CF Gaussian refusals) and both `samsrf` and `nonnegative`
+universal single CF Gaussian refusal) and both `samsrf` and `nonnegative`
 CSS conventions, using the identified portable software x87 80-bit `dnrm2`/
 `dznrm2` and AVX512_E1 single-precision BLAS and two-column QR kernels. Opt-ins
 have separate provenance and cannot share preprocessed data or shards with
@@ -26,12 +26,13 @@ and `matlab-intel` against literal output hashes in
 `arithmetic-reference-outputs.json`. History (at #895): the frozen default
 outcome was 18 exact AMD runs and 157/168 maps, the Intel double option retained
 110 real-double hull discrepancies, and source MATLAB inputs were unattested.
-After #902, #915–#919, #921, #922, and #925, the frozen AMD default is 20 exact runs and 163/168
-maps (`matlab-amd`: 166/168), `run_source_cli.m` attests source inputs
-prospectively (verified in Build 5), `matlab-intel` on Intel Xeon Platinum
-8573C reaches 19 exact runs and 158/168 maps (10/12 double + 9/10 runnable
-single-precision runs exact, leaving only the 12 CF hull `y0` values and the 12
-complex vertices of `prf_css_lh_single`), the two `dnrm2` near-tie misses
+After #902, #915–#919, #921, #922, and #925, the frozen AMD default reached 20 exact runs and 163/168
+maps (`matlab-amd`: 166/168), and enabling single RC 2D fits brings it to 21 exact runs and 170/175
+maps (`matlab-amd`: 21 exact runs and 173/175 maps; `cf_gaussian_lh_single` remains the sole refusal);
+`run_source_cli.m` attests source inputs prospectively (verified in Build 5), `matlab-intel` on Intel
+Xeon Platinum 8573C reaches 20 exact runs and 165/175 maps (10/12 double + 10/11 runnable
+single-precision runs exact, including `rc_gaussian_lh_single`, leaving only the 12 CF hull `y0` values
+and the 12 complex vertices of `prf_css_lh_single`), the two `dnrm2` near-tie misses
 and Intel nonnegative CSS are resolved (pinned in
 `intel-norm-single-css-reference.json`, run 45286336873, Hugging Face commit
 `54645a921b7c442085b2db974ad78ed8b89d00d9`), and Build 5 is published privately
@@ -305,8 +306,8 @@ low-variance edge course.
 | CF `R^2`, `Beta`, `Suppression`; RC `Beta` (of itself), end to end | 32 units x kappa | 3.20 per kappa | profile values |
 | Production Benson reader instead of MATLAB's template | exact | 0 | below |
 | Internal single CF from the raw files, Gaussian fits included (AMD host) | exact | 0 | below |
-| Internal single RC 2D fits from the raw files (AMD host); replay from each host's profiles | exact | 0 | below |
-| Public single `rc` 2D and CF Gaussian fits | refused | | below |
+| Public single `rc` 2D fits from the raw files (AMD host); replay from each host's profiles | exact | 0 | below |
+| Public single CF Gaussian fits (`Fit_pRF = 1`) | refused | | below |
 
 Double precision is held to `1e-12 x kappa` (relative above 1), and its
 regression residuals on the AVX-512 host to `1e-13` of the input's peak.
@@ -364,7 +365,7 @@ matched 1,533-1,815 of 8,400 per case). `corr`'s dot product follows MKL's CNR `
 exactly (all 189 matrix `R^2` values on that host); the AVX-512 order was not
 identified (best candidate, 16 lanes x 4 accumulators with FMA: 145 of 189).
 
-Single RC 2D fits are refused. The recording below shows why single 2D parity
+Single CF Gaussian fits remain refused (single RC 2D fits are now enabled on the AMD parity record below). The recording below shows why single 2D parity
 gates need a specified reference host. `kernels_only=true` (with `record_matlab=true`) runs
 `record_single_kernels.m` on both hosts, repeats it in a new MATLAB process
 (byte for byte equal). It records:
@@ -436,8 +437,8 @@ they are not tolerances for the port or another MATLAB recording.
 A gate needs a declared reference-host policy, as the double paths have.
 The AMD CF profiles and internal recorded fits now agree (below), but the
 remaining exponential and template-coordinate discrepancies do not have an
-end-to-end acceptance bound. Single RC 2D and CF Gaussian fits stay refused;
-the internal evidence does not establish general public enablement.
+end-to-end acceptance bound. Single CF Gaussian fits stay refused;
+the internal evidence does not establish general public enablement for CF Gaussian fits.
 
 ### Single CF profiles and Gaussian fits on the AMD host
 
@@ -535,8 +536,8 @@ in double. `revcor_prf::Prepared::fit_model` now follows MATLAB's single
 arithmetic when `Data_Precision` is single, with `precision::sum_single` (four
 lanes from 44 elements) for both sums; double fits are unchanged.
 
-`revcor_reference.rs` builds the three refused single RC 2D cases of the matrix
-(LH averaged and concatenated, RH averaged) with a test-only model:
+`revcor_reference.rs` exercises the three single RC 2D cases of the matrix
+(LH averaged and concatenated, RH averaged) through the public parser:
 
 - `single_rc_2d_fits_replay_from_each_hosts_profiles`: from each host's
   recorded profiles, the reverse-correlation rows follow the replay policy,
@@ -556,7 +557,9 @@ lanes from 44 elements) for both sums; double fits are unchanged.
 - `single_rc_profiles_stay_within_single_rounding` now includes these cases:
   8,400 of 8,400 profile entries identical on the AMD host.
 
-Single RC 2D fits remain refused in the API, command line and app. The
+Single RC 2D fits are now enabled in the API, command line and app (exact on
+AMD raw runs and both hosts' recorded profiles; on Intel AVX-512 hosts,
+unmodeled profile rounding can still branch Nelder-Mead trajectories). The
 evidence covers three recorded cases with `fminsearch` and, from the focused
 probes below, the same cases' profiles fitted with `Hooke_Jeeves_Steps`; nothing
 bounds the fits on other inputs or on MATLAB's AVX-512 host.
@@ -729,8 +732,8 @@ What the probes leave open:
   excluded, and no candidate kernel reproduces the residual
   ([single sin and cos](#single-sin-and-cos)).
 - **Hooke-Jeeves.** The evidence is 43 kept and 35 rejected fits per pin host in
-  three cases of one subject; nothing bounds other inputs. Single RC 2D fits stay
-  refused.
+  three cases of one subject; nothing bounds other inputs (single RC 2D fits
+  are enabled with that documented scope; single CF Gaussian fits stay refused).
 
 The convolution gate derives each region's nonzero pattern from its original
 complex course in the numerics2 pin. The trig gate reconstructs the recorder's
@@ -1444,8 +1447,8 @@ agree. ULPs count +0 and -0 as one ordinal,
 so the smallest subnormals of opposite sign are 2 apart; `signedZeroOnly`
 counts the sign-of-zero differences.
 
-A run is `refused` only where the engine is expected to refuse (single RC with
-a fitted profile, single CF Gaussian), with MATLAB succeeding; no planned run
+A run is `refused` only where the engine is expected to refuse (single CF
+Gaussian, `Fit_pRF = 1`), with MATLAB succeeding; no planned run
 is expected to be `unsupported`. The comparator does not take the runner's word
 for it: the record must carry exactly the core's text for that run
 (`expected_web_outcome`), or the run is `failed` and names
@@ -1618,7 +1621,7 @@ actually fetched.
 of an expected refusal. Each run gets one status:
 
 - `refused`: when the model loaded, the app showed exactly the single-precision
-  refusal the run expects (single RC Gaussian, single CF Gaussian).
+  refusal the run expects (single CF Gaussian, `Fit_pRF = 1`).
 - `succeeded`: the status line shows the run's outcome, "Download all" is
   offered, and the page threw nothing.
 - `succeeded-ui-error`: the app offered a result, then showed an error or
@@ -1801,7 +1804,7 @@ downloads cannot show: x0, y0 and Fwhm of `rc_hull_lh_double` and
 Suppression of `cf_hull_smooth_global_lh_double`, at 8 to 18 vertices each and
 by at most 147 ULPs (2.2e-14 relative). Those were the maps and counts the #874
 snapshot of `web-cli-outcome.json` recorded against the pinned AMD host (the
-current `web-cli-outcome.json` records 20 exact runs and 163 of 168 maps). Both
+current `web-cli-outcome.json` records 21 exact runs and 170 of 175 maps). Both
 engine runners
 compute 22 runs (18 exact, 157 of 168 maps), equal to each other byte for
 byte, and main's unchanged Node runner (#874) writes the same 236 files: an
@@ -2108,8 +2111,9 @@ it (R^2 and Beta at zero-based vertices 2, 6 and 11, Suppression at 6), the Inte
 described above. The matrix then has 18 of 24 runs and 160 of 168 maps exact on AMD (157
 on main) and 57 maps on Intel (57 on main). At #895 that was the `matlab-amd`
 outcome while that snapshot of `web-cli-outcome.json` held the default's 157 of
-168 (after #902 and #916, `web-cli-outcome.json` holds 20 exact runs and 163 of
-168 maps, and `matlab-amd` reaches 166 of 168).
+168 (after #902 and #916 that reached 20 exact runs and 163 of 168 maps, with
+`matlab-amd` at 166 of 168; with single RC 2D fits enabled, `web-cli-outcome.json`
+holds 21 exact runs and 170 of 175 maps, and `matlab-amd` reaches 173 of 175).
 No geometry value changes on either host. Canonical build
 [44286145940](https://github.com/neurodesk/webapps/actions/runs/44286145940) produced the
 combined module `cc528cf6`, whose maps equal its local rebuild's on both hosts; in
@@ -2546,9 +2550,13 @@ AMD); it does not distinguish signed zeros.
 #### Remaining limits
 
 - The default and `matlab-amd` follow MKL's AMD branch. `matlab-intel` (#895) follows
-  the Intel `AVX512_E1` branch for the recorded finite real and complex two-column
-  designs (next section); `dnrm2` near ties, the single kernels and the paths listed
-  there are not identified, and Intel single analyses are refused.
+  the Intel `AVX512_E1` branch for both double and single precision (except the
+  universal single CF Gaussian refusal), using the portable software x87 80-bit
+  `dnrm2`/`dznrm2` and AVX512_E1 single-precision BLAS and two-column QR kernels
+  (history: at #895 before #731's Intel single-precision work, `dnrm2` near ties and
+  Intel single kernels were not yet identified and Intel single analyses were refused);
+  mixed complex-double × real-single dot (`prf_css_lh_single`'s 12 complex vertices)
+  and unrecorded shapes/paths remain open.
 - Signed zeros of MATLAB results that MATLAB itself returns as real cannot be
   recorded through MATLAB. A MEX-level recording of `?trsm`'s own output could
   show MKL's sign there, but MATLAB's visible result has none, so it would not

@@ -4,9 +4,9 @@
   "cpu": "AMD EPYC 9V74 80-Core Processor"
  },
  "summary": {
-  "exactRuns": 20,
-  "exactMaps": 163,
-  "maps": 168
+  "exactRuns": 21,
+  "exactMaps": 170,
+  "maps": 175
  },
  "runs": {
   "prf_gaussian_lh_average_double": {
@@ -168,7 +168,16 @@
    }
   },
   "rc_gaussian_lh_single": {
-   "class": "refused"
+   "class": "exact",
+   "maps": {
+    "R^2": "exact",
+    "x0": "exact",
+    "y0": "exact",
+    "Sigma": "exact",
+    "Beta": "exact",
+    "Baseline": "exact",
+    "Noise Ceiling": "exact"
+   }
   },
   "rc_custom_hrf_lh_double": {
    "class": "exact",

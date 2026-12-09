@@ -118,9 +118,6 @@ def expected_web_outcome(run, runner, reference='current'):
     expected refusal; run_web_matrix.mjs's expectedEngineOutcome says the same."""
     model = run['model']
     single = run['precision'] == 'single'
-    if single and run['algorithm'] == 'rc' and model.get('Prf_Function', 0) != 0:
-        return {'status': 'refused',
-                'message': 'Data_Precision=single with a Prf_Function fit is not supported by this port'}
     if single and run['algorithm'] == 'cf' and model.get('Fit_pRF') == 1:
         return {'status': 'refused', 'message': 'Data_Precision=single with Fit_pRF=1 is not supported by this port'}
     return {'status': 'succeeded'}

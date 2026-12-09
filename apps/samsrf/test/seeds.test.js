@@ -84,27 +84,53 @@ test("reconcileSeedMapping and missingInputs gate complex models and Coarse_Fit_
     ]),
   };
   const mapping = reconcileSeedMapping(dog, prior, {}, new Map());
+  assert.deepEqual(mapping.Centre, { mode: "source", source: "Sigma", scale: Math.SQRT2 });
   assert.deepEqual(mapping.Surround, { mode: "source", source: "Sigma", scale: 2 });
-  assert.deepEqual(mapping.Delta, { mode: "unset" });
-  assert.deepEqual(seedMappingProblems(dog, prior, mapping), ["seed values for Delta"]);
+  assert.deepEqual(mapping.Delta, { mode: "constant", value: 0.5 });
+  assert.deepEqual(seedMappingProblems(dog, prior, mapping), []);
 
-  const baseInputs = {
+  const readyInputs = {
     ...emptyInputs(),
     runs: [{ name: "lh_run.gii" }],
     apertures: { name: "aps.mat" },
     seedSource: prior,
     seedMapping: mapping,
   };
-  assert.deepEqual(missingInputs("prf", dog, baseInputs), ["seed values for Delta"]);
-
-  const readyMapping = { ...mapping, Delta: { mode: "constant", value: 0.5 } };
-  const readyInputs = { ...baseInputs, seedMapping: readyMapping };
   assert.deepEqual(missingInputs("prf", dog, readyInputs), []);
   assert.deepEqual(
     missingInputs("prf", { ...dog, Coarse_Fit_Only: true }, readyInputs),
     ["Coarse fit only turned off (cannot combine with fine-fit seeds)"],
   );
-  assert.equal(sameScientificInputs(baseInputs, readyInputs, "prf", dog), false);
+
+  const unsetMapping = { ...mapping, Delta: { mode: "unset" } };
+  const unsetInputs = { ...readyInputs, seedMapping: unsetMapping };
+  assert.deepEqual(seedMappingProblems(dog, prior, unsetMapping), ["seed values for Delta"]);
+  assert.deepEqual(missingInputs("prf", dog, unsetInputs), ["seed values for Delta"]);
+  assert.equal(sameScientificInputs(unsetInputs, readyInputs, "prf", dog), false);
+
+  // Automatic DoG Delta=0.5 does not leak when switching to a custom model with Delta,
+  // or when editing Prf_Function so Delta no longer maps directly to prf_dog_rf,
+  // while an explicit user choice or explicit clear is preserved across model edits (e.g. TR).
+  const customWithDelta = { ...dog, Name: "Custom_Delta", Param_Names: ["x0", "y0", "Sigma", "Delta"] };
+  const switchedAuto = reconcileSeedMapping(customWithDelta, prior, mapping, new Map());
+  assert.deepEqual(switchedAuto.Delta, { mode: "unset" });
+  assert.deepEqual(seedMappingProblems(customWithDelta, prior, switchedAuto), ["seed values for Delta"]);
+  const backToDog = reconcileSeedMapping(dog, prior, switchedAuto, new Map());
+  assert.deepEqual(backToDog.Delta, { mode: "constant", value: 0.5 });
+
+  const squaredDeltaDog = { ...dog, Prf_Function: "@(P,ApWidth)prf_dog_rf(P(1),P(2),P(3),P(4),P(5)^2,ApWidth)" };
+  const editedPrfAuto = reconcileSeedMapping(squaredDeltaDog, prior, mapping, new Map());
+  assert.deepEqual(editedPrfAuto.Delta, { mode: "unset" });
+  assert.deepEqual(seedMappingProblems(squaredDeltaDog, prior, editedPrfAuto), ["seed values for Delta"]);
+  assert.deepEqual(missingInputs("prf", squaredDeltaDog, { ...readyInputs, seedMapping: editedPrfAuto }), ["seed values for Delta"]);
+
+  const afterTrEdit = reconcileSeedMapping({ ...dog, TR: 2 }, prior, unsetMapping, new Map());
+  assert.deepEqual(afterTrEdit.Delta, { mode: "unset" });
+  assert.deepEqual(seedMappingProblems(dog, prior, afterTrEdit), ["seed values for Delta"]);
+
+  const explicitDelta = { ...mapping, Delta: { mode: "constant", value: 0.7 } };
+  const switchedExplicit = reconcileSeedMapping(customWithDelta, prior, explicitDelta, new Map());
+  assert.deepEqual(switchedExplicit.Delta, { mode: "constant", value: 0.7 });
 });
 
 test("engine pool runs seeded fine fit and vertex-wise HRF and persists lossless v2", async () => {

@@ -116,16 +116,27 @@ test("Gaussian prefit seeds DoG via Use last results and records provenance", as
   await expect(page.locator("#useLastSeedBtn")).toContainText("lh_pRF_GaussFast");
   await page.locator("#useLastSeedBtn").click();
 
-  // Verify auto-mapping: Centre=Sigma×1, Surround=Sigma×2, Delta unset -> blocks Run
+  // Verify balanced DoG auto-mapping (FitDoG.m): Centre=Sigma×√2, Surround=Sigma×2, Delta=0.5 -> ready to run!
   await expect(page.locator('[data-seed-select="x0"]')).toHaveValue("source:x0");
   await expect(page.locator('[data-seed-select="Centre"]')).toHaveValue("source:Sigma");
+  expect(Number(await page.locator('[data-seed-number="Centre"]').inputValue())).toBeCloseTo(Math.SQRT2, 12);
   await expect(page.locator('[data-seed-select="Surround"]')).toHaveValue("source:Sigma");
   await expect(page.locator('[data-seed-number="Surround"]')).toHaveValue("2");
-  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("unset:");
+  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("constant:");
+  await expect(page.locator('[data-seed-number="Delta"]')).toHaveValue("0.5");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Clearing Delta to unset blocks Run and survives editing TR (never resurrects auto 0.5).
+  await page.locator('[data-seed-select="Delta"]').selectOption("unset:");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#runHint")).toContainText("seed values for Delta");
-
-  // Set Delta to constant 0.5 -> Run becomes enabled and skips coarse search!
+  await page.locator("#tr").fill("2");
+  await page.locator("#tr").dispatchEvent("change");
+  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("unset:");
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await page.locator("#tr").fill("1");
+  await page.locator("#tr").dispatchEvent("change");
+  await expect(page.locator('[data-seed-select="Delta"]')).toHaveValue("unset:");
   await page.locator('[data-seed-select="Delta"]').selectOption("constant:");
   await page.locator('[data-seed-number="Delta"]').fill("0.5");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -138,6 +149,8 @@ test("Gaussian prefit seeds DoG via Use last results and records provenance", as
   const prov = JSON.parse(new TextDecoder().decode(entries[provKey]));
   expect(prov.seedFineFit.source).toBe("lh_pRF_GaussFast");
   expect(prov.seedFineFit.rows).toEqual(["R^2", "x0", "y0", "Centre", "Surround", "Delta"]);
+  expect(prov.seedFineFit.mapping.Centre.source).toBe("Sigma");
+  expect(prov.seedFineFit.mapping.Centre.scale).toBeCloseTo(Math.SQRT2, 12);
   expect(prov.seedFineFit.mapping.Surround).toEqual({ mode: "source", source: "Sigma", scale: 2 });
   expect(prov.seedFineFit.mapping.Delta).toEqual({ mode: "constant", value: 0.5 });
 });

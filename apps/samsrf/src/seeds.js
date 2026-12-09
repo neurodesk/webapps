@@ -8,6 +8,18 @@ import {
 import { isFitHrf, isSubjectHrf, isVertexHrf } from "@neurodesk/samsrf/inputs";
 
 const NON_PARAMETER_ROWS = new Set(["r^2", "nr^2", "noise ceiling"]);
+const AUTO_SEED = Symbol("autoSeed");
+
+function markAutoSeed(entry) {
+  if (!entry || typeof entry !== "object") return entry;
+  const copy = { ...entry };
+  Object.defineProperty(copy, AUTO_SEED, { value: true });
+  return copy;
+}
+
+function isAutoSeed(entry) {
+  return Boolean(entry && typeof entry === "object" && entry[AUTO_SEED] === true);
+}
 
 /**
  * Turns a completed or loaded SamSrf result into an immutable map-set snapshot that survives
@@ -70,7 +82,8 @@ export function selectableSourceRows(mapSet) {
 
 /**
  * Reconciles an existing seed mapping against a (possibly changed) model, source map set, or
- * extra individual map files: preserves valid user choices and auto-fills newly added params.
+ * extra individual map files: preserves explicit user choices (including explicit clears) while
+ * recomputing automatic defaults whenever the model changes.
  */
 export function reconcileSeedMapping(model, mapSet, previousMapping = {}, extraMaps = new Map()) {
   const auto = autoSeedMapping(model, mapSet?.values ?? []);
@@ -82,7 +95,11 @@ export function reconcileSeedMapping(model, mapSet, previousMapping = {}, extraM
 
   for (const param of [...base, ...optional]) {
     const prev = previousMapping?.[param];
-    if (prev && typeof prev === "object") {
+    if (prev && typeof prev === "object" && !isAutoSeed(prev)) {
+      if (prev.mode === "unset") {
+        next[param] = { mode: "unset" };
+        continue;
+      }
       if (prev.mode === "constant") {
         next[param] = { mode: "constant", value: prev.value };
         continue;
@@ -100,7 +117,7 @@ export function reconcileSeedMapping(model, mapSet, previousMapping = {}, extraM
         continue;
       }
     }
-    next[param] = auto[param];
+    next[param] = markAutoSeed(auto[param]);
   }
   return next;
 }

@@ -80,7 +80,6 @@ OUTCOME = {'prf': 'pRF maps ready', 'rc': 'Reverse-correlation maps ready', 'cf'
 CLASSES = ('exact', 'differs', 'refused', 'unsupported', 'ui-error', 'failed', 'inventory-error')
 # apps/samsrf/src/models.js parseModel, shown when the model loads.
 MODEL_REFUSALS = {
-    'rc': 'Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.',
     'cf': 'Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.',
 }
 # The record field that keeps the status line after the model loads, or after Run.

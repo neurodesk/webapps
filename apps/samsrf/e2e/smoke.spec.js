@@ -780,7 +780,15 @@ test("explicit arithmetic references run through workers and are retained in dow
     SeedPar_Function: "@(V)[V(2:3);V(4)]",
   };
   await page.locator("#modelInput").setInputFiles(payload("rc_single_gaussian.json", JSON.stringify(rcSingleGaussian)));
-  await expect(page.locator("#statusText")).toContainText("2D pRF fits need double precision");
+  await expect(page.locator("#dataPrecision")).toHaveValue("single");
+  await expect(page.locator("#arithmeticReference")).toHaveValue("matlab-intel");
+  await page.locator("#analysis").selectOption("cf");
+  const cfSingleGaussian = {
+    Name: "cf_single_gaussian", SeedRoi: "seed", Template: "template",
+    Data_Precision: "single", Arithmetic_Reference: "matlab-intel", Fit_pRF: 1,
+  };
+  await page.locator("#modelInput").setInputFiles(payload("cf_single_gaussian.json", JSON.stringify(cfSingleGaussian)));
+  await expect(page.locator("#statusText")).toContainText("Gaussian fits need double precision");
   await expect(page.locator("#downloadAll")).toBeDisabled();
 });
 
@@ -961,21 +969,23 @@ test("default forward preset uses the standard exponential grid and Use MATLAB f
   await expect(page.locator("#modelJson")).toHaveValue("{ invalid json");
   await expect(page.locator("#dataPrecision")).toHaveValue("single");
 
-  // Single-precision refusals on RC 2D fit and CF Gaussian reuse the exact refusal text for both controls.
+  // Reverse-correlation 2D fits now accept single precision via both controls; CF Gaussian remains refused.
   await page.locator("#analysis").selectOption("rc");
   await page.locator("#preset").selectOption("revcor-fit");
+  await expect(page.locator("#dataPrecision")).toHaveValue("single");
+  await page.locator("#dataPrecision").selectOption("double");
   await expect(page.locator("#dataPrecision")).toHaveValue("double");
-  await page.locator("#matlabSettingsBtn").click();
-  await expect(page.locator("#statusText")).toHaveText("Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
-  await expect(page.locator("#dataPrecision")).toHaveValue("double");
-  await page.locator("#dataPrecision").selectOption("single");
-  await expect(page.locator("#statusText")).toHaveText("Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
-  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+  await page.getByRole("button", { name: "Use MATLAB fit settings", exact: true }).click();
+  await expect(page.locator("#dataPrecision")).toHaveValue("single");
+  const rcPatched = JSON.parse(await page.locator("#modelJson").inputValue());
+  expect(rcPatched.Data_Precision).toBe("single");
 
   await page.locator("#analysis").selectOption("cf");
   const cfModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  delete cfModel.Data_Precision;
   await page.locator("#modelJson").fill(JSON.stringify({ ...cfModel, Fit_pRF: 1 }, null, 2));
   await page.locator("#modelJson").dispatchEvent("change");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
   await page.locator("#matlabSettingsBtn").click();
   await expect(page.locator("#statusText")).toHaveText("Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
   await expect(page.locator("#dataPrecision")).toHaveValue("double");

@@ -103,9 +103,9 @@ test('unsupported paths are refused with their exact messages', () => {
   const rc = { Name: 'test', TR: 1, Scaling_Factor: 1, Hrf: 1, Aperture_File: 'ap' };
   const rcFit = { ...rc, Data_Precision: 'single', Prf_Function: '@(P,ApWidth)prf_gaussian_rf(P(1),P(2),P(3),ApWidth)', Param_Names: ['x0', 'y0', 'Sigma'], Scaled_Param: [1, 1, 1], SeedPar_Function: '@(V)[V(2:3);V(4)]' };
   const cfFit = { Name: 'CF', SeedRoi: 'seed', Template: 'template', Data_Precision: 'single', Fit_pRF: 1 };
-  // The single Gaussian refusals apply across every arithmetic reference.
+  // Single CF Gaussian refusal applies across every arithmetic reference; single RC 2D fits are accepted.
   for (const Arithmetic_Reference of [undefined, 'current', 'matlab-amd', 'matlab-intel']) {
-    refused(() => samsrf.parseModel('rc', JSON.stringify({ ...rcFit, Arithmetic_Reference })), 'Data_Precision=single with a Prf_Function fit is not supported by this port');
+    assert.doesNotThrow(() => samsrf.parseModel('rc', JSON.stringify({ ...rcFit, Arithmetic_Reference })));
     refused(() => samsrf.parseModel('cf', JSON.stringify({ ...cfFit, Arithmetic_Reference })), 'Data_Precision=single with Fit_pRF=1 is not supported by this port');
   }
   const prf = JSON.parse(readFileSync(new URL('../../../exes/samsrf/core/tests/data/Example_2D_Gaussian_pRF.json', import.meta.url)));

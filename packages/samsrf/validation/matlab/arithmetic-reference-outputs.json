@@ -1,5 +1,5 @@
 {
- "description": "Literal output hashes from the independently reviewed main, AMD and Intel builds; all 24 runs for current, matlab-amd, and matlab-intel (including the 12 Intel single-precision runs added under #731: 10 runnable, 9 bit-exact against Intel Xeon 8573C, 2 universal refusals). No tolerance comparison. The double CF hull runs' maps.f64 under every reference follow the anchored hull default (#732), which changes 16 y0 values of each, all to MATLAB's. The six double reverse-correlation hull entries (rc_hull_lh_double and rc_custom_hrf_lh_double under current, matlab-amd, and matlab-intel) follow production's adoption of MATLAB's symmetric pixel grid, stored Delaunay boundary centroid and convexHull area (#732), making both runs bit-exact against MATLAB on AMD (current/matlab-amd) and Intel (matlab-intel).",
+ "description": "Literal output hashes from the independently reviewed main, AMD and Intel builds; all 24 runs for current, matlab-amd, and matlab-intel (including the 12 Intel single-precision runs added under #731: 11 runnable, 10 bit-exact against Intel Xeon 8573C including rc_gaussian_lh_single, 1 universal refusal for cf_gaussian_lh_single). No tolerance comparison. The double CF hull runs' maps.f64 under every reference follow the anchored hull default (#732), which changes 16 y0 values of each, all to MATLAB's. The six double reverse-correlation hull entries (rc_hull_lh_double and rc_custom_hrf_lh_double under current, matlab-amd, and matlab-intel) follow production's adoption of MATLAB's symmetric pixel grid, stored Delaunay boundary centroid and convexHull area (#732), making both runs bit-exact against MATLAB on AMD (current/matlab-amd) and Intel (matlab-intel).",
  "baselines": {
   "current": "abbd6625e895a1ec7eee6bcd3eb03ae93b7b79a45ebdf16a42a90208a6908daa",
   "matlab-amd": "cc528cf6ec172367ee845296f197a686e671629386a595eaba5432ccfe0436b6",
@@ -330,8 +330,19 @@
     }
    },
    "rc_gaussian_lh_single": {
-    "status": "refused",
-    "message": "Data_Precision=single with a Prf_Function fit is not supported by this port"
+    "status": "succeeded",
+    "files": {
+     "lh_rc_gaussian_lh_single_Rcp_baseline.gii": "3352f04efff7feedf1f6eef6e6d2e8c7be0aacaf4463da5dc2b020a240e77385",
+     "lh_rc_gaussian_lh_single_Rcp_beta.gii": "f4fcb6db4ef7697be2bccd3cc0713639ae23ef063187ef1537f1bea162ea1ce8",
+     "lh_rc_gaussian_lh_single_Rcp_ecc.gii": "1bb5c3432aa7aed7aaf4ab1b55d120afa774755027f15c562b7ce52af6a1907e",
+     "lh_rc_gaussian_lh_single_Rcp_noise_ceiling.gii": "1d0906285e1bd68826094b9478d89df5fc73d37c49343ea96052f3b80824523c",
+     "lh_rc_gaussian_lh_single_Rcp_pol.gii": "db57b85019e274f6974df75c24cecb37f78ce466b05225498df572e1c873c053",
+     "lh_rc_gaussian_lh_single_Rcp_r^2.gii": "5f0d5413106af7b3c933e6fa06ab03bd539010848f3472116926b6ea1487e314",
+     "lh_rc_gaussian_lh_single_Rcp_sigma.gii": "049aa540341ba50bd0b2d949fe9cae81cf35ea3f3e5a8fbb9e2be2edcee08724",
+     "lh_rc_gaussian_lh_single_Rcp_x0.gii": "91385eb7b0d37e3b477363762e01e32ca3406f542eab972b86461671899ce7e5",
+     "lh_rc_gaussian_lh_single_Rcp_y0.gii": "4178507691c8c2b958593e7092527e7fb1f44a2825ceadaf17388e059e20b80f",
+     "maps.f64": "e8781822e8a5abb989ed3d1d018538c767ac852b0f006835b5598e14ccf9f831"
+    }
    },
    "rc_hull_lh_double": {
     "status": "succeeded",
@@ -686,8 +697,19 @@
     }
    },
    "rc_gaussian_lh_single": {
-    "status": "refused",
-    "message": "Data_Precision=single with a Prf_Function fit is not supported by this port"
+    "status": "succeeded",
+    "files": {
+     "lh_rc_gaussian_lh_single_Rcp_baseline.gii": "3352f04efff7feedf1f6eef6e6d2e8c7be0aacaf4463da5dc2b020a240e77385",
+     "lh_rc_gaussian_lh_single_Rcp_beta.gii": "f4fcb6db4ef7697be2bccd3cc0713639ae23ef063187ef1537f1bea162ea1ce8",
+     "lh_rc_gaussian_lh_single_Rcp_ecc.gii": "1bb5c3432aa7aed7aaf4ab1b55d120afa774755027f15c562b7ce52af6a1907e",
+     "lh_rc_gaussian_lh_single_Rcp_noise_ceiling.gii": "1d0906285e1bd68826094b9478d89df5fc73d37c49343ea96052f3b80824523c",
+     "lh_rc_gaussian_lh_single_Rcp_pol.gii": "db57b85019e274f6974df75c24cecb37f78ce466b05225498df572e1c873c053",
+     "lh_rc_gaussian_lh_single_Rcp_r^2.gii": "5f0d5413106af7b3c933e6fa06ab03bd539010848f3472116926b6ea1487e314",
+     "lh_rc_gaussian_lh_single_Rcp_sigma.gii": "049aa540341ba50bd0b2d949fe9cae81cf35ea3f3e5a8fbb9e2be2edcee08724",
+     "lh_rc_gaussian_lh_single_Rcp_x0.gii": "91385eb7b0d37e3b477363762e01e32ca3406f542eab972b86461671899ce7e5",
+     "lh_rc_gaussian_lh_single_Rcp_y0.gii": "4178507691c8c2b958593e7092527e7fb1f44a2825ceadaf17388e059e20b80f",
+     "maps.f64": "e8781822e8a5abb989ed3d1d018538c767ac852b0f006835b5598e14ccf9f831"
+    }
    },
    "rc_hull_lh_double": {
     "status": "succeeded",
@@ -1042,8 +1064,19 @@
     }
    },
    "rc_gaussian_lh_single": {
-    "status": "refused",
-    "message": "Data_Precision=single with a Prf_Function fit is not supported by this port"
+    "status": "succeeded",
+    "files": {
+     "lh_rc_gaussian_lh_single_Rcp_baseline.gii": "af9032f34292212742176a47a63741d075c0acccdfd908b83e3585c5b8aadeaa",
+     "lh_rc_gaussian_lh_single_Rcp_beta.gii": "e3889b40e8d1cb7b1c423e32587cd6e68186c998f2438468a86075dc3edfeaa1",
+     "lh_rc_gaussian_lh_single_Rcp_ecc.gii": "18b08f0e83c77ae91ab0536bbe3cb422da746309c5b3b286ccd1715e54dbc15a",
+     "lh_rc_gaussian_lh_single_Rcp_noise_ceiling.gii": "1d0906285e1bd68826094b9478d89df5fc73d37c49343ea96052f3b80824523c",
+     "lh_rc_gaussian_lh_single_Rcp_pol.gii": "dabd5634c33e67ffd62c758a89d8005c87ad47b197861d0732090b302f0a00fb",
+     "lh_rc_gaussian_lh_single_Rcp_r^2.gii": "c210de8babd1bdcc56f44bdc252237fb655e4a8355ae46e754bc6fd01571b9f0",
+     "lh_rc_gaussian_lh_single_Rcp_sigma.gii": "6f5aafe3ab959370737a45073cad9d57f0032c5453d063325cd8440ee17a2c04",
+     "lh_rc_gaussian_lh_single_Rcp_x0.gii": "2e01d702aade560c4eb739575db0440c10dc44df378f33894f353ee49173727b",
+     "lh_rc_gaussian_lh_single_Rcp_y0.gii": "f8c8a1e97edfcf90766c3a6b0be49d54aa7df97685f8c0fb66db13c795526142",
+     "maps.f64": "0231018905ab9234bb5db14f9196af68479efe7f840dc18e3ced109c67e780d8"
+    }
    },
    "rc_hull_lh_double": {
     "status": "succeeded",

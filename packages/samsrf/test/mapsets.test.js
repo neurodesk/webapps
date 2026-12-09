@@ -164,6 +164,7 @@ test('readMapSet loads lossless ZIPs, loose bilateral GIfTIs, and 3D NIfTIs clea
 test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HRF safely', () => {
   const dogModel = {
     Name: 'pRF_DoG',
+    Prf_Function: '@(P,ApWidth)prf_dog_rf(P(1),P(2),P(3),P(4),P(5),ApWidth)',
     Param_Names: ['x0', 'y0', 'Centre', 'Surround', 'Delta'],
     Compressive_Nonlinearity: false,
     Hrf: 0,
@@ -172,10 +173,28 @@ test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HR
   assert.deepEqual(auto, {
     x0: { mode: 'source', source: 'x0', scale: 1 },
     y0: { mode: 'source', source: 'y0', scale: 1 },
-    Centre: { mode: 'source', source: 'Sigma', scale: 1 },
+    Centre: { mode: 'source', source: 'Sigma', scale: Math.SQRT2 },
     Surround: { mode: 'source', source: 'Sigma', scale: 2 },
-    Delta: { mode: 'unset' },
+    Delta: { mode: 'constant', value: 0.5 },
   });
+
+  // Coordinate-domain (P, X, Y) and multi-line standard prf_dog_rf also get the balanced triple.
+  const dogXyModel = {
+    ...dogModel,
+    Prf_Function: '@(P, X, Y) prf_dog_rf(P(1), P(2), P(3), P(4), P(5), X, Y)',
+  };
+  assert.deepEqual(
+    samsrf.autoSeedMapping(dogXyModel, ['R^2', 'x0', 'y0', 'Sigma']).Delta,
+    { mode: 'constant', value: 0.5 },
+  );
+  const dogMultilineModel = {
+    ...dogModel,
+    Prf_Function: '@(P, ApWidth)\n  prf_dog_rf(\n    P(1), P(2),\n    P(3), P(4), P(5),\n    ApWidth\n  )',
+  };
+  assert.deepEqual(
+    samsrf.autoSeedMapping(dogMultilineModel, ['R^2', 'x0', 'y0', 'Sigma']).Delta,
+    { mode: 'constant', value: 0.5 },
+  );
 
   const sourceSet = {
     label: 'lh_pRF_Gaussian',
@@ -195,13 +214,31 @@ test('autoSeedMapping and buildSeedMatrix map Gaussian prefits to DoG and CSS+HR
   };
 
   assert.throws(
-    () => samsrf.buildSeedMatrix(dogModel, sourceSet, auto),
+    () => samsrf.buildSeedMatrix(dogModel, sourceSet, { ...auto, Delta: { mode: 'unset' } }),
     /Seed parameter "Delta" has no seed assigned/,
   );
 
-  const built = samsrf.buildSeedMatrix(dogModel, sourceSet, { ...auto, Delta: { mode: 'constant', value: 0.5 } });
+  // Non-DoG custom models with Delta (or custom Prf_Function expressions that change Delta's meaning)
+  // leave Delta unset so the caller supplies it explicitly.
+  const customDelta = { Name: 'Custom', Param_Names: ['x0', 'y0', 'Delta'], Compressive_Nonlinearity: false, Hrf: 0 };
+  assert.deepEqual(samsrf.autoSeedMapping(customDelta, ['R^2', 'x0', 'y0', 'Sigma']).Delta, { mode: 'unset' });
+  const squaredDeltaDog = {
+    ...dogModel,
+    Prf_Function: '@(P,ApWidth)prf_dog_rf(P(1),P(2),P(3),P(4),P(5)^2,ApWidth)',
+  };
+  const squaredAuto = samsrf.autoSeedMapping(squaredDeltaDog, ['R^2', 'x0', 'y0', 'Sigma']);
+  assert.deepEqual(squaredAuto.Delta, { mode: 'unset' });
+  assert.deepEqual(squaredAuto.Centre, { mode: 'source', source: 'Sigma', scale: 1 });
+  assert.throws(
+    () => samsrf.buildSeedMatrix(squaredDeltaDog, sourceSet, squaredAuto),
+    /Seed parameter "Delta" has no seed assigned/,
+  );
+
+  const built = samsrf.buildSeedMatrix(dogModel, sourceSet, auto);
   assert.deepEqual(built.values, ['R^2', 'x0', 'y0', 'Centre', 'Surround', 'Delta']);
   assert.deepEqual(Array.from(built.data.subarray(0, 2)), [0.8, 0.0]);
+  assert.ok(Math.abs(built.data[6] - 1.5 * Math.SQRT2) < 1e-12);
+  assert.equal(built.data[7], 0.0);
   assert.deepEqual(Array.from(built.data.subarray(8, 10)), [3.0, 0.0]);
   assert.deepEqual(Array.from(built.data.subarray(10, 12)), [0.5, 0.5]);
 

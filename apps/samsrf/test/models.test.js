@@ -121,7 +121,7 @@ test("forward precision and CSS conventions survive JSON and radius edits", () =
   assert.throws(() => parseModel(JSON.stringify({ ...model, Css_Convention: "unknown" }), "prf"), /Css_Convention/);
 });
 
-test("reverse correlation takes single precision except for 2D fits", () => {
+test("reverse correlation takes single precision for both convex hull and 2D fits", () => {
   const cf = buildModel("example-cf", { dataPrecision: "single" });
   assert.equal(cf.Data_Precision, "single");
   assert.deepEqual(parseModel(JSON.stringify(cf), "cf"), cf);
@@ -130,7 +130,9 @@ test("reverse correlation takes single precision except for 2D fits", () => {
   const rc = buildModel("example-revcor", { dataPrecision: "single" });
   assert.equal(rc.Data_Precision, "single");
   assert.deepEqual(parseModel(JSON.stringify(rc), "rc"), rc);
-  assert.throws(() => parseModel(JSON.stringify(buildModel("revcor-fit", { dataPrecision: "single" })), "rc"), /2D pRF fits need double precision/);
+  const rcFit = buildModel("revcor-fit", { dataPrecision: "single" });
+  assert.equal(rcFit.Data_Precision, "single");
+  assert.deepEqual(parseModel(JSON.stringify(rcFit), "rc"), rcFit);
 });
 
 
@@ -145,7 +147,7 @@ test("arithmetic references round-trip through presets and imported models witho
     assert.throws(() => parseModel(JSON.stringify({ ...model, Arithmetic_Reference: value }), "prf"), /arithmetic reference/);
   }
   assert.doesNotThrow(() => parseModel(JSON.stringify({ ...model, Arithmetic_Reference: "matlab-intel", Data_Precision: "single" }), "prf"));
-  assert.throws(() => parseModel(JSON.stringify({ ...buildModel("revcor-fit", { dataPrecision: "single" }), Arithmetic_Reference: "matlab-intel" }), "rc"), /2D pRF fits need double precision/);
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...buildModel("revcor-fit", { dataPrecision: "single" }), Arithmetic_Reference: "matlab-intel" }), "rc"));
   assert.throws(() => parseModel(JSON.stringify({ ...buildModel("example-cf", { dataPrecision: "single" }), Arithmetic_Reference: "matlab-intel", Fit_pRF: 1 }), "cf"), /Gaussian fits need double precision/);
 });
 
@@ -224,13 +226,13 @@ test("applyMatlabFitSettings patches precision and CSS without resetting grids o
   const volNoop = applyMatlabFitSettings(vol.model, "prf", { volumetric: true });
   assert.equal(volNoop.changed, false);
 
-  // Unsupported single-precision paths reuse the exact parseModel refusal messages and leave the model untouched.
+  // Reverse-correlation 2D fits now support single precision cleanly; CF Gaussian (Fit_pRF = 1) remains refused.
   const rcFit = buildModel("revcor-fit");
-  assert.equal(singleUnsupportedReason(rcFit, "rc"), "Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
+  assert.equal(singleUnsupportedReason(rcFit, "rc"), null);
   const rcApplied = applyMatlabFitSettings(rcFit, "rc");
-  assert.equal(rcApplied.error, singleUnsupportedReason(rcFit, "rc"));
-  assert.equal(rcApplied.changed, false);
-  assert.equal(rcApplied.model, rcFit);
+  assert.equal(rcApplied.error, null);
+  assert.equal(rcApplied.changed, true);
+  assert.equal(rcApplied.model.Data_Precision, "single");
 
   const cfGauss = { ...buildModel("example-cf"), Fit_pRF: 1 };
   assert.equal(singleUnsupportedReason(cfGauss, "cf"), "Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");

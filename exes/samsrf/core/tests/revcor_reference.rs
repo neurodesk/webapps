@@ -39,7 +39,7 @@ struct Expected {
     cf_hull_exact: [usize; 2],
 }
 
-const MATRIX: Expected = Expected { cases: 102, refused: 15, single_cf: 24, single_rc: 9, global: 6, replay: 69, pipelines: 69, templates: 6, raw_cf: 36, cf_hull_exact: [852, 959] };
+const MATRIX: Expected = Expected { cases: 102, refused: 12, single_cf: 24, single_rc: 9, global: 6, replay: 72, pipelines: 69, templates: 6, raw_cf: 36, cf_hull_exact: [852, 959] };
 const EDGES: Expected = Expected { cases: 24, refused: 0, single_cf: 8, single_rc: 2, global: 2, replay: 20, pipelines: 20, templates: 2, raw_cf: 0, cf_hull_exact: [292, 326] };
 
 struct Host {
@@ -133,11 +133,11 @@ fn inputs(host: &Host, case: &Value, template: Option<Maps>) -> JobInputs {
     inputs_with(host, case, template, internal_model(case))
 }
 
-/// The parsed model, or for a refused single 2D fit (`single_fit`) the model parsed
+/// The parsed model, or for a refused single CF Gaussian fit (`single_gaussian_cf`) the model parsed
 /// as double and switched to single: test-only, so the gates reach the arithmetic
 /// below the public refusal.
 fn internal_model(case: &Value) -> Model {
-    if !single_fit(case) {
+    if !single_gaussian_cf(case) {
         return parse(case).unwrap();
     }
     let mut json = case["mapReplayModel"].clone();
@@ -146,15 +146,9 @@ fn internal_model(case: &Value) -> Model {
     let mut model = model::parse_model_json(kind(case), &json.to_string()).unwrap();
     match &mut model {
         Model::RevCorCf(model) => model.data_precision = Precision::Single,
-        Model::RevCorPrf(model) => model.data_precision = Precision::Single,
         _ => unreachable!(),
     }
     model
-}
-
-/// A single 2D fit: CF with `Fit_pRF = 1` or RC with a `Prf_Function`. Both are refused.
-fn single_fit(case: &Value) -> bool {
-    single_gaussian_cf(case) || single_rc_fit(case)
 }
 
 fn single_rc_fit(case: &Value) -> bool {
@@ -361,22 +355,21 @@ fn rc_prepared(host: &Host, case: &Value) -> revcor_prf::Prepared {
     revcor_prf::Prepared::new(model, job.apertures.as_ref().unwrap(), &resolved, job.data.volumes).unwrap()
 }
 
-/// Single RC 2D and CF Gaussian fits remain refused: no end-to-end acceptance
-/// bound is established outside the recorded cases. Internal tests retain their evidence.
+/// Single CF Gaussian fits remain refused: no end-to-end acceptance bound is established
+/// outside the recorded cases. Single RC 2D fits are enabled and gated separately below.
 #[test]
 fn single_fits_are_refused() {
     let Some(hosts) = hosts() else { return; };
     let mut tally = Tally::default();
     for host in &hosts {
         for case in host.cases.iter().filter(|c| c["kind"] == "pipeline") {
-            let fitted = if kind(case) == AnalysisKind::RevCorCf { case["mapReplayModel"]["Fit_pRF"] == 1 } else { case["mapReplayModel"]["Prf_Function"].is_string() };
             match parse(case) {
                 Err(Error::NotImplemented(_)) => {
-                    assert!(single(case) && fitted, "{}: refused", case["id"]);
+                    assert!(single_gaussian_cf(case), "{}: refused", case["id"]);
                     tally.add(host);
                 }
                 Err(error) => panic!("{}: {error:?}", case["id"]),
-                Ok(_) => assert!(!(single(case) && fitted), "{}: must be refused", case["id"]),
+                Ok(_) => assert!(!single_gaussian_cf(case), "{}: must be refused", case["id"]),
             }
         }
     }
@@ -801,7 +794,7 @@ fn pipelines_from_matlab_courses_match_matlab() {
     let mut failures = Failures::default();
     let mut tally = Tally::default();
     for host in &hosts {
-        for case in host.cases.iter().filter(|c| c["kind"] == "pipeline" && parse(c).is_ok() && !single_gaussian_cf(c) && !runaway_double_gaussian(c)) {
+        for case in host.cases.iter().filter(|c| c["kind"] == "pipeline" && parse(c).is_ok() && !single_gaussian_cf(c) && !single_rc_fit(c) && !runaway_double_gaussian(c)) {
             tally.add(host);
             let expected = recorded_maps(host, case);
             let actual = run(inputs(host, case, None));

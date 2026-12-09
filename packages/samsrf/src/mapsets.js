@@ -622,12 +622,62 @@ export function fineParamNames(model) {
   };
 }
 
+function splitTopLevelArgs(text) {
+  const args = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth < 0) return null;
+    } else if (ch === ',' && depth === 0) {
+      args.push(text.slice(start, i).replace(/\s+/g, ''));
+      start = i + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  args.push(text.slice(start).replace(/\s+/g, ''));
+  return args;
+}
+
+function isStandardDogPrfFunction(model, base) {
+  const fn = typeof model?.Prf_Function === 'string' ? model.Prf_Function.trim() : '';
+  if (!fn) return false;
+  const header = fn.match(/^@\s*\(\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?\s*\)\s*(.+)$/s);
+  if (!header) return false;
+  const [, pVar, arg2, arg3, body] = header;
+  const call = body.trim().match(/^prf_dog_rf\s*\((.*)\)\s*$/s);
+  if (!call) return false;
+  const args = splitTopLevelArgs(call[1]);
+  const expectedDomain = arg3 ? [arg2, arg3] : [arg2];
+  if (!args || args.length !== 5 + expectedDomain.length) return false;
+  for (let i = 0; i < expectedDomain.length; i += 1) {
+    if (args[5 + i] !== expectedDomain[i]) return false;
+  }
+  const indexOfParam = (target) => {
+    const idx = base.findIndex((name) => name.toLowerCase() === target);
+    return idx >= 0 ? idx + 1 : -1;
+  };
+  const centreIdx = indexOfParam('centre');
+  const surroundIdx = indexOfParam('surround');
+  const deltaIdx = indexOfParam('delta');
+  if (centreIdx < 1 || surroundIdx < 1 || deltaIdx < 1) return false;
+  return args[2] === `${pVar}(${centreIdx})`
+    && args[3] === `${pVar}(${surroundIdx})`
+    && args[4] === `${pVar}(${deltaIdx})`;
+}
+
 /**
  * Computes the default seed mapping from a source map set's row names to a target pRF model's
  * fine-fit parameters:
  * - exact case-insensitive matches for base params (excluding R^2, Beta, Baseline, Polar, Eccentricity, etc.),
- * - well-defined cross-model Gaussian->DoG/elliptical fallbacks (Sigma -> Centre x1, Surround x2, Sigma1 x1, Sigma2 x1),
- * - leaves genuinely new parameters (Delta, Theta, Kappa, Mu, etc.) as `{ mode: 'unset' }` so the caller supplies them explicitly,
+ * - well-defined cross-model Gaussian->DoG/elliptical fallbacks:
+ *   - Gaussian -> standard `prf_dog_rf` DoG (`Sigma` -> `Centre * sqrt(2)`, `Surround * 2`, and `Delta = 0.5` when both `Centre` and `Surround` fall back from `Sigma` and `Prf_Function` passes `Centre`, `Surround`, and `Delta` directly to `prf_dog_rf`, matching SamSrf's `FitDoG.m` zero-DC balanced DoG triple),
+ *   - Gaussian -> elliptical (`Sigma` -> `Sigma1 * 1`, `Sigma2 * 1`),
+ * - leaves genuinely new parameters (`Theta`, `Kappa`, `Mu`, or `Delta` outside standard Gaussian->DoG fallback) as `{ mode: 'unset' }` so the caller supplies them explicitly,
  * - matches optional Exponent/HRF rows when present in the source, otherwise `{ mode: 'default' }`.
  */
 export function autoSeedMapping(model, sourceValues = []) {
@@ -641,6 +691,12 @@ export function autoSeedMapping(model, sourceValues = []) {
     return selectable.find((name) => name.toLowerCase() === lower) ?? null;
   };
   const sigmaSource = findSelectable('Sigma');
+  const dogSigmaFallback = Boolean(
+    sigmaSource
+    && isStandardDogPrfFunction(model, base)
+    && !findSelectable('Centre')
+    && !findSelectable('Surround'),
+  );
   const mapping = {};
 
   for (const param of base) {
@@ -650,7 +706,13 @@ export function autoSeedMapping(model, sourceValues = []) {
       continue;
     }
     const lower = param.toLowerCase();
-    if (sigmaSource && lower === 'centre') {
+    if (dogSigmaFallback && lower === 'centre') {
+      mapping[param] = { mode: 'source', source: sigmaSource, scale: Math.SQRT2 };
+    } else if (dogSigmaFallback && lower === 'surround') {
+      mapping[param] = { mode: 'source', source: sigmaSource, scale: 2 };
+    } else if (dogSigmaFallback && lower === 'delta') {
+      mapping[param] = { mode: 'constant', value: 0.5 };
+    } else if (sigmaSource && lower === 'centre') {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: 1 };
     } else if (sigmaSource && lower === 'surround') {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: 2 };

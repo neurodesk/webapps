@@ -381,10 +381,10 @@ class Ulp(unittest.TestCase):
 
 
 class Statuses(Base):
-    ids = ['rc_gaussian_lh_single', 'prf_custom_hrf_lh_double']
+    ids = ['cf_gaussian_lh_single', 'prf_custom_hrf_lh_double']
 
     def test_expected_refusals_still_require_matlab_output_inventory(self):
-        for runner, run_id in (('node', 'rc_gaussian_lh_single'), ('browser', 'rc_gaussian_lh_single')):
+        for runner, run_id in (('node', 'cf_gaussian_lh_single'), ('browser', 'cf_gaussian_lh_single')):
             for damage in ('missing', 'extra'):
                 with self.subTest(runner=runner, damage=damage):
                     self.x.runner = runner
@@ -404,7 +404,7 @@ class Statuses(Base):
         self.assertEqual(report['summary']['exactRuns'], 1)
 
     def test_matlab_failure_is_kept_when_the_web_refuses(self):
-        self.x.receipt['rc_gaussian_lh_single'] = 'failed'
+        self.x.receipt['cf_gaussian_lh_single'] = 'failed'
         self.x.write()
         report = self.x.report()
         self.assertEqual(self.run_class(report), 'failed')
@@ -413,12 +413,12 @@ class Statuses(Base):
 
     def test_unexpected_web_statuses_fail(self):
         for status in ('unsupported', 'failed'):
-            self.x.status['rc_gaussian_lh_single'] = status
+            self.x.status['cf_gaussian_lh_single'] = status
             self.x.write()
             report = self.x.report()
             self.assertEqual(self.run_class(report), 'failed', status)
             self.assertEqual(report['summary']['webUnexpectedRuns'], 1, status)
-        self.x.status['rc_gaussian_lh_single'] = 'refused'
+        self.x.status['cf_gaussian_lh_single'] = 'refused'
         self.x.status['prf_custom_hrf_lh_double'] = 'unsupported'
         self.x.write()
         self.assertEqual(self.x.report()['runs'][1]['class'], 'failed')
@@ -712,9 +712,9 @@ class Provenance(Base):
             self.x.report(reference='current')
         report = self.x.report(reference='matlab-amd')
         self.assertEqual(report['summary']['exactRuns'], 1)
-        # Intel reference runs single-precision pRF/RC/CF except the universal single RC/CF Gaussian refusals.
+        # Intel reference runs single-precision pRF/RC/CF except the universal single CF Gaussian refusal.
         with scratch() as root:
-            intel = Fixture(root, ['prf_gaussian_lh_average_single', 'rc_gaussian_lh_single', 'rc_hull_lh_double'])
+            intel = Fixture(root, ['prf_gaussian_lh_average_single', 'rc_gaussian_lh_single', 'cf_gaussian_lh_single', 'rc_hull_lh_double'])
             intel_env = json.loads((intel.web / 'environment.json').read_text())
             intel_env['arithmeticReference'] = 'matlab-intel'
             (intel.web / 'environment.json').write_text(json.dumps(intel_env))
@@ -722,7 +722,8 @@ class Provenance(Base):
             by_id = {r['id']: r['class'] for r in intel_report['runs']}
             self.assertEqual(by_id, {
                 'prf_gaussian_lh_average_single': 'exact',
-                'rc_gaussian_lh_single': 'refused',
+                'rc_gaussian_lh_single': 'exact',
+                'cf_gaussian_lh_single': 'refused',
                 'rc_hull_lh_double': 'exact',
             })
             self.assertEqual(intel_report['summary']['failedRuns'], 0)
