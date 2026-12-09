@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PRESETS, buildModel, changeScalingFactor, fineFit, hrfModel, hrfValue, parseModel, presetsFor, setFineFit, withInputNames } from "../src/models.js";
+import { DEFAULT_SETTINGS, PRESETS, applyMatlabFitSettings, buildModel, changeScalingFactor, fineFit, hrfModel, hrfValue, parseModel, presetsFor, setFineFit, singleUnsupportedReason, withInputNames } from "../src/models.js";
 
 test("the 2D Gaussian example preset is SamSrf's Example_2D_Gaussian_pRF.json", () => {
   const model = withInputNames(buildModel("example-gaussian"), "prf", { apertures: { name: "aps_Bars.mat" } });
@@ -164,4 +164,78 @@ test("Intel CSS accepts both nonnegative and samsrf conventions", () => {
   for (const Arithmetic_Reference of ["current", "matlab-amd"]) {
     assert.doesNotThrow(() => parseModel(JSON.stringify({ ...model, Arithmetic_Reference }), "prf"));
   }
+});
+
+test("forward pRF defaults to the standard exponential gaussian preset", () => {
+  const forwardPresets = presetsFor("prf");
+  assert.equal(forwardPresets[0].id, "gaussian");
+  assert.equal(forwardPresets[1].id, "example-gaussian");
+  const model = buildModel(forwardPresets[0].id);
+  assert.equal(model.Name, "pRF_Gaussian");
+  assert.equal(model.Param1.length, 36);
+  assert.equal(model.Param2.length, 29);
+  assert.equal(model.Param3.length, 34);
+  assert.ok(Math.abs(model.Param2[0] - 2 ** -5 * DEFAULT_SETTINGS.scalingFactor) < 1e-9);
+  assert.ok(Math.abs(model.Param3[0] - 2 ** -5.6 * DEFAULT_SETTINGS.scalingFactor) < 1e-9);
+});
+
+test("applyMatlabFitSettings patches precision and CSS without resetting grids or other fields", () => {
+  const custom = {
+    ...buildModel("gaussian", { scalingFactor: 8, tr: 2, arithmeticReference: "matlab-amd", exportConvention: "samsrfx-10.003" }),
+    Hrf: "Inf",
+    Fine_Fit_Threshold: 0.05,
+    Hooke_Jeeves_Steps: [0.02, 0.02, 0.02],
+    Compressive_Nonlinearity: true,
+    Coarse_Fit_Only: true,
+  };
+  const applied = applyMatlabFitSettings(custom, "prf");
+  assert.equal(applied.error, null);
+  assert.equal(applied.changed, true);
+  assert.equal(applied.model.Data_Precision, "single");
+  assert.equal(applied.model.Css_Convention, "samsrf");
+  assert.equal(applied.model.Hrf, "Inf");
+  assert.equal(applied.model.Fine_Fit_Threshold, 0.05);
+  assert.deepEqual(applied.model.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02]);
+  assert.equal(applied.model.Coarse_Fit_Only, true);
+  assert.equal(applied.model.Arithmetic_Reference, "matlab-amd");
+  assert.equal(applied.model.Export_Convention, "samsrfx-10.003");
+  assert.deepEqual(applied.model.Param2, custom.Param2);
+
+  // Re-applying when already configured is a no-op so callers do not clear completed results.
+  const noop = applyMatlabFitSettings(applied.model, "prf");
+  assert.equal(noop.error, null);
+  assert.equal(noop.changed, false);
+  assert.equal(noop.model, applied.model);
+
+  // Without CSS enabled, Css_Convention is not added.
+  const noCss = applyMatlabFitSettings(buildModel("gaussian"), "prf");
+  assert.equal(noCss.error, null);
+  assert.equal(noCss.changed, true);
+  assert.equal(noCss.model.Data_Precision, "single");
+  assert.equal(noCss.model.Css_Convention, undefined);
+
+  // Volumetric runs set Data_Precision=single (consistent with #dataPrecision) and note double preprocessing.
+  const vol = applyMatlabFitSettings(custom, "prf", { volumetric: true });
+  assert.equal(vol.error, null);
+  assert.equal(vol.changed, true);
+  assert.equal(vol.model.Data_Precision, "single");
+  assert.equal(vol.model.Css_Convention, "samsrf");
+  assert.ok(vol.notes.some((n) => /volumetric.*double/i.test(n)));
+  const volNoop = applyMatlabFitSettings(vol.model, "prf", { volumetric: true });
+  assert.equal(volNoop.changed, false);
+
+  // Unsupported single-precision paths reuse the exact parseModel refusal messages and leave the model untouched.
+  const rcFit = buildModel("revcor-fit");
+  assert.equal(singleUnsupportedReason(rcFit, "rc"), "Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
+  const rcApplied = applyMatlabFitSettings(rcFit, "rc");
+  assert.equal(rcApplied.error, singleUnsupportedReason(rcFit, "rc"));
+  assert.equal(rcApplied.changed, false);
+  assert.equal(rcApplied.model, rcFit);
+
+  const cfGauss = { ...buildModel("example-cf"), Fit_pRF: 1 };
+  assert.equal(singleUnsupportedReason(cfGauss, "cf"), "Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
+  const cfApplied = applyMatlabFitSettings(cfGauss, "cf");
+  assert.equal(cfApplied.error, singleUnsupportedReason(cfGauss, "cf"));
+  assert.equal(cfApplied.changed, false);
+  assert.equal(cfApplied.model, cfGauss);
 });

@@ -264,9 +264,10 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
   let subjectHrfMeta = null;
   let vertexHrfMeta = null;
   let seedFineFitMeta = null;
-  const inputRecords = inputs.runs.map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
-  if (bilateralPair) {
-    for (const file of inputs.partnerRuns) inputRecords.push(inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
+  const pairedRuns = bilateralPair ? pairHemisphereRuns(inputs.runs, inputs.partnerRuns) : null;
+  const inputRecords = (pairedRuns ? pairedRuns.lh : inputs.runs).map((file) => inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
+  if (pairedRuns) {
+    for (const file of pairedRuns.rh) inputRecords.push(inputRecord({ role: "run", name: file.name, bytes: file.bytes.byteLength }));
   }
   if (inputs.roi) inputRecords.push(inputRecord({ role: "roi", name: inputs.roi.name, bytes: inputs.roi.bytes.byteLength }));
   if (bilateralPair && inputs.partnerRoi) inputRecords.push(inputRecord({ role: "roi", name: inputs.partnerRoi.name, bytes: inputs.partnerRoi.bytes.byteLength }));
@@ -300,7 +301,6 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
     volume = data.volume;
     backgroundBytes = data.mean ? writeFloat32Nifti(data.mean, volume, { viewerSafe: true }) : null;
   } else if (bilateralPair) {
-    pairHemisphereRuns(inputs.runs, inputs.partnerRuns);
     let lhRoi = null;
     let rhRoi = null;
     let combinedRoi = null;
@@ -327,7 +327,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
       throw new Error(`Bilateral analysis requires both lh and rh ROI labels (got ${inputs.partnerRoi.name} only), or one unprefixed combined ROI.`);
     }
     const lhData = preprocess(
-      inputs.runs,
+      pairedRuns.lh,
       combinedRoi
         ? (lhCount) => {
           lhRoi = Uint32Array.from(combinedRoi.filter((v) => v < lhCount));
@@ -337,7 +337,7 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
         : lhRoi,
       { ...inputs, precision, arithmeticReference: reference },
     );
-    const rhData = preprocess(inputs.partnerRuns, rhRoi, { ...inputs, precision, arithmeticReference: reference });
+    const rhData = preprocess(pairedRuns.rh, rhRoi, { ...inputs, precision, arithmeticReference: reference });
     data = combinePreprocessed(lhData, rhData);
     nvertLh = data.nvertLh;
     if (lhRoi || rhRoi) {
@@ -438,10 +438,12 @@ export async function prepareSpec(inputs, { requireGeometry = true } = {}) {
         vertices: inputs.seedFineFit.vertices,
         data: inputs.seedFineFit.data,
       };
-      seedLine = `Fine-fit seeds${inputs.seedMeta?.source ? ` from ${inputs.seedMeta.source}` : ""}: ${inputs.seedFineFit.values.slice(1).join(", ")}`;
+      const seedQualityRow = inputs.seedMeta?.provenance?.qualityRow ?? inputs.seedFineFit.qualityRow ?? inputs.seedFineFit.values[0];
+      seedLine = `Fine-fit seeds${inputs.seedMeta?.source ? ` from ${inputs.seedMeta.source}` : ""} (gate: ${seedQualityRow}): ${inputs.seedFineFit.values.slice(1).join(", ")}`;
       seedFineFitMeta = inputs.seedMeta?.provenance ?? {
         source: inputs.seedMeta?.source ?? null,
         rows: [...inputs.seedFineFit.values],
+        qualityRow: seedQualityRow,
       };
       inputRecords.push(inputRecord({ role: "seedMap", name: inputs.seedMeta?.source ?? "seed_fine_fit", bytes: inputs.seedFineFit.data.byteLength }));
     }

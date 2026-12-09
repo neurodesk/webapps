@@ -107,12 +107,12 @@ async function runEveryAnalysis(page, timeout) {
     const run = page.locator("#runButton");
     await expect(run).toBeEnabled();
     await run.click();
-    for (const setting of ["exportConvention", "dataPrecision", "arithmeticReference", "cssConvention"]) {
+    for (const setting of ["exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "matlabSettingsBtn"]) {
       await expect(page.locator(`#${setting}`)).toBeDisabled();
     }
     // The previous analysis leaves the output section open; its status line names the analysis.
     await expect(page.locator("#statusText")).toContainText(expected.outcome, { timeout });
-    for (const setting of ["exportConvention", "dataPrecision", "arithmeticReference", "cssConvention"]) {
+    for (const setting of ["exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "matlabSettingsBtn"]) {
       await expect(page.locator(`#${setting}`)).toBeEnabled();
     }
     await expect(page.locator("#exportConvention")).toHaveValue("samsrfx-10.003");
@@ -120,7 +120,8 @@ async function runEveryAnalysis(page, timeout) {
     for (const label of ["Polar angle", "Eccentricity", "R²"]) {
       await expect(page.locator("#resultList")).toContainText(label);
     }
-    await expect(page.locator("#location")).toContainText("vertices with R²");
+    const expectedThresholdLabel = analysis === "prf" ? "vertices with nR²" : "vertices with R²";
+    await expect(page.locator("#location")).toContainText(expectedThresholdLabel);
 
     const row = page.locator("#resultList .nd-volume-toggle", { hasText: "Polar angle" });
     const single = page.waitForEvent("download");
@@ -905,4 +906,111 @@ test("CF geometry fields validate their roles and mesh-free runs retain results 
   await expect(page.locator("#resultList .nd-view-btn:enabled").first()).toBeVisible();
   await expect(page.locator("#resultList .nd-volume-toggle", { hasText: "Analysis parameters (JSON)" }).locator(".nd-view-btn")).toBeDisabled();
   await expect(page.locator("#location")).toContainText("vertices with R²");
+});
+
+test("default forward preset uses the standard exponential grid and Use MATLAB fit settings patches without resetting", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#preset")).toHaveValue("gaussian");
+  await page.locator("#advancedSettings").evaluate((element) => { element.open = true; });
+  const initialModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  expect(initialModel.Name).toBe("pRF_Gaussian");
+  expect(initialModel.Param2).toHaveLength(29);
+  expect(initialModel.Param3).toHaveLength(34);
+  expect(initialModel.Data_Precision).toBeUndefined();
+
+  // Customize CSS + HRF + threshold, then apply MATLAB fit settings: keeps customizations and patches precision + CSS.
+  const customCss = {
+    ...initialModel,
+    Hrf: "Inf",
+    Fine_Fit_Threshold: 0.05,
+    Compressive_Nonlinearity: true,
+  };
+  await page.locator("#modelJson").fill(JSON.stringify(customCss, null, 2));
+  await page.locator("#modelJson").dispatchEvent("change");
+  await page.getByRole("button", { name: "Use MATLAB fit settings", exact: true }).click();
+  await expect(page.locator("#dataPrecision")).toHaveValue("single");
+  await expect(page.locator("#cssConvention")).toHaveValue("samsrf");
+  const patched = JSON.parse(await page.locator("#modelJson").inputValue());
+  expect(patched.Data_Precision).toBe("single");
+  expect(patched.Css_Convention).toBe("samsrf");
+  expect(patched.Hrf).toBe("Inf");
+  expect(patched.Fine_Fit_Threshold).toBe(0.05);
+  expect(patched.Param2).toHaveLength(29);
+
+  // Clicking Use MATLAB fit settings again is a no-op and preserves settings.
+  await page.locator("#matlabSettingsBtn").click();
+  await expect(page.locator("#statusText")).toContainText("MATLAB fit settings already active");
+
+  // Save model JSON round-trip retains patched settings.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Save model JSON" }).click(),
+  ]);
+  const saved = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(saved.Data_Precision).toBe("single");
+  expect(saved.Css_Convention).toBe("samsrf");
+
+  // Invalid editor text is preserved and blocks both the MATLAB button and the Fit precision dropdown cleanly.
+  await page.locator("#modelJson").fill("{ invalid json");
+  await page.locator("#modelJson").dispatchEvent("change");
+  await expect(page.locator("#statusText")).toContainText("The model JSON is not valid");
+  await page.locator("#matlabSettingsBtn").click();
+  await expect(page.locator("#modelJson")).toHaveValue("{ invalid json");
+  await expect(page.locator("#statusText")).toContainText("The model JSON is not valid");
+  await page.locator("#dataPrecision").selectOption("double");
+  await expect(page.locator("#modelJson")).toHaveValue("{ invalid json");
+  await expect(page.locator("#dataPrecision")).toHaveValue("single");
+
+  // Single-precision refusals on RC 2D fit and CF Gaussian reuse the exact refusal text for both controls.
+  await page.locator("#analysis").selectOption("rc");
+  await page.locator("#preset").selectOption("revcor-fit");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+  await page.locator("#matlabSettingsBtn").click();
+  await expect(page.locator("#statusText")).toHaveText("Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+  await page.locator("#dataPrecision").selectOption("single");
+  await expect(page.locator("#statusText")).toHaveText("Single precision reverse correlation supports the convex hull; 2D pRF fits need double precision.");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+
+  await page.locator("#analysis").selectOption("cf");
+  const cfModel = JSON.parse(await page.locator("#modelJson").inputValue());
+  await page.locator("#modelJson").fill(JSON.stringify({ ...cfModel, Fit_pRF: 1 }, null, 2));
+  await page.locator("#modelJson").dispatchEvent("change");
+  await page.locator("#matlabSettingsBtn").click();
+  await expect(page.locator("#statusText")).toHaveText("Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+  await page.locator("#dataPrecision").selectOption("single");
+  await expect(page.locator("#statusText")).toHaveText("Single precision connective fields support Fit_pRF 0 or -1; Gaussian fits need double precision.");
+  await expect(page.locator("#dataPrecision")).toHaveValue("double");
+
+  // Loose surface result with no quality row hides the threshold control and reports an unfiltered count.
+  const payload = (name, bytes) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(bytes) });
+  const mesh = freeSurferSurface([0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4], [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+  await page.locator("#runsInput").setInputFiles(payload("lh.inflated", mesh));
+  await expect(page.locator("#statusText")).toContainText("Add the remaining inputs");
+  await page.locator("#inspectSection").evaluate((element) => { element.open = true; });
+  const looseX0 = exportGiis({ values: ["x0"], vertices: 4, data: Float64Array.of(1, 2, 3, 4) }, "lh_pRF_Loose")[0];
+  await page.locator("#resultsInput").setInputFiles(payload(looseX0.name, looseX0.bytes));
+  await expect(page.locator("#location")).toContainText("4 vertices (unfiltered)");
+  await expect(page.locator("#r2Threshold")).toBeHidden();
+
+  // Comparing against a second result that has nR^2 reveals the threshold slider in Inspect and labels the filter.
+  const compareMaps = exportGiis(
+    { values: ["nR^2", "R^2", "x0"], vertices: 4, data: Float64Array.of(0.5, 0.05, 0.4, 0.3, 0.05, 0.5, 0.4, 0.3, 1.1, 2.1, 3.1, 4.1) },
+    "lh_pRF_Compare",
+  );
+  await page.locator("#compareInput").setInputFiles(compareMaps.map((entry) => payload(entry.name, entry.bytes)));
+  await expect(page.locator("#r2Threshold")).toBeVisible();
+  await expect(page.locator("#r2Threshold")).toHaveAttribute("aria-label", "nR² threshold");
+  await expect(page.locator("#inspectReport")).toContainText("(nR² > 0.10)");
+
+  // Mixed-quality comparison (raw R^2 primary vs nR^2 comparison) names both active filter rows.
+  const rawOnlyMaps = exportGiis(
+    { values: ["R^2", "x0"], vertices: 4, data: Float64Array.of(0.4, 0.5, 0.6, 0.02, 1, 2, 3, 4) },
+    "lh_pRF_RawOnly",
+  );
+  await page.locator("#resultsInput").setInputFiles(rawOnlyMaps.map((entry) => payload(entry.name, entry.bytes)));
+  await page.locator("#compareInput").setInputFiles(compareMaps.map((entry) => payload(entry.name, entry.bytes)));
+  await expect(page.locator("#r2Threshold")).toHaveAttribute("aria-label", "R² / nR² threshold");
+  await expect(page.locator("#inspectReport")).toContainText("(R² / nR² > 0.10)");
 });

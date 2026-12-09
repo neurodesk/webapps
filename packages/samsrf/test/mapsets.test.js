@@ -517,3 +517,236 @@ test('readMapSet rejects mixed prefixes, validateMapSetGeometry requires bilater
   }
 });
 
+test('buildSeedMatrix selects stored nR^2 then R^2 then synthetic without per-vertex fallback', () => {
+  const model = {
+    Name: 'pRF_Gaussian',
+    Param_Names: ['x0', 'y0', 'Sigma'],
+    Compressive_Nonlinearity: false,
+    Hrf: 0,
+  };
+  // 5 vertices exercising:
+  // v0: raw R^2=0.06 (<0.1) vs nR^2=0.20 (>=0.1) — opposite sides of threshold
+  // v1: exact equality nR^2=0.10
+  // v2: negative noise ceiling -> stored nR^2 = -0 (passes >=0, fails >=0.01)
+  // v3: zero noise ceiling -> stored nR^2 = NaN, raw R^2 = 0 (must NOT fall back per-vertex to raw R^2)
+  // v4: NaN noise ceiling -> stored nR^2 = NaN, raw R^2 = 0.5 (must NOT fall back per-vertex to raw R^2)
+  const vertices = 5;
+  const nR2 = Float64Array.from([0.2, 0.1, -0, Number.NaN, Number.NaN]);
+  const rawR2 = Float64Array.from([0.06, 0.05, 0, 0, 0.5]);
+  const x0 = Float64Array.from([1, 2, 3, 4, 5]);
+  const y0 = Float64Array.from([1, 2, 3, 4, 5]);
+  const sigma = Float64Array.from([1, 1, 1, 1, 1]);
+  const withBoth = {
+    label: 'lh_pRF_Gaussian',
+    space: 'surface',
+    hemisphere: 'lh',
+    nvertLh: null,
+    vertices,
+    values: ['R^2', 'nR^2', 'x0', 'y0', 'Sigma'], // intentionally R^2 before nR^2
+    data: new Float64Array(vertices * 5),
+    maps: new Map([
+      ['R^2', rawR2],
+      ['nR^2', nR2],
+      ['x0', x0],
+      ['y0', y0],
+      ['Sigma', sigma],
+    ]),
+  };
+  const mapping = samsrf.autoSeedMapping(model, withBoth.values);
+
+  // Default ('auto') prefers nR^2 regardless of insertion order and preserves -0 / NaN verbatim.
+  const autoBuilt = samsrf.buildSeedMatrix(model, withBoth, mapping);
+  assert.equal(autoBuilt.qualityRow, 'nR^2');
+  assert.deepEqual(autoBuilt.values, ['nR^2', 'x0', 'y0', 'Sigma']);
+  assert.equal(autoBuilt.data[0], 0.2);
+  assert.equal(autoBuilt.data[1], 0.1);
+  assert.ok(Object.is(autoBuilt.data[2], -0), 'preserves -0 from negative ceiling');
+  assert.ok(Number.isNaN(autoBuilt.data[3]), 'preserves NaN from zero ceiling without per-vertex fallback');
+  assert.ok(Number.isNaN(autoBuilt.data[4]), 'preserves NaN from NaN ceiling without per-vertex fallback');
+
+  // Explicit qualityRow: 'R^2' selects stored raw R^2.
+  const rawBuilt = samsrf.buildSeedMatrix(model, withBoth, mapping, { qualityRow: 'R^2' });
+  assert.equal(rawBuilt.qualityRow, 'R^2');
+  assert.deepEqual(rawBuilt.values, ['R^2', 'x0', 'y0', 'Sigma']);
+  assert.deepEqual(Array.from(rawBuilt.data.subarray(0, vertices)), [0.06, 0.05, 0, 0, 0.5]);
+
+  // Missing nR^2 falls back to stored R^2.
+  const onlyRaw = {
+    ...withBoth,
+    values: ['R^2', 'x0', 'y0', 'Sigma'],
+    maps: new Map([['R^2', rawR2], ['x0', x0], ['y0', y0], ['Sigma', sigma]]),
+  };
+  const fallbackRaw = samsrf.buildSeedMatrix(model, onlyRaw, mapping);
+  assert.equal(fallbackRaw.qualityRow, 'R^2');
+  assert.equal(fallbackRaw.values[0], 'R^2');
+  assert.deepEqual(Array.from(fallbackRaw.data.subarray(0, vertices)), [0.06, 0.05, 0, 0, 0.5]);
+  assert.throws(
+    () => samsrf.buildSeedMatrix(model, onlyRaw, mapping, { qualityRow: 'nR^2' }),
+    /does not contain an nR\^2 row/,
+  );
+
+  // Missing both quality rows synthesizes 1 where finite base seeds, 0 where NaN.
+  const noQuality = {
+    ...withBoth,
+    values: ['x0', 'y0', 'Sigma'],
+    maps: new Map([
+      ['x0', Float64Array.from([1, Number.NaN, 3, 4, 5])],
+      ['y0', y0],
+      ['Sigma', sigma],
+    ]),
+  };
+  const synthBuilt = samsrf.buildSeedMatrix(model, noQuality, mapping);
+  assert.equal(synthBuilt.qualityRow, 'synthetic');
+  assert.equal(synthBuilt.values[0], 'R^2');
+  assert.deepEqual(Array.from(synthBuilt.data.subarray(0, vertices)), [1, 0, 1, 1, 1]);
+
+  assert.throws(
+    () => samsrf.buildSeedMatrix(model, withBoth, mapping, { qualityRow: 'invalid' }),
+    /Unknown seed qualityRow/,
+  );
+
+  // End-to-end engine check: Fine_Fit_Threshold gates on nR^2 (row 0) rather than raw R^2.
+  const volumes = 40;
+  const onsets = [[2, 20], [8, 26], [14, 32], [17, 35]];
+  const pixel = (p) => Float64Array.from({ length: volumes }, (_, n) => Number(onsets[p].some((o) => n >= o && n < o + 2)));
+  const frames = Array.from({ length: volumes }, (_, n) => [0, 1, 2, 3].map((p) => pixel(p)[n])).flat();
+  const ap = samsrf.readApertures(matFile({ ApFrm: { dims: [2, 2, volumes], data: frames } }), 'mat');
+  const apBytes = ap.serialize();
+  const xy = ap.scaledXy(1);
+  const kernel = samsrf.hrf.spmCanonical(1);
+  const trueCourse = samsrf.hrf.convolve(samsrf.predictTimecourse(samsrf.prfProfile('prf_gaussian_rf', [-0.5, 0.5, 0.5], xy), ap), kernel);
+  ap.free();
+  const courses = new Float64Array(2 * volumes);
+  courses.set(trueCourse, 0);
+  courses.set(trueCourse, volumes);
+  // v0: raw R^2=0.05 (<0.1), nR^2=0.25 (>=0.1) -> passes under nR^2 and gets fine-fitted toward (-0.5, 0.5, 0.5)
+  // v1: raw R^2=0.50 (>=0.1), nR^2=0.05 (<0.1) -> gated out under nR^2, keeps seed params (0.4, -0.4, 0.8) and R^2=0.05
+  const seedSet = {
+    label: 'lh_prefit',
+    space: 'surface',
+    hemisphere: 'lh',
+    nvertLh: null,
+    vertices: 2,
+    values: ['R^2', 'nR^2', 'x0', 'y0', 'Sigma'],
+    data: new Float64Array(10),
+    maps: new Map([
+      ['R^2', Float64Array.of(0.05, 0.5)],
+      ['nR^2', Float64Array.of(0.25, 0.05)],
+      ['x0', Float64Array.of(-0.4, -0.4)],
+      ['y0', Float64Array.of(0.4, 0.4)],
+      ['Sigma', Float64Array.of(0.6, 0.6)],
+    ]),
+  };
+  const fitModel = {
+    ...MODELS.prf,
+    Name: 'SeedGateNorm',
+    Hrf: 0,
+    TR: 1,
+    Scaling_Factor: 1,
+    Aperture_File: 'aps',
+    Polar_Search_Space: false,
+    Param1: [-0.5, 0.5],
+    Param2: [-0.5, 0.5],
+    Param3: [0.5],
+    Fine_Fit_Threshold: 0.1,
+    Seed_Fine_Fit: 'lh_prefit',
+  };
+  const seedFineFit = samsrf.buildSeedMatrix(fitModel, seedSet, samsrf.autoSeedMapping(fitModel, seedSet.values));
+  assert.equal(seedFineFit.qualityRow, 'nR^2');
+  const job = samsrf.createJob({
+    kind: 'prf',
+    model: JSON.stringify(fitModel),
+    apertures: apBytes,
+    seedFineFit,
+    data: { volumes, vertices: Uint32Array.of(0, 1), courses },
+    totalVertices: 2,
+  });
+  let merged;
+  try {
+    merged = samsrf.runJob(job);
+  } finally {
+    job.free();
+  }
+  const r2Idx = merged.maps.values.indexOf('R^2');
+  const x0Idx = merged.maps.values.indexOf('x0');
+  assert.ok(merged.maps.data[r2Idx * 2 + 0] > 0.99, `v0 should be fine-fitted via nR^2=0.25 >= 0.1, got R^2=${merged.maps.data[r2Idx * 2 + 0]}`);
+  assert.notEqual(merged.maps.data[x0Idx * 2 + 0], -0.4, 'v0 x0 moved away from seed during fine fit');
+  assert.equal(merged.maps.data[r2Idx * 2 + 1], 0, 'v1 below nR^2 threshold is gated out (R^2 = 0)');
+  assert.equal(merged.maps.data[x0Idx * 2 + 1], 0, 'v1 below nR^2 threshold is gated out (x0 = 0)');
+
+  // Reversing to qualityRow: 'R^2' flips which vertex clears Fine_Fit_Threshold=0.1.
+  const rawSeedFineFit = samsrf.buildSeedMatrix(fitModel, seedSet, samsrf.autoSeedMapping(fitModel, seedSet.values), { qualityRow: 'R^2' });
+  const rawJob = samsrf.createJob({
+    kind: 'prf',
+    model: JSON.stringify(fitModel),
+    apertures: apBytes,
+    seedFineFit: rawSeedFineFit,
+    data: { volumes, vertices: Uint32Array.of(0, 1), courses },
+    totalVertices: 2,
+  });
+  let rawMerged;
+  try {
+    rawMerged = samsrf.runJob(rawJob);
+  } finally {
+    rawJob.free();
+  }
+  assert.equal(rawMerged.maps.data[r2Idx * 2 + 0], 0, 'v0 below raw R^2 threshold is gated out');
+  assert.equal(rawMerged.maps.data[x0Idx * 2 + 0], 0, 'v0 below raw R^2 threshold is gated out');
+  assert.ok(rawMerged.maps.data[r2Idx * 2 + 1] > 0.99, 'v1 above raw R^2 threshold is fine-fitted');
+});
+
+test('buildSeedMatrix shares canonical quality-row aliases with Viewer and Inspect', async () => {
+  const model = { Param_Names: ['x0', 'y0', 'Sigma'] };
+  const unicodeSet = {
+    label: 'unicode-seed',
+    vertices: 2,
+    values: ['R^2', 'nR²', 'x0', 'y0', 'Sigma'],
+    maps: new Map([
+      ['R^2', Float32Array.from([0.1, 0.2])],
+      ['nR²', Float32Array.from([0.8, 0.9])],
+      ['x0', Float32Array.from([1, 2])],
+      ['y0', Float32Array.from([3, 4])],
+      ['Sigma', Float32Array.from([1, 1])],
+    ]),
+  };
+  const unicodeMapping = samsrf.autoSeedMapping(model, unicodeSet.values);
+  const unicodeSeed = samsrf.buildSeedMatrix(model, unicodeSet, unicodeMapping);
+  assert.equal(unicodeSeed.qualityRow, 'nR^2');
+  assert.equal(unicodeSeed.values[0], 'nR²');
+  assert.ok(Math.abs(unicodeSeed.data[0] - 0.8) < 1e-6);
+
+  const prefSet = {
+    label: 'pref-seed',
+    vertices: 2,
+    values: ['nr2', 'nR^2', 'x0', 'y0', 'Sigma'],
+    maps: new Map([
+      ['nr2', Float32Array.from([0.1, 0.2])],
+      ['nR^2', Float32Array.from([0.7, 0.6])],
+      ['x0', Float32Array.from([1, 2])],
+      ['y0', Float32Array.from([3, 4])],
+      ['Sigma', Float32Array.from([1, 1])],
+    ]),
+  };
+  const prefMapping = samsrf.autoSeedMapping(model, prefSet.values);
+  const prefSeed = samsrf.buildSeedMatrix(model, prefSet, prefMapping);
+  assert.equal(prefSeed.qualityRow, 'nR^2');
+  assert.equal(prefSeed.values[0], 'nR^2');
+  assert.ok(Math.abs(prefSeed.data[0] - 0.7) < 1e-6);
+
+  // Prefixed loose seed files using *_nr2.gii / *_r2.gii suffixes normalize to nR^2 / R^2.
+  const aliasedFiles = samsrf.exportGiis({
+    values: ['R^2', 'nR^2', 'x0', 'y0', 'Sigma'],
+    vertices: 2,
+    data: Float64Array.of(0.1, 0.2, 0.85, 0.75, 1, 2, 3, 4, 1, 1),
+  }, 'lh_Review').map(({ name, bytes }) => ({
+    name: name.replace(/_nr\^2\.gii$/i, '_nr2.gii').replace(/_r\^2\.gii$/i, '_r2.gii'),
+    bytes,
+  }));
+  const loadedAliased = await samsrf.readMapSet(aliasedFiles);
+  const aliasedMapping = samsrf.autoSeedMapping(model, loadedAliased.values);
+  const aliasedSeed = samsrf.buildSeedMatrix(model, loadedAliased, aliasedMapping);
+  assert.equal(aliasedSeed.qualityRow, 'nR^2');
+  assert.equal(aliasedSeed.values[0], 'nR^2');
+  assert.ok(Math.abs(aliasedSeed.data[0] - 0.85) < 1e-5);
+});
+

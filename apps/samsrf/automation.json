@@ -103,8 +103,8 @@
         "preset": {
           "type": "string",
           "enum": [
-            "example-gaussian",
             "gaussian",
+            "example-gaussian",
             "dog",
             "oriented",
             "radial",
@@ -113,7 +113,7 @@
             "tuning-horizontal",
             "tuning-vertical"
           ],
-          "description": "Model preset"
+          "description": "Model preset (default: gaussian)"
         },
         "tr": {
           "type": "number",
@@ -265,8 +265,8 @@
         "preset": {
           "type": "string",
           "enum": [
-            "example-gaussian",
             "gaussian",
+            "example-gaussian",
             "dog",
             "oriented",
             "radial",
@@ -275,7 +275,7 @@
             "tuning-horizontal",
             "tuning-vertical"
           ],
-          "description": "Model preset"
+          "description": "Model preset (default: gaussian)"
         },
         "tr": {
           "type": "number",

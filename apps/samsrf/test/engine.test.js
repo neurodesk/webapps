@@ -119,3 +119,51 @@ test("models with spaces in Name keep matching mapFiles across engine and CLI", 
     assert.ok(result.files.find((entry) => entry.name === fileName)?.map, fileName);
   }
 });
+
+test("bilateral createJob uses sorted pairHemisphereRuns order for preprocessing and provenance", async () => {
+  const volumes = 16;
+  const lhRun1 = giftiRun([[1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8], [8, 7, 6, 5, 4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1]]);
+  const lhRun2 = giftiRun([[10, 20, 30, 40, 50, 60, 70, 80, 10, 20, 30, 40, 50, 60, 70, 80], [2, 4, 6, 8, 2, 4, 6, 8, 2, 4, 6, 8, 2, 4, 6, 8]]);
+  const rhRun1 = giftiRun([[3, 1, 4, 1, 5, 9, 2, 6, 3, 1, 4, 1, 5, 9, 2, 6], [6, 2, 9, 5, 1, 4, 1, 3, 6, 2, 9, 5, 1, 4, 1, 3]]);
+  const rhRun2 = giftiRun([[9, 8, 7, 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [1, 3, 5, 7, 9, 7, 5, 3, 1, 3, 5, 7, 9, 7, 5, 3]]);
+  const aps = matFile({ ApFrm: { dims: [2, 2, volumes * 2], data: Array.from({ length: 4 * volumes * 2 }, (_, n) => Number(n % 5 === 0)) } });
+  const model = { Name: "BiOrder", Scaling_Factor: 1, TR: 1, Hrf: 1, Aperture_File: "aps" };
+
+  const canonical = await createJob({
+    analysis: "rc",
+    model,
+    runs: [{ name: "lh_run1.gii", bytes: lhRun1 }, { name: "lh_run2.gii", bytes: lhRun2 }],
+    partnerRuns: [{ name: "rh_run1.gii", bytes: rhRun1 }, { name: "rh_run2.gii", bytes: rhRun2 }],
+    apertures: { name: "aps.mat", bytes: aps },
+    roi: null,
+    surfaces: {},
+    template: null,
+    seed: null,
+    subjectHrf: null,
+    normalise: false,
+    average: false,
+  });
+  const shuffled = await createJob({
+    analysis: "rc",
+    model,
+    runs: [{ name: "lh_run2.gii", bytes: lhRun2 }, { name: "lh_run1.gii", bytes: lhRun1 }],
+    partnerRuns: [{ name: "rh_run1.gii", bytes: rhRun1 }, { name: "rh_run2.gii", bytes: rhRun2 }],
+    apertures: { name: "aps.mat", bytes: aps },
+    roi: null,
+    surfaces: {},
+    template: null,
+    seed: null,
+    subjectHrf: null,
+    normalise: false,
+    average: false,
+  });
+
+  assert.deepEqual(Array.from(shuffled.spec.data.courses), Array.from(canonical.spec.data.courses));
+  assert.deepEqual(
+    shuffled.inputs.filter((item) => item.role === "run").map((item) => item.name),
+    ["lh_run1.gii", "lh_run2.gii", "rh_run1.gii", "rh_run2.gii"],
+  );
+  const canonicalOut = await mergeShards(canonical, [await runShard(canonical, 0, canonical.units, () => {})]);
+  const shuffledOut = await mergeShards(shuffled, [await runShard(shuffled, 0, shuffled.units, () => {})]);
+  assert.deepEqual(Array.from(shuffledOut.merged.maps.data), Array.from(canonicalOut.merged.maps.data));
+});

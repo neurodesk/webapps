@@ -51,6 +51,7 @@ import {
   DEFAULT_SETTINGS,
   HRF_OPTIONS,
   PRESETS,
+  applyMatlabFitSettings,
   buildModel,
   changeScalingFactor,
   fineFit,
@@ -59,6 +60,7 @@ import {
   parseModel,
   presetsFor,
   setFineFit,
+  singleUnsupportedReason,
   withInputNames,
 } from "./models.js";
 import {
@@ -85,7 +87,7 @@ import {
   selectableSourceRows,
   snapshotFromResult,
 } from "./seeds.js";
-import { countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle } from "./display.js";
+import { countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle, thresholdRowLabel, thresholdRowName } from "./display.js";
 import {
   MAX_SCHEME_FILE_BYTES,
   activeSchemeForKind,
@@ -114,6 +116,8 @@ const workspace = mountImagingWorkspace({
 
 // ---- Viewer chrome ----
 
+const thresholdLabel = document.createElement("span");
+thresholdLabel.textContent = "R² >";
 const threshold = document.createElement("input");
 Object.assign(threshold, { id: "r2Threshold", type: "range", min: "0", max: "1", step: "0.01", value: "0.1" });
 threshold.setAttribute("aria-label", "R² threshold");
@@ -121,7 +125,7 @@ const thresholdValue = document.createElement("span");
 thresholdValue.textContent = "0.10";
 const thresholdControl = document.createElement("label");
 thresholdControl.className = "nd-opacity-control";
-thresholdControl.append("R² >", threshold, thresholdValue);
+thresholdControl.append(thresholdLabel, threshold, thresholdValue);
 const opacity = document.createElement("input");
 Object.assign(opacity, { id: "mapOpacity", type: "range", min: "0", max: "1", step: "0.05", value: "1" });
 opacity.setAttribute("aria-label", "Map opacity");
@@ -197,10 +201,12 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   $("inspectReport").hidden = !inspecting;
   if (inspecting) {
     $("colourLegend").hidden = true;
+    syncThresholdControl();
     renderInspect();
   } else {
     view = activeTab;
     viewer.setView(view, hemisphere());
+    syncThresholdControl();
     updateLegendVisibility();
   }
 });
@@ -217,7 +223,7 @@ function status(message, { error = false, channel = "technical" } = {}) {
 let inputs = emptyInputs();
 let inputGeneration = 0;
 /** @type {Record<string, unknown>} */
-let model = buildModel("example-gaussian");
+let model = buildModel("gaussian");
 let modelFromPreset = true;
 let editableScalingFactor = DEFAULT_SETTINGS.scalingFactor;
 /** The finished or loaded analysis: its maps by name, its files, and the map on screen. */
@@ -980,7 +986,12 @@ function settings() {
 
 function resetModel() {
   modelFromPreset = true;
-  model = withInputNames(buildModel(presetId(), settings()), analysis(), inputs);
+  const kind = analysis();
+  const next = buildModel(presetId(), settings());
+  if (next.Data_Precision === "single" && singleUnsupportedReason(next, kind)) {
+    delete next.Data_Precision;
+  }
+  model = withInputNames(next, kind, inputs);
   renderModel();
 }
 
@@ -1334,7 +1345,42 @@ $("coarseOnly").addEventListener("change", () => editModel((current) => {
 $("revcorThreshold").addEventListener("change", () => editModel((current) => ({ ...current, R2_Threshold: Number($("revcorThreshold").value) })));
 $("exportConvention").addEventListener("change", () => editModel(current => ({ ...current, Export_Convention: $("exportConvention").value })));
 $("arithmeticReference").addEventListener("change", () => editModel(current => ({ ...current, Arithmetic_Reference: $("arithmeticReference").value })));
-$("dataPrecision").addEventListener("change", () => editModel(current => ({ ...current, Data_Precision: $("dataPrecision").value })));
+$("dataPrecision").addEventListener("change", () => {
+  const chosen = $("dataPrecision").value;
+  if (!$("modelJson").checkValidity()) {
+    $("dataPrecision").value = model.Data_Precision ?? "double";
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before changing fit precision.", { error: true });
+    return;
+  }
+  if (chosen === "single") {
+    const refusal = singleUnsupportedReason(model, analysis());
+    if (refusal) {
+      $("dataPrecision").value = model.Data_Precision ?? "double";
+      status(refusal, { error: true });
+      return;
+    }
+  }
+  editModel((current) => ({ ...current, Data_Precision: chosen }));
+});
+$("matlabSettingsBtn").addEventListener("click", () => {
+  if (!$("modelJson").checkValidity()) {
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before applying MATLAB fit settings.", { error: true });
+    return;
+  }
+  const applied = applyMatlabFitSettings(model, analysis(), { volumetric: inputSpace(inputs) === "volume" });
+  if (applied.error) {
+    status(applied.error, { error: true });
+    return;
+  }
+  if (!applied.changed) {
+    status(`MATLAB fit settings already active (${applied.notes.join(", ")})`);
+    return;
+  }
+  editModel(() => applied.model);
+  status(`MATLAB fit settings applied (${applied.notes.join(", ")})`);
+});
 $("cssConvention").addEventListener("change", () => editModel(current => ({ ...current, Css_Convention: $("cssConvention").value })));
 $("modelJson").addEventListener("change", () => {
   try {
@@ -1394,6 +1440,7 @@ function clearCompareInspector() {
   compareInspector = null;
   compareLabel = null;
   if (inspectComparison === "compare-results") inspectComparison = "visual-field";
+  syncThresholdControl();
   renderInspect();
 }
 
@@ -1413,6 +1460,7 @@ function clearResult() {
     setToolbarMode("surface");
   }
   syncColourControls();
+  syncThresholdControl();
   updateEmptyState();
   void viewer.showMap(null);
 }
@@ -1422,6 +1470,7 @@ const inspectView = createInspectView($("inspectReport"), {
   onPeakClick: () => selectPeakVertex(),
   onComparisonChange: (value) => {
     inspectComparison = value;
+    syncThresholdControl();
     renderInspect();
   },
   onCompareMapChange: (value) => {
@@ -1682,6 +1731,7 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
     maps: loaded.maps,
     mapOf: loaded.mapOf,
     r2: loaded.r2,
+    thresholdRow: loaded.thresholdRow,
     shown: null,
     source: "loaded",
   };
@@ -1774,9 +1824,46 @@ async function loadCompareResultsFiles(files, generation = inputGeneration) {
   inspectComparison = "compare-results";
   fields.compare.setText(loaded.outName);
   fields.compare.setHasFiles(true);
+  syncThresholdControl();
   renderInspect();
   if (activeTab !== "inspect") toolbar.querySelector('[data-view="inspect"]')?.click();
   status(`Loaded comparison results ${loaded.outName}`, { channel: "analysis" });
+}
+
+function syncThresholdControl(target = result) {
+  if (!target) {
+    thresholdControl.hidden = false;
+    thresholdLabel.textContent = "R² >";
+    threshold.setAttribute("aria-label", "R² threshold");
+    return;
+  }
+  const primaryLabel = thresholdRowLabel(target.thresholdRow ?? null);
+  const compareLabelText = activeTab === "inspect" && inspectComparison === "compare-results"
+    ? thresholdRowLabel(compareInspector?.thresholdR2Name ?? compareInspector?.rawR2Name ?? null)
+    : null;
+  const label = primaryLabel && compareLabelText && primaryLabel !== compareLabelText
+    ? `${primaryLabel} / ${compareLabelText}`
+    : (primaryLabel ?? compareLabelText);
+  if (!label) {
+    thresholdControl.hidden = true;
+    return;
+  }
+  thresholdControl.hidden = false;
+  thresholdLabel.textContent = `${label} >`;
+  threshold.setAttribute("aria-label", `${label} threshold`);
+}
+
+function thresholdValues(targetResult) {
+  const row = targetResult?.thresholdRow ?? null;
+  if (!row) return null;
+  const mergedMaps = targetResult.merged?.maps;
+  if (mergedMaps?.values && mergedMaps?.data && Number.isInteger(mergedMaps.vertices)) {
+    const idx = mergedMaps.values.indexOf(row);
+    if (idx >= 0) {
+      return mergedMaps.data.subarray(idx * mergedMaps.vertices, (idx + 1) * mergedMaps.vertices);
+    }
+  }
+  return targetResult.maps.get(row) ?? null;
 }
 
 function r2Values() {
@@ -1794,9 +1881,12 @@ function showMap(stage = result?.shown) {
     if (!name) return;
     targetResult.shown = stage;
     syncColourControls();
+    syncThresholdControl(targetResult);
     const values = targetResult.maps.get(name);
-    const r2 = r2Values();
-    const level = Number(threshold.value);
+    const thresholdName = targetResult.thresholdRow ?? null;
+    const maskValues = thresholdValues(targetResult);
+    const r2 = maskValues ?? new Float32Array(targetResult.vertexCount).fill(1);
+    const level = maskValues ? Number(threshold.value) : 0;
     const style = mapStyle(name, values, {
       r2,
       threshold: level,
@@ -1828,7 +1918,16 @@ function showMap(stage = result?.shown) {
     });
     const [low, high] = style.window.map((value) => Number(value.toPrecision(3)));
     const unitWord = targetResult.space === "volume" ? "voxels" : "vertices";
-    $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(r2, level)} ${unitWord} with R² > ${level.toFixed(2)}`;
+    if (maskValues) {
+      const label = thresholdRowLabel(thresholdName) ?? "R²";
+      $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(maskValues, level)} ${unitWord} with ${label} > ${level.toFixed(2)}`;
+    } else {
+      let finite = 0;
+      for (let i = 0; i < values.length; i += 1) {
+        if (Number.isFinite(values[i])) finite += 1;
+      }
+      $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${finite} ${unitWord} (unfiltered)`;
+    }
   });
   // A failed draw rejects its own caller but must not block the draws queued after it.
   drawing = draw.catch(() => {});
@@ -1880,6 +1979,7 @@ function renderResult() {
     rows[file.name] = { description, file, viewable: Boolean(name) && canViewResult() };
   }
   results.render(rows, files.map((file) => file.name));
+  syncThresholdControl();
   $("downloadAll").disabled = false;
 }
 
@@ -1933,6 +2033,7 @@ async function jobInputs(kind, submittedModel, submittedInputs, normalise, avera
       provenance: {
         source: submittedInputs.seedSource?.label ?? null,
         rows: [...seedFineFit.values],
+        qualityRow: seedFineFit.qualityRow,
         mapping: structuredClone(submittedInputs.seedMapping),
       },
     };
@@ -1964,7 +2065,7 @@ function setBusy(controller) {
   busy = controller;
   const locked = Boolean(controller);
   for (const element of Object.values(fields)) element.disabled = locked;
-  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "modelJson", "clearInputs", "useLastVertexHrf", "clearVertexHrf", "useLastSeedBtn", "clearSeedBtn"]) $(id).disabled = locked;
+  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "matlabSettingsBtn", "modelJson", "clearInputs", "useLastVertexHrf", "clearVertexHrf", "useLastSeedBtn", "clearSeedBtn"]) $(id).disabled = locked;
   for (const el of $("seedMappingRows").querySelectorAll("select, input")) el.disabled = locked;
   exampleControl.setDisabled(locked);
   updateRunButton();
@@ -2072,7 +2173,8 @@ async function runSelected(signal) {
       provenanceFile: provenanceFile.name,
       maps,
       mapOf,
-      r2: output.maps.find(({ name }) => mapKind(name) === "r2")?.name,
+      r2: output.maps.find(({ name }) => mapKind(name) === "r2")?.name ?? null,
+      thresholdRow: thresholdRowName(output.maps.map(({ name }) => name)),
       shown: null,
       source: "run",
     };

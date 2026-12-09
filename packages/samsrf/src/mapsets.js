@@ -2,7 +2,7 @@
 // for both the SamSrf web app and CLI. Imports WASM/nifti/lossless directly to avoid
 // a module cycle with index.js.
 import * as core from '../wasm/samsrf_wasm.js';
-import { hemisphereOf, isFitHrf } from './inputs.js';
+import { findNormalizedR2Name, findRawR2Name, hemisphereOf, isFitHrf } from './inputs.js';
 import { readLossless } from './lossless.js';
 import {
   decompressNifti,
@@ -21,8 +21,9 @@ const KNOWN_SUFFIXES = [
   'noise_ceiling', 'noise ceiling',
   'suppression', 'eccentricity', 'exponent', 'baseline', 'surround',
   'centre', 'amprat', 'sigma1', 'sigma2', 'sigma', 'rdisp', 'udisp',
-  'theta', 'kappa', 'delta', 'rlat', 'ulat', 'fwhm', 'beta', 'nr^2',
-  'r^2', 'pol', 'ecc', 'r/u', 'r_u', 'x0', 'y0', 'vx', 'mu',
+  'theta', 'kappa', 'delta', 'rlat', 'ulat', 'fwhm', 'beta',
+  'nr^2', 'nr²', 'nr2', 'r^2', 'r²', 'r2',
+  'pol', 'ecc', 'r/u', 'r_u', 'x0', 'y0', 'vx', 'mu',
 ];
 
 const SUFFIX_TO_ROW = Object.freeze({
@@ -30,7 +31,11 @@ const SUFFIX_TO_ROW = Object.freeze({
   ecc: 'Eccentricity',
   eccentricity: 'Eccentricity',
   'r^2': 'R^2',
+  'r²': 'R^2',
+  r2: 'R^2',
   'nr^2': 'nR^2',
+  'nr²': 'nR^2',
+  nr2: 'nR^2',
   x0: 'x0',
   y0: 'y0',
   sigma: 'Sigma',
@@ -61,7 +66,11 @@ const SUFFIX_TO_ROW = Object.freeze({
 
 const EXCLUDED_AUTO_SEED_ROWS = new Set([
   'r^2',
+  'r²',
+  'r2',
   'nr^2',
+  'nr²',
+  'nr2',
   'beta',
   'baseline',
   'polar',
@@ -714,10 +723,13 @@ export function parseSeedMapSpec(spec) {
 }
 
 /**
- * Builds the `[R^2, param1, param2, ...]` float64 `seedFineFit` map table expected by `createJob`,
+ * Builds the `[qualityRow, param1, param2, ...]` float64 `seedFineFit` map table expected by `createJob`,
  * validating geometry, required base parameters, finite scales/constants, and CSS+Fit-HRF row rules.
  */
-export function buildSeedMatrix(model, mapSet, mapping, { extraMaps = new Map(), target = null } = {}) {
+export function buildSeedMatrix(model, mapSet, mapping, { extraMaps = new Map(), target = null, qualityRow = 'auto' } = {}) {
+  if (!['auto', 'nR^2', 'R^2'].includes(qualityRow)) {
+    throw new Error(`Unknown seed qualityRow ${JSON.stringify(qualityRow)} (expected "auto", "nR^2", or "R^2").`);
+  }
   const { base, optional, hasCss, hasFitHrf } = fineParamNames(model);
   if (!base.length) throw new Error('Seed_Fine_Fit requires a pRF model with Param_Names.');
   const extraLookup = extraMaps instanceof Map ? extraMaps : new Map(Object.entries(extraMaps ?? {}));
@@ -815,12 +827,42 @@ export function buildSeedMatrix(model, mapSet, mapping, { extraMaps = new Map(),
     });
   }
 
-  // Row 0 is R^2: preserve raw R^2 from source mapSet if present (so Fine_Fit_Threshold gates
-  // identically to upstream MATLAB Seed_Fine_Fit); otherwise synthesize 1 where finite, 0 where NaN.
+  // Row 0 is the Fine_Fit_Threshold quality row: MATLAB's `samsrf_fit_prf` gates on row 1 of
+  // `Model.Seed_Fine_Fit` verbatim (`Rimg(v) >= Fine_Fit_Threshold`), which for averaged SamSrf
+  // results is `nR^2` (and `R^2` for single-run / unnormalized maps). Under `qualityRow: 'auto'`
+  // prefer stored `nR^2`, then stored `R^2`, then synthesize 1 where all base seeds are finite
+  // and 0 otherwise. Fallback applies only to a missing row, never to per-vertex NaN or -0 values.
   let r2Row = null;
-  if (mapSet) {
-    const rawR2 = lookupRow(mapSet.maps, 'R^2');
-    if (rawR2) r2Row = Float64Array.from(rawR2.data);
+  let selectedQuality = 'synthetic';
+  let row0Name = 'R^2';
+  if (qualityRow === 'nR^2') {
+    const name = mapSet ? findNormalizedR2Name(mapSet.maps.keys()) : null;
+    if (!name) {
+      throw new Error(`Seed qualityRow "nR^2" was requested, but ${mapSet?.label ?? 'no seed map set'} does not contain an nR^2 row.`);
+    }
+    r2Row = Float64Array.from(mapSet.maps.get(name));
+    selectedQuality = 'nR^2';
+    row0Name = name;
+  } else if (qualityRow === 'R^2') {
+    const name = mapSet ? findRawR2Name(mapSet.maps.keys()) : null;
+    if (!name) {
+      throw new Error(`Seed qualityRow "R^2" was requested, but ${mapSet?.label ?? 'no seed map set'} does not contain an R^2 row.`);
+    }
+    r2Row = Float64Array.from(mapSet.maps.get(name));
+    selectedQuality = 'R^2';
+    row0Name = name;
+  } else if (mapSet) {
+    const normName = findNormalizedR2Name(mapSet.maps.keys());
+    const rawName = normName ? null : findRawR2Name(mapSet.maps.keys());
+    if (normName) {
+      r2Row = Float64Array.from(mapSet.maps.get(normName));
+      selectedQuality = 'nR^2';
+      row0Name = normName;
+    } else if (rawName) {
+      r2Row = Float64Array.from(mapSet.maps.get(rawName));
+      selectedQuality = 'R^2';
+      row0Name = rawName;
+    }
   }
   if (!r2Row) {
     r2Row = new Float64Array(vertices);
@@ -836,9 +878,9 @@ export function buildSeedMatrix(model, mapSet, mapping, { extraMaps = new Map(),
     }
   }
 
-  const values = ['R^2', ...resolvedRows.map((row) => row.name)];
+  const values = [row0Name, ...resolvedRows.map((row) => row.name)];
   const data = new Float64Array(values.length * vertices);
   data.set(r2Row, 0);
   resolvedRows.forEach((row, idx) => data.set(row.data, (idx + 1) * vertices));
-  return { values, vertices, data };
+  return { values, vertices, data, qualityRow: selectedQuality };
 }

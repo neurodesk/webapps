@@ -363,6 +363,7 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
       source: seedMapSet?.label ?? null,
       files: [...seedMapPaths, ...extraSeedPaths].map((p) => p.split(/[\\/]/).pop()),
       rows: seedFineFit.values,
+      qualityRow: seedFineFit.qualityRow,
       mapping,
     };
   }

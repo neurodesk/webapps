@@ -19,10 +19,10 @@ import {
   validateVolumeDescriptor,
   volumeDescriptor,
 } from "./engine.js";
-import { hemisphereOf, mapKind } from "./display.js";
+import { hemisphereOf, mapKind, thresholdRowName } from "./display.js";
 
 const OUTPUT_SUFFIXES = [
-  "pol", "ecc", "r^2", "nr^2", "x0", "y0", "sigma", "fwhm", "beta", "baseline",
+  "pol", "ecc", "nr^2", "nr²", "nr2", "r^2", "r²", "r2", "x0", "y0", "sigma", "fwhm", "beta", "baseline",
   "noise_ceiling", "noise ceiling", "centre", "surround", "suppression", "vx", "exponent",
   "rlat", "ulat", "rdisp", "udisp", "amprat", "sigma1", "sigma2", "theta", "kappa", "mu", "delta",
 ];
@@ -31,7 +31,11 @@ const SUFFIX_TO_ROW = Object.freeze({
   pol: "Polar",
   ecc: "Eccentricity",
   "r^2": "R^2",
+  "r²": "R^2",
+  r2: "R^2",
   "nr^2": "nR^2",
+  "nr²": "nR^2",
+  nr2: "nR^2",
   x0: "x0",
   y0: "y0",
   sigma: "Sigma",
@@ -602,6 +606,7 @@ export async function loadSavedResultEntries(entries) {
     : (nvertLh ? "bi" : (provenance?.options?.hemisphere ?? hemisphereOf(outName) ?? "srf"));
   const analysis = provenance?.analysis ?? inferAnalysis(model, merged.maps.values, merged, outName);
   const r2 = [...maps.keys()].find((name) => mapKind(name) === "r2") ?? null;
+  const thresholdRow = thresholdRowName(maps.keys());
   return {
     analysis,
     space,
@@ -621,6 +626,7 @@ export async function loadSavedResultEntries(entries) {
     maps,
     mapOf,
     r2,
+    thresholdRow,
     entries: outputEntries,
     lossless: losslessEntry ? { file: losslessEntry.name, sha256: provenance?.lossless?.sha256 ?? null } : null,
     modelFile: modelEntry?.name ?? null,
