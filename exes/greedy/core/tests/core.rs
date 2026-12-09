@@ -6,8 +6,9 @@ use greedy_rs_core::{
     gaussian_smooth, grids_match, image_centers, invert_warp, ncc_score_gradient_affine,
     nmi_score_gradient_affine, register_affine, register_affine_masked,
     register_affine_multichannel, register_nmi_svf, register_nmi_svf_masked, register_rigid,
-    register_rigid_masked, register_svf, register_svf_multichannel, register_svf_with_inverse,
-    reslice, reslice_with_background, reslice_with_interpolation, score_affine, ssd_score_gradient,
+    register_rigid_masked, register_rigid_multichannel, register_svf, register_svf_multichannel,
+    register_svf_multichannel_optional_inverse, register_svf_with_inverse, reslice,
+    reslice_with_background, reslice_with_interpolation, score_affine, ssd_score_gradient,
 };
 
 fn grid(dims: [usize; 3]) -> Grid {
@@ -1517,24 +1518,47 @@ fn single_channel_affine_and_rigid_ncc_with_fixed_mask_recover_shift() {
 
 #[test]
 fn moving_mask_affects_affine_nmi_and_ssd_with_unmasked_distractor() {
-    let n = 16;
-    let central = blob(n, [6.0, 8.0, 8.0], 2.5);
-    let distractor = blob(n, [12.5, 8.0, 8.0], 2.0);
+    let n = 24;
+    // Two separated blobs in fixed (at y=6 and y=18); in moving, the y=6 blob shifts +2 in x
+    // while the y=18 blob shifts -2 in x. By symmetry, unmasked registration stays near tx=0,
+    // whereas masking out y>=12 with -mm lets both NMI and SSD recover the -2 shift of the y=6 blob.
+    let fixed_a = blob(n, [12.0, 6.0, 12.0], 2.2);
+    let fixed_b = blob(n, [12.0, 18.0, 12.0], 2.2);
+    let moving_a = blob(n, [14.0, 6.0, 12.0], 2.2);
+    let moving_b = blob(n, [10.0, 18.0, 12.0], 2.2);
     let fixed = NiftiImage {
         grid: grid([n; 3]),
-        data: (0..n * n * n).map(&central).collect(),
+        data: (0..n * n * n).map(|i| fixed_a(i) + fixed_b(i)).collect(),
         scalar_type: ScalarType::F32,
     };
     let moving = NiftiImage {
         grid: grid([n; 3]),
-        data: (0..n * n * n)
-            .map(|i| central(i) + 2.0 * distractor(i))
-            .collect(),
+        data: (0..n * n * n).map(|i| moving_a(i) + moving_b(i)).collect(),
         scalar_type: ScalarType::F32,
     };
-    let moving_mask = mask_image(n, |[x, _, _]| x < 10);
+    let moving_mask = mask_image(n, |[_, y, _]| y < 12);
     for metric in [AffineMetric::Nmi, AffineMetric::Ssd] {
-        let masked = register_affine_multichannel(
+        let jitter = if matches!(metric, AffineMetric::Nmi) {
+            DEFAULT_AFFINE_JITTER
+        } else {
+            0.0
+        };
+        let unmasked = register_rigid_multichannel(
+            vec![Channel {
+                fixed: fixed.clone(),
+                moving: moving.clone(),
+                weight: 1.0,
+            }],
+            None,
+            None,
+            AffineStart::Identity,
+            metric,
+            [50, 30, 10],
+            false,
+            jitter,
+        )
+        .unwrap();
+        let masked = register_rigid_multichannel(
             vec![Channel {
                 fixed: fixed.clone(),
                 moving: moving.clone(),
@@ -1544,16 +1568,307 @@ fn moving_mask_affects_affine_nmi_and_ssd_with_unmasked_distractor() {
             Some(moving_mask.clone()),
             AffineStart::Identity,
             metric,
-            [15, 10, 5],
+            [50, 30, 10],
+            false,
+            jitter,
+        )
+        .unwrap();
+        assert!(
+            (masked.0[0][3] + 2.0).abs() < 0.5,
+            "{metric:?} with -mm failed to recover -2 shift: {}",
+            masked.0[0][3]
+        );
+        assert!(
+            (unmasked.0[0][3] + 2.0).abs() > 1.0,
+            "{metric:?} unmasked control unexpectedly matched -mm: masked={}, unmasked={}",
+            masked.0[0][3],
+            unmasked.0[0][3]
+        );
+    }
+}
+
+#[test]
+fn invert_warp_converges_on_steep_20x_expansion_and_3x_diffeomorphism_and_rejects_folded() {
+    // 1. Steep 20x expansion: u_x(x) = 19(x - 12) on 24^3; analytic inverse is -0.95(x - 12).
+    let n = 24_usize;
+    let steep = VectorField {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| {
+                let x = (i % n) as f32;
+                [19.0 * (x - 12.0), 0.0, 0.0]
+            })
+            .collect(),
+    };
+    let inv_steep = invert_warp(&steep, 40).unwrap();
+    let idx13 = 13 + n * (12 + n * 12);
+    assert!(
+        (inv_steep.data[idx13][0] - (-0.95)).abs() < 1e-4,
+        "expected -0.95 at x=13, got {}",
+        inv_steep.data[idx13][0]
+    );
+
+    // 2. Smooth 3x local expansion diffeomorphism vanishing at boundaries:
+    //    u_x(x) = 2 * (x - 12) * exp(-((x - 12)/4)^2), so max 1 + du/dx = 3.0 and min > 0.
+    let smooth_3x = VectorField {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| {
+                let x = (i % n) as f64;
+                let dx = x - 12.0;
+                let u = 2.0 * dx * (-(dx / 4.0).powi(2)).exp();
+                [u as f32, 0.0, 0.0]
+            })
+            .collect(),
+    };
+    let inv_3x = invert_warp(&smooth_3x, 40).unwrap();
+    let idx14 = 14 + n * (12 + n * 12);
+    let v14 = inv_3x.data[idx14][0] as f64;
+    let y = 14.0 + v14;
+    let x0 = y.floor() as usize;
+    let frac = y - x0 as f64;
+    let u0 = smooth_3x.data[x0 + n * (12 + n * 12)][0] as f64;
+    let u1 = smooth_3x.data[(x0 + 1) + n * (12 + n * 12)][0] as f64;
+    let u_trilinear = u0 * (1.0 - frac) + u1 * frac;
+    assert!(
+        (v14 + u_trilinear).abs() < 1e-5,
+        "3x expansion discrete residual too large: v={v14}, u(x+v)={u_trilinear}"
+    );
+
+    // 3. Non-invertible collapsing field u_x(x) = -(x - 12) must fail.
+    let collapsing = VectorField {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| {
+                let x = (i % n) as f32;
+                [-(x - 12.0), 0.0, 0.0]
+            })
+            .collect(),
+    };
+    let collapse_err = invert_warp(&collapsing, 40).unwrap_err();
+    assert!(
+        collapse_err.to_string().contains("non-invertible")
+            || collapse_err.to_string().contains("did not converge"),
+        "unexpected collapsing error: {collapse_err}"
+    );
+
+    // 4. Folded non-injective bump u_x(x) = 4 * exp(-((x - 12)/2)^2) has min(1 + du/dx) < 0 and must fail.
+    let folded = VectorField {
+        grid: grid([n; 3]),
+        data: (0..n * n * n)
+            .map(|i| {
+                let x = (i % n) as f64;
+                let dx = x - 12.0;
+                let u = 4.0 * (-(dx / 2.0).powi(2)).exp();
+                [u as f32, 0.0, 0.0]
+            })
+            .collect(),
+    };
+    let folded_err = invert_warp(&folded, 40).unwrap_err();
+    assert!(
+        folded_err.to_string().contains("non-invertible")
+            || folded_err.to_string().contains("did not converge"),
+        "unexpected folded error: {folded_err}"
+    );
+}
+
+#[test]
+fn affine_ncc_constant_images_1000_and_1001_have_no_spurious_interior_correlation() {
+    let n = 24_usize;
+    let make_const = |val: f32| NiftiImage {
+        grid: grid([n; 3]),
+        data: vec![val; n * n * n],
+        scalar_type: ScalarType::F32,
+    };
+    let c1000 = make_const(1000.0);
+    let c1001 = make_const(1001.0);
+    let (s1000, g1000) =
+        ncc_score_gradient_affine(&c1000, &c1000, [4, 4, 4], Mat4::IDENTITY).unwrap();
+    let (s1001, g1001) =
+        ncc_score_gradient_affine(&c1001, &c1001, [4, 4, 4], Mat4::IDENTITY).unwrap();
+    let expected_boundary_fraction = (n.pow(3) - (n - 8).pow(3)) as f64 / n.pow(3) as f64;
+    assert!(
+        (s1000 - expected_boundary_fraction).abs() < 1e-4,
+        "const 1000 NCC {s1000} != {expected_boundary_fraction}"
+    );
+    assert!(
+        (s1001 - expected_boundary_fraction).abs() < 1e-4,
+        "const 1001 NCC {s1001} != {expected_boundary_fraction}"
+    );
+    assert!(
+        (s1000 - s1001).abs() < 1e-6,
+        "const 1000 ({s1000}) and 1001 ({s1001}) diverged"
+    );
+    assert!(g1000.iter().all(|v| v.is_finite()));
+    assert!(g1001.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn empty_masks_coarse_vanishing_mask_and_zero_ncc_radius_are_handled() {
+    let n = 16_usize;
+    let fixed = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n).map(blob(n, [8.0, 8.0, 8.0], 3.0)).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let moving = NiftiImage {
+        grid: grid([n; 3]),
+        data: (0..n * n * n).map(blob(n, [9.0, 8.0, 8.0], 3.0)).collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let empty_mask = mask_image(n, |_| false);
+
+    // 1. All-zero -gm mask must fail cleanly instead of returning a jittered non-identity matrix.
+    for metric in [AffineMetric::Ncc([2; 3]), AffineMetric::Nmi] {
+        let err = register_affine_masked(
+            fixed.clone(),
+            moving.clone(),
+            Some(empty_mask.clone()),
+            AffineStart::Identity,
+            metric,
+            [1, 1, 1],
             false,
             0.0,
         )
-        .unwrap();
-        // With the distractor masked out, moving matches fixed near identity.
+        .unwrap_err();
         assert!(
-            masked.0[0][3].abs() < 0.6,
-            "{metric:?} with -mm shifted unexpectedly: {}",
-            masked.0[0][3]
+            err.to_string().contains("no foreground voxels"),
+            "affine {metric:?} empty -gm: {err}"
+        );
+        let rig_err = register_rigid_masked(
+            fixed.clone(),
+            moving.clone(),
+            Some(empty_mask.clone()),
+            AffineStart::Identity,
+            metric,
+            [1, 1, 1],
+            false,
+            0.0,
+        )
+        .unwrap_err();
+        assert!(
+            rig_err.to_string().contains("no foreground voxels"),
+            "rigid {metric:?} empty -gm: {rig_err}"
         );
     }
+
+    // 2. Empty -mm mask must fail cleanly.
+    let mm_err = register_affine_multichannel(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        Some(empty_mask.clone()),
+        AffineStart::Identity,
+        AffineMetric::Ssd,
+        [2, 2, 2],
+        false,
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        mm_err.to_string().contains("no foreground voxels"),
+        "empty -mm: {mm_err}"
+    );
+
+    // 3. Tiny 1-voxel mask vanishes at coarse levels: level-0-only must error, [2, 2, 2] skips
+    //    empty coarse levels and succeeds on the full-resolution level.
+    let tiny_mask = mask_image(n, |[x, y, z]| x == 8 && y == 8 && z == 8);
+    let coarse_only_err = register_affine_masked(
+        fixed.clone(),
+        moving.clone(),
+        Some(tiny_mask.clone()),
+        AffineStart::Identity,
+        AffineMetric::Ncc([2; 3]),
+        [2, 0, 0],
+        false,
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        coarse_only_err
+            .to_string()
+            .contains("no foreground voxels at any active resolution level"),
+        "tiny mask coarse-only: {coarse_only_err}"
+    );
+    let tiny_ok = register_affine_masked(
+        fixed.clone(),
+        moving.clone(),
+        Some(tiny_mask),
+        AffineStart::Identity,
+        AffineMetric::Ncc([2; 3]),
+        [2, 2, 2],
+        false,
+        0.0,
+    )
+    .unwrap();
+    assert!(tiny_ok.0.iter().flatten().all(|v| v.is_finite()));
+
+    // 4. NCC radius 0x0x0 must fail in affine, rigid, and SVF modes.
+    let zero_aff = register_affine(
+        fixed.clone(),
+        moving.clone(),
+        AffineStart::Identity,
+        AffineMetric::Ncc([0, 0, 0]),
+        [1, 0, 0],
+        false,
+        0.0,
+    )
+    .unwrap_err();
+    assert!(zero_aff.to_string().contains("non-zero"));
+
+    let zero_rig = register_rigid_multichannel(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        None,
+        AffineStart::Identity,
+        AffineMetric::Ncc([0, 0, 0]),
+        [1, 0, 0],
+        false,
+        0.0,
+    )
+    .unwrap_err();
+    assert!(zero_rig.to_string().contains("non-zero"));
+
+    let zero_svf = register_svf_multichannel_optional_inverse(
+        vec![Channel {
+            fixed: fixed.clone(),
+            moving: moving.clone(),
+            weight: 1.0,
+        }],
+        None,
+        None,
+        SvfMetric::Ncc([0, 0, 0]),
+        [0, 0, 1],
+        false,
+        false,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert!(zero_svf.to_string().contains("non-zero"));
+
+    // 5. Forward-only optional inverse skips computing the inverse field.
+    let (fwd, inv) = register_svf_multichannel_optional_inverse(
+        vec![Channel {
+            fixed,
+            moving,
+            weight: 1.0,
+        }],
+        None,
+        None,
+        SvfMetric::Ncc([2; 3]),
+        [0, 0, 1],
+        false,
+        false,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(fwd.data.len(), n * n * n);
+    assert!(inv.is_none());
 }

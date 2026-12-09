@@ -12,8 +12,9 @@ use greedy_rs_core::{
     decode_image, decode_series, decode_vector_field, encode_image, encode_series_header,
     encode_vector_field_with_precision, grids_match, image_centers, invert_warp,
     ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
-    register_affine_multichannel, register_rigid_multichannel, register_svf_multichannel, reslice,
-    reslice_with_background, score_affine, ssd_score_gradient, write_scalars,
+    register_affine_multichannel, register_rigid_multichannel,
+    register_svf_multichannel_optional_inverse, reslice, reslice_with_background, score_affine,
+    ssd_score_gradient, write_scalars,
 };
 
 #[derive(Clone, Copy)]
@@ -299,11 +300,15 @@ fn radius(value: &str) -> [usize; 3] {
         .map(str::parse::<usize>)
         .collect::<Result<Vec<_>, _>>()
         .unwrap_or_else(|_| fail("-m NCC takes a radius such as 2x2x2"));
-    match values[..] {
+    let parsed = match values[..] {
         [r] => [r; 3],
         [x, y, z] => [x, y, z],
         _ => fail("-m NCC takes a radius such as 2x2x2"),
+    };
+    if parsed == [0, 0, 0] {
+        fail("-m NCC radius must have at least one non-zero component");
     }
+    parsed
 }
 
 fn run_affine(args: &[String], jitter: f64) {
@@ -569,26 +574,30 @@ fn run_deform(args: &[String]) {
         }
     };
     let mask = mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
-    let warps =
-        register_svf_multichannel(channels, mask, moving_mask, metric, levels, verbose, dump)
-            .unwrap_or_else(|e| fail(e));
+    let (forward, inverse) = register_svf_multichannel_optional_inverse(
+        channels,
+        mask,
+        moving_mask,
+        metric,
+        levels,
+        verbose,
+        inverse_output.is_some(),
+        dump,
+    )
+    .unwrap_or_else(|e| fail(e));
     if let Some(output) = output {
         fs::write(
             &output,
-            encode_vector_field_with_precision(
-                &warps.forward,
-                output.ends_with(".gz"),
-                warp_precision,
-            )
-            .unwrap_or_else(|e| fail(e)),
+            encode_vector_field_with_precision(&forward, output.ends_with(".gz"), warp_precision)
+                .unwrap_or_else(|e| fail(e)),
         )
         .unwrap_or_else(|e| fail(format!("{output}: {e}")));
     }
-    if let Some(inverse_output) = inverse_output {
+    if let (Some(inverse_output), Some(inverse)) = (inverse_output, inverse) {
         fs::write(
             &inverse_output,
             encode_vector_field_with_precision(
-                &warps.inverse,
+                &inverse,
                 inverse_output.ends_with(".gz"),
                 warp_precision,
             )

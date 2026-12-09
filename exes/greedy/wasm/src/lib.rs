@@ -36,11 +36,17 @@ fn parse_radius(value: &str) -> Result<[usize; 3], JsValue> {
         .map(str::parse::<usize>)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| invalid())?;
-    match values[..] {
-        [r] => Ok([r; 3]),
-        [x, y, z] => Ok([x, y, z]),
-        _ => Err(invalid()),
+    let parsed = match values[..] {
+        [r] => [r; 3],
+        [x, y, z] => [x, y, z],
+        _ => return Err(invalid()),
+    };
+    if parsed == [0, 0, 0] {
+        return Err(JsValue::from_str(
+            "NCC radius must have at least one non-zero component",
+        ));
     }
+    Ok(parsed)
 }
 
 fn parse_metric(metric: &str) -> Result<AffineMetric, JsValue> {
@@ -332,18 +338,7 @@ fn parse_svf_metric(value: &str) -> Result<SvfMetric, JsValue> {
         words.next(),
     ) {
         (Some("NMI"), None, None) => Ok(SvfMetric::Nmi),
-        (Some("NCC"), Some(radius), None) => {
-            let values = radius
-                .split('x')
-                .map(str::parse::<usize>)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| invalid())?;
-            match values[..] {
-                [r] => Ok(SvfMetric::Ncc([r; 3])),
-                [x, y, z] => Ok(SvfMetric::Ncc([x, y, z])),
-                _ => Err(invalid()),
-            }
-        }
+        (Some("NCC"), Some(radius), None) => Ok(SvfMetric::Ncc(parse_radius(radius)?)),
         _ => Err(invalid()),
     }
 }

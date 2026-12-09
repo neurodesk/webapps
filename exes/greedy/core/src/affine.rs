@@ -276,7 +276,7 @@ pub fn score(
         }
         AffineMetric::Ncc(radius) => {
             let (value, _, _) =
-                ncc_affine_voxel_sums(fixed, moving, None, None, radius, voxel_matrix, None, None);
+                ncc_affine_voxel_sums(fixed, moving, None, None, radius, voxel_matrix, None, None)?;
             Ok(value)
         }
     }
@@ -316,7 +316,7 @@ fn ncc_score_gradient_masked(
         voxel_matrix,
         mask_matrix,
         jitter,
-    );
+    )?;
     let sums = VoxelSums { offset, linear };
     Ok((value, sums.physical(&fixed.grid, &moving.grid)?))
 }
@@ -948,6 +948,12 @@ fn lbfgs(
     mut evaluate: impl FnMut([f64; 12]) -> Result<ValueGradient>,
 ) -> Result<[f64; 12]> {
     let (mut value, mut gradient) = evaluate(x)?;
+    if !value.is_finite() || gradient.iter().any(|entry| !entry.is_finite()) {
+        return Err(Error(
+            "registration metric is undefined at the starting transform (masks leave no overlapping voxels)"
+                .into(),
+        ));
+    }
     let (mut best_value, mut best_x) = (value, x);
     if options.verbose {
         println!(
@@ -1296,6 +1302,13 @@ fn validate_and_build_pyramids(
         moving_pyramids.push(build_pyramid(channel.moving)?);
         weights.push(channel.weight);
     }
+    if let Some(mm) = &moving_mask
+        && mm.data.iter().all(|&v| v < 0.5)
+    {
+        return Err(Error(
+            "moving mask (-mm) contains no foreground voxels".into(),
+        ));
+    }
     let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
     Ok((
         fixed_pyramids,
@@ -1342,6 +1355,11 @@ pub fn register_multichannel(
     jitter: f64,
 ) -> Result<Mat4> {
     validate_channels(&channels)?;
+    if matches!(metric, AffineMetric::Ncc([0, 0, 0])) {
+        return Err(Error(
+            "NCC radius must have at least one non-zero component".into(),
+        ));
+    }
     let mask = fixed_mask(mask, &channels[0].fixed.grid, metric)?;
     let mut transform = start_transform(start, &channels[0].fixed.grid, &channels[0].moving.grid);
     if iterations == [0, 0, 0] {
@@ -1349,6 +1367,16 @@ pub fn register_multichannel(
     }
     let (fixed_pyramids, moving_pyramids, weights, masks, moving_mask_levels) =
         validate_and_build_pyramids(channels, mask, moving_mask, metric)?;
+    if let Some(level_masks) = &masks
+        && !iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_masks[level].iter().any(|&v| v))
+    {
+        return Err(Error(
+            "fixed mask (-gm) has no foreground voxels at any active resolution level".into(),
+        ));
+    }
     let scale = affine_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
         &fixed_pyramids[0][0].grid,
@@ -1362,6 +1390,10 @@ pub fn register_multichannel(
         },
     )?;
     for level in 0..3 {
+        let level_mask = masks.as_ref().map(|m| m[level].as_slice());
+        if level_mask.is_some_and(|m| m.iter().all(|&v| !v)) {
+            continue;
+        }
         let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
             .map(|ch| {
                 (
@@ -1373,7 +1405,7 @@ pub fn register_multichannel(
             .collect();
         transform = optimize_channels(
             &level_channels,
-            masks.as_ref().map(|m| m[level].as_slice()),
+            level_mask,
             moving_mask_levels.as_ref().map(|m| &m[level]),
             transform,
             metric,
@@ -1449,6 +1481,11 @@ pub fn register_rigid_multichannel(
     jitter: f64,
 ) -> Result<Mat4> {
     validate_channels(&channels)?;
+    if matches!(metric, AffineMetric::Ncc([0, 0, 0])) {
+        return Err(Error(
+            "NCC radius must have at least one non-zero component".into(),
+        ));
+    }
     let mask = fixed_mask(mask, &channels[0].fixed.grid, metric)?;
     let mut transform = rigid_start(start_transform(
         start,
@@ -1460,6 +1497,16 @@ pub fn register_rigid_multichannel(
     }
     let (fixed_pyramids, moving_pyramids, weights, masks, moving_mask_levels) =
         validate_and_build_pyramids(channels, mask, moving_mask, metric)?;
+    if let Some(level_masks) = &masks
+        && !iterations
+            .iter()
+            .enumerate()
+            .any(|(level, &n)| n > 0 && level_masks[level].iter().any(|&v| v))
+    {
+        return Err(Error(
+            "fixed mask (-gm) has no foreground voxels at any active resolution level".into(),
+        ));
+    }
     let scale = rigid_scale(&fixed_pyramids[0][0].grid);
     transform = jitter_identity_start(
         &fixed_pyramids[0][0].grid,
@@ -1482,6 +1529,10 @@ pub fn register_rigid_multichannel(
         },
     )?;
     for level in 0..3 {
+        let level_mask = masks.as_ref().map(|m| m[level].as_slice());
+        if level_mask.is_some_and(|m| m.iter().all(|&v| !v)) {
+            continue;
+        }
         let level_channels: Vec<(&NiftiImage, &NiftiImage, f64)> = (0..weights.len())
             .map(|ch| {
                 (
@@ -1493,7 +1544,7 @@ pub fn register_rigid_multichannel(
             .collect();
         transform = optimize_rigid_channels(
             &level_channels,
-            masks.as_ref().map(|m| m[level].as_slice()),
+            level_mask,
             moving_mask_levels.as_ref().map(|m| &m[level]),
             transform,
             metric,
@@ -1575,7 +1626,18 @@ fn fixed_mask(
         (None, _) => Ok(None),
         (Some(_), AffineMetric::Ssd) => Err(Error("-gm is supported with -m NMI or NCC".into())),
         (Some(mask), AffineMetric::Nmi | AffineMetric::Ncc(_)) => {
-            check_mask_grid(&mask, fixed).map(|_| Some(mask))
+            check_mask_grid(&mask, fixed)?;
+            let has_foreground = match metric {
+                AffineMetric::Nmi => mask.data.iter().any(|&v| v > 0.0),
+                AffineMetric::Ncc(_) => mask.data.iter().any(|&v| v >= 0.5),
+                AffineMetric::Ssd => unreachable!(),
+            };
+            if !has_foreground {
+                return Err(Error(
+                    "fixed mask (-gm) contains no foreground voxels".into(),
+                ));
+            }
+            Ok(Some(mask))
         }
     }
 }
@@ -1668,5 +1730,120 @@ mod tests {
         assert!(result.1 < dot(target, target), "{}", result.1);
         let result_gradient = std::array::from_fn(|index| 2.0 * (result.0[index] - target[index]));
         assert!(dot(result_gradient, direction).abs() <= 0.9 * -dot(gradient, direction));
+    }
+
+    #[test]
+    fn masked_jittered_ncc_gradient_matches_centered_differences() {
+        let dims = [10, 9, 8];
+        let count = dims[0] * dims[1] * dims[2];
+        let grid = Grid {
+            dims,
+            lps_from_voxel: Mat4::IDENTITY,
+        };
+        let fixed = NiftiImage {
+            grid: grid.clone(),
+            data: (0..count)
+                .map(|i| {
+                    let x = (i % dims[0]) as f32;
+                    let y = ((i / dims[0]) % dims[1]) as f32;
+                    let z = (i / (dims[0] * dims[1])) as f32;
+                    (0.4 * x).sin() * 20.0 + (0.3 * y).cos() * 15.0 + 3.0 * z
+                })
+                .collect(),
+            scalar_type: ScalarType::F32,
+        };
+        let moving = NiftiImage {
+            grid: grid.clone(),
+            data: (0..count)
+                .map(|i| {
+                    let x = (i % dims[0]) as f32;
+                    let y = ((i / dims[0]) % dims[1]) as f32;
+                    let z = (i / (dims[0] * dims[1])) as f32;
+                    (0.35 * x + 0.2).sin() * 18.0 + (0.25 * y - 0.1).cos() * 12.0 + 2.5 * z
+                })
+                .collect(),
+            scalar_type: ScalarType::F32,
+        };
+        let fixed_mask: Vec<bool> = (0..count)
+            .map(|i| {
+                let x = i % dims[0];
+                let y = (i / dims[0]) % dims[1];
+                let z = i / (dims[0] * dims[1]);
+                (1..dims[0] - 1).contains(&x)
+                    && (1..dims[1] - 1).contains(&y)
+                    && (1..dims[2] - 1).contains(&z)
+            })
+            .collect();
+        // Moving mask strictly inside the interior away from any sampled step boundary.
+        let moving_mask = NiftiImage {
+            grid,
+            data: (0..count)
+                .map(|i| {
+                    if (i % dims[0]) < dims[0] - 2 {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                })
+                .collect(),
+            scalar_type: ScalarType::F32,
+        };
+        let jitter: Vec<[f64; 3]> = (0..count)
+            .map(|i| {
+                [
+                    0.0731 * ((i % 5) as f64 - 2.0),
+                    0.0517 * (((i / 5) % 5) as f64 - 2.0),
+                    0.0619 * (((i / 25) % 5) as f64 - 2.0),
+                ]
+            })
+            .collect();
+        let params = [
+            0.1371, 1.0213, -0.0117, 0.0231, -0.1837, 0.0131, 0.9873, -0.0219, 0.1237, -0.0137,
+            0.0217, 1.0131,
+        ];
+        let (_, gradient) = super::ncc_score_gradient_masked(
+            &fixed,
+            &moving,
+            Some(&fixed_mask),
+            Some(&moving_mask),
+            [1, 1, 1],
+            super::matrix(params),
+            Some(&jitter),
+        )
+        .unwrap();
+        let step = 1e-4;
+        for index in 0..12 {
+            let mut plus = params;
+            let mut minus = params;
+            plus[index] += step;
+            minus[index] -= step;
+            let (vp, _) = super::ncc_score_gradient_masked(
+                &fixed,
+                &moving,
+                Some(&fixed_mask),
+                Some(&moving_mask),
+                [1, 1, 1],
+                super::matrix(plus),
+                Some(&jitter),
+            )
+            .unwrap();
+            let (vm, _) = super::ncc_score_gradient_masked(
+                &fixed,
+                &moving,
+                Some(&fixed_mask),
+                Some(&moving_mask),
+                [1, 1, 1],
+                super::matrix(minus),
+                Some(&jitter),
+            )
+            .unwrap();
+            let numeric = (vp - vm) / (2.0 * step);
+            let tol = 1e-3 * gradient[index].abs().max(1.0);
+            assert!(
+                (gradient[index] - numeric).abs() < tol,
+                "masked+jittered NCC parameter {index}: {} != {numeric}",
+                gradient[index]
+            );
+        }
     }
 }

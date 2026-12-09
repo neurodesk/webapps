@@ -16,6 +16,8 @@ import {
   resliceGreedy,
 } from "../src/index.js";
 
+const created = [];
+
 const api = {
   register_affine_wasm: (_fixed, _moving, _metric, _iterations, imageCenters) => (imageCenters ? "matrix" : "identity-start"),
   register_nmi_svf_wasm: () => Uint8Array.of(7),
@@ -27,13 +29,20 @@ const api = {
   reslice_affine_interpolated: (_fixed, _moving, _matrix, interpolation, fill) => `${interpolation}:${fill}`,
   register_affine_masked_wasm: (_fixed, _moving, mask, metric, iterations, imageCenters, initial) => `affine ${mask} ${metric} ${iterations} ${imageCenters} ${initial}`,
   register_rigid_masked_wasm: (_fixed, _moving, mask, metric, iterations, imageCenters, initial) => `rigid ${mask} ${metric} ${iterations} ${imageCenters} ${initial}`,
-  register_svf_with_inverse_wasm: (_fixed, _moving, mask, movingMask, matrix, metric, iterations, precision) => ({
-    forward: Uint8Array.of(mask ? 1 : 0, movingMask ? 1 : 0),
-    inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
-    free() {},
-    metric,
-    iterations,
-  }),
+  register_svf_with_inverse_wasm: (_fixed, _moving, mask, movingMask, matrix, metric, iterations, precision) => {
+    const result = {
+      forward: Uint8Array.of(mask ? 1 : 0, movingMask ? 1 : 0),
+      inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
+      freed: false,
+      free() {
+        this.freed = true;
+      },
+      metric,
+      iterations,
+    };
+    created.push(result);
+    return result;
+  },
   invert_warp_wasm: (warp, precision) => Uint8Array.of(warp[0], Math.round(precision * 10)),
   RegistrationChannels: class {
     constructor() {
@@ -41,6 +50,7 @@ const api = {
       this.fixedMask = null;
       this.movingMask = null;
       this.freed = false;
+      created.push(this);
     }
     add_channel(weight, fixed, moving) {
       this.channels.push([weight, fixed[0], moving[0]]);
@@ -55,13 +65,18 @@ const api = {
       return `mc-aff:${dof}:${metric}:${iterations}:${imageCenters}:${initial}:${this.fixedMask}:${this.movingMask}:${this.channels.length}`;
     }
     register_svf(metric, iterations, matrix, precision) {
-      return {
+      const result = {
         forward: Uint8Array.of(this.channels.length, this.fixedMask ?? 0, this.movingMask ?? 0),
         inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
-        free() {},
+        freed: false,
+        free() {
+          this.freed = true;
+        },
         metric,
         iterations,
       };
+      created.push(result);
+      return result;
     }
     free() {
       this.freed = true;
@@ -71,6 +86,7 @@ const api = {
     constructor() {
       this.steps = [];
       this.freed = false;
+      created.push(this);
     }
     add_affine(matrix, invert) {
       this.steps.push(`aff:${matrix}:${invert}`);
@@ -161,6 +177,8 @@ test("multichannel registration, inverse warps, and transform chains forward opt
     }),
     "aff:m:true|warp:7:false|BSPLINE 4|0",
   );
+  assert.equal(created.length, 5);
+  assert.ok(created.every((instance) => instance.freed), "every WASM handle must be freed");
 });
 
 test("linear registrations start from an initial matrix when one is given", () => {
