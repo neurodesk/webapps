@@ -52,6 +52,7 @@ import {
   HRF_OPTIONS,
   PRESETS,
   applyMatlabFitSettings,
+  applyModelHrfOverride,
   buildModel,
   changeScalingFactor,
   fineFit,
@@ -79,7 +80,7 @@ import {
   scientificHemisphere,
   sortFiles,
 } from "./inputs.js";
-import { compareRunNames, isFitHrf, isSubjectHrf, isSubjectHrfFile, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { compareRunNames, isSubjectHrf, isSubjectHrfFile, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
 import { hemisphereStem } from "@neurodesk/samsrf/bilateral";
 import {
   describeSeedSource,
@@ -1585,14 +1586,7 @@ async function loadModelFile(file, generation = inputGeneration, { hrfOverride }
     if (/colour file is too large|Unknown colour scheme|NiiVue colormap|no def_cmap_/i.test(error?.message ?? "")) throw error;
     // Let parseModel report invalid JSON.
   }
-  let modelText = text;
-  if (hrfOverride !== undefined && maybeJson && typeof maybeJson === "object" && !Array.isArray(maybeJson)) {
-    const overridden = { ...maybeJson, Hrf: hrfOverride };
-    const adjusted = isFitHrf(maybeJson.Hrf) && !isFitHrf(hrfOverride)
-      ? reconcileHookeJeevesSteps(overridden)
-      : overridden;
-    modelText = JSON.stringify(adjusted);
-  }
+  const modelText = applyModelHrfOverride(text, maybeJson, analysis(), hrfOverride);
   const parsed = parseModel(modelText, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));

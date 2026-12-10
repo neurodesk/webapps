@@ -310,6 +310,34 @@ export function reconcileHookeJeevesSteps(model) {
 }
 
 /**
+ * Applies an automation `hrfOverride` to a parsed model JSON object before `parseModel`:
+ * accepts models that are already valid under the override (e.g. `Hrf: 0` with 8 HJ steps + `hrf: "Inf"`),
+ * reconciles `Hooke_Jeeves_Steps` when a previously valid model changes HRF dimensionality
+ * (e.g. CSS 4-step `Hrf: 0` -> `hrf: "Inf"`, or 9-step `Hrf: "Inf"` -> `hrf: "0"` preserving CSS step),
+ * and never masks an invalid model whose step count was invalid both before and after the override.
+ */
+export function applyModelHrfOverride(rawText, rawObject, analysis, hrfOverride) {
+  if (hrfOverride === undefined || !rawObject || typeof rawObject !== "object" || Array.isArray(rawObject)) {
+    return rawText;
+  }
+  const overridden = { ...rawObject, Hrf: hrfOverride };
+  const overriddenText = JSON.stringify(overridden);
+  try {
+    parseModel(overriddenText, analysis);
+    return overriddenText;
+  } catch {
+    let originalValid = false;
+    try {
+      parseModel(rawText, analysis);
+      originalValid = true;
+    } catch {
+      originalValid = false;
+    }
+    return originalValid ? JSON.stringify(reconcileHookeJeevesSteps(overridden)) : overriddenText;
+  }
+}
+
+/**
  * Returns the refusal message when a fine-fit optimizer is unsupported for this analysis/model,
  * or `null` when supported.
  */

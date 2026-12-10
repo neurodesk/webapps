@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, PRESETS, applyMatlabFitSettings, buildModel, changeScalingFactor, fineFit, fineFitUnsupportedReason, hrfModel, hrfValue, parseModel, presetsFor, reconcileHookeJeevesSteps, setFineFit, singleUnsupportedReason, withInputNames } from "../src/models.js";
+import { DEFAULT_SETTINGS, PRESETS, applyMatlabFitSettings, applyModelHrfOverride, buildModel, changeScalingFactor, fineFit, fineFitUnsupportedReason, hrfModel, hrfValue, parseModel, presetsFor, reconcileHookeJeevesSteps, setFineFit, singleUnsupportedReason, withInputNames } from "../src/models.js";
 
 test("the 2D Gaussian example preset is SamSrf's Example_2D_Gaussian_pRF.json", () => {
   const model = withInputNames(buildModel("example-gaussian"), "prf", { apertures: { name: "aps_Bars.mat" } });
@@ -322,6 +322,25 @@ test("Hooke-Jeeves accepts base (N) or full (N + E) step vectors for CSS and con
   const fullCssHrf = { ...buildModel("gaussian"), Compressive_Nonlinearity: true, Hrf: "Inf", Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.07, 0.5, 1.0, 0.25, 0.25, 0.5] };
   const switchedCss = reconcileHookeJeevesSteps({ ...fullCssHrf, Hrf: "hrf_sub01" });
   assert.deepEqual(switchedCss.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
+
+  // applyModelHrfOverride handles all 4 automation HRF override cases cleanly:
+  // 1) Valid 4-step CSS Hrf=0 -> Hrf="Inf" reconciles to base 3 steps.
+  const css4 = { ...buildModel("gaussian"), Compressive_Nonlinearity: true, Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.07] };
+  const css4Over = parseModel(applyModelHrfOverride(JSON.stringify(css4), css4, "prf", "Inf"), "prf");
+  assert.equal(css4Over.Hrf, "Inf");
+  assert.deepEqual(css4Over.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02]);
+  // 2) Pre-expanded 8-step Hrf=0 -> Hrf="Inf" passes verbatim.
+  const pre8 = { ...buildModel("gaussian"), Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] };
+  const pre8Over = parseModel(applyModelHrfOverride(JSON.stringify(pre8), pre8, "prf", "Inf"), "prf");
+  assert.equal(pre8Over.Hrf, "Inf");
+  assert.equal(pre8Over.Hooke_Jeeves_Steps.length, 8);
+  // 3) Valid 9-step CSS+HRF -> Hrf=0 retains CSS step (4 steps).
+  const css9Over = parseModel(applyModelHrfOverride(JSON.stringify(fullCssHrf), fullCssHrf, "prf", 0), "prf");
+  assert.equal(css9Over.Hrf, 0);
+  assert.deepEqual(css9Over.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
+  // 4) Invalid 4-step non-CSS Hrf=0 -> Hrf="Inf" still fails validation.
+  const bad4 = { ...buildModel("gaussian"), Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.1] };
+  assert.throws(() => parseModel(applyModelHrfOverride(JSON.stringify(bad4), bad4, "prf", "Inf"), "prf"), /expected 3 \(base\) or 8/);
 
   // Parity edge cases with Rust model.rs: null keys, trimmed Fine_Fit_Optimizer, [0] CSS flag, scalar/boolean HJ steps.
   const base = buildModel("gaussian");
