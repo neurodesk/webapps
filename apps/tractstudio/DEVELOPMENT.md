@@ -20,7 +20,12 @@
   - **TRX `.trx`** (`trx.js`): uncompressed ZIP archive reading (`float16`/`float32`/`float64` positions, `uint8`/`uint16`/`uint32`/`uint64` offsets, `dpv/`, `dps/`, `groups/`) and writing (`offsets.uint64`, `level: 0`).
 - NIfTI-1/NIfTI-2 and DICOM volume loading via `@neurodesk/webapp-components/file-io/nifti-volume` and `@neurodesk/runtime-support/dcm2niix-client`.
 - Explicit RAS+ mm spatial alignment verification (`src/coordinates/affine.js`) with non-destructive explicit shift / LPS↔RAS transforms.
-- NiiVue 1.0.0-rc.33 multi-layer viewer bridge (`src/viewer/niivue-bridge.js`): 3D render + 3-Plane/Axial/Coronal/Sagittal layouts, 3D MRI slice/volume modes, adjustable radius (down to `0.05 mm` for ex-vivo), opacity, display LOD with full-resolution selection/export guarantee, 3D clipping planes, local/global direction RGB, bundle, review-state, length, and scalar colouring, endpoint markers, and bundle manager (visibility, rename, selection extraction, per-bundle TCK export).
+- NiiVue 1.0.0-rc.33 multi-layer viewer bridge (`src/viewer/niivue-bridge.js`):
+  - Hero 3D + synchronized orthogonal slices (`3D + Slices`, `heroFraction = 0.68`, default when MRI + tractogram are loaded) alongside `3D`, `3-Plane`, `Axial`, `Coronal`, and `Sagittal` layouts.
+  - Pure-black 3D viewport, anatomical camera presets (`A`, `P`, `L`, `R`, `S`, `I`, `Iso`, `Reset`), 3D orbit focus lock (`renderPivotMM` + `centerRenderOnMM`), toggleable 3D crosshair and orientation cube.
+  - Selectable 3D render styles (*Pseudotubes (shaded)*, *Matte tubes*, *Flat DEC lines*, *Rim / silhouette*), 3D MRI backdrop modes (*Slices*, *Volume*, *MIP*, *Hidden*), and continuous **Volume alpha scale** (`0.00`–`1.00`, `computeVolumeAlphaTransfer()`): in `Volume` mode, scales the per-voxel colormap `A` LUT exponentially (`3..128`) so rays penetrate through the outer cortex to reveal internal brain structures while keeping 2D orthogonal slices at full brightness (`volumeIsColormapAlphaOn2D === false`), paired with proportional `meshXRay` so internal streamlines shine clearly through the translucent volume.
+  - Non-destructive display-only **Crop to slab** (`src/geometry/slab.js`): exact parametric segment-slab clipping centered on the live crosshair slice along Axial (Z), Coronal (Y), or Sagittal (X) with configurable slab thickness in mm, preserving full-resolution source geometry for selection and export.
+  - Adjustable radius (down to `0.05 mm` for ex-vivo), tract alpha, display LOD, 3D clipping planes, local/global direction RGB, bundle, review-state, length, and scalar colouring, endpoint markers, and bundle manager (visibility, rename, selection extraction, per-bundle TCK export).
 
 ### Phase 2 — Non-destructive streamline editor (`Edit`)
 - Immutable source geometry (`sourceVertices`), stable 0-based `Uint32Array` streamline IDs, independent `Uint8Array` selection and review masks (`Unreviewed`, `Accepted`, `Rejected`, `Uncertain`).
@@ -28,6 +33,7 @@
 - **3D Spherical Brush** (`src/selection/brush.js`) with exact 3D line-segment-to-sphere intersection accelerated by a specimen-scaled segment-aware 3D spatial hash grid (`src/geometry/spatial-index.js`), submillimetre radii (`0.1 mm`), live translucent 3D sphere mesh rendered via `updateMeshPositions()`, view-ray depth adjustment, and continuous drag select/deselect/reject/restore modes.
 - **2D Screen-Space Lasso** (`src/selection/lasso.js` + `src/viewer/overlay-canvas.js`) supporting all four explicit modes (*Visible intersecting*, *All intersecting*, *Endpoints inside*, *Fully contained*).
 - **3D Volumetric ROI Selection** (`src/selection/roi.js`): Sphere, Box, and imported NIfTI binary/label masks with *Any*, *Either endpoint*, *Both endpoints*, and *Full containment* criteria and Boolean **AND / OR / NOT** evaluation.
+- **Invert selection & Keep only selected** (`src/tractogram/model.js`): `invertSelectionMask()` (`I` shortcut + Edit strip/sidebar button) flips selection across currently visible streamlines while leaving hidden/rejected streamlines untouched; `getUnselectedVisibleIndices()` powers one-click **Keep only**, rejecting all unselected visible streamlines in one atomic reversible `EditHistory` step; rejecting selected streamlines clears their highlight automatically when rejected streamlines are hidden.
 - **Undo / Redo & Deterministic Provenance** (`src/editing/history.js`): schema-versioned `tractstudio-history/1.0` JSON export with source SHA-256 checksum and deterministic `replayEditHistory()` engine.
 - **Export pipeline**: Refined (retained), Accepted, Rejected, Uncertain, Selected, or Original subsets in `.tck`, `.trk`, or `.trx`, alongside JSON history and CSV per-streamline review masks.
 
@@ -55,14 +61,14 @@
   - `pnpm check:integration`: 96 pass / 2 fail (`tractstudio` missing example sha256 pin; `tractstudio` missing `REQUIRED_METHODS` entry).
   - `pnpm test:contracts`: 1395 pass / 5 fail (the 2 above, plus `tractstudio` scaffold `keywords: [TODO]`, `tractstudio` scaffold comment duplicating `nd-btn-primary`, and 1 unrelated pre-existing environment failure in `test/beads.test.mjs:1088` caused by host global git identity).
 - **Post-implementation:**
-  - `pnpm --filter tractstudio test`: **17/17 pass** (61 ms).
-  - `pnpm --filter tractstudio lint`: **30 files checked, 0 findings**.
-  - `pnpm --filter tractstudio build`: **PASS** (3.45 s).
-  - `pnpm --filter tractstudio test:e2e`: **6/6 Playwright browser tests pass** (19.2 s) — covering COOP/COEP, interactive pick/brush/lasso/reject/undo/redo/restore, QC, scalar tractometry, TCK/TRK/TRX + history downloads, WebMCP automation, hosted `enigma-mni` example, HTTP 503 retry, and mid-read cancellation.
+  - `pnpm --filter tractstudio test`: **20/20 pass** (including parametric slab cropping, Invert/Keep-only, and per-voxel volume alpha transfer unit tests).
+  - `pnpm --filter tractstudio lint`: **31 files checked, 0 findings**.
+  - `pnpm --filter tractstudio build`: **PASS** (2.8 s).
+  - `pnpm --filter tractstudio test:e2e`: **6/6 Playwright browser tests pass** — covering COOP/COEP, `3D + Slices` Hero layout, volume alpha translucency, camera presets, render styles, non-destructive slab crop, interactive pick/invert/keep-only/brush/lasso/reject/undo/redo/restore, QC, scalar tractometry, TCK/TRK/TRX + history downloads, WebMCP automation, hosted `enigma-mni` example, HTTP 503 retry, and mid-read cancellation.
   - `SMOKE_APPS=tractstudio pnpm audit:interfaces`: **PASS** at both `1440px` desktop and `390px` phone (single shared navigation, 0 legacy disclosures, 0 long hints, hosted `enigma-mni` example imported and rendered cleanly).
   - `SMOKE_APPS=tractstudio pnpm test:mobile`: **PASS** across all viewports (`320px`, `390px`, `768px`, `844px`), light/dark themes, and Privacy/Standalone dialogs.
   - `pnpm check:integration`: **98/98 pass, 0 fail** (1 skipped `REPROIN_RELEASE_DIR`).
-  - `node --test test/design-system.test.mjs test/registry.test.mjs test/webmcp-examples.test.mjs test/offline-asset-pins.test.mjs`: **53/53 pass, 0 fail**.
+  - `node --test test/design-system.test.mjs test/registry.test.mjs test/webmcp-examples.test.mjs`: **50/50 pass, 0 fail**.
 
 ### Cross-software numerical validation (`scripts/validate-external.mjs`)
 Validated against installed **MRtrix3 3.0.8**, **NiBabel 5.3.3**, **DIPY 1.12.1**, and **trx-python 0.4.0**:
