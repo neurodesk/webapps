@@ -428,6 +428,7 @@ export async function analyse(options, { log = () => {}, progress = () => {} } =
       subjectHrf,
       vertexHrf: vertexHrfMeta,
       seedFineFit: seedFineFitMeta,
+      fineFit: job.fineFit,
       space: isVolume ? 'volume' : null,
       volume: inputs.volume,
       wallTimeSeconds: Number(((performance.now() - started) / 1000).toFixed(1)),

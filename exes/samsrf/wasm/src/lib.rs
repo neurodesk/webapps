@@ -377,9 +377,9 @@ pub fn read_apertures(bytes: &[u8], format: &str) -> Result<Apertures> {
 /// `{ type, values }` / `{ type, file }` here because an internally tagged enum
 /// cannot carry the core's tuple variants.
 #[wasm_bindgen(js_name = parseModel)]
-pub fn parse_model(kind: &str, json: &str) -> Result<String> {
+pub fn parse_model(kind: &str, json: &str, hrf_fit_override: Option<bool>) -> Result<String> {
     let analysis = AnalysisKind::parse(kind).ok_or_else(|| JsError::new(&format!("analysis kind {kind:?} is not 'prf', 'rc' or 'cf'")))?;
-    let parsed = model::parse_model_json(analysis, json).map_err(fail)?;
+    let parsed = model::parse_model_json_with_hrf_fit(analysis, json, hrf_fit_override).map_err(fail)?;
     let mut value = serde_json::to_value(&parsed).expect("models serialise");
     if let Some(spec) = value.get_mut("hrf") {
         *spec = match spec.take() {
@@ -753,7 +753,12 @@ pub fn create_job(
     vertex_hrf_data: Option<Vec<f64>>,
 ) -> Result<Job> {
     let analysis = AnalysisKind::parse(kind).ok_or_else(|| JsError::new(&format!("analysis kind {kind:?} is not 'prf', 'rc' or 'cf'")))?;
-    let model = model::parse_model_json(analysis, model_json).map_err(fail)?;
+    let hrf_fit_override = match hrf_mode {
+        "fit" => Some(true),
+        "none" | "kernel" | "vertexMaps" => Some(false),
+        _ => None,
+    };
+    let model = model::parse_model_json_with_hrf_fit(analysis, model_json, hrf_fit_override).map_err(fail)?;
     let apertures = apertures.map(|bytes| Apertures::deserialize(&bytes).map(|apertures| apertures.inner)).transpose()?;
     if hrf_mode != "vertexMaps" && (vertex_hrf_values.is_some() || vertex_hrf_data.is_some()) {
         return Err(JsError::new("vertex-wise HRF maps require hrf_mode = 'vertexMaps'"));
@@ -827,6 +832,14 @@ impl Job {
 
     #[wasm_bindgen(getter, js_name = arithmeticReference)]
     pub fn arithmetic_reference(&self) -> String { self.inner.arithmetic_reference().name().to_string() }
+
+    #[wasm_bindgen(getter, js_name = fineFit)]
+    pub fn fine_fit(&self) -> JsValue {
+        match self.inner.fine_fit_provenance() {
+            Some(value) => js_sys::JSON::parse(&value.to_string()).unwrap_or(JsValue::NULL),
+            None => JsValue::NULL,
+        }
+    }
 
     pub fn run(&self, start: usize, end: usize, progress: Option<js_sys::Function>) -> Result<Vec<u8>> {
         let total = end.saturating_sub(start);

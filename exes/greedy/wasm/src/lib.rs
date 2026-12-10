@@ -1,10 +1,10 @@
 use greedy_rs_core::{
     AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Interpolation, Mat4, NiftiImage,
-    SvfMetric, Transform, decode_image, decode_vector_field, encode_image, encode_vector_field,
-    encode_vector_field_with_precision, grids_match, invert_warp, read_matrix, register_affine,
-    register_affine_masked, register_affine_multichannel, register_nmi_svf, register_rigid_masked,
-    register_rigid_multichannel, register_svf, register_svf_multichannel, reslice,
-    reslice_with_background,
+    SvfMetric, Transform, UNRESTRICTED, decode_image, decode_vector_field, encode_image,
+    encode_vector_field, encode_vector_field_with_precision, grids_match, invert_warp, read_matrix,
+    register_affine, register_affine_masked, register_affine_multichannel, register_nmi_svf,
+    register_rigid_masked, register_rigid_multichannel, register_svf,
+    register_svf_multichannel_restricted, reslice, reslice_with_background,
 };
 use wasm_bindgen::prelude::*;
 
@@ -476,6 +476,7 @@ pub struct RegistrationChannels {
     channels: Vec<Channel>,
     fixed_mask: Option<NiftiImage>,
     moving_mask: Option<NiftiImage>,
+    restrict: [f64; 3],
 }
 
 #[wasm_bindgen]
@@ -486,6 +487,7 @@ impl RegistrationChannels {
             channels: Vec::new(),
             fixed_mask: None,
             moving_mask: None,
+            restrict: UNRESTRICTED,
         }
     }
 
@@ -512,6 +514,25 @@ impl RegistrationChannels {
 
     pub fn set_moving_mask(&mut self, mask: &[u8]) -> Result<(), JsValue> {
         self.moving_mask = Some(decode_image(mask).map_err(wasm_error)?);
+        Ok(())
+    }
+
+    /// ANTs' `--restrict-deformation` for `register_svf`: weights on the fixed grid's
+    /// i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
+    pub fn set_restrict_deformation(&mut self, weights: &[f64]) -> Result<(), JsValue> {
+        let weights: [f64; 3] = weights
+            .try_into()
+            .map_err(|_| JsValue::from_str("restrict_deformation takes three weights"))?;
+        let weights_f32 = weights.map(|w| w as f32);
+        if weights.iter().any(|w| !w.is_finite() || *w < 0.0)
+            || weights_f32.iter().any(|w| !w.is_finite())
+            || weights_f32.iter().all(|w| *w == 0.0)
+        {
+            return Err(JsValue::from_str(
+                "restrict_deformation weights must be finite, non-negative and not all zero",
+            ));
+        }
+        self.restrict = weights;
         Ok(())
     }
 
@@ -618,20 +639,23 @@ impl RegistrationChannels {
                 }
             })
             .transpose()?;
-        let warps = register_svf_multichannel(
+        let (forward, inverse) = register_svf_multichannel_restricted(
             channels,
             self.fixed_mask.clone(),
             moving_mask,
             metric,
             iterations,
+            self.restrict,
             false,
+            true,
             |_, _| {},
         )
         .map_err(wasm_error)?;
+        let inverse = inverse.expect("inverse warp requested");
         Ok(SvfResult {
-            forward: encode_vector_field_with_precision(&warps.forward, false, warp_precision)
+            forward: encode_vector_field_with_precision(&forward, false, warp_precision)
                 .map_err(wasm_error)?,
-            inverse: encode_vector_field_with_precision(&warps.inverse, false, warp_precision)
+            inverse: encode_vector_field_with_precision(&inverse, false, warp_precision)
                 .map_err(wasm_error)?,
         })
     }

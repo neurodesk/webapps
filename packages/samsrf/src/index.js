@@ -312,7 +312,12 @@ function validateJobSpec(spec) {
   const { kind, model, apertures, hrf: hrfInput, vertexHrf, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec ?? {};
   check(ANALYSES.includes(kind), `kind must be one of ${ANALYSES.join(', ')}`);
   check(typeof model === 'string', 'model must be the model JSON text');
-  parseModel(kind, model);
+  const hrfFitOverride = hrfInput === 'fit'
+    ? true
+    : (hrfInput !== undefined || (vertexHrf !== undefined && vertexHrf !== null))
+      ? false
+      : undefined;
+  core.parseModel(kind, model, hrfFitOverride);
   check(arithmeticReference(data?.arithmeticReference) === arithmeticReference(JSON.parse(model).Arithmetic_Reference), 'preprocessing and model must use the same arithmetic reference');
   check(Number.isInteger(totalVertices) && totalVertices > 0, 'totalVertices must be a positive integer');
   if (apertures !== undefined) {
@@ -366,6 +371,10 @@ export class Job {
 
   get arithmeticReference() {
     return this.#inner.arithmeticReference;
+  }
+
+  get fineFit() {
+    return this.#inner.fineFit ?? null;
   }
 
   get vertexCount() {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, PRESETS, applyMatlabFitSettings, buildModel, changeScalingFactor, fineFit, hrfModel, hrfValue, parseModel, presetsFor, setFineFit, singleUnsupportedReason, withInputNames } from "../src/models.js";
+import { DEFAULT_SETTINGS, PRESETS, applyMatlabFitSettings, applyModelHrfOverride, buildModel, changeScalingFactor, fineFit, fineFitUnsupportedReason, hrfModel, hrfValue, parseModel, presetsFor, reconcileHookeJeevesSteps, setFineFit, singleUnsupportedReason, withInputNames } from "../src/models.js";
 
 test("the 2D Gaussian example preset is SamSrf's Example_2D_Gaussian_pRF.json", () => {
   const model = withInputNames(buildModel("example-gaussian"), "prf", { apertures: { name: "aps_Bars.mat" } });
@@ -240,4 +240,125 @@ test("applyMatlabFitSettings patches precision and CSS without resetting grids o
   assert.equal(cfApplied.error, singleUnsupportedReason(cfGauss, "cf"));
   assert.equal(cfApplied.changed, false);
   assert.equal(cfApplied.model, cfGauss);
+
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: "../evil" }), "prf"),
+    /path separators/i,
+  );
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: "foo/bar" }), "prf"),
+    /path separators/i,
+  );
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: ".hidden" }), "prf"),
+    /dot|path separators/i,
+  );
+});
+
+test("Fine_Fit_Optimizer supports bobyqa and bounded-lm, clears conflicting keys, and enforces conflicts", () => {
+  const base = buildModel("gaussian");
+  const bobyqa = setFineFit({ ...base, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01], Nelder_Mead_Tolerance: 1e-4 }, "bobyqa", PRESETS.gaussian);
+  assert.equal(bobyqa.Fine_Fit_Optimizer, "bobyqa");
+  assert.equal("Hooke_Jeeves_Steps" in bobyqa, false);
+  assert.equal("Nelder_Mead_Tolerance" in bobyqa, false);
+  assert.equal(fineFit(bobyqa), "bobyqa");
+  assert.deepEqual(parseModel(JSON.stringify(bobyqa), "prf"), bobyqa);
+
+  const blm = setFineFit(bobyqa, "bounded-lm", PRESETS.gaussian);
+  assert.equal(blm.Fine_Fit_Optimizer, "bounded-lm");
+  assert.equal(fineFit(blm), "bounded-lm");
+  assert.deepEqual(parseModel(JSON.stringify(blm), "prf"), blm);
+
+  const backToHj = setFineFit(blm, "hooke-jeeves", PRESETS.gaussian);
+  assert.equal("Fine_Fit_Optimizer" in backToHj, false);
+  assert.deepEqual(backToHj.Hooke_Jeeves_Steps, [0.01, 0.01, 0.01]);
+  assert.equal(fineFit(backToHj), "hooke-jeeves");
+
+  const backToNm = setFineFit(blm, "nelder-mead", PRESETS.gaussian);
+  assert.equal("Fine_Fit_Optimizer" in backToNm, false);
+  assert.equal("Hooke_Jeeves_Steps" in backToNm, false);
+  assert.equal(fineFit(backToNm), "nelder-mead");
+
+  // Conflicts are rejected in parseModel.
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bogus" }), "prf"), /Fine_Fit_Optimizer/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "nelder-mead", Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }), "prf"), /Hooke_Jeeves_Steps/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "hooke-jeeves" }), "prf"), /Hooke_Jeeves_Steps is missing/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "hooke-jeeves", Hooke_Jeeves_Steps: [0.01, 0.01, 0.01], Nelder_Mead_Tolerance: 1e-4 }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }), "prf"), /Hooke_Jeeves_Steps/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bounded-lm", Nelder_Mead_Tolerance: 1e-4 }), "prf"), /Nelder_Mead_Tolerance/);
+
+  // rc and cf refuse bobyqa and bounded-lm.
+  assert.throws(() => parseModel(JSON.stringify({ ...buildModel("revcor-fit"), Fine_Fit_Optimizer: "bobyqa" }), "rc"), /forward pRF/);
+  assert.throws(() => parseModel(JSON.stringify({ ...buildModel("example-cf"), Fine_Fit_Optimizer: "bounded-lm" }), "cf"), /forward pRF/);
+
+  // Active Css_Convention: "samsrf" refuses bobyqa and bounded-lm, and applyMatlabFitSettings refuses without mutation.
+  const cssBlm = { ...blm, Compressive_Nonlinearity: true };
+  assert.equal(fineFitUnsupportedReason(cssBlm, "prf"), null);
+  assert.throws(() => parseModel(JSON.stringify({ ...cssBlm, Css_Convention: "samsrf" }), "prf"), /Css_Convention='samsrf'/);
+  const refused = applyMatlabFitSettings(cssBlm, "prf");
+  assert.ok(refused.error && /Css_Convention='samsrf'/.test(refused.error));
+  assert.equal(refused.changed, false);
+  assert.equal(refused.model, cssBlm);
+});
+
+test("Hooke-Jeeves accepts base (N) or full (N + E) step vectors for CSS and concurrent HRF", () => {
+  const css = { ...buildModel("gaussian"), Compressive_Nonlinearity: true };
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...css, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }), "prf"));
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...css, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01, 0.05] }), "prf"));
+  assert.throws(() => parseModel(JSON.stringify({ ...css, Hooke_Jeeves_Steps: [0.01, 0.01] }), "prf"), /expected 3 \(base\) or 4/);
+
+  const cssHrf = { ...css, Hrf: "Inf" };
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }), "prf"));
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01, 0.1, 0.5, 1.0, 0.25, 0.25, 0.5] }), "prf"));
+  assert.throws(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01, 0.1] }), "prf"), /expected 3 \(base\) or 9/);
+  assert.throws(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, -0.01, 0.01] }), "prf"), /non-negative/);
+
+  // Reconciling trims stale full-length steps back to base length when Hrf switches off "Inf",
+  // and retains the CSS Exponent step when only the 5 HRF dimensions are removed.
+  const fullHrf = { ...buildModel("gaussian"), Hrf: "Inf", Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] };
+  const switched = reconcileHookeJeevesSteps({ ...fullHrf, Hrf: 0 });
+  assert.deepEqual(switched.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02]);
+
+  const fullCssHrf = { ...buildModel("gaussian"), Compressive_Nonlinearity: true, Hrf: "Inf", Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.07, 0.5, 1.0, 0.25, 0.25, 0.5] };
+  const switchedCss = reconcileHookeJeevesSteps({ ...fullCssHrf, Hrf: "hrf_sub01" });
+  assert.deepEqual(switchedCss.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
+
+  // applyModelHrfOverride handles all 4 automation HRF override cases cleanly:
+  // 1) Valid 4-step CSS Hrf=0 -> Hrf="Inf" reconciles to base 3 steps.
+  const css4 = { ...buildModel("gaussian"), Compressive_Nonlinearity: true, Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.07] };
+  const css4Over = parseModel(applyModelHrfOverride(JSON.stringify(css4), css4, "prf", "Inf"), "prf");
+  assert.equal(css4Over.Hrf, "Inf");
+  assert.deepEqual(css4Over.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02]);
+  // 2) Pre-expanded 8-step Hrf=0 -> Hrf="Inf" passes verbatim.
+  const pre8 = { ...buildModel("gaussian"), Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] };
+  const pre8Over = parseModel(applyModelHrfOverride(JSON.stringify(pre8), pre8, "prf", "Inf"), "prf");
+  assert.equal(pre8Over.Hrf, "Inf");
+  assert.equal(pre8Over.Hooke_Jeeves_Steps.length, 8);
+  // 3) Valid 9-step CSS+HRF -> Hrf=0 retains CSS step (4 steps).
+  const css9Over = parseModel(applyModelHrfOverride(JSON.stringify(fullCssHrf), fullCssHrf, "prf", 0), "prf");
+  assert.equal(css9Over.Hrf, 0);
+  assert.deepEqual(css9Over.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
+  // 4) Invalid 4-step non-CSS Hrf=0 -> Hrf="Inf" still fails validation.
+  const bad4 = { ...buildModel("gaussian"), Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.1] };
+  assert.throws(() => parseModel(applyModelHrfOverride(JSON.stringify(bad4), bad4, "prf", "Inf"), "prf"), /expected 3 \(base\) or 8/);
+
+  // Parity edge cases with Rust model.rs: null keys, trimmed Fine_Fit_Optimizer, [0] CSS flag, scalar/boolean HJ steps.
+  const base = buildModel("gaussian");
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Hooke_Jeeves_Steps: null }), "prf"), /Hooke_Jeeves_Steps/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bounded-lm", Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "nelder-mead", Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Compressive_Nonlinearity: null }), "prf"), /Compressive_Nonlinearity/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: null }), "prf"), /Fine_Fit_Optimizer/);
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "prf"));
+  assert.equal(fineFit({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "bobyqa");
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Compressive_Nonlinearity: [0], Css_Convention: "samsrf" }), "prf"));
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Hooke_Jeeves_Steps: [true, 0.01, false] }), "prf"));
+  assert.equal(fineFit({ ...base, Param_Names: ["Mu"], Hooke_Jeeves_Steps: 0.01 }), "hooke-jeeves");
+  assert.equal(fineFit({ ...base, Param_Names: ["Mu"], Hooke_Jeeves_Steps: true }), "hooke-jeeves");
+
+  // applyMatlabFitSettings notes web-extension status for Hooke-Jeeves + CSS/HRF without refusing.
+  const hjCss = applyMatlabFitSettings({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }, "prf");
+  assert.equal(hjCss.error, null);
+  assert.ok(hjCss.notes.some((n) => /web extension/i.test(n)));
 });

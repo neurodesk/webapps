@@ -13,6 +13,7 @@ import {
   savePersistedColourState,
   schemesForKind,
   serializeColourSettings,
+  setScaleBounds,
   toNiiVueColormap,
 } from "../src/colour-schemes.js";
 
@@ -188,4 +189,59 @@ test("custom colour alpha round-trips and prototype/built-in scheme isolation ho
   const afterHijack = applyColourDefaults(defaultColourState(), hijack);
   assert.notEqual(activeSchemeForKind(afterHijack, "polar").rgba[0], 7, "built-in romao must never be overwritten");
   assert.ok(Object.hasOwn(afterHijack.custom, "custom-romao"), "imported custom id is safely prefixed");
+});
+
+test("colour_scale bounds persist in localStorage and SamSrf_defaults.json with atomic validation", () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  let state = defaultColourState();
+  state = setScaleBounds(state, "eccentricity", { min: 1, max: 8 });
+  state = setScaleBounds(state, "map:x0", { min: null, max: 4 });
+  savePersistedColourState(state, storage);
+
+  const loaded = loadPersistedColourState(storage);
+  assert.deepEqual(loaded.scaleBounds.eccentricity, { min: 1, max: 8 });
+  assert.deepEqual(loaded.scaleBounds["map:x0"], { min: null, max: 4 });
+
+  // Legacy defaults file without colour_scale preserves existing custom bounds.
+  const legacyParsed = parseColourSchemeFile("legacy.json", JSON.stringify({ def_cmap_eccen: "batlow" }));
+  const afterLegacy = applyColourDefaults(loaded, legacyParsed);
+  assert.equal(activeSchemeForKind(afterLegacy, "eccentricity").id, "batlow");
+  assert.deepEqual(afterLegacy.scaleBounds.eccentricity, { min: 1, max: 8 });
+
+  // Explicitly empty colour_scale in defaults clears bounds back to all-auto.
+  const emptySerialized = serializeColourSettings(defaultColourState());
+  assert.deepEqual(JSON.parse(emptySerialized).colour_scale, {});
+  const afterClear = applyColourDefaults(afterLegacy, parseColourSchemeFile("SamSrf_defaults.json", emptySerialized));
+  assert.deepEqual(Object.keys(afterClear.scaleBounds), []);
+
+  // Removing one map's bounds deletes only its key.
+  const clearedOne = setScaleBounds(loaded, "eccentricity", null);
+  assert.equal(Object.hasOwn(clearedOne.scaleBounds, "eccentricity"), false);
+  assert.deepEqual(clearedOne.scaleBounds["map:x0"], { min: null, max: 4 });
+
+  // Invalid bounds and prototype keys are rejected atomically.
+  assert.throws(() => setScaleBounds(state, "eccentricity", { min: 8, max: 4 }), /less than upper bound/);
+  assert.throws(() => setScaleBounds(state, "eccentricity", { min: 5, max: 5 }), /less than upper bound/);
+  assert.throws(() => setScaleBounds(state, "__proto__", { min: 0, max: 1 }), /Invalid colour scale key/);
+  assert.throws(
+    () => parseColourSchemeFile("bad_scale.json", JSON.stringify({ def_cmap_eccen: "fire", colour_scale: { eccentricity: [10, 2] } })),
+    /less than upper bound/,
+  );
+  assert.throws(
+    () => parseColourSchemeFile("bad_proto.json", '{"def_cmap_eccen":"fire","colour_scale":{"constructor":[0,1]}}'),
+    /invalid colour_scale key/,
+  );
+  assert.throws(
+    () => parseColourSchemeFile("bad_keys.json", JSON.stringify({ def_cmap_eccen: "fire", colour_scale: { eccentricity: { lower: 1, upper: 5 } } })),
+    /unknown property "lower"/,
+  );
+  assert.throws(
+    () => setScaleBounds(state, "eccentricity", { lower: 1, upper: 5 }),
+    /unknown property "lower"/,
+  );
 });

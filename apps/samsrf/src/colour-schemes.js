@@ -183,8 +183,60 @@ export function defaultColourState() {
       r2: { id: "fire", reverse: false },
       other: { id: "fire", reverse: false },
     },
+    scaleBounds: Object.create(null),
     custom: Object.create(null),
   };
+}
+
+const RESERVED_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+function normalizeScaleEndpoint(value, label) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${label} must be a finite number or null.`);
+  }
+  return value;
+}
+
+/** Validates `{ min, max }` or `[min, max]` scale bounds, returning `{ min, max }` or `null` when both are auto. */
+export function normalizeScaleEntry(entry, label = "Scale bounds") {
+  if (entry === null || entry === undefined) return null;
+  let rawMin;
+  let rawMax;
+  if (Array.isArray(entry)) {
+    if (entry.length !== 2) throw new Error(`${label} must be a [min, max] pair.`);
+    [rawMin, rawMax] = entry;
+  } else if (typeof entry === "object") {
+    for (const key of Object.keys(entry)) {
+      if (key !== "min" && key !== "max") {
+        throw new Error(`${label}: unknown property "${key}" (expected min and/or max).`);
+      }
+    }
+    rawMin = entry.min;
+    rawMax = entry.max;
+  } else {
+    throw new Error(`${label} must be a [min, max] pair or { min, max } object.`);
+  }
+  const min = normalizeScaleEndpoint(rawMin, `${label} lower bound`);
+  const max = normalizeScaleEndpoint(rawMax, `${label} upper bound`);
+  if (min === null && max === null) return null;
+  if (min !== null && max !== null && (!(min < max) || !Number.isFinite(max - min))) {
+    throw new Error(`${label}: lower bound must be less than upper bound.`);
+  }
+  return { min, max };
+}
+
+/** Returns a new colour state with updated scale bounds for `key` (deleting when both bounds are auto). */
+export function setScaleBounds(state, key, bounds) {
+  const cleanKey = String(key ?? "").trim();
+  if (!cleanKey || RESERVED_KEYS.has(cleanKey)) {
+    throw new Error(`Invalid colour scale key: ${key}`);
+  }
+  const normalized = normalizeScaleEntry(bounds, `Scale bounds for ${cleanKey}`);
+  const nextBounds = Object.assign(Object.create(null), state?.scaleBounds ?? {});
+  if (normalized) nextBounds[cleanKey] = normalized;
+  else delete nextBounds[cleanKey];
+  return { ...state, scaleBounds: nextBounds };
 }
 
 /** Look up a scheme (built-in or user-loaded custom) by id, case-insensitively. */
@@ -330,10 +382,26 @@ function parseDefaultsJson(name, obj) {
   if (!Object.keys(assignments).length) {
     throw new Error(`${name}: no def_cmap_* colour scheme keys found.`);
   }
+  let scaleBounds = null;
+  if ("colour_scale" in obj) {
+    if (!obj.colour_scale || typeof obj.colour_scale !== "object" || Array.isArray(obj.colour_scale)) {
+      throw new Error(`${name}: colour_scale must be an object mapping map keys to [min, max].`);
+    }
+    scaleBounds = Object.create(null);
+    for (const [rawKey, entry] of Object.entries(obj.colour_scale)) {
+      const cleanKey = String(rawKey ?? "").trim();
+      if (!cleanKey || RESERVED_KEYS.has(cleanKey)) {
+        throw new Error(`${name}: invalid colour_scale key "${rawKey}".`);
+      }
+      const normalized = normalizeScaleEntry(entry, `${name} colour_scale["${cleanKey}"]`);
+      if (normalized) scaleBounds[cleanKey] = normalized;
+    }
+  }
   return {
     kind: "defaults",
     assignments,
     custom,
+    scaleBounds,
     mirrorPolar: typeof obj.mirror_polar === "boolean" ? obj.mirror_polar : null,
   };
 }
@@ -444,19 +512,29 @@ export function applyColourDefaults(state, parsed) {
   if (unknown.length) {
     throw new Error(`Unknown colour scheme${unknown.length === 1 ? "" : "s"} in defaults file: ${unknown.join(", ")}.`);
   }
+  const nextScaleBounds = parsed.scaleBounds !== null && parsed.scaleBounds !== undefined
+    ? Object.assign(Object.create(null), parsed.scaleBounds)
+    : Object.assign(Object.create(null), state.scaleBounds ?? {});
   return {
     mirrorPolar: parsed.mirrorPolar ?? state.mirrorPolar,
     byKind: nextByKind,
+    scaleBounds: nextScaleBounds,
     custom: nextCustom,
   };
 }
 
-/** Serialize current colour settings in SamSrf_defaults.json-compatible format (+ custom tables). */
+/** Serialize current colour settings in SamSrf_defaults.json-compatible format (+ custom tables and scale bounds). */
 export function serializeColourSettings(state) {
   const fmt = ({ id, reverse }) => `${reverse ? "-" : ""}${id}`;
   const customSchemes = {};
   for (const [id, scheme] of Object.entries(state.custom ?? {})) {
     customSchemes[id] = { label: scheme.label, rgbaBase64: encodeBase64(rgba256ToRgbaBytes(scheme.rgba)) };
+  }
+  const colourScale = {};
+  for (const [key, entry] of Object.entries(state.scaleBounds ?? {})) {
+    if (!key || RESERVED_KEYS.has(key)) continue;
+    const normalized = normalizeScaleEntry(entry);
+    if (normalized) colourScale[key] = [normalized.min, normalized.max];
   }
   const payload = {
     def_cmap_angle: fmt(state.byKind.polar),
@@ -465,6 +543,7 @@ export function serializeColourSettings(state) {
     def_cmap_r2: fmt(state.byKind.r2),
     def_cmap_other: fmt(state.byKind.other),
     mirror_polar: Boolean(state.mirrorPolar),
+    colour_scale: colourScale,
     ...(Object.keys(customSchemes).length ? { custom_schemes: customSchemes } : {}),
   };
   return `${JSON.stringify(payload, null, 2)}\n`;

@@ -874,3 +874,69 @@ fn multichannel_inverse_warp_and_higher_order_reslice_match_cpp_greedy() {
 
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn restrict_deformation_keeps_the_warp_on_the_weighted_axis() {
+    let directory = env::temp_dir().join(format!("greedy-rs-restrict-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir(&directory).unwrap();
+    let n = 16;
+    let blob = |centre: [f32; 3]| NiftiImage {
+        grid: Grid {
+            dims: [n; 3],
+            lps_from_voxel: Mat4::IDENTITY,
+        },
+        data: (0..n * n * n)
+            .map(|index| {
+                let p = [index % n, (index / n) % n, index / (n * n)].map(|v| v as f32);
+                let r2 = (0..3).map(|a| (p[a] - centre[a]).powi(2)).sum::<f32>();
+                100.0 * (-r2 / 18.0).exp()
+            })
+            .collect(),
+        scalar_type: ScalarType::F32,
+    };
+    let fixed = directory.join("fixed.nii.gz");
+    let moving = directory.join("moving.nii.gz");
+    let warp = directory.join("warp.nii.gz");
+    fs::write(&fixed, encode_image(&blob([7.0, 7.0, 8.0]), true).unwrap()).unwrap();
+    fs::write(&moving, encode_image(&blob([9.0, 9.0, 8.0]), true).unwrap()).unwrap();
+    let arguments = |restrict: &'static str| {
+        vec![
+            "-V".to_string(),
+            "0".into(),
+            "-d".into(),
+            "3".into(),
+            "-m".into(),
+            "NCC".into(),
+            "2x2x2".into(),
+            "-i".into(),
+            fixed.to_str().unwrap().into(),
+            moving.to_str().unwrap().into(),
+            "-o".into(),
+            warp.to_str().unwrap().into(),
+            "-wp".into(),
+            "0".into(),
+            "-n".into(),
+            "0x20x20".into(),
+            "-restrict-deformation".into(),
+            restrict.into(),
+        ]
+    };
+    let ok = arguments("0x1x0");
+    run(&ok.iter().map(String::as_str).collect::<Vec<_>>());
+    let field = decode_vector_field(&fs::read(&warp).unwrap()).unwrap();
+    assert!(field.data.iter().all(|v| v[0] == 0.0 && v[2] == 0.0));
+    assert!(field.data.iter().any(|v| v[1].abs() > 0.3));
+    for bad in ["0x0x0", "1x1", "1x-1x1"] {
+        let status = Command::new(env!("CARGO_BIN_EXE_greedy-rs"))
+            .args(arguments(bad))
+            .output()
+            .unwrap()
+            .status;
+        assert!(
+            !status.success(),
+            "-restrict-deformation {bad} was accepted"
+        );
+    }
+    fs::remove_dir_all(directory).unwrap();
+}

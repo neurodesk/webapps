@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::expr::Value;
 use crate::hrf::{self, ErrfunHrf, ResolvedHrf, VertexHrf};
 use crate::model::{FineFit, PrfModel};
-use crate::optim::{self, FminsearchOptions};
+use crate::optim::{self, BobyqaOptions, BoundedLmOptions, FminsearchOptions};
 use crate::precision::{self, Precision};
 use crate::prf::{self, predict_timecourse};
 use crate::searchspace::{self, SearchSpace};
@@ -22,6 +22,184 @@ use crate::searchspace::{self, SearchSpace};
 /// The HRF seeds `samsrf_fit_prf` appends when the HRF is fitted (SPM's canonical).
 const HRF_SEEDS: [f64; 5] = [6.0, 16.0, 1.0, 1.0, 6.0];
 const HRF_PARAMS: [&str; 5] = ["RLat", "ULat", "RDisp", "UDisp", "AmpRat"];
+/// Default unscaled Hooke-Jeeves step size for the appended CSS `Exponent`.
+pub const CSS_EXPONENT_HJ_STEP: f64 = 0.1;
+/// Default unscaled Hooke-Jeeves step sizes for appended `[RLat, ULat, RDisp, UDisp, AmpRat]`.
+pub const HRF_HJ_STEPS: [f64; 5] = [0.5, 1.0, 0.25, 0.25, 0.5];
+/// Exact feasible HRF bounds matching `prf::hrf_parameters_in_bounds` with positive floor on `AmpRat`.
+const HRF_BOUNDS: [(f64, f64); 5] = [(3.0, 9.0), (10.0, 18.0), (0.5, 3.0), (0.5, 3.0), (1e-6, 10.0)];
+/// Characteristic physical scales for `[RLat, ULat, RDisp, UDisp, AmpRat]`.
+const HRF_SCALES: [f64; 5] = [1.0, 1.0, 0.5, 0.5, 1.0];
+const POSITIVE_FLOOR: f64 = 1e-6;
+
+/// Resolved per-job fine-fit execution plan derived once in [`Prepared::new`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum FineFitPlan {
+    CoarseOnly,
+    NelderMead {
+        tol_x: f64,
+    },
+    HookeJeeves {
+        steps: Vec<f64>,
+        max_iterations: usize,
+        max_shrinks: usize,
+    },
+    Bobyqa {
+        lower: Vec<f64>,
+        upper: Vec<f64>,
+        options: BobyqaOptions,
+    },
+    BoundedLm {
+        lower: Vec<f64>,
+        upper: Vec<f64>,
+        options: BoundedLmOptions,
+    },
+}
+
+impl FineFitPlan {
+    /// Structured metadata for run provenance JSON.
+    pub fn provenance(&self) -> serde_json::Value {
+        match self {
+            FineFitPlan::CoarseOnly => serde_json::json!({ "algorithm": "coarse-only" }),
+            FineFitPlan::NelderMead { tol_x } => serde_json::json!({
+                "algorithm": "nelder-mead",
+                "tolX": tol_x,
+            }),
+            FineFitPlan::HookeJeeves { steps, max_iterations, max_shrinks } => serde_json::json!({
+                "algorithm": "hooke-jeeves",
+                "steps": steps,
+                "maxIterations": max_iterations,
+                "maxShrinks": max_shrinks,
+            }),
+            FineFitPlan::Bobyqa { lower, upper, options } => serde_json::json!({
+                "algorithm": "bobyqa",
+                "rhobeg": options.rhobeg,
+                "rhoend": options.rhoend,
+                "maxEvals": options.max_evals,
+                "bounds": {
+                    "lower": lower.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                    "upper": upper.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                },
+            }),
+            FineFitPlan::BoundedLm { lower, upper, options } => serde_json::json!({
+                "algorithm": "bounded-lm",
+                "diffStep": options.diff_step,
+                "maxIterations": options.max_iter,
+                "maxEvals": options.max_evals,
+                "bounds": {
+                    "lower": lower.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                    "upper": upper.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                },
+            }),
+        }
+    }
+}
+
+/// Expands and scales `Hooke_Jeeves_Steps` for forward pRF fits (base length `N` or full length `N + E`).
+pub fn resolve_hooke_jeeves_steps(
+    model: &PrfModel,
+    raw_steps: &[f64],
+    fine_names: &[String],
+    fine_scaled: &[bool],
+    fitting_hrf: bool,
+) -> Result<(Vec<f64>, usize, usize)> {
+    let base_len = model.param_names.len();
+    let full_len = fine_names.len();
+    let extra = full_len.saturating_sub(base_len);
+    if raw_steps.iter().any(|s| !s.is_finite() || *s < 0.0) {
+        return Err(Error::Model("`Hooke_Jeeves_Steps` values must be finite and non-negative!".into()));
+    }
+    let mut expanded = raw_steps.to_vec();
+    if expanded.len() == base_len && extra > 0 {
+        if model.compressive_nonlinearity {
+            expanded.push(CSS_EXPONENT_HJ_STEP);
+        }
+        if fitting_hrf {
+            expanded.extend_from_slice(&HRF_HJ_STEPS);
+        }
+    }
+    if expanded.len() != full_len {
+        if extra == 0 {
+            return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        }
+        return Err(Error::Model(format!(
+            "Mismatch between number of parameter names & Hooke-Jeeves step sizes: got {}, expected {base_len} (base) or {full_len} ({}).",
+            raw_steps.len(),
+            fine_names.join(", ")
+        )));
+    }
+    let scaled: Vec<f64> = expanded
+        .iter()
+        .zip(fine_scaled)
+        .map(|(&step, &is_scaled)| if is_scaled { step * model.scaling_factor } else { step })
+        .collect();
+    // Preserve exact MATLAB (15, 3) budget for standard base-only models; expand for CSS/HRF.
+    let (max_iterations, max_shrinks) = if extra == 0 {
+        (15, 3)
+    } else {
+        (8 * full_len, 6)
+    };
+    Ok((scaled, max_iterations, max_shrinks))
+}
+
+fn parameter_bounds(
+    model: &PrfModel,
+    fine_scaled: &[bool],
+    fine_only_positive: &[i8],
+    fitting_hrf: bool,
+) -> (Vec<f64>, Vec<f64>) {
+    let full_len = fine_scaled.len();
+    let hrf_start = if fitting_hrf { full_len.saturating_sub(HRF_BOUNDS.len()) } else { full_len };
+    let s = model.scaling_factor.abs().max(POSITIVE_FLOOR);
+    let mut lower = Vec::with_capacity(full_len);
+    let mut upper = Vec::with_capacity(full_len);
+    for i in 0..full_len {
+        if i >= hrf_start {
+            let (lo, hi) = HRF_BOUNDS[i - hrf_start];
+            lower.push(lo);
+            upper.push(hi);
+        } else if fine_scaled[i] {
+            if fine_only_positive[i] != 0 {
+                lower.push((POSITIVE_FLOOR * s).min(s));
+            } else {
+                lower.push(-2.0 * s);
+            }
+            upper.push(2.0 * s);
+        } else if fine_only_positive[i] != 0 {
+            lower.push(POSITIVE_FLOOR);
+            upper.push(f64::INFINITY);
+        } else {
+            lower.push(f64::NEG_INFINITY);
+            upper.push(f64::INFINITY);
+        }
+    }
+    (lower, upper)
+}
+
+fn parameter_scales(
+    model: &PrfModel,
+    fine_scaled: &[bool],
+    fitting_hrf: bool,
+    seeds: &[f64],
+) -> Vec<f64> {
+    let full_len = fine_scaled.len();
+    let base_len = model.param_names.len();
+    let hrf_start = if fitting_hrf { full_len.saturating_sub(HRF_SCALES.len()) } else { full_len };
+    let spatial_scale = (0.2 * model.scaling_factor.abs()).max(1e-3);
+    (0..full_len)
+        .map(|i| {
+            if i >= hrf_start {
+                HRF_SCALES[i - hrf_start]
+            } else if model.compressive_nonlinearity && i == base_len {
+                0.5
+            } else if fine_scaled[i] {
+                spatial_scale
+            } else {
+                seeds.get(i).copied().unwrap_or(1.0).abs().max(1.0)
+            }
+        })
+        .collect()
+}
 
 /// Everything the per-vertex fit needs, computed once per job.
 #[derive(Debug, Clone)]
@@ -48,7 +226,7 @@ pub struct Prepared {
     pub fine_names: Vec<String>,
     pub fine_scaled: Vec<bool>,
     pub fine_only_positive: Vec<i8>,
-    pub hooke_jeeves_steps: Option<Vec<f64>>,
+    pub fine_fit_plan: FineFitPlan,
     /// `Srf.Values` of the output rows this fit writes per vertex.
     pub values: Vec<String>,
     pub out_suffix: String,
@@ -118,15 +296,39 @@ impl Prepared {
         } else {
             out_suffix.push_str("_CrsFit");
         }
-        let hooke_jeeves_steps = match &model.fine_fit {
-            FineFit::HookeJeeves { steps } if !model.coarse_fit_only => {
-                let scaled: Vec<f64> = steps.iter().zip(&model.scaled_param).map(|(step, scaled)| if *scaled { step * model.scaling_factor } else { *step }).collect();
-                if scaled.len() != fine_names.len() {
-                    return Err(Error::Model("Mismatch between number of seed parameters & step sizes!".into()));
+        let fine_fit_plan = if model.coarse_fit_only {
+            FineFitPlan::CoarseOnly
+        } else {
+            match &model.fine_fit {
+                FineFit::NelderMead { tolerance } => FineFitPlan::NelderMead {
+                    tol_x: tolerance.unwrap_or(1e-4),
+                },
+                FineFit::HookeJeeves { steps } => {
+                    let (scaled, max_iterations, max_shrinks) =
+                        resolve_hooke_jeeves_steps(&model, steps, &fine_names, &fine_scaled, fitting_hrf)?;
+                    FineFitPlan::HookeJeeves {
+                        steps: scaled,
+                        max_iterations,
+                        max_shrinks,
+                    }
                 }
-                Some(scaled)
+                FineFit::Bobyqa => {
+                    let (lower, upper) = parameter_bounds(&model, &fine_scaled, &fine_only_positive, fitting_hrf);
+                    let options = match model.data_precision {
+                        Precision::Double => BobyqaOptions::for_double(fine_names.len()),
+                        Precision::Single => BobyqaOptions::for_single(fine_names.len()),
+                    };
+                    FineFitPlan::Bobyqa { lower, upper, options }
+                }
+                FineFit::BoundedLm => {
+                    let (lower, upper) = parameter_bounds(&model, &fine_scaled, &fine_only_positive, fitting_hrf);
+                    let options = match model.data_precision {
+                        Precision::Double => BoundedLmOptions::for_double(fine_names.len()),
+                        Precision::Single => BoundedLmOptions::for_single(fine_names.len()),
+                    };
+                    FineFitPlan::BoundedLm { lower, upper, options }
+                }
             }
-            _ => None,
         };
         let mut values = vec!["R^2".to_string()];
         values.extend(fine_names.iter().cloned());
@@ -146,7 +348,7 @@ impl Prepared {
             fine_names,
             fine_scaled,
             fine_only_positive,
-            hooke_jeeves_steps,
+            fine_fit_plan,
             values,
             out_suffix,
         })
@@ -278,28 +480,82 @@ impl Prepared {
                 }
             };
             let complex_objective = model.compressive_nonlinearity && model.css_convention == css::Convention::Samsrf;
-            let (fp, err) = match &self.hooke_jeeves_steps {
-                Some(steps) => {
+            let (fp, err) = match &self.fine_fit_plan {
+                FineFitPlan::CoarseOnly => unreachable!("coarse_fit_only returned earlier"),
+                FineFitPlan::HookeJeeves { steps, max_iterations, max_shrinks } => {
                     let only_positive: Vec<bool> = self.fine_only_positive.iter().map(|flag| *flag != 0).collect();
+                    // On the extended CSS/HRF path (`E > 0`), fold `Only_Positive == -1` seeds before searching
+                    // so negative seeds exceeding the initial step are not rejected on every Hooke-Jeeves trial.
+                    // Keep `E == 0` untouched to preserve exact legacy MATLAB Hooke-Jeeves trajectories.
+                    let mut hj_seeds = seeds.clone();
+                    if self.fine_names.len() > model.param_names.len() {
+                        for (val, &flag) in hj_seeds.iter_mut().zip(&self.fine_only_positive) {
+                            if flag == -1 && val.is_finite() {
+                                *val = val.abs();
+                            }
+                        }
+                    }
                     if complex_objective {
-                        optim::hooke_jeeves(&mut errfun, &seeds, steps, &only_positive, 15, 3)
+                        optim::hooke_jeeves(&mut errfun, &hj_seeds, steps, &only_positive, *max_iterations, *max_shrinks)
                     } else {
-                        let (params, value) = optim::hooke_jeeves(|p| errfun(p).re, &seeds, steps, &only_positive, 15, 3);
+                        let (params, value) = optim::hooke_jeeves(|p| errfun(p).re, &hj_seeds, steps, &only_positive, *max_iterations, *max_shrinks);
                         (params, Complex64::new(value, 0.0))
                     }
                 }
-                None => {
-                    let tolerance = match &model.fine_fit {
-                        FineFit::NelderMead { tolerance: Some(tolerance) } => *tolerance,
-                        _ => 1e-4,
-                    };
-                    let options = FminsearchOptions { tol_x: tolerance, stop_when_not_finite: true, ..Default::default() };
+                FineFitPlan::NelderMead { tol_x } => {
+                    let options = FminsearchOptions { tol_x: *tol_x, stop_when_not_finite: true, ..Default::default() };
                     if complex_objective {
                         let result = optim::fminsearch(&mut errfun, &seeds, &options);
                         (result.x, result.fval)
                     } else {
                         let result = optim::fminsearch(|p| errfun(p).re, &seeds, &options);
                         (result.x, Complex64::new(result.fval, 0.0))
+                    }
+                }
+                FineFitPlan::Bobyqa { lower, upper, options } => {
+                    let mut start = seeds.clone();
+                    for (val, &flag) in start.iter_mut().zip(&self.fine_only_positive) {
+                        if flag == -1 && val.is_finite() {
+                            *val = val.abs();
+                        }
+                    }
+                    let scales = parameter_scales(model, &self.fine_scaled, self.fitting_hrf, &start);
+                    let result = optim::bobyqa(|p| errfun(p).re, &start, lower, upper, &scales, options);
+                    (result.x, Complex64::new(result.fval, 0.0))
+                }
+                FineFitPlan::BoundedLm { lower, upper, options } => {
+                    let mut start = seeds.clone();
+                    for (val, &flag) in start.iter_mut().zip(&self.fine_only_positive) {
+                        if flag == -1 && val.is_finite() {
+                            *val = val.abs();
+                        }
+                    }
+                    let scales = parameter_scales(model, &self.fine_scaled, self.fitting_hrf, &start);
+                    if let Some(y_unit) = prf::centre_unit(y) {
+                        let eval = |p: &[f64]| match prf::errfun_and_residual_with_reference(
+                            &model.prf_function,
+                            &self.apertures,
+                            &self.xy_points,
+                            &errfun_hrf,
+                            p,
+                            y,
+                            &y_unit,
+                            model.downsample_predictions,
+                            model.compressive_nonlinearity,
+                            model.data_precision,
+                            model.arithmetic_reference,
+                        ) {
+                            Ok((val, Some(res))) => Some((val, res)),
+                            Ok((_, None)) => None,
+                            Err(error) => {
+                                failure.get_or_insert(error);
+                                None
+                            }
+                        };
+                        let result = optim::bounded_lm(eval, &start, lower, upper, &scales, options);
+                        (result.x, Complex64::new(result.fval, 0.0))
+                    } else {
+                        (start, Complex64::new(f64::NAN, 0.0))
                     }
                 }
             };

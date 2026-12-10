@@ -1,0 +1,8 @@
+name: Set up Ubuntu apt sources and retries
+description: Repair empty Ubuntu DEB822 apt sources (actions/runner-images#15501), remove stale Chrome lists, and configure apt retries on Linux runners.
+runs:
+  using: composite
+  steps:
+    - name: Ensure Ubuntu apt sources and retries
+      shell: bash
+      run: bash "${{ github.action_path }}/repair-ubuntu-sources.sh"
