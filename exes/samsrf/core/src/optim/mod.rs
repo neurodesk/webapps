@@ -9,6 +9,12 @@
 use num_complex::Complex64;
 use std::cmp::Ordering;
 
+pub mod bobyqa;
+pub mod bounded_lm;
+
+pub use bobyqa::{bobyqa, BobyqaOptions, BobyqaResult, BobyqaStatus};
+pub use bounded_lm::{bounded_lm, BoundedLmOptions, BoundedLmResult, BoundedLmStatus};
+
 /// MATLAB orders complex objectives by magnitude and phase when sorting a
 /// simplex, but compares their real parts in the acceptance branches.
 pub trait ObjectiveValue: Copy + std::ops::Sub<Output = Self> {

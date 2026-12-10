@@ -2379,6 +2379,33 @@ apps:
         reference: "Schwarzkopf DS. SamSrf: population receptive field and connective field
           mapping toolbox [Computer software]."
         url: https://github.com/samsrf/samsrf
+      - group: Population receptive fields
+        title: Compressive spatial summation (CSS)
+        reference: "Kay KN, Winawer J, Mezer A, Wandell BA. Compressive spatial summation in human
+          visual cortex. Journal of Neurophysiology. 2013;110(2):481–494."
+        doi: 10.1152/jn.00105.2013
+      - group: Optimization
+        title: BOBYQA (bounded derivative-free fine fit)
+        reference: "Powell MJD. The BOBYQA algorithm for bound constrained optimization without
+          derivatives. Department of Applied Mathematics and Theoretical Physics, University of
+          Cambridge, Technical Report DAMTP 2009/NA06. 2009."
+        url: https://www.damtp.cam.ac.uk/user/na/NA_papers/NA2009_06.pdf
+      - group: Optimization
+        title: Variable projection
+        reference: "Golub GH, Pereyra V. The differentiation of pseudo-inverses and nonlinear least
+          squares problems whose variables separate. SIAM Journal on Numerical Analysis.
+          1973;10(2):413–432."
+        doi: 10.1137/0710036
+      - group: Optimization
+        title: Levenberg-Marquardt nonlinear least squares
+        reference: "Levenberg K. A method for the solution of certain non-linear problems in least
+          squares. Quarterly of Applied Mathematics. 1944;2(2):164–168."
+        doi: 10.1090/qam/10666
+      - group: Optimization
+        title: Marquardt damping for nonlinear least squares
+        reference: "Marquardt DW. An algorithm for least-squares estimation of nonlinear parameters.
+          Journal of the Society for Industrial and Applied Mathematics. 1963;11(2):431–441."
+        doi: 10.1137/0111030
       - group: Connective fields
         title: Connective field modeling
         reference: "Haak KV, Winawer J, Harvey BM, Renken R, Dumoulin SO, Wandell BA, Cornelissen FW.

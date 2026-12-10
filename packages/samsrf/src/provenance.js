@@ -95,6 +95,7 @@ export function buildAnalysisProvenance({
   subjectHrf = null,
   vertexHrf = null,
   seedFineFit = null,
+  fineFit = null,
   space = null,
   volume = null,
   wallTimeSeconds,
@@ -128,6 +129,7 @@ export function buildAnalysisProvenance({
   if (subjectHrf) record.subjectHrf = subjectHrf;
   if (vertexHrf) record.vertexHrf = vertexHrf;
   if (seedFineFit) record.seedFineFit = seedFineFit;
+  if (fineFit) record.fineFit = fineFit;
   if (wallTimeSeconds !== undefined) record.wallTimeSeconds = wallTimeSeconds;
   return record;
 }

@@ -96,10 +96,15 @@
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field" data-analysis="prf">
-                <label for="fineFit">Fine fit</label>
+                <div class="nd-heading-inline">
+                  <label for="fineFit">Fine fit</label>
+                  <span><button type="button" class="nd-info-icon" aria-label="About fine-fit optimizers">i</button><span class="nd-info-tooltip">Nelder-Mead matches SamSrf's default simplex fit. Hooke-Jeeves runs pattern search (including CSS and concurrent HRF). BOBYQA and Bounded Levenberg-Marquardt enforce feasible box bounds and improve recovery on higher-dimensional models; neither supports SamSrf complex CSS.</span></span>
+                </div>
                 <select id="fineFit">
                   <option value="nelder-mead">Nelder-Mead</option>
                   <option value="hooke-jeeves">Hooke-Jeeves</option>
+                  <option value="bobyqa">BOBYQA (bounded)</option>
+                  <option value="bounded-lm">Bounded Levenberg-Marquardt</option>
                 </select>
               </div>
               <div class="nd-field" data-analysis="prf">
@@ -154,7 +159,7 @@
               </div>
               <div class="nd-field">
                 <label for="modelJson">Model JSON
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the model JSON">i<span class="nd-info-tooltip">SamSrf model fields plus Data_Precision, Arithmetic_Reference, Css_Convention and Export_Convention. Edits here are used for the run; the fields above update to match.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the model JSON">i<span class="nd-info-tooltip">SamSrf model fields plus Fine_Fit_Optimizer, Data_Precision, Arithmetic_Reference, Css_Convention and Export_Convention. Edits here are used for the run; the fields above update to match.</span></span>
                 </label>
                 <textarea id="modelJson" rows="10" spellcheck="false"></textarea>
               </div>
@@ -286,7 +291,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>SamSrf maps population receptive fields (pRFs) on single-hemisphere or bilateral cortical surfaces or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps with SamSrf's colour-vision-friendly palettes, custom colour-scale bounds, hemisphere-mirrored polar wheels, and custom colour schemes. The collapsible Batch section also runs multi-participant and multi-session study folders sequentially in the browser. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
+      <p>SamSrf maps population receptive fields (pRFs) on single-hemisphere or bilateral cortical surfaces or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead, Hooke-Jeeves, BOBYQA, or Bounded Levenberg-Marquardt fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps with SamSrf's colour-vision-friendly palettes, custom colour-scale bounds, hemisphere-mirrored polar wheels, and custom colour schemes. The collapsible Batch section also runs multi-participant and multi-session study folders sequentially in the browser. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
     </template>
     <template id="privacyContent"><p>Your data are processed in this browser and are never uploaded.</p></template>
 

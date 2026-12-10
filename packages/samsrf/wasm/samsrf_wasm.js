@@ -129,6 +129,13 @@ export class Job {
         }
     }
     /**
+     * @returns {any}
+     */
+    get fineFit() {
+        const ret = wasm.job_fineFit(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * @param {Array<any>} partials
      * @returns {any}
      */
@@ -709,9 +716,10 @@ export function noiseCeiling(odd, even) {
  * cannot carry the core's tuple variants.
  * @param {string} kind
  * @param {string} json
+ * @param {boolean | null} [hrf_fit_override]
  * @returns {string}
  */
-export function parseModel(kind, json) {
+export function parseModel(kind, json, hrf_fit_override) {
     let deferred4_0;
     let deferred4_1;
     try {
@@ -726,7 +734,7 @@ export function parseModel(kind, json) {
             if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
             throw e;
         }
-        const ret = wasm.parseModel(ptr0, len0, ptr1, len1);
+        const ret = wasm.parseModel(ptr0, len0, ptr1, len1, isLikeNone(hrf_fit_override) ? 0xFFFFFF : hrf_fit_override ? 1 : 0);
         var ptr3 = ret[0];
         var len3 = ret[1];
         if (ret[3]) {
@@ -1207,6 +1215,10 @@ function __wbg_get_imports() {
             const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
             return ret;
         },
+        __wbg_parse_c3f72b5a24f83c01: function() { return handleError(function (arg0, arg1) {
+            const ret = JSON.parse(getStringFromWasm0(arg0, arg1));
+            return ret;
+        }, arguments); },
         __wbg_prototypesetcall_13162965d1fe7aa3: function(arg0, arg1, arg2) {
             Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
         },

@@ -503,6 +503,142 @@ pub fn errfun_with_reference(
     ))
 }
 
+/// Centres `x` and divides by its Euclidean norm using scale-safe normalisation;
+/// returns `None` for constant, empty, or non-finite input.
+pub(crate) fn centre_unit(x: &[f64]) -> Option<Vec<f64>> {
+    if x.is_empty() || x.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let mean = x.iter().sum::<f64>() / x.len() as f64;
+    if !mean.is_finite() {
+        return None;
+    }
+    let mut out: Vec<f64> = x.iter().map(|&v| v - mean).collect();
+    let max_abs = out.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+    if !max_abs.is_finite() || max_abs == 0.0 {
+        return None;
+    }
+    let inv_max = 1.0 / max_abs;
+    let scaled_norm = out.iter().map(|&v| {
+        let s = v * inv_max;
+        s * s
+    }).sum::<f64>().sqrt();
+    if !scaled_norm.is_finite() || scaled_norm == 0.0 {
+        return None;
+    }
+    for v in &mut out {
+        *v = (*v * inv_max) / scaled_norm;
+    }
+    Some(out)
+}
+
+/// Evaluates the exact real scalar objective `1 - r^2` and the Golub-Pereyra variable-projection
+/// residual `e = v - (u·v) u` (where `||e||^2 = 1 - r^2`, preserving negative-correlation fits)
+/// from one forward prediction. `observed_unit` is `centre_unit(observed)`.
+#[allow(clippy::too_many_arguments)]
+pub fn errfun_and_residual_with_reference(
+    prf_function: &crate::expr::AnonymousFunction,
+    apertures: &Apertures,
+    xy: &[[f64; 2]],
+    hrf: &crate::hrf::ErrfunHrf,
+    p: &[f64],
+    observed: &[f64],
+    observed_unit: &[f64],
+    downsampling: usize,
+    css_nonlinearity: bool,
+    precision: Precision,
+    reference: crate::arithmetic::ArithmeticReference,
+) -> Result<(f64, Option<Vec<f64>>)> {
+    use crate::hrf::ErrfunHrf;
+    use num_complex::Complex64;
+    let n = p.len();
+    let hrf_parameters = match hrf {
+        ErrfunHrf::Fit { .. } if n < 5 => {
+            return Err(Error::Shape(format!(
+                "fitting the HRF needs five HRF parameters, got {n} parameters in total"
+            )));
+        }
+        ErrfunHrf::Fit { .. } => 5,
+        ErrfunHrf::Kernel(_) => 0,
+    };
+    if hrf_parameters > 0 && !hrf_parameters_in_bounds(&p[n - 5..]) {
+        return Ok((1.0, None));
+    }
+    let mut coordinates = Vec::with_capacity(2 * xy.len());
+    coordinates.extend(xy.iter().map(|point| point[0]));
+    coordinates.extend(xy.iter().map(|point| point[1]));
+    let xy_value = Value {
+        rows: xy.len(),
+        cols: 2,
+        data: coordinates,
+    };
+    let rfp = prf_function.evaluate(&[Value::column(p.to_vec()), xy_value])?;
+    if rfp.cols == 2 {
+        return Err(Error::NotImplemented("multi-condition predictions"));
+    }
+    if rfp.cols != 1 {
+        return Err(Error::Shape(format!(
+            "the pRF function returned a {} x {} profile",
+            rfp.rows, rfp.cols
+        )));
+    }
+    let mut yp = predict_timecourse(&rfp.data, apertures);
+    let kernel = match hrf {
+        ErrfunHrf::Fit { tr } => crate::hrf::doublegamma(*tr, &p[n - 5..]),
+        ErrfunHrf::Kernel(kernel) => kernel.clone(),
+    };
+    let (yp_conv, err) = if css_nonlinearity {
+        let exponent = *p.get(n - hrf_parameters - 1).ok_or_else(|| {
+            Error::Shape("the compressive nonlinearity needs an exponent parameter before the HRF parameters".into())
+        })?;
+        if reference != crate::arithmetic::ArithmeticReference::Current {
+            compress_matlab(&mut yp, exponent);
+            let conv = crate::matlab_math::convolve_real(&yp, &kernel, downsampling);
+            let err = if precision == Precision::Double {
+                let c: Vec<Complex64> = conv.iter().map(|&v| Complex64::new(v, 0.0)).collect();
+                crate::css::objective_with_reference(&c, observed, precision, reference).re
+            } else {
+                let r = precision::correlation_single_with_reference(&conv, observed, false, reference);
+                f64::from(1.0f32 - r * r)
+            };
+            (conv, err)
+        } else {
+            compress(&mut yp, exponent);
+            let conv = crate::hrf::convolve(&yp, &kernel, downsampling);
+            let err = match precision {
+                Precision::Double => {
+                    let r = pearson(&conv, observed);
+                    1.0 - r * r
+                }
+                Precision::Single => {
+                    let r = precision::correlation_single_with_reference(&conv, observed, false, reference);
+                    f64::from(1.0f32 - r * r)
+                }
+            };
+            (conv, err)
+        }
+    } else if precision == Precision::Double {
+        let conv = crate::matlab_math::convolve_real(&yp, &kernel, downsampling);
+        let c: Vec<Complex64> = conv.iter().map(|&v| Complex64::new(v, 0.0)).collect();
+        let err = crate::css::objective_with_reference(&c, observed, precision, reference).re;
+        (conv, err)
+    } else {
+        let conv = crate::hrf::convolve(&yp, &kernel, downsampling);
+        let r = precision::correlation_single_with_reference(&conv, observed, false, reference);
+        (conv, f64::from(1.0f32 - r * r))
+    };
+
+    let residual = if yp_conv.len() == observed_unit.len() {
+        centre_unit(&yp_conv).map(|u| {
+            let dot: f64 = u.iter().zip(observed_unit).map(|(a, b)| a * b).sum();
+            observed_unit.iter().zip(&u).map(|(&vi, &ui)| vi - dot * ui).collect()
+        })
+    } else {
+        None
+    };
+    Ok((err, residual))
+}
+
 #[cfg(test)]
 #[allow(clippy::excessive_precision, clippy::approx_constant)]
 mod tests {
