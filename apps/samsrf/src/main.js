@@ -1217,6 +1217,7 @@ async function syncDisplaySurface(preferHemisphere = null, isAborted = null) {
     }
     return { ok: true, spec, error: null };
   } catch (error) {
+    if (isAborted?.()) return { ok: false, spec, error: null };
     shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null };
     updateEmptyState();
     return { ok: true, spec, error: `The surface could not be shown: ${error.message}` };
