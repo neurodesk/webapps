@@ -14,6 +14,52 @@
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE, VOLUME_RENDER_MODE } from "@niivue/niivue";
 import { COLOR_MODE, RENDER_COLORS, REVIEW_STATE } from "../config.js";
 import { extractSubsetData } from "../tractogram/model.js";
+import { cropTrxToSlab } from "../geometry/slab.js";
+
+export const CAMERA_PRESETS = Object.freeze({
+  A: { azimuth: 180, elevation: 0, label: "Anterior" },
+  P: { azimuth: 0, elevation: 0, label: "Posterior" },
+  L: { azimuth: 270, elevation: 0, label: "Left" },
+  R: { azimuth: 90, elevation: 0, label: "Right" },
+  S: { azimuth: 180, elevation: 90, label: "Superior" },
+  I: { azimuth: 180, elevation: -90, label: "Inferior" },
+  iso: { azimuth: 125, elevation: 18, label: "3D Oblique" },
+});
+
+export const RENDER_STYLE = Object.freeze({
+  TUBES: "tubes",
+  MATTE: "matte",
+  LINES: "lines",
+  RIM: "rim",
+});
+
+const VOL_ALPHA_COLORMAP = "ts_vol_alpha";
+
+/**
+ * Map a normalized volume alpha scale `s` in [0, 1] onto NiiVue's 3D raymarcher parameters.
+ *
+ * In 3D Volume (`composite`) mode, NiiVue's `setVolume(..., { opacity })` scales the ray only
+ * AFTER early termination at the outer cortical shell, so lowering `opacity` alone dims the shell
+ * without letting you see inside the brain. Scaling the colormap's per-voxel `A` LUT exponentially
+ * across [3..128] lets rays penetrate through the cortex into deep white matter and ventricles
+ * while keeping 2D orthogonal slices at full brightness (`volumeIsColormapAlphaOn2D === false`).
+ */
+export function computeVolumeAlphaTransfer(alphaScale, mode = "composite") {
+  const num = Number(alphaScale);
+  const s = Math.max(0, Math.min(1, Number.isFinite(num) ? num : 1));
+  if (mode === "off" || s <= 0) {
+    return { s: 0, maxLutAlpha: 0, volumeOpacity: 0, meshXRay: 0 };
+  }
+  if (mode !== "composite") {
+    const meshXRay = s < 0.99 ? Math.max(0, Math.min(0.95, 1 - s)) : 0;
+    return { s, maxLutAlpha: 128, volumeOpacity: s, meshXRay };
+  }
+  const t = s <= 0.2 ? 0 : (s - 0.2) / 0.8;
+  const maxLutAlpha = Math.round(3 * Math.pow(128 / 3, t));
+  const volumeOpacity = s < 0.2 ? s / 0.2 : 1.0;
+  const meshXRay = s < 0.99 ? Math.max(0, Math.min(0.92, Math.pow(1 - s, 1.15))) : 0;
+  return { s, maxLutAlpha, volumeOpacity, meshXRay };
+}
 
 function makeDegenerateTriangleMesh(name, center = [0, 0, 0], color = [1, 1, 1, 1], opacity = 0) {
   const [x, y, z] = center;
@@ -227,7 +273,7 @@ export class TractViewerBridge {
     this.onLocationChange = onLocationChange;
     this.viewer = new NiiVue({
       isDragDropEnabled: false,
-      backgroundColor: [0.06, 0.07, 0.08, 1],
+      backgroundColor: [0, 0, 0, 1],
       crosshairColor: [0.42, 0.65, 0.26, 0.85],
     });
     this.ready = false;
@@ -245,20 +291,32 @@ export class TractViewerBridge {
       fiberRadius: 0.45,
       opacity: 1.0,
       decimation: 1,
+      renderStyle: RENDER_STYLE.TUBES,
       colorMode: COLOR_MODE.LOCAL_DIRECTION,
       scalarKey: "",
       showRejected: false,
       showUncertain: true,
       showEndpoints: false,
       volumeRender3D: "slices",
+      volumeOpacity: 1.0,
       clipEnabled: false,
       clipDepth: 0.0,
       clipAzimuth: 180,
       clipElevation: 0,
+      slabEnabled: false,
+      slabAxis: 2, // 0=Sagittal(X), 1=Coronal(Y), 2=Axial(Z)
+      slabThicknessMm: 10,
+      slabCenterMm: 0,
+      show3DCrosshair: true,
+      showOrientCube: true,
+      lockOrbitToCrosshair: false,
+      layout: "render",
     };
 
     this._lastCenter = [0, 0, 0];
     this._brushVisible = false;
+    this._volApplying = false;
+    this._volApplyPending = false;
   }
 
   async attach() {
@@ -268,7 +326,11 @@ export class TractViewerBridge {
     this.viewer.sliceType = SLICE_TYPE.RENDER;
     this.viewer.showRender = SHOW_RENDER.ALWAYS;
     this.viewer.isLegendVisible = false;
+    this.viewer.isOrientCubeVisible = this.displayOpts.showOrientCube;
+    this.viewer.is3DCrosshairVisible = this.displayOpts.show3DCrosshair;
     this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.SLICES;
+    this.viewer.azimuth = CAMERA_PRESETS.iso.azimuth;
+    this.viewer.elevation = CAMERA_PRESETS.iso.elevation;
     if (this.onLocationChange) {
       this.viewer.createExtensionContext().on("locationChange", (event) => {
         this.onLocationChange(event.detail);
@@ -278,7 +340,17 @@ export class TractViewerBridge {
   }
 
   setLayout(layoutId) {
+    this.displayOpts.layout = layoutId;
     if (!this.ready) return;
+    if (layoutId === "hero3d") {
+      this.viewer.heroSliceType = SLICE_TYPE.RENDER;
+      this.viewer.heroFraction = 0.68;
+      this.viewer.showRender = SHOW_RENDER.ALWAYS;
+      this.viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
+      this.viewer.drawScene();
+      return;
+    }
+    this.viewer.heroFraction = 0;
     const map = {
       render: SLICE_TYPE.RENDER,
       multiplanar: SLICE_TYPE.MULTIPLANAR,
@@ -290,19 +362,138 @@ export class TractViewerBridge {
     this.viewer.drawScene();
   }
 
-  setVolumeRender3D(mode) {
-    this.displayOpts.volumeRender3D = mode;
+  async setCameraPreset(presetKey, { animate = true } = {}) {
     if (!this.ready) return;
-    if (mode === "slices") {
-      this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.SLICES;
-    } else if (mode === "composite") {
-      this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.COMPOSITE;
+    const preset = CAMERA_PRESETS[presetKey];
+    if (!preset) return;
+    if (animate && typeof this.viewer.animateTo === "function") {
+      await this.viewer.animateTo(
+        { azimuth: preset.azimuth, elevation: preset.elevation },
+        { duration: 220 },
+      );
+    } else {
+      this.viewer.azimuth = preset.azimuth;
+      this.viewer.elevation = preset.elevation;
+      this.viewer.drawScene();
     }
-    if (this.viewer.volumes.length > 0) {
-      const targetOpacity = mode === "off" ? 0 : 1;
-      void this.viewer.setVolume(0, { opacity: targetOpacity });
+  }
+
+  resetCamera() {
+    if (!this.ready) return;
+    this.displayOpts.lockOrbitToCrosshair = false;
+    this.viewer.renderPivotMM = null;
+    this.viewer.renderPan = [0, 0];
+    this.viewer.azimuth = CAMERA_PRESETS.iso.azimuth;
+    this.viewer.elevation = CAMERA_PRESETS.iso.elevation;
+    this.viewer.drawScene();
+  }
+
+  setOrbitFocus(locked, mm = null) {
+    this.displayOpts.lockOrbitToCrosshair = Boolean(locked);
+    if (!this.ready) return;
+    if (locked && mm) {
+      this.viewer.renderPivotMM = [mm[0], mm[1], mm[2]];
+      this.viewer.centerRenderOnMM([mm[0], mm[1], mm[2]]);
+    } else {
+      this.viewer.renderPivotMM = null;
     }
     this.viewer.drawScene();
+  }
+
+  set3DHelpers({ show3DCrosshair, showOrientCube } = {}) {
+    if (show3DCrosshair !== undefined) {
+      this.displayOpts.show3DCrosshair = Boolean(show3DCrosshair);
+      if (this.ready) this.viewer.is3DCrosshairVisible = this.displayOpts.show3DCrosshair;
+    }
+    if (showOrientCube !== undefined) {
+      this.displayOpts.showOrientCube = Boolean(showOrientCube);
+      if (this.ready) this.viewer.isOrientCubeVisible = this.displayOpts.showOrientCube;
+    }
+    if (this.ready) this.viewer.drawScene();
+  }
+
+  async _applyVolumeAppearance() {
+    if (!this.ready) return;
+    if (this._volApplying) {
+      this._volApplyPending = true;
+      return;
+    }
+    this._volApplying = true;
+    try {
+      do {
+        this._volApplyPending = false;
+        const mode = this.displayOpts.volumeRender3D;
+        if (mode === "slices") {
+          this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.SLICES;
+        } else if (mode === "mip") {
+          this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.MAXIMUM;
+        } else if (mode === "composite") {
+          this.viewer.volumeRenderMode = VOLUME_RENDER_MODE.COMPOSITE;
+        }
+        const xfer = computeVolumeAlphaTransfer(this.displayOpts.volumeOpacity, mode);
+        if (this.viewer.volumes.length > 0) {
+          let colormap = "gray";
+          if (mode === "composite" && xfer.s > 0 && xfer.maxLutAlpha < 128) {
+            this.viewer.addColormap(VOL_ALPHA_COLORMAP, {
+              R: [0, 255],
+              G: [0, 255],
+              B: [0, 255],
+              A: [0, xfer.maxLutAlpha],
+              I: [0, 255],
+            });
+            colormap = VOL_ALPHA_COLORMAP;
+          }
+          await this.viewer.setVolume(0, { colormap, opacity: xfer.volumeOpacity });
+          this.viewer.meshXRay = xfer.meshXRay;
+        } else {
+          this.viewer.meshXRay = 0;
+        }
+        this.viewer.drawScene();
+      } while (this._volApplyPending);
+    } finally {
+      this._volApplying = false;
+    }
+  }
+
+  setVolumeRender3D(mode) {
+    this.displayOpts.volumeRender3D = mode;
+    return this._applyVolumeAppearance();
+  }
+
+  setVolumeOpacity(opacity) {
+    const clamped = Math.max(0, Math.min(1, Number(opacity)));
+    this.displayOpts.volumeOpacity = Number.isFinite(clamped) ? clamped : 1.0;
+    return this._applyVolumeAppearance();
+  }
+
+  _activeShaderAndGeometry() {
+    const style = this.displayOpts.renderStyle;
+    if (style === RENDER_STYLE.LINES) {
+      return {
+        shaderType: "flat",
+        fiberRadius: Math.min(this.displayOpts.fiberRadius, 0.2),
+        fiberSides: 4,
+      };
+    }
+    if (style === RENDER_STYLE.MATTE) {
+      return {
+        shaderType: "matte",
+        fiberRadius: this.displayOpts.fiberRadius,
+        fiberSides: this.displayOpts.decimation > 1 ? 5 : 6,
+      };
+    }
+    if (style === RENDER_STYLE.RIM) {
+      return {
+        shaderType: "rim",
+        fiberRadius: this.displayOpts.fiberRadius,
+        fiberSides: this.displayOpts.decimation > 1 ? 5 : 6,
+      };
+    }
+    return {
+      shaderType: "phong",
+      fiberRadius: this.displayOpts.fiberRadius,
+      fiberSides: this.displayOpts.decimation > 1 ? 5 : 6,
+    };
   }
 
   setClipPlane({ enabled, depth, azimuth, elevation }) {
@@ -325,22 +516,27 @@ export class TractViewerBridge {
     if (!this.ready) await this.attach();
     if (!volumeEntries.length) {
       await this.viewer.removeAllVolumes();
-      return false;
+      return null;
     }
     const specs = volumeEntries.map((entry, idx) => ({
       url: entry.file,
       name: entry.name,
       colormap: entry.colormap ?? (idx === 0 ? "gray" : "viridis"),
-      opacity: idx === 0 && this.displayOpts.volumeRender3D === "off" ? 0 : (entry.opacity ?? (idx === 0 ? 1 : 0.65)),
+      opacity:
+        idx === 0
+          ? this.displayOpts.volumeRender3D === "off"
+            ? 0
+            : this.displayOpts.volumeOpacity
+          : (entry.opacity ?? 0.65),
     }));
     await this.viewer.loadVolumes(specs);
-    this.setVolumeRender3D(this.displayOpts.volumeRender3D);
+    await this._applyVolumeAppearance();
     if (this.viewer.sliceType === SLICE_TYPE.RENDER) {
-      this.viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-      this.viewer.drawScene();
-      return true;
+      // Switch to Hero 3D + synchronized orthogonal slices layout when an MRI arrives.
+      this.setLayout("hero3d");
+      return "hero3d";
     }
-    return false;
+    return null;
   }
 
   /**
@@ -502,7 +698,7 @@ export class TractViewerBridge {
       for (const [k, v] of Object.entries(dpv)) dpvMeta[k] = computeScalarRange(v);
       for (const [k, v] of Object.entries(dps)) dpsMeta[k] = computeScalarRange(v);
 
-      mainMesh.trx = {
+      let trxObj = {
         vertices: sub.vertices,
         offsets: sub.offsets,
         dpv,
@@ -511,40 +707,66 @@ export class TractViewerBridge {
         dpvMeta,
         dpsMeta,
       };
-      mainMesh.visible = true;
-      mainMesh.opacity = this.displayOpts.opacity;
-
-      const tractOpts = {
-        fiberRadius: this.displayOpts.fiberRadius,
-        fiberSides: this.displayOpts.decimation > 1 ? 5 : 6,
-        decimation: this.displayOpts.decimation,
-        groupColors: null,
-        colorBy: "",
-        colormap: "viridis",
-        calMin: 0,
-        calMax: 0,
-      };
-      const cm = this.displayOpts.colorMode;
-      if (cm === COLOR_MODE.GLOBAL_DIRECTION) {
-        tractOpts.colorBy = "global";
-      } else if (cm === COLOR_MODE.BUNDLE) {
-        const gc = {};
-        for (const b of visibleBundles) gc[b.id] = b.color;
-        tractOpts.groupColors = gc;
-      } else if (cm === COLOR_MODE.REVIEW_STATE) {
-        tractOpts.groupColors = {
-          unreviewed: RENDER_COLORS.unreviewed,
-          accepted: RENDER_COLORS.accepted,
-          uncertain: RENDER_COLORS.uncertain,
+      if (this.displayOpts.slabEnabled) {
+        const cropped = cropTrxToSlab(trxObj, {
+          axis: this.displayOpts.slabAxis,
+          centerMm: this.displayOpts.slabCenterMm,
+          thicknessMm: this.displayOpts.slabThicknessMm,
+        });
+        trxObj = {
+          vertices: cropped.vertices,
+          offsets: cropped.offsets,
+          dpv: cropped.dpv,
+          dps: cropped.dps,
+          groups: cropped.groups,
+          dpvMeta,
+          dpsMeta,
         };
-      } else if (cm === COLOR_MODE.LENGTH && dps.length_mm) {
-        tractOpts.colorBy = "dps:length_mm";
-      } else if (cm === COLOR_MODE.SCALAR && this.displayOpts.scalarKey) {
-        const key = this.displayOpts.scalarKey;
-        if (key.startsWith("dpv:") && dpv[key.slice(4)]) tractOpts.colorBy = key;
-        else if (key.startsWith("dps:") && dps[key.slice(4)]) tractOpts.colorBy = key;
       }
-      await this.viewer.setTractOptions(this.mainMeshIdx, tractOpts);
+
+      const geom = this._activeShaderAndGeometry();
+      if (trxObj.offsets.length <= 1) {
+        mainMesh.trx = emptyTrxAt(this._lastCenter);
+        mainMesh.visible = false;
+        await this.viewer.setTractOptions(this.mainMeshIdx, { groupColors: null });
+      } else {
+        mainMesh.trx = trxObj;
+        mainMesh.visible = true;
+        mainMesh.opacity = this.displayOpts.opacity;
+        mainMesh.shaderType = geom.shaderType;
+
+        const tractOpts = {
+          fiberRadius: geom.fiberRadius,
+          fiberSides: geom.fiberSides,
+          decimation: this.displayOpts.slabEnabled ? 1 : this.displayOpts.decimation,
+          groupColors: null,
+          colorBy: "",
+          colormap: "viridis",
+          calMin: 0,
+          calMax: 0,
+        };
+        const cm = this.displayOpts.colorMode;
+        if (cm === COLOR_MODE.GLOBAL_DIRECTION) {
+          tractOpts.colorBy = "global";
+        } else if (cm === COLOR_MODE.BUNDLE) {
+          const gc = {};
+          for (const b of visibleBundles) gc[b.id] = b.color;
+          tractOpts.groupColors = gc;
+        } else if (cm === COLOR_MODE.REVIEW_STATE) {
+          tractOpts.groupColors = {
+            unreviewed: RENDER_COLORS.unreviewed,
+            accepted: RENDER_COLORS.accepted,
+            uncertain: RENDER_COLORS.uncertain,
+          };
+        } else if (cm === COLOR_MODE.LENGTH && trxObj.dps.length_mm) {
+          tractOpts.colorBy = "dps:length_mm";
+        } else if (cm === COLOR_MODE.SCALAR && this.displayOpts.scalarKey) {
+          const key = this.displayOpts.scalarKey;
+          if (key.startsWith("dpv:") && trxObj.dpv[key.slice(4)]) tractOpts.colorBy = key;
+          else if (key.startsWith("dps:") && trxObj.dps[key.slice(4)]) tractOpts.colorBy = key;
+        }
+        await this.viewer.setTractOptions(this.mainMeshIdx, tractOpts);
+      }
     }
 
     // Update Slot 1 (Rejected streamlines)
@@ -555,7 +777,7 @@ export class TractViewerBridge {
       await this.viewer.setTractOptions(this.rejectedMeshIdx, { groupColors: null });
     } else {
       const subRej = extractSubsetData(tractogram, Uint32Array.from(rejectedIndices));
-      rejMesh.trx = {
+      let rejTrx = {
         vertices: subRej.vertices,
         offsets: subRej.offsets,
         dpv: {},
@@ -564,15 +786,32 @@ export class TractViewerBridge {
         dpvMeta: {},
         dpsMeta: {},
       };
-      rejMesh.visible = true;
-      rejMesh.opacity = 0.28;
-      await this.viewer.setTractOptions(this.rejectedMeshIdx, {
-        fiberRadius: Math.max(0.12, this.displayOpts.fiberRadius * 0.75),
-        decimation: this.displayOpts.decimation,
-        colorBy: "fixed",
-        fixedColor: RENDER_COLORS.rejected,
-        groupColors: null,
-      });
+      if (this.displayOpts.slabEnabled) {
+        const croppedRej = cropTrxToSlab(rejTrx, {
+          axis: this.displayOpts.slabAxis,
+          centerMm: this.displayOpts.slabCenterMm,
+          thicknessMm: this.displayOpts.slabThicknessMm,
+        });
+        rejTrx = { ...rejTrx, vertices: croppedRej.vertices, offsets: croppedRej.offsets };
+      }
+      if (rejTrx.offsets.length <= 1) {
+        rejMesh.visible = false;
+        rejMesh.trx = emptyTrxAt(this._lastCenter);
+        await this.viewer.setTractOptions(this.rejectedMeshIdx, { groupColors: null });
+      } else {
+        const geom = this._activeShaderAndGeometry();
+        rejMesh.trx = rejTrx;
+        rejMesh.visible = true;
+        rejMesh.opacity = 0.28;
+        rejMesh.shaderType = geom.shaderType;
+        await this.viewer.setTractOptions(this.rejectedMeshIdx, {
+          fiberRadius: Math.max(0.12, geom.fiberRadius * 0.75),
+          decimation: this.displayOpts.slabEnabled ? 1 : this.displayOpts.decimation,
+          colorBy: "fixed",
+          fixedColor: RENDER_COLORS.rejected,
+          groupColors: null,
+        });
+      }
     }
 
     // Update Slot 4 (Endpoints overlay when enabled)
@@ -584,9 +823,13 @@ export class TractViewerBridge {
     const selMesh = this.viewer.meshes[this.selectedMeshIdx];
     if (!selMesh) return;
     const sel = tractogram.selection;
+    const states = tractogram.reviewState;
+    const showRejected = this.displayOpts.showRejected;
     const selIndices = [];
     for (let s = 0; s < sel.length; s += 1) {
-      if (sel[s]) selIndices.push(s);
+      if (!sel[s]) continue;
+      if (!showRejected && states[s] === REVIEW_STATE.REJECTED) continue;
+      selIndices.push(s);
     }
     if (selIndices.length === 0) {
       selMesh.visible = false;
@@ -595,7 +838,7 @@ export class TractViewerBridge {
       return;
     }
     const subSel = extractSubsetData(tractogram, Uint32Array.from(selIndices));
-    selMesh.trx = {
+    let selTrx = {
       vertices: subSel.vertices,
       offsets: subSel.offsets,
       dpv: {},
@@ -604,11 +847,28 @@ export class TractViewerBridge {
       dpvMeta: {},
       dpsMeta: {},
     };
+    if (this.displayOpts.slabEnabled) {
+      const croppedSel = cropTrxToSlab(selTrx, {
+        axis: this.displayOpts.slabAxis,
+        centerMm: this.displayOpts.slabCenterMm,
+        thicknessMm: this.displayOpts.slabThicknessMm,
+      });
+      selTrx = { ...selTrx, vertices: croppedSel.vertices, offsets: croppedSel.offsets };
+    }
+    if (selTrx.offsets.length <= 1) {
+      selMesh.visible = false;
+      selMesh.trx = emptyTrxAt(this._lastCenter);
+      await this.viewer.setTractOptions(this.selectedMeshIdx, { groupColors: null });
+      return;
+    }
+    const geom = this._activeShaderAndGeometry();
+    selMesh.trx = selTrx;
     selMesh.visible = true;
     selMesh.opacity = 1.0;
+    selMesh.shaderType = geom.shaderType;
     await this.viewer.setTractOptions(this.selectedMeshIdx, {
-      fiberRadius: Math.max(this.displayOpts.fiberRadius * 1.4, this.displayOpts.fiberRadius + 0.15),
-      fiberSides: 6,
+      fiberRadius: Math.max(geom.fiberRadius * 1.4, geom.fiberRadius + 0.12),
+      fiberSides: geom.fiberSides,
       decimation: 1,
       colorBy: "fixed",
       fixedColor: RENDER_COLORS.selected,

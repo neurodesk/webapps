@@ -49,6 +49,8 @@ import {
   extractSubsetData,
   getSelectedIndices,
   getSubsetIndices,
+  getUnselectedVisibleIndices,
+  invertSelectionMask,
   stripTractExtension,
   summarizeReviewStates,
 } from "./tractogram/model.js";
@@ -76,7 +78,7 @@ import {
   formatAlongTractCsv,
   sampleScalarAlongTract,
 } from "./tractometry/quantify.js";
-import { TractViewerBridge } from "./viewer/niivue-bridge.js";
+import { CAMERA_PRESETS, TractViewerBridge } from "./viewer/niivue-bridge.js";
 import { InteractionOverlay } from "./viewer/overlay-canvas.js";
 import { renderAlongTractProfileSvg, renderLengthHistogramSvg } from "./ui/charts.js";
 
@@ -92,9 +94,38 @@ const workspace = mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
+let slabSyncTimer = null;
+let lastOrbitFocusMM = null;
+
 const bridge = new TractViewerBridge("gl1", {
   onLocationChange: (detail) => {
-    if (detail?.mm) state.crosshairMM = [detail.mm[0], detail.mm[1], detail.mm[2]];
+    if (detail?.mm) {
+      const mm = [detail.mm[0], detail.mm[1], detail.mm[2]];
+      state.crosshairMM = mm;
+      if (bridge.displayOpts.lockOrbitToCrosshair) {
+        const changed =
+          !lastOrbitFocusMM ||
+          Math.abs(mm[0] - lastOrbitFocusMM[0]) > 1e-3 ||
+          Math.abs(mm[1] - lastOrbitFocusMM[1]) > 1e-3 ||
+          Math.abs(mm[2] - lastOrbitFocusMM[2]) > 1e-3;
+        if (changed) {
+          lastOrbitFocusMM = mm;
+          bridge.setOrbitFocus(true, mm);
+        }
+      }
+      if (bridge.displayOpts.slabEnabled && state.tractogram) {
+        const nextCenter = mm[bridge.displayOpts.slabAxis];
+        if (Math.abs(nextCenter - bridge.displayOpts.slabCenterMm) > 0.05) {
+          bridge.displayOpts.slabCenterMm = nextCenter;
+          clearTimeout(slabSyncTimer);
+          slabSyncTimer = setTimeout(() => {
+            if (state.tractogram && bridge.displayOpts.slabEnabled) {
+              void bridge.syncTractogram(state.tractogram, state.metrics);
+            }
+          }, 60);
+        }
+      }
+    }
     if (detail?.string) $("location").textContent = detail.string;
   },
 });
@@ -106,6 +137,7 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: true,
   views: [
+    { id: "hero3d", label: "3D + Slices" },
     { id: "render", label: "3D", active: true },
     { id: "multiplanar", label: "3-Plane" },
     { id: "axial", label: "Axial" },
@@ -277,11 +309,15 @@ function updateControlsAvailability() {
   $("rejectSelBtn").disabled = !hasTract || selCount === 0;
   $("uncertainSelBtn").disabled = !hasTract || selCount === 0;
   $("restoreSelBtn").disabled = !hasTract || selCount === 0;
+  $("invertSelBtn").disabled = !hasTract;
+  $("keepOnlySelBtn").disabled = !hasTract || selCount === 0;
   $("clearSelBtn").disabled = !hasTract || selCount === 0;
   $("restoreAllBtn").disabled = !hasTract || (stats?.rejected ?? 0) === 0;
   $("undoBtn").disabled = !canUndo;
   $("redoBtn").disabled = !canRedo;
 
+  $("quickInvertBtn").disabled = !hasTract;
+  $("quickKeepOnlyBtn").disabled = !hasTract || selCount === 0;
   $("quickAcceptBtn").disabled = !hasTract || selCount === 0;
   $("quickRejectBtn").disabled = !hasTract || selCount === 0;
   $("quickRestoreBtn").disabled = !hasTract || selCount === 0;
@@ -628,11 +664,46 @@ async function applyClassification(indices, newState, meta = {}) {
 }
 
 async function classifySelected(newState, label) {
-  if (!state.tractogram) return;
-  const ids = getSelectedIndices(state.tractogram);
+  const t = state.tractogram;
+  if (!t) return;
+  const ids = getSelectedIndices(t);
   if (!ids.length) return;
+  if (newState === REVIEW_STATE.REJECTED && !bridge.displayOpts.showRejected) {
+    for (let i = 0; i < ids.length; i += 1) t.selection[ids[i]] = 0;
+  }
   const op = await applyClassification(ids, newState, { operation: `classify-${label}`, selectionMode: state.activeTool });
   if (op) status(`Marked ${op.affectedIds.length} streamlines as ${REVIEW_STATE_NAME[newState]}`);
+}
+
+async function invertSelection() {
+  const t = state.tractogram;
+  if (!t) return;
+  const count = invertSelectionMask(t, getVisibilityMask());
+  await bridge.syncTractogram(t, state.metrics, { selectionOnly: true });
+  updateSelectionSummaryUi();
+  status(`Inverted selection (${count.toLocaleString()} visible streamlines selected)`);
+}
+
+async function keepOnlySelected() {
+  const t = state.tractogram;
+  if (!t) return;
+  const selected = getSelectedIndices(t);
+  if (!selected.length) return;
+  const toReject = getUnselectedVisibleIndices(t, getVisibilityMask());
+  if (!toReject.length) {
+    status("All visible streamlines are already selected");
+    return;
+  }
+  t.selection.fill(0);
+  const op = await applyClassification(toReject, REVIEW_STATE.REJECTED, {
+    operation: "keep-only-selected",
+    selectionMode: state.activeTool,
+  });
+  if (op) {
+    status(
+      `Kept ${selected.length.toLocaleString()} selected streamlines (rejected ${op.affectedIds.length.toLocaleString()} others)`,
+    );
+  }
 }
 
 // 7. Data loading pipeline (tractograms, MRI volumes, DICOM, editing history JSON).
@@ -655,6 +726,7 @@ async function commitTractogram(parsed, filename, sha) {
   state.lastScalarResult = null;
   state.brushAnchorMM = [...tract.bounds.center];
   state.crosshairMM = [...tract.bounds.center];
+  bridge.displayOpts.slabCenterMm = tract.bounds.center[bridge.displayOpts.slabAxis];
   state.brushDepthOffsetMm = 0;
   $("brushDepth").value = "0";
 
@@ -717,8 +789,8 @@ async function commitVolumes(volumeFiles, signal) {
     });
   }
   state.volumes = loaded;
-  const switchedToMultiplanar = await bridge.loadVolumes(loaded);
-  if (switchedToMultiplanar) toolbar.setActive("multiplanar");
+  const switchedLayout = await bridge.loadVolumes(loaded);
+  if (switchedLayout) toolbar.setActive(switchedLayout);
   $("emptyState").hidden = true;
   $("volumeInfo").hidden = false;
   $("volumeInfo").textContent = `MRI: ${loaded.map((v) => v.name).join(", ")}`;
@@ -863,6 +935,10 @@ $("colorMode").addEventListener("change", async (e) => {
   $("scalarKeyField").hidden = e.target.value !== COLOR_MODE.SCALAR;
   await bridge.syncTractogram(state.tractogram, state.metrics);
 });
+$("renderStyle").addEventListener("change", async (e) => {
+  bridge.displayOpts.renderStyle = e.target.value;
+  await bridge.syncTractogram(state.tractogram, state.metrics);
+});
 $("scalarKeySelect").addEventListener("change", async (e) => {
   bridge.displayOpts.scalarKey = e.target.value;
   await bridge.syncTractogram(state.tractogram, state.metrics);
@@ -881,7 +957,34 @@ $("decimationSelect").addEventListener("change", async (e) => {
   $("lodNotice").hidden = dec <= 1;
   await bridge.syncTractogram(state.tractogram, state.metrics);
 });
-$("volumeRender3D").addEventListener("change", (e) => bridge.setVolumeRender3D(e.target.value));
+let lastVisibleVolumeMode = "slices";
+$("volumeRender3D").addEventListener("change", (e) => {
+  const mode = e.target.value;
+  if (mode !== "off") {
+    lastVisibleVolumeMode = mode;
+    // When switching to full 3D Volume rendering at 100% alpha, default to translucent 0.35
+    // so internal streamlines immediately shine through the 3D MRI instead of being occluded.
+    if (mode === "composite" && bridge.displayOpts.volumeOpacity >= 0.99) {
+      $("volumeOpacity").value = "0.35";
+      $("volumeOpacityVal").textContent = "0.35";
+      bridge.displayOpts.volumeOpacity = 0.35;
+    } else if (bridge.displayOpts.volumeOpacity <= 0) {
+      $("volumeOpacity").value = "1";
+      $("volumeOpacityVal").textContent = "1.00";
+      bridge.displayOpts.volumeOpacity = 1.0;
+    }
+  }
+  void bridge.setVolumeRender3D(mode);
+});
+$("volumeOpacity").addEventListener("input", (e) => {
+  const val = Math.max(0, Math.min(1, Number(e.target.value) || 0));
+  $("volumeOpacityVal").textContent = val.toFixed(2);
+  if (val > 0 && bridge.displayOpts.volumeRender3D === "off") {
+    bridge.displayOpts.volumeRender3D = lastVisibleVolumeMode;
+    $("volumeRender3D").value = lastVisibleVolumeMode;
+  }
+  void bridge.setVolumeOpacity(val);
+});
 $("showRejected").addEventListener("change", async (e) => {
   bridge.displayOpts.showRejected = e.target.checked;
   await bridge.syncTractogram(state.tractogram, state.metrics);
@@ -890,6 +993,46 @@ $("showEndpoints").addEventListener("change", async (e) => {
   bridge.displayOpts.showEndpoints = e.target.checked;
   await bridge.syncTractogram(state.tractogram, state.metrics);
 });
+
+// 3D camera presets, orbit focus lock, and 3D helpers.
+for (const btn of document.querySelectorAll("[data-camera]")) {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.camera;
+    void bridge.setCameraPreset(key, { animate: true });
+    const preset = CAMERA_PRESETS[key];
+    if (preset) status(`3D Camera: ${preset.label}`);
+  });
+}
+$("resetCameraBtn").onclick = () => {
+  $("lockOrbitCrosshair").checked = false;
+  lastOrbitFocusMM = null;
+  bridge.resetCamera();
+  status("Reset 3D camera");
+};
+$("lockOrbitCrosshair").addEventListener("change", (e) => {
+  lastOrbitFocusMM = e.target.checked ? [...state.crosshairMM] : null;
+  bridge.setOrbitFocus(e.target.checked, state.crosshairMM);
+  status(e.target.checked ? "Locked 3D orbit pivot to crosshair" : "Unlocked 3D orbit pivot");
+});
+$("show3DCrosshair").addEventListener("change", (e) => {
+  bridge.set3DHelpers({ show3DCrosshair: e.target.checked });
+});
+$("showOrientCube").addEventListener("change", (e) => {
+  bridge.set3DHelpers({ showOrientCube: e.target.checked });
+});
+
+// Non-destructive display-only "Crop to slab".
+const syncSlab = async () => {
+  bridge.displayOpts.slabEnabled = $("slabEnabled").checked;
+  bridge.displayOpts.slabAxis = Number.parseInt($("slabAxis").value, 10) || 0;
+  bridge.displayOpts.slabThicknessMm = Math.max(0.5, Math.min(100, Number($("slabThickness").value) || 10));
+  const centerSource = state.crosshairMM ?? state.tractogram?.bounds.center ?? [0, 0, 0];
+  bridge.displayOpts.slabCenterMm = centerSource[bridge.displayOpts.slabAxis];
+  await bridge.syncTractogram(state.tractogram, state.metrics);
+};
+$("slabEnabled").addEventListener("change", () => void syncSlab());
+$("slabAxis").addEventListener("change", () => void syncSlab());
+$("slabThickness").addEventListener("change", () => void syncSlab());
 
 const syncClip = () => {
   $("clipDepthVal").textContent = Number($("clipDepth").value).toFixed(2);
@@ -979,6 +1122,10 @@ $("acceptSelBtn").onclick = () => void classifySelected(REVIEW_STATE.ACCEPTED, "
 $("rejectSelBtn").onclick = () => void classifySelected(REVIEW_STATE.REJECTED, "reject");
 $("uncertainSelBtn").onclick = () => void classifySelected(REVIEW_STATE.UNCERTAIN, "uncertain");
 $("restoreSelBtn").onclick = () => void classifySelected(REVIEW_STATE.UNREVIEWED, "restore");
+$("invertSelBtn").onclick = () => void invertSelection();
+$("keepOnlySelBtn").onclick = () => void keepOnlySelected();
+$("quickInvertBtn").onclick = $("invertSelBtn").onclick;
+$("quickKeepOnlyBtn").onclick = $("keepOnlySelBtn").onclick;
 $("quickAcceptBtn").onclick = $("acceptSelBtn").onclick;
 $("quickRejectBtn").onclick = $("rejectSelBtn").onclick;
 $("quickRestoreBtn").onclick = $("restoreSelBtn").onclick;
@@ -1522,6 +1669,7 @@ window.addEventListener("keydown", (e) => {
     void classifySelected(REVIEW_STATE.REJECTED, "reject");
   } else if (key === "u" && state.tractogram) void classifySelected(REVIEW_STATE.UNCERTAIN, "uncertain");
   else if (key === "e" && state.tractogram) void classifySelected(REVIEW_STATE.UNREVIEWED, "restore");
+  else if (key === "i" && state.tractogram) void invertSelection();
   else if (e.key === "Escape") {
     overlay.setLassoPoints([]);
     lassoDragging = false;
@@ -1589,11 +1737,12 @@ registerViewer(
   createNiivueAdapter(bridge.viewer, {
     tabs: {
       list: () => [
-        { id: "render", label: "3D", active: bridge.viewer.sliceType === SLICE_TYPE.RENDER },
-        { id: "multiplanar", label: "3-Plane", active: bridge.viewer.sliceType === SLICE_TYPE.MULTIPLANAR },
-        { id: "axial", label: "Axial", active: bridge.viewer.sliceType === SLICE_TYPE.AXIAL },
-        { id: "coronal", label: "Coronal", active: bridge.viewer.sliceType === SLICE_TYPE.CORONAL },
-        { id: "sagittal", label: "Sagittal", active: bridge.viewer.sliceType === SLICE_TYPE.SAGITTAL },
+        { id: "hero3d", label: "3D + Slices", active: bridge.displayOpts.layout === "hero3d" },
+        { id: "render", label: "3D", active: bridge.displayOpts.layout === "render" },
+        { id: "multiplanar", label: "3-Plane", active: bridge.displayOpts.layout === "multiplanar" },
+        { id: "axial", label: "Axial", active: bridge.displayOpts.layout === "axial" },
+        { id: "coronal", label: "Coronal", active: bridge.displayOpts.layout === "coronal" },
+        { id: "sagittal", label: "Sagittal", active: bridge.displayOpts.layout === "sagittal" },
       ],
       select: (id) => {
         bridge.setLayout(id);
@@ -1633,6 +1782,8 @@ window.__tractstudio = {
   setEditTool,
   applySelectionUpdate,
   classifySelected,
+  invertSelection,
+  keepOnlySelected,
   doUndo,
   doRedo,
   buildExportArtifacts,

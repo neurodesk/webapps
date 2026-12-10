@@ -243,6 +243,43 @@ export function getSelectedIndices(tractogram) {
   return out;
 }
 
+/**
+ * Invert selection across all currently visible streamlines:
+ * - Visible unselected streamlines become selected (1).
+ * - Previously selected streamlines become unselected (0).
+ * - Non-visible (hidden/rejected) streamlines stay unselected (0) so inverting
+ *   and rejecting never unexpectedly touches hidden bundles.
+ */
+export function invertSelectionMask(tractogram, visibilityMask = null) {
+  const sel = tractogram.selection;
+  const n = tractogram.streamlineCount;
+  let count = 0;
+  for (let s = 0; s < n; s += 1) {
+    if (visibilityMask && !visibilityMask[s]) {
+      sel[s] = 0;
+    } else {
+      sel[s] = sel[s] ? 0 : 1;
+      if (sel[s]) count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Return indices of all visible streamlines that are NOT currently selected.
+ * Used by "Keep only selected" to reject every unselected visible streamline in one reversible step.
+ */
+export function getUnselectedVisibleIndices(tractogram, visibilityMask = null) {
+  const sel = tractogram.selection;
+  const n = tractogram.streamlineCount;
+  const out = [];
+  for (let s = 0; s < n; s += 1) {
+    if (visibilityMask && !visibilityMask[s]) continue;
+    if (!sel[s]) out.push(s);
+  }
+  return Uint32Array.from(out);
+}
+
 export function getSubsetIndices(tractogram, subset = "retained", bundleId = null) {
   const n = tractogram.streamlineCount;
   const states = tractogram.reviewState;

@@ -51,13 +51,22 @@
             <label for="scalarKeySelect">Scalar array</label>
             <select id="scalarKeySelect"></select>
           </div>
+          <div class="nd-field">
+            <label for="renderStyle">3D Render style</label>
+            <select id="renderStyle">
+              <option value="tubes" selected>Pseudotubes (shaded)</option>
+              <option value="matte">Matte tubes</option>
+              <option value="lines">Flat DEC lines</option>
+              <option value="rim">Rim / silhouette</option>
+            </select>
+          </div>
           <div class="nd-row">
             <div class="nd-field">
               <label for="fiberRadius">Radius <small>mm</small></label>
               <input id="fiberRadius" type="number" min="0.05" max="3" step="0.05" value="0.45" />
             </div>
             <div class="nd-field">
-              <label for="tractOpacity">Opacity</label>
+              <label for="tractOpacity">Tract alpha</label>
               <input id="tractOpacity" type="number" min="0.1" max="1" step="0.1" value="1.0" />
             </div>
           </div>
@@ -78,13 +87,59 @@
               <select id="volumeRender3D">
                 <option value="slices" selected>Slices</option>
                 <option value="composite">Volume</option>
+                <option value="mip">MIP</option>
                 <option value="off">Hidden</option>
               </select>
             </div>
           </div>
+          <div class="nd-field">
+            <label for="volumeOpacity">Volume alpha scale <small id="volumeOpacityVal">1.00</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About volume alpha scale">i<span class="nd-info-tooltip">Scales per-voxel 3D MRI opacity in Volume mode so rays pass through the cortex to reveal internal anatomy and streamlines.</span></span>
+            </label>
+            <input id="volumeOpacity" type="range" min="0" max="1" step="0.01" value="1" />
+          </div>
           <p id="lodNotice" class="nd-hint" hidden>Display decimated; selection &amp; export stay full-res.</p>
           <label class="nd-check"><input id="showRejected" type="checkbox" /> Show rejected streamlines</label>
           <label class="nd-check"><input id="showEndpoints" type="checkbox" /> Show streamline endpoints</label>
+          <details class="nd-sidebar-section" id="camera3DSettings" open>
+            <summary class="nd-section-title">3D Camera</summary>
+            <div class="nd-section-content">
+              <div class="ts-cam-grid" role="group" aria-label="Anatomical 3D camera presets">
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="A" title="Anterior view">A</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="P" title="Posterior view">P</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="L" title="Left view">L</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="R" title="Right view">R</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="S" title="Superior view">S</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="I" title="Inferior view">I</button>
+                <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" data-camera="iso" title="3D oblique view">Iso</button>
+                <button id="resetCameraBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" title="Reset 3D camera and pivot">Reset</button>
+              </div>
+              <label class="nd-check"><input id="lockOrbitCrosshair" type="checkbox" /> Lock 3D orbit to crosshair</label>
+              <label class="nd-check"><input id="show3DCrosshair" type="checkbox" checked /> Show 3D crosshair</label>
+              <label class="nd-check"><input id="showOrientCube" type="checkbox" checked /> Show orientation cube</label>
+            </div>
+          </details>
+          <details class="nd-sidebar-section" id="slabSettings">
+            <summary class="nd-section-title">Crop to slab</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="slabEnabled" type="checkbox" /> Crop streamlines to slice slab</label>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="slabAxis">Axis</label>
+                  <select id="slabAxis">
+                    <option value="2" selected>Axial (Z)</option>
+                    <option value="1">Coronal (Y)</option>
+                    <option value="0">Sagittal (X)</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="slabThickness">Thick <small>mm</small></label>
+                  <input id="slabThickness" type="number" min="0.5" max="100" step="1" value="10" />
+                </div>
+              </div>
+              <p class="nd-hint">Display-only slab; selection &amp; export stay full-tract.</p>
+            </div>
+          </details>
           <details class="nd-sidebar-section" id="clipPlaneSettings">
             <summary class="nd-section-title">3D Clipping plane</summary>
             <div class="nd-section-content">
@@ -192,6 +247,10 @@
           <div class="nd-row">
             <button id="uncertainSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Uncertain (U)</button>
             <button id="restoreSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Restore (E)</button>
+          </div>
+          <div class="nd-row">
+            <button id="invertSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Invert selection across visible streamlines (I)">Invert (I)</button>
+            <button id="keepOnlySelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Reject all unselected visible streamlines">Keep only</button>
           </div>
           <div class="nd-row">
             <button id="clearSelBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear sel</button>
@@ -393,7 +452,7 @@
 
     <main id="viewer">
       <!-- Quick edit strip styled by shared .nd-mask-editor vocabulary -->
-      <div class="nd-mask-editor" id="editStrip" aria-label="Streamline editing tools">
+      <div class="nd-mask-editor ts-desktop-only" id="editStrip" aria-label="Streamline editing tools">
         <span class="nd-viewer-label">Tool</span>
         <div class="nd-tool-group" role="group" aria-label="Selection tool">
           <button class="nd-tool-btn active" type="button" data-tool="navigate" aria-pressed="true" title="Orbit &amp; crosshair (1)">Navigate</button>
@@ -401,10 +460,16 @@
           <button class="nd-tool-btn" type="button" data-tool="brush" aria-pressed="false" title="3D spherical brush (3)">Brush</button>
           <button class="nd-tool-btn" type="button" data-tool="lasso" aria-pressed="false" title="2D screen-space lasso (4)">Lasso</button>
         </div>
+        <div class="nd-tool-group" role="group" aria-label="Selection actions">
+          <button id="quickInvertBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Invert selection across visible streamlines (I)">Invert</button>
+          <button id="quickKeepOnlyBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Reject all unselected visible streamlines">Keep only</button>
+        </div>
         <div class="nd-tool-group" role="group" aria-label="Classification actions">
           <button id="quickAcceptBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Accept selected (A)">Accept</button>
           <button id="quickRejectBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Reject selected (R)">Reject</button>
           <button id="quickRestoreBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Restore selected (E)">Restore</button>
+        </div>
+        <div class="nd-tool-group" role="group" aria-label="History actions">
           <button id="quickUndoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
           <button id="quickRedoBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
         </div>
