@@ -9,7 +9,7 @@ age. Live runs only execute on `refs/heads/main` in `neurodesk/webapps`.
 
 | Managed updates | When a draft can open |
 | --- | --- |
-| Dev tooling minors and patches, Playwright and its overrides, pnpm, GitHub Actions minors, patches and digests, desktop Docker digests | Weekly (Thursday window) |
+| Dev tooling minors and patches (including internal quality packages), Playwright and its overrides, pnpm, GitHub Actions minors, patches and digests, desktop Docker digests | Weekly (Thursday window) |
 | pnpm lockfile maintenance, Renovate action and digest-pinned image minors, patches and digests | First Thursday of the month |
 | Majors, pre-1.0 dev tooling minors, shipped npm dependencies, bundled app devDependencies (`geotiff`, `zarrita`, `fast-png`, `fflate`, `ajv`, `electron`) and scientific runtimes | After Dependency Dashboard approval |
 | pnpm overrides other than weekly Playwright updates, dependency-cruiser | After Dependency Dashboard approval |

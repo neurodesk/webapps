@@ -103,7 +103,16 @@
     },
     {
       "matchManagers": ["npm"],
-      "matchFileNames": ["!scripts/quality/package.json", "!packages/dependency-quality/package.json"],
+      "matchFileNames": ["scripts/quality/package.json", "packages/dependency-quality/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchCurrentVersion": "/^0\\./",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "dev tooling (0.x minors)",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["!scripts/quality/package.json", "!packages/dependency-quality/package.json", "!pnpm-lock.yaml"],
       "matchDepTypes": ["dependencies", "optionalDependencies", "peerDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",

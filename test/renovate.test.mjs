@@ -18,13 +18,24 @@ const workflowDocument = parseDocument(workflowText);
 const workflow = workflowDocument.toJS();
 const rules = config.packageRules;
 
-function ruleMatches(rule, { manager, depType, name, updateType, currentVersion = '1.2.3', fileName = 'apps/example/package.json' }) {
+function matchFilePatterns(candidate, patterns) {
+  const positive = patterns.filter((pattern) => !pattern.startsWith('!'));
+  const negative = patterns.filter((pattern) => pattern.startsWith('!')).map((pattern) => pattern.slice(1));
+  if (positive.length > 0 && !positive.some((pattern) => matchesGlob(candidate, pattern))) return false;
+  if (negative.some((pattern) => matchesGlob(candidate, pattern))) return false;
+  return true;
+}
+
+function ruleMatches(rule, {
+  manager, depType, name, updateType, currentVersion = '1.2.3',
+  fileName = 'apps/example/package.json',
+  lockFiles = manager === 'npm' ? ['pnpm-lock.yaml'] : [],
+}) {
   if (rule.matchManagers && !rule.matchManagers.includes(manager)) return false;
   if (rule.matchFileNames) {
-    const positive = rule.matchFileNames.filter((pattern) => !pattern.startsWith('!'));
-    const negative = rule.matchFileNames.filter((pattern) => pattern.startsWith('!')).map((pattern) => pattern.slice(1));
-    if (positive.length > 0 && !positive.some((pattern) => matchesGlob(fileName, pattern))) return false;
-    if (negative.some((pattern) => matchesGlob(fileName, pattern))) return false;
+    // Renovate's FileNamesMatcher matches if either packageFile or any lockFile satisfies matchFileNames.
+    const candidates = [fileName, ...lockFiles];
+    if (!candidates.some((candidate) => matchFilePatterns(candidate, rule.matchFileNames))) return false;
   }
   if (rule.matchDepTypes && !rule.matchDepTypes.includes(depType)) return false;
   if (rule.matchUpdateTypes && !rule.matchUpdateTypes.includes(updateType)) return false;
@@ -163,6 +174,9 @@ test('workspace extensions, patches, bundled devDependencies and overrides retai
     }
     const major = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType: 'major', fileName });
     assert.equal(major.dependencyDashboardApproval, true, `${fileName} ${name} major`);
+    const preOne = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType: 'minor', currentVersion: '0.5.0', fileName });
+    assert.equal(preOne.groupName, 'dev tooling (0.x minors)', `${fileName} ${name} 0.x minor`);
+    assert.equal(preOne.dependencyDashboardApproval, true, `${fileName} ${name} 0.x minor`);
   }
   for (const name of ['dependency-cruiser', '@swc/core']) {
     const result = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType: 'minor', fileName: 'packages/dependency-quality/package.json' });
