@@ -193,11 +193,17 @@ test("in-browser batch discovers multi-session study folders, runs sequentially,
   await expect(page.locator('#batchQueue [data-batch-job="sub-01"]')).toContainText("done");
   await expect(page.locator('#batchQueue [data-batch-job="sub-02"]')).toContainText("done");
 
-  // Click View on sub-02 -> loads sub-02's maps, surface, and time series into the main viewer.
-  await page.locator('#batchQueue [data-batch-job="sub-02"] .nd-view-btn').click();
+  // Click View on sub-02 (using distinct accessible name) -> loads sub-02's maps, surface, and time series.
+  await page.getByRole("button", { name: "View sub-02" }).click();
   await expect(page.locator("#colourLegend")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#location")).toContainText("Polar angle", { timeout: 15_000 });
   await expect(page.locator("#openInspectBtn")).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Download sub-02" })).toBeEnabled();
+
+  // Open Inspect and verify sub-02's time series attached cleanly.
+  await page.locator("#openInspectBtn").click();
+  await expect(page.locator("#inspectReport")).toBeVisible();
+  await expect(page.locator("#inspectReport")).toContainText("Observed vs. predicted time series", { timeout: 15_000 });
 
   // Download combined batch ZIP and verify flat <jobId>/<file> + batch_summary.json layout (no nested ZIPs).
   const [download] = await Promise.all([
@@ -215,13 +221,28 @@ test("in-browser batch discovers multi-session study folders, runs sequentially,
   const summary = JSON.parse(new TextDecoder().decode(entries["batch_summary.json"]));
   expect(summary.counts.completed).toBe(2);
   expect(summary.counts.failed).toBe(0);
+  expect(summary.jobs[0].runConfig?.analysis).toBe("prf");
 
-  // Verify per-job failure isolation: sub-02 has a corrupt GIfTI, sub-01 still succeeds.
+  // Removing sub-01 dynamically updates batch_summary.json on re-download.
+  await page.getByRole("button", { name: "Remove sub-01 from batch" }).click();
+  const [trimmedDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator("#downloadBatchBtn").click(),
+  ]);
+  const trimmedEntries = unzipSync(readFileSync(await trimmedDownload.path()));
+  const trimmedSummary = JSON.parse(new TextDecoder().decode(trimmedEntries["batch_summary.json"]));
+  expect(trimmedSummary.jobs.map((j) => j.id)).toEqual(["sub-02"]);
+  expect(Object.keys(trimmedEntries).some((n) => n.startsWith("sub-01/"))).toBe(false);
+
+  // Verify per-job failure isolation AND no input leak from View into remaining jobs.
+  const v1Label = new TextEncoder().encode("#!ascii label\n2\n0 0 0 0 0\n1 0 0 0 0\n");
   await page.locator("#clearBatchBtn").click();
   await setFolderInput(page, "#batchFolderInput", [
     { relPath: "study2/aps_Bars.mat", bytes: apMat },
     { relPath: "study2/model.json", bytes: new TextEncoder().encode(JSON.stringify(model)), mimeType: "application/json" },
     { relPath: "study2/sub-01/lh_run1.gii", bytes: data.run },
+    { relPath: "study2/sub-01/lh.V1.label", bytes: v1Label },
+    { relPath: "study2/sub-01/lh.inflated", bytes: data.mesh },
     { relPath: "study2/sub-02/lh_run1.gii", bytes: new TextEncoder().encode("not a valid gifti") },
   ]);
   await expect(page.locator("#runBatchBtn")).toHaveText("Run batch (2)");
@@ -229,4 +250,17 @@ test("in-browser batch discovers multi-session study folders, runs sequentially,
   await expect(page.locator("#statusText")).toContainText("Batch finished: 1 succeeded, 1 failed", { timeout: 45_000 });
   await expect(page.locator('#batchQueue [data-batch-job="sub-01"]')).toContainText("done");
   await expect(page.locator('#batchQueue [data-batch-job="sub-02"]')).toContainText("failed");
+
+  // Viewing sub-01 (which has lh.V1.label) must not leak lh.V1.label into sub-02's inputPaths or summary.
+  await page.getByRole("button", { name: "View sub-01" }).click();
+  await expect(page.locator("#location")).toContainText("Polar angle", { timeout: 15_000 });
+  const [isoDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator("#downloadBatchBtn").click(),
+  ]);
+  const isoEntries = unzipSync(readFileSync(await isoDownload.path()));
+  const isoSummary = JSON.parse(new TextDecoder().decode(isoEntries["batch_summary.json"]));
+  const sub02Summary = isoSummary.jobs.find((j) => j.id === "sub-02");
+  expect(sub02Summary.sources?.roi).toBeUndefined();
+  expect(sub02Summary.inputPaths?.roi).toBeUndefined();
 });

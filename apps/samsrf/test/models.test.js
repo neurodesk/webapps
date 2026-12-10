@@ -240,4 +240,13 @@ test("applyMatlabFitSettings patches precision and CSS without resetting grids o
   assert.equal(cfApplied.error, singleUnsupportedReason(cfGauss, "cf"));
   assert.equal(cfApplied.changed, false);
   assert.equal(cfApplied.model, cfGauss);
+
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: "../evil" }), "prf"),
+    /path separators/i,
+  );
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: "foo/bar" }), "prf"),
+    /path separators/i,
+  );
 });

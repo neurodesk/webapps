@@ -207,6 +207,11 @@ export function normalizeScaleEntry(entry, label = "Scale bounds") {
     if (entry.length !== 2) throw new Error(`${label} must be a [min, max] pair.`);
     [rawMin, rawMax] = entry;
   } else if (typeof entry === "object") {
+    for (const key of Object.keys(entry)) {
+      if (key !== "min" && key !== "max") {
+        throw new Error(`${label}: unknown property "${key}" (expected min and/or max).`);
+      }
+    }
     rawMin = entry.min;
     rawMax = entry.max;
   } else {

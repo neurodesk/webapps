@@ -6,7 +6,9 @@ import { emptyInputs } from "../src/inputs.js";
 import {
   createManualBatchJob,
   describeBatchJob,
+  isIgnoredBatchPath,
   isMultiParticipantBatch,
+  jobInputSignature,
   planBatch,
   renameForCombinedSession,
   revalidateBatchJobs,
@@ -208,4 +210,114 @@ test("single participant is not auto-routed as batch, per-job sort errors are is
   // renameForCombinedSession preserves volumetric extension cleanly.
   const volRenamed = renameForCombinedSession(fakeFile("sub-01/ses-01/bold.nii.gz", "nii"), 0, 0);
   assert.equal(volRenamed.name, "s01_r001_bold.nii.gz");
+});
+
+test("review regressions: equal-sized distinct aux files, single-subject subfolders, root-prefixed provenance, runFilter before session inference, and per-file niftiErrors", () => {
+  const model = buildModel("gaussian");
+
+  // 1. Combine-sessions blocks distinct equal-sized per-session apertures unless SHA-256 hashes match.
+  const aps1 = fakeFile("study/sub-01/ses-01/aps_Bars.mat", "AAAA");
+  const aps2 = fakeFile("study/sub-01/ses-02/aps_Bars.mat", "BBBB");
+  const equalSizeFiles = [
+    fakeFile("study/sub-01/ses-01/lh_run1.gii", "r1"),
+    aps1,
+    fakeFile("study/sub-01/ses-02/lh_run1.gii", "r2"),
+    aps2,
+  ];
+  const unhashed = planBatch(equalSizeFiles, { sessionMode: "combine-sessions", analysis: "prf", model });
+  assert.equal(unhashed.jobs[0].status, "blocked");
+  assert.match(unhashed.jobs[0].problems.join(" "), /Sessions differ in apertures/);
+
+  const diffHashes = new Map([[aps1, "hash-a"], [aps2, "hash-b"]]);
+  const hashedDiff = planBatch(equalSizeFiles, { sessionMode: "combine-sessions", analysis: "prf", model, fileHashes: diffHashes });
+  assert.equal(hashedDiff.jobs[0].status, "blocked");
+
+  const sameHashes = new Map([[aps1, "hash-same"], [aps2, "hash-same"]]);
+  const hashedSame = planBatch(equalSizeFiles, { sessionMode: "combine-sessions", analysis: "prf", model, fileHashes: sameHashes });
+  assert.equal(hashedSame.jobs[0].status, "queued");
+  assert.equal(hashedSame.jobs[0].inputs.runs.length, 2);
+
+  // 2. Single-subject folders with lh/rh or run1/run2 subfolders are NOT auto-routed as multi-participant batch.
+  const singleBilateralSubdirs = [
+    fakeFile("X001/aps_Bars.mat", "aps"),
+    fakeFile("X001/lh/lh_run1.gii", "l1"),
+    fakeFile("X001/rh/rh_run1.gii", "r1"),
+  ];
+  assert.equal(isMultiParticipantBatch(singleBilateralSubdirs), false);
+
+  const singleRunSubdirs = [
+    fakeFile("X001/aps_Bars.mat", "aps"),
+    fakeFile("X001/run1/lh_run1.gii", "r1"),
+    fakeFile("X001/run2/lh_run2.gii", "r2"),
+  ];
+  assert.equal(isMultiParticipantBatch(singleRunSubdirs), false);
+
+  // Explicit sub-* participants DO auto-route as batch.
+  const twoExplicitSubs = [
+    fakeFile("study/aps_Bars.mat", "aps"),
+    fakeFile("study/sub-01/lh_run1.gii", "r1"),
+    fakeFile("study/sub-02/lh_run1.gii", "r2"),
+  ];
+  assert.equal(isMultiParticipantBatch(twoExplicitSubs), true);
+
+  // 3. Root-prefixed provenanceResultNamesByDir excludes custom outputs & companion model sidecars.
+  const customOutFiles = [
+    fakeFile("study/aps_Bars.mat", "aps"),
+    fakeFile("study/sub-01/lh_run1.gii", "r1"),
+    fakeFile("study/sub-01/lh_CustomFit_customparam.gii", "out"),
+    fakeFile("study/sub-01/lh_CustomFit_model.json", '{"Name":"CustomFit"}'),
+    fakeFile("study/sub-01/lh_CustomFit_provenance.json", "{}"),
+  ];
+  const provByDir = new Map([
+    ["study/sub-01", new Set(["lh_CustomFit_customparam.gii", "lh_CustomFit_model.json", "lh_CustomFit_provenance.json"])],
+  ]);
+  const customPlan = planBatch(customOutFiles, { analysis: "prf", model, provenanceResultNamesByDir: provByDir });
+  assert.equal(customPlan.jobs.length, 1);
+  assert.equal(customPlan.jobs[0].status, "queued");
+  assert.deepEqual(customPlan.jobs[0].inputs.runs.map((f) => f.name), ["lh_run1.gii"]);
+  assert.equal(customPlan.studyModelFile, null);
+
+  // 4. Non-BIDS 2-day session boundaries stay intact when runFilter removes day-2 runs.
+  const nonBidsTwoDay = [
+    fakeFile("study/P01/day1/lh_task-prf_run1.gii", "r1"),
+    fakeFile("study/P01/day1/aps_Day1.mat", "a1"),
+    fakeFile("study/P01/day2/lh_task-other_run1.gii", "r2"),
+    fakeFile("study/P01/day2/aps_Day2.mat", "a2"),
+  ];
+  const filteredPlan = planBatch(nonBidsTwoDay, { analysis: "prf", model, runFilter: "task-prf" });
+  assert.equal(filteredPlan.jobs.length, 1);
+  assert.equal(filteredPlan.jobs[0].id, "P01_day1");
+  assert.equal(filteredPlan.jobs[0].inputs.apertures?.name, "aps_Day1.mat");
+  assert.equal(filteredPlan.jobs[0].status, "queued");
+
+  // 5. Per-file niftiErrors block only the owning participant while healthy participants stay queued.
+  const badNii = fakeFile("study/sub-02/func/sub-02_bold.nii.gz", "corrupt");
+  const niftiErrPlan = planBatch([
+    fakeFile("study/aps_Bars.mat", "aps"),
+    fakeFile("study/sub-01/lh_run1.gii", "r1"),
+    fakeFile("study/derivatives/corrupt.nii.gz", "ignored"),
+    badNii,
+  ], {
+    analysis: "prf",
+    model,
+    niftiErrors: new Map([[badNii, "sub-02_bold.nii.gz: corrupt header"]]),
+  });
+  assert.equal(isIgnoredBatchPath("study/derivatives/corrupt.nii.gz"), true);
+  assert.equal(isIgnoredBatchPath("study/sourcedata/freesurfer/sub-01/lh.inflated"), false);
+  assert.equal(isIgnoredBatchPath("study/sourcedata/raw/sub-01.nii.gz"), true);
+  assert.equal(niftiErrPlan.jobs.length, 2);
+  assert.equal(niftiErrPlan.jobs[0].id, "sub-01");
+  assert.equal(niftiErrPlan.jobs[0].status, "queued");
+  assert.equal(niftiErrPlan.jobs[1].id, "sub-02");
+  assert.equal(niftiErrPlan.jobs[1].status, "blocked");
+  assert.match(niftiErrPlan.jobs[1].problems.join(" "), /corrupt header/);
+
+  // 6. jobInputSignature is stable for unchanged inputs and changes when inputs change.
+  assert.equal(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[0]));
+  assert.notEqual(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[1]));
+
+  // 7. Model names with path separators block jobs.
+  const badModelPlan = planBatch(twoExplicitSubs, { analysis: "prf", model: { ...model, Name: "../evil" } });
+  assert.equal(badModelPlan.jobs[0].status, "blocked");
+  assert.match(badModelPlan.jobs[0].problems.join(" "), /path separators/i);
 });

@@ -172,18 +172,20 @@
         <div class="nd-section-content">
           <div id="batchFolderField"></div>
           <div class="nd-field" id="batchSessionModeField" hidden>
-            <label for="batchSessionMode">Sessions
-              <span class="nd-info-icon" tabindex="0" aria-label="About multi-session grouping">i<span class="nd-info-tooltip">Run each session separately, or combine runs across sessions per participant when apertures and geometry match.</span></span>
-            </label>
+            <div class="nd-heading-inline">
+              <label for="batchSessionMode">Sessions</label>
+              <span><button type="button" class="nd-info-icon" aria-label="About multi-session grouping">i</button><span class="nd-info-tooltip">Run each session separately, or combine runs across sessions per participant when apertures and geometry match.</span></span>
+            </div>
             <select id="batchSessionMode">
               <option value="per-session">One job per session</option>
               <option value="combine-sessions">Combine sessions per participant</option>
             </select>
           </div>
           <div class="nd-field" id="batchRunFilterField">
-            <label for="batchRunFilter">Run filter <small>optional</small>
-              <span class="nd-info-icon" tabindex="0" aria-label="About the batch run filter">i<span class="nd-info-tooltip">Include only functional runs whose filename or path contains this text (for example, task-prf). Leave blank for all runs.</span></span>
-            </label>
+            <div class="nd-heading-inline">
+              <label for="batchRunFilter">Run filter <small>optional</small></label>
+              <span><button type="button" class="nd-info-icon" aria-label="About the batch run filter">i</button><span class="nd-info-tooltip">Include only functional runs whose filename or path contains this text (for example, task-prf). Leave blank for all runs.</span></span>
+            </div>
             <input id="batchRunFilter" type="text" placeholder="e.g. task-prf" />
           </div>
           <div class="nd-row">

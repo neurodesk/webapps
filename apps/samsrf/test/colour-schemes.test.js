@@ -236,4 +236,12 @@ test("colour_scale bounds persist in localStorage and SamSrf_defaults.json with 
     () => parseColourSchemeFile("bad_proto.json", '{"def_cmap_eccen":"fire","colour_scale":{"constructor":[0,1]}}'),
     /invalid colour_scale key/,
   );
+  assert.throws(
+    () => parseColourSchemeFile("bad_keys.json", JSON.stringify({ def_cmap_eccen: "fire", colour_scale: { eccentricity: { lower: 1, upper: 5 } } })),
+    /unknown property "lower"/,
+  );
+  assert.throws(
+    () => setScaleBounds(state, "eccentricity", { lower: 1, upper: 5 }),
+    /unknown property "lower"/,
+  );
 });

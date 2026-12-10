@@ -1,8 +1,18 @@
 // Sequential batch execution, per-job error isolation, cancellation/resume, streaming ZIP
 // assembly, and optional File System Access folder output sink for SamSrf.
 import { Zip, ZipDeflate, unzipSync, zipSync } from "fflate";
+import { modelFileName, PROVENANCE_FORMAT } from "@neurodesk/samsrf";
+import { isSubjectHrf, isVertexHrf } from "@neurodesk/samsrf/inputs";
 
 export const BATCH_SUMMARY_FILE = "batch_summary.json";
+
+/** Rejects any output filename that contains path separators, null bytes, or traversal segments. */
+export function assertSafeOutputFilename(name) {
+  if (typeof name !== "string" || !name || name === "." || name === ".." || /[\\/\0]/.test(name) || name.startsWith(".")) {
+    throw new Error(`Unsafe output filename "${name}"; remove path separators from model.Name.`);
+  }
+  return name;
+}
 
 /** Structured JSON summary written alongside batch outputs (and inside batch ZIPs). */
 export function buildBatchSummary({
@@ -50,6 +60,7 @@ export function buildBatchSummary({
       seconds: job.seconds ?? null,
       outName: job.outName ?? null,
       error: job.error ?? (job.problems?.length ? job.problems.join("; ") : null),
+      runConfig: job.runConfig ? structuredClone(job.runConfig) : null,
       inputPaths: job.inputPaths ?? {},
       sources: job.sources ?? {},
       renamed: job.renamed ?? [],
@@ -75,6 +86,15 @@ function makeFile(bytes, name) {
   };
 }
 
+function validateOutputFiles(files) {
+  const seen = new Set();
+  for (const file of files) {
+    assertSafeOutputFilename(file.name);
+    if (seen.has(file.name)) throw new Error(`Duplicate output filename "${file.name}".`);
+    seen.add(file.name);
+  }
+}
+
 /**
  * In-memory compressed-per-job sink (works in every browser). Stores one compressed ZIP Blob per
  * finished job and assembles the combined `<jobId>/<file>` + `batch_summary.json` archive
@@ -83,10 +103,11 @@ function makeFile(bytes, name) {
 export function createZipSink() {
   return {
     kind: "zip",
-    async hasCompletedJob() {
-      return false;
+    async inspectSavedJob() {
+      return null;
     },
     async saveJob(job, files) {
+      validateOutputFiles(files);
       const entries = {};
       for (const file of files) {
         entries[file.name] = new Uint8Array(await file.arrayBuffer());
@@ -104,18 +125,79 @@ export function createZipSink() {
       }
       const bytes = new Uint8Array(await job.artifact.blob.arrayBuffer());
       const extracted = unzipSync(bytes);
-      return Object.entries(extracted).map(([name, data]) => makeFile(data, name));
+      const allowed = job.artifact.fileNames ? new Set(job.artifact.fileNames) : null;
+      return Object.entries(extracted)
+        .filter(([name]) => !allowed || allowed.has(name))
+        .map(([name, data]) => makeFile(data, assertSafeOutputFilename(name)));
     },
     async writeSummary() {
-      // Summary is included dynamically when assembling the batch ZIP download.
+      // Summary is generated dynamically from the exported jobs when assembling the batch ZIP.
     },
   };
+}
+
+function normalizeInputRecordList(records) {
+  if (!Array.isArray(records)) return null;
+  return records
+    .map((item) => {
+      if (!item || typeof item !== "object" || typeof item.role !== "string" || typeof item.name !== "string") return null;
+      const bytes = Number.isFinite(item.bytes) ? item.bytes : null;
+      return `${item.role}\0${item.name}\0${bytes ?? ""}`;
+    })
+    .sort();
+}
+
+function sameInputRecords(provInputs, expectedInputs) {
+  const actual = normalizeInputRecordList(provInputs);
+  const expected = normalizeInputRecordList(expectedInputs);
+  if (!actual || !expected || actual.length !== expected.length) return false;
+  return actual.every((item, i) => item !== null && item === expected[i]);
+}
+
+/** Builds the expected `{ role, name, bytes }` provenance input list for a batch job. */
+export function expectedJobInputRecords(jobInputs, analysis, jobModel) {
+  if (!jobInputs) return [];
+  const records = [];
+  const addFile = (role, file) => {
+    if (!file) return;
+    records.push({ role, name: file.name, bytes: Number.isFinite(file.size) ? file.size : null });
+  };
+  for (const run of jobInputs.runs ?? []) addFile("run", run);
+  for (const run of jobInputs.partner?.runs ?? []) addFile("run", run);
+  addFile("roi", jobInputs.roi);
+  if (jobInputs.partner?.runs?.length) addFile("roi", jobInputs.partner?.roi);
+  if (analysis === "cf") {
+    addFile("seed", jobInputs.seed);
+    addFile("template", jobInputs.template);
+    addFile("area", jobInputs.surfaces?.area);
+    if (Number(jobModel?.Smoothing) > 0) addFile("white", jobInputs.surfaces?.white);
+  } else {
+    addFile("apertures", jobInputs.apertures);
+    if (isVertexHrf(jobModel?.Hrf) && jobInputs.vertexHrf) {
+      records.push({
+        role: "vertexHrf",
+        name: jobInputs.vertexHrf.label,
+        bytes: jobInputs.vertexHrf.data?.byteLength ?? null,
+      });
+    } else if (isSubjectHrf(jobModel?.Hrf) && jobInputs.subjectHrf) {
+      addFile("subjectHrf", jobInputs.subjectHrf);
+    }
+    if (analysis === "prf" && (jobInputs.seedSource || jobInputs.seedExtraMaps?.size)) {
+      records.push({
+        role: "seedMap",
+        name: jobInputs.seedSource?.label ?? "seed_fine_fit",
+        bytes: null,
+      });
+    }
+  }
+  return records;
 }
 
 /**
  * File System Access API sink (Chromium desktop). Streams each finished job directly to
  * `<dirHandle>/<jobId>/<file>`, writes `batch_summary.json` after each job, and releases
- * in-memory blobs immediately. Also skips already-saved `<jobId>/*_provenance.json` folders.
+ * in-memory blobs immediately. Resumes safely only when `<jobId>/*_provenance.json` matches
+ * the current analysis/model/options/inputs AND every manifest output file exists.
  */
 export function createFolderSink(rootDirHandle) {
   const wrapSinkError = (action, error) => {
@@ -126,18 +208,83 @@ export function createFolderSink(rootDirHandle) {
   return {
     kind: "directory",
     handle: rootDirHandle,
-    async hasCompletedJob(jobId) {
+    async inspectSavedJob(job, expectedSpec = null) {
       try {
-        const sub = await rootDirHandle.getDirectoryHandle(jobId);
+        const sub = await rootDirHandle.getDirectoryHandle(job.id);
+        const existingFiles = new Map();
+        const provenanceNames = [];
         for await (const [name, entry] of sub.entries()) {
-          if (entry.kind === "file" && /_provenance\.json$/i.test(name)) return true;
+          if (entry.kind !== "file") continue;
+          existingFiles.set(name, entry);
+          if (/_provenance\.json$/i.test(name)) provenanceNames.push(name);
         }
-        return false;
+        for (const provName of provenanceNames) {
+          let prov;
+          try {
+            const file = await existingFiles.get(provName).getFile();
+            prov = JSON.parse(await file.text());
+          } catch {
+            continue;
+          }
+          if (!prov || typeof prov !== "object") continue;
+          if (prov.format !== PROVENANCE_FORMAT) continue;
+          if (typeof prov.prefix !== "string" || !prov.prefix) continue;
+          if (!Array.isArray(prov.outputs) || !prov.outputs.length) continue;
+          if (typeof prov.lossless?.file !== "string" || !prov.lossless.file) continue;
+
+          if (expectedSpec) {
+            if (prov.analysis !== expectedSpec.analysis) continue;
+            if (!expectedSpec.jobModel || JSON.stringify(prov.model) !== JSON.stringify(expectedSpec.jobModel)) continue;
+            const expectedCombine = expectedSpec.average ? "average" : "concatenate";
+            const expectedNormalise = expectedSpec.normalise ? "zscore" : "none";
+            if (prov.options?.combine !== expectedCombine) continue;
+            if (prov.options?.normalise !== expectedNormalise) continue;
+            if (Array.isArray(expectedSpec.inputRecords)) {
+              const maskDerived = (list) => list.map((rec) => (rec?.role === "seedMap" ? { role: rec.role, name: rec.name, bytes: null } : rec));
+              if (!sameInputRecords(maskDerived(Array.isArray(prov.inputs) ? prov.inputs : []), maskDerived(expectedSpec.inputRecords))) {
+                continue;
+              }
+            }
+          }
+
+          const modelName = modelFileName(prov.prefix);
+          const manifestFiles = [...new Set([...prov.outputs, prov.lossless.file, modelName, provName])];
+          let allValidAndPresent = true;
+          for (const fname of manifestFiles) {
+            try {
+              assertSafeOutputFilename(fname);
+            } catch {
+              allValidAndPresent = false;
+              break;
+            }
+            if (!existingFiles.has(fname)) {
+              allValidAndPresent = false;
+              break;
+            }
+          }
+          if (!allValidAndPresent) continue;
+
+          return {
+            dirHandle: sub,
+            fileNames: manifestFiles,
+            outName: prov.prefix,
+            losslessSha256: prov.lossless?.sha256 ?? null,
+            seconds: typeof prov.wallTimeSeconds === "number" ? prov.wallTimeSeconds : null,
+            runConfig: {
+              analysis: prov.analysis ?? expectedSpec?.analysis ?? null,
+              model: prov.model ?? null,
+              normalise: prov.options?.normalise ? prov.options.normalise !== "none" : null,
+              average: prov.options?.combine ? prov.options.combine === "average" : null,
+            },
+          };
+        }
+        return null;
       } catch {
-        return false;
+        return null;
       }
     },
     async saveJob(job, files) {
+      validateOutputFiles(files);
       try {
         const sub = await rootDirHandle.getDirectoryHandle(job.id, { create: true });
         for (const file of files) {
@@ -161,14 +308,17 @@ export function createFolderSink(rootDirHandle) {
       }
     },
     async readJobFiles(job) {
+      const fileNames = job.artifact?.fileNames;
+      if (!Array.isArray(fileNames) || !fileNames.length) {
+        throw new Error(`No validated output manifest available for ${job.id}.`);
+      }
       const sub = job.artifact?.dirHandle ?? await rootDirHandle.getDirectoryHandle(job.id);
       const out = [];
-      for await (const [name, entry] of sub.entries()) {
-        if (entry.kind !== "file") continue;
-        const file = await entry.getFile();
-        out.push(file);
+      for (const name of fileNames) {
+        assertSafeOutputFilename(name);
+        const handle = await sub.getFileHandle(name);
+        out.push(await handle.getFile());
       }
-      if (!out.length) throw new Error(`Output folder for ${job.id} is empty.`);
       return out;
     },
     async writeSummary(summaryText) {
@@ -191,7 +341,7 @@ export function createFolderSink(rootDirHandle) {
 
 /**
  * Incrementally streams a combined `<jobId>/<file>` + `batch_summary.json` ZIP Blob (no nested ZIPs),
- * decompressing one completed job at a time so peak memory stays bounded.
+ * validating every output filename and decompressing one completed job at a time.
  */
 export async function assembleBatchZip(jobs, summaryText, readJobFiles) {
   const chunks = [];
@@ -212,8 +362,10 @@ export async function assembleBatchZip(jobs, summaryText, readJobFiles) {
 
   for (const job of jobs) {
     if (job.status !== "done" && job.status !== "saved") continue;
+    assertSafeOutputFilename(job.id);
     const files = await readJobFiles(job);
     for (const file of files) {
+      assertSafeOutputFilename(file.name);
       const bytes = new Uint8Array(await file.arrayBuffer());
       addEntry(`${job.id}/${file.name}`, bytes);
     }
@@ -230,6 +382,7 @@ export async function assembleBatchZip(jobs, summaryText, readJobFiles) {
  */
 export async function runBatch(jobs, {
   runJob,
+  expectedSpecForJob = null,
   sink = createZipSink(),
   signal = null,
   onProgress = null,
@@ -265,12 +418,29 @@ export async function runBatch(jobs, {
     const job = runnable[idx];
     const indexLabel = `${job.id} (${idx + 1} of ${total})`;
 
-    // Resume-safe skip if destination directory already holds a completed job provenance file.
-    if (await sink.hasCompletedJob(job.id)) {
+    // Resume-safe skip ONLY when existing destination provenance matches analysis/model/options/inputs
+    // AND every manifest output file is present.
+    const expectedSpec = expectedSpecForJob
+      ? expectedSpecForJob(job)
+      : {
+        analysis: summaryMeta.analysis,
+        jobModel: summaryMeta.model,
+        normalise: summaryMeta.normalise,
+        average: summaryMeta.average,
+        inputRecords: expectedJobInputRecords(job.inputs, summaryMeta.analysis, summaryMeta.model),
+      };
+    const verifiedSaved = await sink.inspectSavedJob?.(job, expectedSpec);
+    if (verifiedSaved) {
       job.status = "saved";
+      job.artifact = { kind: "directory", dirHandle: verifiedSaved.dirHandle, fileNames: verifiedSaved.fileNames };
+      job.outName = verifiedSaved.outName;
+      job.outputs = [...verifiedSaved.fileNames];
+      job.losslessSha256 = verifiedSaved.losslessSha256;
+      job.seconds = verifiedSaved.seconds;
+      job.runConfig = verifiedSaved.runConfig;
       job.error = null;
       completedInRun += 1;
-      onLog?.(`Batch: skipped ${job.id} (already saved in destination folder)`, "info");
+      onLog?.(`Batch: skipped ${job.id} (verified existing outputs in destination folder)`, "info");
       onJob?.(job);
       onProgress?.(completedInRun / Math.max(1, total), `${indexLabel} · already saved`);
       continue;
@@ -281,6 +451,7 @@ export async function runBatch(jobs, {
     onJob?.(job);
     onProgress?.(completedInRun / Math.max(1, total), `${indexLabel} · starting…`);
 
+    let jobSucceeded = false;
     try {
       const result = await runJob(job, {
         signal,
@@ -304,11 +475,17 @@ export async function runBatch(jobs, {
       job.outName = result.outName ?? null;
       job.outputs = result.files.map((file) => file.name);
       job.losslessSha256 = result.lossless?.sha256 ?? null;
+      job.runConfig = {
+        analysis: summaryMeta.analysis ?? null,
+        model: result.model ? structuredClone(result.model) : (summaryMeta.model ? structuredClone(summaryMeta.model) : null),
+        normalise: Boolean(summaryMeta.normalise),
+        average: Boolean(summaryMeta.average),
+      };
       job.error = null;
       completedInRun += 1;
+      jobSucceeded = true;
       onJob?.(job);
       onProgress?.(completedInRun / Math.max(1, total), `${indexLabel} · ${saved.status}`);
-      await persistSummary(false);
     } catch (error) {
       if (error?.name === "AbortError" || signal?.aborted) {
         job.status = "cancelled";
@@ -327,8 +504,23 @@ export async function runBatch(jobs, {
       }
       completedInRun += 1;
       onProgress?.(completedInRun / Math.max(1, total), `${indexLabel} · failed`);
-      await persistSummary(false).catch(() => {});
     }
+
+    // Reconcile cancellation if the user cancelled during the final save write (preserving saved artifact).
+    if (jobSucceeded && signal?.aborted) {
+      cancelled = true;
+    }
+
+    // Persist summary outside the job try/catch so a summary write failure never marks an already-saved job failed.
+    try {
+      await persistSummary(cancelled);
+    } catch (summaryErr) {
+      if (summaryErr?.fatalSinkError) {
+        fatalError = summaryErr;
+        break;
+      }
+    }
+    if (cancelled) break;
   }
 
   let finalSummary = null;

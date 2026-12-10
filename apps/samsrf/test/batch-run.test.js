@@ -4,10 +4,13 @@ import { unzipSync } from "fflate";
 import {
   BATCH_SUMMARY_FILE,
   assembleBatchZip,
+  assertSafeOutputFilename,
   createFolderSink,
   createZipSink,
+  expectedJobInputRecords,
   runBatch,
 } from "../src/batch-run.js";
+import { PROVENANCE_FORMAT } from "@neurodesk/samsrf";
 
 function makeFakeJob(id, status = "queued") {
   return {
@@ -188,34 +191,99 @@ test("runBatch cancels cleanly and resumes remaining jobs without rerunning comp
   assert.deepEqual(jobs.map((j) => j.status), ["done", "done", "done"]);
 });
 
-test("createFolderSink writes per-job directories, skips already-saved jobs on resume, reads back for View, and pauses on write failure", async () => {
+test("createFolderSink writes per-job directories, verifies full provenance + manifest before skipping, ignores stray files, and pauses on write failure", async () => {
   const dir = createMockDirectoryHandle();
-  // Pre-seed sub-01 as already saved from an earlier run.
-  const preSub = await dir.getDirectoryHandle("sub-01", { create: true });
-  const preHandle = await preSub.getFileHandle("lh_pRF_provenance.json", { create: true });
-  const preW = await preHandle.createWritable();
-  await preW.write(new TextEncoder().encode("{}"));
-  await preW.close();
+  const runFile1 = new File([new TextEncoder().encode("run1")], "lh_run1.gii");
+  const apsFile = new File([new TextEncoder().encode("aps")], "aps_Bars.mat");
+  const model = { Name: "pRF", TR: 1 };
+
+  const writeToSub = async (sub, name, content) => {
+    const h = await sub.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(typeof content === "string" ? new TextEncoder().encode(content) : content);
+    await w.close();
+  };
+
+  // Pre-seed sub-01 with a COMPLETE, matching provenance + full manifest + a stray unrelated file.
+  const preSub1 = await dir.getDirectoryHandle("sub-01", { create: true });
+  const validProv = {
+    format: PROVENANCE_FORMAT,
+    analysis: "prf",
+    prefix: "lh_pRF",
+    model,
+    options: { combine: "average", normalise: "zscore" },
+    inputs: [
+      { role: "run", name: "lh_run1.gii", bytes: 4 },
+      { role: "apertures", name: "aps_Bars.mat", bytes: 3 },
+    ],
+    outputs: ["lh_pRF_r^2.gii"],
+    lossless: { file: "lh_pRF_lossless.srf64", sha256: "sha-sub01" },
+    wallTimeSeconds: 1.5,
+  };
+  await writeToSub(preSub1, "lh_pRF_provenance.json", JSON.stringify(validProv));
+  await writeToSub(preSub1, "lh_pRF_r^2.gii", "map-sub-01");
+  await writeToSub(preSub1, "lh_pRF_lossless.srf64", "lossless-sub-01");
+  await writeToSub(preSub1, "lh_pRF_model.json", JSON.stringify(model));
+  await writeToSub(preSub1, "stray_notes.txt", "unrelated file must not be read or exported");
+
+  // Pre-seed sub-02 with an EMPTY/forged provenance and zero maps — MUST NOT be skipped!
+  const preSub2 = await dir.getDirectoryHandle("sub-02", { create: true });
+  await writeToSub(preSub2, "lh_pRF_provenance.json", "{}");
+
+  // Pre-seed sub-03 with a MISMATCHED model provenance — MUST NOT be skipped!
+  const preSub3 = await dir.getDirectoryHandle("sub-03", { create: true });
+  await writeToSub(preSub3, "lh_pRF_provenance.json", JSON.stringify({ ...validProv, model: { Name: "OtherModel", TR: 2 } }));
+  await writeToSub(preSub3, "lh_pRF_r^2.gii", "stale");
+  await writeToSub(preSub3, "lh_pRF_lossless.srf64", "stale");
+  await writeToSub(preSub3, "lh_pRF_model.json", "{}");
 
   const sink = createFolderSink(dir);
   const jobs = [makeFakeJob("sub-01"), makeFakeJob("sub-02"), makeFakeJob("sub-03")];
+  for (const job of jobs) {
+    job.inputs = { runs: [runFile1], apertures: apsFile, partner: { runs: [] }, surfaces: {} };
+  }
   const ran = [];
 
   const outcome = await runBatch(jobs, {
     sink,
+    summaryMeta: { analysis: "prf", model, normalise: true, average: true },
+    expectedSpecForJob: (job) => ({
+      analysis: "prf",
+      jobModel: model,
+      normalise: true,
+      average: true,
+      inputRecords: expectedJobInputRecords(job.inputs, "prf", model),
+    }),
     runJob: async (job) => {
       ran.push(job.id);
-      return { files: fakeOutputFiles(job.id), seconds: 2.0, outName: "lh_pRF", lossless: { sha256: "abc" } };
+      return { files: fakeOutputFiles(job.id), seconds: 2.0, outName: "lh_pRF", lossless: { sha256: "abc" }, model };
     },
   });
 
   assert.equal(outcome.fatalError, null);
-  assert.deepEqual(ran, ["sub-02", "sub-03"], "sub-01 skipped because provenance already exists");
+  assert.deepEqual(ran, ["sub-02", "sub-03"], "only sub-01 with full matching provenance + manifest is skipped");
   assert.deepEqual(jobs.map((j) => j.status), ["saved", "saved", "saved"]);
+  assert.equal(jobs[0].artifact?.kind, "directory");
+  assert.deepEqual(jobs[0].artifact.fileNames.sort(), [
+    "lh_pRF_lossless.srf64",
+    "lh_pRF_model.json",
+    "lh_pRF_provenance.json",
+    "lh_pRF_r^2.gii",
+  ]);
   assert.ok(dir._files.has(BATCH_SUMMARY_FILE));
   assert.equal(jobs[1].artifact.kind, "directory");
   assert.equal(jobs[1].artifact.blob, undefined, "no in-memory zip retained when saved to folder");
 
+  // readJobFiles for skipped sub-01 reads ONLY manifest files, ignoring stray_notes.txt.
+  const readSkipped = await sink.readJobFiles(jobs[0]);
+  assert.deepEqual(readSkipped.map((f) => f.name).sort(), [
+    "lh_pRF_lossless.srf64",
+    "lh_pRF_model.json",
+    "lh_pRF_provenance.json",
+    "lh_pRF_r^2.gii",
+  ]);
+
+  // readJobFiles for newly saved sub-02 also reads ONLY its saved manifest files.
   const readBack = await sink.readJobFiles(jobs[1]);
   assert.deepEqual(readBack.map((f) => f.name).sort(), ["lh_pRF_provenance.json", "lh_pRF_r^2.gii"]);
 
@@ -229,4 +297,60 @@ test("createFolderSink writes per-job directories, skips already-saved jobs on r
   assert.ok(failedWrite.fatalError);
   assert.equal(moreJobs[0].status, "failed");
   assert.equal(moreJobs[1].status, "queued", "sub-05 left queued after fatal disk/permission error");
+});
+
+test("output filename safety, summary write isolation, and abort during final save", async () => {
+  // 1. Unsafe output filenames are rejected by both sinks and ZIP assembly.
+  assert.throws(() => assertSafeOutputFilename("../evil.gii"), /Unsafe output filename/);
+  assert.throws(() => assertSafeOutputFilename("lh_foo/bar_r^2.gii"), /Unsafe output filename/);
+  assert.throws(() => assertSafeOutputFilename(".hidden"), /Unsafe output filename/);
+
+  const zipSink = createZipSink();
+  const unsafeFile = new File([new TextEncoder().encode("x")], "lh_foo/bar_r^2.gii");
+  await assert.rejects(() => zipSink.saveJob(makeFakeJob("sub-01"), [unsafeFile]), /Unsafe output filename/);
+
+  const dir = createMockDirectoryHandle();
+  const folderSink = createFolderSink(dir);
+  await assert.rejects(() => folderSink.saveJob(makeFakeJob("sub-01"), [unsafeFile]), /Unsafe output filename/);
+
+  // 2. Summary write failure does NOT mark an already-saved job as failed.
+  const customSink = {
+    ...createZipSink(),
+    async writeSummary() {
+      const err = new Error("Summary write denied");
+      err.fatalSinkError = true;
+      throw err;
+    },
+  };
+  const j1 = makeFakeJob("sub-01");
+  const j2 = makeFakeJob("sub-02");
+  const summaryFail = await runBatch([j1, j2], {
+    sink: customSink,
+    runJob: async (job) => ({ files: fakeOutputFiles(job.id), seconds: 1, outName: "lh_pRF", lossless: { sha256: null } }),
+  });
+  assert.ok(summaryFail.fatalError);
+  assert.equal(j1.status, "done", "saved job remains done even when batch_summary.json write fails");
+  assert.equal(j2.status, "queued", "subsequent job paused on fatal summary write error");
+
+  // 3. Abort fired during final job's saveJob preserves saved artifact AND sets cancelled: true.
+  const controller = new AbortController();
+  const abortingSink = {
+    kind: "zip",
+    async inspectSavedJob() { return null; },
+    async saveJob(job, files) {
+      controller.abort();
+      return createZipSink().saveJob(job, files);
+    },
+    async writeSummary() {},
+  };
+  const jOnly = makeFakeJob("sub-01");
+  const abortOut = await runBatch([jOnly], {
+    sink: abortingSink,
+    signal: controller.signal,
+    runJob: async (job) => ({ files: fakeOutputFiles(job.id), seconds: 1, outName: "lh_pRF", lossless: { sha256: null } }),
+  });
+  assert.equal(jOnly.status, "done");
+  assert.ok(jOnly.artifact?.blob);
+  assert.equal(abortOut.cancelled, true);
+  assert.equal(abortOut.summary.cancelled, true);
 });

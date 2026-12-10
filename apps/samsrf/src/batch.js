@@ -5,8 +5,9 @@ import { hemisphereStem, pairHemisphereRuns } from "@neurodesk/samsrf/bilateral"
 import { classifyFile, emptyInputs, hasBilateralRuns, inputSpace, missingInputs, sortFiles } from "./inputs.js";
 
 const TRANSPARENT_DIRS = new Set([
-  "func", "anat", "surf", "label", "mri", "fmap", "stim",
-  "roi", "rois", "apertures", "data", "runs", "sourcedata", "freesurfer",
+  "func", "anat", "surf", "label", "mri", "fmap", "stim", "stimuli",
+  "roi", "rois", "apertures", "data", "runs", "freesurfer",
+  "lh", "rh", "left", "right", "code", "models",
 ]);
 
 const BIDS_METADATA_FILES = new Set([
@@ -28,6 +29,7 @@ const SUB_SEGMENT = /^sub-[A-Za-z0-9_-]+$/i;
 const SES_SEGMENT = /^ses-[A-Za-z0-9_-]+$/i;
 const SUB_ENTITY = /(?:^|_)sub-([A-Za-z0-9]+)(?=_|\.)/i;
 const SES_ENTITY = /(?:^|_)ses-([A-Za-z0-9]+)(?=_|\.)/i;
+const RUN_DIR_SEGMENT = /^run[-_]?\d*$/i;
 
 /** Relative path of a browser File or synthetic test File, normalized to forward slashes. */
 export function relativePathOf(file) {
@@ -50,16 +52,17 @@ export function sanitizeJobId(raw, existing = new Set()) {
 }
 
 function stripCommonRoot(entries) {
-  if (!entries.length) return { entries, root: null };
+  if (!entries.length) return { entries, root: null, strippedRoot: null };
   const split = entries.map((entry) => entry.path.split("/").filter(Boolean));
-  if (split.some((parts) => parts.length < 2)) return { entries, root: null };
+  if (split.some((parts) => parts.length < 2)) return { entries, root: null, strippedRoot: null };
   const first = split[0][0];
-  if (!split.every((parts) => parts[0] === first)) return { entries, root: null };
+  if (!split.every((parts) => parts[0] === first)) return { entries, root: null, strippedRoot: null };
   // Never strip a leading sub-* directory: dropping a single participant folder (e.g. sub-01/ses-01/...)
   // must keep sub-01 as the participant rather than promoting ses-* folders to participants.
-  if (SUB_SEGMENT.test(first)) return { entries, root: first };
+  if (SUB_SEGMENT.test(first)) return { entries, root: first, strippedRoot: null };
   return {
     root: first,
+    strippedRoot: first,
     entries: entries.map((entry, idx) => ({ ...entry, path: split[idx].slice(1).join("/") })),
   };
 }
@@ -74,23 +77,51 @@ function baseOf(relPath) {
   return idx >= 0 ? relPath.slice(idx + 1) : relPath;
 }
 
-function isIgnoredSystemPath(relPath) {
-  const parts = relPath.split("/").filter(Boolean);
+/**
+ * Whether a relative path belongs to system/metadata/derivatives/non-input BIDS files that
+ * batch discovery (and NIfTI header pre-sniffing) should skip before inspecting contents.
+ */
+export function isIgnoredBatchPath(relPath) {
+  const parts = String(relPath ?? "").replace(/\\/g, "/").split("/").filter(Boolean);
   if (!parts.length) return true;
   if (parts.some((seg) => seg.startsWith(".") || seg === "__MACOSX")) return true;
-  if (parts.slice(0, -1).some((seg) => seg.toLowerCase() === "derivatives")) return true;
+  const dirs = parts.slice(0, -1).map((seg) => seg.toLowerCase());
+  if (dirs.includes("derivatives")) return true;
+  const sourcedataIdx = dirs.indexOf("sourcedata");
+  if (sourcedataIdx >= 0 && dirs[sourcedataIdx + 1] !== "freesurfer") return true;
   const lowerBase = parts[parts.length - 1].toLowerCase();
   if (BIDS_METADATA_FILES.has(lowerBase)) return true;
   if (BIDS_SIDECAR_OR_NON_INPUT.test(lowerBase)) return true;
   return false;
 }
 
-function batchCandidateTarget(entry, { niftiInfo, modelFiles, provenanceResultNamesByDir }) {
+function normalizeProvenanceMap(provenanceResultNamesByDir, strippedRoot) {
+  if (!provenanceResultNamesByDir) return null;
+  const out = new Map();
+  const prefix = strippedRoot ? `${strippedRoot}/` : null;
+  for (const [rawDir, names] of provenanceResultNamesByDir.entries()) {
+    const clean = String(rawDir ?? "").replace(/\\/g, "/").replace(/^\.?\//, "").replace(/^\/+/, "");
+    const stripped = prefix && clean === strippedRoot
+      ? ""
+      : prefix && clean.startsWith(prefix)
+        ? clean.slice(prefix.length)
+        : clean;
+    for (const key of new Set([clean, stripped])) {
+      if (!out.has(key)) out.set(key, new Set());
+      const set = out.get(key);
+      for (const name of names) set.add(name);
+    }
+  }
+  return out;
+}
+
+function batchCandidateTarget(entry, { niftiInfo, niftiErrors, modelFiles, provenanceResultNamesByDir }) {
   const relPath = entry.path;
-  if (isIgnoredSystemPath(relPath)) return null;
+  if (isIgnoredBatchPath(relPath)) return null;
   const base = baseOf(relPath);
   const dir = dirOf(relPath);
   if (provenanceResultNamesByDir?.get(dir)?.has(base)) return null;
+  if (niftiErrors?.has(entry.file)) return { slot: "niftiError" };
   const meta = niftiInfo?.get(entry.file) ?? null;
   const target = classifyFile(relPath, meta);
   if (!target || target.slot === "results") return null;
@@ -108,7 +139,13 @@ function detectParticipant(parts, base) {
   }
   const ent = SUB_ENTITY.exec(base);
   if (ent) return { participant: `sub-${ent[1]}`, participantIndex: -1, explicit: true };
-  if (dirs.length >= 1 && !TRANSPARENT_DIRS.has(dirs[0].toLowerCase()) && !SES_SEGMENT.test(dirs[0])) {
+  if (
+    dirs.length >= 1
+    && !TRANSPARENT_DIRS.has(dirs[0].toLowerCase())
+    && !SES_SEGMENT.test(dirs[0])
+    && !RUN_DIR_SEGMENT.test(dirs[0])
+    && dirs[0].toLowerCase() !== "sourcedata"
+  ) {
     return { participant: dirs[0], participantIndex: 0, explicit: false };
   }
   return { participant: null, participantIndex: -1, explicit: false };
@@ -130,7 +167,7 @@ function detectImplicitSessionCandidate(parts, participantIndex) {
   for (let i = start; i < dirs.length; i += 1) {
     const seg = dirs[i];
     if (SUB_SEGMENT.test(seg) || SES_SEGMENT.test(seg)) continue;
-    if (TRANSPARENT_DIRS.has(seg.toLowerCase())) continue;
+    if (TRANSPARENT_DIRS.has(seg.toLowerCase()) || RUN_DIR_SEGMENT.test(seg) || seg.toLowerCase() === "sourcedata") continue;
     return seg;
   }
   return null;
@@ -142,17 +179,25 @@ function matchesRunFilter(entry, filterText) {
   return entry.path.toLowerCase().includes(needle) || entry.file.name.toLowerCase().includes(needle);
 }
 
-function sameFileContentHint(a, b) {
+/**
+ * Verifies two resolved session auxiliary files represent the exact same content before
+ * combining sessions: accepts identical File references or matching pre-computed SHA-256 hashes,
+ * and fails closed for distinct File objects without matching hashes.
+ */
+function sameFileContent(a, b, fileHashes) {
   if (!a || !b) return a === b;
   if (a === b) return true;
-  return a.name === b.name && a.size === b.size;
+  if (fileHashes?.has(a) && fileHashes?.has(b)) {
+    return fileHashes.get(a) === fileHashes.get(b);
+  }
+  return false;
 }
 
-function sameRoleMap(mapA, mapB) {
+function sameRoleMap(mapA, mapB, fileHashes) {
   const keysA = Object.keys(mapA ?? {}).sort();
   const keysB = Object.keys(mapB ?? {}).sort();
   if (keysA.length !== keysB.length) return false;
-  return keysA.every((key, i) => key === keysB[i] && sameFileContentHint(mapA[key], mapB[key]));
+  return keysA.every((key, i) => key === keysB[i] && sameFileContent(mapA[key], mapB[key], fileHashes));
 }
 
 /**
@@ -204,9 +249,10 @@ function cloneInputsSnapshot(src) {
 }
 
 function sortTierEntries(entries, niftiInfo) {
-  if (!entries.length) return { filled: {}, error: null };
+  const validEntries = entries.filter((entry) => entry.target?.slot !== "niftiError");
+  if (!validEntries.length) return { filled: {}, error: null };
   try {
-    const { filled } = sortFiles(entries.map((entry) => entry.file), { niftiInfo });
+    const { filled } = sortFiles(validEntries.map((entry) => entry.file), { niftiInfo });
     return { filled, error: null };
   } catch (error) {
     return { filled: {}, error: error.message };
@@ -214,7 +260,6 @@ function sortTierEntries(entries, niftiInfo) {
 }
 
 function overlayTieredInputs(tiers, dataInputs) {
-  // tiers ordered highest-priority first: e.g. [session, participant, study]
   const resolved = emptyInputs();
   const sources = {};
   const inputPaths = {};
@@ -224,7 +269,6 @@ function overlayTieredInputs(tiers, dataInputs) {
   }
   const pathOf = (file) => pathByFile.get(file) ?? file?.name ?? null;
 
-  // Runs come exclusively from the owning job tier (session or participant), never study or Data.
   const runTier = tiers.find((tier) => tier.filled.runs?.length);
   if (runTier) {
     resolved.runs = [...runTier.filled.runs];
@@ -236,7 +280,6 @@ function overlayTieredInputs(tiers, dataInputs) {
     ].filter(Boolean);
   }
 
-  // Single-file slots: apertures, template, seed, subjectHrf
   for (const slot of ["apertures", "template", "seed", "subjectHrf"]) {
     let picked = null;
     for (const tier of tiers) {
@@ -255,7 +298,6 @@ function overlayTieredInputs(tiers, dataInputs) {
     }
   }
 
-  // ROI (+ paired partner ROI from the exact same tier)
   let roiPicked = null;
   for (const tier of tiers) {
     if (tier.filled.roi) {
@@ -277,7 +319,6 @@ function overlayTieredInputs(tiers, dataInputs) {
     inputPaths.roi = [pathOf(roiPicked.roi), roiPicked.partnerRoi ? pathOf(roiPicked.partnerRoi) : null].filter(Boolean);
   }
 
-  // Surfaces per role (+ paired partner surface from the same tier)
   const roles = new Set();
   for (const tier of tiers) {
     for (const role of Object.keys(tier.filled.surfaces ?? {})) roles.add(role);
@@ -325,10 +366,12 @@ function normalizeInputEntries(files) {
 
 /**
  * Discovers participants, sessions, and shared files from a dropped or picked study folder.
- * Returns `{ jobs, ignored, hasSessions, participantCount, studyModelFile, studySchemeFile, root }`.
+ * Returns `{ jobs, ignored, hasSessions, participantCount, explicitParticipantCount, studyModelFile, studySchemeFile, root }`.
  */
 export function planBatch(files, {
   niftiInfo = null,
+  niftiErrors = null,
+  fileHashes = null,
   modelFiles = null,
   provenanceResultNamesByDir = null,
   sessionMode = "per-session",
@@ -338,46 +381,46 @@ export function planBatch(files, {
   model = null,
 } = {}) {
   const rawEntries = normalizeInputEntries(files);
-  const { entries: stripped, root } = stripCommonRoot(rawEntries);
+  const { entries: stripped, root, strippedRoot } = stripCommonRoot(rawEntries);
+  const provByDir = normalizeProvenanceMap(provenanceResultNamesByDir, strippedRoot);
   const ignored = [];
-  const candidates = [];
+  const allCandidates = [];
 
   for (const entry of stripped) {
-    const target = batchCandidateTarget(entry, { niftiInfo, modelFiles, provenanceResultNamesByDir });
+    const target = batchCandidateTarget(entry, { niftiInfo, niftiErrors, modelFiles, provenanceResultNamesByDir: provByDir });
     if (!target) {
-      ignored.push(entry.path);
-      continue;
-    }
-    if (target.slot === "runs" && !matchesRunFilter(entry, runFilter)) {
       ignored.push(entry.path);
       continue;
     }
     const parts = entry.path.split("/").filter(Boolean);
     const base = parts[parts.length - 1];
-    const { participant, participantIndex } = detectParticipant(parts, base);
+    const { participant, participantIndex, explicit } = detectParticipant(parts, base);
     const explicitSession = participant ? detectExplicitSession(parts, base) : null;
     const implicitSession = participant && !explicitSession
       ? detectImplicitSessionCandidate(parts, participantIndex)
       : null;
-    candidates.push({
+    allCandidates.push({
       ...entry,
       target,
       participant,
       participantIndex,
+      explicitParticipant: explicit,
       explicitSession,
       implicitSession,
     });
   }
 
-  // Promote implicit non-BIDS session subfolders only when a participant has >= 2 distinct
-  // child folders containing runs (e.g. P01/day1/..., P01/day2/...).
+  // Infer implicit non-BIDS session subfolders BEFORE applying runFilter so filtering to one
+  // session's task never collapses other sessions' files into the participant tier.
   const implicitRunDirsByParticipant = new Map();
-  for (const item of candidates) {
-    if (!item.participant || item.explicitSession || !item.implicitSession || item.target.slot !== "runs") continue;
+  for (const item of allCandidates) {
+    if (!item.participant || item.explicitSession || !item.implicitSession) continue;
+    if (item.target.slot !== "runs" && item.target.slot !== "niftiError") continue;
     if (!implicitRunDirsByParticipant.has(item.participant)) implicitRunDirsByParticipant.set(item.participant, new Set());
     implicitRunDirsByParticipant.get(item.participant).add(item.implicitSession);
   }
-  for (const item of candidates) {
+  const candidates = [];
+  for (const item of allCandidates) {
     if (item.explicitSession) {
       item.session = item.explicitSession;
     } else if (item.participant && item.implicitSession && (implicitRunDirsByParticipant.get(item.participant)?.size ?? 0) >= 2) {
@@ -385,6 +428,11 @@ export function planBatch(files, {
     } else {
       item.session = null;
     }
+    if (item.target.slot === "runs" && !matchesRunFilter(item, runFilter)) {
+      ignored.push(item.path);
+      continue;
+    }
+    candidates.push(item);
   }
 
   const studyEntries = [];
@@ -395,9 +443,10 @@ export function planBatch(files, {
       continue;
     }
     if (!byParticipant.has(item.participant)) {
-      byParticipant.set(item.participant, { unscoped: [], sessions: new Map() });
+      byParticipant.set(item.participant, { explicit: false, unscoped: [], sessions: new Map() });
     }
     const bucket = byParticipant.get(item.participant);
+    if (item.explicitParticipant) bucket.explicit = true;
     if (item.session) {
       if (!bucket.sessions.has(item.session)) bucket.sessions.set(item.session, []);
       bucket.sessions.get(item.session).push(item);
@@ -407,25 +456,28 @@ export function planBatch(files, {
   }
 
   const studySorted = sortTierEntries(studyEntries, niftiInfo);
+  const studyNiftiErrors = studyEntries.filter((e) => e.target.slot === "niftiError").map((e) => niftiErrors.get(e.file));
   const studyModelFile = studySorted.filled.model ?? null;
   const studySchemeFile = studySorted.filled.scheme ?? null;
 
   const participantNames = [...byParticipant.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   let hasSessions = false;
   let participantWithRunsCount = 0;
+  let explicitParticipantWithRunsCount = 0;
   const usedIds = new Set();
   const jobs = [];
 
   for (const participant of participantNames) {
     const bucket = byParticipant.get(participant);
     const sessionNames = [...bucket.sessions.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    const unscopedHasRuns = bucket.unscoped.some((item) => item.target.slot === "runs");
-    const sessionNamesWithRuns = sessionNames.filter((ses) => bucket.sessions.get(ses).some((item) => item.target.slot === "runs"));
+    const hasRunnable = (list) => list.some((item) => item.target.slot === "runs" || item.target.slot === "niftiError");
+    const unscopedHasRuns = hasRunnable(bucket.unscoped);
+    const sessionNamesWithRuns = sessionNames.filter((ses) => hasRunnable(bucket.sessions.get(ses)));
     if (sessionNamesWithRuns.length > 0) hasSessions = true;
     if (!unscopedHasRuns && sessionNamesWithRuns.length === 0) continue;
     participantWithRunsCount += 1;
+    if (bucket.explicit) explicitParticipantWithRunsCount += 1;
 
-    // Filter out per-participant model/scheme JSONs from tier sorting and record them in ignored.
     const filterNonModel = (list) => {
       const kept = [];
       for (const item of list) {
@@ -440,12 +492,13 @@ export function planBatch(files, {
 
     const participantEntries = filterNonModel(bucket.unscoped);
     const participantSorted = sortTierEntries(participantEntries, niftiInfo);
+    const participantNiftiErrors = participantEntries.filter((e) => e.target.slot === "niftiError").map((e) => niftiErrors.get(e.file));
     const hasMixedScopedAndUnscopedRuns = unscopedHasRuns && sessionNamesWithRuns.length > 0;
 
     if (sessionNamesWithRuns.length === 0 || (sessionMode === "per-session" && unscopedHasRuns)) {
       const id = sanitizeJobId(participant, usedIds);
       usedIds.add(id);
-      const problems = [];
+      const problems = [...studyNiftiErrors, ...participantNiftiErrors];
       if (studySorted.error) problems.push(`Study folder: ${studySorted.error}`);
       if (participantSorted.error) problems.push(participantSorted.error);
       if (hasMixedScopedAndUnscopedRuns) {
@@ -463,7 +516,7 @@ export function planBatch(files, {
         sources: overlaid.sources,
         inputPaths: overlaid.inputPaths,
         renamed: [],
-        problems,
+        problems: [...new Set(problems)],
         origin: "folder",
         analysis,
         model,
@@ -476,7 +529,8 @@ export function planBatch(files, {
         usedIds.add(id);
         const sesEntries = filterNonModel(bucket.sessions.get(session));
         const sesSorted = sortTierEntries(sesEntries, niftiInfo);
-        const problems = [];
+        const sesNiftiErrors = sesEntries.filter((e) => e.target.slot === "niftiError").map((e) => niftiErrors.get(e.file));
+        const problems = [...studyNiftiErrors, ...participantNiftiErrors, ...sesNiftiErrors];
         if (studySorted.error) problems.push(`Study folder: ${studySorted.error}`);
         if (participantSorted.error) problems.push(participantSorted.error);
         if (sesSorted.error) problems.push(sesSorted.error);
@@ -493,7 +547,7 @@ export function planBatch(files, {
           sources: overlaid.sources,
           inputPaths: overlaid.inputPaths,
           renamed: [],
-          problems,
+          problems: [...new Set(problems)],
           origin: "folder",
           analysis,
           model,
@@ -502,7 +556,7 @@ export function planBatch(files, {
     } else if (sessionNamesWithRuns.length > 0 && sessionMode === "combine-sessions") {
       const id = sanitizeJobId(participant, usedIds);
       usedIds.add(id);
-      const problems = [];
+      const problems = [...studyNiftiErrors, ...participantNiftiErrors];
       if (studySorted.error) problems.push(`Study folder: ${studySorted.error}`);
       if (participantSorted.error) problems.push(participantSorted.error);
       if (hasMixedScopedAndUnscopedRuns) {
@@ -513,6 +567,9 @@ export function planBatch(files, {
       for (const session of sessionNamesWithRuns) {
         const sesEntries = filterNonModel(bucket.sessions.get(session));
         const sesSorted = sortTierEntries(sesEntries, niftiInfo);
+        for (const e of sesEntries) {
+          if (e.target.slot === "niftiError") problems.push(`${session}: ${niftiErrors.get(e.file)}`);
+        }
         if (sesSorted.error) problems.push(`${session}: ${sesSorted.error}`);
         const overlaid = overlayTieredInputs([
           { scope: "session", entries: sesEntries, filled: sesSorted.filled },
@@ -542,7 +599,6 @@ export function planBatch(files, {
         };
         const refSide = sideOf(ref, refSpace, refBilateral);
 
-        // Verify cross-session compatibility for shared scientific slots and geometry.
         for (let idx = 1; idx < perSession.length; idx += 1) {
           const cur = perSession[idx].overlaid.inputs;
           const curSpace = inputSpace(cur);
@@ -554,19 +610,18 @@ export function planBatch(files, {
             problems.push("Sessions disagree on hemisphere coverage; use One job per session.");
           }
           for (const slot of ["apertures", "roi", "template", "seed", "subjectHrf"]) {
-            if (!sameFileContentHint(cur[slot], ref[slot])) {
+            if (!sameFileContent(cur[slot], ref[slot], fileHashes)) {
               problems.push(`Sessions differ in ${slot}; use One job per session.`);
             }
           }
-          if (!sameFileContentHint(cur.partner?.roi ?? null, ref.partner?.roi ?? null)) {
+          if (!sameFileContent(cur.partner?.roi ?? null, ref.partner?.roi ?? null, fileHashes)) {
             problems.push("Sessions differ in bilateral ROI; use One job per session.");
           }
-          if (!sameRoleMap(cur.surfaces, ref.surfaces) || !sameRoleMap(cur.partner?.surfaces, ref.partner?.surfaces)) {
+          if (!sameRoleMap(cur.surfaces, ref.surfaces, fileHashes) || !sameRoleMap(cur.partner?.surfaces, ref.partner?.surfaces, fileHashes)) {
             problems.push("Sessions differ in surface files; use One job per session.");
           }
         }
 
-        // Copy shared non-run slots from the validated reference session.
         for (const slot of ["apertures", "roi", "template", "seed", "subjectHrf"]) {
           combined[slot] = ref[slot];
           if (perSession[0].overlaid.sources[slot]) sources[slot] = perSession[0].overlaid.sources[slot];
@@ -582,7 +637,6 @@ export function planBatch(files, {
           }
         }
 
-        // Combine runs in deterministic session order, pairing LH/RH within each session first.
         const multiSession = perSession.length > 1;
         const pathByFile = new Map();
         for (const s of perSession) {
@@ -646,23 +700,41 @@ export function planBatch(files, {
     ignored,
     hasSessions,
     participantCount: participantWithRunsCount,
+    explicitParticipantCount: explicitParticipantWithRunsCount,
     studyModelFile,
     studySchemeFile,
     root,
   };
 }
 
-/** Whether a dropped folder contains >= 2 participants with candidate runs (for auto batch routing). */
+/**
+ * Whether a page-dropped folder should auto-route to Batch mode rather than single-subject Data.
+ * Requires >= 2 explicit `sub-*` participants so single-subject folders with arbitrary subfolders
+ * (e.g. `X001/lh/`, `X001/rh/`, `X001/run1/`, `X001/bars/`) never get hijacked into Batch.
+ */
 export function isMultiParticipantBatch(files, options = {}) {
   const raw = normalizeInputEntries(files);
   if (!raw.some((entry) => entry.path.includes("/"))) return false;
   const planned = planBatch(raw, { ...options, sessionMode: "per-session" });
-  return planned.participantCount >= 2;
+  return planned.explicitParticipantCount >= 2;
+}
+
+/** Deterministic signature of a job's resolved inputs for preserving completed artifacts across re-plans. */
+export function jobInputSignature(job) {
+  return JSON.stringify({
+    id: job.id,
+    sessions: job.sessions ?? [],
+    inputPaths: job.inputPaths ?? {},
+    renamed: job.renamed ?? [],
+  });
 }
 
 function modelBatchProblems(job, analysis, model) {
   if (!model) return [];
   const problems = [];
+  if (typeof model.Name === "string" && (/[\\/\0]/.test(model.Name) || model.Name === "." || model.Name === "..")) {
+    problems.push("Model Name must not contain path separators.");
+  }
   if (job.origin === "folder") {
     if (analysis !== "cf" && isVertexHrf(model.Hrf)) {
       problems.push("Batch folder mode does not support per-subject vertex HRF maps; switch HRF or use Add current inputs.");
@@ -693,6 +765,7 @@ function buildJobObject({ id, participant, sessions, inputs, sources, inputPaths
     outName: null,
     outputs: null,
     losslessSha256: null,
+    runConfig: null,
     artifact: null,
   };
 }
