@@ -250,6 +250,19 @@ test("TRX parser decodes int8/bool/int64 arrays and skips unsupported or multi-c
   entriesHi["groups/HighIdx.int32"] = new Uint8Array(hiBuf);
   const parsedHi = parseTrx(zipSync(entriesHi, { level: 0 }));
   assert.equal(parsedHi.groups.HighIdx[0], 16_777_219);
+
+  // User-defined group named "__proto__" must survive write -> parse round-trip without prototype collision.
+  const protoGroups = Object.create(null);
+  protoGroups.__proto__ = Uint32Array.from([0, 2]);
+  const parsedProto = parseTrx(
+    writeTrx({
+      vertices: synth.vertices,
+      offsets: synth.offsets,
+      groups: protoGroups,
+    }),
+  );
+  assert.ok(Object.hasOwn(parsedProto.groups, "__proto__"));
+  assert.deepEqual(Array.from(parsedProto.groups.__proto__), [0, 2]);
 });
 
 test("Named TRX groups initialize visible with distinct colours and keep unassigned streamlines visible", () => {

@@ -202,14 +202,14 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
-function getVisibilityMask({ includeRejected = false } = {}) {
+function getVisibilityMask({ includeRejected = false, applySlab = true } = {}) {
   const t = state.tractogram;
   if (!t) return null;
   const mask = computeVisibilityMask(t, {
     showRejected: bridge.displayOpts.showRejected || includeRejected,
     showUncertain: bridge.displayOpts.showUncertain,
   });
-  if (bridge.displayOpts.slabEnabled) {
+  if (applySlab && bridge.displayOpts.slabEnabled) {
     const slab = {
       axis: bridge.displayOpts.slabAxis,
       centerMm: bridge.displayOpts.slabCenterMm,
@@ -938,6 +938,7 @@ async function loadInputFiles(filesPromise, { signal, assertCurrent = () => {} }
         }
         const { file: hf, json: historyJson } = validHistories[0];
         state.history = replayEditHistory(state.tractogram, historyJson);
+        state.metrics = computeAllStreamlineMetrics(state.tractogram);
         rebuildSpatialIndex();
         renderBundleList();
         await bridge.syncTractogram(state.tractogram, state.metrics);
@@ -1133,20 +1134,24 @@ $("applyTranslateBtn").onclick = async () => {
   const dz = Number($("txZ").value) || 0;
   const next = multiply4(translationMatrix(dx, dy, dz), state.tractogram.userTransform);
   state.history.applyTransform(state.tractogram, next, { description: `translate(${dx},${dy},${dz})` });
+  state.metrics = computeAllStreamlineMetrics(state.tractogram);
   rebuildSpatialIndex();
   await bridge.syncTractogram(state.tractogram, state.metrics);
   updateAlignmentBanner();
   updateControlsAvailability();
+  if (state.activeWorkspace === "quantify") refreshQuantifyPanel();
   status(`Applied explicit RAS shift (${dx}, ${dy}, ${dz}) mm`);
 };
 $("flipLpsBtn").onclick = async () => {
   if (!state.tractogram || !state.history) return;
   const next = multiply4(lpsToRasMatrix(), state.tractogram.userTransform);
   state.history.applyTransform(state.tractogram, next, { description: "flip-lps-ras" });
+  state.metrics = computeAllStreamlineMetrics(state.tractogram);
   rebuildSpatialIndex();
   await bridge.syncTractogram(state.tractogram, state.metrics);
   updateAlignmentBanner();
   updateControlsAvailability();
+  if (state.activeWorkspace === "quantify") refreshQuantifyPanel();
   status("Applied explicit LPS ↔ RAS X/Y sign flip");
 };
 $("resetTransformBtn").onclick = async () => {
@@ -1155,10 +1160,12 @@ $("resetTransformBtn").onclick = async () => {
   $("txX").value = "0";
   $("txY").value = "0";
   $("txZ").value = "0";
+  state.metrics = computeAllStreamlineMetrics(state.tractogram);
   rebuildSpatialIndex();
   await bridge.syncTractogram(state.tractogram, state.metrics);
   updateAlignmentBanner();
   updateControlsAvailability();
+  if (state.activeWorkspace === "quantify") refreshQuantifyPanel();
   status("Restored original source coordinates");
 };
 
@@ -1219,7 +1226,10 @@ $("restoreAllBtn").onclick = async () => {
 async function doUndo() {
   if (!state.tractogram || !state.history?.canUndo) return;
   const op = state.history.undo(state.tractogram);
-  if (op?.kind === "transform") rebuildSpatialIndex();
+  if (op?.kind === "transform") {
+    state.metrics = computeAllStreamlineMetrics(state.tractogram);
+    rebuildSpatialIndex();
+  }
   await bridge.syncTractogram(state.tractogram, state.metrics);
   updateAlignmentBanner();
   updateSelectionSummaryUi();
@@ -1230,7 +1240,10 @@ async function doUndo() {
 async function doRedo() {
   if (!state.tractogram || !state.history?.canRedo) return;
   const op = state.history.redo(state.tractogram);
-  if (op?.kind === "transform") rebuildSpatialIndex();
+  if (op?.kind === "transform") {
+    state.metrics = computeAllStreamlineMetrics(state.tractogram);
+    rebuildSpatialIndex();
+  }
   await bridge.syncTractogram(state.tractogram, state.metrics);
   updateAlignmentBanner();
   updateSelectionSummaryUi();
@@ -1528,7 +1541,9 @@ $("roiMaskInput").addEventListener("change", async (e) => {
 
 $("applyRoiSelectBtn").onclick = async () => {
   if (!state.tractogram || !state.rois.length) return;
-  const hits = evaluateRoiRules(state.tractogram, state.rois, { visibilityMask: getVisibilityMask() });
+  const hits = evaluateRoiRules(state.tractogram, state.rois, {
+    visibilityMask: getVisibilityMask({ applySlab: false }),
+  });
   await applySelectionUpdate(hits, "replace");
   status(`ROI rules selected ${hits.length} streamlines`);
 };
@@ -1639,8 +1654,8 @@ function buildExportArtifacts({
   const baseName = stripTractExtension(t.name);
   const suffix = subset === "retained" ? "refined" : subset;
 
-  // Remap bundle groups for TRX export, deduplicating identical display names.
-  const groups = {};
+  // Remap bundle groups for TRX export, deduplicating identical display names (null-prototype map).
+  const groups = Object.create(null);
   if (format === "trx") {
     const idToSubIdx = new Map();
     for (let i = 0; i < ids.length; i += 1) idToSubIdx.set(ids[i], i);

@@ -131,9 +131,9 @@ export function parseTrx(bufferLike) {
     offsets[nbStreamlines] = nbVertices;
   }
 
-  const dpv = {};
-  const dps = {};
-  const groups = {};
+  const dpv = Object.create(null);
+  const dps = Object.create(null);
+  const groups = Object.create(null);
   const warnings = [];
 
   for (const [entryPath, entryBytes] of Object.entries(files)) {
@@ -267,11 +267,10 @@ export function writeTrx({
   const offsets64 = new BigUint64Array(nbStreamlines + 1);
   for (let i = 0; i <= nbStreamlines; i += 1) offsets64[i] = BigInt(offsets[i]);
 
-  const entries = {
-    "header.json": new TextEncoder().encode(JSON.stringify(headerObj)),
-    "positions.3.float32": toLittleEndianBytes(vertices.subarray(0, nbVertices * 3)),
-    "offsets.uint64": toLittleEndianBytes(offsets64),
-  };
+  const entries = Object.create(null);
+  entries["header.json"] = new TextEncoder().encode(JSON.stringify(headerObj));
+  entries["positions.3.float32"] = toLittleEndianBytes(vertices.subarray(0, nbVertices * 3));
+  entries["offsets.uint64"] = toLittleEndianBytes(offsets64);
 
   for (const [name, arr] of Object.entries(dpv)) {
     if (!arr || arr.length !== nbVertices) continue;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { LASSO_MODE, REVIEW_STATE } from "../src/config.js";
 import {
   computeVisibilityMask,
+  createBundle,
   createTractogram,
   getSelectedIndices,
   getSubsetIndices,
@@ -580,6 +581,80 @@ test("Failed replayEditHistory is transactional and leaves live tractogram untou
   assert.throws(() => replayEditHistory(tract, badHistory), /Unknown review state/);
   assert.deepEqual(Array.from(tract.reviewState), liveSnapshot, "Live review states must remain intact on failed replay");
   assert.equal(tract.vertices[0], liveVert0, "Live vertices must remain intact on failed replay");
+
+  // Inherited Object.prototype property names like "constructor" must also be rejected transactionally.
+  const protoHistory = history.toJSON(tract);
+  protoHistory.operations.push({
+    seq: 100,
+    kind: "classification",
+    operation: "proto-pollution",
+    affectedIds: [0],
+    newState: "constructor",
+  });
+  assert.throws(() => replayEditHistory(tract, protoHistory), /Unknown review state/);
+  assert.deepEqual(Array.from(tract.reviewState), liveSnapshot, "Prototype property state name must not overwrite live state");
+
+  // Restoring a bundle with explicit `bundle_N` ID must advance the allocator past N to avoid collisions.
+  const reserved = createBundle({ id: "bundle_9999", tractogramId: tract.id, name: "Restored", indices: [0] });
+  const allocated = createBundle({ tractogramId: tract.id, name: "NewBundle", indices: [1] });
+  assert.equal(reserved.id, "bundle_9999");
+  assert.notEqual(allocated.id, reserved.id);
+  assert.equal(allocated.id, "bundle_10000");
+});
+
+test("Mask ROI DDA handles submillimetre 0.1 mm gaps and 1 mm diagonal crossings exactly", () => {
+  // 1) 3x1x1 mask with 0.1 mm voxels: [1, 0, 1].
+  const submmRoi = prepareMaskRoi({
+    id: "roi_submm",
+    name: "submm_gap.nii",
+    data: new Float32Array([1, 0, 1]),
+    dims: [3, 1, 1],
+    affine: [
+      [0.1, 0, 0, 0],
+      [0, 0.1, 0, 0],
+      [0, 0, 0.1, 0],
+      [0, 0, 0, 1],
+    ],
+    logic: ROI_LOGIC.INCLUDE_AND,
+    criterion: ROI_CRITERION.CONTAINED,
+  });
+  const submmTract = createTractogram({
+    name: "submm.tck",
+    format: "tck",
+    vertices: new Float32Array([
+      0, 0, 0, 0.2, 0, 0,  // Crosses 0.1 mm gap at voxel 1 -> must NOT be contained
+      0, 0, 0, 0.02, 0, 0, // Entirely inside voxel 0 -> contained
+    ]),
+    offsets: new Uint32Array([0, 2, 4]),
+  });
+  assert.deepEqual(Array.from(evaluateRoiRules(submmTract, [submmRoi])), [1]);
+
+  // 2) 2x2x1 1 mm mask where only voxel (1, 0, 0) is 1, crossed obliquely by a segment from (0.4, 0.4, 0) -> (1.6, -0.4, 0).
+  const diagData = new Float32Array([0, 1, 0, 0]); // index = i + 2*j -> (1, 0, 0) = 1
+  const diagRoi = prepareMaskRoi({
+    id: "roi_diag",
+    name: "diag.nii",
+    data: diagData,
+    dims: [2, 2, 1],
+    affine: [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ],
+    logic: ROI_LOGIC.INCLUDE_AND,
+    criterion: ROI_CRITERION.ANY,
+  });
+  const diagTract = createTractogram({
+    name: "diag.tck",
+    format: "tck",
+    vertices: new Float32Array([
+      0.0, 1.0, 0.0, 1.4, -0.4, 0.0, // Crosses corner/interior of (1, 0, 0)
+      0.0, 1.0, 0.0, 0.0, 1.4, 0.0,  // Stays in (0, 1, 0) only -> miss
+    ]),
+    offsets: new Uint32Array([0, 2, 4]),
+  });
+  assert.deepEqual(Array.from(evaluateRoiRules(diagTract, [diagRoi])), [0]);
 });
 
 test("Mask ROI Full containment rejects two-point segments crossing a 0-voxel gap (1, 0, 1)", () => {

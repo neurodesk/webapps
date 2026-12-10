@@ -51,11 +51,7 @@ function pointInSphere(x, y, z, center, radiusSq) {
   return dx * dx + dy * dy + dz * dz <= radiusSq;
 }
 
-function pointInMaskVolume(x, y, z, maskRoi) {
-  const [vx, vy, vz] = transformPoint(maskRoi.rasToVox, x, y, z);
-  const i = Math.round(vx);
-  const j = Math.round(vy);
-  const k = Math.round(vz);
+function voxelInMask(i, j, k, maskRoi) {
   const [nx, ny, nz] = maskRoi.dims;
   if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return false;
   const val = maskRoi.data[i + nx * (j + ny * k)];
@@ -65,30 +61,127 @@ function pointInMaskVolume(x, y, z, maskRoi) {
   return val > 0.5;
 }
 
-function segmentIntersectsMaskVolume(ax, ay, az, bx, by, bz, maskRoi) {
-  const dist = Math.hypot(bx - ax, by - ay, bz - az);
-  const step = Math.max(maskRoi.minVoxelSize * 0.5, 0.25);
-  const nSteps = Math.max(1, Math.min(256, Math.ceil(dist / step)));
-  for (let s = 0; s <= nSteps; s += 1) {
-    const t = s / nSteps;
-    if (pointInMaskVolume(ax + t * (bx - ax), ay + t * (by - ay), az + t * (bz - az), maskRoi)) {
-      return true;
+function pointInMaskVolume(x, y, z, maskRoi) {
+  const [vx, vy, vz] = transformPoint(maskRoi.rasToVox, x, y, z);
+  return voxelInMask(Math.round(vx), Math.round(vy), Math.round(vz), maskRoi);
+}
+
+/**
+ * Exact 3D Amanatides-Woo DDA voxel traversal along segment `[a, b]` in mask voxel space.
+ * Voxel `(i, j, k)` spans `[i - 0.5, i + 0.5]` in voxel coordinates, i.e., `[i, i + 1)`
+ * after shifting by `+0.5`. Invokes `visitor(i, j, k)` for every voxel entered along the
+ * segment and stops early when `visitor` returns `true`.
+ */
+function traverseSegmentMaskVoxels(ax, ay, az, bx, by, bz, maskRoi, { clipToVolume = false }, visitor) {
+  const [v0x, v0y, v0z] = transformPoint(maskRoi.rasToVox, ax, ay, az);
+  const [v1x, v1y, v1z] = transformPoint(maskRoi.rasToVox, bx, by, bz);
+  let p0x = v0x + 0.5;
+  let p0y = v0y + 0.5;
+  let p0z = v0z + 0.5;
+  let p1x = v1x + 0.5;
+  let p1y = v1y + 0.5;
+  let p1z = v1z + 0.5;
+
+  if (clipToVolume) {
+    const [nx, ny, nz] = maskRoi.dims;
+    let tMin = 0;
+    let tMax = 1;
+    const origins = [p0x, p0y, p0z];
+    const dirs = [p1x - p0x, p1y - p0y, p1z - p0z];
+    const maxs = [nx, ny, nz];
+    for (let axis = 0; axis < 3; axis += 1) {
+      const o = origins[axis];
+      const d = dirs[axis];
+      if (Math.abs(d) < 1e-12) {
+        if (o < 0 || o > maxs[axis]) return false;
+      } else {
+        let t1 = (0 - o) / d;
+        let t2 = (maxs[axis] - o) / d;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) return false;
+      }
     }
+    const dx = p1x - p0x;
+    const dy = p1y - p0y;
+    const dz = p1z - p0z;
+    p1x = p0x + tMax * dx;
+    p1y = p0y + tMax * dy;
+    p1z = p0z + tMax * dz;
+    p0x += tMin * dx;
+    p0y += tMin * dy;
+    p0z += tMin * dz;
+  }
+
+  let ix = Math.floor(p0x);
+  let iy = Math.floor(p0y);
+  let iz = Math.floor(p0z);
+  const endIx = Math.floor(p1x);
+  const endIy = Math.floor(p1y);
+  const endIz = Math.floor(p1z);
+
+  if (visitor(ix, iy, iz)) return true;
+  if (ix === endIx && iy === endIy && iz === endIz) return false;
+
+  const dx = p1x - p0x;
+  const dy = p1y - p0y;
+  const dz = p1z - p0z;
+
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+
+  const tDeltaX = stepX !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaY = stepY !== 0 ? Math.abs(1 / dy) : Infinity;
+  const tDeltaZ = stepZ !== 0 ? Math.abs(1 / dz) : Infinity;
+
+  let tMaxX =
+    stepX > 0 ? (ix + 1 - p0x) * tDeltaX : stepX < 0 ? (p0x - ix) * tDeltaX : Infinity;
+  let tMaxY =
+    stepY > 0 ? (iy + 1 - p0y) * tDeltaY : stepY < 0 ? (p0y - iy) * tDeltaY : Infinity;
+  let tMaxZ =
+    stepZ > 0 ? (iz + 1 - p0z) * tDeltaZ : stepZ < 0 ? (p0z - iz) * tDeltaZ : Infinity;
+
+  const maxSteps = Math.abs(endIx - ix) + Math.abs(endIy - iy) + Math.abs(endIz - iz) + 4;
+  for (let step = 0; step < maxSteps; step += 1) {
+    const minT = Math.min(tMaxX, tMaxY, tMaxZ);
+    if (minT > 1 + 1e-9) break;
+    // Step along all tied axes simultaneously on exact edge/corner crossings,
+    // checking intermediate voxels only when needed.
+    const stepOnX = tMaxX <= minT + 1e-12;
+    const stepOnY = tMaxY <= minT + 1e-12;
+    const stepOnZ = tMaxZ <= minT + 1e-12;
+    if (stepOnX) {
+      ix += stepX;
+      tMaxX += tDeltaX;
+    }
+    if (stepOnY) {
+      iy += stepY;
+      tMaxY += tDeltaY;
+    }
+    if (stepOnZ) {
+      iz += stepZ;
+      tMaxZ += tDeltaZ;
+    }
+    if (visitor(ix, iy, iz)) return true;
+    if (ix === endIx && iy === endIy && iz === endIz) break;
   }
   return false;
 }
 
+function segmentIntersectsMaskVolume(ax, ay, az, bx, by, bz, maskRoi) {
+  return traverseSegmentMaskVoxels(ax, ay, az, bx, by, bz, maskRoi, { clipToVolume: true }, (i, j, k) =>
+    voxelInMask(i, j, k, maskRoi),
+  );
+}
+
 function segmentContainedInMaskVolume(ax, ay, az, bx, by, bz, maskRoi) {
-  const dist = Math.hypot(bx - ax, by - ay, bz - az);
-  const step = Math.max(maskRoi.minVoxelSize * 0.5, 0.25);
-  const nSteps = Math.max(1, Math.min(256, Math.ceil(dist / step)));
-  for (let s = 0; s <= nSteps; s += 1) {
-    const t = s / nSteps;
-    if (!pointInMaskVolume(ax + t * (bx - ax), ay + t * (by - ay), az + t * (bz - az), maskRoi)) {
-      return false;
-    }
-  }
-  return true;
+  // Containment fails immediately if ANY visited voxel along the full segment is outside the mask.
+  const leftMask = traverseSegmentMaskVoxels(ax, ay, az, bx, by, bz, maskRoi, { clipToVolume: false }, (i, j, k) =>
+    !voxelInMask(i, j, k, maskRoi),
+  );
+  return !leftMask;
 }
 
 export function prepareMaskRoi({ id, name, data, dims, affine, labelValue = null, logic = ROI_LOGIC.INCLUDE_AND, criterion = ROI_CRITERION.ANY }) {

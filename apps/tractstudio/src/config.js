@@ -26,12 +26,14 @@ export const REVIEW_STATE_NAME = Object.freeze({
   [REVIEW_STATE.UNCERTAIN]: "uncertain",
 });
 
-export const REVIEW_STATE_FROM_NAME = Object.freeze({
-  unreviewed: REVIEW_STATE.UNREVIEWED,
-  accepted: REVIEW_STATE.ACCEPTED,
-  rejected: REVIEW_STATE.REJECTED,
-  uncertain: REVIEW_STATE.UNCERTAIN,
-});
+export const REVIEW_STATE_FROM_NAME = Object.freeze(
+  Object.assign(Object.create(null), {
+    unreviewed: REVIEW_STATE.UNREVIEWED,
+    accepted: REVIEW_STATE.ACCEPTED,
+    rejected: REVIEW_STATE.REJECTED,
+    uncertain: REVIEW_STATE.UNCERTAIN,
+  }),
+);
 
 // RGBA [0..255] colors used for WebGL tract rendering (not CSS).
 export const RENDER_COLORS = Object.freeze({

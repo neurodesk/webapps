@@ -279,10 +279,11 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
       if (!Array.isArray(op.affectedIds)) {
         throw new Error(`Missing affectedIds in history sequence ${op.seq}.`);
       }
-      const targetState = REVIEW_STATE_FROM_NAME[op.newState];
-      if (targetState === undefined) {
+      const stateName = typeof op.newState === "string" ? op.newState : "";
+      if (!Object.hasOwn(REVIEW_STATE_FROM_NAME, stateName)) {
         throw new Error(`Unknown review state '${op.newState}' in history sequence ${op.seq}.`);
       }
+      const targetState = REVIEW_STATE_FROM_NAME[stateName];
       history.applyClassification(candidate, op.affectedIds, targetState, {
         operation: op.operation || "classify",
         bundleId: op.bundleId ?? null,

@@ -191,8 +191,21 @@ export function createBundle({
   sourceGroup = null,
   isSyntheticUnassigned = false,
 }) {
+  let resolvedId;
+  if (typeof id === "string" && id.trim()) {
+    resolvedId = id.trim();
+    const match = /^bundle_(\d+)$/.exec(resolvedId);
+    if (match) {
+      const num = Number.parseInt(match[1], 10);
+      if (Number.isSafeInteger(num) && num >= nextBundleUid) {
+        nextBundleUid = num + 1;
+      }
+    }
+  } else {
+    resolvedId = `bundle_${nextBundleUid++}`;
+  }
   return {
-    id: typeof id === "string" && id.trim() ? id.trim() : `bundle_${nextBundleUid++}`,
+    id: resolvedId,
     tractogramId,
     name: String(name || "Bundle").trim() || "Bundle",
     indices: indices instanceof Uint32Array ? new Uint32Array(indices) : Uint32Array.from(indices),
