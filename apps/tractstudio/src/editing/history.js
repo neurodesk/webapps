@@ -180,9 +180,38 @@ export class EditHistory {
   }
 }
 
+function isValidTransform4(m) {
+  if (!Array.isArray(m) || m.length !== 4) return false;
+  for (let r = 0; r < 4; r += 1) {
+    if (!Array.isArray(m[r]) || m[r].length !== 4) return false;
+    for (let c = 0; c < 4; c += 1) {
+      if (!Number.isFinite(m[r][c])) return false;
+    }
+  }
+  return true;
+}
+
+function sanitizeBundleColor(color, fallback) {
+  if (!Array.isArray(color) || color.length < 3) return fallback;
+  const r = Number(color[0]);
+  const g = Number(color[1]);
+  const b = Number(color[2]);
+  const a = color.length >= 4 ? Number(color[3]) : 255;
+  if (
+    !Number.isFinite(r) || r < 0 || r > 255 ||
+    !Number.isFinite(g) || g < 0 || g > 255 ||
+    !Number.isFinite(b) || b < 0 || b > 255 ||
+    !Number.isFinite(a) || a < 0 || a > 255
+  ) {
+    return fallback;
+  }
+  return [Math.round(r), Math.round(g), Math.round(b), Math.round(a)];
+}
+
 /**
  * Deterministically replay a saved TractStudio history JSON onto a source tractogram.
- * Verifies schema version and SHA-256 checksum (when both are present).
+ * Verifies schema version, SHA-256 checksum, and every operation transactionally so a
+ * malformed history never partially overwrites the live tractogram.
  */
 export function replayEditHistory(tractogram, historyObj, { verifyChecksum = true } = {}) {
   if (!historyObj || typeof historyObj !== "object") {
@@ -210,9 +239,20 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
     );
   }
 
-  // Reset to clean original state before replaying.
-  tractogram.reviewState.fill(0);
-  setTractogramTransform(tractogram, identity4());
+  // Stage all mutations on a lightweight candidate before committing to `tractogram`.
+  const candidate = {
+    id: tractogram.id,
+    sha256: tractogram.sha256,
+    streamlineCount: tractogram.streamlineCount,
+    activeBundleId: tractogram.activeBundleId,
+    reviewState: new Uint8Array(tractogram.streamlineCount),
+    userTransform: identity4(),
+    sourceVertices: tractogram.sourceVertices,
+    vertices: new Float32Array(tractogram.sourceVertices),
+    offsets: tractogram.offsets,
+    bounds: tractogram.bounds,
+    streamlineBounds: tractogram.streamlineBounds,
+  };
 
   const history = new EditHistory({
     sourceId: tractogram.id,
@@ -224,17 +264,26 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
 
   const ops = Array.isArray(historyObj.operations) ? historyObj.operations : [];
   for (const op of ops) {
-    if (op.kind === "transform" && op.newTransform) {
-      history.applyTransform(tractogram, op.newTransform, {
+    if (!op || typeof op !== "object") {
+      throw new Error("Invalid operation entry in editing history.");
+    }
+    if (op.kind === "transform") {
+      if (!isValidTransform4(op.newTransform)) {
+        throw new Error(`Invalid transform matrix in history sequence ${op.seq}.`);
+      }
+      history.applyTransform(candidate, op.newTransform, {
         description: op.operation || "explicit-transform",
         note: op.note || "",
       });
-    } else if (op.kind === "classification" && Array.isArray(op.affectedIds)) {
+    } else if (op.kind === "classification") {
+      if (!Array.isArray(op.affectedIds)) {
+        throw new Error(`Missing affectedIds in history sequence ${op.seq}.`);
+      }
       const targetState = REVIEW_STATE_FROM_NAME[op.newState];
       if (targetState === undefined) {
         throw new Error(`Unknown review state '${op.newState}' in history sequence ${op.seq}.`);
       }
-      history.applyClassification(tractogram, op.affectedIds, targetState, {
+      history.applyClassification(candidate, op.affectedIds, targetState, {
         operation: op.operation || "classify",
         bundleId: op.bundleId ?? null,
         selectionMode: op.selectionMode ?? null,
@@ -243,23 +292,32 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
         roiIds: op.roiIds ?? null,
         note: op.note || "",
       });
+    } else {
+      throw new Error(`Unsupported history operation kind '${op.kind}' in sequence ${op.seq}.`);
     }
   }
-  // Restore saved bundles when present in provenance history.
+
+  // Stage saved bundles (preserving valid unique IDs and validated RGBA colours).
+  let restoredBundles = null;
   if (Array.isArray(historyObj.bundles) && historyObj.bundles.length > 0) {
-    const restoredBundles = [];
+    const usedIds = new Set();
+    const staged = [];
     for (let i = 0; i < historyObj.bundles.length; i += 1) {
       const b = historyObj.bundles[i];
       if (!b || !Array.isArray(b.streamlineIds)) continue;
       const validIds = b.streamlineIds.filter(
         (id) => Number.isInteger(id) && id >= 0 && id < tractogram.streamlineCount,
       );
-      const color =
-        Array.isArray(b.color) && b.color.length >= 3
-          ? [b.color[0], b.color[1], b.color[2], b.color[3] ?? 255]
-          : BUNDLE_PALETTE[i % BUNDLE_PALETTE.length];
-      restoredBundles.push(
+      const fallbackColor = BUNDLE_PALETTE[i % BUNDLE_PALETTE.length];
+      const color = sanitizeBundleColor(b.color, fallbackColor);
+      let preservedId = null;
+      if (typeof b.id === "string" && b.id.trim() && !usedIds.has(b.id.trim())) {
+        preservedId = b.id.trim();
+        usedIds.add(preservedId);
+      }
+      staged.push(
         createBundle({
+          id: preservedId,
           tractogramId: tractogram.id,
           name: b.name || `Bundle_${i + 1}`,
           indices: Uint32Array.from(validIds),
@@ -271,10 +329,15 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
         }),
       );
     }
-    if (restoredBundles.length > 0) {
-      tractogram.bundles = restoredBundles;
-      tractogram.activeBundleId = restoredBundles[0].id;
-    }
+    if (staged.length > 0) restoredBundles = staged;
+  }
+
+  // Commit staged state atomically to the live tractogram.
+  tractogram.reviewState.set(candidate.reviewState);
+  setTractogramTransform(tractogram, candidate.userTransform);
+  if (restoredBundles) {
+    tractogram.bundles = restoredBundles;
+    tractogram.activeBundleId = restoredBundles[0].id;
   }
 
   return history;

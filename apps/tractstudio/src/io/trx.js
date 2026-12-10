@@ -58,22 +58,22 @@ function decodeNumericArray(bytes, ext) {
     return Uint32Array.from(bytes);
   }
   if (ext === "int32") {
-    const out = new Float32Array(bytes.byteLength / 4);
+    const out = new Int32Array(bytes.byteLength / 4);
     for (let i = 0; i < out.length; i += 1) out[i] = view.getInt32(i * 4, true);
     return out;
   }
   if (ext === "int16") {
-    const out = new Float32Array(bytes.byteLength / 2);
+    const out = new Int16Array(bytes.byteLength / 2);
     for (let i = 0; i < out.length; i += 1) out[i] = view.getInt16(i * 2, true);
     return out;
   }
   if (ext === "int8") {
-    const out = new Float32Array(bytes.byteLength);
+    const out = new Int8Array(bytes.byteLength);
     for (let i = 0; i < out.length; i += 1) out[i] = view.getInt8(i);
     return out;
   }
   if (ext === "int64") {
-    const out = new Float32Array(bytes.byteLength / 8);
+    const out = new Float64Array(bytes.byteLength / 8);
     for (let i = 0; i < out.length; i += 1) out[i] = Number(view.getBigInt64(i * 8, true));
     return out;
   }
@@ -85,12 +85,12 @@ function decodeNumericArray(bytes, ext) {
   throw new Error(`Unsupported TRX binary array dtype: .${ext}`);
 }
 
-function parseEntryMeta(filename) {
+function parseEntryMeta(filename, { allowColumns = true } = {}) {
   const parts = filename.split(".");
   const dtype = parts.at(-1).toLowerCase();
   let columns = 1;
   let nameParts = parts.slice(0, -1);
-  if (nameParts.length >= 2 && /^\d+$/.test(nameParts.at(-1))) {
+  if (allowColumns && nameParts.length >= 2 && /^\d+$/.test(nameParts.at(-1))) {
     columns = Number.parseInt(nameParts.at(-1), 10);
     nameParts = nameParts.slice(0, -1);
   }
@@ -174,11 +174,8 @@ export function parseTrx(bufferLike) {
       }
     } else if (entryPath.startsWith("groups/")) {
       const rel = entryPath.slice(7);
-      const { name, dtype, columns } = parseEntryMeta(rel);
-      if (columns !== 1) {
-        warnings.push(`Skipped multi-column TRX group '${entryPath}'.`);
-        continue;
-      }
+      // TRX groups are always 1D streamline index lists; preserve numeric suffixes like `AF.2`.
+      const { name, dtype } = parseEntryMeta(rel, { allowColumns: false });
       try {
         const arr = decodeNumericArray(entryBytes, dtype);
         groups[name] = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
@@ -286,9 +283,16 @@ export function writeTrx({
     const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
     entries[`dps/${name}.float32`] = toLittleEndianBytes(f32);
   }
+  const usedGroupKeys = new Set();
   for (const [name, arr] of Object.entries(groups)) {
     if (!arr || arr.length === 0) continue;
-    const safeName = String(name).replaceAll(/[/\\]+/g, "_").replaceAll(/^\.+/g, "_") || "group";
+    const baseSafe = String(name).replaceAll(/[/\\]+/g, "_").replaceAll(/^\.+/g, "_") || "group";
+    let safeName = baseSafe;
+    let suffix = 2;
+    while (usedGroupKeys.has(safeName)) {
+      safeName = `${baseSafe}_${suffix++}`;
+    }
+    usedGroupKeys.add(safeName);
     const u32 = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
     entries[`groups/${safeName}.uint32`] = toLittleEndianBytes(u32);
   }

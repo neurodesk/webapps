@@ -13,7 +13,7 @@
 
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE, VOLUME_RENDER_MODE } from "@niivue/niivue";
 import { COLOR_MODE, RENDER_COLORS, REVIEW_STATE } from "../config.js";
-import { extractSubsetData } from "../tractogram/model.js";
+import { computeVisibilityMask, extractSubsetData } from "../tractogram/model.js";
 import { cropTrxToSlab } from "../geometry/slab.js";
 
 export const CAMERA_PRESETS = Object.freeze({
@@ -823,12 +823,13 @@ export class TractViewerBridge {
     const selMesh = this.viewer.meshes[this.selectedMeshIdx];
     if (!selMesh) return;
     const sel = tractogram.selection;
-    const states = tractogram.reviewState;
-    const showRejected = this.displayOpts.showRejected;
+    const visible = computeVisibilityMask(tractogram, {
+      showRejected: this.displayOpts.showRejected,
+      showUncertain: this.displayOpts.showUncertain,
+    });
     const selIndices = [];
     for (let s = 0; s < sel.length; s += 1) {
-      if (!sel[s]) continue;
-      if (!showRejected && states[s] === REVIEW_STATE.REJECTED) continue;
+      if (!sel[s] || !visible[s]) continue;
       selIndices.push(s);
     }
     if (selIndices.length === 0) {

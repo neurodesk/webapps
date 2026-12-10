@@ -78,6 +78,19 @@ function segmentIntersectsMaskVolume(ax, ay, az, bx, by, bz, maskRoi) {
   return false;
 }
 
+function segmentContainedInMaskVolume(ax, ay, az, bx, by, bz, maskRoi) {
+  const dist = Math.hypot(bx - ax, by - ay, bz - az);
+  const step = Math.max(maskRoi.minVoxelSize * 0.5, 0.25);
+  const nSteps = Math.max(1, Math.min(256, Math.ceil(dist / step)));
+  for (let s = 0; s <= nSteps; s += 1) {
+    const t = s / nSteps;
+    if (!pointInMaskVolume(ax + t * (bx - ax), ay + t * (by - ay), az + t * (bz - az), maskRoi)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function prepareMaskRoi({ id, name, data, dims, affine, labelValue = null, logic = ROI_LOGIC.INCLUDE_AND, criterion = ROI_CRITERION.ANY }) {
   const rasToVox = invert4(affine);
   const sx = Math.hypot(affine[0][0], affine[1][0], affine[2][0]) || 1;
@@ -145,6 +158,17 @@ export function testStreamlineAgainstRoi(vertices, start, end, roi) {
     );
   }
   if (criterion === ROI_CRITERION.CONTAINED) {
+    if (roi.type === "mask") {
+      if (end - start === 1) return testPoint(vertices[a0], vertices[a0 + 1], vertices[a0 + 2]);
+      for (let v = start; v < end - 1; v += 1) {
+        const a = v * 3;
+        const b = a + 3;
+        if (!segmentContainedInMaskVolume(vertices[a], vertices[a + 1], vertices[a + 2], vertices[b], vertices[b + 1], vertices[b + 2], roi)) {
+          return false;
+        }
+      }
+      return true;
+    }
     for (let v = start; v < end; v += 1) {
       const b = v * 3;
       if (!testPoint(vertices[b], vertices[b + 1], vertices[b + 2])) return false;

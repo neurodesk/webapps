@@ -133,6 +133,47 @@ export function isClippedPoint(x, y, z, worldClipPlanes = null) {
 }
 
 /**
+ * Parametrically clip 3D segment `[a, b]` against world clip planes (`dot(x - p.point, p.normal) <= 0` kept).
+ * Returns `{ ax, ay, az, bx, by, bz, t0, t1 }` for the visible sub-segment, or `null` if fully clipped.
+ */
+export function clipSegmentToPlanes(ax, ay, az, bx, by, bz, worldClipPlanes = null) {
+  if (!worldClipPlanes || worldClipPlanes.length === 0) {
+    return { ax, ay, az, bx, by, bz, t0: 0, t1: 1 };
+  }
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  for (let i = 0; i < worldClipPlanes.length; i += 1) {
+    const { normal, point } = worldClipPlanes[i];
+    const d0 = (ax - point[0]) * normal[0] + (ay - point[1]) * normal[1] + (az - point[2]) * normal[2];
+    const dd = dx * normal[0] + dy * normal[1] + dz * normal[2];
+    if (Math.abs(dd) < 1e-12) {
+      if (d0 > 0) return null;
+    } else {
+      const t = -d0 / dd;
+      if (dd > 0) {
+        if (t < t1) t1 = t;
+      } else if (t > t0) {
+        t0 = t;
+      }
+      if (t0 > t1) return null;
+    }
+  }
+  return {
+    ax: ax + t0 * dx,
+    ay: ay + t0 * dy,
+    az: az + t0 * dz,
+    bx: ax + t1 * dx,
+    by: ay + t1 * dy,
+    bz: az + t1 * dz,
+    t0,
+    t1,
+  };
+}
+
+/**
  * Depth-aware picking of the front-most visible streamline within `tolerancePx`
  * (canvas backing-store pixels) of `(canvasX, canvasY)`.
  *
@@ -153,11 +194,50 @@ export function pickStreamlineAtCanvasPoint(
   let bestDistSq = Infinity;
   let bestHitMM = null;
 
+  const hasClipPlanes = Boolean(worldClipPlanes && worldClipPlanes.length > 0);
   for (let s = 0; s < streamlineCount; s += 1) {
     if (visibilityMask && !visibilityMask[s]) continue;
     const start = offsets[s];
     const end = offsets[s + 1];
     if (end - start < 2) continue;
+
+    if (hasClipPlanes) {
+      for (let v = start; v < end - 1; v += 1) {
+        const a = v * 3;
+        const b = a + 3;
+        const seg = clipSegmentToPlanes(
+          vertices[a], vertices[a + 1], vertices[a + 2],
+          vertices[b], vertices[b + 1], vertices[b + 2],
+          worldClipPlanes,
+        );
+        if (!seg) continue;
+        const p0 = projectPointToTile(mvp, ltwh, seg.ax, seg.ay, seg.az);
+        const p1 = projectPointToTile(mvp, ltwh, seg.bx, seg.by, seg.bz);
+        if (!p0 || !p1) continue;
+        const minX = Math.min(p0.x, p1.x) - tolerancePx;
+        const maxX = Math.max(p0.x, p1.x) + tolerancePx;
+        const minY = Math.min(p0.y, p1.y) - tolerancePx;
+        const maxY = Math.max(p0.y, p1.y) + tolerancePx;
+        if (canvasX < minX || canvasX > maxX || canvasY < minY || canvasY > maxY) continue;
+        const { distSq, t } = pointToSegment2D(canvasX, canvasY, p0.x, p0.y, p1.x, p1.y);
+        if (distSq <= tolSq) {
+          const depth = p0.ndcZ + t * (p1.ndcZ - p0.ndcZ);
+          const closerDepth = depth < bestDepth - 1e-4;
+          const tiedDepthCloser2D = Math.abs(depth - bestDepth) <= 1e-4 && distSq < bestDistSq;
+          if (bestId === -1 || closerDepth || tiedDepthCloser2D) {
+            bestId = s;
+            bestDepth = depth;
+            bestDistSq = distSq;
+            bestHitMM = [
+              seg.ax + t * (seg.bx - seg.ax),
+              seg.ay + t * (seg.by - seg.ay),
+              seg.az + t * (seg.bz - seg.az),
+            ];
+          }
+        }
+      }
+      continue;
+    }
 
     let prev = null;
     for (let v = start; v < end; v += 1) {
@@ -165,8 +245,7 @@ export function pickStreamlineAtCanvasPoint(
       const vx = vertices[base];
       const vy = vertices[base + 1];
       const vz = vertices[base + 2];
-      const clipped = isClippedPoint(vx, vy, vz, worldClipPlanes);
-      const cur = clipped ? null : projectPointToTile(mvp, ltwh, vx, vy, vz);
+      const cur = projectPointToTile(mvp, ltwh, vx, vy, vz);
       if (prev && cur) {
         // Quick 2D segment AABB reject.
         const minX = Math.min(prev.x, cur.x) - tolerancePx;

@@ -151,3 +151,22 @@ export function cropTrxToSlab(trx, { axis = 2, centerMm = 0, thicknessMm = 10 })
     sourceStreamlineMap: Uint32Array.from(sourceStreamlineMap),
   };
 }
+
+/**
+ * Return true if streamline `[start, end)` has any segment intersecting the slab
+ * `[centerMm - thicknessMm/2, centerMm + thicknessMm/2]` along `axis`.
+ */
+export function streamlineIntersectsSlab(vertices, start, end, { axis = 2, centerMm = 0, thicknessMm = 10 }) {
+  if (end - start < 2) return false;
+  const half = Math.max(0.05, Number(thicknessMm) || 10) * 0.5;
+  const lo = centerMm - half;
+  const hi = centerMm + half;
+  for (let v = start; v < end - 1; v += 1) {
+    const c0 = vertices[v * 3 + axis];
+    const c1 = vertices[(v + 1) * 3 + axis];
+    const segMin = c0 < c1 ? c0 : c1;
+    const segMax = c0 > c1 ? c0 : c1;
+    if (segMax >= lo && segMin <= hi) return true;
+  }
+  return false;
+}

@@ -229,6 +229,27 @@ test("TRX parser decodes int8/bool/int64 arrays and skips unsupported or multi-c
   assert.equal(parsed.dpv.color, undefined);
   assert.equal(parsed.dps.mystery, undefined);
   assert.ok(parsed.warnings.length >= 2);
+  const bytesWithCollisions = writeTrx({
+    vertices: synth.vertices,
+    offsets: synth.offsets,
+    groups: {
+      "AF.2": Uint32Array.from([0, 1]),
+      "Bundle/A": Uint32Array.from([0]),
+      "Bundle_A": Uint32Array.from([1]),
+    },
+  });
+  const parsedGroups = parseTrx(bytesWithCollisions);
+  assert.deepEqual(Array.from(parsedGroups.groups["AF.2"]), [0, 1], "TRX groups preserve numeric dot suffixes");
+  assert.deepEqual(Array.from(parsedGroups.groups.Bundle_A), [0]);
+  assert.deepEqual(Array.from(parsedGroups.groups.Bundle_A_2), [1], "Sanitized TRX group collisions deduplicate instead of overwriting");
+
+  // High-index signed int32 group (> 2^24) must not lose precision via Float32Array.
+  const entriesHi = unzipSync(bytesWithCollisions);
+  const hiBuf = new ArrayBuffer(4);
+  new DataView(hiBuf).setInt32(0, 16_777_219, true);
+  entriesHi["groups/HighIdx.int32"] = new Uint8Array(hiBuf);
+  const parsedHi = parseTrx(zipSync(entriesHi, { level: 0 }));
+  assert.equal(parsedHi.groups.HighIdx[0], 16_777_219);
 });
 
 test("Named TRX groups initialize visible with distinct colours and keep unassigned streamlines visible", () => {

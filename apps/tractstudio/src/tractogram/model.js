@@ -181,6 +181,7 @@ function buildInitialBundles(tractogramId, name, streamlineCount, groups) {
 }
 
 export function createBundle({
+  id = null,
   tractogramId,
   name,
   indices,
@@ -191,7 +192,7 @@ export function createBundle({
   isSyntheticUnassigned = false,
 }) {
   return {
-    id: `bundle_${nextBundleUid++}`,
+    id: typeof id === "string" && id.trim() ? id.trim() : `bundle_${nextBundleUid++}`,
     tractogramId,
     name: String(name || "Bundle").trim() || "Bundle",
     indices: indices instanceof Uint32Array ? new Uint32Array(indices) : Uint32Array.from(indices),

@@ -7,7 +7,7 @@
 //   4. contained: visible streamlines whose projected vertices are ALL inside polygon
 
 import { LASSO_MODE } from "../config.js";
-import { isClippedPoint, projectPointToTile } from "./picking.js";
+import { clipSegmentToPlanes, isClippedPoint, projectPointToTile } from "./picking.js";
 
 /** Ray-casting 2D point-in-polygon test. Polygon is array of `[x, y]` vertices. */
 export function pointInPolygon2D(px, py, polygon) {
@@ -142,25 +142,49 @@ export function selectStreamlinesInLasso(
     }
 
     // VISIBLE_INTERSECT or ALL_INTERSECT: test projected segments against polygon.
-    let prev = null;
     let matched = false;
-    for (let v = start; v < end; v += 1) {
-      const base = v * 3;
-      const clipped =
-        respectVisibility && isClippedPoint(vertices[base], vertices[base + 1], vertices[base + 2], worldClipPlanes);
-      const cur = clipped
-        ? null
-        : projectPointToTile(mvp, ltwh, vertices[base], vertices[base + 1], vertices[base + 2]);
-      if (prev && cur) {
-        if (segmentIntersectsPolygon2D(prev.x, prev.y, cur.x, cur.y, polygon, polyBounds)) {
+    const useClip = respectVisibility && Boolean(worldClipPlanes && worldClipPlanes.length > 0);
+    if (useClip) {
+      for (let v = start; v < end - 1; v += 1) {
+        const a = v * 3;
+        const b = a + 3;
+        const seg = clipSegmentToPlanes(
+          vertices[a], vertices[a + 1], vertices[a + 2],
+          vertices[b], vertices[b + 1], vertices[b + 2],
+          worldClipPlanes,
+        );
+        if (!seg) continue;
+        const p0 = projectPointToTile(mvp, ltwh, seg.ax, seg.ay, seg.az);
+        const p1 = projectPointToTile(mvp, ltwh, seg.bx, seg.by, seg.bz);
+        if (p0 && p1) {
+          if (segmentIntersectsPolygon2D(p0.x, p0.y, p1.x, p1.y, polygon, polyBounds)) {
+            matched = true;
+            break;
+          }
+        } else if (p0 && pointInPolygon2D(p0.x, p0.y, polygon)) {
+          matched = true;
+          break;
+        } else if (p1 && pointInPolygon2D(p1.x, p1.y, polygon)) {
           matched = true;
           break;
         }
-      } else if (cur && pointInPolygon2D(cur.x, cur.y, polygon)) {
-        matched = true;
-        break;
       }
-      prev = cur;
+    } else {
+      let prev = null;
+      for (let v = start; v < end; v += 1) {
+        const base = v * 3;
+        const cur = projectPointToTile(mvp, ltwh, vertices[base], vertices[base + 1], vertices[base + 2]);
+        if (prev && cur) {
+          if (segmentIntersectsPolygon2D(prev.x, prev.y, cur.x, cur.y, polygon, polyBounds)) {
+            matched = true;
+            break;
+          }
+        } else if (cur && pointInPolygon2D(cur.x, cur.y, polygon)) {
+          matched = true;
+          break;
+        }
+        prev = cur;
+      }
     }
     if (matched) hits.push(s);
   }

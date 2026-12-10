@@ -530,4 +530,84 @@ test("Slab clip planes exclude clipped-away streamline segments during picking a
     worldClipPlanes: slabPlanes,
   });
   assert.deepEqual(Array.from(lassoHits), [1]);
+
+  // Two-point streamline crossing straight through the slab (both endpoints outside [-5, 5])
+  // MUST be pickable, lassoable, and brushable inside the slab, and NOT outside it.
+  const crossing = createTractogram({
+    name: "slab-crossing.tck",
+    format: "tck",
+    vertices: new Float32Array([0, 0, -20, 0, 0, 20]),
+    offsets: new Uint32Array([0, 2]),
+  });
+  const crossPick = pickStreamlineAtCanvasPoint(crossing, mvp, ltwh, 100, 100, {
+    tolerancePx: 8,
+    worldClipPlanes: slabPlanes,
+  });
+  assert.equal(crossPick?.streamlineId, 0);
+  const crossLasso = selectStreamlinesInLasso(crossing, mvp, ltwh, lassoBox, {
+    mode: LASSO_MODE.VISIBLE_INTERSECT,
+    worldClipPlanes: slabPlanes,
+  });
+  assert.deepEqual(Array.from(crossLasso), [0]);
+  // Brush inside the slab hits the crossing segment; brush outside the slab at z=15 misses it.
+  const brushInside = selectStreamlinesInSphere(crossing, [0, 0, 0], 3, { worldClipPlanes: slabPlanes });
+  assert.deepEqual(Array.from(brushInside), [0]);
+  const brushOutside = selectStreamlinesInSphere(crossing, [0, 0, 15], 3, { worldClipPlanes: slabPlanes });
+  assert.deepEqual(Array.from(brushOutside), []);
+});
+
+test("Failed replayEditHistory is transactional and leaves live tractogram untouched", () => {
+  const { tract } = makeSyntheticTract();
+  const history = new EditHistory({
+    sourceId: tract.id,
+    sourceName: tract.name,
+    sourceFormat: tract.format,
+    sourceSha256: tract.sha256,
+    streamlineCount: tract.streamlineCount,
+  });
+  history.applyClassification(tract, [3], REVIEW_STATE.ACCEPTED, { operation: "live-accept" });
+  const liveSnapshot = Array.from(tract.reviewState);
+  const liveVert0 = tract.vertices[0];
+
+  const badHistory = history.toJSON(tract);
+  badHistory.operations.push({
+    seq: 99,
+    kind: "classification",
+    operation: "corrupt",
+    affectedIds: [0, 1],
+    newState: "nonexistent-state",
+  });
+  assert.throws(() => replayEditHistory(tract, badHistory), /Unknown review state/);
+  assert.deepEqual(Array.from(tract.reviewState), liveSnapshot, "Live review states must remain intact on failed replay");
+  assert.equal(tract.vertices[0], liveVert0, "Live vertices must remain intact on failed replay");
+});
+
+test("Mask ROI Full containment rejects two-point segments crossing a 0-voxel gap (1, 0, 1)", () => {
+  // 3x1x1 mask along X: voxel 0 = 1, voxel 1 = 0, voxel 2 = 1.
+  const data = new Float32Array([1, 0, 1]);
+  const roi = prepareMaskRoi({
+    id: "roi_gap",
+    name: "gap_mask.nii",
+    data,
+    dims: [3, 1, 1],
+    affine: [
+      [10, 0, 0, 0],
+      [0, 10, 0, 0],
+      [0, 0, 10, 0],
+      [0, 0, 0, 1],
+    ],
+    logic: ROI_LOGIC.INCLUDE_AND,
+    criterion: ROI_CRITERION.CONTAINED,
+  });
+  const tract = createTractogram({
+    name: "gap.tck",
+    format: "tck",
+    vertices: new Float32Array([
+      0, 0, 0, 20, 0, 0, // Streamline 0: endpoints in voxels 0 & 2, crosses voxel 1 (0-gap)
+      0, 0, 0, 2, 0, 0,  // Streamline 1: stays entirely inside voxel 0
+    ]),
+    offsets: new Uint32Array([0, 2, 4]),
+  });
+  const hits = evaluateRoiRules(tract, [roi]);
+  assert.deepEqual(Array.from(hits), [1]);
 });

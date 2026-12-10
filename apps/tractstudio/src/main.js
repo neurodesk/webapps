@@ -67,6 +67,7 @@ import {
 import { writeTck } from "./io/tck.js";
 import { SegmentSpatialIndex } from "./geometry/spatial-index.js";
 import { computeAllStreamlineMetrics, computeStreamlineMetrics } from "./geometry/metrics.js";
+import { streamlineIntersectsSlab } from "./geometry/slab.js";
 import { pickStreamlineAtCanvasPoint, rayAtDepthPlane } from "./selection/picking.js";
 import { selectStreamlinesInSphere } from "./selection/brush.js";
 import { selectStreamlinesInLasso } from "./selection/lasso.js";
@@ -201,12 +202,27 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
-function getVisibilityMask() {
-  if (!state.tractogram) return null;
-  return computeVisibilityMask(state.tractogram, {
-    showRejected: bridge.displayOpts.showRejected,
+function getVisibilityMask({ includeRejected = false } = {}) {
+  const t = state.tractogram;
+  if (!t) return null;
+  const mask = computeVisibilityMask(t, {
+    showRejected: bridge.displayOpts.showRejected || includeRejected,
     showUncertain: bridge.displayOpts.showUncertain,
   });
+  if (bridge.displayOpts.slabEnabled) {
+    const slab = {
+      axis: bridge.displayOpts.slabAxis,
+      centerMm: bridge.displayOpts.slabCenterMm,
+      thicknessMm: bridge.displayOpts.slabThicknessMm,
+    };
+    const { vertices, offsets, streamlineCount } = t;
+    for (let s = 0; s < streamlineCount; s += 1) {
+      if (mask[s] && !streamlineIntersectsSlab(vertices, offsets[s], offsets[s + 1], slab)) {
+        mask[s] = 0;
+      }
+    }
+  }
+  return mask;
 }
 
 function rebuildSpatialIndex() {
@@ -448,11 +464,34 @@ function renderBundleList() {
     renameBtn.textContent = "Edit";
     renameBtn.title = `Rename ${bundle.name}`;
     renameBtn.onclick = () => {
-      const next = window.prompt("Bundle name:", bundle.name);
-      if (next && next.trim()) {
-        bundle.name = next.trim();
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "ts-item-name";
+      input.value = bundle.name;
+      input.ariaLabel = `Rename ${bundle.name}`;
+      let settled = false;
+      const finish = (commit) => {
+        if (settled) return;
+        settled = true;
+        if (commit) {
+          const next = input.value.trim();
+          if (next) bundle.name = next;
+        }
         renderBundleList();
-      }
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          finish(true);
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", () => finish(true));
+      nameEl.replaceWith(input);
+      input.focus();
+      input.select();
     };
 
     const exportBtn = document.createElement("button");
@@ -575,7 +614,9 @@ function refreshQuantifyPanel() {
   const allIds = getSubsetIndices(t, "all");
   const retIds = getSubsetIndices(t, "retained");
   const voxelRes = Number($("quantVoxelRes").value) || 2.0;
-  const refVol = state.volumes[0]?.parsed ?? null;
+  const selectedVolEntry =
+    state.volumes.find((v) => v.id === $("quantVolumeSelect").value) ?? state.volumes[0] ?? null;
+  const refVol = selectedVolEntry?.parsed ?? null;
 
   const origStats = computeBundleStatistics(t, allIds, {
     metrics: state.metrics,
@@ -900,7 +941,9 @@ async function loadInputFiles(filesPromise, { signal, assertCurrent = () => {} }
         rebuildSpatialIndex();
         renderBundleList();
         await bridge.syncTractogram(state.tractogram, state.metrics);
+        updateAlignmentBanner();
         updateSelectionSummaryUi();
+        if (state.activeWorkspace === "quantify") refreshQuantifyPanel();
         status(`Replayed ${state.history.appliedOperations.length} operations from ${hf.name}`);
       }
     }
@@ -1268,13 +1311,11 @@ async function applyBrushAt(centerMM) {
   if (!t || !centerMM) return;
   const action = $("brushAction").value;
   // When restoring rejected streamlines, allow brush to hit rejected ones too.
-  const vis = computeVisibilityMask(t, {
-    showRejected: bridge.displayOpts.showRejected || action === "restore",
-    showUncertain: bridge.displayOpts.showUncertain,
-  });
+  const vis = getVisibilityMask({ includeRejected: action === "restore" });
   const hits = selectStreamlinesInSphere(t, centerMM, state.brushRadiusMm, {
     spatialIndex: state.spatialIndex,
     visibilityMask: vis,
+    worldClipPlanes: bridge.getSlabClipPlanes(),
   });
   if (!hits.length) return;
   for (let i = 0; i < hits.length; i += 1) brushTouchedIds.add(hits[i]);
@@ -1351,12 +1392,14 @@ $("interactionOverlay").addEventListener("pointerup", async (e) => {
         });
         if (op) status(`Brush rejected ${op.affectedIds.length} streamlines`);
       } else if (action === "restore") {
-        const op = await applyClassification(touched, REVIEW_STATE.UNREVIEWED, {
+        // Only restore rejected streamlines so mixed strokes preserve Accepted / Uncertain classifications.
+        const rejectedOnly = touched.filter((id) => state.tractogram.reviewState[id] === REVIEW_STATE.REJECTED);
+        const op = await applyClassification(rejectedOnly, REVIEW_STATE.UNREVIEWED, {
           operation: "brush-restore",
           selectionMode: "sphere-brush",
           spatialParams: { radiusMm: state.brushRadiusMm, depthOffsetMm: state.brushDepthOffsetMm },
         });
-        if (op) status(`Brush restored ${op.affectedIds.length} streamlines`);
+        status(op ? `Brush restored ${op.affectedIds.length} streamlines` : "Brush hit 0 rejected streamlines to restore");
       } else {
         status(`Brush ${action}ed ${touched.length} streamlines`);
       }
@@ -1372,10 +1415,7 @@ $("interactionOverlay").addEventListener("pointerup", async (e) => {
 
     const mode = $("lassoMode").value;
     const action = $("lassoAction").value;
-    const vis = computeVisibilityMask(state.tractogram, {
-      showRejected: bridge.displayOpts.showRejected || action === "restore",
-      showUncertain: bridge.displayOpts.showUncertain,
-    });
+    const vis = getVisibilityMask({ includeRejected: action === "restore" });
     const hits = selectStreamlinesInLasso(state.tractogram, tile.mvpMatrix, tile.leftTopWidthHeight, poly, {
       mode,
       visibilityMask: vis,
@@ -1388,11 +1428,13 @@ $("interactionOverlay").addEventListener("pointerup", async (e) => {
       });
       status(op ? `Lasso rejected ${op.affectedIds.length} streamlines` : "Lasso hit 0 unrejected streamlines");
     } else if (action === "restore") {
-      const op = await applyClassification(hits, REVIEW_STATE.UNREVIEWED, {
+      // Only restore rejected streamlines so mixed strokes preserve Accepted / Uncertain classifications.
+      const rejectedOnly = Array.from(hits).filter((id) => state.tractogram.reviewState[id] === REVIEW_STATE.REJECTED);
+      const op = await applyClassification(rejectedOnly, REVIEW_STATE.UNREVIEWED, {
         operation: "lasso-restore",
         selectionMode: `lasso:${mode}`,
       });
-      status(op ? `Lasso restored ${op.affectedIds.length} streamlines` : "Lasso hit 0 streamlines to restore");
+      status(op ? `Lasso restored ${op.affectedIds.length} streamlines` : "Lasso hit 0 rejected streamlines to restore");
     } else {
       await applySelectionUpdate(hits, action);
       status(`Lasso (${mode}) matched ${hits.length} streamlines`);
@@ -1571,6 +1613,7 @@ $("selectSmallClustersBtn").onclick = async () => {
 
 // 13. Quantify workspace controls.
 $("sampleScalarBtn").onclick = () => runScalarSampling(true);
+$("quantVolumeSelect").addEventListener("change", () => refreshQuantifyPanel());
 $("quantVoxelRes").addEventListener("change", () => refreshQuantifyPanel());
 $("exportProfileCsvBtn").onclick = () => {
   if (!state.lastScalarResult) return;
@@ -1587,6 +1630,7 @@ $("exportProfileCsvBtn").onclick = () => {
 function buildExportArtifacts({
   subset = $("exportSubset").value,
   format = $("exportFormat").value,
+  referenceVolume = undefined,
 } = {}) {
   const t = state.tractogram;
   if (!t) throw new Error("Load a tractogram before exporting.");
@@ -1595,7 +1639,7 @@ function buildExportArtifacts({
   const baseName = stripTractExtension(t.name);
   const suffix = subset === "retained" ? "refined" : subset;
 
-  // Remap bundle groups for TRX export.
+  // Remap bundle groups for TRX export, deduplicating identical display names.
   const groups = {};
   if (format === "trx") {
     const idToSubIdx = new Map();
@@ -1607,9 +1651,19 @@ function buildExportArtifacts({
         const mappedIdx = idToSubIdx.get(bundle.indices[i]);
         if (mappedIdx !== undefined) mapped.push(mappedIdx);
       }
-      if (mapped.length > 0) groups[bundle.name] = Uint32Array.from(mapped);
+      if (mapped.length > 0) {
+        let key = bundle.name;
+        let dup = 2;
+        while (Object.hasOwn(groups, key)) {
+          key = `${bundle.name}_${dup++}`;
+        }
+        groups[key] = Uint32Array.from(mapped);
+      }
     }
   }
+
+  const resolvedRefVol =
+    referenceVolume !== undefined ? referenceVolume : (state.volumes[0]?.parsed ?? null);
 
   const tractBytes = serializeTractogram(format, {
     vertices: sub.vertices,
@@ -1618,7 +1672,7 @@ function buildExportArtifacts({
     dps: sub.dps,
     groups,
     sourceHeader: t.sourceHeader,
-    referenceVolume: state.volumes[0]?.parsed ?? null,
+    referenceVolume: resolvedRefVol,
     metadata: {
       source_name: t.name,
       source_sha256: t.sha256,
@@ -1758,7 +1812,12 @@ registerAppAutomation({
         }
       }
 
-      const exported = buildExportArtifacts({ subset: "retained", format: exportFormat });
+      const hasRunImage = Boolean(inputs.image && inputs.image.length > 0);
+      const exported = buildExportArtifacts({
+        subset: "retained",
+        format: exportFormat,
+        referenceVolume: hasRunImage ? (state.volumes[0]?.parsed ?? null) : null,
+      });
       const review = summarizeReviewStates(state.tractogram);
       return {
         artifacts: [
