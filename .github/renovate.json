@@ -36,6 +36,8 @@
     "apps/musclemap/scripts/requirements-conversion.txt",
     "apps/musclemap/scripts/requirements-reference.txt",
     "apps/synthsr/scripts/requirements-convert.txt",
+    "apps/zarro/scripts/nextbrain/requirements.txt",
+    "packages/topofit/requirements-export.txt",
     ".github/workflows/*.lock.yml",
     ".github/aw/**"
   ],
@@ -85,6 +87,14 @@
     },
     {
       "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/quality/package.json", "packages/dependency-quality/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling",
+      "addLabels": ["javascript"]
+    },
+    {
+      "matchManagers": ["npm"],
       "matchDepTypes": ["devDependencies"],
       "matchCurrentVersion": "/^0\\./",
       "matchUpdateTypes": ["minor"],
@@ -93,6 +103,7 @@
     },
     {
       "matchManagers": ["npm"],
+      "matchFileNames": ["!scripts/quality/package.json", "!packages/dependency-quality/package.json"],
       "matchDepTypes": ["dependencies", "optionalDependencies", "peerDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",
@@ -102,6 +113,7 @@
     },
     {
       "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
       "matchPackageNames": ["geotiff", "zarrita", "@zarrita/**", "fast-png", "fflate", "ajv", "ajv-formats", "electron", "@electron-toolkit/**"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",

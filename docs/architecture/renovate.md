@@ -27,7 +27,7 @@ apps' lockfile entries.
 | --- | --- |
 | Apps with an `upstream.json` | Use the [upstream sync workflow](upstream-sync.md). |
 | Generated gh-aw workflows and action locks | Recompile from the workflow sources. |
-| Tests, fixtures, examples, validation, vendor trees, and pinned Python conversion/reference requirements (`apps/musclemap/scripts/requirements-{conversion,reference}.txt`, `apps/synthsr/scripts/requirements-convert.txt`) | Update alongside the code or model conversion pipeline they verify. |
+| Tests, fixtures, examples, validation, vendor trees, and pinned Python conversion/reference/export requirements (`apps/musclemap/scripts/requirements-{conversion,reference}.txt`, `apps/synthsr/scripts/requirements-convert.txt`, `apps/zarro/scripts/nextbrain/requirements.txt`, `packages/topofit/requirements-export.txt`) | Update alongside the code or model conversion pipeline they verify. |
 | Node engines, GitHub runner labels, action `with` inputs, `Azure/login` and `dtolnay/rust-toolchain` | Update manually with the relevant workflow tests. |
 | Rust toolchains, QSM git crates (`qsm-core`, `qsmxt-engine`) and Cargo lockfile maintenance | Update in the owning Rust workspace and run its parity checks. |
 | `packageExtensions` pinned parser (`@swc/core` in `pnpm-workspace.yaml`) | Update manually alongside `dependency-cruiser`. |

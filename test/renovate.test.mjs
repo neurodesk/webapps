@@ -18,8 +18,14 @@ const workflowDocument = parseDocument(workflowText);
 const workflow = workflowDocument.toJS();
 const rules = config.packageRules;
 
-function ruleMatches(rule, { manager, depType, name, updateType, currentVersion = '1.2.3' }) {
+function ruleMatches(rule, { manager, depType, name, updateType, currentVersion = '1.2.3', fileName = 'apps/example/package.json' }) {
   if (rule.matchManagers && !rule.matchManagers.includes(manager)) return false;
+  if (rule.matchFileNames) {
+    const positive = rule.matchFileNames.filter((pattern) => !pattern.startsWith('!'));
+    const negative = rule.matchFileNames.filter((pattern) => pattern.startsWith('!')).map((pattern) => pattern.slice(1));
+    if (positive.length > 0 && !positive.some((pattern) => matchesGlob(fileName, pattern))) return false;
+    if (negative.some((pattern) => matchesGlob(fileName, pattern))) return false;
+  }
   if (rule.matchDepTypes && !rule.matchDepTypes.includes(depType)) return false;
   if (rule.matchUpdateTypes && !rule.matchUpdateTypes.includes(updateType)) return false;
   if (rule.matchPackageNames && !rule.matchPackageNames.some((pattern) => matchesGlob(name, pattern))) return false;
@@ -33,12 +39,13 @@ function ruleMatches(rule, { manager, depType, name, updateType, currentVersion 
 }
 
 function effectiveRuleFields(spec) {
-  const merged = { dependencyDashboardApproval: false, enabled: true, groupName: undefined, prBodyNotes: [] };
+  const merged = { dependencyDashboardApproval: false, enabled: true, groupName: undefined, addLabels: [], prBodyNotes: [] };
   for (const rule of rules) {
     if (!ruleMatches(rule, spec)) continue;
     if (rule.dependencyDashboardApproval !== undefined) merged.dependencyDashboardApproval = rule.dependencyDashboardApproval;
     if (rule.enabled !== undefined) merged.enabled = rule.enabled;
     if (rule.groupName !== undefined) merged.groupName = rule.groupName;
+    if (Array.isArray(rule.addLabels)) merged.addLabels.push(...rule.addLabels);
     if (Array.isArray(rule.prBodyNotes)) merged.prBodyNotes.push(...rule.prBodyNotes);
   }
   return merged;
@@ -78,6 +85,8 @@ test('Renovate excludes compiled workflows, reviewed pins, validation, vendor an
     'apps/musclemap/scripts/requirements-conversion.txt',
     'apps/musclemap/scripts/requirements-reference.txt',
     'apps/synthsr/scripts/requirements-convert.txt',
+    'apps/zarro/scripts/nextbrain/requirements.txt',
+    'packages/topofit/requirements-export.txt',
   ]) {
     assert.ok(config.ignorePaths.includes(path), path);
   }
@@ -136,6 +145,29 @@ test('workspace extensions, patches, bundled devDependencies and overrides retai
       const result = effectiveRuleFields({ manager: 'npm', depType: 'devDependencies', name, updateType });
       assert.equal(result.dependencyDashboardApproval, true, `bundled devDependency ${name} (${updateType}) must stay approval-gated`);
     }
+  }
+  const runtimeFastPng = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name: 'fast-png', updateType: 'patch', fileName: 'apps/cellpose/package.json' });
+  assert.equal(runtimeFastPng.dependencyDashboardApproval, true);
+  assert.equal(runtimeFastPng.prBodyNotes.length, 1, 'runtime dependencies should not duplicate the devDependencies-bundled note');
+  for (const [fileName, name] of [
+    ['scripts/quality/package.json', 'eslint'],
+    ['scripts/quality/package.json', '@typescript-eslint/parser'],
+    ['packages/dependency-quality/package.json', 'enhanced-resolve'],
+  ]) {
+    for (const updateType of ['patch', 'minor']) {
+      const result = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType, fileName });
+      assert.equal(result.groupName, 'dev tooling', `${fileName} ${name} ${updateType}`);
+      assert.equal(result.dependencyDashboardApproval, false, `${fileName} ${name} ${updateType}`);
+      assert.ok(!result.addLabels.includes('runtime'), `${fileName} ${name} should not carry runtime label`);
+      assert.deepEqual(result.prBodyNotes, [], `${fileName} ${name} should not carry app changeset note`);
+    }
+    const major = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType: 'major', fileName });
+    assert.equal(major.dependencyDashboardApproval, true, `${fileName} ${name} major`);
+  }
+  for (const name of ['dependency-cruiser', '@swc/core']) {
+    const result = effectiveRuleFields({ manager: 'npm', depType: 'dependencies', name, updateType: 'minor', fileName: 'packages/dependency-quality/package.json' });
+    assert.equal(result.groupName, 'dependency-cruiser', name);
+    assert.equal(result.dependencyDashboardApproval, true, name);
   }
   assert.equal(effectiveRuleFields({ manager: 'npm', depType: 'pnpm-workspace.overrides', name: 'tar', updateType: 'patch' }).dependencyDashboardApproval, true);
   for (const name of ['playwright', '@playwright/test']) {
