@@ -136,32 +136,47 @@ function buildInitialBundles(tractogramId, name, streamlineCount, groups) {
     ];
   }
 
-  // Keep an "All streamlines" master bundle plus each named TRX group as a toggleable bundle.
-  const bundles = [
-    createBundle({
-      tractogramId,
-      name: `${stripTractExtension(name)} (all)`,
-      indices: allIndices,
-      color: BUNDLE_PALETTE[0],
-      isPrimary: true,
-      visible: true,
-    }),
-  ];
+  // Expose each named TRX group as a visible, individually coloured bundle so
+  // "Bundle colour" works immediately and toggling a bundle isolates/hides it directly.
+  const assigned = new Uint8Array(streamlineCount);
+  const bundles = [];
   groupNames.forEach((groupName, idx) => {
     const raw = groups[groupName];
     const indices = raw instanceof Uint32Array ? new Uint32Array(raw) : Uint32Array.from(raw);
+    for (let i = 0; i < indices.length; i += 1) {
+      if (indices[i] < streamlineCount) assigned[indices[i]] = 1;
+    }
     bundles.push(
       createBundle({
         tractogramId,
         name: groupName,
         indices,
-        color: BUNDLE_PALETTE[(idx + 1) % BUNDLE_PALETTE.length],
+        color: BUNDLE_PALETTE[idx % BUNDLE_PALETTE.length],
         isPrimary: false,
-        visible: false, // Primary shows all by default so groups don't double-render.
+        visible: true,
         sourceGroup: groupName,
       }),
     );
   });
+
+  // Keep any streamlines not covered by a named group visible in an Unassigned bundle.
+  const unassigned = [];
+  for (let s = 0; s < streamlineCount; s += 1) {
+    if (!assigned[s]) unassigned.push(s);
+  }
+  if (unassigned.length > 0) {
+    bundles.push(
+      createBundle({
+        tractogramId,
+        name: "Unassigned",
+        indices: Uint32Array.from(unassigned),
+        color: BUNDLE_PALETTE[bundles.length % BUNDLE_PALETTE.length],
+        isPrimary: false,
+        visible: true,
+        isSyntheticUnassigned: true,
+      }),
+    );
+  }
   return bundles;
 }
 
@@ -173,6 +188,7 @@ export function createBundle({
   visible = true,
   isPrimary = false,
   sourceGroup = null,
+  isSyntheticUnassigned = false,
 }) {
   return {
     id: `bundle_${nextBundleUid++}`,
@@ -183,6 +199,7 @@ export function createBundle({
     visible: Boolean(visible),
     isPrimary: Boolean(isPrimary),
     sourceGroup,
+    isSyntheticUnassigned: Boolean(isSyntheticUnassigned),
   };
 }
 

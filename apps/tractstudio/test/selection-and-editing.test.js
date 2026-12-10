@@ -30,6 +30,7 @@ import {
   formatAlongTractCsv,
   sampleScalarAlongTract,
 } from "../src/tractometry/quantify.js";
+import { renderAlongTractProfileSvg, renderLengthHistogramSvg } from "../src/ui/charts.js";
 
 function makeSyntheticTract() {
   const synth = generateSyntheticTractogram({
@@ -433,4 +434,100 @@ test("computeVolumeAlphaTransfer scales per-voxel LUT alpha smoothly in Volume m
   assert.equal(slices.maxLutAlpha, 128);
   assert.ok(Math.abs(slices.volumeOpacity - 0.4) < 1e-6);
   assert.ok(Math.abs(slices.meshXRay - 0.6) < 1e-6);
+});
+
+test("computeBundleStatistics shares histogram bin edges when histogramRange is provided and charts escape quotes", () => {
+  const { tract } = makeSyntheticTract();
+  const allIds = getSubsetIndices(tract, "all");
+  const origStats = computeBundleStatistics(tract, allIds);
+  // Keep only the first 5 streamlines (a much narrower length range than the full dataset).
+  const narrowIds = Uint32Array.from([0, 1, 2, 3, 4]);
+  const refStats = computeBundleStatistics(tract, narrowIds, {
+    histogramRange: [origStats.length.min, origStats.length.max],
+  });
+  assert.equal(refStats.lengthHistogram.length, origStats.lengthHistogram.length);
+  for (let i = 0; i < origStats.lengthHistogram.length; i += 1) {
+    assert.ok(Math.abs(refStats.lengthHistogram[i].startMm - origStats.lengthHistogram[i].startMm) < 1e-6);
+    assert.ok(Math.abs(refStats.lengthHistogram[i].endMm - origStats.lengthHistogram[i].endMm) < 1e-6);
+  }
+  const histSvg = renderLengthHistogramSvg(origStats.lengthHistogram, refStats.lengthHistogram);
+  assert.ok(histSvg.includes("<svg"));
+
+  const profSvg = renderAlongTractProfileSvg(
+    [
+      { positionFraction: 0, mean: 0.4, sd: 0.05 },
+      { positionFraction: 1, mean: 0.6, sd: 0.05 },
+    ],
+    null,
+    'FA "quoted" map',
+  );
+  assert.ok(profSvg.includes('aria-label="Along-tract FA &quot;quoted&quot; map profile"'));
+});
+
+test("replayEditHistory restores saved custom bundles and visibility", () => {
+  const { tract } = makeSyntheticTract();
+  const history = new EditHistory({
+    sourceId: tract.id,
+    sourceName: tract.name,
+    sourceFormat: tract.format,
+    sourceSha256: tract.sha256,
+    streamlineCount: tract.streamlineCount,
+  });
+  history.applyClassification(tract, [0, 1], REVIEW_STATE.ACCEPTED, { operation: "accept" });
+  const origBundleCount = tract.bundles.length;
+  tract.bundles.push({
+    id: "bundle_custom",
+    tractogramId: tract.id,
+    name: "Custom_CST",
+    indices: Uint32Array.from([2, 3, 4]),
+    color: [107, 196, 109, 255],
+    visible: false,
+    isPrimary: false,
+  });
+  const saved = history.toJSON(tract);
+
+  const { tract: fresh } = makeSyntheticTract();
+  replayEditHistory(fresh, saved);
+  assert.equal(fresh.bundles.length, origBundleCount + 1);
+  const custom = fresh.bundles.at(-1);
+  assert.equal(custom.name, "Custom_CST");
+  assert.equal(custom.visible, false);
+  assert.deepEqual(Array.from(custom.indices), [2, 3, 4]);
+  assert.equal(fresh.reviewState[0], REVIEW_STATE.ACCEPTED);
+});
+
+test("Slab clip planes exclude clipped-away streamline segments during picking and lasso", () => {
+  const vertices = new Float32Array([
+    -10, 0, -20, 10, 0, -20, // Streamline 0: at z = -20 (outside slab [-5, 5])
+    -10, 0, 0, 10, 0, 0,     // Streamline 1: at z = 0 (inside slab [-5, 5])
+  ]);
+  const offsets = new Uint32Array([0, 2, 4]);
+  const tract = createTractogram({ name: "slab-pick.tck", format: "tck", vertices, offsets });
+  const mvp = new Float32Array([
+    0.05, 0, 0, 0,
+    0, 0.05, 0, 0,
+    0, 0, 0.01, 0,
+    0, 0, 0, 1,
+  ]);
+  const ltwh = [0, 0, 200, 200];
+  const slabPlanes = [
+    { normal: [0, 0, 1], point: [0, 0, 5] },
+    { normal: [0, 0, -1], point: [0, 0, -5] },
+  ];
+  // Without slab clip planes, streamline 0 (closer z = -20) wins at canvas center (100, 100).
+  const unclipped = pickStreamlineAtCanvasPoint(tract, mvp, ltwh, 100, 100, { tolerancePx: 8 });
+  assert.equal(unclipped?.streamlineId, 0);
+  // With slab clip planes, streamline 0 is clipped out so streamline 1 is picked.
+  const clipped = pickStreamlineAtCanvasPoint(tract, mvp, ltwh, 100, 100, {
+    tolerancePx: 8,
+    worldClipPlanes: slabPlanes,
+  });
+  assert.equal(clipped?.streamlineId, 1);
+
+  const lassoBox = [[80, 80], [120, 80], [120, 120], [80, 120]];
+  const lassoHits = selectStreamlinesInLasso(tract, mvp, ltwh, lassoBox, {
+    mode: LASSO_MODE.VISIBLE_INTERSECT,
+    worldClipPlanes: slabPlanes,
+  });
+  assert.deepEqual(Array.from(lassoHits), [1]);
 });

@@ -336,6 +336,11 @@ function updateControlsAvailability() {
 
   $("sampleScalarBtn").disabled = !hasTract || !hasVol;
   $("exportProfileCsvBtn").disabled = !state.lastScalarResult;
+  const voxelInput = $("quantVoxelRes");
+  voxelInput.disabled = hasVol;
+  voxelInput.title = hasVol
+    ? "Using the loaded MRI voxel grid; isotropic grid resolution applies when no MRI is loaded."
+    : "Isotropic grid spacing (mm) for occupied bundle volume.";
 }
 
 function updateSelectionSummaryUi() {
@@ -577,10 +582,13 @@ function refreshQuantifyPanel() {
     volume: refVol,
     voxelSizeMm: voxelRes,
   });
+  const sharedHistRange =
+    origStats.length.count > 0 ? [origStats.length.min, origStats.length.max] : null;
   const refStats = computeBundleStatistics(t, retIds, {
     metrics: state.metrics,
     volume: refVol,
     voxelSizeMm: voxelRes,
+    histogramRange: sharedHistRange,
   });
 
   const fmt = (v, unit = "") => (Number.isFinite(v) ? `${v.toFixed(1)}${unit}` : "—");
@@ -857,18 +865,44 @@ async function loadInputFiles(filesPromise, { signal, assertCurrent = () => {} }
     }
 
     if (historyFiles.length > 0) {
-      if (!state.tractogram) {
-        throw new Error("Load the source tractogram before replaying a TractStudio history JSON.");
+      const hasImagingInput = tractFiles.length > 0 || volumeCandidates.length > 0;
+      const validHistories = [];
+      for (const hf of historyFiles) {
+        const text = await hf.text();
+        controller.signal.throwIfAborted();
+        assertCurrent();
+        let parsedJson = null;
+        try {
+          parsedJson = JSON.parse(text);
+        } catch {
+          parsedJson = null;
+        }
+        const isTractStudioHistory =
+          parsedJson &&
+          typeof parsedJson === "object" &&
+          String(parsedJson.schemaVersion || "").startsWith("tractstudio-history/");
+        if (isTractStudioHistory) {
+          validHistories.push({ file: hf, json: parsedJson });
+        } else if (hasImagingInput) {
+          log.log(`Ignored non-history JSON sidecar '${hf.name}'.`, "info");
+        } else {
+          throw new Error(
+            `'${hf.name}' is not a TractStudio editing history JSON (missing tractstudio-history/* schemaVersion).`,
+          );
+        }
       }
-      const text = await historyFiles[0].text();
-      controller.signal.throwIfAborted();
-      assertCurrent();
-      const historyJson = JSON.parse(text);
-      state.history = replayEditHistory(state.tractogram, historyJson);
-      rebuildSpatialIndex();
-      await bridge.syncTractogram(state.tractogram, state.metrics);
-      updateSelectionSummaryUi();
-      status(`Replayed ${state.history.appliedOperations.length} operations from ${historyFiles[0].name}`);
+      if (validHistories.length > 0) {
+        if (!state.tractogram) {
+          throw new Error("Load the source tractogram before replaying a TractStudio history JSON.");
+        }
+        const { file: hf, json: historyJson } = validHistories[0];
+        state.history = replayEditHistory(state.tractogram, historyJson);
+        rebuildSpatialIndex();
+        renderBundleList();
+        await bridge.syncTractogram(state.tractogram, state.metrics);
+        updateSelectionSummaryUi();
+        status(`Replayed ${state.history.appliedOperations.length} operations from ${hf.name}`);
+      }
     }
 
     progress.end("Ready");
@@ -1105,7 +1139,7 @@ $("extractBundleBtn").onclick = async () => {
 };
 $("showAllBundlesBtn").onclick = async () => {
   if (!state.tractogram) return;
-  for (const b of state.tractogram.bundles) b.visible = b.isPrimary || state.tractogram.bundles.length === 1;
+  for (const b of state.tractogram.bundles) b.visible = true;
   renderBundleList();
   await bridge.syncTractogram(state.tractogram, state.metrics);
 };
@@ -1188,7 +1222,11 @@ $("gl1").addEventListener("pointerup", async (e) => {
     tile.leftTopWidthHeight,
     pt[0],
     pt[1],
-    { visibilityMask: getVisibilityMask(), tolerancePx: 14 * (window.devicePixelRatio || 1) },
+    {
+      visibilityMask: getVisibilityMask(),
+      tolerancePx: 14 * (window.devicePixelRatio || 1),
+      worldClipPlanes: bridge.getSlabClipPlanes(),
+    },
   );
   if (!hit) {
     status("No visible streamline under cursor");
@@ -1334,9 +1372,14 @@ $("interactionOverlay").addEventListener("pointerup", async (e) => {
 
     const mode = $("lassoMode").value;
     const action = $("lassoAction").value;
+    const vis = computeVisibilityMask(state.tractogram, {
+      showRejected: bridge.displayOpts.showRejected || action === "restore",
+      showUncertain: bridge.displayOpts.showUncertain,
+    });
     const hits = selectStreamlinesInLasso(state.tractogram, tile.mvpMatrix, tile.leftTopWidthHeight, poly, {
       mode,
-      visibilityMask: getVisibilityMask(),
+      visibilityMask: vis,
+      worldClipPlanes: bridge.getSlabClipPlanes(),
     });
     if (action === "reject") {
       const op = await applyClassification(hits, REVIEW_STATE.REJECTED, {
@@ -1558,7 +1601,7 @@ function buildExportArtifacts({
     const idToSubIdx = new Map();
     for (let i = 0; i < ids.length; i += 1) idToSubIdx.set(ids[i], i);
     for (const bundle of t.bundles) {
-      if (bundle.isPrimary) continue;
+      if (bundle.isPrimary || bundle.isSyntheticUnassigned) continue;
       const mapped = [];
       for (let i = 0; i < bundle.indices.length; i += 1) {
         const mappedIdx = idToSubIdx.get(bundle.indices[i]);
@@ -1644,21 +1687,27 @@ $("exportHistoryBtn").onclick = () => {
   status(`Downloaded ${base}_history.json`);
 };
 
-// 15. Keyboard shortcuts (guarded against typing in inputs/selects).
+// 15. Keyboard shortcuts (guarded against typing in inputs/selects, open dialogs, and browser modifiers).
 window.addEventListener("keydown", (e) => {
-  const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+  const active = document.activeElement;
+  const tag = active?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) return;
+  if (document.querySelector(".nd-modal.open, dialog[open], [role='dialog']:not([aria-hidden='true']):not([hidden])")) {
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (e.shiftKey) void doRedo();
     else void doUndo();
     return;
   }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "y") {
     e.preventDefault();
     void doRedo();
     return;
   }
+  // Never intercept browser/OS modifier shortcuts (Cmd/Ctrl+R, Cmd/Ctrl+A, Alt+*, etc.).
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   const key = e.key.toLowerCase();
   if (key === "1") setEditTool(EDIT_TOOL.NAVIGATE);
   else if (key === "2") setEditTool(EDIT_TOOL.PICK);

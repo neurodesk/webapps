@@ -2502,7 +2502,7 @@ apps:
     inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
-    runtime: react-vite
+    runtime: vite-wasm
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local

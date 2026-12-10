@@ -197,3 +197,57 @@ test("Spatial alignment check flags disjoint coordinates and stays non-destructi
   const inv = invert4(lpsToRasMatrix());
   assert.equal(inv[0][0], -1);
 });
+
+test("TRX parser decodes int8/bool/int64 arrays and skips unsupported or multi-column optional entries with warnings", async () => {
+  const { unzipSync, zipSync } = await import("fflate");
+  const synth = generateSyntheticTractogram({ callosalCount: 2, cstCount: 2, arcuateCount: 0 });
+  const baseBytes = writeTrx({
+    vertices: synth.vertices,
+    offsets: synth.offsets,
+    groups: { "Bundle/A": Uint32Array.from([0, 1]) },
+  });
+  const entries = unzipSync(baseBytes);
+  assert.ok(entries["groups/Bundle_A.uint32"], "writeTrx sanitizes path separators in group names");
+
+  const nbVerts = synth.offsets[synth.offsets.length - 1];
+  const nbLines = synth.offsets.length - 1;
+  // Add valid int8 dpv, bool dps, multi-column RGB dpv (should skip with warning), and unknown dtype (skip with warning).
+  const int8Arr = new Int8Array(nbVerts);
+  int8Arr.fill(-5);
+  entries["dpv/signed_flag.int8"] = new Uint8Array(int8Arr.buffer);
+  const boolArr = new Uint8Array(nbLines);
+  boolArr[0] = 1;
+  entries["dps/keep_flag.bool"] = boolArr;
+  entries["dpv/color.3.uint8"] = new Uint8Array(nbVerts * 3);
+  entries["dps/mystery.complex128"] = new Uint8Array(nbLines * 16);
+
+  const parsed = parseTrx(zipSync(entries, { level: 0 }));
+  assert.equal(parsed.dpv.signed_flag.length, nbVerts);
+  assert.equal(parsed.dpv.signed_flag[0], -5);
+  assert.equal(parsed.dps.keep_flag[0], 1);
+  assert.equal(parsed.dps.keep_flag[1], 0);
+  assert.equal(parsed.dpv.color, undefined);
+  assert.equal(parsed.dps.mystery, undefined);
+  assert.ok(parsed.warnings.length >= 2);
+});
+
+test("Named TRX groups initialize visible with distinct colours and keep unassigned streamlines visible", () => {
+  const synth = generateSyntheticTractogram({ callosalCount: 2, cstCount: 2, arcuateCount: 0 });
+  const tract = createTractogram({
+    name: "atlas.trx",
+    format: "trx",
+    vertices: synth.vertices,
+    offsets: synth.offsets,
+    groups: {
+      GroupA: Uint32Array.from([0, 1]),
+      GroupB: Uint32Array.from([2]),
+    },
+  });
+  assert.equal(tract.bundles.length, 3);
+  assert.equal(tract.bundles[0].name, "GroupA");
+  assert.equal(tract.bundles[1].name, "GroupB");
+  assert.equal(tract.bundles[2].name, "Unassigned");
+  assert.equal(tract.bundles[2].isSyntheticUnassigned, true);
+  assert.ok(tract.bundles.every((b) => b.visible === true));
+  assert.notDeepEqual(tract.bundles[0].color, tract.bundles[1].color);
+});

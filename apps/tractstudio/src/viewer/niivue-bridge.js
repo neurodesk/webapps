@@ -972,6 +972,26 @@ export class TractViewerBridge {
     this.viewer.drawScene();
   }
 
+  /** Return world-mm clip planes matching the active display-only Crop to Slab bounds, or null. */
+  getSlabClipPlanes() {
+    if (!this.displayOpts.slabEnabled) return null;
+    const axis = this.displayOpts.slabAxis;
+    const half = Math.max(0.05, Number(this.displayOpts.slabThicknessMm) || 10) * 0.5;
+    const center = Number(this.displayOpts.slabCenterMm) || 0;
+    const hiPoint = [0, 0, 0];
+    const loPoint = [0, 0, 0];
+    const hiNormal = [0, 0, 0];
+    const loNormal = [0, 0, 0];
+    hiPoint[axis] = center + half;
+    loPoint[axis] = center - half;
+    hiNormal[axis] = 1;
+    loNormal[axis] = -1;
+    return [
+      { normal: hiNormal, point: hiPoint },
+      { normal: loNormal, point: loPoint },
+    ];
+  }
+
   /** Return the active 3D render tile `{ mvpMatrix, leftTopWidthHeight }` or null. */
   getRenderTile() {
     if (!this.ready) return null;

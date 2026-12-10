@@ -206,7 +206,7 @@ export function computeOccupiedVolume(tractogram, indices, { volume = null, voxe
 export function computeBundleStatistics(
   tractogram,
   indices,
-  { metrics = null, volume = null, voxelSizeMm = 2.0, useWeights = false } = {},
+  { metrics = null, volume = null, voxelSizeMm = 2.0, useWeights = false, histogramRange = null } = {},
 ) {
   const n = indices.length;
   const lengths = new Float32Array(n);
@@ -224,15 +224,21 @@ export function computeBundleStatistics(
   const curvatureStats = metrics ? summarizeDistribution(curvatures, subsetWeights) : null;
   const vol = computeOccupiedVolume(tractogram, indices, { volume, voxelSizeMm });
 
-  // Build 16-bin length histogram.
+  // Build 16-bin length histogram (using explicit shared range when comparing subsets).
   const bins = 16;
   const histogram = [];
-  if (lengthStats.count > 0) {
-    const lo = lengthStats.min;
-    const hi = Math.max(lengthStats.max, lo + 1e-3);
+  const hasExplicitRange =
+    Array.isArray(histogramRange) &&
+    Number.isFinite(histogramRange[0]) &&
+    Number.isFinite(histogramRange[1]);
+  if (lengthStats.count > 0 || hasExplicitRange) {
+    const lo = hasExplicitRange ? histogramRange[0] : lengthStats.min;
+    const rawHi = hasExplicitRange ? histogramRange[1] : lengthStats.max;
+    const hi = Math.max(rawHi, lo + 1e-3);
     const width = (hi - lo) / bins;
     const counts = new Uint32Array(bins);
     for (let i = 0; i < lengths.length; i += 1) {
+      if (!Number.isFinite(lengths[i])) continue;
       const b = Math.min(bins - 1, Math.max(0, Math.floor((lengths[i] - lo) / width)));
       counts[b] += 1;
     }

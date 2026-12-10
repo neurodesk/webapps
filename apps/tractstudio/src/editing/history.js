@@ -4,9 +4,9 @@
 // Invariant: applying a serialized history JSON to the original source tractogram
 // reproduces the exact final review states and explicit user transform bit-for-bit.
 
-import { APP, REVIEW_STATE_FROM_NAME, REVIEW_STATE_NAME } from "../config.js";
+import { APP, BUNDLE_PALETTE, REVIEW_STATE_FROM_NAME, REVIEW_STATE_NAME } from "../config.js";
 import { clone4, identity4 } from "../coordinates/affine.js";
-import { setTractogramTransform } from "../tractogram/model.js";
+import { createBundle, setTractogramTransform } from "../tractogram/model.js";
 
 export class EditHistory {
   constructor({ sourceId = "", sourceName = "", sourceFormat = "", sourceSha256 = "", streamlineCount = 0 } = {}) {
@@ -153,7 +153,10 @@ export class EditHistory {
           id: b.id,
           name: b.name,
           color: b.color,
+          visible: Boolean(b.visible),
           isPrimary: b.isPrimary,
+          sourceGroup: b.sourceGroup ?? null,
+          isSyntheticUnassigned: Boolean(b.isSyntheticUnassigned),
           streamlineIds: Array.from(b.indices),
         }))
       : [];
@@ -242,5 +245,37 @@ export function replayEditHistory(tractogram, historyObj, { verifyChecksum = tru
       });
     }
   }
+  // Restore saved bundles when present in provenance history.
+  if (Array.isArray(historyObj.bundles) && historyObj.bundles.length > 0) {
+    const restoredBundles = [];
+    for (let i = 0; i < historyObj.bundles.length; i += 1) {
+      const b = historyObj.bundles[i];
+      if (!b || !Array.isArray(b.streamlineIds)) continue;
+      const validIds = b.streamlineIds.filter(
+        (id) => Number.isInteger(id) && id >= 0 && id < tractogram.streamlineCount,
+      );
+      const color =
+        Array.isArray(b.color) && b.color.length >= 3
+          ? [b.color[0], b.color[1], b.color[2], b.color[3] ?? 255]
+          : BUNDLE_PALETTE[i % BUNDLE_PALETTE.length];
+      restoredBundles.push(
+        createBundle({
+          tractogramId: tractogram.id,
+          name: b.name || `Bundle_${i + 1}`,
+          indices: Uint32Array.from(validIds),
+          color,
+          visible: b.visible !== false,
+          isPrimary: Boolean(b.isPrimary),
+          sourceGroup: b.sourceGroup ?? null,
+          isSyntheticUnassigned: Boolean(b.isSyntheticUnassigned),
+        }),
+      );
+    }
+    if (restoredBundles.length > 0) {
+      tractogram.bundles = restoredBundles;
+      tractogram.activeBundleId = restoredBundles[0].id;
+    }
+  }
+
   return history;
 }

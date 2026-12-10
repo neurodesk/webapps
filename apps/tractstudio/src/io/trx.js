@@ -67,14 +67,35 @@ function decodeNumericArray(bytes, ext) {
     for (let i = 0; i < out.length; i += 1) out[i] = view.getInt16(i * 2, true);
     return out;
   }
+  if (ext === "int8") {
+    const out = new Float32Array(bytes.byteLength);
+    for (let i = 0; i < out.length; i += 1) out[i] = view.getInt8(i);
+    return out;
+  }
+  if (ext === "int64") {
+    const out = new Float32Array(bytes.byteLength / 8);
+    for (let i = 0; i < out.length; i += 1) out[i] = Number(view.getBigInt64(i * 8, true));
+    return out;
+  }
+  if (ext === "bool") {
+    const out = new Float32Array(bytes.byteLength);
+    for (let i = 0; i < out.length; i += 1) out[i] = bytes[i] ? 1 : 0;
+    return out;
+  }
   throw new Error(`Unsupported TRX binary array dtype: .${ext}`);
 }
 
 function parseEntryMeta(filename) {
   const parts = filename.split(".");
   const dtype = parts.at(-1).toLowerCase();
-  const name = parts.slice(0, -1).join(".");
-  return { name, dtype };
+  let columns = 1;
+  let nameParts = parts.slice(0, -1);
+  if (nameParts.length >= 2 && /^\d+$/.test(nameParts.at(-1))) {
+    columns = Number.parseInt(nameParts.at(-1), 10);
+    nameParts = nameParts.slice(0, -1);
+  }
+  const name = nameParts.join(".");
+  return { name, dtype, columns };
 }
 
 export function parseTrx(bufferLike) {
@@ -113,28 +134,57 @@ export function parseTrx(bufferLike) {
   const dpv = {};
   const dps = {};
   const groups = {};
+  const warnings = [];
 
   for (const [entryPath, entryBytes] of Object.entries(files)) {
     if (!entryBytes || entryBytes.byteLength === 0) continue;
     if (entryPath.startsWith("dpv/")) {
       const rel = entryPath.slice(4);
-      const { name, dtype } = parseEntryMeta(rel);
-      const arr = decodeNumericArray(entryBytes, dtype);
-      if (arr.length === nbVertices) {
-        dpv[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+      const { name, dtype, columns } = parseEntryMeta(rel);
+      if (columns !== 1) {
+        warnings.push(`Skipped multi-column TRX per-vertex array '${entryPath}' (${columns} columns).`);
+        continue;
+      }
+      try {
+        const arr = decodeNumericArray(entryBytes, dtype);
+        if (arr.length === nbVertices) {
+          dpv[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+        } else {
+          warnings.push(`Skipped TRX per-vertex array '${entryPath}' (length ${arr.length} != ${nbVertices}).`);
+        }
+      } catch (err) {
+        warnings.push(`Skipped TRX per-vertex array '${entryPath}': ${err.message}`);
       }
     } else if (entryPath.startsWith("dps/")) {
       const rel = entryPath.slice(4);
-      const { name, dtype } = parseEntryMeta(rel);
-      const arr = decodeNumericArray(entryBytes, dtype);
-      if (arr.length === nbStreamlines) {
-        dps[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+      const { name, dtype, columns } = parseEntryMeta(rel);
+      if (columns !== 1) {
+        warnings.push(`Skipped multi-column TRX per-streamline array '${entryPath}' (${columns} columns).`);
+        continue;
+      }
+      try {
+        const arr = decodeNumericArray(entryBytes, dtype);
+        if (arr.length === nbStreamlines) {
+          dps[name] = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+        } else {
+          warnings.push(`Skipped TRX per-streamline array '${entryPath}' (length ${arr.length} != ${nbStreamlines}).`);
+        }
+      } catch (err) {
+        warnings.push(`Skipped TRX per-streamline array '${entryPath}': ${err.message}`);
       }
     } else if (entryPath.startsWith("groups/")) {
       const rel = entryPath.slice(7);
-      const { name, dtype } = parseEntryMeta(rel);
-      const arr = decodeNumericArray(entryBytes, dtype);
-      groups[name] = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
+      const { name, dtype, columns } = parseEntryMeta(rel);
+      if (columns !== 1) {
+        warnings.push(`Skipped multi-column TRX group '${entryPath}'.`);
+        continue;
+      }
+      try {
+        const arr = decodeNumericArray(entryBytes, dtype);
+        groups[name] = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
+      } catch (err) {
+        warnings.push(`Skipped TRX group '${entryPath}': ${err.message}`);
+      }
     }
   }
 
@@ -149,7 +199,7 @@ export function parseTrx(bufferLike) {
       format: "trx",
       header,
     },
-    warnings: [],
+    warnings,
   };
 }
 
@@ -238,8 +288,9 @@ export function writeTrx({
   }
   for (const [name, arr] of Object.entries(groups)) {
     if (!arr || arr.length === 0) continue;
+    const safeName = String(name).replaceAll(/[/\\]+/g, "_").replaceAll(/^\.+/g, "_") || "group";
     const u32 = arr instanceof Uint32Array ? arr : Uint32Array.from(arr);
-    entries[`groups/${name}.uint32`] = toLittleEndianBytes(u32);
+    entries[`groups/${safeName}.uint32`] = toLittleEndianBytes(u32);
   }
 
   // TRX spec specifies stored (uncompressed) ZIP for memory-mappable binary access.
