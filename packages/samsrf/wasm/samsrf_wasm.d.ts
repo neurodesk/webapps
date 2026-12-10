@@ -100,7 +100,7 @@ export function noiseCeiling(odd: Float64Array | number[], even: Float64Array | 
  * `{ type, values }` / `{ type, file }` here because an internally tagged enum
  * cannot carry the core's tuple variants.
  */
-export function parseModel(kind: string, json: string): string;
+export function parseModel(kind: string, json: string, hrf_fit_override?: boolean | null): string;
 
 export function pearson(x: Float64Array | number[], y: Float64Array | number[]): number;
 
@@ -178,7 +178,7 @@ export interface InitOutput {
     readonly job_values: (a: number) => any;
     readonly job_vertexCount: (a: number) => number;
     readonly noiseCeiling: (a: number, b: number, c: number, d: number) => [number, number, number];
-    readonly parseModel: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly parseModel: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly pearson: (a: number, b: number, c: number, d: number) => number;
     readonly polarAndEccentricity: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly predictTimecourse: (a: number, b: number, c: number) => [number, number];

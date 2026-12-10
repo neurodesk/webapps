@@ -313,10 +313,25 @@ test("Hooke-Jeeves accepts base (N) or full (N + E) step vectors for CSS and con
   assert.throws(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01, 0.1] }), "prf"), /expected 3 \(base\) or 9/);
   assert.throws(() => parseModel(JSON.stringify({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, -0.01, 0.01] }), "prf"), /non-negative/);
 
-  // Reconciling trims stale full-length steps back to base length when Hrf switches off "Inf".
+  // Reconciling trims stale full-length steps back to base length when Hrf switches off "Inf",
+  // and retains the CSS Exponent step when only the 5 HRF dimensions are removed.
   const fullHrf = { ...buildModel("gaussian"), Hrf: "Inf", Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] };
   const switched = reconcileHookeJeevesSteps({ ...fullHrf, Hrf: 0 });
   assert.deepEqual(switched.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02]);
+
+  const fullCssHrf = { ...buildModel("gaussian"), Compressive_Nonlinearity: true, Hrf: "Inf", Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.07, 0.5, 1.0, 0.25, 0.25, 0.5] };
+  const switchedCss = reconcileHookeJeevesSteps({ ...fullCssHrf, Hrf: "hrf_sub01" });
+  assert.deepEqual(switchedCss.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
+
+  // Parity edge cases with Rust model.rs: null keys, trimmed Fine_Fit_Optimizer, [0] CSS flag, scalar HJ step.
+  const base = buildModel("gaussian");
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Hooke_Jeeves_Steps: null }), "prf"), /Hooke_Jeeves_Steps/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bounded-lm", Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: null }), "prf"), /Fine_Fit_Optimizer/);
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "prf"));
+  assert.equal(fineFit({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "bobyqa");
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Compressive_Nonlinearity: [0], Css_Convention: "samsrf" }), "prf"));
+  assert.equal(fineFit({ ...base, Param_Names: ["Mu"], Hooke_Jeeves_Steps: 0.01 }), "hooke-jeeves");
 
   // applyMatlabFitSettings notes web-extension status for Hooke-Jeeves + CSS/HRF without refusing.
   const hjCss = applyMatlabFitSettings({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }, "prf");

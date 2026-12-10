@@ -247,12 +247,25 @@ fn solve_active_set_step(
         for (&j, &s) in free.iter().zip(&sub) {
             candidate[j] = s;
         }
-        // Enforce trust-region ball in normalised coordinates before checking bound hits.
-        let cand_norm = norm2(&candidate);
-        if cand_norm > radius && cand_norm > 0.0 {
-            let factor = radius / cand_norm;
-            for &j in &free {
-                candidate[j] *= factor;
+        // Enforce trust-region ball ||candidate||_2 <= radius in normalised coordinates
+        // before checking bound hits, accounting for coordinates already fixed on bounds.
+        let fixed_sq: f64 = (0..n).filter(|&j| fixed[j]).map(|j| candidate[j] * candidate[j]).sum();
+        let free_sq: f64 = free.iter().map(|&j| candidate[j] * candidate[j]).sum();
+        let cand_sq = fixed_sq + free_sq;
+        let rad_sq = radius * radius;
+        if cand_sq > rad_sq && cand_sq > 0.0 {
+            if fixed_sq < rad_sq && free_sq > 0.0 {
+                let free_factor = ((rad_sq - fixed_sq) / free_sq).sqrt();
+                for &j in &free {
+                    candidate[j] *= free_factor;
+                }
+            } else {
+                // Fixed displacements alone meet/exceed radius; shrinking the entire feasible step
+                // preserves box feasibility by convexity and stays within the trust-region ball.
+                let factor = radius / cand_sq.sqrt();
+                for val in &mut candidate {
+                    *val *= factor;
+                }
             }
         }
 
@@ -650,5 +663,29 @@ mod tests {
         let flat = bounded_lm(|_| Some((0.25, vec![0.5])), &[0.5], &[0.0], &[1.0], &[1.0], &BoundedLmOptions::for_double(1));
         assert_eq!(flat.fval, 0.25);
         assert_eq!(flat.x, vec![0.5]);
+    }
+
+    #[test]
+    fn active_set_step_respects_trust_region_radius_with_fixed_bounds() {
+        // Pass 0 unconstrained solution is dz = [0.9, 0.0] (within radius 1.0), so coordinate 0 hits
+        // its upper bound at +0.6 and becomes fixed. Pass 1 then proposes dz[1] = -12.0 on the free
+        // coordinate; scaling must leave dz[0] = 0.6 and clamp dz[1] to -0.8 so ||dz||_2 == 1.0.
+        let z = [0.0, 0.0];
+        let lz = [-50.0, -50.0];
+        let uz = [0.6, 50.0];
+        let jac = vec![vec![1.0, -40.0], vec![0.0, 1.0]];
+        let res = [-0.9, 36.0];
+        let col_scales = [1.0, 1.0];
+        let dz = solve_active_set_step(&z, &lz, &uz, &jac, &res, &col_scales, 1e-12, 1.0).unwrap();
+        assert!((dz[0] - 0.6).abs() < 1e-9, "fixed coordinate stays at bound: {dz:?}");
+        assert!(norm2(&dz) <= 1.0 + 1e-12, "step exceeded trust-region radius: norm={} dz={dz:?}", norm2(&dz));
+        assert!((dz[1] + 0.8).abs() < 1e-6, "free coordinate uses remaining radius: {dz:?}");
+        assert!(z[0] + dz[0] <= uz[0] + 1e-12 && z[1] + dz[1] >= lz[1] - 1e-12);
+
+        // Even when a fixed bound distance alone would exceed a smaller radius, the step stays
+        // box-feasible and within the trust-region ball.
+        let dz_small = solve_active_set_step(&z, &lz, &uz, &jac, &res, &col_scales, 1e-12, 0.4).unwrap();
+        assert!(norm2(&dz_small) <= 0.4 + 1e-12, "norm={} dz={dz_small:?}", norm2(&dz_small));
+        assert!(z[0] + dz_small[0] <= uz[0] + 1e-12 && z[1] + dz_small[1] >= lz[1] - 1e-12);
     }
 }

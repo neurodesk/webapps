@@ -716,9 +716,10 @@ export function noiseCeiling(odd, even) {
  * cannot carry the core's tuple variants.
  * @param {string} kind
  * @param {string} json
+ * @param {boolean | null} [hrf_fit_override]
  * @returns {string}
  */
-export function parseModel(kind, json) {
+export function parseModel(kind, json, hrf_fit_override) {
     let deferred4_0;
     let deferred4_1;
     try {
@@ -733,7 +734,7 @@ export function parseModel(kind, json) {
             if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
             throw e;
         }
-        const ret = wasm.parseModel(ptr0, len0, ptr1, len1);
+        const ret = wasm.parseModel(ptr0, len0, ptr1, len1, isLikeNone(hrf_fit_override) ? 0xFFFFFF : hrf_fit_override ? 1 : 0);
         var ptr3 = ret[0];
         var len3 = ret[1];
         if (ret[3]) {

@@ -71,17 +71,25 @@ impl FineFitPlan {
                 "maxIterations": max_iterations,
                 "maxShrinks": max_shrinks,
             }),
-            FineFitPlan::Bobyqa { options, .. } => serde_json::json!({
+            FineFitPlan::Bobyqa { lower, upper, options } => serde_json::json!({
                 "algorithm": "bobyqa",
                 "rhobeg": options.rhobeg,
                 "rhoend": options.rhoend,
                 "maxEvals": options.max_evals,
+                "bounds": {
+                    "lower": lower.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                    "upper": upper.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                },
             }),
-            FineFitPlan::BoundedLm { options, .. } => serde_json::json!({
+            FineFitPlan::BoundedLm { lower, upper, options } => serde_json::json!({
                 "algorithm": "bounded-lm",
                 "diffStep": options.diff_step,
                 "maxIterations": options.max_iter,
                 "maxEvals": options.max_evals,
+                "bounds": {
+                    "lower": lower.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                    "upper": upper.iter().map(|&v| v.is_finite().then_some(v)).collect::<Vec<_>>(),
+                },
             }),
         }
     }
@@ -98,6 +106,9 @@ pub fn resolve_hooke_jeeves_steps(
     let base_len = model.param_names.len();
     let full_len = fine_names.len();
     let extra = full_len.saturating_sub(base_len);
+    if raw_steps.iter().any(|s| !s.is_finite() || *s < 0.0) {
+        return Err(Error::Model("`Hooke_Jeeves_Steps` values must be finite and non-negative!".into()));
+    }
     let mut expanded = raw_steps.to_vec();
     if expanded.len() == base_len && extra > 0 {
         if model.compressive_nonlinearity {
@@ -108,7 +119,14 @@ pub fn resolve_hooke_jeeves_steps(
         }
     }
     if expanded.len() != full_len {
-        return Err(Error::Model("Mismatch between number of seed parameters & step sizes!".into()));
+        if extra == 0 {
+            return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        }
+        return Err(Error::Model(format!(
+            "Mismatch between number of parameter names & Hooke-Jeeves step sizes: got {}, expected {base_len} (base) or {full_len} ({}).",
+            raw_steps.len(),
+            fine_names.join(", ")
+        )));
     }
     let scaled: Vec<f64> = expanded
         .iter()
@@ -466,10 +484,21 @@ impl Prepared {
                 FineFitPlan::CoarseOnly => unreachable!("coarse_fit_only returned earlier"),
                 FineFitPlan::HookeJeeves { steps, max_iterations, max_shrinks } => {
                     let only_positive: Vec<bool> = self.fine_only_positive.iter().map(|flag| *flag != 0).collect();
+                    // On the extended CSS/HRF path (`E > 0`), fold `Only_Positive == -1` seeds before searching
+                    // so negative seeds exceeding the initial step are not rejected on every Hooke-Jeeves trial.
+                    // Keep `E == 0` untouched to preserve exact legacy MATLAB Hooke-Jeeves trajectories.
+                    let mut hj_seeds = seeds.clone();
+                    if self.fine_names.len() > model.param_names.len() {
+                        for (val, &flag) in hj_seeds.iter_mut().zip(&self.fine_only_positive) {
+                            if flag == -1 && val.is_finite() {
+                                *val = val.abs();
+                            }
+                        }
+                    }
                     if complex_objective {
-                        optim::hooke_jeeves(&mut errfun, &seeds, steps, &only_positive, *max_iterations, *max_shrinks)
+                        optim::hooke_jeeves(&mut errfun, &hj_seeds, steps, &only_positive, *max_iterations, *max_shrinks)
                     } else {
-                        let (params, value) = optim::hooke_jeeves(|p| errfun(p).re, &seeds, steps, &only_positive, *max_iterations, *max_shrinks);
+                        let (params, value) = optim::hooke_jeeves(|p| errfun(p).re, &hj_seeds, steps, &only_positive, *max_iterations, *max_shrinks);
                         (params, Complex64::new(value, 0.0))
                     }
                 }

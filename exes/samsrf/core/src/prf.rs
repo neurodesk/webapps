@@ -503,19 +503,31 @@ pub fn errfun_with_reference(
     ))
 }
 
-/// Centres `x` and divides by its Euclidean norm; returns `None` for constant or non-finite input.
+/// Centres `x` and divides by its Euclidean norm using scale-safe normalisation;
+/// returns `None` for constant, empty, or non-finite input.
 pub(crate) fn centre_unit(x: &[f64]) -> Option<Vec<f64>> {
     if x.is_empty() || x.iter().any(|v| !v.is_finite()) {
         return None;
     }
     let mean = x.iter().sum::<f64>() / x.len() as f64;
+    if !mean.is_finite() {
+        return None;
+    }
     let mut out: Vec<f64> = x.iter().map(|&v| v - mean).collect();
-    let norm = out.iter().map(|v| v * v).sum::<f64>().sqrt();
-    if !norm.is_finite() || norm <= 1e-15 {
+    let max_abs = out.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+    if !max_abs.is_finite() || max_abs == 0.0 {
+        return None;
+    }
+    let inv_max = 1.0 / max_abs;
+    let scaled_norm = out.iter().map(|&v| {
+        let s = v * inv_max;
+        s * s
+    }).sum::<f64>().sqrt();
+    if !scaled_norm.is_finite() || scaled_norm == 0.0 {
         return None;
     }
     for v in &mut out {
-        *v /= norm;
+        *v = (*v * inv_max) / scaled_norm;
     }
     Some(out)
 }

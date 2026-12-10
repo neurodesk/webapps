@@ -204,13 +204,19 @@ impl AnalysisKind {
 /// its soundness checks (parameter-name and flag lengths, mandatory fields, the
 /// coarse-fit percentile range, `Coarse_Fit_Only` with a seed map).
 pub fn parse_model_json(kind: AnalysisKind, json: &str) -> Result<Model> {
+    parse_model_json_with_hrf_fit(kind, json, None)
+}
+
+/// Like [`parse_model_json`], allowing callers that override `Model.Hrf` (e.g. `createJob({ hrf: "fit" })`)
+/// to validate `Hooke_Jeeves_Steps` against the effective HRF fitting mode.
+pub fn parse_model_json_with_hrf_fit(kind: AnalysisKind, json: &str, hrf_fit_override: Option<bool>) -> Result<Model> {
     let value: Value = serde_json::from_str(json).map_err(|error| Error::Model(format!("invalid JSON: {error}")))?;
     let fields = match value {
         Value::Object(map) => Fields(map),
         _ => return Err(Error::Model("the model file must hold a JSON object".into())),
     };
     match kind {
-        AnalysisKind::Prf => fields.prf().map(Model::Prf),
+        AnalysisKind::Prf => fields.prf(hrf_fit_override).map(Model::Prf),
         AnalysisKind::RevCorPrf => fields.revcor_prf().map(Model::RevCorPrf),
         AnalysisKind::RevCorCf => fields.revcor_cf().map(Model::RevCorCf),
     }
@@ -408,7 +414,7 @@ impl Fields {
         }
     }
 
-    fn prf(&self) -> Result<PrfModel> {
+    fn prf(&self, hrf_fit_override: Option<bool>) -> Result<PrfModel> {
         if self.has("SeedRoi") {
             return Err(Error::NotImplemented("pRF-from-CF (SeedRoi in a pRF model)"));
         }
@@ -474,7 +480,7 @@ impl Fields {
                 if compressive_nonlinearity {
                     extra_names.push("Exponent");
                 }
-                if matches!(hrf, HrfSpec::Fit) {
+                if hrf_fit_override.unwrap_or(matches!(hrf, HrfSpec::Fit)) {
                     extra_names.extend_from_slice(&["RLat", "ULat", "RDisp", "UDisp", "AmpRat"]);
                 }
                 let base_len = param_names.len();

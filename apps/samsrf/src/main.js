@@ -58,6 +58,7 @@ import {
   fineFitUnsupportedReason,
   hrfModel,
   hrfValue,
+  isFlagEnabled,
   parseModel,
   presetsFor,
   reconcileHookeJeevesSteps,
@@ -1231,7 +1232,7 @@ async function setInputs(next, { fromBatchView = false, isAborted = null } = {})
   const previous = inputs;
   // A subject HRF fit that arrives is the HRF to use; the select can switch back.
   if (!fromBatchView && next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") {
-    model = { ...model, Hrf: subjectHrfName(next.subjectHrf.name) };
+    model = reconcileHookeJeevesSteps({ ...model, Hrf: subjectHrfName(next.subjectHrf.name) });
   }
   inputs = next;
   if (!fromBatchView) batchDataFallback = snapshotInputsForFallback(next);
@@ -1316,7 +1317,9 @@ async function loadVertexHrfFromEntries(entries, seq, generation = inputGenerati
   const mapSet = await readMapSet(entries);
   if (seq !== vertexHrfLoadSeq || generation !== inputGeneration || busy) return;
   const extracted = extractVertexHrfMaps(mapSet);
-  const nextModel = analysis() === "cf" ? model : { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+  const nextModel = analysis() === "cf"
+    ? model
+    : reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(extracted.label) });
   model = nextModel;
   await setInputs({ ...inputs, vertexHrf: extracted });
   status(`Loaded vertex-wise HRF maps from ${extracted.label}`);
@@ -1394,7 +1397,7 @@ $("useLastVertexHrf").addEventListener("click", () => {
   if (!lastCompleted || busy) return;
   try {
     const extracted = extractVertexHrfMaps(lastCompleted);
-    if (analysis() !== "cf") model = { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+    if (analysis() !== "cf") model = reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(extracted.label) });
     void setInputs({ ...inputs, vertexHrf: extracted }).then(() => {
       status(`Using vertex-wise HRF maps from ${extracted.label}`);
     }).catch(report);
@@ -1544,7 +1547,7 @@ function renderModel() {
   $("dataPrecision").value = model.Data_Precision ?? "double";
   $("arithmeticReference").value = arithmeticReference(model.Arithmetic_Reference);
   $("cssConvention").value = model.Css_Convention ?? "nonnegative";
-  $("cssConventionField").hidden = kind !== "prf" || !model.Compressive_Nonlinearity;
+  $("cssConventionField").hidden = kind !== "prf" || !isFlagEnabled(model.Compressive_Nonlinearity);
   $("exportConvention").value = exportConvention(model.Export_Convention);
   $("revcorThreshold").value = String(model.R2_Threshold ?? 0);
   $("stimulusFields").hidden = kind === "cf";
@@ -3146,7 +3149,7 @@ function automationOperation(kind) {
       $("scalingFactor").value = String(parameters.scalingFactor);
     }
     resetModel();
-    if (parameters.hrf) model = { ...model, Hrf: hrfModel(parameters.hrf) };
+    if (parameters.hrf) model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
     if (typeof parameters.normalise === "boolean") $("normalise").checked = parameters.normalise;
     if (typeof parameters.average === "boolean") $("combine").value = parameters.average ? "average" : "concatenate";
     if (given.model?.length) await loadModelFile(given.model[0]);
@@ -3170,7 +3173,7 @@ function automationOperation(kind) {
     if (kind !== "cf" && given.vertexHrf?.length) {
       const entries = await Promise.all(given.vertexHrf.map(named));
       next.vertexHrf = extractVertexHrfMaps(await readMapSet(entries));
-      model = { ...model, Hrf: safeVertexHrfModelName(next.vertexHrf.label) };
+      model = reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(next.vertexHrf.label) });
     }
     if (kind === "prf" && (given.seedMaps?.length || parameters.seedMap?.length)) {
       if (!given.seedMaps?.length) {

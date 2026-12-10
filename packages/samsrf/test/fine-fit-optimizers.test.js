@@ -147,6 +147,8 @@ test('WASM BOBYQA and Bounded LM recover 8D Gaussian+HRF and expose fineFit prov
     assert.ok(Math.abs(res.out.Sigma - 2.2) < 0.05, `${optimizer} Sigma=${res.out.Sigma}`);
     assert.ok(Math.abs(res.out.RLat - 7.5) < 0.1, `${optimizer} RLat=${res.out.RLat}`);
     assert.equal(res.fineFit.algorithm, optimizer);
+    assert.ok(Array.isArray(res.fineFit.bounds?.lower) && res.fineFit.bounds.lower.length === 8);
+    assert.ok(Array.isArray(res.fineFit.bounds?.upper) && res.fineFit.bounds.upper.length === 8);
 
     const prov = samsrf.buildAnalysisProvenance({
       interface: 'cli',
@@ -197,4 +199,94 @@ test('WASM enforces Fine_Fit_Optimizer conflict and compatibility rules', () => 
     () => samsrf.parseModel('cf', JSON.stringify({ Name: 'CF', SeedRoi: 's', Template: 't', Fine_Fit_Optimizer: 'bounded-lm' })),
     /not supported/,
   );
+});
+
+test('WASM regressions: HJ Only_Positive -1 seed folding on E>0, Bounded LM 1e-20 scale invariance, and hrf fit override', () => {
+  const apBytes = syntheticApertures();
+
+  // 1. Seeded CSS with Only_Positive: -1 and negative Sigma seed (-2.2) must fold before Hooke-Jeeves search.
+  const cssCourse = synthCourse(apBytes, { params: [2.4, -1.8, 2.2], exponent: 0.45 });
+  const seededModel = baseModel({
+    Only_Positive: [0, 0, -1],
+    Compressive_Nonlinearity: true,
+    Hooke_Jeeves_Steps: [0.02, 0.02, 0.02],
+  });
+  const seedJob = samsrf.createJob({
+    kind: 'prf',
+    model: JSON.stringify(seededModel),
+    apertures: apBytes,
+    data: { volumes: cssCourse.length, vertices: Uint32Array.of(0), courses: Float64Array.from(cssCourse) },
+    seedFineFit: {
+      values: ['R^2', 'x0', 'y0', 'Sigma'],
+      vertices: 1,
+      data: Float64Array.of(0.7, 2.4, -1.8, -2.2),
+    },
+    totalVertices: 1,
+  });
+  try {
+    const { maps } = seedJob.merge([seedJob.run(0, 1)]);
+    const row = (name) => maps.data[maps.values.indexOf(name)];
+    assert.ok(row('R^2') > 0.995, `HJ negative Only_Positive=-1 seed R^2=${row('R^2')}`);
+    assert.ok(Math.abs(row('Exponent') - 0.45) < 0.05, `HJ negative seed Exponent=${row('Exponent')}`);
+    assert.ok(row('Sigma') > 0, `folded positive Sigma=${row('Sigma')}`);
+  } finally {
+    seedJob.free();
+  }
+
+  // Legacy E == 0 Hooke-Jeeves preserves MATLAB's un-folded seed behavior (no pre-fold before search).
+  const legacyCourse = synthCourse(apBytes, { params: [2.4, -1.8, 2.2] });
+  const legacyJob = samsrf.createJob({
+    kind: 'prf',
+    model: JSON.stringify(baseModel({ Only_Positive: [0, 0, -1], Hooke_Jeeves_Steps: [0.02, 0.02, 0.02] })),
+    apertures: apBytes,
+    data: { volumes: legacyCourse.length, vertices: Uint32Array.of(0), courses: Float64Array.from(legacyCourse) },
+    seedFineFit: {
+      values: ['R^2', 'x0', 'y0', 'Sigma'],
+      vertices: 1,
+      data: Float64Array.of(0.7, 1.5, -1.0, -2.2),
+    },
+    totalVertices: 1,
+  });
+  try {
+    assert.equal(legacyJob.fineFit.maxIterations, 15);
+    assert.equal(legacyJob.fineFit.maxShrinks, 3);
+    const { maps } = legacyJob.merge([legacyJob.run(0, 1)]);
+    const row = (name) => maps.data[maps.values.indexOf(name)];
+    assert.equal(row('x0'), 1.5, 'E==0 legacy HJ leaves x0 at seed when negative Sigma seed fails positivity');
+    assert.equal(row('Sigma'), 2.2, 'output filter still folds Only_Positive=-1 sign');
+  } finally {
+    legacyJob.free();
+  }
+
+  // 2. Bounded LM must be invariant to 1e-20 course amplitude rescaling (Pearson R^2 scale invariance).
+  const gaussCourse = synthCourse(apBytes, { params: [2.4, -1.8, 2.2] });
+  const mean = gaussCourse.reduce((s, v) => s + v, 0) / gaussCourse.length;
+  const tinyCourse = gaussCourse.map((v) => (v - mean) * 1e-20);
+  const tinyRes = runOne(baseModel({ Fine_Fit_Optimizer: 'bounded-lm' }), apBytes, tinyCourse);
+  assert.ok(tinyRes.out['R^2'] > 0.999999, `1e-20 scaled Bounded LM R^2=${tinyRes.out['R^2']}`);
+  assert.ok(Math.abs(tinyRes.out.x0 - 2.4) < 1e-3);
+  assert.ok(Math.abs(tinyRes.out.Sigma - 2.2) < 1e-3);
+
+  // Constant course still zeroes cleanly.
+  const flatRes = runOne(baseModel({ Fine_Fit_Optimizer: 'bounded-lm' }), apBytes, new Array(gaussCourse.length).fill(5.0));
+  assert.equal(flatRes.out['R^2'], 0);
+
+  // 3. createJob with hrf: 'fit' override validates Hooke_Jeeves_Steps against the effective fitted HRF (8 steps).
+  const hrfCourse = synthCourse(apBytes, { params: [2.4, -1.8, 2.2], hrfParams: [7.2, 15.0, 1.3, 1.1, 4.5] });
+  const overrideJob = samsrf.createJob({
+    kind: 'prf',
+    model: JSON.stringify(baseModel({ Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] })),
+    apertures: apBytes,
+    hrf: 'fit',
+    data: { volumes: hrfCourse.length, vertices: Uint32Array.of(0), courses: Float64Array.from(hrfCourse) },
+    totalVertices: 1,
+  });
+  try {
+    assert.equal(overrideJob.fineFit.steps.length, 8);
+    const { maps } = overrideJob.merge([overrideJob.run(0, 1)]);
+    const r2 = maps.data[maps.values.indexOf('R^2')];
+    assert.ok(r2 > 0.99, `hrf='fit' override HJ R^2=${r2}`);
+  } finally {
+    overrideJob.free();
+  }
 });

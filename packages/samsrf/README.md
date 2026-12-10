@@ -258,11 +258,23 @@ What each analysis implements, and the SamSrf options the job refuses with
   extended beyond stock MATLAB to support `Compressive_Nonlinearity` and
   `Hrf = Inf`, accepting base-length `N` steps with automatic `Exponent` (`0.1`)
   and HRF (`[0.5, 1.0, 0.25, 0.25, 0.5]`) expansion or full-length `N + E`
-  steps while preserving bit-identical MATLAB `(15, 3)` behaviour when `E = 0`),
-  or opt-in bounded optimizers via `Fine_Fit_Optimizer`: `"bobyqa"` (Powell's
-  derivative-free bounded quadratic approximation) and `"bounded-lm"`
-  (variable-projection box-constrained Levenberg-Marquardt; neither supports
-  active `Css_Convention: "samsrf"` complex CSS),
+  steps — keeping MATLAB's `(15, 3)` iterations/shrinks budget when `E = 0` on
+  verified inputs and arithmetic references, expanding to `(8 * (N + E), 6)`
+  with pre-folded `Only_Positive: -1` seeds when `E > 0`, and rejecting
+  negative step sizes), or opt-in bounded optimizers via `Fine_Fit_Optimizer`:
+  `"bobyqa"` (BOBYQA-style derivative-free bounded quadratic approximation,
+  after Powell 2009) and `"bounded-lm"` (variable-projection box-constrained
+  Levenberg-Marquardt; neither supports active `Css_Convention: "samsrf"`
+  complex CSS, and a model JSON saved with `Fine_Fit_Optimizer` falls back to
+  Nelder-Mead if opened in stock MATLAB SamSrf). Both bounded optimizers enforce
+  explicit feasible box bounds (`[-2s, 2s]` for scaled parameters where
+  `s = Scaling_Factor`, `[min(1e-6 * s, s), 2s]` for positive scaled
+  parameters, `[1e-6, +∞)` for unscaled positive parameters and CSS `Exponent`,
+  and `[3, 9], [10, 18], [0.5, 3], [0.5, 3], [1e-6, 10]` for fitted HRF
+  parameters); because SamSrf's bad-fit filter rejects only `|value| > 2s`,
+  fits pinned on `±2s` pass the filter rather than being zeroed or replaced.
+  `job.fineFit` records the resolved optimizer, budget/options, and bounds in
+  analysis provenance.
   `Hrf = Inf` (the five HRF parameters appended, seeded with SPM's canonical),
   `Compressive_Nonlinearity`, `Fine_Fit_Threshold`, the bad-fit filter with
   `Only_Positive` 1 and -1, `Replace_Bad_Fits`, `Aperture_Mean_Response`,

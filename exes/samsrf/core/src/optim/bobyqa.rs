@@ -1,10 +1,14 @@
-//! Pure-Rust implementation of Powell's BOBYQA algorithm (Powell 2009, DAMTP 2009/NA06)
-//! for derivative-free bound-constrained minimisation.
+//! Pure-Rust BOBYQA-style derivative-free bound-constrained minimiser (after Powell 2009,
+//! DAMTP 2009/NA06).
 //!
 //! Uses `npt = 2 * n + 1` quadratic interpolation points in normalised coordinates
 //! (`z_i = p_i / scales[i]`), truncated conjugate gradients on the trust-region box (`trsbox`),
 //! geometry-improving steps (`altmov`), symmetric rank-2 inverse-KKT updates (`update`), and
-//! automatic interpolation-set rescue (`rescue`) when denominator cancellation occurs.
+//! transactional KKT matrix re-inversion (`rebuild_kkt_for` / `invert_symmetric`) when a rank-2
+//! denominator becomes small or non-positive. Departs from Powell's Fortran reference in four
+//! ways: uses a 1-D bounded Brent fallback for `n == 1`, maps non-finite objective values to a
+//! `1e12` penalty, anchors the best point on the user's true seed before placing `xbase` strictly
+//! interior to the box, and re-inverts the KKT matrix rather than moving points via `RESCUE`.
 //!
 //! Uses only deterministic `f64` arithmetic and `sqrt`, so native and WebAssembly builds produce
 //! identical sequences without external C/Fortran dependencies.
@@ -323,6 +327,9 @@ struct State {
     nf: usize,
 }
 
+/// Factors of the KKT inverse: `(bmat, zmat)`.
+type KktFactors = (Vec<Vec<f64>>, Vec<Vec<f64>>);
+
 impl State {
     fn new(n: usize, npt: usize, x0: &[f64], xl: &[f64], xu: &[f64], rhobeg: f64) -> Self {
         let nptm = npt - n - 1;
@@ -523,7 +530,7 @@ impl State {
         let alpha = ztest * ztest;
         let tau = vlag[knew];
         let denom = alpha * beta + tau * tau;
-        if !denom.is_finite() || denom.abs() <= 1e-30 {
+        if !denom.is_finite() || denom <= 1e-30 {
             return false;
         }
 
@@ -536,8 +543,7 @@ impl State {
         let mut w2 = vlag.to_vec();
         w2[knew] -= 1.0;
 
-        let sqrtdn = denom.abs().sqrt();
-        let scala = if denom >= 0.0 { 1.0 / sqrtdn } else { -1.0 / sqrtdn };
+        let scala = 1.0 / denom.sqrt();
         let z_new_scale = tau * scala;
         let z_old_scale = ztest * scala;
         for i in 0..npt {
@@ -565,8 +571,8 @@ impl State {
         true
     }
 
-    /// Rebuilds the KKT inverse (`bmat`, `zmat`) directly via exact linear solve if updates lose precision.
-    fn rebuild_kkt(&mut self) -> bool {
+    /// Computes candidate `(bmat, zmat)` for an interpolation point set without mutating `self`.
+    fn rebuild_kkt_for(&self, xpt: &[Vec<f64>]) -> Option<KktFactors> {
         let n = self.n;
         let npt = self.npt;
         let dim = npt + n + 1;
@@ -580,7 +586,7 @@ impl State {
             for l in 0..=k {
                 let mut dot = 0.0;
                 for j in 0..n {
-                    dot += self.xpt[k][j] * self.xpt[l][j];
+                    dot += xpt[k][j] * xpt[l][j];
                 }
                 let a = 0.5 * dot * dot;
                 mat[k][l] = a;
@@ -589,23 +595,22 @@ impl State {
             mat[k][npt] = 1.0;
             mat[npt][k] = 1.0;
             for j in 0..n {
-                let x = self.xpt[k][j];
+                let x = xpt[k][j];
                 mat[k][npt + 1 + j] = x;
                 mat[npt + 1 + j][k] = x;
             }
         }
-        let Some(inv) = invert_symmetric(&mut mat) else {
-            return false;
-        };
+        let inv = invert_symmetric(&mut mat)?;
         // Extract bmat (rows 0..npt and trailing n x n) from inv columns npt+1..dim.
+        let mut bmat = vec![vec![0.0; n]; self.ndim];
         for k in 0..npt {
             for j in 0..n {
-                self.bmat[k][j] = inv[k][npt + 1 + j];
+                bmat[k][j] = inv[k][npt + 1 + j];
             }
         }
         for i in 0..n {
             for j in 0..n {
-                self.bmat[npt + i][j] = inv[npt + 1 + i][npt + 1 + j];
+                bmat[npt + i][j] = inv[npt + 1 + i][npt + 1 + j];
             }
         }
         // Extract Z * Z^T = inv[0..npt][0..npt] via pivoted Cholesky for rank nptm = npt - n - 1.
@@ -626,11 +631,9 @@ impl State {
                     piv = Some(i);
                 }
             }
-            let Some(p) = piv else {
-                return false;
-            };
-            if max_diag <= 1e-24 {
-                return false;
+            let p = piv?;
+            if max_diag <= 1e-24 || !max_diag.is_finite() {
+                return None;
             }
             used[p] = true;
             let inv_sqrt = 1.0 / max_diag.sqrt();
@@ -644,6 +647,15 @@ impl State {
                 }
             }
         }
+        Some((bmat, zmat))
+    }
+
+    /// Rebuilds the KKT inverse (`bmat`, `zmat`) directly via exact linear solve if updates lose precision.
+    fn rebuild_kkt(&mut self) -> bool {
+        let Some((bmat, zmat)) = self.rebuild_kkt_for(&self.xpt) else {
+            return false;
+        };
+        self.bmat = bmat;
         self.zmat = zmat;
         true
     }
@@ -1219,8 +1231,8 @@ where
             let den = beta * hdiag + vlag[k] * vlag[k];
             let distsq: f64 = (0..n).map(|j| (state.xpt[k][j] - state.xopt[j]).powi(2)).sum();
             let weight = (distsq / delsq).max(1.0).powi(2);
-            let score = weight * den.abs();
-            if score > scaden && den.abs() > 1e-24 {
+            let score = weight * den;
+            if den.is_finite() && den > 1e-24 && score > scaden {
                 scaden = score;
                 knew = Some(k);
             }
@@ -1267,8 +1279,15 @@ where
                 if state.nf < maxfun {
                     let adelt = (0.1 * max_d2.sqrt()).max(rho).min(delta);
                     let d_alt = altmov(&state, k_far, adelt);
-                    if d_alt.iter().map(|v| v * v).sum::<f64>().sqrt() > 0.25 * rho {
-                        let _ = apply_step(&mut state, &d_alt, Some(k_far), xl, xu, &mut f, &mut rescue_count);
+                    if d_alt.iter().map(|v| v * v).sum::<f64>().sqrt() > 0.25 * rho
+                        && !apply_step(&mut state, &d_alt, Some(k_far), xl, xu, &mut f, &mut rescue_count)
+                    {
+                        if rho > rhoend {
+                            rho = (0.1 * rho).max(rhoend);
+                            delta = rho;
+                            continue;
+                        }
+                        return BobyqaStatus::SmallDenominator;
                     }
                 }
             } else if ntrits >= 2 && diffa.max(diffb).max(diffc) <= 1e-12 * (1.0 + fopt.abs()) && delta <= rho {
@@ -1342,8 +1361,21 @@ fn commit_point(
     let old_kopt = state.kopt;
     let fopt_old = state.fval[old_kopt];
 
-    // Update inverse KKT (bmat, zmat) first using the old xpt[knew].
-    let mut ok = state.update(knew, vlag, beta);
+    // Transactional inverse-KKT update: never mutate `xpt`/`fval`/`hq`/`pq`/`gopt`
+    // unless the rank-2 update or exact KKT rebuild succeeds for the candidate point set.
+    if !state.update(knew, vlag, beta) {
+        if *rescue_count >= 3 {
+            return false;
+        }
+        let mut xpt_cand = state.xpt.clone();
+        xpt_cand[knew].copy_from_slice(xnew);
+        let Some((bmat, zmat)) = state.rebuild_kkt_for(&xpt_cand) else {
+            return false;
+        };
+        state.bmat = bmat;
+        state.zmat = zmat;
+        *rescue_count += 1;
+    }
 
     // Move pq[knew] * xpt[knew] * xpt[knew]^T into explicit hq before overwriting xpt[knew].
     let pqold = state.pq[knew];
@@ -1360,15 +1392,6 @@ fn commit_point(
     // Replace point `knew`.
     state.xpt[knew].copy_from_slice(xnew);
     state.fval[knew] = f_new;
-
-    if !ok {
-        if *rescue_count < 3 && state.rebuild_kkt() {
-            *rescue_count += 1;
-            ok = true;
-        } else {
-            return false;
-        }
-    }
 
     // Update quadratic model parameters (gopt at old xopt, pq) to interpolate f_new at xnew.
     let mut delta_pq = vec![0.0; npt];
@@ -1409,7 +1432,6 @@ fn commit_point(
         }
         state.xopt.copy_from_slice(xnew);
     }
-    let _ = ok;
     true
 }
 
@@ -1478,5 +1500,34 @@ mod tests {
 
         let bad = bobyqa(|_| f64::NAN, &[0.5, 0.5], &[0.0, 0.0], &[1.0, 1.0], &[1.0, 1.0], &BobyqaOptions::for_double(2));
         assert_eq!(bad.status, BobyqaStatus::InvalidSeed);
+    }
+
+    #[test]
+    fn commit_point_is_transactional_and_rejects_negative_denominators() {
+        let mut state = State::new(2, 5, &[0.0, 0.0], &[-5.0, -5.0], &[5.0, 5.0], 0.5);
+        state.xpt = vec![vec![0.0, 0.0], vec![0.5, 0.0], vec![0.0, 0.5], vec![-0.5, 0.0], vec![0.0, -0.5]];
+        state.fval = state.xpt.iter().map(|x| x[0] * x[0] + x[1] * x[1]).collect();
+        assert!(state.rebuild_kkt(), "initial 2n+1 stencil must have invertible KKT");
+        let orig_xpt = state.xpt.clone();
+        let orig_fval = state.fval.clone();
+        let orig_hq = state.hq.clone();
+        let orig_pq = state.pq.clone();
+        let orig_gopt = state.gopt.clone();
+
+        // Negative denominator must be rejected by `update`.
+        let bad_vlag = vec![0.0; state.ndim];
+        assert!(!state.update(1, &bad_vlag, -10.0), "negative denominator must be rejected");
+
+        // Attempting to commit a duplicate interpolation point (singular KKT) with rescues exhausted
+        // or singular rebuild must leave the entire interpolation state untouched.
+        let dup_xnew = state.xpt[0].clone();
+        let mut rescues = 0;
+        let committed = commit_point(&mut state, 1, &dup_xnew, 0.123, 0.5, &bad_vlag, -10.0, &mut rescues);
+        assert!(!committed, "duplicate point cannot produce a valid KKT inverse");
+        assert_eq!(state.xpt, orig_xpt);
+        assert_eq!(state.fval, orig_fval);
+        assert_eq!(state.hq, orig_hq);
+        assert_eq!(state.pq, orig_pq);
+        assert_eq!(state.gopt, orig_gopt);
     }
 }
