@@ -955,7 +955,7 @@ async function viewBatchJob(job) {
   const isAborted = () => seq !== batchViewSeq || Boolean(busy);
   const jobFiles = await readBatchJobFiles(job);
   if (isAborted()) return;
-  await setInputs(job.inputs, { fromBatchView: true });
+  await setInputs(job.inputs, { fromBatchView: true, isAborted });
   if (isAborted()) return;
   await loadSavedResultsFiles(jobFiles, inputGeneration, { fromBatchView: true, isAborted });
   if (isAborted()) return;
@@ -1183,14 +1183,14 @@ async function showVolumeBackground(bytes, name, descriptor) {
   return ok;
 }
 
-async function syncDisplaySurface(preferHemisphere = null) {
+async function syncDisplaySurface(preferHemisphere = null, isAborted = null) {
   const spec = displaySurfaceSpec(inputs, preferHemisphere);
   const unchanged = spec.mesh === shownSurface.mesh
     && spec.partnerMesh === shownSurface.partnerMesh
     && spec.curv === shownSurface.curv
     && spec.partnerCurv === shownSurface.partnerCurv
     && spec.role === shownSurface.role;
-  if (unchanged) return { ok: true, spec, error: null };
+  if (unchanged) return { ok: !isAborted?.(), spec, error: null };
   shownSurface = {
     mesh: spec.mesh,
     partnerMesh: spec.partnerMesh,
@@ -1204,7 +1204,7 @@ async function syncDisplaySurface(preferHemisphere = null) {
       partnerCurvature: spec.partnerCurv,
       role: spec.role ?? "mesh",
     });
-    if (!committed) return { ok: false, spec, error: null };
+    if (!committed || isAborted?.()) return { ok: false, spec, error: null };
     if (spec.mesh) setToolbarMode(spec.bilateral ? "bilateral" : "surface");
     viewer.setView(view, spec.bilateral ? "bi" : hemisphere());
     updateEmptyState();
@@ -1223,7 +1223,8 @@ async function syncDisplaySurface(preferHemisphere = null) {
   }
 }
 
-async function setInputs(next, { fromBatchView = false } = {}) {
+async function setInputs(next, { fromBatchView = false, isAborted = null } = {}) {
+  if (isAborted?.()) return;
   const previous = inputs;
   // A subject HRF fit that arrives is the HRF to use; the select can switch back.
   if (!fromBatchView && next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") {
@@ -1234,7 +1235,8 @@ async function setInputs(next, { fromBatchView = false } = {}) {
   const kind = analysis();
   const normalise = $("normalise").checked;
   const average = $("combine").value === "average";
-  const keepResult = Boolean(result)
+  const keepResult = !fromBatchView
+    && Boolean(result)
     && (result.source === "loaded"
       || (result.analysis === kind
         && result.normalise === normalise
@@ -1251,8 +1253,8 @@ async function setInputs(next, { fromBatchView = false } = {}) {
   let surfaceError = null;
   let activeSpec = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null, bilateral: false };
   if (!volumeActive) {
-    const sync = await syncDisplaySurface(preferHemi);
-    if (!sync.ok) return;
+    const sync = await syncDisplaySurface(preferHemi, isAborted);
+    if (!sync.ok || isAborted?.()) return;
     activeSpec = sync.spec;
     surfaceError = sync.error;
   }
@@ -1275,6 +1277,7 @@ async function setInputs(next, { fromBatchView = false } = {}) {
           $("location").textContent = "";
           surfaceError = `The map could not be shown on ${activeSpec.mesh?.name ?? "the surface"}: ${error.message}`;
         }
+        if (isAborted?.()) return;
       }
     }
     if (result.source === "loaded" && scientificChanged) {
@@ -1289,6 +1292,7 @@ async function setInputs(next, { fromBatchView = false } = {}) {
     const hemi = scientificHemisphere(kind, model, inputs);
     surfaceError = previewHemisphereConflict(hemi, activeSpec.mesh, activeSpec.partnerMesh);
   }
+  if (isAborted?.()) return;
   updateEmptyState();
   updateRunButton();
   if (surfaceError) status(surfaceError, { error: true });
@@ -2413,13 +2417,13 @@ async function loadSavedResultsFiles(files, generation = inputGeneration, { from
   } else {
     if (viewer.hasVolume) {
       await viewer.showVolume(null);
-      setToolbarMode("surface");
       if (stale() || result !== committedResult) return;
+      setToolbarMode("surface");
     }
     const preferHemi = committedResult.hemisphere !== "bi" && committedResult.hemisphere !== "srf"
       ? committedResult.hemisphere
       : null;
-    const sync = await syncDisplaySurface(preferHemi);
+    const sync = await syncDisplaySurface(preferHemi, () => stale() || result !== committedResult);
     if (!sync.ok || stale() || result !== committedResult) return;
   }
   renderResult();
