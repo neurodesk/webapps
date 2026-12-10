@@ -271,21 +271,31 @@ test('WASM regressions: HJ Only_Positive -1 seed folding on E>0, Bounded LM 1e-2
   const flatRes = runOne(baseModel({ Fine_Fit_Optimizer: 'bounded-lm' }), apBytes, new Array(gaussCourse.length).fill(5.0));
   assert.equal(flatRes.out['R^2'], 0);
 
-  // 3. createJob with hrf: 'fit' override validates Hooke_Jeeves_Steps against the effective fitted HRF (8 steps).
+  // 3. createJob with hrf: 'fit' override validates Hooke_Jeeves_Steps against the effective fitted HRF (8 steps)
+  // and Inspect replays the fitted HRF exactly (not observed-only or canonical fallback).
   const hrfCourse = synthCourse(apBytes, { params: [2.4, -1.8, 2.2], hrfParams: [7.2, 15.0, 1.3, 1.1, 4.5] });
-  const overrideJob = samsrf.createJob({
+  const overrideSpec = {
     kind: 'prf',
     model: JSON.stringify(baseModel({ Hrf: 0, Hooke_Jeeves_Steps: [0.02, 0.02, 0.02, 0.5, 1.0, 0.25, 0.25, 0.5] })),
     apertures: apBytes,
     hrf: 'fit',
     data: { volumes: hrfCourse.length, vertices: Uint32Array.of(0), courses: Float64Array.from(hrfCourse) },
     totalVertices: 1,
-  });
+  };
+  const overrideJob = samsrf.createJob(overrideSpec);
   try {
     assert.equal(overrideJob.fineFit.steps.length, 8);
-    const { maps } = overrideJob.merge([overrideJob.run(0, 1)]);
-    const r2 = maps.data[maps.values.indexOf('R^2')];
+    const merged = overrideJob.merge([overrideJob.run(0, 1)]);
+    const r2 = merged.maps.data[merged.maps.values.indexOf('R^2')];
     assert.ok(r2 > 0.99, `hrf='fit' override HJ R^2=${r2}`);
+    const inspector = samsrf.createInspector(overrideSpec, merged, { analysis: 'prf', model: JSON.parse(overrideSpec.model) });
+    try {
+      const tc = inspector.timecourse(0);
+      assert.equal(tc.parity, 'exact', `Inspect must replay fitted HRF override, got ${tc.parity} (${tc.note})`);
+      assert.ok(Math.abs(tc.traceR2 - r2) < 1e-6, `traceR2=${tc.traceR2} vs savedR2=${r2}`);
+    } finally {
+      inspector.free();
+    }
   } finally {
     overrideJob.free();
   }

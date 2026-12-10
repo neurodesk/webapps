@@ -188,6 +188,33 @@ fn solve_householder_qr(rows: usize, cols: usize, a_cols: &[Vec<f64>], rhs: &[f6
     Some(x)
 }
 
+/// Scales `candidate` so `||candidate||_2 <= radius`, preserving fixed bound coordinates whenever
+/// they fit inside the trust-region ball and scaling the whole feasible step otherwise.
+fn scale_candidate_to_radius(candidate: &mut [f64], fixed: &[bool], radius: f64) {
+    let n = candidate.len();
+    let fixed_sq: f64 = (0..n).filter(|&j| fixed[j]).map(|j| candidate[j] * candidate[j]).sum();
+    let free_sq: f64 = (0..n).filter(|&j| !fixed[j]).map(|j| candidate[j] * candidate[j]).sum();
+    let cand_sq = fixed_sq + free_sq;
+    let rad_sq = radius * radius;
+    if cand_sq > rad_sq && cand_sq > 0.0 {
+        if fixed_sq < rad_sq && free_sq > 0.0 {
+            let free_factor = ((rad_sq - fixed_sq) / free_sq).sqrt();
+            for j in 0..n {
+                if !fixed[j] {
+                    candidate[j] *= free_factor;
+                }
+            }
+        } else {
+            // Fixed displacements alone meet/exceed radius; shrinking the entire feasible step
+            // preserves box feasibility by convexity and stays within the trust-region ball.
+            let factor = radius / cand_sq.sqrt();
+            for val in candidate.iter_mut() {
+                *val *= factor;
+            }
+        }
+    }
+}
+
 /// Computes an active-set box-constrained damped Gauss-Newton step `dz` in normalised coordinates.
 #[allow(clippy::too_many_arguments)]
 fn solve_active_set_step(
@@ -249,25 +276,7 @@ fn solve_active_set_step(
         }
         // Enforce trust-region ball ||candidate||_2 <= radius in normalised coordinates
         // before checking bound hits, accounting for coordinates already fixed on bounds.
-        let fixed_sq: f64 = (0..n).filter(|&j| fixed[j]).map(|j| candidate[j] * candidate[j]).sum();
-        let free_sq: f64 = free.iter().map(|&j| candidate[j] * candidate[j]).sum();
-        let cand_sq = fixed_sq + free_sq;
-        let rad_sq = radius * radius;
-        if cand_sq > rad_sq && cand_sq > 0.0 {
-            if fixed_sq < rad_sq && free_sq > 0.0 {
-                let free_factor = ((rad_sq - fixed_sq) / free_sq).sqrt();
-                for &j in &free {
-                    candidate[j] *= free_factor;
-                }
-            } else {
-                // Fixed displacements alone meet/exceed radius; shrinking the entire feasible step
-                // preserves box feasibility by convexity and stays within the trust-region ball.
-                let factor = radius / cand_sq.sqrt();
-                for val in &mut candidate {
-                    *val *= factor;
-                }
-            }
-        }
+        scale_candidate_to_radius(&mut candidate, &fixed, radius);
 
         // Check if any free variable exceeds its box bound; if so, clamp and fix it, then re-solve.
         let mut newly_fixed = false;
@@ -284,10 +293,7 @@ fn solve_active_set_step(
             }
         }
         if !newly_fixed {
-            for &j in &free {
-                dz[j] = candidate[j];
-            }
-            return Some(dz);
+            return Some(candidate);
         }
     }
     Some(dz)
@@ -682,10 +688,11 @@ mod tests {
         assert!((dz[1] + 0.8).abs() < 1e-6, "free coordinate uses remaining radius: {dz:?}");
         assert!(z[0] + dz[0] <= uz[0] + 1e-12 && z[1] + dz[1] >= lz[1] - 1e-12);
 
-        // Even when a fixed bound distance alone would exceed a smaller radius, the step stays
-        // box-feasible and within the trust-region ball.
-        let dz_small = solve_active_set_step(&z, &lz, &uz, &jac, &res, &col_scales, 1e-12, 0.4).unwrap();
-        assert!(norm2(&dz_small) <= 0.4 + 1e-12, "norm={} dz={dz_small:?}", norm2(&dz_small));
-        assert!(z[0] + dz_small[0] <= uz[0] + 1e-12 && z[1] + dz_small[1] >= lz[1] - 1e-12);
+        // Exercise the fallback branch directly when fixed coordinates alone exceed the radius:
+        // both fixed and free entries must be scaled proportionally into the ball.
+        let mut over_fixed = vec![0.6, 0.8];
+        scale_candidate_to_radius(&mut over_fixed, &[true, false], 0.5);
+        assert!(norm2(&over_fixed) <= 0.5 + 1e-12, "fallback exceeded radius: {over_fixed:?}");
+        assert!((over_fixed[0] - 0.3).abs() < 1e-12 && (over_fixed[1] - 0.4).abs() < 1e-12, "{over_fixed:?}");
     }
 }

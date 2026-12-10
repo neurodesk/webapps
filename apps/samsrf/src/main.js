@@ -3149,10 +3149,10 @@ function automationOperation(kind) {
       $("scalingFactor").value = String(parameters.scalingFactor);
     }
     resetModel();
-    if (parameters.hrf) model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
     if (typeof parameters.normalise === "boolean") $("normalise").checked = parameters.normalise;
     if (typeof parameters.average === "boolean") $("combine").value = parameters.average ? "average" : "concatenate";
     if (given.model?.length) await loadModelFile(given.model[0]);
+    if (parameters.hrf) model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
     const next = emptyInputs();
     const sortedRuns = sortFiles(given.runs ?? []).filled;
     if (sortedRuns.partner?.runs?.length) {

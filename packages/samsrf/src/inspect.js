@@ -17,8 +17,8 @@ function resolveExportConvention(value = 'samsrf-10.4') {
   return value;
 }
 
-function parseModel(kind, json) {
-  return JSON.parse(core.parseModel(kind, json));
+function parseModel(kind, json, hrfFitOverride) {
+  return JSON.parse(core.parseModel(kind, json, hrfFitOverride));
 }
 
 function prfProfileXy(source, params, xy) {
@@ -359,8 +359,13 @@ export function createInspector(initialSpec, merged, meta = {}) {
 
   let parsed = null;
   if (analysis && model) {
+    const hrfFitOverride = spec?.hrf === 'fit'
+      ? true
+      : (spec?.hrf !== undefined || vertexHrfRows)
+        ? false
+        : undefined;
     try {
-      parsed = parseModel(analysis, typeof model === 'string' ? model : JSON.stringify(model));
+      parsed = parseModel(analysis, typeof model === 'string' ? model : JSON.stringify(model), hrfFitOverride);
     } catch {
       parsed = null;
     }
@@ -636,7 +641,9 @@ export function createInspector(initialSpec, merged, meta = {}) {
     const isCss = Boolean(parsed.compressiveNonlinearity && !coarseOnly);
     const exponent = isCss ? valueAt('Exponent', vertex) : null;
     const isVertexWiseHrf = Boolean(!coarseOnly && !spec?.hrf && (vertexHrfRows || parsed.hrf?.type === 'vertexWiseFile'));
-    const isFittedHrf = Boolean(!coarseOnly && !spec?.hrf && !vertexHrfRows && parsed.hrf?.type === 'fit');
+    const isFittedHrf = Boolean(
+      !coarseOnly && (spec?.hrf === 'fit' || (!spec?.hrf && !vertexHrfRows && parsed.hrf?.type === 'fit')),
+    );
     const hrfParams = isFittedHrf ? ['RLat', 'ULat', 'RDisp', 'UDisp', 'AmpRat'].map((name) => valueAt(name, vertex)) : null;
     const allFinite = rfParams.every(Number.isFinite)
       && Number.isFinite(beta)

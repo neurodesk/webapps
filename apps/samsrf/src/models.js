@@ -232,12 +232,23 @@ export function changeScalingFactor(model, scalingFactor, presetId = null) {
 
 export const FINE_FIT_OPTIMIZERS = Object.freeze(["nelder-mead", "hooke-jeeves", "bobyqa", "bounded-lm"]);
 
-/** Matches Rust `as_flag`: accepts booleans, finite numbers, and 1-element MATLAB arrays like `[0]` / `[1]`. */
+/** Matches Rust `as_number`: finite number, boolean (0/1), or 1-element array thereof; else `null`. */
+function parseMatlabNumber(value) {
+  if (Array.isArray(value) && value.length === 1) return parseMatlabNumber(value[0]);
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return null;
+}
+
+/** Matches Rust `as_flag`: returns boolean for valid flag values, or `null` for invalid types (null/string/etc.). */
+function parseMatlabFlag(value) {
+  const num = parseMatlabNumber(value);
+  return num === null ? null : num !== 0;
+}
+
+/** Matches Rust `flag_or(..., false)` for UI display and guards. */
 export function isFlagEnabled(value) {
-  if (Array.isArray(value) && value.length === 1) return isFlagEnabled(value[0]);
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) && value !== 0;
-  return false;
+  return parseMatlabFlag(value) === true;
 }
 
 /** The forward-model fine-fit algorithm: explicit Fine_Fit_Optimizer, else Hooke-Jeeves when step sizes are set. */
@@ -246,7 +257,7 @@ export function fineFit(model) {
     const trimmed = model.Fine_Fit_Optimizer.trim();
     if (FINE_FIT_OPTIMIZERS.includes(trimmed)) return trimmed;
   }
-  if (Array.isArray(model?.Hooke_Jeeves_Steps) || (typeof model?.Hooke_Jeeves_Steps === "number" && Number.isFinite(model.Hooke_Jeeves_Steps))) {
+  if (Array.isArray(model?.Hooke_Jeeves_Steps) || parseMatlabNumber(model?.Hooke_Jeeves_Steps) !== null) {
     return "hooke-jeeves";
   }
   return "nelder-mead";
@@ -418,6 +429,9 @@ export function parseModel(text, analysis) {
     model.Param_Names.forEach((_, index) => {
       if (!Array.isArray(model[`Param${index + 1}`])) throw new Error(`The model needs a Param${index + 1} search grid.`);
     });
+    if (Object.hasOwn(model, "Compressive_Nonlinearity") && parseMatlabFlag(model.Compressive_Nonlinearity) === null) {
+      throw new Error("Compressive_Nonlinearity must be a boolean or number.");
+    }
     const hasHj = Object.hasOwn(model, "Hooke_Jeeves_Steps");
     const hasNmTol = Object.hasOwn(model, "Nelder_Mead_Tolerance");
     if (explicitOptimizer === "nelder-mead" && hasHj) {
@@ -431,9 +445,15 @@ export function parseModel(text, analysis) {
       if (hasHj) throw new Error(`Fine_Fit_Optimizer is '${explicitOptimizer}' but Hooke_Jeeves_Steps is also set; remove Hooke_Jeeves_Steps.`);
       if (hasNmTol) throw new Error(`Fine_Fit_Optimizer is '${explicitOptimizer}' but Nelder_Mead_Tolerance is also set; remove Nelder_Mead_Tolerance.`);
     }
+    if (hasNmTol && !hasHj && explicitOptimizer !== "hooke-jeeves" && explicitOptimizer !== "bobyqa" && explicitOptimizer !== "bounded-lm") {
+      if (parseMatlabNumber(model.Nelder_Mead_Tolerance) === null) {
+        throw new Error("Nelder_Mead_Tolerance must be a finite number.");
+      }
+    }
     if (hasHj) {
-      const steps = typeof model.Hooke_Jeeves_Steps === "number" ? [model.Hooke_Jeeves_Steps] : model.Hooke_Jeeves_Steps;
-      if (!Array.isArray(steps) || !steps.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+      const rawSteps = Array.isArray(model.Hooke_Jeeves_Steps) ? model.Hooke_Jeeves_Steps : [model.Hooke_Jeeves_Steps];
+      const steps = rawSteps.map(parseMatlabNumber);
+      if (!steps.every((value) => value !== null && value >= 0)) {
         throw new Error("Hooke_Jeeves_Steps values must be finite and non-negative.");
       }
       const extraNames = [];

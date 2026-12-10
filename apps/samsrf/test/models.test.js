@@ -323,15 +323,20 @@ test("Hooke-Jeeves accepts base (N) or full (N + E) step vectors for CSS and con
   const switchedCss = reconcileHookeJeevesSteps({ ...fullCssHrf, Hrf: "hrf_sub01" });
   assert.deepEqual(switchedCss.Hooke_Jeeves_Steps, [0.02, 0.02, 0.02, 0.07]);
 
-  // Parity edge cases with Rust model.rs: null keys, trimmed Fine_Fit_Optimizer, [0] CSS flag, scalar HJ step.
+  // Parity edge cases with Rust model.rs: null keys, trimmed Fine_Fit_Optimizer, [0] CSS flag, scalar/boolean HJ steps.
   const base = buildModel("gaussian");
   assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Hooke_Jeeves_Steps: null }), "prf"), /Hooke_Jeeves_Steps/);
   assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bounded-lm", Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "nelder-mead", Nelder_Mead_Tolerance: null }), "prf"), /Nelder_Mead_Tolerance/);
+  assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Compressive_Nonlinearity: null }), "prf"), /Compressive_Nonlinearity/);
   assert.throws(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: null }), "prf"), /Fine_Fit_Optimizer/);
   assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "prf"));
   assert.equal(fineFit({ ...base, Fine_Fit_Optimizer: " bobyqa " }), "bobyqa");
   assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Fine_Fit_Optimizer: "bobyqa", Compressive_Nonlinearity: [0], Css_Convention: "samsrf" }), "prf"));
+  assert.doesNotThrow(() => parseModel(JSON.stringify({ ...base, Hooke_Jeeves_Steps: [true, 0.01, false] }), "prf"));
   assert.equal(fineFit({ ...base, Param_Names: ["Mu"], Hooke_Jeeves_Steps: 0.01 }), "hooke-jeeves");
+  assert.equal(fineFit({ ...base, Param_Names: ["Mu"], Hooke_Jeeves_Steps: true }), "hooke-jeeves");
 
   // applyMatlabFitSettings notes web-extension status for Hooke-Jeeves + CSS/HRF without refusing.
   const hjCss = applyMatlabFitSettings({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }, "prf");
