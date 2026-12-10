@@ -167,6 +167,42 @@
         </div>
       </details>
 
+      <details class="nd-sidebar-section" id="batchSection">
+        <summary class="nd-section-title">Batch</summary>
+        <div class="nd-section-content">
+          <div id="batchFolderField"></div>
+          <div class="nd-field" id="batchSessionModeField" hidden>
+            <div class="nd-heading-inline">
+              <label for="batchSessionMode">Sessions</label>
+              <span><button type="button" class="nd-info-icon" aria-label="About multi-session grouping">i</button><span class="nd-info-tooltip">Run each session separately, or combine runs across sessions per participant when apertures and geometry match.</span></span>
+            </div>
+            <select id="batchSessionMode">
+              <option value="per-session">One job per session</option>
+              <option value="combine-sessions">Combine sessions per participant</option>
+            </select>
+          </div>
+          <div class="nd-field" id="batchRunFilterField">
+            <div class="nd-heading-inline">
+              <label for="batchRunFilter">Run filter <small>optional</small></label>
+              <span><button type="button" class="nd-info-icon" aria-label="About the batch run filter">i</button><span class="nd-info-tooltip">Include only functional runs whose filename or path contains this text (for example, task-prf). Leave blank for all runs.</span></span>
+            </div>
+            <input id="batchRunFilter" type="text" placeholder="e.g. task-prf" />
+          </div>
+          <div class="nd-row">
+            <button id="addCurrentToBatch" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Add current inputs</button>
+            <button id="chooseBatchOutputBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Save to folder…</button>
+          </div>
+          <p id="batchOutputInfo" class="nd-file-info" hidden></p>
+          <div id="batchQueue"></div>
+          <button id="runBatchBtn" class="nd-btn nd-btn-secondary" type="button" disabled>Run batch</button>
+          <p id="batchHint" class="nd-hint" hidden></p>
+          <div class="nd-row">
+            <button id="downloadBatchBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Download batch (.zip)</button>
+            <button id="clearBatchBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear batch</button>
+          </div>
+        </div>
+      </details>
+
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
@@ -197,6 +233,24 @@
         <summary class="nd-section-title">Colours</summary>
         <div class="nd-section-content">
           <div id="schemeField"></div>
+          <div class="nd-field" id="scaleField" hidden>
+            <div class="nd-heading-inline">
+              <span class="nd-label">Scale <small id="scaleMapName"></small></span>
+              <span><button type="button" class="nd-info-icon" aria-label="About colour scale bounds">i</button><span class="nd-info-tooltip">Set lower and upper display limits for the active map. Passing values outside the range clamp to the ends of the colour scheme. Leave blank for automatic scaling.</span></span>
+            </div>
+            <div class="nd-row">
+              <div class="nd-field">
+                <label for="scaleMin">Lower</label>
+                <input id="scaleMin" type="number" step="any" />
+              </div>
+              <div class="nd-field">
+                <label for="scaleMax">Upper</label>
+                <input id="scaleMax" type="number" step="any" />
+              </div>
+            </div>
+            <button id="scaleAuto" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset scale</button>
+            <p id="scaleHint" class="nd-hint" hidden></p>
+          </div>
           <label class="nd-check"><input id="reverseScheme" type="checkbox" /> Reverse active scheme</label>
           <div class="nd-row">
             <label class="nd-check"><input id="mirrorPolar" type="checkbox" checked /> Mirror polar wheel by hemisphere</label>
@@ -232,7 +286,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>SamSrf maps population receptive fields (pRFs) on single-hemisphere or bilateral cortical surfaces or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps with SamSrf's colour-vision-friendly palettes, hemisphere-mirrored polar wheels, and custom colour schemes. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
+      <p>SamSrf maps population receptive fields (pRFs) on single-hemisphere or bilateral cortical surfaces or in volume space, and connective fields on the cortical surface. This app runs the analyses of SamSrf's <code>SamSrfAnalysis</code> command line on GIfTI surface time series or 4D NIfTI volumetric runs (with an optional FreeSurfer <code>.label</code> or 3D NIfTI ROI mask): a forward-model pRF fit (a coarse grid search, then a Nelder-Mead or Hooke-Jeeves fine fit), reverse-correlation pRF profiles, and surface reverse-correlation connective fields against a template map such as the Benson atlas. It writes the GIfTI or 3D NIfTI maps SamSrf exports (R², position, size, polar angle and eccentricity), a lossless float64 file, and the analysis parameter and provenance JSON files, and previews maps with SamSrf's colour-vision-friendly palettes, custom colour-scale bounds, hemisphere-mirrored polar wheels, and custom colour schemes. The collapsible Batch section also runs multi-participant and multi-session study folders sequentially in the browser. The example is the left hemisphere of SamSrf's X001 sweeping-bar data set (OSF h92mr, CC BY 4.0), restricted to V1 to V3.</p>
     </template>
     <template id="privacyContent"><p>Your data are processed in this browser and are never uploaded.</p></template>
 

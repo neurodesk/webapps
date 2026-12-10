@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   POLAR_COLORMAP_POINTS,
   cameraFor,
+  countClamped,
   countShown,
   encodeOverlay,
   encodePolarOverlay,
@@ -11,9 +12,12 @@ import {
   mapOrder,
   mapStyle,
   polarWheelFraction,
+  resolveWindow,
+  scaleKey,
   thresholdRowLabel,
   thresholdRowName,
 } from "../src/display.js";
+import { defaultColourState, setScaleBounds } from "../src/colour-schemes.js";
 
 test("SamSrf map names are recognised", () => {
   assert.deepEqual(["Polar", "Eccentricity", "R^2", "Sigma", "Fwhm", "x0", "Noise Ceiling"].map(mapKind), ["polar", "eccentricity", "r2", "size", "size", "other", "other"]);
@@ -131,4 +135,49 @@ test("thresholdRowName prefers nR^2 over R^2 regardless of insertion order witho
     threshold: 0.1,
   });
   assert.ok(style.window[1] <= 6, "non-finite quality vertices do not inflate the display window");
+});
+
+test("custom colour-scale bounds key per map, clamp passing extremes, and fall back safely on conflict", () => {
+  assert.equal(scaleKey("Polar"), null);
+  assert.equal(scaleKey("Eccentricity"), "eccentricity");
+  assert.equal(scaleKey("R^2"), "r2");
+  assert.equal(scaleKey("Sigma"), "map:sigma");
+  assert.equal(scaleKey("Centre"), "map:centre");
+  assert.equal(scaleKey("Surround"), "map:surround");
+  assert.equal(scaleKey("x0"), "map:x0");
+  assert.equal(scaleKey("Beta"), "map:beta");
+  assert.notEqual(scaleKey("x0"), scaleKey("Beta"));
+  assert.notEqual(scaleKey("Centre"), scaleKey("Surround"));
+
+  // One-sided, two-sided, negative, and conflict resolution.
+  assert.deepEqual(resolveWindow([0, 9.5], { min: 1, max: 8 }), { window: [1, 8], custom: { min: 1, max: 8 }, conflict: false });
+  assert.deepEqual(resolveWindow([0, 9.5], { min: null, max: 6 }), { window: [0, 6], custom: { min: null, max: 6 }, conflict: false });
+  assert.deepEqual(resolveWindow([-10, 10], { min: -4, max: null }), { window: [-4, 10], custom: { min: -4, max: null }, conflict: false });
+  assert.deepEqual(resolveWindow([0, 5], { min: 8, max: null }), { window: [0, 5], custom: { min: 8, max: null }, conflict: true });
+  assert.deepEqual(resolveWindow([5, 10], { min: null, max: 3 }), { window: [5, 10], custom: { min: null, max: 3 }, conflict: true });
+
+  // Custom eccentricity window [1, 8] clamps passing values < 1 to 1 and > 8 to 2 while keeping sub-threshold transparent.
+  let colourState = defaultColourState();
+  colourState = setScaleBounds(colourState, "eccentricity", { min: 1, max: 8 });
+  colourState = setScaleBounds(colourState, "map:x0", { min: -3, max: 3 });
+
+  const eccVals = Float32Array.from([0.2, 1, 4.5, 8, 12, 12, Number.NaN]);
+  const r2 = Float64Array.from([0.5, 0.5, 0.5, 0.5, 0.5, 0.1, 0.9]);
+  const eccStyle = mapStyle("Eccentricity", eccVals, { r2, threshold: 0.1, scalingFactor: 9.5, colourState });
+  assert.deepEqual(eccStyle.autoWindow, [0, 9.5]);
+  assert.deepEqual(eccStyle.window, [1, 8]);
+  assert.equal(eccStyle.conflict, false);
+
+  const encoded = encodeOverlay(eccVals, r2, 0.1, eccStyle.window);
+  assert.deepEqual([...encoded], [1, 1, 1.5, 2, 2, 0, 0]);
+  assert.deepEqual(countClamped(eccVals, r2, 0.1, eccStyle.window), { below: 1, above: 1 });
+
+  // Setting x0 bounds does not affect Beta, and Polar stays cyclic [-180, 180].
+  const betaStyle = mapStyle("Beta", Float32Array.from([-1, 0, 1, 2]), { r2: Float32Array.from([0.5, 0.5, 0.5, 0.5]), threshold: 0.1, colourState });
+  assert.deepEqual(betaStyle.custom, { min: null, max: null });
+  const x0Style = mapStyle("x0", Float32Array.from([-5, 0, 5]), { r2: Float32Array.from([0.5, 0.5, 0.5]), threshold: 0.1, colourState });
+  assert.deepEqual(x0Style.window, [-3, 3]);
+  const polStyle = mapStyle("Polar", Float32Array.from([-90, 0, 90]), { r2: Float32Array.from([0.5, 0.5, 0.5]), threshold: 0.1, colourState });
+  assert.deepEqual(polStyle.window, [-180, 180]);
+  assert.equal(polStyle.scaleKey, null);
 });

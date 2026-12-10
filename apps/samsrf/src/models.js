@@ -310,6 +310,7 @@ export function parseModel(text, analysis) {
   }
   if (!model || typeof model !== "object" || Array.isArray(model)) throw new Error("The model JSON must be an object.");
   if (typeof model.Name !== "string" || !model.Name) throw new Error("The model needs a Name.");
+  if (/[\\/\0]/.test(model.Name) || model.Name.startsWith(".")) throw new Error("Model Name must not start with a dot or contain path separators.");
   exportConvention(model.Export_Convention);
   arithmeticReference(model.Arithmetic_Reference);
   if (model.Data_Precision !== undefined && !["single", "double"].includes(model.Data_Precision)) throw new Error("Data_Precision must be single or double.");

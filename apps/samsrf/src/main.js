@@ -87,7 +87,7 @@ import {
   selectableSourceRows,
   snapshotFromResult,
 } from "./seeds.js";
-import { countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle, thresholdRowLabel, thresholdRowName } from "./display.js";
+import { countClamped, countShown, encodeOverlay, encodePolarOverlay, hemisphereOf, mapKind, mapLabel, mapOrder, mapStyle, scaleKey, thresholdRowLabel, thresholdRowName } from "./display.js";
 import {
   MAX_SCHEME_FILE_BYTES,
   activeSchemeForKind,
@@ -99,8 +99,29 @@ import {
   savePersistedColourState,
   schemesForKind,
   serializeColourSettings,
+  setScaleBounds,
 } from "./colour-schemes.js";
 import { paintColorRamp, paintPolarWheel } from "./legend.js";
+import {
+  OUTPUT_MODEL_SIDECAR,
+  createManualBatchJob,
+  describeBatchJob,
+  isIgnoredBatchPath,
+  isMultiParticipantBatch,
+  jobInputSignature,
+  planBatch,
+  relativePathOf,
+  revalidateBatchJobs,
+} from "./batch.js";
+import {
+  assembleBatchZip,
+  assertSafeOutputFilename,
+  buildBatchSummary,
+  createFolderSink,
+  createZipSink,
+  expectedJobInputRecords,
+  runBatch,
+} from "./batch-run.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -253,6 +274,17 @@ let shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: nul
 let colourState = loadPersistedColourState();
 let colourImportSeq = 0;
 let lastLegendSpec = null;
+let batchFolderState = null;
+let batchDataFallback = emptyInputs();
+let batchJobs = [];
+let batchHasSessions = false;
+let batchSink = createZipSink();
+let batchOutputDirName = null;
+let batchStudyModelError = null;
+let batchRunMeta = null;
+let batchLoadSeq = 0;
+let batchViewSeq = 0;
+let batchFilterTimer = 0;
 
 const analysis = () => $("analysis").value;
 const presetId = () => $("preset").value;
@@ -271,8 +303,9 @@ const hemisphere = () => {
   ].map((file) => file.name));
 };
 const activeNvertLh = () => result?.nvertLh ?? viewer.nvertLh ?? null;
+const activeMapName = () => (result?.shown ? result.mapOf.get(result.shown) ?? null : null);
 const activeMapKind = () => {
-  const shownName = result?.shown ? result.mapOf.get(result.shown) : null;
+  const shownName = activeMapName();
   return shownName ? mapKind(shownName) : "polar";
 };
 
@@ -308,6 +341,7 @@ const fields = {
   results: field("results", { kind: "dataset", multiple: true, text: "Load saved results (.zip, lossless or maps)", label: "Choose saved SamSrf results (.zip, lossless, GIfTI or NIfTI maps)" }),
   compare: field("compare", { kind: "dataset", multiple: true, text: "Compare with second results (optional)", label: "Choose a second SamSrf result set to compare" }),
   scheme: field("scheme", { kind: "metadata", accept: ".csv,.txt,.tsv,.lut,.cmap,.clut,.json", text: "Load custom scheme (.csv, .lut, .json)", label: "Choose a custom colour scheme or SamSrf_defaults.json" }),
+  batchFolder: field("batchFolder", { kind: "dataset", directory: true, text: "Choose study folder (sub-*/…)", label: "Choose a study folder containing participant folders for batch analysis" }),
 };
 const FIELD_TEXT = Object.fromEntries(Object.entries(fields).map(([slot, element]) => [slot, element.getAttribute("text")]));
 
@@ -542,6 +576,21 @@ function isCurrentImport(slotKey, token, generation) {
   return generation === inputGeneration && importSeq.get(slotKey) === token && !busy;
 }
 
+function snapshotInputsForFallback(src) {
+  return {
+    ...src,
+    runs: [...(src?.runs ?? [])],
+    surfaces: { ...(src?.surfaces ?? {}) },
+    seedExtraMaps: new Map(src?.seedExtraMaps ?? []),
+    seedMapping: structuredClone(src?.seedMapping ?? {}),
+    partner: {
+      runs: [...(src?.partner?.runs ?? [])],
+      roi: src?.partner?.roi ?? null,
+      surfaces: { ...(src?.partner?.surfaces ?? {}) },
+    },
+  };
+}
+
 async function sniffNiftiFiles(files) {
   const info = new Map();
   for (const file of files) {
@@ -555,6 +604,46 @@ async function sniffNiftiFiles(files) {
     }
   }
   return info;
+}
+
+/** Batch-safe NIfTI header sniffing: skips ignored trees and isolates unreadable files to their owning job. */
+async function sniffBatchNiftiFiles(files) {
+  const niftiInfo = new Map();
+  const niftiErrors = new Map();
+  for (const file of files) {
+    if (!isNiftiName(file.name)) continue;
+    if (isIgnoredBatchPath(relativePathOf(file))) continue;
+    try {
+      const header = await readNiftiHeaderFromFile(file);
+      const kind = isNiftiTimeSeries(header) ? "run" : isNiftiVolume3D(header) ? "volume3d" : "other";
+      niftiInfo.set(file, { kind, header });
+    } catch (error) {
+      niftiErrors.set(file, `${file.name}: ${error.message}`);
+    }
+  }
+  return { niftiInfo, niftiErrors };
+}
+
+const BATCH_AUX_SLOTS = new Set(["apertures", "roi", "template", "seed", "subjectHrf", "surfaces"]);
+
+/** SHA-256 hashes auxiliary batch inputs so combine-sessions verifies content equality rather than name+size. */
+async function hashBatchAuxFiles(files, { niftiInfo, niftiErrors }) {
+  const hashes = new Map();
+  if (!globalThis.crypto?.subtle) return hashes;
+  for (const file of files) {
+    if (niftiErrors?.has(file)) continue;
+    if (isIgnoredBatchPath(relativePathOf(file))) continue;
+    const niftiKind = niftiInfo?.get(file)?.kind ?? null;
+    const classified = classifyFile(file.name, { niftiKind });
+    if (!classified || !BATCH_AUX_SLOTS.has(classified.slot)) continue;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      hashes.set(file, await sha256(bytes));
+    } catch {
+      // Fail closed: an unreadable aux file stays unhashed so combine-sessions will not treat it as identical.
+    }
+  }
+  return hashes;
 }
 
 async function currentRunGrid() {
@@ -582,6 +671,402 @@ async function provenanceMapFileNames(files) {
   }
 }
 
+async function provenanceMapFileNamesByDir(files) {
+  const byDir = new Map();
+  for (const file of files) {
+    if (!/_provenance\.json$/i.test(file.name)) continue;
+    const rel = relativePathOf(file);
+    if (isIgnoredBatchPath(rel)) continue;
+    const idx = rel.lastIndexOf("/");
+    const dir = idx >= 0 ? rel.slice(0, idx) : "";
+    try {
+      const prov = JSON.parse(await file.text());
+      const names = [
+        ...Object.values(prov?.mapFiles ?? {}),
+        ...(Array.isArray(prov?.outputs) ? prov.outputs : []),
+        ...(typeof prov?.lossless?.file === "string" ? [prov.lossless.file] : []),
+        ...(typeof prov?.modelFile === "string" ? [prov.modelFile] : typeof prov?.prefix === "string" ? [modelFileName(prov.prefix)] : []),
+        file.name,
+      ];
+      if (!names.length) continue;
+      if (!byDir.has(dir)) byDir.set(dir, new Set());
+      const set = byDir.get(dir);
+      for (const name of names) set.add(name);
+    } catch {
+      // Ignore unreadable provenance files during scanning.
+    }
+  }
+  return byDir;
+}
+
+async function detectBatchModelFiles(files, provenanceByDir = null) {
+  const detected = new Set();
+  for (const file of files) {
+    if (!/\.json$/i.test(file.name)) continue;
+    const rel = relativePathOf(file);
+    if (isIgnoredBatchPath(rel)) continue;
+    const idx = rel.lastIndexOf("/");
+    const dir = idx >= 0 ? rel.slice(0, idx) : "";
+    if (provenanceByDir?.get(dir)?.has(file.name)) continue;
+    if (OUTPUT_MODEL_SIDECAR.test(file.name)) continue;
+    if (/_(?:bold|events|physio|stim|sbref|t1w|t2w|flair|dwi|provenance)\.json$/i.test(file.name)) continue;
+    if (/^(?:dataset_description|participants)\.json$/i.test(file.name)) continue;
+    if (file.size > 512 * 1024) continue;
+    try {
+      const obj = JSON.parse(await file.text());
+      if (obj && typeof obj === "object" && !Array.isArray(obj) && ("Prf_Function" in obj || "Param_Names" in obj || "SeedRoi" in obj)) {
+        detected.add(file);
+      }
+    } catch {
+      // Ignore non-model JSON files in study folders.
+    }
+  }
+  return detected;
+}
+
+function readBatchJobFiles(job) {
+  if (job.artifact?.kind === "directory") return batchSink.readJobFiles(job);
+  return createZipSink().readJobFiles(job);
+}
+
+function renderBatchQueue() {
+  const container = $("batchQueue");
+  const locked = Boolean(busy);
+  $("batchSessionModeField").hidden = !batchHasSessions;
+  $("chooseBatchOutputBtn").hidden = typeof window.showDirectoryPicker !== "function";
+  if (batchOutputDirName) {
+    $("batchOutputInfo").textContent = `Saving outputs to ${batchOutputDirName}/`;
+    $("batchOutputInfo").hidden = false;
+  } else {
+    $("batchOutputInfo").textContent = "";
+    $("batchOutputInfo").hidden = true;
+  }
+
+  container.replaceChildren();
+  if (!batchJobs.length) {
+    const empty = document.createElement("p");
+    empty.className = "nd-empty-state";
+    empty.textContent = "No batch jobs queued";
+    container.append(empty);
+  } else {
+    for (const job of batchJobs) {
+      const row = document.createElement("div");
+      row.className = "nd-volume-toggle";
+      row.dataset.batchJob = job.id;
+
+      const viewable = (job.status === "done" || job.status === "saved") && !locked;
+      const viewBtn = document.createElement("button");
+      viewBtn.className = "nd-view-btn";
+      viewBtn.type = "button";
+      viewBtn.textContent = "View";
+      viewBtn.disabled = !viewable;
+      viewBtn.setAttribute("aria-label", `View ${job.id}`);
+      viewBtn.title = viewable ? `View ${job.id} in the viewer` : "Available when completed";
+      viewBtn.addEventListener("click", () => void viewBatchJob(job).catch(report));
+
+      const label = document.createElement("span");
+      label.className = "nd-stage-label";
+      label.textContent = describeBatchJob(job);
+      label.title = job.error || job.problems?.join("; ") || label.textContent;
+
+      const dlBtn = document.createElement("button");
+      dlBtn.className = "nd-download-btn";
+      dlBtn.type = "button";
+      dlBtn.textContent = "Download";
+      dlBtn.disabled = !(job.status === "done" || job.status === "saved") || locked;
+      dlBtn.setAttribute("aria-label", `Download ${job.id}`);
+      dlBtn.title = `Download ${job.id} results`;
+      dlBtn.addEventListener("click", () => void downloadSingleBatchJob(job).catch(report));
+
+      const removeBtn = document.createElement("button");
+      removeBtn.className = "nd-btn-icon nd-btn-icon-sm";
+      removeBtn.type = "button";
+      removeBtn.textContent = "×";
+      removeBtn.disabled = locked;
+      removeBtn.setAttribute("aria-label", `Remove ${job.id} from batch`);
+      removeBtn.title = `Remove ${job.id}`;
+      removeBtn.addEventListener("click", () => {
+        batchJobs = batchJobs.filter((item) => item.id !== job.id);
+        renderBatchQueue();
+      });
+
+      row.append(viewBtn, label, dlBtn, removeBtn);
+      container.append(row);
+
+      const detail = job.error || (job.problems?.length ? job.problems[0] : null);
+      if (detail) {
+        const note = document.createElement("p");
+        note.className = "nd-hint";
+        note.textContent = detail.length > 88 ? `${detail.slice(0, 85)}…` : detail;
+        note.title = detail;
+        container.append(note);
+      }
+    }
+  }
+
+  const invalidModel = !$("modelJson").checkValidity();
+  const blockedCount = batchJobs.filter((job) => job.status === "blocked").length;
+  const runnableCount = batchJobs.filter((job) => job.status === "queued" || job.status === "cancelled" || job.status === "failed").length;
+  const completedCount = batchJobs.filter((job) => job.status === "done" || job.status === "saved").length;
+  const hasResume = batchJobs.some((job) => job.status === "cancelled" || job.status === "failed");
+
+  const runBtn = $("runBatchBtn");
+  runBtn.disabled = locked || invalidModel || Boolean(batchStudyModelError) || blockedCount > 0 || runnableCount === 0;
+  runBtn.textContent = runnableCount > 0
+    ? `${hasResume ? "Resume batch" : "Run batch"} (${runnableCount})`
+    : "Run batch";
+
+  const hint = $("batchHint");
+  hint.title = "";
+  if (batchStudyModelError) {
+    hint.textContent = batchStudyModelError.length > 88 ? `${batchStudyModelError.slice(0, 85)}…` : batchStudyModelError;
+    hint.title = batchStudyModelError;
+  } else if (invalidModel) hint.textContent = "Fix the model JSON before running";
+  else if (blockedCount > 0) hint.textContent = `Resolve or remove ${blockedCount} blocked job${blockedCount === 1 ? "" : "s"}`;
+  else if (batchJobs.length > 0 && runnableCount === 0 && completedCount > 0) hint.textContent = `All ${completedCount} batch jobs completed`;
+  else hint.textContent = "";
+  hint.hidden = !hint.textContent;
+
+  $("downloadBatchBtn").disabled = locked || completedCount === 0;
+  $("clearBatchBtn").disabled = locked || batchJobs.length === 0;
+}
+
+function rebuildFolderBatchJobs({ preserveCompleted = true } = {}) {
+  if (!batchFolderState) {
+    batchJobs = revalidateBatchJobs(batchJobs, { analysis: analysis(), model, dataInputs: batchDataFallback });
+    renderBatchQueue();
+    return null;
+  }
+  const manualJobs = batchJobs.filter((job) => job.origin === "manual");
+  const completedBySig = new Map();
+  if (preserveCompleted) {
+    for (const job of batchJobs) {
+      if (job.origin === "folder" && (job.status === "done" || job.status === "saved")) {
+        completedBySig.set(jobInputSignature(job, batchFolderState.fileHashes), job);
+      }
+    }
+  }
+  const planned = planBatch(batchFolderState.files, {
+    niftiInfo: batchFolderState.niftiInfo,
+    niftiErrors: batchFolderState.niftiErrors,
+    fileHashes: batchFolderState.fileHashes,
+    modelFiles: batchFolderState.modelFiles,
+    provenanceResultNamesByDir: batchFolderState.provenanceResultNamesByDir,
+    sessionMode: $("batchSessionMode").value,
+    runFilter: $("batchRunFilter").value,
+    dataInputs: batchDataFallback,
+    analysis: analysis(),
+    model,
+  });
+  batchHasSessions = planned.hasSessions;
+  const restoredPlanned = planned.jobs.map((job) => {
+    if (!preserveCompleted || job.status === "blocked") return job;
+    const prev = completedBySig.get(jobInputSignature(job, batchFolderState.fileHashes));
+    if (!prev) return job;
+    return {
+      ...job,
+      status: prev.status,
+      artifact: prev.artifact,
+      seconds: prev.seconds,
+      outName: prev.outName,
+      outputs: prev.outputs,
+      losslessSha256: prev.losslessSha256,
+      runConfig: prev.runConfig,
+      error: null,
+    };
+  });
+  const usedIds = new Set(restoredPlanned.map((job) => job.id));
+  const preservedManual = manualJobs.map((job) => {
+    if (!usedIds.has(job.id)) {
+      usedIds.add(job.id);
+      return job;
+    }
+    let suffix = 2;
+    while (usedIds.has(`${job.id}-${suffix}`)) suffix += 1;
+    const nextId = `${job.id}-${suffix}`;
+    usedIds.add(nextId);
+    return { ...job, id: nextId };
+  });
+  batchJobs = revalidateBatchJobs([...restoredPlanned, ...preservedManual], { analysis: analysis(), model, dataInputs: batchDataFallback });
+  renderBatchQueue();
+  return planned;
+}
+
+async function loadBatchFolderFiles(files, precomputed = null) {
+  const seq = ++batchLoadSeq;
+  batchStudyModelError = null;
+  batchRunMeta = null;
+  const { niftiInfo, niftiErrors } = precomputed?.niftiInfo
+    ? { niftiInfo: precomputed.niftiInfo, niftiErrors: precomputed.niftiErrors ?? new Map() }
+    : await sniffBatchNiftiFiles(files);
+  if (seq !== batchLoadSeq || busy) return null;
+  const provenanceResultNamesByDir = precomputed?.provenanceResultNamesByDir
+    ?? await provenanceMapFileNamesByDir(files);
+  if (seq !== batchLoadSeq || busy) return null;
+  const [modelFiles, fileHashes] = await Promise.all([
+    precomputed?.modelFiles ? Promise.resolve(precomputed.modelFiles) : detectBatchModelFiles(files, provenanceResultNamesByDir),
+    precomputed?.fileHashes ? Promise.resolve(precomputed.fileHashes) : hashBatchAuxFiles(files, { niftiInfo, niftiErrors }),
+  ]);
+  if (seq !== batchLoadSeq || busy) return null;
+
+  batchFolderState = { files, niftiInfo, niftiErrors, fileHashes, modelFiles, provenanceResultNamesByDir };
+  const planned = rebuildFolderBatchJobs({ preserveCompleted: false });
+  if (!planned) return null;
+  if (planned.studyModelFile) {
+    try {
+      await loadModelFile(planned.studyModelFile);
+      if (seq !== batchLoadSeq || busy) return null;
+      batchStudyModelError = null;
+    } catch (error) {
+      if (seq !== batchLoadSeq || busy) return null;
+      batchStudyModelError = `Study model ${planned.studyModelFile.name}: ${error.message}`;
+      renderBatchQueue();
+    }
+  }
+  let schemeError = null;
+  if (planned.studySchemeFile) {
+    try {
+      await loadColourFile(planned.studySchemeFile);
+    } catch (error) {
+      schemeError = error.message;
+    }
+  }
+  if (seq !== batchLoadSeq || busy) return null;
+  const label = planned.root ? `${planned.root} (${planned.jobs.length} jobs)` : `${planned.jobs.length} batch jobs`;
+  fields.batchFolder.setText(planned.jobs.length ? label : FIELD_TEXT.batchFolder);
+  fields.batchFolder.setHasFiles(planned.jobs.length > 0);
+  $("batchSection").open = true;
+  if (batchStudyModelError) {
+    status(batchStudyModelError, { error: true, channel: "analysis" });
+  } else if (schemeError) {
+    status(schemeError, { error: true, channel: "analysis" });
+  } else if (planned.jobs.length) {
+    status(`Found ${planned.jobs.length} batch job${planned.jobs.length === 1 ? "" : "s"} · review in Batch`, { channel: "analysis" });
+  } else {
+    status("No runnable participant folders found in that directory", { error: true, channel: "analysis" });
+  }
+  return planned;
+}
+
+async function viewBatchJob(job) {
+  if (busy) return;
+  const seq = ++batchViewSeq;
+  resultsLoadSeq += 1;
+  const isAborted = () => seq !== batchViewSeq || Boolean(busy);
+  const jobFiles = await readBatchJobFiles(job);
+  if (isAborted()) return;
+  await setInputs(job.inputs, { fromBatchView: true, isAborted });
+  if (isAborted()) return;
+  await loadSavedResultsFiles(jobFiles, inputGeneration, { fromBatchView: true, isAborted });
+  if (isAborted()) return;
+  status(`Viewing batch job ${job.id}`, { channel: "analysis" });
+}
+
+async function downloadSingleBatchJob(job) {
+  if (job.artifact?.kind === "zip" && job.artifact.blob) {
+    downloadFile(new File([job.artifact.blob], `${job.id}_maps.zip`, { type: "application/zip" }));
+    return;
+  }
+  const files = await readBatchJobFiles(job);
+  const entries = {};
+  for (const file of files) entries[assertSafeOutputFilename(file.name)] = new Uint8Array(await file.arrayBuffer());
+  downloadFile(new File([zipSync(entries, { level: 6 })], `${job.id}_maps.zip`, { type: "application/zip" }));
+}
+
+fields.batchFolder.onFiles((filesPromise) => {
+  void filesPromise
+    .then((files) => loadBatchFolderFiles(files))
+    .catch((error) => status(error.message, { error: true, channel: "analysis" }));
+});
+
+$("batchSessionMode").addEventListener("change", () => {
+  rebuildFolderBatchJobs();
+});
+
+$("batchRunFilter").addEventListener("input", () => {
+  clearTimeout(batchFilterTimer);
+  batchFilterTimer = setTimeout(() => {
+    batchFilterTimer = 0;
+    rebuildFolderBatchJobs();
+  }, 150);
+});
+
+$("batchRunFilter").addEventListener("change", () => {
+  if (batchFilterTimer) {
+    clearTimeout(batchFilterTimer);
+    batchFilterTimer = 0;
+  }
+  rebuildFolderBatchJobs();
+});
+
+$("addCurrentToBatch").addEventListener("click", () => {
+  if (busy) return;
+  const existingIds = new Set(batchJobs.map((job) => job.id));
+  const job = createManualBatchJob(inputs, { existingIds, analysis: analysis(), model });
+  batchJobs = [...batchJobs, job];
+  $("batchSection").open = true;
+  renderBatchQueue();
+  status(`Added ${job.id} to batch queue`, { channel: "analysis" });
+});
+
+$("chooseBatchOutputBtn").addEventListener("click", () => {
+  if (busy || typeof window.showDirectoryPicker !== "function") return;
+  void window.showDirectoryPicker({ mode: "readwrite" })
+    .then((handle) => {
+      batchSink = createFolderSink(handle);
+      batchOutputDirName = handle.name || "selected folder";
+      renderBatchQueue();
+      status(`Batch outputs will save to ${batchOutputDirName}/`, { channel: "analysis" });
+    })
+    .catch((error) => {
+      if (error?.name !== "AbortError") status(`Could not select output folder: ${error.message}`, { error: true });
+    });
+});
+
+$("downloadBatchBtn").addEventListener("click", () => {
+  if (busy) return;
+  const now = new Date().toISOString();
+  const cancelled = Boolean(batchRunMeta?.cancelled || batchJobs.some((job) => job.status === "cancelled"));
+  const summaryText = `${JSON.stringify(buildBatchSummary({
+    appVersion: APP.version,
+    analysis: analysis(),
+    model,
+    normalise: $("normalise").checked,
+    average: $("combine").value === "average",
+    sessionMode: $("batchSessionMode").value,
+    runFilter: $("batchRunFilter").value,
+    jobs: batchJobs,
+    startedAt: batchRunMeta?.startedAt ?? now,
+    finishedAt: batchRunMeta?.finishedAt ?? now,
+    cancelled,
+  }), null, 2)}\n`;
+  void assembleBatchZip(batchJobs, summaryText, readBatchJobFiles)
+    .then((blob) => {
+      downloadFile(new File([blob], "samsrf_batch_results.zip", { type: "application/zip" }));
+    })
+    .catch((error) => status(`Could not build batch archive: ${error.message}`, { error: true }));
+});
+
+$("clearBatchBtn").addEventListener("click", () => {
+  if (busy) return;
+  batchLoadSeq += 1;
+  batchViewSeq += 1;
+  resultsLoadSeq += 1;
+  clearTimeout(batchFilterTimer);
+  batchFilterTimer = 0;
+  batchFolderState = null;
+  batchJobs = [];
+  batchHasSessions = false;
+  batchSink = createZipSink();
+  batchOutputDirName = null;
+  batchStudyModelError = null;
+  batchRunMeta = null;
+  fields.batchFolder.setText(FIELD_TEXT.batchFolder);
+  fields.batchFolder.setHasFiles(false);
+  renderBatchQueue();
+  status("Cleared batch queue");
+});
+
 /** Replace the slots the files fill. A whole folder fills them all. */
 async function addFiles(filesPromise, only, generation = inputGeneration) {
   const slotKey = only ?? "__auto__";
@@ -589,6 +1074,18 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
   const files = await filesPromise;
   if (!isCurrentImport(slotKey, token, generation)) return;
   if ((only === "area" || only === "white") && files.length !== 1) throw new Error("Choose one file.");
+  if (!only && files.some((file) => relativePathOf(file).includes("/"))) {
+    const { niftiInfo: batchNiftiInfo, niftiErrors } = await sniffBatchNiftiFiles(files);
+    if (!isCurrentImport(slotKey, token, generation)) return;
+    const provenanceByDir = await provenanceMapFileNamesByDir(files);
+    if (!isCurrentImport(slotKey, token, generation)) return;
+    const batchModelFiles = await detectBatchModelFiles(files, provenanceByDir);
+    if (!isCurrentImport(slotKey, token, generation)) return;
+    if (isMultiParticipantBatch(files, { niftiInfo: batchNiftiInfo, niftiErrors, modelFiles: batchModelFiles, provenanceResultNamesByDir: provenanceByDir })) {
+      await loadBatchFolderFiles(files, { niftiInfo: batchNiftiInfo, niftiErrors, modelFiles: batchModelFiles, provenanceResultNamesByDir: provenanceByDir });
+      return;
+    }
+  }
   const niftiInfo = await sniffNiftiFiles(files);
   if (!isCurrentImport(slotKey, token, generation)) return;
   if (only === "area") {
@@ -607,7 +1104,10 @@ async function addFiles(filesPromise, only, generation = inputGeneration) {
     }
     await setInputs(mergeInputs(inputs, { [only]: only === "runs" ? [...files].sort(compareRunNames) : files[0] }));
   } else {
-    const [runGrid, resultFileNames] = await Promise.all([currentRunGrid(), provenanceMapFileNames(files)]);
+    const [runGrid, resultFileNames] = await Promise.all([
+      currentRunGrid(),
+      provenanceMapFileNames(files),
+    ]);
     if (!isCurrentImport(slotKey, token, generation)) return;
     const { filled, ignored } = sortFiles(files, { niftiInfo, runGrid, resultFileNames });
     if (filled.results?.length) {
@@ -683,14 +1183,14 @@ async function showVolumeBackground(bytes, name, descriptor) {
   return ok;
 }
 
-async function syncDisplaySurface(preferHemisphere = null) {
+async function syncDisplaySurface(preferHemisphere = null, isAborted = null) {
   const spec = displaySurfaceSpec(inputs, preferHemisphere);
   const unchanged = spec.mesh === shownSurface.mesh
     && spec.partnerMesh === shownSurface.partnerMesh
     && spec.curv === shownSurface.curv
     && spec.partnerCurv === shownSurface.partnerCurv
     && spec.role === shownSurface.role;
-  if (unchanged) return { ok: true, spec, error: null };
+  if (unchanged) return { ok: !isAborted?.(), spec, error: null };
   shownSurface = {
     mesh: spec.mesh,
     partnerMesh: spec.partnerMesh,
@@ -704,7 +1204,7 @@ async function syncDisplaySurface(preferHemisphere = null) {
       partnerCurvature: spec.partnerCurv,
       role: spec.role ?? "mesh",
     });
-    if (!committed) return { ok: false, spec, error: null };
+    if (!committed || isAborted?.()) return { ok: false, spec, error: null };
     if (spec.mesh) setToolbarMode(spec.bilateral ? "bilateral" : "surface");
     viewer.setView(view, spec.bilateral ? "bi" : hemisphere());
     updateEmptyState();
@@ -717,21 +1217,27 @@ async function syncDisplaySurface(preferHemisphere = null) {
     }
     return { ok: true, spec, error: null };
   } catch (error) {
+    if (isAborted?.()) return { ok: false, spec, error: null };
     shownSurface = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null };
     updateEmptyState();
     return { ok: true, spec, error: `The surface could not be shown: ${error.message}` };
   }
 }
 
-async function setInputs(next) {
+async function setInputs(next, { fromBatchView = false, isAborted = null } = {}) {
+  if (isAborted?.()) return;
   const previous = inputs;
   // A subject HRF fit that arrives is the HRF to use; the select can switch back.
-  if (next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") model = { ...model, Hrf: subjectHrfName(next.subjectHrf.name) };
+  if (!fromBatchView && next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") {
+    model = { ...model, Hrf: subjectHrfName(next.subjectHrf.name) };
+  }
   inputs = next;
+  if (!fromBatchView) batchDataFallback = snapshotInputsForFallback(next);
   const kind = analysis();
   const normalise = $("normalise").checked;
   const average = $("combine").value === "average";
-  const keepResult = Boolean(result)
+  const keepResult = !fromBatchView
+    && Boolean(result)
     && (result.source === "loaded"
       || (result.analysis === kind
         && result.normalise === normalise
@@ -748,8 +1254,8 @@ async function setInputs(next) {
   let surfaceError = null;
   let activeSpec = { mesh: null, partnerMesh: null, curv: null, partnerCurv: null, role: null, bilateral: false };
   if (!volumeActive) {
-    const sync = await syncDisplaySurface(preferHemi);
-    if (!sync.ok) return;
+    const sync = await syncDisplaySurface(preferHemi, isAborted);
+    if (!sync.ok || isAborted?.()) return;
     activeSpec = sync.spec;
     surfaceError = sync.error;
   }
@@ -772,6 +1278,7 @@ async function setInputs(next) {
           $("location").textContent = "";
           surfaceError = `The map could not be shown on ${activeSpec.mesh?.name ?? "the surface"}: ${error.message}`;
         }
+        if (isAborted?.()) return;
       }
     }
     if (result.source === "loaded" && scientificChanged) {
@@ -786,6 +1293,7 @@ async function setInputs(next) {
     const hemi = scientificHemisphere(kind, model, inputs);
     surfaceError = previewHemisphereConflict(hemi, activeSpec.mesh, activeSpec.partnerMesh);
   }
+  if (isAborted?.()) return;
   updateEmptyState();
   updateRunButton();
   if (surfaceError) status(surfaceError, { error: true });
@@ -945,6 +1453,7 @@ fields.scheme.onFiles((filesPromise) => {
 });
 $("clearInputs").addEventListener("click", () => {
   inputGeneration += 1;
+  batchViewSeq += 1;
   seedMapsLoadSeq += 1;
   extraSeedLoadSeq += 1;
   vertexHrfLoadSeq += 1;
@@ -997,6 +1506,7 @@ function resetModel() {
 
 /** Write the model into the JSON view and the controls that mirror its fields. */
 function renderModel() {
+  batchStudyModelError = null;
   const kind = analysis();
   const fixedScale = modelFromPreset && PRESETS[presetId()]?.fixedScalingFactor !== undefined;
   $("modelJson").value = JSON.stringify(model, null, 2);
@@ -1087,7 +1597,63 @@ const SCHEME_GROUP_LABELS = Object.freeze({
   custom: "Custom",
 });
 
-function syncColourControls() {
+function formatScaleNumber(value) {
+  return Number.isFinite(value) ? String(Number(value.toPrecision(4))) : "";
+}
+
+function syncScaleControls(style = null) {
+  const fieldEl = $("scaleField");
+  const minInput = $("scaleMin");
+  const maxInput = $("scaleMax");
+  const autoBtn = $("scaleAuto");
+  const hint = $("scaleHint");
+  const nameEl = $("scaleMapName");
+  const shownName = activeMapName();
+  const key = shownName ? scaleKey(shownName) : null;
+  if (!shownName || !key) {
+    fieldEl.hidden = true;
+    delete fieldEl.dataset.scaleKey;
+    minInput.setCustomValidity("");
+    maxInput.setCustomValidity("");
+    hint.hidden = true;
+    hint.textContent = "";
+    return;
+  }
+  const sameKey = fieldEl.dataset.scaleKey === key;
+  fieldEl.dataset.scaleKey = key;
+  fieldEl.hidden = false;
+  nameEl.textContent = mapLabel(shownName);
+  const stored = colourState?.scaleBounds && Object.hasOwn(colourState.scaleBounds, key)
+    ? colourState.scaleBounds[key]
+    : null;
+  const minVal = stored?.min ?? null;
+  const maxVal = stored?.max ?? null;
+  const autoWindow = style?.scaleKey === key && style?.autoWindow
+    ? style.autoWindow
+    : lastLegendSpec?.scaleKey === key && lastLegendSpec?.autoWindow
+      ? lastLegendSpec.autoWindow
+      : null;
+  minInput.placeholder = autoWindow ? formatScaleNumber(autoWindow[0]) : "Auto";
+  maxInput.placeholder = autoWindow ? formatScaleNumber(autoWindow[1]) : "Auto";
+  autoBtn.disabled = minVal === null && maxVal === null;
+  if (sameKey && (minInput.validity.customError || maxInput.validity.customError)) {
+    return;
+  }
+  if (document.activeElement !== minInput) minInput.value = minVal === null ? "" : String(minVal);
+  if (document.activeElement !== maxInput) maxInput.value = maxVal === null ? "" : String(maxVal);
+  minInput.setCustomValidity("");
+  maxInput.setCustomValidity("");
+  const conflict = Boolean(style?.scaleKey === key ? style.conflict : lastLegendSpec?.scaleKey === key ? lastLegendSpec.conflict : false);
+  if (conflict && autoWindow) {
+    hint.textContent = `Bounds cross automatic range (${formatScaleNumber(autoWindow[0])}–${formatScaleNumber(autoWindow[1])}); using Auto`;
+    hint.hidden = false;
+  } else {
+    hint.textContent = "";
+    hint.hidden = true;
+  }
+}
+
+function syncColourControls(style = null) {
   const kind = activeMapKind();
   const active = activeSchemeForKind(colourState, kind);
   const available = schemesForKind(colourState, kind);
@@ -1114,6 +1680,7 @@ function syncColourControls() {
   }
   $("reverseScheme").checked = Boolean(active.reverse);
   $("mirrorPolar").checked = Boolean(colourState.mirrorPolar);
+  syncScaleControls(style);
 }
 
 function updateLegendVisibility() {
@@ -1190,17 +1757,27 @@ function renderLegend(spec) {
   } else {
     const [low, high] = spec.window;
     const mid = (low + high) / 2;
-    note.textContent = spec.scheme.cvdSafe ? "CVD-friendly" : "";
+    const hasCustom = spec.custom && (spec.custom.min !== null || spec.custom.max !== null);
+    const notes = [];
+    if (spec.scheme.cvdSafe) notes.push("CVD-friendly");
+    if (spec.conflict) notes.push("Custom range ignored");
+    else if (hasCustom) notes.push("Custom range");
+    note.textContent = notes.join(" · ");
+    const lowPrefix = !spec.conflict && spec.custom?.min !== null && (spec.clamped?.below ?? 0) > 0 ? "≤ " : "";
+    const highPrefix = !spec.conflict && spec.custom?.max !== null && (spec.clamped?.above ?? 0) > 0 ? "≥ " : "";
+    const lowTick = `${lowPrefix}${formatTick(low, spec.kind)}`;
+    const midTick = formatTick(mid, spec.kind);
+    const highTick = `${highPrefix}${formatTick(high, spec.kind)}`;
     const ramp = document.createElement("canvas");
     ramp.className = "nd-viewer-legend-ramp";
     ramp.setAttribute("role", "img");
-    ramp.setAttribute("aria-label", `${spec.label} colour scale from ${formatTick(low, spec.kind)} to ${formatTick(high, spec.kind)}`);
+    ramp.setAttribute("aria-label", `${spec.label} colour scale from ${lowTick} to ${highTick}`);
     paintCanvas(ramp, paintColorRamp(spec.scheme.rgba, 256, 10));
     const ticks = document.createElement("div");
     ticks.className = "nd-viewer-legend-ticks";
-    for (const val of [low, mid, high]) {
+    for (const text of [lowTick, midTick, highTick]) {
       const span = document.createElement("span");
-      span.textContent = formatTick(val, spec.kind);
+      span.textContent = text;
       ticks.append(span);
     }
     el.append(ramp, ticks);
@@ -1265,6 +1842,79 @@ toolbar.addEventListener("nd-colormap-change", ({ detail }) => {
   if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
 });
 
+function parseOptionalBound(input) {
+  if (input.validity?.badInput) return { ok: false, value: null };
+  const raw = input.value.trim();
+  if (!raw) return { ok: true, value: null };
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return { ok: false, value: null };
+  return { ok: true, value: num };
+}
+
+function applyScaleInputs() {
+  const shownName = activeMapName();
+  const key = shownName ? scaleKey(shownName) : null;
+  if (!key) return;
+  const minInput = $("scaleMin");
+  const maxInput = $("scaleMax");
+  const hint = $("scaleHint");
+  minInput.setCustomValidity("");
+  maxInput.setCustomValidity("");
+  const minParsed = parseOptionalBound(minInput);
+  const maxParsed = parseOptionalBound(maxInput);
+  if (!minParsed.ok) {
+    minInput.setCustomValidity("Enter a finite lower bound or leave blank for Auto.");
+    minInput.reportValidity();
+    hint.textContent = "Enter a finite lower bound";
+    hint.hidden = false;
+    return;
+  }
+  if (!maxParsed.ok) {
+    maxInput.setCustomValidity("Enter a finite upper bound or leave blank for Auto.");
+    maxInput.reportValidity();
+    hint.textContent = "Enter a finite upper bound";
+    hint.hidden = false;
+    return;
+  }
+  if (minParsed.value !== null && maxParsed.value !== null && (!(minParsed.value < maxParsed.value) || !Number.isFinite(maxParsed.value - minParsed.value))) {
+    maxInput.setCustomValidity("Upper bound must be greater than lower bound.");
+    maxInput.reportValidity();
+    hint.textContent = "Upper bound must exceed lower bound";
+    hint.hidden = false;
+    return;
+  }
+  colourImportSeq += 1;
+  colourState = setScaleBounds(colourState, key, { min: minParsed.value, max: maxParsed.value });
+  savePersistedColourState(colourState);
+  hint.textContent = "";
+  hint.hidden = true;
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+  else syncColourControls();
+}
+
+for (const id of ["scaleMin", "scaleMax"]) {
+  $(id).addEventListener("change", applyScaleInputs);
+  $(id).addEventListener("input", () => {
+    $("scaleMin").setCustomValidity("");
+    $("scaleMax").setCustomValidity("");
+  });
+}
+
+$("scaleAuto").addEventListener("click", () => {
+  const shownName = activeMapName();
+  const key = shownName ? scaleKey(shownName) : null;
+  if (!key) return;
+  colourImportSeq += 1;
+  colourState = setScaleBounds(colourState, key, null);
+  savePersistedColourState(colourState);
+  $("scaleMin").setCustomValidity("");
+  $("scaleMax").setCustomValidity("");
+  $("scaleMin").value = "";
+  $("scaleMax").value = "";
+  if (result?.shown && canViewResult()) void showMap().catch((error) => status(error.message, { error: true }));
+  else syncColourControls();
+});
+
 $("reverseScheme").addEventListener("change", () => {
   colourImportSeq += 1;
   const kind = activeMapKind();
@@ -1296,6 +1946,8 @@ $("resetColours").addEventListener("click", () => {
   colourImportSeq += 1;
   colourState = defaultColourState();
   savePersistedColourState(colourState);
+  $("scaleMin").setCustomValidity("");
+  $("scaleMax").setCustomValidity("");
   fields.scheme.setText(FIELD_TEXT.scheme);
   fields.scheme.setHasFiles(false);
   syncColourControls();
@@ -1405,6 +2057,10 @@ function updateRunButton() {
   $("runButton").disabled = Boolean(busy) || missing.length > 0 || invalid;
   $("runHint").textContent = invalid ? "Fix the model JSON" : missing.length ? `Needs ${missing.join(", ")}` : "";
   $("runHint").hidden = !$("runHint").textContent;
+  if (batchJobs.length) {
+    batchJobs = revalidateBatchJobs(batchJobs, { analysis: analysis(), model, dataInputs: batchDataFallback });
+  }
+  renderBatchQueue();
 }
 
 // ---- Results ----
@@ -1686,10 +2342,10 @@ async function attachTimeSeriesToLoadedResult() {
   }
 }
 
-async function loadSavedResultsFiles(files, generation = inputGeneration) {
-  if (!files?.length || generation !== inputGeneration || busy) return;
+async function loadSavedResultsFiles(files, generation = inputGeneration, { fromBatchView = false, isAborted = null } = {}) {
+  if (!files?.length || generation !== inputGeneration || busy || isAborted?.()) return;
   const seq = ++resultsLoadSeq;
-  const stale = () => seq !== resultsLoadSeq || generation !== inputGeneration || Boolean(busy);
+  const stale = () => seq !== resultsLoadSeq || generation !== inputGeneration || Boolean(busy) || Boolean(isAborted?.());
   const entries = await Promise.all(files.map(named));
   if (stale()) return;
   const loaded = await loadSavedResultEntries(entries);
@@ -1739,7 +2395,8 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   lastCompleted = snapshotFromResult(committedResult) ?? lastCompleted;
   renderSeedAndVertexHrfControls();
   // Sync method selector so CF seed/template inputs are immediately visible when inspecting saved CF outputs.
-  if (loaded.analysis && $("analysis").value !== loaded.analysis) {
+  // Skip when viewing a batch job so global analysis settings and any batch study-model error stay intact.
+  if (!fromBatchView && loaded.analysis && $("analysis").value !== loaded.analysis) {
     $("analysis").value = loaded.analysis;
     fillPresets();
     renderModel();
@@ -1761,13 +2418,13 @@ async function loadSavedResultsFiles(files, generation = inputGeneration) {
   } else {
     if (viewer.hasVolume) {
       await viewer.showVolume(null);
-      setToolbarMode("surface");
       if (stale() || result !== committedResult) return;
+      setToolbarMode("surface");
     }
     const preferHemi = committedResult.hemisphere !== "bi" && committedResult.hemisphere !== "srf"
       ? committedResult.hemisphere
       : null;
-    const sync = await syncDisplaySurface(preferHemi);
+    const sync = await syncDisplaySurface(preferHemi, () => stale() || result !== committedResult);
     if (!sync.ok || stale() || result !== committedResult) return;
   }
   renderResult();
@@ -1893,6 +2550,7 @@ function showMap(stage = result?.shown) {
       scalingFactor: targetResult.model?.Scaling_Factor ?? model.Scaling_Factor,
       colourState,
     });
+    const clamped = style.kind === "polar" ? { below: 0, above: 0 } : countClamped(values, r2, level, style.window);
     const effectiveHemi = targetResult.hemisphere === "srf" || !targetResult.hemisphere ? hemisphere() : targetResult.hemisphere;
     const splitLh = activeNvertLh();
     const encoded = style.kind === "polar"
@@ -1912,21 +2570,36 @@ function showMap(stage = result?.shown) {
       kind: style.kind,
       label: mapLabel(name),
       window: style.window,
+      autoWindow: style.autoWindow,
+      scaleKey: style.scaleKey,
+      custom: style.custom,
+      conflict: style.conflict,
+      clamped,
       scheme: style.scheme,
       hemisphere: effectiveHemi,
       nvertLh: splitLh,
     });
+    syncColourControls(style);
     const [low, high] = style.window.map((value) => Number(value.toPrecision(3)));
+    const hasCustom = Boolean(style.custom && (style.custom.min !== null || style.custom.max !== null) && !style.conflict);
+    const clampParts = [];
+    if (hasCustom && clamped.below > 0) clampParts.push(`${clamped.below} below`);
+    if (hasCustom && clamped.above > 0) clampParts.push(`${clamped.above} above`);
+    const scaleTag = style.conflict
+      ? " (auto)"
+      : hasCustom
+        ? ` (custom${clampParts.length ? ` · ${clampParts.join(", ")}` : ""})`
+        : "";
     const unitWord = targetResult.space === "volume" ? "voxels" : "vertices";
     if (maskValues) {
       const label = thresholdRowLabel(thresholdName) ?? "R²";
-      $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${countShown(maskValues, level)} ${unitWord} with ${label} > ${level.toFixed(2)}`;
+      $("location").textContent = `${mapLabel(name)} · ${low} to ${high}${scaleTag} · ${countShown(maskValues, level)} ${unitWord} with ${label} > ${level.toFixed(2)}`;
     } else {
       let finite = 0;
       for (let i = 0; i < values.length; i += 1) {
         if (Number.isFinite(values[i])) finite += 1;
       }
-      $("location").textContent = `${mapLabel(name)} · ${low} to ${high} · ${finite} ${unitWord} (unfiltered)`;
+      $("location").textContent = `${mapLabel(name)} · ${low} to ${high}${scaleTag} · ${finite} ${unitWord} (unfiltered)`;
     }
   });
   // A failed draw rejects its own caller but must not block the draws queued after it.
@@ -2063,12 +2736,75 @@ async function jobInputs(kind, submittedModel, submittedInputs, normalise, avera
 
 function setBusy(controller) {
   busy = controller;
+  if (controller) {
+    batchViewSeq += 1;
+    resultsLoadSeq += 1;
+  }
   const locked = Boolean(controller);
   for (const element of Object.values(fields)) element.disabled = locked;
-  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "matlabSettingsBtn", "modelJson", "clearInputs", "useLastVertexHrf", "clearVertexHrf", "useLastSeedBtn", "clearSeedBtn"]) $(id).disabled = locked;
+  for (const id of ["analysis", "preset", "tr", "scalingFactor", "hrf", "combine", "normalise", "fineFit", "fineFitThreshold", "coarseOnly", "revcorThreshold", "exportConvention", "dataPrecision", "arithmeticReference", "cssConvention", "matlabSettingsBtn", "modelJson", "clearInputs", "useLastVertexHrf", "clearVertexHrf", "useLastSeedBtn", "clearSeedBtn", "batchSessionMode", "batchRunFilter", "addCurrentToBatch", "chooseBatchOutputBtn", "runBatchBtn", "downloadBatchBtn", "clearBatchBtn"]) $(id).disabled = locked;
   for (const el of $("seedMappingRows").querySelectorAll("select, input")) el.disabled = locked;
   exampleControl.setDisabled(locked);
   updateRunButton();
+}
+
+async function executeSingleJob({ kind, submittedModel, submittedInputs, normalise, average, signal, onProgress, onLog }) {
+  const started = performance.now();
+  const output = await runAnalysis(await jobInputs(kind, submittedModel, submittedInputs, normalise, average), {
+    signal,
+    onProgress,
+    onLog,
+  });
+  signal?.throwIfAborted();
+  const files = output.files.map(({ name, bytes }) => new File([bytes], name, { type: "application/octet-stream" }));
+  const losslessFile = new File([output.lossless.bytes], output.lossless.name, { type: "application/octet-stream" });
+  // Web Crypto needs a secure context; on a plain HTTP host the result still shows, without a checksum.
+  const digest = globalThis.crypto?.subtle ? await sha256(output.lossless.bytes, signal) : null;
+  const lossless = { file: losslessFile.name, sha256: digest };
+  const maps = new Map(output.maps.map(({ name, values }) => [name, values]));
+  const mapOf = new Map(output.files.filter(({ map }) => maps.has(map)).map(({ name, map }) => [name, map]));
+  const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
+  const modelFile = new File([serializeModelJson(submittedModel)], modelFileName(output.outName), { type: "application/json" });
+  const provenanceRecord = buildAnalysisProvenance({
+    interface: "web",
+    version: APP.version,
+    core: output.coreVersion,
+    analysis: kind,
+    prefix: output.outName,
+    model: structuredClone(submittedModel),
+    precision: output.precision,
+    exportConvention: output.exportConvention,
+    arithmeticReference: output.arithmeticReference,
+    options: output.options,
+    inputs: output.inputs,
+    vertices: output.vertexCount,
+    analysedVertices: output.analysedVertices,
+    maps: output.rawMaps,
+    mapFiles: output.mapFiles,
+    outputs: output.files.map(({ name }) => name),
+    lossless,
+    subjectHrf: output.subjectHrf,
+    vertexHrf: output.vertexHrf,
+    seedFineFit: output.seedFineFit,
+    wallTimeSeconds: seconds,
+    space: output.space === "volume" ? "volume" : null,
+    volume: output.volume ?? null,
+  });
+  const provenanceFile = new File([`${JSON.stringify(provenanceRecord, null, 2)}\n`], provenanceFileName(output.outName), { type: "application/json" });
+  const allFiles = [...files, losslessFile, modelFile, provenanceFile];
+  return {
+    output,
+    files,
+    losslessFile,
+    modelFile,
+    provenanceFile,
+    allFiles,
+    lossless,
+    maps,
+    mapOf,
+    seconds,
+    provenanceRecord,
+  };
 }
 
 async function runSelected(signal) {
@@ -2099,7 +2835,6 @@ async function runSelected(signal) {
   signal?.addEventListener("abort", abort, { once: true });
   setBusy(controller);
   clearResult();
-  const started = performance.now();
   progress.begin(`${ANALYSES[kind].label}…`);
   progress.setCancellable(true);
   const runDesc = submittedInputs.partner.runs.length
@@ -2108,47 +2843,17 @@ async function runSelected(signal) {
   log.log(`${ANALYSES[kind].label}: model ${submittedModel.Name}, ${runDesc} (${average ? "averaged" : "concatenated"}${normalise ? ", detrended and z-scored" : ""})`, "info", "analysis");
   log.log(`${ENGINE.name} on ${workerCount()} workers`, "info", "technical");
   try {
-    const output = await runAnalysis(await jobInputs(kind, submittedModel, submittedInputs, normalise, average), {
+    const completed = await executeSingleJob({
+      kind,
+      submittedModel,
+      submittedInputs,
+      normalise,
+      average,
       signal: controller.signal,
       onProgress: (fraction, message) => progress.setProgress(fraction, message),
       onLog: (line) => log.log(line, "info", "analysis"),
     });
-    controller.signal.throwIfAborted();
-    const files = output.files.map(({ name, bytes }) => new File([bytes], name, { type: "application/octet-stream" }));
-    const losslessFile = new File([output.lossless.bytes], output.lossless.name, { type: "application/octet-stream" });
-    // Web Crypto needs a secure context; on a plain HTTP host the result still shows, without a checksum.
-    const digest = globalThis.crypto?.subtle ? await sha256(output.lossless.bytes, controller.signal) : null;
-    const lossless = { file: losslessFile.name, sha256: digest };
-    const maps = new Map(output.maps.map(({ name, values }) => [name, values]));
-    const mapOf = new Map(output.files.filter(({ map }) => maps.has(map)).map(({ name, map }) => [name, map]));
-    const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
-    const modelFile = new File([serializeModelJson(submittedModel)], modelFileName(output.outName), { type: "application/json" });
-    const provenanceRecord = buildAnalysisProvenance({
-      interface: "web",
-      version: APP.version,
-      core: output.coreVersion,
-      analysis: kind,
-      prefix: output.outName,
-      model: structuredClone(submittedModel),
-      precision: output.precision,
-      exportConvention: output.exportConvention,
-      arithmeticReference: output.arithmeticReference,
-      options: output.options,
-      inputs: output.inputs,
-      vertices: output.vertexCount,
-      analysedVertices: output.analysedVertices,
-      maps: output.rawMaps,
-      mapFiles: output.mapFiles,
-      outputs: output.files.map(({ name }) => name),
-      lossless,
-      subjectHrf: output.subjectHrf,
-      vertexHrf: output.vertexHrf,
-      seedFineFit: output.seedFineFit,
-      wallTimeSeconds: seconds,
-      space: output.space === "volume" ? "volume" : null,
-      volume: output.volume ?? null,
-    });
-    const provenanceFile = new File([`${JSON.stringify(provenanceRecord, null, 2)}\n`], provenanceFileName(output.outName), { type: "application/json" });
+    const { output, files, losslessFile, modelFile, provenanceFile, allFiles, lossless, maps, mapOf, seconds, provenanceRecord } = completed;
     result = {
       analysis: kind,
       hemisphere: output.hemisphere,
@@ -2167,7 +2872,7 @@ async function runSelected(signal) {
       provenance: provenanceRecord,
       merged: output.merged,
       vertexCount: output.vertexCount,
-      files: [...files, losslessFile, modelFile, provenanceFile],
+      files: allFiles,
       lossless,
       modelFile: modelFile.name,
       provenanceFile: provenanceFile.name,
@@ -2256,7 +2961,111 @@ function report(error) {
   else status(error.message, { error: true, channel: "analysis" });
 }
 
+async function runBatchSelected() {
+  if (busy) throw new Error("An analysis is already running.");
+  if (batchStudyModelError) throw new Error(batchStudyModelError);
+  if (!$("modelJson").checkValidity()) throw new Error($("modelJson").validationMessage || "Fix the model JSON before running.");
+  const kind = analysis();
+  const submittedModel = structuredClone(model);
+  const normalise = $("normalise").checked;
+  const average = $("combine").value === "average";
+  batchJobs = revalidateBatchJobs(batchJobs, { analysis: kind, model: submittedModel, dataInputs: batchDataFallback });
+  if (batchJobs.some((job) => job.status === "blocked")) {
+    renderBatchQueue();
+    throw new Error("Resolve or remove blocked batch jobs before running.");
+  }
+  const runnable = batchJobs.filter((job) => job.status === "queued" || job.status === "cancelled" || job.status === "failed");
+  if (!runnable.length) throw new Error("No queued batch jobs to run.");
+
+  inputGeneration += 1;
+  exampleControl.cancel();
+  const controller = new AbortController();
+  setBusy(controller);
+  progress.begin(`Batch (${runnable.length} job${runnable.length === 1 ? "" : "s"})…`);
+  progress.setCancellable(true);
+  log.log(`Batch started: ${runnable.length} job${runnable.length === 1 ? "" : "s"}, ${ANALYSES[kind].label}, model ${submittedModel.Name}`, "info", "analysis");
+  log.log(`${ENGINE.name} on ${workerCount()} workers`, "info", "technical");
+  try {
+    const outcome = await runBatch(batchJobs, {
+      sink: batchSink,
+      signal: controller.signal,
+      summaryMeta: {
+        appVersion: APP.version,
+        analysis: kind,
+        model: submittedModel,
+        normalise,
+        average,
+        sessionMode: $("batchSessionMode").value,
+        runFilter: $("batchRunFilter").value,
+      },
+      expectedSpecForJob: (job) => {
+        const jobModel = withInputNames(structuredClone(submittedModel), kind, job.inputs);
+        const hasSeed = kind === "prf" && Boolean(job.inputs.seedSource || job.inputs.seedExtraMaps?.size);
+        return {
+          analysis: kind,
+          jobModel,
+          normalise,
+          average,
+          inputRecords: expectedJobInputRecords(job.inputs, kind, jobModel),
+          seedFineFit: hasSeed
+            ? { source: job.inputs.seedSource?.label ?? null, mapping: structuredClone(job.inputs.seedMapping) }
+            : null,
+        };
+      },
+      onProgress: (fraction, message) => progress.setProgress(fraction, message),
+      onJob: () => renderBatchQueue(),
+      onLog: (line, level) => log.log(line, level === "error" ? "error" : "info", "analysis"),
+      runJob: async (job, { signal, onProgress, onLog }) => {
+        const jobModel = withInputNames(structuredClone(submittedModel), kind, job.inputs);
+        const completed = await executeSingleJob({
+          kind,
+          submittedModel: jobModel,
+          submittedInputs: job.inputs,
+          normalise,
+          average,
+          signal,
+          onProgress,
+          onLog,
+        });
+        for (const line of completed.output.summary) onLog?.(line);
+        return {
+          files: completed.allFiles,
+          seconds: completed.seconds,
+          outName: completed.output.outName,
+          lossless: completed.lossless,
+          model: jobModel,
+        };
+      },
+    });
+    batchRunMeta = {
+      startedAt: batchRunMeta?.startedAt ?? outcome.summary.startedAt,
+      finishedAt: outcome.summary.finishedAt,
+      cancelled: outcome.cancelled,
+    };
+    const { completed, failed } = outcome.summary.counts;
+    if (outcome.fatalError) {
+      progress.reset();
+      status(`Batch paused: ${outcome.fatalError.message}`, { error: true, channel: "analysis" });
+    } else if (outcome.cancelled) {
+      progress.reset();
+      status(`Batch cancelled (${completed} completed)`, { channel: "analysis" });
+    } else if (failed > 0) {
+      progress.end(`Batch finished: ${completed} succeeded, ${failed} failed`);
+      status(`Batch finished: ${completed} succeeded, ${failed} failed`, { error: true, channel: "analysis" });
+    } else {
+      progress.end(`Batch complete (${completed} job${completed === 1 ? "" : "s"})`);
+      status(`Batch complete (${completed} job${completed === 1 ? "" : "s"})`, { channel: "analysis" });
+    }
+  } catch (error) {
+    progress.reset();
+    throw error;
+  } finally {
+    setBusy(null);
+  }
+}
+
 $("runButton").addEventListener("click", () => void runSelected().catch(report));
+$("runBatchBtn").addEventListener("click", () => void runBatchSelected().catch(report));
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   busy?.abort();
