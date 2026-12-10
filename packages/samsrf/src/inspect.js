@@ -188,7 +188,9 @@ function extractCourse(data, vertexIndex, precision) {
 
 function resolveKernel(parsed, spec, meta) {
   if (spec?.hrf instanceof Float64Array) return spec.hrf;
-  if (spec?.hrf === 'none' || parsed.hrf?.type === 'none') return null;
+  if (spec?.hrf === 'none') return null;
+  if (spec?.hrf === 'fit') return core.hrfSpmCanonical(parsed.tr);
+  if (parsed.hrf?.type === 'none') return null;
   if (parsed.hrf?.type === 'oldSchoolFile') {
     if (Array.isArray(meta?.subjectHrf?.fP)) return subjectHrfKernel(meta.model, meta.subjectHrf.fP);
     return null;
@@ -514,7 +516,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
       return rcRegressors;
     }
     const kernel = resolveKernel(parsed, spec, meta);
-    if (parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
+    if (!spec?.hrf && parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
       return { missingOldSchoolHrf: true, file: parsed.hrf.file };
     }
     const convKernel = kernel ?? Float64Array.of(1);
@@ -732,7 +734,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
       kernel = core.hrfSpmCanonical(parsed.tr);
     } else {
       kernel = resolveKernel(parsed, spec, meta);
-      if (parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
+      if (!spec?.hrf && parsed.hrf?.type === 'oldSchoolFile' && !kernel) {
         return {
           analysis: 'prf',
           vertex,

@@ -79,7 +79,7 @@ import {
   scientificHemisphere,
   sortFiles,
 } from "./inputs.js";
-import { compareRunNames, isSubjectHrf, isSubjectHrfFile, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
+import { compareRunNames, isFitHrf, isSubjectHrf, isSubjectHrfFile, isVertexHrf, subjectHrfName } from "@neurodesk/samsrf/inputs";
 import { hemisphereStem } from "@neurodesk/samsrf/bilateral";
 import {
   describeSeedSource,
@@ -1566,12 +1566,13 @@ function editModel(change) {
   renderModel();
 }
 
-async function loadModelFile(file, generation = inputGeneration) {
+async function loadModelFile(file, generation = inputGeneration, { hrfOverride } = {}) {
   const seq = ++colourImportSeq;
   const text = await file.text();
   if (generation !== inputGeneration || busy) return;
+  let maybeJson = null;
   try {
-    const maybeJson = JSON.parse(text);
+    maybeJson = JSON.parse(text);
     if (isColourJsonObject(maybeJson)) {
       if (seq !== colourImportSeq) return;
       if (file.size > MAX_SCHEME_FILE_BYTES) {
@@ -1584,7 +1585,15 @@ async function loadModelFile(file, generation = inputGeneration) {
     if (/colour file is too large|Unknown colour scheme|NiiVue colormap|no def_cmap_/i.test(error?.message ?? "")) throw error;
     // Let parseModel report invalid JSON.
   }
-  const parsed = parseModel(text, analysis());
+  let modelText = text;
+  if (hrfOverride !== undefined && maybeJson && typeof maybeJson === "object" && !Array.isArray(maybeJson)) {
+    const overridden = { ...maybeJson, Hrf: hrfOverride };
+    const adjusted = isFitHrf(maybeJson.Hrf) && !isFitHrf(hrfOverride)
+      ? reconcileHookeJeevesSteps(overridden)
+      : overridden;
+    modelText = JSON.stringify(adjusted);
+  }
+  const parsed = parseModel(modelText, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));
   if (analysis() === "prf" && typeof parsed.Seed_Fine_Fit === "string" && parsed.Seed_Fine_Fit.trim() !== "") {
@@ -3151,8 +3160,13 @@ function automationOperation(kind) {
     resetModel();
     if (typeof parameters.normalise === "boolean") $("normalise").checked = parameters.normalise;
     if (typeof parameters.average === "boolean") $("combine").value = parameters.average ? "average" : "concatenate";
-    if (given.model?.length) await loadModelFile(given.model[0]);
-    if (parameters.hrf) model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
+    if (given.model?.length) {
+      await loadModelFile(given.model[0], inputGeneration, {
+        hrfOverride: parameters.hrf ? hrfModel(parameters.hrf) : undefined,
+      });
+    } else if (parameters.hrf) {
+      model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
+    }
     const next = emptyInputs();
     const sortedRuns = sortFiles(given.runs ?? []).filled;
     if (sortedRuns.partner?.runs?.length) {

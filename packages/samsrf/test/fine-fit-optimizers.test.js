@@ -299,4 +299,30 @@ test('WASM regressions: HJ Only_Positive -1 seed folding on E>0, Bounded LM 1e-2
   } finally {
     overrideJob.free();
   }
+
+  // 4. Coarse_Fit_Only with model Hrf: 1 and job hrf: 'fit' uses SPM canonical; Inspect must replay exact.
+  const coarseOverrideSpec = {
+    kind: 'prf',
+    model: JSON.stringify(baseModel({ Hrf: 1, Coarse_Fit_Only: true })),
+    apertures: apBytes,
+    hrf: 'fit',
+    data: { volumes: gaussCourse.length, vertices: Uint32Array.of(0), courses: Float64Array.from(gaussCourse) },
+    totalVertices: 1,
+  };
+  const coarseOverrideJob = samsrf.createJob(coarseOverrideSpec);
+  try {
+    const merged = coarseOverrideJob.merge([coarseOverrideJob.run(0, 1)]);
+    const r2 = merged.maps.data[merged.maps.values.indexOf('R^2')];
+    assert.ok(r2 > 0.5, `coarse hrf='fit' override R^2=${r2}`);
+    const inspector = samsrf.createInspector(coarseOverrideSpec, merged, { analysis: 'prf', model: JSON.parse(coarseOverrideSpec.model) });
+    try {
+      const tc = inspector.timecourse(0);
+      assert.equal(tc.parity, 'exact', `Coarse_Fit_Only + hrf='fit' Inspect replay got ${tc.parity} (${tc.note})`);
+      assert.ok(Math.abs(tc.traceR2 - r2) < 1e-6, `traceR2=${tc.traceR2} vs savedR2=${r2}`);
+    } finally {
+      inspector.free();
+    }
+  } finally {
+    coarseOverrideJob.free();
+  }
 });
