@@ -59,19 +59,99 @@ export function mapOrder(names) {
 }
 
 /**
+ * Key under which custom linear colour-scale bounds are stored for a map name.
+ * Polar angle uses a cyclic colour wheel (`null`); eccentricity and raw R² share their map kind;
+ * all other maps (`Sigma`, `Centre`, `Surround`, `Fwhm`, `x0`, `Beta`, `nR^2`, `RLat`, …) keep
+ * independent keys so setting one map's scale never clobbers another.
+ */
+export function scaleKey(name) {
+  const kind = mapKind(name);
+  if (kind === "polar") return null;
+  if (kind === "eccentricity") return "eccentricity";
+  if (kind === "r2") return "r2";
+  const normalized = String(name ?? "").trim().normalize("NFC").toLowerCase();
+  return normalized ? `map:${normalized}` : "other";
+}
+
+/**
+ * Resolves an effective `[low, high]` display window from an automatic window and optional
+ * user bounds `{ min, max }` (`null` means automatic on that side). Never produces an inverted
+ * or degenerate window: if a persisted bound crosses the active automatic endpoint, falls back
+ * to `autoWindow` with `conflict: true` while preserving the user's stored preference.
+ */
+export function resolveWindow(autoWindow, bounds = null) {
+  const [autoLow, autoHigh] = autoWindow;
+  const min = typeof bounds?.min === "number" && Number.isFinite(bounds.min) ? bounds.min : null;
+  const max = typeof bounds?.max === "number" && Number.isFinite(bounds.max) ? bounds.max : null;
+  if (min === null && max === null) {
+    return { window: [autoLow, autoHigh], custom: { min: null, max: null }, conflict: false };
+  }
+  const low = min ?? autoLow;
+  const high = max ?? autoHigh;
+  if (!(low < high) || !Number.isFinite(high - low)) {
+    return { window: [autoLow, autoHigh], custom: { min, max }, conflict: true };
+  }
+  return { window: [low, high], custom: { min, max }, conflict: false };
+}
+
+/**
+ * Counts finite passing values (`r2 > threshold`) that fall strictly below `low` or strictly
+ * above `high` and therefore clamp to the ends of the colour scheme.
+ */
+export function countClamped(values, r2, threshold, [low, high]) {
+  let below = 0;
+  let above = 0;
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
+    if (!(Number.isFinite(r2[index]) && r2[index] > threshold) || !Number.isFinite(value)) continue;
+    if (value < low) below += 1;
+    else if (value > high) above += 1;
+  }
+  return { below, above };
+}
+
+/**
  * The value window and active colour scheme for a map. Uses SamSrf's defaults (`-romao`, `fire`,
- * `hawaii`) unless overridden by `colourState`.
+ * `hawaii`) and automatic windows unless overridden by `colourState`.
  */
 export function mapStyle(name, values, { r2, threshold, scalingFactor, colourState = defaultColourState() }) {
   const kind = mapKind(name);
   const scheme = activeSchemeForKind(colourState, kind);
   const colormap = scheme.nvKey;
-  if (kind === "polar") return { kind, colormap, scheme, window: [-180, 180] };
-  if (kind === "r2") return { kind, colormap, scheme, window: [0, 1] };
-  const [low, high] = percentiles(shownValues(values, r2, threshold), 0.02, 0.98);
-  if (kind === "eccentricity") return { kind, colormap, scheme, window: [0, Number(scalingFactor) > 0 ? Number(scalingFactor) : Math.max(high, 1e-6)] };
-  if (kind === "size") return { kind, colormap, scheme, window: [0, Math.max(high, 1e-6)] };
-  return { kind, colormap, scheme, window: low < high ? [low, high] : [low - 1, low + 1] };
+  let autoWindow;
+  if (kind === "polar") {
+    autoWindow = [-180, 180];
+  } else if (kind === "r2") {
+    autoWindow = [0, 1];
+  } else {
+    const [low, high] = percentiles(shownValues(values, r2, threshold), 0.02, 0.98);
+    if (kind === "eccentricity") {
+      autoWindow = [0, Number(scalingFactor) > 0 ? Number(scalingFactor) : Math.max(high, 1e-6)];
+    } else if (kind === "size") {
+      autoWindow = [0, Math.max(high, 1e-6)];
+    } else {
+      autoWindow = low < high ? [low, high] : [low - 1, low + 1];
+    }
+  }
+  const key = scaleKey(name);
+  const bounds = key && colourState?.scaleBounds && Object.hasOwn(colourState.scaleBounds, key)
+    ? colourState.scaleBounds[key]
+    : null;
+  const resolved = key ? resolveWindow(autoWindow, bounds) : {
+    window: autoWindow,
+    custom: { min: null, max: null },
+    conflict: false,
+  };
+  return {
+    kind,
+    colormap,
+    scheme,
+    window: resolved.window,
+    autoWindow,
+    scaleKey: key,
+    custom: resolved.custom,
+    conflict: resolved.conflict,
+  };
 }
 
 function shownValues(values, r2, threshold) {
