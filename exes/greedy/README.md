@@ -126,6 +126,13 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
   residual exceeds `0.01` voxels (for example on non-invertible or folded fields). Reslicing applies `-r` transforms
   left-to-right and accepts `,1` / `,-1` suffixes (`affine.mat,-1`, `warp.nii.gz,-1`): to map a
   fixed-space volume back into moving space, pass `-r affine.mat,-1 inverse_warp.nii.gz`.
+- `-restrict-deformation WxWxW` (deformable) is ANTs' `--restrict-deformation`, which C++ Greedy
+  does not have: at every iteration the metric gradient is multiplied by `W` along the fixed grid's
+  voxel axes i, j and k, before it is smoothed and normalized. A weight of `0` keeps that axis still;
+  between 0 and 1 the axis is slowed, not stopped, so it can still converge given enough iterations.
+  SyN-SDC uses sdcflows' `0.1` off and `1` along the phase-encoding axis. The default `1x1x1` gives
+  the unrestricted registration bit for bit. The browser session sets it with
+  `RegistrationChannels.set_restrict_deformation([wi, wj, wk])`.
 - An NMI line-search trial whose overlap falls in one joint bin scores NaN, as Greedy's 0/0 does, so the
   search rejects it instead of aborting.
 - Affine registration uses 12 degrees of freedom by default. `-dof 6` limits

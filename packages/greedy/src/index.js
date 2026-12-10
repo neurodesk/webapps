@@ -147,9 +147,16 @@ export function registerMultichannelSvfGreedy({
   metric = "NCC 4x4x4",
   iterations = "100x50x10",
   warpPrecision = 0.1,
+  restrictDeformation = null,
 }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!Array.isArray(channels) || channels.length === 0) throw new Error("At least one registration channel is required.");
+  if (restrictDeformation !== null) {
+    const weights = (Array.isArray(restrictDeformation) || ArrayBuffer.isView(restrictDeformation)) ? [...restrictDeformation] : null;
+    if (!weights || weights.length !== 3 || weights.some((w) => !Number.isFinite(w) || w < 0 || !Number.isFinite(Math.fround(w))) || weights.every((w) => Math.fround(w) === 0)) {
+      throw new Error("restrictDeformation takes three finite, non-negative weights that are not all zero.");
+    }
+  }
   const session = new api.RegistrationChannels();
   try {
     for (const channel of channels) {
@@ -157,6 +164,8 @@ export function registerMultichannelSvfGreedy({
     }
     if (fixedMask !== null) session.set_fixed_mask(bytes(fixedMask));
     if (movingMask !== null) session.set_moving_mask(bytes(movingMask));
+    // ANTs' --restrict-deformation: weights on the fixed grid's i, j, k axes.
+    if (restrictDeformation !== null) session.set_restrict_deformation(Float64Array.from(restrictDeformation));
     const result = session.register_svf(metric, iterations, matrix, warpPrecision);
     try {
       return { warp: result.forward, inverseWarp: result.inverse };
