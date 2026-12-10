@@ -249,4 +249,8 @@ test("applyMatlabFitSettings patches precision and CSS without resetting grids o
     () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: "foo/bar" }), "prf"),
     /path separators/i,
   );
+  assert.throws(
+    () => parseModel(JSON.stringify({ ...buildModel("gaussian"), Name: ".hidden" }), "prf"),
+    /dot|path separators/i,
+  );
 });

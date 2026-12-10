@@ -11,6 +11,7 @@ import {
   runBatch,
 } from "../src/batch-run.js";
 import { PROVENANCE_FORMAT } from "@neurodesk/samsrf";
+import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 
 function makeFakeJob(id, status = "queued") {
   return {
@@ -73,6 +74,9 @@ function createMockDirectoryHandle() {
     async getFileHandle(name, { create = false } = {}) {
       if (!create && !store.has(name)) throw new Error(`Not found: ${name}`);
       return makeFileHandle(store, name);
+    },
+    async removeEntry(name) {
+      store.delete(name);
     },
     async *entries() {
       for (const name of store.keys()) {
@@ -204,8 +208,10 @@ test("createFolderSink writes per-job directories, verifies full provenance + ma
     await w.close();
   };
 
-  // Pre-seed sub-01 with a COMPLETE, matching provenance + full manifest + a stray unrelated file.
+  // Pre-seed sub-01 with a COMPLETE, matching provenance + full manifest + valid lossless sha256 + stray unrelated file.
   const preSub1 = await dir.getDirectoryHandle("sub-01", { create: true });
+  const losslessBytes = new TextEncoder().encode("lossless-sub-01");
+  const losslessDigest = await sha256(losslessBytes);
   const validProv = {
     format: PROVENANCE_FORMAT,
     analysis: "prf",
@@ -217,12 +223,12 @@ test("createFolderSink writes per-job directories, verifies full provenance + ma
       { role: "apertures", name: "aps_Bars.mat", bytes: 3 },
     ],
     outputs: ["lh_pRF_r^2.gii"],
-    lossless: { file: "lh_pRF_lossless.srf64", sha256: "sha-sub01" },
+    lossless: { file: "lh_pRF_lossless.srf64", sha256: losslessDigest },
     wallTimeSeconds: 1.5,
   };
   await writeToSub(preSub1, "lh_pRF_provenance.json", JSON.stringify(validProv));
   await writeToSub(preSub1, "lh_pRF_r^2.gii", "map-sub-01");
-  await writeToSub(preSub1, "lh_pRF_lossless.srf64", "lossless-sub-01");
+  await writeToSub(preSub1, "lh_pRF_lossless.srf64", losslessBytes);
   await writeToSub(preSub1, "lh_pRF_model.json", JSON.stringify(model));
   await writeToSub(preSub1, "stray_notes.txt", "unrelated file must not be read or exported");
 
@@ -353,4 +359,98 @@ test("output filename safety, summary write isolation, and abort during final sa
   assert.ok(jOnly.artifact?.blob);
   assert.equal(abortOut.cancelled, true);
   assert.equal(abortOut.summary.cancelled, true);
+
+  // 4. Interrupted overwrite in folderSink removes prior provenance BEFORE writing maps, so resume never reuses mixed files.
+  const partialDir = createMockDirectoryHandle();
+  const model = { Name: "pRF", TR: 1, Param_Names: ["x0", "y0", "Sigma"] };
+  const runFile = new File([new TextEncoder().encode("run1")], "lh_run1.gii");
+  const apsFile = new File([new TextEncoder().encode("aps")], "aps_Bars.mat");
+  const losslessOld = new TextEncoder().encode("lossless-old");
+  const oldProv = {
+    format: PROVENANCE_FORMAT,
+    analysis: "prf",
+    prefix: "lh_pRF",
+    model,
+    options: { combine: "average", normalise: "zscore" },
+    inputs: [
+      { role: "run", name: "lh_run1.gii", bytes: 4 },
+      { role: "apertures", name: "aps_Bars.mat", bytes: 3 },
+    ],
+    outputs: ["lh_pRF_r^2.gii"],
+    lossless: { file: "lh_pRF_lossless.srf64", sha256: await sha256(losslessOld) },
+    wallTimeSeconds: 1,
+  };
+  const sub = await partialDir.getDirectoryHandle("sub-01", { create: true });
+  for (const [name, content] of [
+    ["lh_pRF_r^2.gii", new TextEncoder().encode("old-map")],
+    ["lh_pRF_lossless.srf64", losslessOld],
+    ["lh_pRF_model.json", new TextEncoder().encode(JSON.stringify(model))],
+    ["lh_pRF_provenance.json", new TextEncoder().encode(JSON.stringify(oldProv))],
+  ]) {
+    const h = await sub.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(content);
+    await w.close();
+  }
+  // Wrap root handle so writing lh_pRF_lossless.srf64 fails AFTER lh_pRF_r^2.gii is overwritten.
+  const failingSubDir = {
+    ...partialDir,
+    async getDirectoryHandle(name, opts) {
+      const inner = await partialDir.getDirectoryHandle(name, opts);
+      return {
+        ...inner,
+        async getFileHandle(fname, fopts) {
+          const fh = await inner.getFileHandle(fname, fopts);
+          if (fname === "lh_pRF_lossless.srf64" && fopts?.create) {
+            return {
+              ...fh,
+              async createWritable() {
+                throw new Error("Disk full mid-overwrite");
+              },
+            };
+          }
+          return fh;
+        },
+      };
+    },
+  };
+  const partialSink = createFolderSink(failingSubDir);
+  const jobOverwrite = makeFakeJob("sub-01");
+  jobOverwrite.inputs = { runs: [runFile], apertures: apsFile, partner: { runs: [] }, surfaces: {} };
+  await assert.rejects(
+    () => partialSink.saveJob(jobOverwrite, [
+      new File([new TextEncoder().encode("new-map")], "lh_pRF_r^2.gii"),
+      new File([new TextEncoder().encode("lossless-new")], "lh_pRF_lossless.srf64"),
+      new File([JSON.stringify(model)], "lh_pRF_model.json"),
+      new File([JSON.stringify(oldProv)], "lh_pRF_provenance.json"),
+    ]),
+    /Disk full mid-overwrite/,
+  );
+  // Prior provenance was invalidated BEFORE writing new-map, so inspectSavedJob MUST return null!
+  const resumed = await createFolderSink(partialDir).inspectSavedJob(jobOverwrite, {
+    analysis: "prf",
+    jobModel: model,
+    normalise: true,
+    average: true,
+    inputRecords: expectedJobInputRecords(jobOverwrite.inputs, "prf", model),
+    seedFineFit: null,
+  });
+  assert.equal(resumed, null, "interrupted overwrite must not be accepted on resume");
+
+  // 5. Seed-map byte size and mapping are compared strictly on resume.
+  const seededJob = makeFakeJob("sub-01");
+  seededJob.inputs = {
+    runs: [runFile],
+    apertures: apsFile,
+    partner: { runs: [] },
+    surfaces: {},
+    seedSource: { label: "lh_Seed", vertices: 10 },
+    seedMapping: { x0: { mode: "source", source: "x0", scale: 1 } },
+  };
+  const seededExpected = expectedJobInputRecords(seededJob.inputs, "prf", model);
+  assert.deepEqual(seededExpected.find((r) => r.role === "seedMap"), {
+    role: "seedMap",
+    name: "lh_Seed",
+    bytes: 4 * 10 * 8,
+  });
 });

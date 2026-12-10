@@ -312,12 +312,37 @@ test("review regressions: equal-sized distinct aux files, single-subject subfold
   assert.equal(niftiErrPlan.jobs[1].status, "blocked");
   assert.match(niftiErrPlan.jobs[1].problems.join(" "), /corrupt header/);
 
-  // 6. jobInputSignature is stable for unchanged inputs and changes when inputs change.
+  // 6. jobInputSignature is stable for unchanged inputs and changes when file size changes at same path.
   assert.equal(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[0]));
   assert.notEqual(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[1]));
+  const biggerRunPlan = planBatch([
+    fakeFile("study/aps_Bars.mat", "aps"),
+    fakeFile("study/sub-01/lh_run1.gii", "r1-much-longer-content"),
+  ], { analysis: "prf", model });
+  assert.notEqual(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(biggerRunPlan.jobs[0]));
 
-  // 7. Model names with path separators block jobs.
+  // 7. Model names with path separators or leading dot block jobs.
   const badModelPlan = planBatch(twoExplicitSubs, { analysis: "prf", model: { ...model, Name: "../evil" } });
   assert.equal(badModelPlan.jobs[0].status, "blocked");
   assert.match(badModelPlan.jobs[0].problems.join(" "), /path separators/i);
+  const dotModelPlan = planBatch(twoExplicitSubs, { analysis: "prf", model: { ...model, Name: ".hidden" } });
+  assert.equal(dotModelPlan.jobs[0].status, "blocked");
+  assert.match(dotModelPlan.jobs[0].problems.join(" "), /dot/i);
+
+  // 8. Selecting derivatives/ itself keeps it ignored even after root stripping.
+  const derivRootPlan = planBatch([
+    fakeFile("derivatives/aps_Bars.mat", "aps"),
+    fakeFile("derivatives/sub-01/lh_run1.gii", "r1"),
+    fakeFile("derivatives/sub-02/lh_run1.gii", "r2"),
+  ], { analysis: "prf", model });
+  assert.equal(derivRootPlan.jobs.length, 0);
+
+  // 9. Orphaned hemisphere-prefixed *_model.json sidecars are never picked up as studyModelFile.
+  const orphanModelFile = fakeFile("study/sub-01/lh_OldFit_model.json", '{"Name":"OldFit","Prf_Function":"x"}');
+  const orphanPlan = planBatch([
+    fakeFile("study/aps_Bars.mat", "aps"),
+    fakeFile("study/sub-01/lh_run1.gii", "r1"),
+    orphanModelFile,
+  ], { analysis: "prf", model, modelFiles: new Set([orphanModelFile]) });
+  assert.equal(orphanPlan.studyModelFile, null);
 });

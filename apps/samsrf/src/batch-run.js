@@ -1,8 +1,9 @@
 // Sequential batch execution, per-job error isolation, cancellation/resume, streaming ZIP
 // assembly, and optional File System Access folder output sink for SamSrf.
 import { Zip, ZipDeflate, unzipSync, zipSync } from "fflate";
-import { modelFileName, PROVENANCE_FORMAT } from "@neurodesk/samsrf";
+import { buildSeedMatrix, fineParamNames, modelFileName, PROVENANCE_FORMAT } from "@neurodesk/samsrf";
 import { isSubjectHrf, isVertexHrf } from "@neurodesk/samsrf/inputs";
+import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 
 export const BATCH_SUMMARY_FILE = "batch_summary.json";
 
@@ -183,10 +184,25 @@ export function expectedJobInputRecords(jobInputs, analysis, jobModel) {
       addFile("subjectHrf", jobInputs.subjectHrf);
     }
     if (analysis === "prf" && (jobInputs.seedSource || jobInputs.seedExtraMaps?.size)) {
+      let seedBytes = null;
+      if (jobInputs.seedSource?.maps || jobInputs.seedExtraMaps?.size) {
+        try {
+          seedBytes = buildSeedMatrix(jobModel, jobInputs.seedSource, jobInputs.seedMapping, {
+            extraMaps: jobInputs.seedExtraMaps,
+          }).data.byteLength;
+        } catch {
+          seedBytes = null;
+        }
+      }
+      if (seedBytes === null) {
+        const vertices = jobInputs.seedSource?.vertices ?? [...(jobInputs.seedExtraMaps?.values() ?? [])][0]?.vertices ?? null;
+        const rows = (fineParamNames(jobModel)?.base?.length ?? 0) + 1;
+        seedBytes = Number.isInteger(vertices) && vertices > 0 ? rows * vertices * 8 : null;
+      }
       records.push({
         role: "seedMap",
         name: jobInputs.seedSource?.label ?? "seed_fine_fit",
-        bytes: null,
+        bytes: seedBytes,
       });
     }
   }
@@ -240,9 +256,16 @@ export function createFolderSink(rootDirHandle) {
             if (prov.options?.combine !== expectedCombine) continue;
             if (prov.options?.normalise !== expectedNormalise) continue;
             if (Array.isArray(expectedSpec.inputRecords)) {
-              const maskDerived = (list) => list.map((rec) => (rec?.role === "seedMap" ? { role: rec.role, name: rec.name, bytes: null } : rec));
-              if (!sameInputRecords(maskDerived(Array.isArray(prov.inputs) ? prov.inputs : []), maskDerived(expectedSpec.inputRecords))) {
-                continue;
+              if (!sameInputRecords(prov.inputs, expectedSpec.inputRecords)) continue;
+            }
+            if (expectedSpec.seedFineFit !== undefined) {
+              const expectedSeed = expectedSpec.seedFineFit;
+              if (expectedSeed === null) {
+                if (prov.seedFineFit) continue;
+              } else {
+                if (!prov.seedFineFit) continue;
+                if ((prov.seedFineFit.source ?? null) !== (expectedSeed.source ?? null)) continue;
+                if (JSON.stringify(prov.seedFineFit.mapping ?? null) !== JSON.stringify(expectedSeed.mapping ?? null)) continue;
               }
             }
           }
@@ -263,6 +286,16 @@ export function createFolderSink(rootDirHandle) {
             }
           }
           if (!allValidAndPresent) continue;
+
+          if (typeof prov.lossless?.sha256 === "string" && prov.lossless.sha256 && globalThis.crypto?.subtle) {
+            try {
+              const losslessFile = await existingFiles.get(prov.lossless.file).getFile();
+              const actualDigest = await sha256(new Uint8Array(await losslessFile.arrayBuffer()));
+              if (actualDigest !== prov.lossless.sha256) continue;
+            } catch {
+              continue;
+            }
+          }
 
           return {
             dirHandle: sub,
@@ -287,7 +320,33 @@ export function createFolderSink(rootDirHandle) {
       validateOutputFiles(files);
       try {
         const sub = await rootDirHandle.getDirectoryHandle(job.id, { create: true });
-        for (const file of files) {
+        // Invalidate any prior provenance commit markers BEFORE overwriting any map/lossless files
+        // so an interrupted overwrite can never be resumed as a complete, mixed-run output.
+        const priorProvenance = [];
+        for await (const [name, entry] of sub.entries()) {
+          if (entry.kind === "file" && /_provenance\.json$/i.test(name)) priorProvenance.push(name);
+        }
+        for (const name of priorProvenance) {
+          if (typeof sub.removeEntry === "function") {
+            await sub.removeEntry(name);
+          } else {
+            const handle = await sub.getFileHandle(name, { create: true });
+            const writable = await handle.createWritable();
+            try {
+              await writable.write(new Uint8Array(0));
+              await writable.close();
+            } catch (writeErr) {
+              await writable.abort?.().catch(() => {});
+              throw writeErr;
+            }
+          }
+        }
+        // Write all map, lossless, and model files first, and commit *_provenance.json last.
+        const orderedFiles = [
+          ...files.filter((file) => !/_provenance\.json$/i.test(file.name)),
+          ...files.filter((file) => /_provenance\.json$/i.test(file.name)),
+        ];
+        for (const file of orderedFiles) {
           const handle = await sub.getFileHandle(file.name, { create: true });
           const writable = await handle.createWritable();
           try {

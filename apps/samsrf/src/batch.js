@@ -25,6 +25,7 @@ const BIDS_METADATA_FILES = new Set([
 
 const BIDS_SIDECAR_OR_NON_INPUT = /(?:^|_)(?:bold\.json|events\.(?:tsv|json)|physio\.(?:tsv(?:\.gz)?|json)|stim\.(?:tsv(?:\.gz)?|json)|sbref\.(?:nii(?:\.gz)?|json)|t1w\.(?:nii(?:\.gz)?|json)|t2w\.(?:nii(?:\.gz)?|json)|flair\.(?:nii(?:\.gz)?|json)|dwi\.(?:nii(?:\.gz)?|json|bval|bvec)|phasediff\.(?:nii(?:\.gz)?|json)|magnitude\d*\.(?:nii(?:\.gz)?|json)|fieldmap\.(?:nii(?:\.gz)?|json)|inplanet2\.(?:nii(?:\.gz)?|json)|m0scan\.(?:nii(?:\.gz)?|json))$/i;
 const MODEL_JSON_NAME = /(?:^|[._-])model\.json$|^samsrf.*model.*\.json$/i;
+export const OUTPUT_MODEL_SIDECAR = /^(?:lh|rh|bi|vol|srf)_.+_model\.json$/i;
 const SUB_SEGMENT = /^sub-[A-Za-z0-9_-]+$/i;
 const SES_SEGMENT = /^ses-[A-Za-z0-9_-]+$/i;
 const SUB_ENTITY = /(?:^|_)sub-([A-Za-z0-9]+)(?=_|\.)/i;
@@ -63,7 +64,7 @@ function stripCommonRoot(entries) {
   return {
     root: first,
     strippedRoot: first,
-    entries: entries.map((entry, idx) => ({ ...entry, path: split[idx].slice(1).join("/") })),
+    entries: entries.map((entry, idx) => ({ ...entry, rawPath: entry.rawPath ?? entry.path, path: split[idx].slice(1).join("/") })),
   };
 }
 
@@ -117,7 +118,7 @@ function normalizeProvenanceMap(provenanceResultNamesByDir, strippedRoot) {
 
 function batchCandidateTarget(entry, { niftiInfo, niftiErrors, modelFiles, provenanceResultNamesByDir }) {
   const relPath = entry.path;
-  if (isIgnoredBatchPath(relPath)) return null;
+  if (isIgnoredBatchPath(entry.rawPath ?? relPath) || isIgnoredBatchPath(relPath)) return null;
   const base = baseOf(relPath);
   const dir = dirOf(relPath);
   if (provenanceResultNamesByDir?.get(dir)?.has(base)) return null;
@@ -126,6 +127,7 @@ function batchCandidateTarget(entry, { niftiInfo, niftiErrors, modelFiles, prove
   const target = classifyFile(relPath, meta);
   if (!target || target.slot === "results") return null;
   if (target.slot === "model") {
+    if (OUTPUT_MODEL_SIDECAR.test(base)) return null;
     const allowed = Boolean(modelFiles?.has(entry.file) || MODEL_JSON_NAME.test(base));
     return allowed ? target : null;
   }
@@ -719,21 +721,55 @@ export function isMultiParticipantBatch(files, options = {}) {
   return planned.explicitParticipantCount >= 2;
 }
 
-/** Deterministic signature of a job's resolved inputs for preserving completed artifacts across re-plans. */
-export function jobInputSignature(job) {
+function fileFingerprint(file, fileHashes) {
+  if (!file) return null;
+  return {
+    name: file.name,
+    path: relativePathOf(file),
+    size: Number.isFinite(file.size) ? file.size : null,
+    lastModified: Number.isFinite(file.lastModified) ? file.lastModified : null,
+    hash: fileHashes?.get(file) ?? null,
+  };
+}
+
+/** Deterministic signature of a job's resolved inputs (including file metadata/hashes) for preserving completed artifacts across re-plans. */
+export function jobInputSignature(job, fileHashes = null) {
+  const inp = job?.inputs;
+  const surfaces = Object.fromEntries(
+    Object.entries(inp?.surfaces ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([role, file]) => [role, fileFingerprint(file, fileHashes)]),
+  );
+  const partnerSurfaces = Object.fromEntries(
+    Object.entries(inp?.partner?.surfaces ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([role, file]) => [role, fileFingerprint(file, fileHashes)]),
+  );
   return JSON.stringify({
     id: job.id,
     sessions: job.sessions ?? [],
     inputPaths: job.inputPaths ?? {},
     renamed: job.renamed ?? [],
+    files: {
+      runs: (inp?.runs ?? []).map((file) => fileFingerprint(file, fileHashes)),
+      partnerRuns: (inp?.partner?.runs ?? []).map((file) => fileFingerprint(file, fileHashes)),
+      apertures: fileFingerprint(inp?.apertures, fileHashes),
+      roi: fileFingerprint(inp?.roi, fileHashes),
+      partnerRoi: fileFingerprint(inp?.partner?.roi, fileHashes),
+      template: fileFingerprint(inp?.template, fileHashes),
+      seed: fileFingerprint(inp?.seed, fileHashes),
+      subjectHrf: fileFingerprint(inp?.subjectHrf, fileHashes),
+      surfaces,
+      partnerSurfaces,
+    },
   });
 }
 
 function modelBatchProblems(job, analysis, model) {
   if (!model) return [];
   const problems = [];
-  if (typeof model.Name === "string" && (/[\\/\0]/.test(model.Name) || model.Name === "." || model.Name === "..")) {
-    problems.push("Model Name must not contain path separators.");
+  if (typeof model.Name === "string" && (/[\\/\0]/.test(model.Name) || model.Name.startsWith("."))) {
+    problems.push("Model Name must not start with a dot or contain path separators.");
   }
   if (job.origin === "folder") {
     if (analysis !== "cf" && isVertexHrf(model.Hrf)) {
