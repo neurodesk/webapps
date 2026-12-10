@@ -36,6 +36,7 @@ test('the command line refuses incomplete arguments before any work', async (t) 
     [[dwi, join(directory, 'out'), '--t1w', dwi, '--no-prior', '--prior-dir', directory], /exclude each other/],
     [[dwi, join(directory, 'out'), '--t1w', dwi, '--registration', 'fsl'], /--registration must be ants or greedy/],
     [[dwi, join(directory, 'out'), '--t1w', dwi, '--registration', 'greedy', '--seed', '7'], /--seed applies to --registration ants only/],
+    [[dwi, join(directory, 'out'), '--t1w', dwi, '--registration', 'greedy', '--prior-dir', directory], /--prior-dir applies to --registration ants only/],
     [['self-check', 'extra'], /self-check does not accept arguments/],
     [[dwi, join(directory, 'out'), '--cache-dir', directory], /--cache-dir only applies to download-models/],
   ]) {

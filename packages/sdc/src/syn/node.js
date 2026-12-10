@@ -152,7 +152,7 @@ export async function readPrior(directory) {
  */
 export async function correctFiles({ dwi, bval, bvec, json = null, t1w, epiMask = null, t1wMask = null, prior, output, phaseEncodingDirection, totalReadoutTime, seed, registration, workers, signal, onProgress, runtime } = {}) {
   if (!dwi || !bval || !bvec || !t1w || !output) throw new Error('A DWI series with its bval and bvec, a T1w and an output directory are required.');
-  if (prior === undefined) throw new Error('Give a prior directory, or prior: null for "no prior".');
+  if (prior === undefined && registration !== 'greedy') throw new Error('Give a prior directory, or prior: null for "no prior".');
   const destination = resolve(output);
   try {
     if ((await readdir(destination)).length) throw new Error(`Output directory ${destination} is not empty.`);
@@ -169,7 +169,7 @@ export async function correctFiles({ dwi, bval, bvec, json = null, t1w, epiMask 
     t1w: await read(t1w),
     epiMask: await read(epiMask),
     t1wMask: await read(t1wMask),
-    prior: prior ? await readPrior(prior) : null,
+    prior: prior && registration !== 'greedy' ? await readPrior(prior) : null,
     phaseEncodingDirection,
     totalReadoutTime,
     seed,

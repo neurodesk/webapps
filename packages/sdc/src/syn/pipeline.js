@@ -211,13 +211,15 @@ export async function correctSusceptibility({
 }) {
   signal?.throwIfAborted();
   if (!t1w) throw new Error('SyN-SDC needs a T1-weighted image of the same session; none was given.');
-  if (prior === undefined) throw new Error('Give the prior files, or prior: null for "no prior".');
-  if (prior) {
-    for (const name of Object.values(PRIOR_FILES)) if (!prior[name]) throw new Error(`The prior file ${name} is missing.`);
-  }
-  if (!Number.isInteger(seed) || seed < 1 || seed > 2147483647) throw new Error('The seed must be a whole number from 1 to 2147483647.');
   if (!REGISTRATIONS.includes(registration)) throw new Error(`The registration must be one of ${REGISTRATIONS.join(', ')}; got ${registration}.`);
   if (registration === 'greedy' && typeof runtime.greedy !== 'function') throw new Error('registration: greedy needs runtime.greedy.');
+  if (registration !== 'greedy') {
+    if (prior === undefined) throw new Error('Give the prior files, or prior: null for "no prior".');
+    if (prior) {
+      for (const name of Object.values(PRIOR_FILES)) if (!prior[name]) throw new Error(`The prior file ${name} is missing.`);
+    }
+  }
+  if (!Number.isInteger(seed) || seed < 1 || seed > 2147483647) throw new Error('The seed must be a whole number from 1 to 2147483647.');
   const progress = (stage) => {
     signal?.throwIfAborted();
     onProgress?.({ stage });
@@ -321,10 +323,13 @@ export async function correctSusceptibility({
     // The SyN inputs (init_syn_sdc_wf).
     progress('laplacian');
     const epiClip = writeLike(epi, advancedClip(epi.data, dims, { pMin: 35, pMax: 99.9 }), dims);
-    const anatMaskDil = writeLike(anatMaskOnSyn, dilateBall(anatMaskOnSyn.data, grid.dims), grid.dims);
-    const epiMaskName = niftiName('epi_mask', epiMaskBytes);
-    const amask = await readImage(await backend.resample({ input: ['anat_dil.nii', anatMaskDil], reference: [epiMaskName, epiMaskBytes], interpolation: 'MultiLabel', transforms: [] }), Float64Array);
-    const union = writeLike(epiMaskImage, Uint8Array.from(epiMaskImage.data, (value, i) => (value + amask.data[i] > 0 ? 1 : 0)), dims);
+    let union = null;
+    if (backend.usesPrior) {
+      const anatMaskDil = writeLike(anatMaskOnSyn, dilateBall(anatMaskOnSyn.data, grid.dims), grid.dims);
+      const epiMaskName = niftiName('epi_mask', epiMaskBytes);
+      const amask = await readImage(await backend.resample({ input: ['anat_dil.nii', anatMaskDil], reference: [epiMaskName, epiMaskBytes], interpolation: 'MultiLabel', transforms: [] }), Float64Array);
+      union = writeLike(epiMaskImage, Uint8Array.from(epiMaskImage.data, (value, i) => (value + amask.data[i] > 0 ? 1 : 0)), dims);
+    }
     const laplacian = async (bytes, like) => {
       const out = await backend.laplacian(bytes);
       const image = await readImage(copyGeometry(out, like), Float64Array);
@@ -378,7 +383,8 @@ export async function correctSusceptibility({
       TotalReadoutTimeSource: acq.source.totalReadoutTime,
       PhaseEncodingDirectionSource: acq.source.phaseEncodingDirection,
       SynGridMm: SYN_GRID_MM,
-      RegistrationBackend: registration,
+      // Omit RegistrationBackend on default ANTs runs so their JSON sidecars stay byte-identical to the pinned references.
+      ...(registration === 'ants' ? {} : { RegistrationBackend: registration }),
       // greedy draws its affine jitter from a fixed seed of its own.
       Seed: registration === 'ants' ? seed : null,
       Prior: !backend.usesPrior ? 'not used (greedy has no counterpart to ANTs\' second, prior-masked SyN stage)' : prior ? 'sdcflows fmap_atlas through an affine T1w-to-MNI152NLin2009cAsym registration (threshold 3 mm)' : 'none (the T1w mask takes its place)',

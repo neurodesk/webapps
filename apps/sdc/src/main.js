@@ -113,7 +113,8 @@ function setBusy(busy) {
   $("imageInput").disabled = busy;
   $("resultList").inert = busy;
   exampleControl?.setDisabled(busy);
-  for (const id of ["method", "direction", "readout", "prior", "registration", "clearMasks"]) $(id).disabled = busy;
+  for (const id of ["method", "direction", "readout", "registration", "clearMasks"]) $(id).disabled = busy;
+  $("prior").disabled = busy || $("registration").value === "greedy";
   for (const field of Object.values(maskFields)) field.disabled = busy || !isSyn();
   $("reference").disabled = busy || !pair;
   $("runButton").disabled = busy || !(isSyn() ? syn : pair);
@@ -326,6 +327,7 @@ function showMethod() {
   $("directionField").hidden = !syn?.missing.direction;
   $("readoutField").hidden = !syn?.missing.readout;
   for (const field of Object.values(maskFields)) field.disabled = Boolean(loading || running) || !synMethod;
+  $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 }
 
 function clearInputs() {
@@ -345,6 +347,9 @@ $("method").addEventListener("change", () => {
     void showVolume(null).catch((error) => status(error.message, true));
   } else showMethod();
   status(isSyn() ? "Drop a DWI series and a T1w" : "Drop files");
+});
+$("registration").addEventListener("change", () => {
+  $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 });
 
 async function loadSynFiles(filesPromise, signal) {
@@ -473,9 +478,11 @@ async function correctSyn(signal) {
       const { message, fraction } = stageProgress(event);
       progress.setProgress(fraction, `${message}…`);
     };
+    const registration = $("registration").value;
+    const usePrior = registration !== "greedy" && $("prior").value === "atlas";
     status(`Correcting ${syn.dwi.name} with SyN-SDC`);
-    progress.setProgress(0, "Downloading the distortion prior…");
-    const prior = $("prior").value === "atlas" ? await fetchPrior(controller.signal) : null;
+    if (usePrior) progress.setProgress(0, "Downloading the distortion prior…");
+    const prior = usePrior ? await fetchPrior(controller.signal) : null;
     const read = async (file) => (file ? new Uint8Array(await file.arrayBuffer()) : null);
     const result = await runSynWorker({
       dwi: await read(syn.dwi),
@@ -487,7 +494,7 @@ async function correctSyn(signal) {
       epiMask: await read(masks.dwi),
       t1wMask: await read(masks.t1w),
       prior,
-      registration: $("registration").value,
+      registration,
       ...options,
     }, controller.signal, onProgress);
     log.log(`Registration: ${result.provenance.RegistrationBackend === "greedy" ? "greedy" : "ANTs"}`);

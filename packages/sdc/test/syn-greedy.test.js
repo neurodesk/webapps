@@ -2,8 +2,9 @@
 // matrix in greedy's form, the centre-of-mass start, and the Laplacian.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { writeMatTransform } from '@neurodesk/hmc-registration/mat';
-import { centreOfMass, gaussianLaplacian, matToGreedyMatrix } from '../src/syn/greedy.js';
+import { alignHeaderToSform, centreOfMass, gaussianLaplacian, matToGreedyMatrix } from '../src/syn/greedy.js';
 
 const rows = (text) => text.trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number));
 const apply = (m, p) => [0, 1, 2].map((r) => m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3]);
@@ -100,21 +101,144 @@ test('greedy resamples through an inverted three-transform chain as antsApplyTra
   assert.ok(diff / signal < 1e-3, `mean |ANTs - greedy| is ${(100 * diff / signal).toFixed(3)} % of the mean |ANTs|`);
 });
 
+test('greedyBackend.affine passes fixedMask in the rigid stage and both masks in the affine stage', async () => {
+  const subject = synthetic();
+  const calls = [];
+  const backend = greedyBackend(async (method, args) => {
+    calls.push({ method, dof: args.dof, fixedMask: Boolean(args.fixedMask), movingMask: Boolean(args.movingMask) });
+    return '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  });
+  await backend.affine({ fixed: subject.t1w, moving: subject.t1w, fixedMask: subject.t1wMask, movingMask: subject.epiMask });
+  assert.deepEqual(calls, [
+    { method: 'multichannelAffine', dof: 6, fixedMask: true, movingMask: false },
+    { method: 'multichannelAffine', dof: 12, fixedMask: true, movingMask: true },
+  ]);
+});
+
 test('a synthetic subject is corrected with greedy and no ANTs kernel', { timeout: 600_000 }, async () => {
   const subject = synthetic();
-  const runtime = { ...(await nodeRuntime()), spawn: () => assert.fail('registration: greedy started an ANTs kernel') };
-  const result = await correctSusceptibility({ ...subject, fileName: 'sub-01_dir-AP_dwi.nii.gz', prior: null, registration: 'greedy', runtime });
+  const greedyMethods = [];
+  const baseRuntime = await nodeRuntime();
+  const runtime = {
+    ...baseRuntime,
+    spawn: () => assert.fail('registration: greedy started an ANTs kernel'),
+    greedy: (method, args, options) => {
+      greedyMethods.push(method);
+      return baseRuntime.greedy(method, args, options);
+    },
+  };
+  // Greedy skips the prior, so omitting `prior` is accepted.
+  const result = await correctSusceptibility({ ...subject, fileName: 'sub-01_dir-AP_dwi.nii.gz', registration: 'greedy', runtime });
   const names = outputNames('sub-01_dir-AP_dwi.nii.gz');
   assert.equal(Object.keys(result.files).length, 10);
   assert.equal(result.provenance.RegistrationBackend, 'greedy');
   assert.equal(result.provenance.Seed, null);
   assert.match(result.provenance.Registration, /greedy-rs/);
   assert.match(result.provenance.SynArguments, /-restrict-deformation 0\.1x1x0\.1/);
+  // Only one resliceAffine (field zoom to EPI grid): no unused epiUnionMask resample.
+  assert.equal(greedyMethods.filter((m) => m === 'resliceAffine').length, 1);
   const field = await readImage(result.files[names.field]);
   const input = await readImage(subject.dwi);
+  const corrected = await readImage(result.files[names.image]);
+  const mask = await readImage(subject.epiMask);
   assert.deepEqual([field.dims, field.affine], [input.dims, input.affine]);
   assert.ok(field.data.every(Number.isFinite));
-  assert.ok(field.data.some((value) => Math.abs(value) > 1), 'the synthetic stretch gives a field');
+
+  // Verify the recovered distortion has the right sign and geometrically moves the unwarped
+  // mean b0 closer to the undistorted synthetic head (a negated field fails all three checks;
+  // geometry rather than raw intensity MAE is checked because syn-fixture.js omits Jacobian scaling).
+  const [nx, ny, nz] = input.dims;
+  const voxels = nx * ny * nz;
+  const head = (x, y, z) => {
+    const r = Math.hypot(x / 34, (y - 4) / 40, (z - 6) / 30);
+    if (r > 1) return 0;
+    if (r > 0.86) return 300;
+    return Math.hypot(x / 14, (y - 4) / 18, (z - 6) / 12) < 1 ? 1000 : 600 + 80 * Math.sin(x / 6) * Math.cos(y / 7);
+  };
+  let anteriorField = 0;
+  let anteriorCount = 0;
+  let minAnteriorHz = Infinity;
+  let truthY = 0;
+  let truthW = 0;
+  let beforeY = 0;
+  let beforeW = 0;
+  let afterY = 0;
+  let afterW = 0;
+  let interBefore = 0;
+  let interAfter = 0;
+  let nTruth = 0;
+  let nBefore = 0;
+  let nAfter = 0;
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = i + nx * (j + ny * k);
+        const [x, y, z] = [39 - 3 * i, 3 * j - 43, 3 * k - 30];
+        const v = head(x, y, z);
+        const truth = (1800 - v) * (v > 0 ? 1 : 0);
+        const before = (input.data[idx] + input.data[4 * voxels + idx]) / 2;
+        const after = (corrected.data[idx] + corrected.data[4 * voxels + idx]) / 2;
+        const tBrain = truth > 500;
+        const bBrain = before > 500;
+        const aBrain = after > 500;
+        if (tBrain) { truthY += truth * y; truthW += truth; nTruth++; }
+        if (bBrain) { beforeY += before * y; beforeW += before; nBefore++; }
+        if (aBrain) { afterY += after * y; afterW += after; nAfter++; }
+        if (tBrain && bBrain) interBefore++;
+        if (tBrain && aBrain) interAfter++;
+        if (mask.data[idx] > 0 && y > 10 && Math.abs(z) < 15) {
+          anteriorField += field.data[idx];
+          if (field.data[idx] < minAnteriorHz) minAnteriorHz = field.data[idx];
+          anteriorCount++;
+        }
+      }
+    }
+  }
+  const meanAnteriorHz = anteriorField / anteriorCount;
+  const diceBefore = (2 * interBefore) / (nTruth + nBefore);
+  const diceAfter = (2 * interAfter) / (nTruth + nAfter);
+  const errBeforeY = Math.abs(beforeY / beforeW - truthY / truthW);
+  const errAfterY = Math.abs(afterY / afterW - truthY / truthW);
+  // The synthetic DWI shifts the front of the head +4 mm along +j with PE j- and TRT 0.03 s,
+  // giving a negative Hz field in topup/sdcflows convention; a negated field flips this sign.
+  assert.ok(meanAnteriorHz < -2 && minAnteriorHz < -10, `expected negative anterior field (mean < -2, min < -10 Hz), got mean ${meanAnteriorHz.toFixed(2)} Hz, min ${minAnteriorHz.toFixed(2)} Hz`);
+  assert.ok(errAfterY < errBeforeY, `corrected b0 CoM-y error (${errAfterY.toFixed(3)} mm) should beat distorted input (${errBeforeY.toFixed(3)} mm)`);
+  assert.ok(diceAfter > diceBefore, `corrected b0 Dice (${diceAfter.toFixed(4)}) should beat distorted input (${diceBefore.toFixed(4)})`);
+
   await assert.rejects(correctSusceptibility({ ...subject, fileName: 'x_dwi.nii.gz', prior: null, registration: 'fsl', runtime }), /registration must be one of ants, greedy/);
   await assert.rejects(correctSusceptibility({ ...subject, fileName: 'x_dwi.nii.gz', prior: null, registration: 'greedy', runtime: { ...runtime, greedy: undefined } }), /needs runtime\.greedy/);
+});
+
+test('greedy keeps geometry consistent when qform and sform disagree', { timeout: 600_000 }, async () => {
+  const subject = synthetic();
+  // Give the T1w and its mask a scanner-space qform (code 1) and an aligned sform (code 2)
+  // shifted 120 mm along X: ITK/greedy would pick qform while readImage picks sform unless
+  // greedy.js normalizes the header to the sform frame.
+  const withConflictingQform = (gzippedBytes) => {
+    const raw = new Uint8Array(gunzipSync(gzippedBytes));
+    const view = new DataView(raw.buffer);
+    view.setInt16(252, 1, true); // qform_code = scanner
+    view.setInt16(254, 2, true); // sform_code = aligned
+    view.setFloat32(256, 0, true);
+    view.setFloat32(260, 0, true);
+    view.setFloat32(264, 0, true);
+    view.setFloat32(268, view.getFloat32(292, true) + 120, true); // qoffset_x shifted 120 mm
+    view.setFloat32(272, view.getFloat32(308, true), true);
+    view.setFloat32(276, view.getFloat32(324, true), true);
+    return gzipSync(raw);
+  };
+  const aligned = alignHeaderToSform(new Uint8Array(gunzipSync(withConflictingQform(subject.t1w))));
+  assert.equal(new DataView(aligned.buffer).getInt16(252, true), 0);
+  const runtime = { ...(await nodeRuntime()), spawn: () => assert.fail('registration: greedy started an ANTs kernel') };
+  const result = await correctSusceptibility({
+    ...subject,
+    t1w: withConflictingQform(subject.t1w),
+    t1wMask: withConflictingQform(subject.t1wMask),
+    fileName: 'sub-01_dir-AP_dwi.nii.gz',
+    registration: 'greedy',
+    runtime,
+  });
+  const field = await readImage(result.files[outputNames('sub-01_dir-AP_dwi.nii.gz').field]);
+  assert.ok(field.data.every(Number.isFinite));
+  assert.ok(field.data.some((value) => value < -10), 'recovered the signed distortion despite conflicting qform/sform');
 });

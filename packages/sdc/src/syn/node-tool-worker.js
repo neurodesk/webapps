@@ -35,10 +35,23 @@ if (tool === 'greedy') {
 } else {
   throw new Error(`Unknown tool ${tool}.`);
 }
+const ownBytes = (view) => (view.byteOffset === 0 && view.byteLength === view.buffer.byteLength ? view : view.slice());
 if (output instanceof Uint8Array) {
-  const bytes = output.byteOffset === 0 && output.byteLength === output.buffer.byteLength ? output : output.slice();
+  const bytes = ownBytes(output);
   parentPort.postMessage(bytes, [bytes.buffer]);
+} else if (output && typeof output === 'object') {
+  // greedy's { warp, inverseWarp }: transfer each Uint8Array buffer rather than cloning.
+  const payload = { ...output };
+  const transfer = new Set();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value instanceof Uint8Array) {
+      const bytes = ownBytes(value);
+      payload[key] = bytes;
+      transfer.add(bytes.buffer);
+    }
+  }
+  parentPort.postMessage(payload, [...transfer]);
 } else {
-  // greedy's matrix text, or its { warp, inverseWarp }.
+  // greedy's matrix text.
   parentPort.postMessage(output);
 }

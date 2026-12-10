@@ -8,8 +8,9 @@
 //     ANTs' --initial-moving-transform [fixed,moving,1], from the intensity centres of mass;
 //   - SyN is one multichannel greedy NMI stationary-velocity registration with the same channels and
 //     weights (0.9 image, 0.1 Laplacian), ANTs' --restrict-deformation weights and the T1w mask
-//     (ANTs' first stage). ANTs' 10-iteration second stage, masked by the prior, has no
-//     counterpart, so pipeline.js skips the prior and its T1w-to-MNI affine with this backend;
+//     (ANTs' first stage), using greedy's default SVF smoothing sigmas rather than ANTs' SyN
+//     parameters. ANTs' 10-iteration second stage, masked by the prior, has no counterpart, so
+//     pipeline.js skips the prior and its T1w-to-MNI affine with this backend;
 //   - MultiLabel resampling of the binary masks is nearest neighbour, BSpline is cubic;
 //   - the Laplacian is a sampled Gaussian second derivative (ITK's is recursive), so the two
 //     differ slightly near edges.
@@ -44,8 +45,43 @@ const IDENTITY = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
 const LPS = [-1, -1, 1];
 const INTERPOLATION = { Linear: 'linear', MultiLabel: 'nearest', BSpline: 'bspline 3' };
 
-/** greedy's WebAssembly reads uncompressed NIfTI only. */
-const plain = async (bytes) => (bytes instanceof Uint8Array && isGzip(bytes) ? new Uint8Array(await gunzip(bytes)) : bytes);
+/**
+ * Makes greedy-rs decode the same affine that readImage (@neurodesk/webapp-components/file-io)
+ * uses: when a header carries both a coded qform and an orthonormal coded sform that disagree,
+ * ITK/greedy prefers the qform while readImage (and pipeline.js) uses the sform. Zeroing
+ * qform_code and syncing pixdim[1..3] to the sform column norms on the uncompressed copy keeps
+ * initialization, registration, resampling and field conversion in one coordinate frame.
+ */
+export function alignHeaderToSform(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 348) return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const little = view.getInt32(0, true) === 348 ? true : view.getInt32(0, false) === 348 ? false : null;
+  if (little === null) return bytes;
+  const qformCode = view.getInt16(252, little);
+  const sformCode = view.getInt16(254, little);
+  if (!(sformCode > 0)) return bytes;
+  const s = [0, 1, 2].map((r) => [0, 1, 2].map((c) => view.getFloat32(280 + 16 * r + 4 * c, little)));
+  const sizes = [0, 1, 2].map((c) => Math.hypot(s[0][c], s[1][c], s[2][c]));
+  if (sizes.some((n) => !Number.isFinite(n) || n <= 0)) return bytes;
+  const u = [0, 1, 2].map((r) => [0, 1, 2].map((c) => s[r][c] / sizes[c]));
+  // Match exes/greedy/core/src/nifti.rs's 1e-4 orthonormality check before dropping qform.
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const dot = u[i][0] * u[j][0] + u[i][1] * u[j][1] + u[i][2] * u[j][2];
+      if (Math.abs(dot - (i === j ? 1 : 0)) > 1e-4) return bytes;
+    }
+  }
+  const spacingDiffers = [0, 1, 2].some((c) => Math.abs(Math.abs(view.getFloat32(80 + 4 * c, little)) - sizes[c]) > 1e-6);
+  if (!(qformCode > 0) && !spacingDiffers) return bytes;
+  const out = bytes.slice();
+  const outView = new DataView(out.buffer);
+  outView.setInt16(252, 0, little);
+  for (let c = 0; c < 3; c++) outView.setFloat32(80 + 4 * c, sizes[c], little);
+  return out;
+}
+
+/** greedy's WebAssembly reads uncompressed NIfTI only, in the sform frame readImage uses. */
+const plain = async (bytes) => alignHeaderToSform(bytes instanceof Uint8Array && isGzip(bytes) ? new Uint8Array(await gunzip(bytes)) : bytes);
 
 /** `args` with every image (fixed, moving, masks, channels' images) uncompressed. */
 async function uncompressed(args) {
@@ -187,11 +223,11 @@ export function greedyBackend(call, { signal } = {}) {
     usesPrior: false,
     /** The prior's ITK .mat in this backend's form. */
     fromItk: (bytes) => matToGreedyMatrix(bytes),
-    /** A rigid then an affine NMI registration; masks (if any) only in the affine stage, as in ANTs. */
+    /** A rigid then an affine NMI registration; fixed mask in both stages and moving mask in the affine stage, as in ANTs. */
     async affine({ fixed, moving, fixedMask = null, movingMask = null }) {
       const initial = await centreOfMassMatrix(fixed, moving);
       const channels = [{ weight: 1, fixed, moving }];
-      const rigid = await run('multichannelAffine', { channels, dof: 6, metric: GREEDY_SETTINGS.affineMetric, iterations: GREEDY_SETTINGS.rigidIterations, initial });
+      const rigid = await run('multichannelAffine', { channels, dof: 6, fixedMask, metric: GREEDY_SETTINGS.affineMetric, iterations: GREEDY_SETTINGS.rigidIterations, initial });
       return run('multichannelAffine', { channels, dof: 12, fixedMask, movingMask, metric: GREEDY_SETTINGS.affineMetric, iterations: GREEDY_SETTINGS.affineIterations, initial: rigid });
     },
     /**
