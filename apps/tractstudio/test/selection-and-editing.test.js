@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LASSO_MODE, REVIEW_STATE } from "../src/config.js";
-import { createTractogram, summarizeReviewStates } from "../src/tractogram/model.js";
+import {
+  computeVisibilityMask,
+  createTractogram,
+  getSelectedIndices,
+  getSubsetIndices,
+  getUnselectedVisibleIndices,
+  invertSelectionMask,
+  summarizeReviewStates,
+} from "../src/tractogram/model.js";
+import { cropTrxToSlab } from "../src/geometry/slab.js";
+import { computeVolumeAlphaTransfer } from "../src/viewer/niivue-bridge.js";
 import {
   analyticalLinearField,
   generateSyntheticNifti,
@@ -301,4 +311,126 @@ test("Trilinear scalar sampling reproduces an analytical linear field on an obli
 
   const csv = formatAlongTractCsv(sampled.profile, sampled.profile);
   assert.ok(csv.startsWith("node,position_fraction,orig_mean"));
+});
+
+test("cropTrxToSlab clips crossing segments exactly without mutating source geometry", () => {
+  // Streamline 0: crosses slab z in [-5, 5] linearly from (0,0,-20) to (20,10,20)
+  // Streamline 1: completely outside slab (z = 30..40)
+  // Streamline 2: dips into slab twice (U-shape crossing z in [-5, 5] on both legs)
+  const vertices = new Float32Array([
+    0, 0, -20, 20, 10, 20,
+    0, 0, 30, 10, 0, 40,
+    -10, 0, -10, -10, 0, 10, 10, 0, 10, 10, 0, -10,
+  ]);
+  const snapshot = Float32Array.from(vertices);
+  const offsets = new Uint32Array([0, 2, 4, 8]);
+  const trx = {
+    vertices,
+    offsets,
+    dpv: { fa: new Float32Array([0, 1, 0.5, 0.5, 0, 1, 1, 0]) },
+    dps: { weight: new Float32Array([2.5, 9.0, 1.25]) },
+    groups: {
+      bundleA: Uint32Array.from([0, 1]),
+      bundleB: Uint32Array.from([2]),
+    },
+  };
+
+  const cropped = cropTrxToSlab(trx, { axis: 2, centerMm: 0, thicknessMm: 10 });
+  // Source vertices must remain completely unchanged.
+  assert.deepEqual(Array.from(vertices), Array.from(snapshot));
+
+  // Expect 3 clipped pieces: 1 from streamline 0, 0 from streamline 1, 2 from streamline 2.
+  assert.equal(cropped.offsets.length - 1, 3);
+  assert.deepEqual(Array.from(cropped.sourceStreamlineMap), [0, 2, 2]);
+  assert.deepEqual(Array.from(cropped.groups.bundleA), [0]);
+  assert.deepEqual(Array.from(cropped.groups.bundleB), [1, 2]);
+  assert.deepEqual(Array.from(cropped.dps.weight), [2.5, 1.25, 1.25]);
+
+  // Verify exact boundary plane intersection for streamline 0: t0 = 0.375, t1 = 0.625.
+  const s0Start = cropped.offsets[0];
+  assert.ok(Math.abs(cropped.vertices[s0Start * 3] - 7.5) < 1e-5);
+  assert.ok(Math.abs(cropped.vertices[s0Start * 3 + 1] - 3.75) < 1e-5);
+  assert.ok(Math.abs(cropped.vertices[s0Start * 3 + 2] - -5) < 1e-5);
+  assert.ok(Math.abs(cropped.vertices[(s0Start + 1) * 3] - 12.5) < 1e-5);
+  assert.ok(Math.abs(cropped.vertices[(s0Start + 1) * 3 + 1] - 6.25) < 1e-5);
+  assert.ok(Math.abs(cropped.vertices[(s0Start + 1) * 3 + 2] - 5) < 1e-5);
+  assert.ok(Math.abs(cropped.dpv.fa[s0Start] - 0.375) < 1e-5);
+  assert.ok(Math.abs(cropped.dpv.fa[s0Start + 1] - 0.625) < 1e-5);
+});
+
+test("Invert selection and Keep-only isolate selected visible streamlines reversibly", () => {
+  const { tract } = makeSyntheticTract();
+  const n = tract.streamlineCount;
+  const history = new EditHistory({
+    sourceId: tract.id,
+    sourceName: tract.name,
+    sourceFormat: tract.format,
+    sourceSha256: tract.sha256,
+    streamlineCount: n,
+  });
+
+  // Pre-reject streamline 5 so it is hidden when showRejected=false.
+  history.applyClassification(tract, [5], REVIEW_STATE.REJECTED, { operation: "pre-reject" });
+  const visMask = computeVisibilityMask(tract, { showRejected: false, showUncertain: true });
+
+  // Select [0, 1, 2], invert selection across visible streamlines, then reject inverted set.
+  tract.selection[0] = 1;
+  tract.selection[1] = 1;
+  tract.selection[2] = 1;
+  const invertedCount = invertSelectionMask(tract, visMask);
+  assert.equal(invertedCount, n - 4); // n total - 1 hidden rejected - 3 originally selected
+  assert.equal(tract.selection[0], 0);
+  assert.equal(tract.selection[1], 0);
+  assert.equal(tract.selection[2], 0);
+  assert.equal(tract.selection[5], 0, "Hidden rejected streamline must stay unselected on invert");
+  assert.equal(tract.selection[3], 1);
+
+  const invertedIds = getSelectedIndices(tract);
+  history.applyClassification(tract, invertedIds, REVIEW_STATE.REJECTED, { operation: "reject-inverted" });
+  assert.deepEqual(Array.from(getSubsetIndices(tract, "retained")), [0, 1, 2]);
+
+  // Undo restores everything except pre-rejected #5, then test one-shot Keep-only helper.
+  history.undo(tract);
+  assert.equal(summarizeReviewStates(tract).retained, n - 1);
+
+  tract.selection.fill(0);
+  tract.selection[0] = 1;
+  tract.selection[2] = 1;
+  const toReject = getUnselectedVisibleIndices(tract, visMask);
+  assert.equal(toReject.length, n - 3);
+  assert.ok(!toReject.includes(0) && !toReject.includes(2) && !toReject.includes(5));
+  history.applyClassification(tract, toReject, REVIEW_STATE.REJECTED, { operation: "keep-only-selected" });
+  assert.deepEqual(Array.from(getSubsetIndices(tract, "retained")), [0, 2]);
+
+  history.undo(tract);
+  assert.equal(summarizeReviewStates(tract).retained, n - 1);
+});
+
+test("computeVolumeAlphaTransfer scales per-voxel LUT alpha smoothly in Volume mode while keeping 2D slices bright", () => {
+  const full = computeVolumeAlphaTransfer(1.0, "composite");
+  assert.equal(full.maxLutAlpha, 128);
+  assert.equal(full.volumeOpacity, 1.0);
+  assert.equal(full.meshXRay, 0);
+
+  const mid = computeVolumeAlphaTransfer(0.35, "composite");
+  assert.ok(mid.maxLutAlpha >= 3 && mid.maxLutAlpha <= 10, `Expected deep volumetric alpha 3..10, got ${mid.maxLutAlpha}`);
+  assert.equal(mid.volumeOpacity, 1.0, "2D slices stay full brightness while 3D volume penetrates inside");
+  assert.ok(mid.meshXRay > 0.5 && mid.meshXRay < 0.8);
+
+  const deep = computeVolumeAlphaTransfer(0.2, "composite");
+  assert.equal(deep.maxLutAlpha, 3);
+  assert.equal(deep.volumeOpacity, 1.0);
+
+  const ghost = computeVolumeAlphaTransfer(0.1, "composite");
+  assert.equal(ghost.maxLutAlpha, 3);
+  assert.ok(Math.abs(ghost.volumeOpacity - 0.5) < 1e-6);
+
+  const hidden = computeVolumeAlphaTransfer(0, "composite");
+  assert.equal(hidden.volumeOpacity, 0);
+  assert.equal(hidden.meshXRay, 0);
+
+  const slices = computeVolumeAlphaTransfer(0.4, "slices");
+  assert.equal(slices.maxLutAlpha, 128);
+  assert.ok(Math.abs(slices.volumeOpacity - 0.4) < 1e-6);
+  assert.ok(Math.abs(slices.meshXRay - 0.6) < 1e-6);
 });

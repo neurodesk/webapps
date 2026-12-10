@@ -44,6 +44,60 @@ test("interactive editing workflow: pick, brush, lasso, reject, undo/redo, resto
   const origCount = await page.evaluate(() => window.__tractstudio.getState().tractogram.streamlineCount);
   expect(origCount).toBe(72); // 24 + 24 + 20 + 4 anomalies
 
+  // Verify MRI + tractogram defaults to 3D + Slices Hero layout,
+  // and exercise volume alpha translucency, camera presets, render style, and display-only crop-to-slab.
+  await expect(
+    page.locator(".nd-viewer-toolbar").getByRole("button", { name: "3D + Slices", exact: true }),
+  ).toHaveClass(/active/);
+  const heroState = await page.evaluate(() => ({
+    layout: window.__tractstudio.bridge.displayOpts.layout,
+    heroFraction: window.__tractstudio.bridge.viewer.heroFraction,
+  }));
+  expect(heroState.layout).toBe("hero3d");
+  expect(heroState.heroFraction).toBeGreaterThan(0.5);
+
+  // Exercise Volume alpha scale + 3D Volume mode (per-voxel LUT alpha penetration + crisp 2D slices).
+  await page.locator("#volumeRender3D").selectOption("composite");
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        alpha: window.__tractstudio.bridge.displayOpts.volumeOpacity,
+        meshXRay: window.__tractstudio.bridge.viewer.meshXRay,
+        colormap: window.__tractstudio.bridge.viewer.volumes[0]?.colormap,
+        volOpacity: window.__tractstudio.bridge.viewer.volumes[0]?.opacity,
+      })),
+    )
+    .toMatchObject({ alpha: 0.35, colormap: "ts_vol_alpha", volOpacity: 1 });
+  expect(await page.evaluate(() => window.__tractstudio.bridge.viewer.meshXRay)).toBeGreaterThan(0.5);
+
+  await page.locator("#volumeOpacity").fill("0.2");
+  await page.locator("#volumeOpacity").dispatchEvent("input");
+  await expect
+    .poll(() => page.evaluate(() => window.__tractstudio.bridge.displayOpts.volumeOpacity))
+    .toBeCloseTo(0.2, 2);
+
+  await page.locator("#volumeRender3D").selectOption("slices");
+  await page.locator("#volumeOpacity").fill("1");
+  await page.locator("#volumeOpacity").dispatchEvent("input");
+  await expect
+    .poll(() => page.evaluate(() => window.__tractstudio.bridge.viewer.volumes[0]?.colormap))
+    .toBe("gray");
+
+  await page.locator('button[data-camera="A"]').click();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => Math.round(window.__tractstudio.bridge.viewer.azimuth))).toBe(180);
+  await page.locator("#renderStyle").selectOption("lines");
+  expect(await page.evaluate(() => window.__tractstudio.bridge.viewer.meshes[0].shaderType)).toBe("flat");
+  await page.locator("#renderStyle").selectOption("tubes");
+  await page.locator("#slabSettings summary").click();
+  await page.locator("#slabEnabled").check();
+  await page.locator("#slabThickness").fill("20");
+  await page.locator("#slabThickness").dispatchEvent("change");
+  // Slab crop must be display-only: source streamlineCount stays 72.
+  expect(await page.evaluate(() => window.__tractstudio.getState().tractogram.streamlineCount)).toBe(72);
+  await page.locator("#slabEnabled").uncheck();
+  await page.locator("#resetCameraBtn").click();
+
   // Switch to 3D render view so render tile covers the canvas for interactive picking, brush, and lasso.
   await page.locator(".nd-viewer-toolbar").getByRole("button", { name: "3D", exact: true }).click();
   await page.waitForTimeout(300);
@@ -86,6 +140,22 @@ test("interactive editing workflow: pick, brush, lasso, reject, undo/redo, resto
 
   // Restore all rejected streamlines.
   await page.locator("#restoreAllBtn").click();
+  await expect(page.locator("#reviewSummary")).toContainText(`Retained ${origCount}/${origCount}`);
+
+  // 2b. Select -> Invert -> Reject (keep only originally selected), plus 1-click Keep only + Undo.
+  await page.evaluate(() => window.__tractstudio.applySelectionUpdate([0, 1, 2], "replace"));
+  await expect(page.locator("#reviewSummary")).toContainText("Selected 3");
+  await page.locator("#quickInvertBtn").click();
+  await expect(page.locator("#reviewSummary")).toContainText(`Selected ${origCount - 3}`);
+  await page.locator("#quickRejectBtn").click();
+  await expect(page.locator("#reviewSummary")).toContainText(`Retained 3/${origCount} · Selected 0`);
+  await page.locator("#quickUndoBtn").click();
+  await expect(page.locator("#reviewSummary")).toContainText(`Retained ${origCount}/${origCount}`);
+
+  await page.evaluate(() => window.__tractstudio.applySelectionUpdate([0, 1, 2, 3], "replace"));
+  await page.locator("#quickKeepOnlyBtn").click();
+  await expect(page.locator("#reviewSummary")).toContainText(`Retained 4/${origCount} · Selected 0`);
+  await page.locator("#quickUndoBtn").click();
   await expect(page.locator("#reviewSummary")).toContainText(`Retained ${origCount}/${origCount}`);
 
   // 3. Spherical brush drag across the canvas center in brush mode.
