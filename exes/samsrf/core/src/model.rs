@@ -40,12 +40,27 @@ pub enum HrfSpec {
     VertexWiseFile(String),
 }
 
-/// Fine-fit algorithm choice. SamSrf uses Nelder-Mead unless `Hooke_Jeeves_Steps` is set.
+/// Fine-fit algorithm choice. SamSrf uses Nelder-Mead unless `Hooke_Jeeves_Steps` or
+/// `Fine_Fit_Optimizer` is set.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FineFit {
     NelderMead { tolerance: Option<f64> },
     HookeJeeves { steps: Vec<f64> },
+    Bobyqa,
+    BoundedLm,
+}
+
+impl FineFit {
+    /// Canonical lowercase algorithm token matching `Fine_Fit_Optimizer` and provenance.
+    pub fn name(&self) -> &'static str {
+        match self {
+            FineFit::NelderMead { .. } => "nelder-mead",
+            FineFit::HookeJeeves { .. } => "hooke-jeeves",
+            FineFit::Bobyqa => "bobyqa",
+            FineFit::BoundedLm => "bounded-lm",
+        }
+    }
 }
 
 /// `samsrf_fit_prf` model with defaults applied.
@@ -316,15 +331,81 @@ impl Fields {
     }
 
     fn fine_fit(&self) -> Result<FineFit> {
-        if self.has("Hooke_Jeeves_Steps") {
-            let steps = self.vector("Hooke_Jeeves_Steps", "")?;
-            return Ok(FineFit::HookeJeeves { steps });
-        }
-        let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
-            Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+        let explicit = match self.0.get("Fine_Fit_Optimizer") {
             None => None,
+            Some(Value::String(text)) => {
+                let trimmed = text.trim();
+                match trimmed {
+                    "nelder-mead" | "hooke-jeeves" | "bobyqa" | "bounded-lm" => Some(trimmed),
+                    other => {
+                        return Err(Error::Model(format!(
+                            "`Fine_Fit_Optimizer` must be 'nelder-mead', 'hooke-jeeves', 'bobyqa' or 'bounded-lm', got {other:?}"
+                        )));
+                    }
+                }
+            }
+            Some(_) => {
+                return Err(Error::Model(
+                    "`Fine_Fit_Optimizer` must be 'nelder-mead', 'hooke-jeeves', 'bobyqa' or 'bounded-lm'".into(),
+                ));
+            }
         };
-        Ok(FineFit::NelderMead { tolerance })
+        let has_hj = self.has("Hooke_Jeeves_Steps");
+        let has_nm_tol = self.0.contains_key("Nelder_Mead_Tolerance");
+        match explicit {
+            None => {
+                if has_hj {
+                    let steps = self.vector("Hooke_Jeeves_Steps", "")?;
+                    return Ok(FineFit::HookeJeeves { steps });
+                }
+                let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
+                    Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+                    None => None,
+                };
+                Ok(FineFit::NelderMead { tolerance })
+            }
+            Some("nelder-mead") => {
+                if has_hj {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'nelder-mead' but `Hooke_Jeeves_Steps` is also set; remove `Hooke_Jeeves_Steps`.".into(),
+                    ));
+                }
+                let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
+                    Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+                    None => None,
+                };
+                Ok(FineFit::NelderMead { tolerance })
+            }
+            Some("hooke-jeeves") => {
+                if !has_hj {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'hooke-jeeves' but `Hooke_Jeeves_Steps` is missing.".into(),
+                    ));
+                }
+                if has_nm_tol {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'hooke-jeeves' but `Nelder_Mead_Tolerance` is also set; remove `Nelder_Mead_Tolerance`.".into(),
+                    ));
+                }
+                let steps = self.vector("Hooke_Jeeves_Steps", "")?;
+                Ok(FineFit::HookeJeeves { steps })
+            }
+            Some("bobyqa") | Some("bounded-lm") => {
+                let name = explicit.unwrap();
+                if has_hj {
+                    return Err(Error::Model(format!(
+                        "`Fine_Fit_Optimizer` is '{name}' but `Hooke_Jeeves_Steps` is also set; remove `Hooke_Jeeves_Steps`."
+                    )));
+                }
+                if has_nm_tol {
+                    return Err(Error::Model(format!(
+                        "`Fine_Fit_Optimizer` is '{name}' but `Nelder_Mead_Tolerance` is also set; remove `Nelder_Mead_Tolerance`."
+                    )));
+                }
+                Ok(if name == "bobyqa" { FineFit::Bobyqa } else { FineFit::BoundedLm })
+            }
+            Some(_) => unreachable!(),
+        }
     }
 
     fn prf(&self) -> Result<PrfModel> {
@@ -384,10 +465,45 @@ impl Fields {
             return Err(Error::Model("Mismatch between number of parameter names & only-positive flags!".into()));
         }
         let fine_fit = self.fine_fit()?;
-        if let FineFit::HookeJeeves { steps } = &fine_fit {
-            if param_names.len() != steps.len() {
-                return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        match &fine_fit {
+            FineFit::HookeJeeves { steps } => {
+                if steps.iter().any(|s| !s.is_finite() || *s < 0.0) {
+                    return Err(Error::Model("`Hooke_Jeeves_Steps` values must be finite and non-negative!".into()));
+                }
+                let mut extra_names: Vec<&str> = Vec::new();
+                if compressive_nonlinearity {
+                    extra_names.push("Exponent");
+                }
+                if matches!(hrf, HrfSpec::Fit) {
+                    extra_names.extend_from_slice(&["RLat", "ULat", "RDisp", "UDisp", "AmpRat"]);
+                }
+                let base_len = param_names.len();
+                let full_len = base_len + extra_names.len();
+                if extra_names.is_empty() {
+                    if steps.len() != base_len {
+                        return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+                    }
+                } else if steps.len() != base_len && steps.len() != full_len {
+                    let mut ordered: Vec<&str> = param_names.iter().map(String::as_str).collect();
+                    ordered.extend(extra_names);
+                    return Err(Error::Model(format!(
+                        "Mismatch between number of parameter names & Hooke-Jeeves step sizes: got {}, expected {} (base) or {} ({}).",
+                        steps.len(),
+                        base_len,
+                        full_len,
+                        ordered.join(", ")
+                    )));
+                }
             }
+            FineFit::Bobyqa | FineFit::BoundedLm => {
+                if compressive_nonlinearity && css_convention == crate::css::Convention::Samsrf {
+                    return Err(Error::Model(format!(
+                        "Fine_Fit_Optimizer '{}' does not support Css_Convention='samsrf' (complex CSS); use 'nonnegative' CSS or Nelder-Mead/Hooke-Jeeves.",
+                        fine_fit.name()
+                    )));
+                }
+            }
+            FineFit::NelderMead { .. } => {}
         }
         Ok(PrfModel {
             name,
@@ -455,10 +571,16 @@ impl Fields {
         let save_rmaps = self.flag_or("Save_Rmaps", false)?;
         let micro_probing = self.number_or("Micro_Probing", 0.0)?;
         let fine_fit = self.fine_fit()?;
-        if let FineFit::HookeJeeves { steps } = &fine_fit {
-            if prf_function.is_some() && param_names.len() != steps.len() {
-                return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        match &fine_fit {
+            FineFit::HookeJeeves { steps } => {
+                if prf_function.is_some() && param_names.len() != steps.len() {
+                    return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+                }
             }
+            FineFit::Bobyqa | FineFit::BoundedLm => {
+                return Err(Error::NotImplemented("Fine_Fit_Optimizer 'bobyqa'/'bounded-lm' is supported for forward pRF fits only"));
+            }
+            FineFit::NelderMead { .. } => {}
         }
         let data_precision = self.precision()?;
         Ok(RevCorPrfModel {
@@ -503,6 +625,9 @@ impl Fields {
             return Err(Error::Model(format!("`Fit_pRF` must be 1, 0 or -1, got {fit_prf_flag}")));
         };
         let fine_fit = self.fine_fit()?;
+        if matches!(fine_fit, FineFit::Bobyqa | FineFit::BoundedLm) {
+            return Err(Error::NotImplemented("Fine_Fit_Optimizer 'bobyqa'/'bounded-lm' is supported for forward pRF fits only"));
+        }
         let data_precision = self.precision()?;
         if data_precision == Precision::Single && fit_prf == CfParameterEstimate::Gaussian {
             // Recorded AMD raw-input fits agree, but remaining reader and exp

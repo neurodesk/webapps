@@ -354,6 +354,14 @@ impl Job {
         &self.model_name
     }
 
+    /// Machine-readable fine-fit provenance for forward pRF jobs, or `None` for reverse correlation.
+    pub fn fine_fit_provenance(&self) -> Option<serde_json::Value> {
+        match &self.analysis {
+            Analysis::Prf(prepared) => Some(prepared.fine_fit_plan.provenance()),
+            Analysis::RevCorPrf(_) | Analysis::RevCorCf(_) => None,
+        }
+    }
+
     fn course(&self, position: usize) -> &[f64] {
         self.data.course(self.kept_position[self.mver[position] as usize] as usize)
     }

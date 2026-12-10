@@ -230,19 +230,65 @@ export function changeScalingFactor(model, scalingFactor, presetId = null) {
 // Oriented and summed-normalisation models list fewer Hooke-Jeeves steps than parameters in
 // SamSrf's Models/*.m, which SamSrf rejects; they fall back to 0.01 per parameter here.
 
-/** The forward-model fine-fit algorithm: Hooke-Jeeves when the model names step sizes. */
+export const FINE_FIT_OPTIMIZERS = Object.freeze(["nelder-mead", "hooke-jeeves", "bobyqa", "bounded-lm"]);
+
+/** The forward-model fine-fit algorithm: explicit Fine_Fit_Optimizer, else Hooke-Jeeves when step sizes are set. */
 export function fineFit(model) {
-  return Array.isArray(model.Hooke_Jeeves_Steps) ? "hooke-jeeves" : "nelder-mead";
+  if (typeof model?.Fine_Fit_Optimizer === "string" && FINE_FIT_OPTIMIZERS.includes(model.Fine_Fit_Optimizer)) {
+    return model.Fine_Fit_Optimizer;
+  }
+  return Array.isArray(model?.Hooke_Jeeves_Steps) ? "hooke-jeeves" : "nelder-mead";
 }
 
 export function setFineFit(model, algorithm, preset) {
   const next = { ...model };
   if (algorithm === "hooke-jeeves") {
-    next.Hooke_Jeeves_Steps = preset?.hookeJeeves ?? new Array(model.Param_Names?.length ?? 0).fill(0.01);
+    delete next.Fine_Fit_Optimizer;
+    delete next.Nelder_Mead_Tolerance;
+    if (!Array.isArray(next.Hooke_Jeeves_Steps) || next.Hooke_Jeeves_Steps.length === 0) {
+      next.Hooke_Jeeves_Steps = preset?.hookeJeeves ?? new Array(model.Param_Names?.length ?? 0).fill(0.01);
+    }
+  } else if (algorithm === "bobyqa" || algorithm === "bounded-lm") {
+    next.Fine_Fit_Optimizer = algorithm;
+    delete next.Hooke_Jeeves_Steps;
+    delete next.Nelder_Mead_Tolerance;
   } else {
+    delete next.Fine_Fit_Optimizer;
     delete next.Hooke_Jeeves_Steps;
   }
   return next;
+}
+
+/**
+ * Keeps Hooke_Jeeves_Steps valid when HRF or CSS changes alter the extra fine-fit dimensions
+ * (e.g. switching Hrf off "Inf" after specifying an explicit full-length step vector).
+ */
+export function reconcileHookeJeevesSteps(model) {
+  if (!Array.isArray(model?.Hooke_Jeeves_Steps) || !Array.isArray(model?.Param_Names)) return model;
+  const baseLen = model.Param_Names.length;
+  const extraLen = (model.Compressive_Nonlinearity ? 1 : 0) + (isFitHrf(model.Hrf) ? 5 : 0);
+  const fullLen = baseLen + extraLen;
+  if (model.Hooke_Jeeves_Steps.length === baseLen || (extraLen > 0 && model.Hooke_Jeeves_Steps.length === fullLen)) {
+    return model;
+  }
+  if (model.Hooke_Jeeves_Steps.length > baseLen) {
+    return { ...model, Hooke_Jeeves_Steps: model.Hooke_Jeeves_Steps.slice(0, baseLen) };
+  }
+  return model;
+}
+
+/**
+ * Returns the refusal message when a fine-fit optimizer is unsupported for this analysis/model,
+ * or `null` when supported.
+ */
+export function fineFitUnsupportedReason(model, analysis, algorithm = fineFit(model)) {
+  if (analysis !== "prf" && (algorithm === "bobyqa" || algorithm === "bounded-lm")) {
+    return `Fine_Fit_Optimizer '${algorithm}' is only supported for forward pRF fits.`;
+  }
+  if (analysis === "prf" && Boolean(model?.Compressive_Nonlinearity) && model?.Css_Convention === "samsrf" && (algorithm === "bobyqa" || algorithm === "bounded-lm")) {
+    return `Fine_Fit_Optimizer '${algorithm}' does not support Css_Convention='samsrf' (complex CSS); use 'nonnegative' CSS or Nelder-Mead/Hooke-Jeeves.`;
+  }
+  return null;
 }
 
 /** Name the input files in the model the way SamSrf's JSON does (file stems, no extension). */
@@ -279,6 +325,17 @@ export function singleUnsupportedReason(model, analysis) {
 export function applyMatlabFitSettings(model, analysis, { volumetric = false } = {}) {
   const refusal = singleUnsupportedReason(model, analysis);
   if (refusal) return { model, changed: false, notes: [], error: refusal };
+  if (analysis === "prf" && model.Compressive_Nonlinearity) {
+    const activeFineFit = fineFit(model);
+    if (activeFineFit === "bobyqa" || activeFineFit === "bounded-lm") {
+      return {
+        model,
+        changed: false,
+        notes: [],
+        error: `MATLAB complex CSS (Css_Convention='samsrf') is incompatible with Fine_Fit_Optimizer '${activeFineFit}'; switch Fine fit to Nelder-Mead or Hooke-Jeeves first.`,
+      };
+    }
+  }
   const next = { ...model };
   const notes = [];
   let changed = false;
@@ -296,6 +353,9 @@ export function applyMatlabFitSettings(model, analysis, { volumetric = false } =
       changed = true;
     }
     notes.push("Css_Convention=samsrf");
+  }
+  if (analysis === "prf" && fineFit(next) === "hooke-jeeves" && (Boolean(next.Compressive_Nonlinearity) || isFitHrf(next.Hrf))) {
+    notes.push("Hooke-Jeeves with CSS/fitted HRF is a web extension");
   }
   return { model: changed ? next : model, changed, notes, error: null };
 }
@@ -315,6 +375,13 @@ export function parseModel(text, analysis) {
   arithmeticReference(model.Arithmetic_Reference);
   if (model.Data_Precision !== undefined && !["single", "double"].includes(model.Data_Precision)) throw new Error("Data_Precision must be single or double.");
   if (model.Css_Convention !== undefined && !["nonnegative", "samsrf"].includes(model.Css_Convention)) throw new Error("Css_Convention must be nonnegative or samsrf.");
+  if (model.Fine_Fit_Optimizer !== undefined) {
+    if (typeof model.Fine_Fit_Optimizer !== "string" || !FINE_FIT_OPTIMIZERS.includes(model.Fine_Fit_Optimizer)) {
+      throw new Error("Fine_Fit_Optimizer must be 'nelder-mead', 'hooke-jeeves', 'bobyqa' or 'bounded-lm'.");
+    }
+    const optimizerRefusal = fineFitUnsupportedReason(model, analysis, model.Fine_Fit_Optimizer);
+    if (optimizerRefusal) throw new Error(optimizerRefusal);
+  }
   if (model.Data_Precision === "single") {
     const refusal = singleUnsupportedReason(model, analysis);
     if (refusal) throw new Error(refusal);
@@ -323,9 +390,44 @@ export function parseModel(text, analysis) {
     for (const key of ["Prf_Function", "Param_Names", "Scaled_Param", "Only_Positive", "Scaling_Factor", "TR", "Hrf"]) {
       if (!(key in model)) throw new Error(`A forward-model pRF model needs ${key}.`);
     }
+    if (!Array.isArray(model.Param_Names)) throw new Error("Param_Names must be an array.");
     model.Param_Names.forEach((_, index) => {
       if (!Array.isArray(model[`Param${index + 1}`])) throw new Error(`The model needs a Param${index + 1} search grid.`);
     });
+    const hasHj = model.Hooke_Jeeves_Steps !== undefined && model.Hooke_Jeeves_Steps !== null;
+    const hasNmTol = model.Nelder_Mead_Tolerance !== undefined && model.Nelder_Mead_Tolerance !== null;
+    if (model.Fine_Fit_Optimizer === "nelder-mead" && hasHj) {
+      throw new Error("Fine_Fit_Optimizer is 'nelder-mead' but Hooke_Jeeves_Steps is also set; remove Hooke_Jeeves_Steps.");
+    }
+    if (model.Fine_Fit_Optimizer === "hooke-jeeves") {
+      if (!hasHj) throw new Error("Fine_Fit_Optimizer is 'hooke-jeeves' but Hooke_Jeeves_Steps is missing.");
+      if (hasNmTol) throw new Error("Fine_Fit_Optimizer is 'hooke-jeeves' but Nelder_Mead_Tolerance is also set; remove Nelder_Mead_Tolerance.");
+    }
+    if (model.Fine_Fit_Optimizer === "bobyqa" || model.Fine_Fit_Optimizer === "bounded-lm") {
+      if (hasHj) throw new Error(`Fine_Fit_Optimizer is '${model.Fine_Fit_Optimizer}' but Hooke_Jeeves_Steps is also set; remove Hooke_Jeeves_Steps.`);
+      if (hasNmTol) throw new Error(`Fine_Fit_Optimizer is '${model.Fine_Fit_Optimizer}' but Nelder_Mead_Tolerance is also set; remove Nelder_Mead_Tolerance.`);
+    }
+    if (hasHj) {
+      const steps = typeof model.Hooke_Jeeves_Steps === "number" ? [model.Hooke_Jeeves_Steps] : model.Hooke_Jeeves_Steps;
+      if (!Array.isArray(steps) || !steps.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+        throw new Error("Hooke_Jeeves_Steps values must be finite and non-negative.");
+      }
+      const extraNames = [];
+      if (model.Compressive_Nonlinearity) extraNames.push("Exponent");
+      if (isFitHrf(model.Hrf)) extraNames.push("RLat", "ULat", "RDisp", "UDisp", "AmpRat");
+      const baseLen = model.Param_Names.length;
+      const fullLen = baseLen + extraNames.length;
+      if (extraNames.length === 0) {
+        if (steps.length !== baseLen) {
+          throw new Error("Mismatch between number of parameter names & Hooke-Jeeves step sizes!");
+        }
+      } else if (steps.length !== baseLen && steps.length !== fullLen) {
+        const ordered = [...model.Param_Names, ...extraNames];
+        throw new Error(`Mismatch between number of parameter names & Hooke-Jeeves step sizes: got ${steps.length}, expected ${baseLen} (base) or ${fullLen} (${ordered.join(", ")}).`);
+      }
+    }
+    const fineFitRefusal = fineFitUnsupportedReason(model, analysis);
+    if (fineFitRefusal) throw new Error(fineFitRefusal);
   }
   if (analysis === "rc") {
     for (const key of ["Scaling_Factor", "TR", "Hrf"]) {

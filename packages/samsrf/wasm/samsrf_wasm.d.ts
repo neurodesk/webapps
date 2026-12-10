@@ -32,6 +32,7 @@ export class Job {
     run(start: number, end: number, progress?: Function | null): Uint8Array;
     values(): Array<any>;
     readonly arithmeticReference: string;
+    readonly fineFit: any;
     readonly modelName: string;
     readonly outSuffix: string;
     readonly vertexCount: number;
@@ -169,6 +170,7 @@ export interface InitOutput {
     readonly hrfSpmCanonical: (a: number) => [number, number];
     readonly job_analysed: (a: number) => any;
     readonly job_arithmeticReference: (a: number) => [number, number];
+    readonly job_fineFit: (a: number) => any;
     readonly job_merge: (a: number, b: any) => [number, number, number];
     readonly job_modelName: (a: number) => [number, number];
     readonly job_outSuffix: (a: number) => [number, number];

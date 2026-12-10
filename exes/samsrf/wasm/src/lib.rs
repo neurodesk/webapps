@@ -828,6 +828,14 @@ impl Job {
     #[wasm_bindgen(getter, js_name = arithmeticReference)]
     pub fn arithmetic_reference(&self) -> String { self.inner.arithmetic_reference().name().to_string() }
 
+    #[wasm_bindgen(getter, js_name = fineFit)]
+    pub fn fine_fit(&self) -> JsValue {
+        match self.inner.fine_fit_provenance() {
+            Some(value) => js_sys::JSON::parse(&value.to_string()).unwrap_or(JsValue::NULL),
+            None => JsValue::NULL,
+        }
+    }
+
     pub fn run(&self, start: usize, end: usize, progress: Option<js_sys::Function>) -> Result<Vec<u8>> {
         let total = end.saturating_sub(start);
         let partial = self.inner.run(start, end, &mut |done| call_progress(&progress, done, total)).map_err(fail)?;

@@ -55,10 +55,12 @@ import {
   buildModel,
   changeScalingFactor,
   fineFit,
+  fineFitUnsupportedReason,
   hrfModel,
   hrfValue,
   parseModel,
   presetsFor,
+  reconcileHookeJeevesSteps,
   setFineFit,
   singleUnsupportedReason,
   withInputNames,
@@ -1983,11 +1985,28 @@ $("tr").addEventListener("change", () => editModel((current) => ({ ...current, T
 $("scalingFactor").addEventListener("change", () => editModel(current => changeScalingFactor(current, settings().scalingFactor, modelFromPreset ? presetId() : null)));
 $("hrf").addEventListener("change", () => editModel((current) => {
   const chosen = $("hrf").value;
-  if (chosen === "subject") return { ...current, Hrf: subjectHrfName(inputs.subjectHrf.name) };
-  if (chosen === "vertex") return { ...current, Hrf: inputs.vertexHrf ? safeVertexHrfModelName(inputs.vertexHrf.label) : "vertex_hrf" };
-  return { ...current, Hrf: hrfModel(chosen) };
+  let next;
+  if (chosen === "subject") next = { ...current, Hrf: subjectHrfName(inputs.subjectHrf.name) };
+  else if (chosen === "vertex") next = { ...current, Hrf: inputs.vertexHrf ? safeVertexHrfModelName(inputs.vertexHrf.label) : "vertex_hrf" };
+  else next = { ...current, Hrf: hrfModel(chosen) };
+  return reconcileHookeJeevesSteps(next);
 }));
-$("fineFit").addEventListener("change", () => editModel((current) => setFineFit(current, $("fineFit").value, modelFromPreset ? PRESETS[presetId()] : null)));
+$("fineFit").addEventListener("change", () => {
+  const chosen = $("fineFit").value;
+  if (!$("modelJson").checkValidity()) {
+    $("fineFit").value = fineFit(model);
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before changing the fine-fit optimizer.", { error: true });
+    return;
+  }
+  const refusal = fineFitUnsupportedReason(model, analysis(), chosen);
+  if (refusal) {
+    $("fineFit").value = fineFit(model);
+    status(refusal, { error: true });
+    return;
+  }
+  editModel((current) => setFineFit(current, chosen, modelFromPreset ? PRESETS[presetId()] : null));
+});
 $("fineFitThreshold").addEventListener("change", () => editModel((current) => ({ ...current, Fine_Fit_Threshold: Number($("fineFitThreshold").value) })));
 $("coarseOnly").addEventListener("change", () => editModel((current) => {
   const next = { ...current, Coarse_Fit_Only: true };
@@ -2033,7 +2052,22 @@ $("matlabSettingsBtn").addEventListener("click", () => {
   editModel(() => applied.model);
   status(`MATLAB fit settings applied (${applied.notes.join(", ")})`);
 });
-$("cssConvention").addEventListener("change", () => editModel(current => ({ ...current, Css_Convention: $("cssConvention").value })));
+$("cssConvention").addEventListener("change", () => {
+  const chosen = $("cssConvention").value;
+  if (!$("modelJson").checkValidity()) {
+    $("cssConvention").value = model.Css_Convention ?? "nonnegative";
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before changing CSS convention.", { error: true });
+    return;
+  }
+  const refusal = fineFitUnsupportedReason({ ...model, Css_Convention: chosen }, analysis());
+  if (refusal) {
+    $("cssConvention").value = model.Css_Convention ?? "nonnegative";
+    status(refusal, { error: true });
+    return;
+  }
+  editModel((current) => ({ ...current, Css_Convention: chosen }));
+});
 $("modelJson").addEventListener("change", () => {
   try {
     model = parseModel($("modelJson").value, analysis());
@@ -2786,6 +2820,7 @@ async function executeSingleJob({ kind, submittedModel, submittedInputs, normali
     subjectHrf: output.subjectHrf,
     vertexHrf: output.vertexHrf,
     seedFineFit: output.seedFineFit,
+    fineFit: output.fineFit ?? null,
     wallTimeSeconds: seconds,
     space: output.space === "volume" ? "volume" : null,
     volume: output.volume ?? null,

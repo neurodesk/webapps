@@ -368,6 +368,10 @@ export class Job {
     return this.#inner.arithmeticReference;
   }
 
+  get fineFit() {
+    return this.#inner.fineFit ?? null;
+  }
+
   get vertexCount() {
     return this.#inner.vertexCount;
   }
