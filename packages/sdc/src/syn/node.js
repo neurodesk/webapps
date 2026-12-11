@@ -17,9 +17,19 @@ import { correctSusceptibility, PRIOR_FILES } from './pipeline.js';
 import { PRIOR_BASE_URL, PRIOR_NOTICES_SHA256, PRIOR_SHA256 } from './prior.js';
 
 /** Runs one DenoiseImage or N4 call in a new worker thread; an abort terminates it. */
-export function runTool(tool, image, { signal } = {}) {
+export async function runTool(tool, image, { signal } = {}) {
+  return new Uint8Array(await inThread({ tool, image }, tool, signal));
+}
+
+/** Runs one @neurodesk/greedy worker method in a new worker thread; an abort terminates it. */
+export function runGreedy(method, args, { signal } = {}) {
+  return inThread({ tool: 'greedy', method, args }, `greedy ${method}`, signal);
+}
+
+/** Posts `workerData` to a new node-tool-worker.js thread and resolves with its one message. */
+function inThread(workerData, tool, signal) {
   signal?.throwIfAborted();
-  const thread = new Worker(new URL('./node-tool-worker.js', import.meta.url), { workerData: { tool, image } });
+  const thread = new Worker(new URL('./node-tool-worker.js', import.meta.url), { workerData });
   return new Promise((resolvePromise, reject) => {
     let settled = false;
     const settle = (error, value) => {
@@ -30,8 +40,9 @@ export function runTool(tool, image, { signal } = {}) {
     };
     const onAbort = () => settle(signal.reason ?? new DOMException(`${tool} cancelled.`, 'AbortError'));
     signal?.addEventListener('abort', onAbort, { once: true });
-    thread.once('message', (bytes) => settle(null, new Uint8Array(bytes)));
-    thread.once('error', (error) => settle(error));
+    thread.once('message', (value) => settle(null, value));
+    // greedy's WebAssembly throws strings: give them an Error that names the call.
+    thread.once('error', (error) => settle(error instanceof Error ? error : new Error(`${tool}: ${error}`)));
     thread.once('exit', (code) => settle(new Error(`The ${tool} thread stopped (exit ${code}) before it finished.`)));
   });
 }
@@ -50,6 +61,7 @@ export async function nodeRuntime({ workers = 2, spawn = spawnRegistrationThread
     gzip: (bytes) => gzipSync(bytes, { level: 6 }),
     denoise: (image, options) => runTool('denoise', image, options),
     n4: (image, options) => runTool('n4', image, options),
+    greedy: runGreedy,
     async mindgrab(image, { signal } = {}) {
       mindgrab ??= await loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
       const result = await mindgrab.segment(image, { model: 'mindgrab', mask: true, gzipOutput: true, signal });
@@ -103,6 +115,8 @@ export async function checkInstallation() {
   await readHmcRegistrationWasm();
   await readDenoiseWasm();
   await loadFieldFit(await readFile(new URL('../sdc-field-fit.wasm', import.meta.url)));
+  const { loadGreedySingleThread } = await import('@neurodesk/greedy/single');
+  await loadGreedySingleThread();
   const { default: createN4Module } = await import('@neurodesk/n4/module');
   if (typeof createN4Module !== 'function') throw new Error('The N4 module did not load.');
   const mindgrab = await loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
@@ -136,9 +150,9 @@ export async function readPrior(directory) {
  * Corrects one DWI series from files and writes the BIDS derivatives into a new or empty
  * directory. `prior` is a directory holding PRIOR_FILES, or null for "no prior".
  */
-export async function correctFiles({ dwi, bval, bvec, json = null, t1w, epiMask = null, t1wMask = null, prior, output, phaseEncodingDirection, totalReadoutTime, seed, workers, signal, onProgress, runtime } = {}) {
+export async function correctFiles({ dwi, bval, bvec, json = null, t1w, epiMask = null, t1wMask = null, prior, output, phaseEncodingDirection, totalReadoutTime, seed, registration, workers, signal, onProgress, runtime } = {}) {
   if (!dwi || !bval || !bvec || !t1w || !output) throw new Error('A DWI series with its bval and bvec, a T1w and an output directory are required.');
-  if (prior === undefined) throw new Error('Give a prior directory, or prior: null for "no prior".');
+  if (prior === undefined && registration !== 'greedy') throw new Error('Give a prior directory, or prior: null for "no prior".');
   const destination = resolve(output);
   try {
     if ((await readdir(destination)).length) throw new Error(`Output directory ${destination} is not empty.`);
@@ -155,10 +169,11 @@ export async function correctFiles({ dwi, bval, bvec, json = null, t1w, epiMask 
     t1w: await read(t1w),
     epiMask: await read(epiMask),
     t1wMask: await read(t1wMask),
-    prior: prior ? await readPrior(prior) : null,
+    prior: prior && registration !== 'greedy' ? await readPrior(prior) : null,
     phaseEncodingDirection,
     totalReadoutTime,
     seed,
+    registration,
     runtime: runtime ?? (await nodeRuntime({ workers })),
     signal,
     onProgress,

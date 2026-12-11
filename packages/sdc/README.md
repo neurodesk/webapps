@@ -73,7 +73,7 @@ await correctFiles({
 });
 ```
 
-`correctSusceptibility` (`/syn`) takes the same inputs as bytes with a `runtime`. The steps, each checked against the kept outputs of the native reference run:
+`correctSusceptibility` (`/syn`) takes the same inputs as bytes with a `runtime`. Passing `registration: 'greedy'` (default `'ants'`) substitutes `greedy-rs` (`@neurodesk/greedy`) for the ANTs registrations and resampling and a JavaScript Gaussian Laplacian for `ImageMath`, skipping the prior and its T1w-to-MNI affine (roughly 10–15× faster; fields differ from ANTs). The ANTs steps, each checked against the kept outputs of the native reference run:
 
 | Step | Port | Check |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ sdc download-models [--cache-dir DIR]   # the prior files and their notices
 sdc self-check
 ```
 
-The `.bval`, `.bvec` and `.json` beside the series with the same name are used unless `--bval`, `--bvec` or `--json` name others. `--pe-dir` and `--readout` override the sidecar; `--epi-mask` and `--t1w-mask` replace MindGrab; `--no-prior` uses the T1w mask in place of the prior. The prior comes from `--prior-dir`, else `NEURODESK_SDC_MODEL_DIR` (the archive's `models/`), else `~/.cache/neurodesk/sdc/prior-<commit>`, downloaded and checked against `PRIOR_SHA256` unless `--offline` or `NEURODESK_OFFLINE=1`.
+The `.bval`, `.bvec` and `.json` beside the series with the same name are used unless `--bval`, `--bvec` or `--json` name others. `--pe-dir` and `--readout` override the sidecar; `--epi-mask` and `--t1w-mask` replace MindGrab; `--no-prior` uses the T1w mask in place of the prior; `--registration greedy` runs greedy-rs instead of ANTs (roughly 10–15× faster, skipping the prior). The prior comes from `--prior-dir`, else `NEURODESK_SDC_MODEL_DIR` (the archive's `models/`), else `~/.cache/neurodesk/sdc/prior-<commit>`, downloaded and checked against `PRIOR_SHA256` unless `--offline` or `NEURODESK_OFFLINE=1`.
 
 The command line reverses no phase-encoding pair: PyHySCO stays in the web app and in the Rust `exes/sdc` command line.
 

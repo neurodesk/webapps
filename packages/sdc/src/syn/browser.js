@@ -42,10 +42,12 @@ export async function gzip(bytes) {
  * @param {string | URL | Response | ArrayBuffer} options.fieldFit the field-fit module (@neurodesk/sdc/field-fit.wasm)
  * @param {(bytes: Uint8Array, options: { signal?: AbortSignal }) => Promise<Uint8Array>} [options.mindgrab]
  *   the app's MindGrab ('mindgrab' model) brain mask; not needed when the user gives both masks
+ * @param {string | URL} [options.greedyWorker] the bundler's URL of @neurodesk/greedy/worker; needed for
+ *   registration: 'greedy'
  * @param {number} [options.workers] kernel workers at once (default 2)
  * @param {{ module: string, wasm: string }} [options.kernel] kernel URLs when a bundler moved them
  */
-export async function browserRuntime({ registrationWorker, denoiseWorker, n4Worker, n4Kernel, fieldFit, mindgrab, workers = 2, kernel } = {}) {
+export async function browserRuntime({ registrationWorker, denoiseWorker, n4Worker, n4Kernel, greedyWorker, fieldFit, mindgrab, workers = 2, kernel } = {}) {
   if (!registrationWorker || !denoiseWorker || !n4Worker || !n4Kernel) throw new Error('browserRuntime needs the registration, DenoiseImage and N4 worker URLs and the N4 kernel URLs.');
   return {
     spawn: () => new Worker(registrationWorker, { type: 'module' }),
@@ -56,6 +58,8 @@ export async function browserRuntime({ registrationWorker, denoiseWorker, n4Work
     denoise: (image, { signal } = {}) =>
       once(denoiseWorker, { id: 1, image, noiseModel: 'Gaussian', shrinkFactor: 1, patchRadius: 1, searchRadius: 2 }, [], signal, (data) => data.output),
     n4: (image, { signal } = {}) => once(n4Worker, { image, kernel: n4Kernel }, [], signal, (data) => data.output),
+    // One greedy call per worker, so that a cancelled run ends it.
+    greedy: greedyWorker ? (method, args, { signal } = {}) => once(greedyWorker, { id: 1, method, ...args }, [], signal, (data) => data.result) : undefined,
     mindgrab: mindgrab ?? (() => Promise.reject(new Error('Give both brain masks, or a MindGrab runtime.'))),
   };
 }

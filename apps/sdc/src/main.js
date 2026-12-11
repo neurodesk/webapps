@@ -23,6 +23,7 @@ import { PRIOR_FILES, acquisition } from "@neurodesk/sdc/syn";
 import registrationWorker from "@neurodesk/hmc-registration/worker?worker&url";
 import denoiseWorker from "@neurodesk/ants-denoise/worker?worker&url";
 import n4Worker from "@neurodesk/sdc/syn/n4-worker?worker&url";
+import greedyWorker from "@neurodesk/greedy/worker?worker&url";
 import fieldFitUrl from "@neurodesk/sdc/field-fit.wasm?url";
 import priorManifest from "../../../models/sdc.manifest.json";
 import { APP } from "./config.js";
@@ -112,7 +113,8 @@ function setBusy(busy) {
   $("imageInput").disabled = busy;
   $("resultList").inert = busy;
   exampleControl?.setDisabled(busy);
-  for (const id of ["method", "direction", "readout", "prior", "clearMasks"]) $(id).disabled = busy;
+  for (const id of ["method", "direction", "readout", "registration", "clearMasks"]) $(id).disabled = busy;
+  $("prior").disabled = busy || $("registration").value === "greedy";
   for (const field of Object.values(maskFields)) field.disabled = busy || !isSyn();
   $("reference").disabled = busy || !pair;
   $("runButton").disabled = busy || !(isSyn() ? syn : pair);
@@ -325,6 +327,7 @@ function showMethod() {
   $("directionField").hidden = !syn?.missing.direction;
   $("readoutField").hidden = !syn?.missing.readout;
   for (const field of Object.values(maskFields)) field.disabled = Boolean(loading || running) || !synMethod;
+  $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 }
 
 function clearInputs() {
@@ -344,6 +347,9 @@ $("method").addEventListener("change", () => {
     void showVolume(null).catch((error) => status(error.message, true));
   } else showMethod();
   status(isSyn() ? "Drop a DWI series and a T1w" : "Drop files");
+});
+$("registration").addEventListener("change", () => {
+  $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 });
 
 async function loadSynFiles(filesPromise, signal) {
@@ -409,6 +415,7 @@ function runSynWorker(inputs, signal, onProgress) {
     registrationWorker: absolute(registrationWorker),
     denoiseWorker: absolute(denoiseWorker),
     n4Worker: absolute(n4Worker),
+    greedyWorker: absolute(greedyWorker),
     // The module loads n4-bias.wasm beside itself, so the composite site can share one copy.
     n4Kernel: { module: `${base}n4/n4-bias.mjs` },
     fieldFit: absolute(fieldFitUrl),
@@ -471,9 +478,11 @@ async function correctSyn(signal) {
       const { message, fraction } = stageProgress(event);
       progress.setProgress(fraction, `${message}…`);
     };
+    const registration = $("registration").value;
+    const usePrior = registration !== "greedy" && $("prior").value === "atlas";
     status(`Correcting ${syn.dwi.name} with SyN-SDC`);
-    progress.setProgress(0, "Downloading the distortion prior…");
-    const prior = $("prior").value === "atlas" ? await fetchPrior(controller.signal) : null;
+    if (usePrior) progress.setProgress(0, "Downloading the distortion prior…");
+    const prior = usePrior ? await fetchPrior(controller.signal) : null;
     const read = async (file) => (file ? new Uint8Array(await file.arrayBuffer()) : null);
     const result = await runSynWorker({
       dwi: await read(syn.dwi),
@@ -485,8 +494,10 @@ async function correctSyn(signal) {
       epiMask: await read(masks.dwi),
       t1wMask: await read(masks.t1w),
       prior,
+      registration,
       ...options,
     }, controller.signal, onProgress);
+    log.log(`Registration: ${result.provenance.RegistrationBackend === "greedy" ? "greedy" : "ANTs"}`);
     log.log(`SyN-SDC finished in ${((performance.now() - started) / 60000).toFixed(1)} min`);
     if (result.qc.mindgrab.length) log.log(`MindGrab brain masks on ${result.qc.mindgrab.join(", ")}`);
     log.log(`Phase encoding ${result.provenance.PhaseEncodingDirection} (${result.provenance.PhaseEncodingDirectionSource}), total readout time ${result.provenance.TotalReadoutTime} s (${result.provenance.TotalReadoutTimeSource})`);
