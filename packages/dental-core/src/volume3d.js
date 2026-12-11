@@ -1062,6 +1062,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
     let lo = 6.0;
     let hi = useMm;
     const minBox = computeBox(lo);
+    box = minBox;
     if (minBox.bSize <= MAX_ROI_VOXELS) {
       for (let iter = 0; iter < 12; iter++) {
         const mid = (lo + hi) * 0.5;
@@ -1074,8 +1075,6 @@ export function traceTubularCenterline(vol, startVox, endVox, {
         }
       }
       curMarginMm = lo;
-    } else {
-      box = minBox;
     }
   }
   const { x0, x1, y0, y1, z0, z1, bx, by, bz, bSize } = box;

@@ -522,7 +522,7 @@ async function loadFiles(
     );
   } catch (error) {
     if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw error;
+      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
       return;
     }
     progress.stopTimer(true);

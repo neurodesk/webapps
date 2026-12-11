@@ -585,7 +585,8 @@ async function loadFiles(
     );
   } catch (error) {
     if (seq !== loadSeq) {
-      if (rethrowSuperseded || signal?.aborted) throw error;
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      if (signal?.aborted) throw error;
       return;
     }
     progress.stopTimer(true);

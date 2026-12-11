@@ -364,11 +364,13 @@ test("sinus mode flags ostium / nasal-cavity leak on midline crossing or volume 
     seedMm: [8, 0, 6],
   });
   assert.equal(midlineRes.analysis.leakGuard.touchedBoundary, false);
-  assert.equal(midlineRes.analysis.leakGuard.ostiumLeakSuspected, true);
-  assert.equal(midlineRes.analysis.leakGuard.passed, false);
+  // Midline crossing is an informational heuristic notice (scanner X=0 may not be patient midline)
+  // so it emits a warning without failing the enclosed-cavity leak guard.
+  assert.equal(midlineRes.analysis.leakGuard.ostiumLeakSuspected, false);
+  assert.equal(midlineRes.analysis.leakGuard.passed, true);
   assert.ok(
-    midlineRes.analysis.warnings.some((w) => /ostium|nasal-cavity/i.test(w) && /midline/i.test(w)),
-    `Expected midline ostium leak warning, got: ${JSON.stringify(midlineRes.analysis.warnings)}`,
+    midlineRes.analysis.warnings.some((w) => /heuristic notice/i.test(w) && /midline/i.test(w)),
+    `Expected midline heuristic notice, got: ${JSON.stringify(midlineRes.analysis.warnings)}`,
   );
 
   // Case 2: unilateral cavity exceeding 35 cm³ (40 x 34 x 30 mm = 40.8 cm³ at 2 mm voxels)
