@@ -1,6 +1,7 @@
 // Pure Node unit tests for Bone Level math, oracles, edge cases, notation, and exports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { calibrationFromDicomMeta, uncalibrated } from "@neurodesk/dental-core/calibration";
 import { generatePeriapicalBonePhantom } from "@neurodesk/dental-core/phantoms";
 import {
   BoneLevelValidationError,
@@ -9,6 +10,7 @@ import {
   classifyRblBand,
   extractPhantomPreset,
   measureSite,
+  resolveCalibration,
 } from "../src/core/boneLevel.js";
 import { boneLevelCsv, boneLevelProvenance } from "../src/outputs.js";
 
@@ -184,12 +186,21 @@ test("rotated root axis projection and angular bony defect angle match exact tri
   });
 
   const m = result.sites.mesial;
+  assert.equal(m.status, "complete");
+  assert.equal(result.sites.distal.status, "incomplete");
   assert.ok(Math.abs(m.rootLengthPx - 100) < 1e-6);
   assert.ok(Math.abs(m.projectedCejToCrestPx - 30) < 1e-6);
+  assert.ok(Math.abs(m.directCejToCrestPx - Math.hypot(30, 20)) < 1e-6);
+  assert.ok(Math.abs(m.cejToCrestMm - 3.0) < 1e-6);
+  assert.ok(Math.abs(m.directCejToCrestMm - Math.hypot(30, 20) / 10) < 1e-6);
   assert.ok(Math.abs(m.perpendicularOffsetPx - 20) < 1e-6);
   assert.ok(Math.abs(m.scheiPercent - 30.0) < 1e-6);
   assert.ok(Math.abs(m.angularDefect.angleDeg - 45.0) < 1e-6);
   assert.ok(Math.abs(m.angularDefect.intrabonyDepthMm - 2.0) < 1e-6);
+
+  const csv = boneLevelCsv(result);
+  assert.match(csv, /cej_to_crest_projected,3,mm,30,,Projected CEJ–crest \(root axis\)/);
+  assert.match(csv, /cej_to_crest_direct_euclidean,3\.61,mm,36\.06,,Direct CEJ–crest \(Euclidean\)/);
 });
 
 test("tooth notation display converts canonical FDI 46 to Universal 30 and Palmer LR6", () => {
@@ -246,4 +257,95 @@ test("CSV and JSON provenance serialize all metrics and non-diagnostic disclaime
   assert.equal(prov.results.tooth.palmer, "LR6");
   assert.equal(prov.results.sites.mesial.scheiPercent, 25);
   assert.equal(prov.results.sites.distal.scheiPercent, 40);
+});
+
+test("preserves exact DICOM calibration provenance despite 4-decimal display rounding unless manually overridden", () => {
+  const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.143, 0.143] });
+  const expectedPxPerMm = 1 / 0.143; // 6.993006993...
+  const roundedDisplayPxPerMm = Number(dicomCal.pixelsPerMm.toFixed(4)); // 6.993
+
+  assert.equal(dicomCal.kind, "dicom-pixel-spacing");
+  assert.ok(Math.abs(dicomCal.pixelsPerMm - expectedPxPerMm) < 1e-12);
+  assert.equal(roundedDisplayPxPerMm, 6.993);
+
+  // Without manual override, rounded display value preserves exact DICOM provenance & unrounded scale.
+  const preserved = resolveCalibration(roundedDisplayPxPerMm, dicomCal, { manualScaleOverride: false });
+  assert.equal(preserved, dicomCal);
+  assert.equal(preserved.kind, "dicom-pixel-spacing");
+  assert.ok(Math.abs(preserved.pixelsPerMm - expectedPxPerMm) < 1e-12);
+
+  const analysis = analyzeBoneLevel({
+    landmarks: preset.landmarks,
+    calibration: dicomCal,
+    manualScaleOverride: false,
+    settings: {
+      toothFdi: 46,
+      pixelsPerMm: roundedDisplayPxPerMm,
+    },
+    imageWidth: 512,
+    imageHeight: 512,
+  });
+  assert.equal(analysis.calibration.kind, "dicom-pixel-spacing");
+  assert.ok(Math.abs(analysis.calibration.pixelsPerMm - expectedPxPerMm) < 1e-12);
+  assert.ok(Math.abs(analysis.sites.mesial.cejToCrestMm - 35 / expectedPxPerMm) < 1e-12);
+
+  // Explicit manual override relabels as manual-px-per-mm or forces uncalibrated when set to 0.
+  const overridden = resolveCalibration(8.5, dicomCal, { manualScaleOverride: true });
+  assert.equal(overridden.kind, "manual-px-per-mm");
+  assert.equal(overridden.pixelsPerMm, 8.5);
+
+  const forcedUncal = resolveCalibration(0, dicomCal, { manualScaleOverride: true });
+  assert.equal(forcedUncal.kind, "none");
+  assert.equal(forcedUncal.pixelsPerMm, null);
+
+  // When no DICOM spacing exists, pixelsPerMm === 0 returns uncalibrated.
+  const noDicomUncal = resolveCalibration(0, uncalibrated());
+  assert.equal(noDicomUncal.kind, "none");
+  assert.equal(noDicomUncal.pixelsPerMm, null);
+});
+
+test("partial-site resilience computes complete distal site when mesial is incomplete and only fails if both are incomplete", () => {
+  const partialResult = analyzeBoneLevel({
+    landmarks: {
+      M_CEJ: preset.landmarks.M_CEJ,
+      M_APEX: preset.landmarks.M_APEX,
+      // M_CREST intentionally omitted
+      D_CEJ: preset.landmarks.D_CEJ,
+      D_CREST: preset.landmarks.D_CREST,
+      D_APEX: preset.landmarks.D_APEX,
+    },
+    settings: {
+      toothFdi: 46,
+      notation: "fdi",
+      pixelsPerMm: 10,
+    },
+    imageWidth: 512,
+    imageHeight: 512,
+  });
+
+  assert.equal(partialResult.sites.mesial.status, "incomplete");
+  assert.deepEqual(partialResult.sites.mesial.missingLandmarks, ["M_CREST"]);
+  assert.equal(partialResult.sites.distal.status, "complete");
+  assert.ok(Math.abs(partialResult.sites.distal.scheiPercent - 40.0) < 1e-9);
+  assert.equal(partialResult.summary.measuredSiteCount, 1);
+  assert.equal(partialResult.summary.worstSite, "distal");
+  assert.ok(partialResult.warnings.some((w) => w.includes("Mesial site is incomplete")));
+
+  const csv = boneLevelCsv(partialResult);
+  assert.match(csv, /mesial,46,46,fdi,site_status,incomplete/);
+  assert.match(csv, /distal,46,46,fdi,schei_bone_loss_percent,40,%/);
+  assert.doesNotMatch(csv, /NaN/);
+
+  // Fails only when BOTH sites are incomplete.
+  assert.throws(
+    () =>
+      analyzeBoneLevel({
+        landmarks: {
+          M_CEJ: preset.landmarks.M_CEJ,
+          D_APEX: preset.landmarks.D_APEX,
+        },
+        settings: { toothFdi: 46, pixelsPerMm: 10 },
+      }),
+    (err) => err instanceof BoneLevelValidationError && /at least one complete site/.test(err.message),
+  );
 });

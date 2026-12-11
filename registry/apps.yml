@@ -128,7 +128,7 @@ site:
       hosting: worker
       title: Dental Webapps
       heading: Run Dental Imaging Tools in Your Browser
-      description: Trace cephalograms, measure dental radiographs, analyse CBCT and intraoral scans, match tooth shade and check image quality in your browser without uploading your scans.
+      description: Trace lateral cephalograms, measure panoramic and intraoral radiographs, and view, convert, register and segment dental scans in your browser without uploading your images.
       brand:
         name: SciGet
         logo: sciget-logo.svg
@@ -2570,7 +2570,7 @@ apps:
     title: Mandible Indices
     description: Measure mandibular cortical indices on panoramic images.
     categories: [morphometry]
-    keywords: [panoramic, OPG, mandibular cortical index, mental index, PMI, gonial, Klemetti, Habets, dental]
+    keywords: [panoramic, OPG, mandibular cortical index, mental index, PMI, Klemetti, Habets, dental]
     anatomy: [jaws]
     modalities: [panoramic]
     inputs: [dicom, png, jpeg]

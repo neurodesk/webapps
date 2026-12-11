@@ -51,10 +51,11 @@ export function renderMeasurementReport(container, run, inputName) {
   warning.className = "nd-message warning";
   warning.textContent = DISCLAIMER;
 
+  const effectiveMag = Number(calibration.magnificationFactor ?? 1);
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
   if (measurement.calibrated) {
-    lead.textContent = `Calibrated (${calibration.kind}, ${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${settings.magnificationFactor.toFixed(2)}) · |P1-P2| ${fmtNum(measurement.segments.p1p2.mm, 2, " mm")} · |P2-P3| ${fmtNum(measurement.segments.p2p3.mm, 2, " mm")} · |P1-P3| ${fmtNum(measurement.segments.p1p3.mm, 2, " mm")} · ∠P1-P2-P3 ${fmtNum(measurement.angles.p1p2p3.deg, 1, "°")}`;
+    lead.textContent = `Calibrated (${calibration.kind}, ${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${effectiveMag.toFixed(2)}) · |P1-P2| ${fmtNum(measurement.segments.p1p2.mm, 2, " mm")} · |P2-P3| ${fmtNum(measurement.segments.p2p3.mm, 2, " mm")} · |P1-P3| ${fmtNum(measurement.segments.p1p3.mm, 2, " mm")} · ∠P1-P2-P3 ${fmtNum(measurement.angles.p1p2p3.deg, 1, "°")}`;
   } else {
     lead.textContent = `Uncalibrated (pixel-only) · |P1-P2| ${fmtNum(measurement.segments.p1p2.px, 1, " px")} · |P2-P3| ${fmtNum(measurement.segments.p2p3.px, 1, " px")} · |P1-P3| ${fmtNum(measurement.segments.p1p3.px, 1, " px")} · ∠P1-P2-P3 ${fmtNum(measurement.angles.p1p2p3.deg, 1, "°")}`;
   }
@@ -132,8 +133,8 @@ export function renderMeasurementReport(container, run, inputName) {
       { cells: ["Calibration kind", calibration.kind] },
       { cells: ["Effective scale", measurement.calibrated ? `${calibration.pixelsPerMm.toFixed(4)} px/mm (${calibration.mmPerPixel.toFixed(5)} mm/px)` : "Uncalibrated (px only)"] },
       { cells: ["Raw scale (pre-mag)", measurement.calibrated ? `${(calibration.rawPixelsPerMm ?? calibration.pixelsPerMm).toFixed(4)} px/mm` : "—"] },
-      { cells: ["Magnification factor", `×${settings.magnificationFactor.toFixed(3)}`] },
-      { cells: ["Reference plane", calibration.plane || "—"] },
+      { cells: ["Effective magnification", `×${effectiveMag.toFixed(3)}`] },
+      { cells: ["Reference plane", calibration.plane || settings.referencePlane || "—"] },
       { cells: ["Reference length", measurement.refLengthPx !== null ? `${measurement.refLengthPx.toFixed(2)} px${measurement.refLengthMm !== null ? ` (${measurement.refLengthMm.toFixed(3)} mm)` : ""}` : "—"] },
       { cells: ["Provenance note", calibration.note || "—"] },
     ],

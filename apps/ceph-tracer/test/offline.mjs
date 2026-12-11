@@ -40,12 +40,17 @@ export async function verifyOffline(page, { download }) {
   const csvText = metrics.bytes.toString("utf8");
   assert.match(csvText, /sna,/);
   assert.match(csvText, /anb,/);
+  assert.match(csvText, /co_a,/);
+  assert.match(csvText, /co_gn,/);
+  assert.match(csvText, /mm_diff,/);
+  assert.match(csvText, /saddle_angle,/);
+  assert.match(csvText, /cranial_base_angle,/);
   assert.match(csvText, /wits,/);
 
   const landmarks = await download(row("Traced landmarks"));
   assert.equal(landmarks.filename, "synthetic-lateral-ceph-t1_landmarks.json");
   const lmJson = JSON.parse(landmarks.bytes.toString("utf8"));
-  assert.equal(Object.keys(lmJson.landmarks).length, 19);
+  assert.equal(Object.keys(lmJson.landmarks).length, 21);
   assert.equal(lmJson.calibration.pixelsPerMm, 2);
 
   const annotated = await download(row("Annotated cephalogram"));
@@ -59,7 +64,7 @@ export async function verifyOffline(page, { download }) {
   const report = JSON.parse(provenance.bytes.toString("utf8"));
   assert.equal(report.app, "ceph-tracer");
   assert.equal(report.results.calibrated, true);
-  assert.equal(report.results.landmarkCount, 19);
+  assert.equal(report.results.landmarkCount, 21);
 
   return { filename: metrics.filename, summary: report.results.summary };
 }

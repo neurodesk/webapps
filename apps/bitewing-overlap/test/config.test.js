@@ -9,6 +9,7 @@ import {
   buildDefaultContacts,
   buildPhantomPreset,
   formatPairLabel,
+  parseContactsJson,
   readSettings,
 } from "../src/config.js";
 
@@ -70,6 +71,73 @@ test("readSettings rejects invalid parameters with SettingsError pointing to the
   assert.throws(
     () => readSettings({ bandHalfPx: 12.5 }),
     (err) => err instanceof SettingsError && err.field === "bandHalfPx",
+  );
+});
+
+test("parseContactsJson and readSettings validate explicit contact coordinates strictly", () => {
+  const validJson = JSON.stringify([
+    {
+      id: "custom-1",
+      toothA: 46,
+      toothB: 45,
+      aLeft: [100, 200],
+      aRight: [200, 200],
+      bLeft: [188, 200],
+      bRight: [288, 200],
+    },
+    {
+      id: "custom-2",
+      toothA: 16,
+      toothB: 15,
+      arch: "upper",
+      aLeft: [140, 155],
+      aRight: [250, 155],
+      bLeft: [226, 155],
+      bRight: [336, 155],
+    },
+  ]);
+
+  const parsed = parseContactsJson(validJson, { width: 640, height: 480 });
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].id, "custom-1");
+  assert.equal(parsed[0].toothAFdi, 46);
+  assert.equal(parsed[0].toothBFdi, 45);
+  assert.equal(parsed[0].arch, "lower");
+  assert.deepEqual(parsed[0].aLeft, { x: 100, y: 200 });
+  assert.equal(parsed[1].arch, "upper");
+
+  const settings = readSettings({ contactsJson: validJson });
+  assert.equal(settings.contactsJson, validJson);
+
+  const invalidCases = [
+    "not json",
+    "[]",
+    "{}",
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, extra: 1, aLeft: [0, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([
+      { id: "dup", toothA: 46, toothB: 45, aLeft: [0, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] },
+      { id: "dup", toothA: 45, toothB: 44, aLeft: [20, 0], aRight: [30, 0], bLeft: [30, 0], bRight: [40, 0] },
+    ]),
+    JSON.stringify([{ id: "c1", toothA: 99, toothB: 45, aLeft: [0, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 46, aLeft: [0, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, arch: "middle", aLeft: [0, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, aLeft: ["10", 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, aLeft: [-1, 0], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, aLeft: [0, 0, 1], aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+    JSON.stringify([{ id: "c1", toothA: 46, toothB: 45, aLeft: { x: 0, y: 0 }, aRight: [10, 0], bLeft: [10, 0], bRight: [20, 0] }]),
+  ];
+
+  for (const bad of invalidCases) {
+    assert.throws(
+      () => readSettings({ contactsJson: bad }),
+      (err) => err instanceof SettingsError && err.field === "contactsJson",
+      `Expected rejection for ${bad}`,
+    );
+  }
+
+  assert.throws(
+    () => parseContactsJson(validJson, { width: 200, height: 200 }),
+    (err) => err instanceof SettingsError && err.field === "contactsJson",
   );
 });
 

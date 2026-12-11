@@ -32,6 +32,7 @@ import {
   buildDefaultRuler,
   buildPhantomPreset,
   formatPairLabel,
+  parseContactsJson,
   readSettings,
 } from "./config.js";
 import { resolveCalibration } from "./core/overlap.js";
@@ -205,7 +206,28 @@ function showRulerHandles() {
   return $("calibrationMode").value === "ruler" || activeHandle.startsWith("ruler:");
 }
 
+function cloneContacts(list) {
+  return list.map((c) => ({
+    ...c,
+    aLeft: { x: c.aLeft.x, y: c.aLeft.y },
+    aRight: { x: c.aRight.x, y: c.aRight.y },
+    bLeft: { x: c.bLeft.x, y: c.bLeft.y },
+    bRight: { x: c.bRight.x, y: c.bRight.y },
+  }));
+}
+
+function cloneRuler(r) {
+  return r
+    ? {
+        p1: { x: r.p1.x, y: r.p1.y },
+        p2: { x: r.p2.x, y: r.p2.y },
+        knownMm: r.knownMm,
+      }
+    : null;
+}
+
 function updateLandmarkPosition(landmarkId, pt) {
+  if (loading || running) return;
   const [group, key] = landmarkId.split(":");
   if (group === "ruler" && (key === "p1" || key === "p2")) {
     ruler[key] = { x: pt.x, y: pt.y };
@@ -216,9 +238,7 @@ function updateLandmarkPosition(landmarkId, pt) {
     }
   }
   if (run) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
+    clearRun();
   }
   updateCalibrationBadge();
 }
@@ -245,8 +265,10 @@ const viewer = createRadiographViewer(canvas, {
       bandHalfPx: Math.max(2, Math.min(48, Math.round(Number($("bandHalfPx").value) || 12))),
     });
   },
-  getActiveLandmarkId: () => (input && activeView === "overlay" ? currentActiveLandmarkId() : null),
+  getActiveLandmarkId: () =>
+    input && activeView === "overlay" && !loading && !running ? currentActiveLandmarkId() : null,
   onSelectLandmark: (landmarkId) => {
+    if (loading || running) return;
     const [group, key] = landmarkId.split(":");
     if (group === "ruler") {
       activeHandle = landmarkId;
@@ -261,9 +283,11 @@ const viewer = createRadiographViewer(canvas, {
     viewer.render();
   },
   onMoveLandmark: (landmarkId, pt) => {
+    if (loading || running) return;
     updateLandmarkPosition(landmarkId, pt);
   },
   onPlacePoint: (landmarkId, pt) => {
+    if (loading || running) return;
     updateLandmarkPosition(landmarkId, pt);
     // Advance to next handle in the active contact for rapid sequential placement.
     if (!landmarkId.startsWith("ruler:")) {
@@ -406,6 +430,7 @@ function applyFormSettings(settings) {
 function updateControls() {
   const busy = Boolean(loading || running);
   results.inert = busy;
+  canvas.inert = busy;
   for (const id of [
     "imageInput",
     "activeContact",
@@ -434,7 +459,9 @@ function clearRun() {
   results.render();
   $("outputSection").open = false;
   $("report").replaceChildren();
-  setView("overlay");
+  if (activeView === "report") {
+    setView("overlay");
+  }
 }
 
 function beginOperation(message, signal) {
@@ -488,7 +515,16 @@ async function loadFiles(
   signal,
   { message = "Reading bitewing radiograph…", restoreOnError = false } = {},
 ) {
-  const operation = beginOperation(message, signal);
+  let operation;
+  try {
+    operation = beginOperation(message, signal);
+  } catch (error) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      syncCommittedFiles(true);
+    }
+    throw error;
+  }
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
@@ -513,6 +549,7 @@ async function loadFiles(
     invertBtn.setAttribute("aria-pressed", "false");
     applyInitialPresetForImage(file, decoded.width, decoded.height);
     clearRun();
+    setView("overlay");
     viewer.setImage(decoded);
     $("emptyState").hidden = true;
     syncCommittedFiles(false);
@@ -587,11 +624,29 @@ function runInWorker(payload, { signal, onProgress } = {}) {
   });
 }
 
-function renderAnnotatedPngBytes() {
-  const prevView = activeView;
-  activeView = "overlay";
-  const annotatedCanvas = viewer.exportAnnotatedCanvas();
-  activeView = prevView;
+function renderAnnotatedPngBytes(
+  result,
+  { contacts: snapshotContacts, ruler: snapshotRuler, showRuler: snapshotShowRuler, activeContactId: snapshotActiveContactId },
+) {
+  const snapshotLandmarks = buildViewerLandmarks(snapshotContacts, {
+    activeContactId: snapshotActiveContactId,
+    showRuler: snapshotShowRuler,
+    ruler: snapshotRuler,
+    notation: result.notation,
+  });
+  const snapshotOverlays = buildViewerOverlays(snapshotContacts, result, {
+    activeContactId: snapshotActiveContactId,
+    showRuler: snapshotShowRuler,
+    ruler: snapshotRuler,
+    calibration: result.calibration,
+    axisMode: result.axisMode,
+    notation: result.notation,
+    bandHalfPx: result.bandHalfPx,
+  });
+  const annotatedCanvas = viewer.exportAnnotatedCanvas({
+    landmarks: snapshotLandmarks,
+    overlays: snapshotOverlays,
+  });
   if (!annotatedCanvas) {
     return encodeRgbaToPng(input.rgba, input.width, input.height);
   }
@@ -603,11 +658,15 @@ function renderAnnotatedPngBytes() {
 async function quantifyOverlap(signal, rawSettings = formValues()) {
   if (!input) throw new Error("Load a bitewing radiograph before quantifying overlap.");
   const settings = readSettings(rawSettings);
+  const snapshotContacts = cloneContacts(contacts);
+  const snapshotRuler = cloneRuler(ruler);
+  const snapshotShowRuler = settings.calibrationMode === "ruler" || showRulerHandles();
+  const snapshotActiveContactId = activeContactId;
   const calibration = resolveCalibration({
     calibrationMode: settings.calibrationMode,
     pixelsPerMm: settings.pixelsPerMm,
     knownMm: settings.knownMm,
-    ruler,
+    ruler: snapshotRuler,
     dicomCalibration: input.calibration ?? null,
   });
 
@@ -624,7 +683,7 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
         gray: input.gray,
         width: input.width,
         height: input.height,
-        contacts,
+        contacts: snapshotContacts,
         calibration,
         settings,
       },
@@ -638,9 +697,12 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
-    // Update run first so viewer.exportAnnotatedCanvas() renders the exact computed overlays.
-    run = result;
-    const annotatedPngBytes = renderAnnotatedPngBytes();
+    const annotatedPngBytes = renderAnnotatedPngBytes(result, {
+      contacts: snapshotContacts,
+      ruler: snapshotRuler,
+      showRuler: snapshotShowRuler,
+      activeContactId: snapshotActiveContactId,
+    });
     const { record, files } = buildOutputFiles(
       result,
       {
@@ -648,7 +710,7 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
         size: input.file.size,
         format: input.meta?.format || "unknown",
       },
-      { annotatedPngBytes, contacts, ruler },
+      { annotatedPngBytes, contacts: snapshotContacts, ruler: snapshotRuler },
     );
     run = { ...result, record, files };
 
@@ -663,11 +725,16 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
     const maxLabel = run.calibrated && summary.maxOverlapMm !== null
       ? `${summary.maxOverlapMm.toFixed(2)} mm`
       : `${summary.maxOverlapPx.toFixed(1)} px`;
+    const invalidLabel = summary.invalidCount > 0 ? `, ${summary.invalidCount} invalid` : "";
     const done =
       `Overlap quantified · ${summary.openCount} open, ${summary.moderateCount} moderate, ` +
-      `${summary.severeCount} severe (max ${maxLabel})`;
+      `${summary.severeCount} severe${invalidLabel} (max ${maxLabel})`;
 
     for (const c of run.contacts) {
+      if (c.grade === "invalid") {
+        log.log(`${c.pairLabel}: Invalid · ${c.qcNote}`, "warn", "analysis");
+        continue;
+      }
       const ov = run.calibrated && c.overlapMm !== null
         ? `${c.overlapMm.toFixed(2)} mm`
         : `${c.overlapPx.toFixed(1)} px`;
@@ -706,7 +773,7 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
 // User events, examples, and automation
 
 function importFiles(files) {
-  exampleControl.cancel();
+  if (!loading && !running) exampleControl.cancel();
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
 }
 
@@ -755,6 +822,7 @@ $("toothAFdi").addEventListener("change", (event) => {
   const contact = getActiveContact();
   if (!contact) return;
   contact.toothAFdi = Number.parseInt(event.target.value, 10);
+  if (run) clearRun();
   refreshContactOptions();
   viewer.render();
 });
@@ -763,6 +831,7 @@ $("toothBFdi").addEventListener("change", (event) => {
   const contact = getActiveContact();
   if (!contact) return;
   contact.toothBFdi = Number.parseInt(event.target.value, 10);
+  if (run) clearRun();
   refreshContactOptions();
   viewer.render();
 });
@@ -776,26 +845,24 @@ $("notation").addEventListener("change", () => {
   populateToothSelects();
   refreshContactOptions();
   syncContactToothSelects();
-  if (run) {
-    run.notation = $("notation").value;
-    run.contacts = run.contacts.map((c) => ({
-      ...c,
-      pairLabel: formatPairLabel(c.toothAFdi, c.toothBFdi, run.notation),
-    }));
-    renderOverlapReport($("report"), run, input.file.name);
-  }
+  if (run) clearRun();
   viewer.render();
 });
 
 for (const id of ["axisMode", "calibrationMode", "pixelsPerMm", "knownMm", "bandHalfPx"]) {
-  $(id).addEventListener("change", () => {
+  const onParameterChange = () => {
     if (id === "knownMm") {
       const mm = Number($("knownMm").value);
       if (Number.isFinite(mm) && mm > 0) ruler.knownMm = mm;
     }
+    if (run) clearRun();
     updateCalibrationBadge();
     viewer.render();
-  });
+  };
+  $(id).addEventListener("change", onParameterChange);
+  if (id === "pixelsPerMm" || id === "knownMm" || id === "bandHalfPx") {
+    $(id).addEventListener("input", onParameterChange);
+  }
 }
 
 $("resetContactsButton").addEventListener("click", () => {
@@ -816,7 +883,22 @@ registerAppAutomation({
   operations: {
     analyze: async ({ inputs, parameters, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal);
-      const merged = readSettings({ ...formValues(), ...parameters });
+      const currentForm = formValues();
+      const nextRaw = { ...currentForm, ...parameters };
+      if (!Object.hasOwn(parameters, "pixelsPerMm") || parameters.pixelsPerMm === undefined) {
+        nextRaw.pixelsPerMm = currentForm.pixelsPerMm;
+      }
+      const merged = readSettings(nextRaw);
+      if (merged.contactsJson) {
+        const parsed = parseContactsJson(merged.contactsJson, {
+          width: input.width,
+          height: input.height,
+        });
+        contacts = cloneContacts(parsed);
+        activeContactId = contacts[0].id;
+        activeHandle = "aLeft";
+        $("activeLandmark").value = activeHandle;
+      }
       applyFormSettings(merged);
       return quantifyOverlap(signal, merged);
     },

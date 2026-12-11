@@ -45,8 +45,11 @@ test("shared app bar owns About, Privacy, disclaimer, and theme toggle", async (
   await expect(
     dialog.getByRole("heading", { name: `About ${automation.title}`, exact: true }),
   ).toBeVisible();
-  await expect(dialog).toContainText("Whaites");
-  await expect(dialog).toContainText("White & Pharoah");
+  await expect(dialog).toContainText("Sewerin");
+  await expect(dialog).toContainText("app-defined heuristic QC bands");
+  await expect(dialog).not.toContainText("Whaites");
+  await expect(dialog).not.toContainText("White & Pharoah");
+  await expect(dialog).not.toContainText(/retake/i);
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
@@ -245,10 +248,33 @@ test("cancelling an active worker run leaves no output and permits complete retr
   await page.locator("#runButton").click();
   await page.waitForFunction(() => window.heldWorkerOnce === true);
   await expect(page.locator("#cancelButton")).toBeVisible();
+  // Canvas is inert while running so dragging/placement cannot mutate active run landmarks.
+  expect(await page.locator("#canvas").evaluate((el) => el.inert)).toBe(true);
+
+  // A replacement load rejected while busy restores nd-files with cancelPending: true.
+  await page.evaluate(() => {
+    window.busyNdFiles = [];
+    document.addEventListener("nd-files", (event) => {
+      window.busyNdFiles.push({
+        files: [...(event.detail?.files ?? [])].map((f) => f.name),
+        cancelPending: Boolean(event.detail?.cancelPending),
+      });
+    });
+    const input = document.getElementById("imageInput");
+    const dt = new DataTransfer();
+    dt.items.add(new File(["replacement"], "other.png", { type: "image/png" }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.busyNdFiles.at(-1) ?? null))
+    .toEqual({ files: ["synthetic-bitewing.png"], cancelPending: true });
+
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Cancelled");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await expect(page.locator("#runButton")).toBeEnabled();
+  expect(await page.locator("#canvas").evaluate((el) => el.inert)).toBe(false);
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Overlap quantified");

@@ -44,7 +44,7 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(
-    /^Indices ready · Right MI 4\.00 mm, Left MI 3\.00 mm, Habets -3\.44%/,
+    /^Indices ready · Right MI 4\.00 mm, Left MI 3\.00 mm, Ramus height asymmetry \(Co–Go, Habets-type index\) -3\.44%/,
     { timeout: 60000 },
   );
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
@@ -56,6 +56,10 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
   const reportText = await page.locator("#report").innerText();
   expect(reportText).toContain("Patient Right (Image Left)");
   expect(reportText).toContain("Patient Left (Image Right)");
+  expect(reportText).toContain("Ramus height asymmetry (Co–Go, Habets-type index)");
+  expect(reportText).not.toContain("Condylar / Ramus");
+  expect(reportText).toContain("up to ~6% vertical asymmetry");
+  expect(reportText).toContain("Taguchi et al. 2006");
   expect(reportText).toContain("4.00 mm");
   expect(reportText).toContain("3.00 mm");
   expect(reportText).toContain("0.231");
@@ -109,9 +113,12 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
   expect(record.results.summary.bilateral.habetsSignedPct).toBeCloseTo(-3.4418, 2);
   expect(record.results.mci).toEqual({ R: "C1", L: "C2" });
 
-  // Switch back to Radiograph view and run with Auto-refine cortex edges enabled
+  // Switch back to Radiograph view and verify stale results clear on autoRefineCortex toggle
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Radiograph", exact: true }).click();
   await page.locator("#autoRefineCortex").check();
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Indices ready · Right MI /, { timeout: 60000 });
   const refinedProv = await downloadStage(page, "provenance");
@@ -122,6 +129,54 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
   expect(refinedRecord.results.summary.right.mentalIndex).toBeGreaterThan(
     refinedRecord.results.summary.left.mentalIndex,
   );
+});
+
+test("mutating Klemetti class, calibration, or landmarks clears stale run and collapses Output", async ({ page }) => {
+  const sample = syntheticOpgPng();
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  const computeAndAssertOpen = async () => {
+    await page.locator("#runButton").click();
+    await expect(page.locator("#outputSection")).toHaveAttribute("open", "", { timeout: 60000 });
+    await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+  };
+  const assertCleared = async () => {
+    await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+    await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  };
+
+  // 1. Klemetti Right MCI change clears run
+  await computeAndAssertOpen();
+  await page.locator("#mciRight").selectOption("C2");
+  await assertCleared();
+
+  // 2. Klemetti Left MCI change clears run
+  await computeAndAssertOpen();
+  await page.locator("#mciLeft").selectOption("C3");
+  await assertCleared();
+
+  // 3. Calibration scale change clears run
+  await computeAndAssertOpen();
+  await page.locator("#calibrationSection > summary").click();
+  await page.locator("#pixelsPerMm").fill("2.5");
+  await assertCleared();
+
+  // 4. Landmark nudge via keyboard clears run
+  await computeAndAssertOpen();
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("ArrowRight");
+  await assertCleared();
+
+  // 5. Place defaults clears run
+  await computeAndAssertOpen();
+  await page.locator("#defaultLandmarksBtn").click();
+  await assertCleared();
 });
 
 test("neurodeskAutomation runs analyze with custom parameters and downloads verified artifacts", async ({ page }) => {

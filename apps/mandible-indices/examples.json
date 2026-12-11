@@ -3,7 +3,7 @@
     "id": "synthetic-opg",
     "label": "Synthetic panoramic OPG phantom (asymmetric rami & cortex)",
     "description": "Synthetic 768×384 panoramic radiograph phantom (3.0 px/mm) with known bilateral mandibular cortical thickness (Right 4.0 mm, Left 3.0 mm) and asymmetric rami. Synthetic software demonstration only; does not establish clinical accuracy.",
-    "expectedResult": "Pre-places the 10 bilateral landmarks at 3.0 px/mm and computes Right MI = 4.00 mm, Left MI = 3.00 mm, dimensionless PMI, Habets ramus asymmetry, and cortical intensity profiles.",
+    "expectedResult": "Pre-places the 10 bilateral landmarks at 3.0 px/mm and computes Right MI = 4.00 mm, Left MI = 3.00 mm, dimensionless PMI, Ramus height asymmetry (Co–Go, Habets-type index), and cortical intensity profiles.",
     "files": [
       {
         "role": "image",

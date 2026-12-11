@@ -114,7 +114,6 @@ let running = null;
 let activeView = "annotated";
 let activeLandmarkId = "midCurve";
 let invertedDisplay = false;
-let exportingAnnotations = false;
 let workerMessageId = 0;
 
 function status(message, error = false, channel = "analysis") {
@@ -233,15 +232,31 @@ function hasFileRefLandmarks() {
 // Interactive 2D radiograph viewer
 
 const canvas = $("canvas");
+
+function blockLandmarkInteractionWhenBusy(event) {
+  if (!loading && !running) return;
+  if (event.type === "keydown") {
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+canvas.addEventListener("pointerdown", blockLandmarkInteractionWhenBusy, true);
+canvas.addEventListener("pointermove", blockLandmarkInteractionWhenBusy, true);
+canvas.addEventListener("keydown", blockLandmarkInteractionWhenBusy, true);
+
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () => {
-    if (!input) return [];
-    if (!exportingAnnotations && activeView === "radiograph") return [];
+    if (!input || activeView === "radiograph") return [];
     return buildViewerLandmarks(landmarks);
   },
   getOverlays: () => {
     if (!input) return [];
-    const show = exportingAnnotations || activeView === "annotated";
+    const show = activeView === "annotated";
     const knownFile = Number($("knownFileLengthMm").value);
     return buildViewerOverlays({
       landmarks,
@@ -250,8 +265,9 @@ const viewer = createRadiographViewer(canvas, {
       knownFileLengthMm: Number.isFinite(knownFile) && knownFile > 0 ? knownFile : 21,
     });
   },
-  getActiveLandmarkId: () => activeLandmarkId,
+  getActiveLandmarkId: () => (loading || running ? null : activeLandmarkId),
   onSelectLandmark: (id) => {
+    if (!input || loading || running) return;
     activeLandmarkId = id;
     $("activeLandmark").value = id;
   },
@@ -294,6 +310,22 @@ function onLandmarksEdited() {
   if (run) {
     clearRun({ keepView: true });
     status("Landmarks updated · click Measure curvature to refresh exports", false, "technical");
+  } else {
+    $("outputSection").open = false;
+  }
+  updateControls();
+  formatLiveLocation();
+  viewer.render();
+}
+
+function onCalibrationEdited() {
+  if (!input) return;
+  recomputePreview();
+  if (run) {
+    clearRun({ keepView: true });
+    status("Calibration settings updated · click Measure curvature to refresh exports", false, "technical");
+  } else {
+    $("outputSection").open = false;
   }
   updateControls();
   formatLiveLocation();
@@ -340,6 +372,7 @@ const results = createResultList({
 function updateControls() {
   const busy = Boolean(loading || running);
   results.inert = busy;
+  canvas.setAttribute("aria-busy", String(busy));
   for (const id of [
     "imageInput",
     "activeLandmark",
@@ -378,19 +411,17 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function buildAnnotatedPngBytes() {
-  exportingAnnotations = true;
-  try {
-    const outCanvas = viewer.exportAnnotatedCanvas();
-    if (!outCanvas) {
-      throw new Error("Could not export annotated radiograph canvas.");
-    }
-    const octx = outCanvas.getContext("2d");
-    const imgData = octx.getImageData(0, 0, outCanvas.width, outCanvas.height);
-    return encodeRgbaToPng(imgData.data, outCanvas.width, outCanvas.height);
-  } finally {
-    exportingAnnotations = false;
+function buildAnnotatedPngBytes({ landmarks: snapshotLandmarks, overlays: snapshotOverlays }) {
+  const outCanvas = viewer.exportAnnotatedCanvas({
+    landmarks: snapshotLandmarks,
+    overlays: snapshotOverlays,
+  });
+  if (!outCanvas) {
+    throw new Error("Could not export annotated radiograph canvas.");
   }
+  const octx = outCanvas.getContext("2d");
+  const imgData = octx.getImageData(0, 0, outCanvas.width, outCanvas.height);
+  return encodeRgbaToPng(imgData.data, outCanvas.width, outCanvas.height);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -406,7 +437,16 @@ async function loadFiles(
     presetKnownFileLengthMm = null,
   } = {},
 ) {
-  const operation = beginOperation(message, signal);
+  let operation;
+  try {
+    operation = beginOperation(message, signal);
+  } catch (error) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      syncCommittedFiles(true);
+    }
+    throw error;
+  }
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
@@ -527,21 +567,21 @@ function runInWorker(payload, { signal, onProgress } = {}) {
 async function measureCurvature(signal, rawSettings = formValues()) {
   if (!input) throw new Error("Load a periapical radiograph before measuring curvature.");
   const settings = readSettings(rawSettings);
-  for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
-    landmarks[id] = { x: pt.x, y: pt.y };
-  }
-
   const operation = beginOperation(`Measuring ${input.file.name}…`, signal);
   running = operation.controller;
   updateControls();
   progress.setCancellable(true);
   const current = operation.controller.signal;
+  for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
+    landmarks[id] = { x: pt.x, y: pt.y };
+  }
+  const snapshotInputLandmarks = cloneLandmarks(landmarks);
   clearRun({ keepView: true });
   try {
     const started = performance.now();
     const analysis = await runInWorker(
       {
-        landmarks: cloneLandmarks(landmarks),
+        landmarks: snapshotInputLandmarks,
         settings: {
           knownFileLengthMm: settings.knownFileLengthMm,
           pixelsPerMm: settings.pixelsPerMm,
@@ -566,15 +606,35 @@ async function measureCurvature(signal, rawSettings = formValues()) {
     previewAnalysis = analysis;
     viewer.render();
 
+    const snapshotLandmarks = Object.freeze(buildViewerLandmarks(analysis.landmarks));
+    const snapshotOverlays = Object.freeze(
+      buildViewerOverlays({
+        landmarks: analysis.landmarks,
+        analysis,
+        showAnnotations: true,
+        knownFileLengthMm: settings.knownFileLengthMm,
+      }),
+    );
+
     progress.setProgress(0.92, "Rendering annotated radiograph PNG…");
-    const annotatedPngBytes = buildAnnotatedPngBytes();
+    const annotatedPngBytes = buildAnnotatedPngBytes({
+      landmarks: snapshotLandmarks,
+      overlays: snapshotOverlays,
+    });
     current.throwIfAborted();
 
     const { record, files } = buildOutputFiles(analysis, annotatedPngBytes, {
       inputName: input.file.name,
       settings,
     });
-    run = { analysis, settings, record, files };
+    run = Object.freeze({
+      analysis,
+      settings,
+      landmarks: snapshotLandmarks,
+      overlays: snapshotOverlays,
+      record,
+      files,
+    });
 
     renderCurvatureReport($("report"), run, input.file.name);
     results.render(run.files);
@@ -595,7 +655,7 @@ async function measureCurvature(signal, rawSettings = formValues()) {
       "analysis",
     );
     for (const warning of analysis.warnings) {
-      log.log(warning, "info", "analysis");
+      log.log(warning, "warning", "analysis");
     }
     log.log(
       `Measured ${input.file.name} (${analysis.calibration.kind}) in ${seconds.toFixed(2)} s`,
@@ -625,7 +685,7 @@ async function measureCurvature(signal, rawSettings = formValues()) {
 // User events, examples, and automation
 
 function importFiles(files) {
-  exampleControl.cancel();
+  if (!loading && !running) exampleControl.cancel();
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
 }
 
@@ -661,14 +721,11 @@ $("clearFileRefBtn").addEventListener("click", () => {
   status("Reference file landmarks cleared", false, "technical");
 });
 
-for (const id of ["knownFileLengthMm", "pixelsPerMm"]) {
-  $(id).addEventListener("input", () => {
-    if (!input) return;
-    recomputePreview();
-    formatLiveLocation();
-    viewer.render();
-  });
+for (const id of ["knownFileLengthMm", "pixelsPerMm", "toothId"]) {
+  $(id).addEventListener("input", onCalibrationEdited);
+  $(id).addEventListener("change", onCalibrationEdited);
 }
+$("notation").addEventListener("change", onCalibrationEdited);
 
 const exampleControl = createExampleSelector({
   examples,
@@ -728,6 +785,7 @@ registerAppAutomation({
           }
         : null;
       await loadFiles(Promise.resolve(incoming), signal, {
+        restoreOnError: true,
         presetLandmarks,
         presetKnownFileLengthMm: truth ? truth.fileRef.knownMm : null,
       });
@@ -739,6 +797,9 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  canvas.removeEventListener("pointerdown", blockLandmarkInteractionWhenBusy, true);
+  canvas.removeEventListener("pointermove", blockLandmarkInteractionWhenBusy, true);
+  canvas.removeEventListener("keydown", blockLandmarkInteractionWhenBusy, true);
   exampleControl.destroy();
   viewer.destroy();
   loading?.abort();

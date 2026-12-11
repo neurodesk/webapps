@@ -29,7 +29,144 @@ export const DEFAULTS = Object.freeze({
   pixelsPerMm: 0,
   knownMm: 10,
   bandHalfPx: 12,
+  contactsJson: "",
 });
+
+const CONTACT_ALLOWED_KEYS = new Set([
+  "id",
+  "toothA",
+  "toothB",
+  "arch",
+  "aLeft",
+  "aRight",
+  "bLeft",
+  "bRight",
+]);
+const CONTACT_POINT_KEYS = ["aLeft", "aRight", "bLeft", "bRight"];
+const CONTACT_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const MAX_CONTACTS = 32;
+
+function parseContactPoint(value, label, { width = null, height = null } = {}) {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new SettingsError(
+      "contactsJson",
+      `${label} must be a 2-element [x, y] pixel coordinate array.`,
+    );
+  }
+  const [x, y] = value;
+  if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new SettingsError(
+      "contactsJson",
+      `${label} coordinates must be finite numbers.`,
+    );
+  }
+  if (x < 0 || y < 0) {
+    throw new SettingsError(
+      "contactsJson",
+      `${label} coordinates must be non-negative pixel values.`,
+    );
+  }
+  if (Number.isFinite(width) && width > 0 && x > width) {
+    throw new SettingsError(
+      "contactsJson",
+      `${label} x coordinate (${x}) exceeds image width (${width}).`,
+    );
+  }
+  if (Number.isFinite(height) && height > 0 && y > height) {
+    throw new SettingsError(
+      "contactsJson",
+      `${label} y coordinate (${y}) exceeds image height (${height}).`,
+    );
+  }
+  return Object.freeze({ x, y });
+}
+
+export function parseContactsJson(raw, { width = null, height = null } = {}) {
+  if (typeof raw !== "string") {
+    throw new SettingsError("contactsJson", "contactsJson must be a JSON string.");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new SettingsError(
+      "contactsJson",
+      `contactsJson is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > MAX_CONTACTS) {
+    throw new SettingsError(
+      "contactsJson",
+      `contactsJson must be a JSON array of 1 to ${MAX_CONTACTS} contact pair objects.`,
+    );
+  }
+
+  const seenIds = new Set();
+  const normalized = parsed.map((entry, index) => {
+    const prefix = `contactsJson[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new SettingsError("contactsJson", `${prefix} must be a plain object.`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!CONTACT_ALLOWED_KEYS.has(key)) {
+        throw new SettingsError("contactsJson", `${prefix} contains unsupported property "${key}".`);
+      }
+    }
+    if (typeof entry.id !== "string" || !CONTACT_ID_RE.test(entry.id)) {
+      throw new SettingsError(
+        "contactsJson",
+        `${prefix}.id must be a 1–32 character alphanumeric/dash/underscore string.`,
+      );
+    }
+    if (seenIds.has(entry.id)) {
+      throw new SettingsError("contactsJson", `${prefix}.id "${entry.id}" is duplicated.`);
+    }
+    seenIds.add(entry.id);
+
+    if (!Number.isInteger(entry.toothA) || !isValidFdi(entry.toothA)) {
+      throw new SettingsError(
+        "contactsJson",
+        `${prefix}.toothA must be a valid permanent ISO 3950 FDI integer.`,
+      );
+    }
+    if (!Number.isInteger(entry.toothB) || !isValidFdi(entry.toothB)) {
+      throw new SettingsError(
+        "contactsJson",
+        `${prefix}.toothB must be a valid permanent ISO 3950 FDI integer.`,
+      );
+    }
+    if (entry.toothA === entry.toothB) {
+      throw new SettingsError(
+        "contactsJson",
+        `${prefix}.toothA and toothB must identify two distinct teeth.`,
+      );
+    }
+
+    let arch;
+    if (entry.arch === undefined) {
+      arch = entry.toothA < 30 ? "upper" : "lower";
+    } else if (entry.arch === "upper" || entry.arch === "lower") {
+      arch = entry.arch;
+    } else {
+      throw new SettingsError("contactsJson", `${prefix}.arch must be "upper" or "lower".`);
+    }
+
+    const points = {};
+    for (const key of CONTACT_POINT_KEYS) {
+      points[key] = parseContactPoint(entry[key], `${prefix}.${key}`, { width, height });
+    }
+
+    return Object.freeze({
+      id: entry.id,
+      toothAFdi: entry.toothA,
+      toothBFdi: entry.toothB,
+      arch,
+      ...points,
+    });
+  });
+
+  return Object.freeze(normalized);
+}
 
 export const PERMANENT_FDI_TEETH = Object.freeze(listPermanentFdi());
 
@@ -89,6 +226,13 @@ export function readSettings(raw = {}) {
     throw new SettingsError("bandHalfPx", "Intensity sampling half-height must be an integer between 2 and 48 px.");
   }
 
+  const rawContactsJson = raw.contactsJson;
+  let contactsJson = DEFAULTS.contactsJson;
+  if (rawContactsJson !== undefined && rawContactsJson !== null && rawContactsJson !== "") {
+    parseContactsJson(rawContactsJson);
+    contactsJson = rawContactsJson;
+  }
+
   return Object.freeze({
     notation,
     axisMode,
@@ -96,6 +240,7 @@ export function readSettings(raw = {}) {
     pixelsPerMm: rawScale,
     knownMm: rawKnownMm,
     bandHalfPx: rawBand,
+    contactsJson,
   });
 }
 

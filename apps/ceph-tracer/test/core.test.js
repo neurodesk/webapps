@@ -23,15 +23,16 @@ function mapById(measures) {
   return Object.fromEntries(measures.map((m) => [m.id, m]));
 }
 
-test("computes all 21 cephalometric measures accurately on calibrated synthetic phantom", () => {
+test("computes all 24 cephalometric measures accurately on calibrated synthetic phantom", () => {
   const cal = resolveCalibration({ pixelsPerMm: phantom.truth.pixelsPerMm });
   assert.equal(cal.kind, "manual-px-per-mm");
   assert.equal(cal.pixelsPerMm, 2.0);
 
   const analysis = computeCephalometricAnalysis(truthLandmarks, cal, { preset: "all" });
   assert.equal(analysis.calibrated, true);
-  assert.equal(analysis.landmarkCount, 19);
+  assert.equal(analysis.landmarkCount, 21);
   assert.equal(analysis.measures.length, CEPH_MEASURE_SPECS.length);
+  assert.equal(analysis.measures.length, 24);
   assert.equal(analysis.facing, "right");
 
   const byId = mapById(analysis.measures);
@@ -57,9 +58,20 @@ test("computes all 21 cephalometric measures accurately on calibrated synthetic 
   const tweedSum = byId.fma.value + byId.impa.value + byId.fmia.value;
   assert.ok(Math.abs(tweedSum - 180) < 1e-9, `Tweed sum was ${tweedSum}`);
 
-  // McNamara: calibrated mm values
-  assert.equal(byId.ba_a.unit, "mm");
-  assert.ok(Math.abs(byId.ba_a.value - 99.81) < 0.1);
+  // McNamara: true Co-A, Co-Gn, and Maxillomandibular Differential (Co-Gn - Co-A)
+  assert.equal(byId.co_a.unit, "mm");
+  assert.equal(byId.co_a.norm, 94.0);
+  assert.equal(byId.co_a.sd, 5.0);
+  assert.ok(Math.abs(byId.co_a.value - 87.73) < 0.05);
+  assert.equal(byId.co_gn.unit, "mm");
+  assert.equal(byId.co_gn.norm, 122.0);
+  assert.equal(byId.co_gn.sd, 6.0);
+  assert.ok(Math.abs(byId.co_gn.value - 120.60) < 0.05);
+  assert.equal(byId.mm_diff.unit, "mm");
+  assert.equal(byId.mm_diff.norm, 28.0);
+  assert.equal(byId.mm_diff.sd, 4.0);
+  assert.ok(Math.abs(byId.mm_diff.value - (byId.co_gn.value - byId.co_a.value)) < 1e-9);
+  assert.ok(Math.abs(byId.mm_diff.value - 32.88) < 0.05);
   assert.equal(byId.n_perp_a.unit, "mm");
   assert.ok(Math.abs(byId.n_perp_a.value - 1.5) < 0.05);
   assert.equal(byId.n_perp_pg.unit, "mm");
@@ -67,8 +79,20 @@ test("computes all 21 cephalometric measures accurately on calibrated synthetic 
   assert.equal(byId.lafh.unit, "mm");
   assert.ok(Math.abs(byId.lafh.value - 75.19) < 0.1);
 
-  // Jarabak
-  assert.ok(byId.saddle_angle.value > 120 && byId.saddle_angle.value < 150);
+  // Jarabak: true Saddle Angle (N-S-Ar, 123 ± 5°) and separate Cranial Base Angle (N-S-Ba, no Jarabak norm)
+  assert.equal(byId.saddle_angle.label, "Saddle Angle (N–S–Ar)");
+  assert.equal(byId.saddle_angle.norm, 123.0);
+  assert.equal(byId.saddle_angle.sd, 5.0);
+  assert.ok(Math.abs(byId.saddle_angle.value - 119.54) < 0.05);
+  assert.ok(Number.isFinite(byId.saddle_angle.zScore));
+
+  assert.equal(byId.cranial_base_angle.label, "Cranial Base Angle (N–S–Ba)");
+  assert.equal(byId.cranial_base_angle.norm, null);
+  assert.equal(byId.cranial_base_angle.sd, null);
+  assert.equal(byId.cranial_base_angle.zScore, null);
+  assert.equal(byId.cranial_base_angle.status, "measured");
+  assert.ok(Math.abs(byId.cranial_base_angle.value - 136.75) < 0.05);
+
   assert.equal(byId.pfh_afh_ratio.unit, "%");
   assert.ok(byId.pfh_afh_ratio.value > 60 && byId.pfh_afh_ratio.value < 85);
 
@@ -76,9 +100,19 @@ test("computes all 21 cephalometric measures accurately on calibrated synthetic 
   assert.equal(byId.wits.unit, "mm");
   assert.ok(byId.wits.value > 3.5 && byId.wits.value < 4.5);
 
-  // Every calibrated measure has a finite Z-score
+  // Pooled adult norms transparency in labels/citations
+  for (const pooledId of ["co_a", "co_gn", "mm_diff", "n_perp_pg", "lafh", "wits"]) {
+    assert.match(byId[pooledId].label, /pooled adult/i, `${pooledId} label should note pooled adult`);
+    assert.match(byId[pooledId].citation, /pooled adult/i, `${pooledId} citation should note pooled adult`);
+  }
+
+  // Every calibrated measure that declares a norm has a finite Z-score
   for (const m of analysis.measures) {
-    assert.ok(Number.isFinite(m.zScore), `expected finite zScore for ${m.id}`);
+    if (m.norm !== null && m.sd !== null) {
+      assert.ok(Number.isFinite(m.zScore), `expected finite zScore for ${m.id}`);
+    } else {
+      assert.equal(m.zScore, null, `expected null zScore when norm is absent for ${m.id}`);
+    }
   }
 });
 
@@ -91,7 +125,7 @@ test("uncalibrated mode (pixelsPerMm = 0) keeps linear measures in px and never 
   assert.equal(analysis.calibrated, false);
   const byId = mapById(analysis.measures);
 
-  for (const linearId of ["u1_na_mm", "l1_nb_mm", "ba_a", "n_perp_a", "n_perp_pg", "lafh", "wits"]) {
+  for (const linearId of ["u1_na_mm", "l1_nb_mm", "co_a", "co_gn", "mm_diff", "n_perp_a", "n_perp_pg", "lafh", "wits"]) {
     assert.equal(byId[linearId].unit, "px", `${linearId} must remain in px`);
     assert.equal(byId[linearId].zScore, null, `${linearId} must not fabricate mm Z-score`);
     assert.equal(byId[linearId].status, "uncalibrated-px");
@@ -99,6 +133,10 @@ test("uncalibrated mode (pixelsPerMm = 0) keeps linear measures in px and never 
   // Angular and ratio measures remain calibrated-independent and still report Z-scores
   assert.equal(byId.sna.unit, "deg");
   assert.ok(Number.isFinite(byId.sna.zScore));
+  assert.equal(byId.saddle_angle.unit, "deg");
+  assert.ok(Number.isFinite(byId.saddle_angle.zScore));
+  assert.equal(byId.cranial_base_angle.unit, "deg");
+  assert.equal(byId.cranial_base_angle.zScore, null);
   assert.equal(byId.pfh_afh_ratio.unit, "%");
   assert.ok(Number.isFinite(byId.pfh_afh_ratio.zScore));
 });
@@ -167,14 +205,52 @@ test("horizontally mirrored (left-facing) cephalogram produces identical signed 
   }
 });
 
+test("swapping OP1 and OP2 leaves Wits appraisal (AO–BO) identical for right- and left-facing cephalograms", () => {
+  const cal = resolveCalibration({ pixelsPerMm: 2.0 });
+  const baseRight = computeCephalometricAnalysis(truthLandmarks, cal, { preset: "all" });
+  const swappedRight = computeCephalometricAnalysis(
+    {
+      ...truthLandmarks,
+      OP1: truthLandmarks.OP2,
+      OP2: truthLandmarks.OP1,
+    },
+    cal,
+    { preset: "all" },
+  );
+  assert.ok(
+    Math.abs(baseRight.summary.wits - swappedRight.summary.wits) < 1e-9,
+    `right-facing Wits changed on OP1/OP2 swap: ${baseRight.summary.wits} vs ${swappedRight.summary.wits}`,
+  );
+
+  const mirrored = {};
+  for (const [id, pt] of Object.entries(truthLandmarks)) {
+    mirrored[id] = { x: phantom.width - pt.x, y: pt.y };
+  }
+  const baseLeft = computeCephalometricAnalysis(mirrored, cal, { preset: "all" });
+  const swappedLeft = computeCephalometricAnalysis(
+    {
+      ...mirrored,
+      OP1: mirrored.OP2,
+      OP2: mirrored.OP1,
+    },
+    cal,
+    { preset: "all" },
+  );
+  assert.ok(
+    Math.abs(baseLeft.summary.wits - swappedLeft.summary.wits) < 1e-9,
+    `left-facing Wits changed on OP1/OP2 swap: ${baseLeft.summary.wits} vs ${swappedLeft.summary.wits}`,
+  );
+  assert.ok(Math.abs(baseRight.summary.wits - swappedLeft.summary.wits) < 1e-6);
+});
+
 test("all analysis presets return their expected measurement subsets", () => {
   const cal = resolveCalibration({ pixelsPerMm: 2.0 });
   const expectIds = {
     steiner: ["sna", "snb", "anb", "sn_gogn", "u1_na_deg", "u1_na_mm", "l1_nb_deg", "l1_nb_mm", "interincisal", "wits"],
     tweed: ["fma", "impa", "fmia"],
     downs: ["interincisal", "facial_angle", "y_axis", "fma"],
-    mcnamara: ["ba_a", "n_perp_a", "n_perp_pg", "lafh"],
-    jarabak: ["saddle_angle", "pfh_afh_ratio"],
+    mcnamara: ["co_a", "co_gn", "mm_diff", "n_perp_a", "n_perp_pg", "lafh"],
+    jarabak: ["saddle_angle", "cranial_base_angle", "pfh_afh_ratio"],
   };
   for (const [preset, ids] of Object.entries(expectIds)) {
     const res = computeCephalometricAnalysis(truthLandmarks, cal, { preset });
@@ -190,12 +266,12 @@ test("overlays, landmark list, and output file builders produce complete artifac
     rulerP2: phantom.truth.ruler.p2,
     knownMm: 50,
   });
-  assert.ok(overlays.length >= 14);
+  assert.ok(overlays.length >= 17);
   const lmList = viewerLandmarksList(truthLandmarks, {
     rulerP1: phantom.truth.ruler.p1,
     rulerP2: phantom.truth.ruler.p2,
   });
-  assert.equal(lmList.length, 21); // 19 anatomical + R1 + R2
+  assert.equal(lmList.length, 23); // 21 anatomical + R1 + R2
 
   const { files, record, csvText } = buildOutputFiles(analysis, {
     inputName: phantom.name,

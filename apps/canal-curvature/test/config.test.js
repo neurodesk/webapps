@@ -5,6 +5,8 @@ import {
   APP,
   DEFAULTS,
   LANDMARK_DEFS,
+  SCHNEIDER_BANDS,
+  SCHNEIDER_BAND_EXTENSION_NOTE,
   SettingsError,
   defaultLandmarksForImage,
   readSettings,
@@ -81,4 +83,16 @@ test("defaultLandmarksForImage places four canal landmarks inside image bounds",
   }
   assert.equal(pts.fileStart, null);
   assert.equal(pts.fileEnd, null);
+});
+
+test("SCHNEIDER_BANDS and extension note document original Schneider (1971) bands and continuous gap interpolation", () => {
+  assert.equal(SCHNEIDER_BANDS.length, 3);
+  assert.equal(SCHNEIDER_BANDS[0].originalBand, "≤ 5°");
+  assert.equal(SCHNEIDER_BANDS[1].originalBand, "10–20°");
+  assert.equal(SCHNEIDER_BANDS[2].originalBand, "25–70°");
+  assert.match(SCHNEIDER_BAND_EXTENSION_NOTE, /≤ 5°/);
+  assert.match(SCHNEIDER_BAND_EXTENSION_NOTE, /10–20°/);
+  assert.match(SCHNEIDER_BAND_EXTENSION_NOTE, /25–70°/);
+  assert.match(SCHNEIDER_BAND_EXTENSION_NOTE, /5–10°/);
+  assert.match(SCHNEIDER_BAND_EXTENSION_NOTE, /20–25°/);
 });

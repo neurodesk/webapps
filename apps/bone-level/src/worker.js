@@ -2,10 +2,10 @@
 import { analyzeBoneLevel } from "./core/boneLevel.js";
 
 self.onmessage = ({ data }) => {
-  const { id, landmarks, calibration, settings, imageWidth, imageHeight } = data;
+  const { id, landmarks, calibration, manualScaleOverride, settings, imageWidth, imageHeight } = data;
   try {
     const result = analyzeBoneLevel(
-      { landmarks, calibration, settings, imageWidth, imageHeight },
+      { landmarks, calibration, manualScaleOverride, settings, imageWidth, imageHeight },
       {
         onProgress: (value, message) => {
           self.postMessage({ type: "progress", id, value, message });

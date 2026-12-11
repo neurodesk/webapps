@@ -138,7 +138,7 @@ export function polylineLength(points) {
   return total;
 }
 
-// Catmull-Rom centripetal spline resampling at uniform arc-length steps.
+// Uniform-parameter Catmull-Rom spline resampling with fixed samples per segment.
 export function sampleCatmullRom(points, samplesPerSegment = 16) {
   if (!Array.isArray(points) || points.length < 2) return points ? [...points] : [];
   if (points.length === 2) {

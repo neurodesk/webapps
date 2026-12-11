@@ -2,7 +2,7 @@
 import { formatLength } from "@neurodesk/dental-core/calibration";
 import { dist2d, sub2d, unit2d } from "@neurodesk/dental-core/geometry2d";
 import { describeTooth, formatTooth } from "@neurodesk/dental-core/notation";
-import { APP, LANDMARK_DEFS } from "./config.js";
+import { APP, LANDMARK_DEFS, SCHNEIDER_BAND_EXTENSION_NOTE } from "./config.js";
 
 function isPoint(pt) {
   return Boolean(pt && Number.isFinite(pt.x) && Number.isFinite(pt.y));
@@ -338,14 +338,14 @@ export function renderCurvatureReport(container, run, inputName) {
   const children = [warning, lead];
   for (const w of analysis.warnings) {
     const p = doc.createElement("p");
-    p.className = "nd-message info";
+    p.className = w.includes("S-shaped") ? "nd-message warning" : "nd-message info";
     p.textContent = w;
     children.push(p);
   }
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Reference methods: Schneider (1971) Oral Surg Oral Med Oral Pathol 32:271–275; Weine (1982) Endodontic Therapy; Pruett, Clement & Carnes (1997) J Endod 23:77–85.";
+    `${SCHNEIDER_BAND_EXTENSION_NOTE} Reference methods: Schneider (1971) Oral Surg Oral Med Oral Pathol 32:271–275; Weine (1982) Endodontic Therapy; Pruett, Clement & Carnes (1997) J Endod 23:77–85.`;
 
   children.push(curvatureTable, calibrationTable, landmarkTable, notes);
   stack.append(...children);

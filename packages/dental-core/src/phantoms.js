@@ -96,6 +96,8 @@ export function generateLateralCephPhantom(seed = 101) {
     Po: { x: 165, y: 200 },
     Or: { x: 325, y: 200 },
     Ba: { x: 155, y: 235 },
+    Ar: { x: 184, y: 230 },
+    Co: { x: 188, y: 214 },
     ANS: { x: 356, y: 266 },
     PNS: { x: 252, y: 266 },
     A: { x: 348, y: 286 },
@@ -174,8 +176,8 @@ export function generatePanoramicPhantom(seed = 202) {
 
   const pixelsPerMm = 3.0;
   // Patient right is on image LEFT (x < 384); patient left is on image RIGHT (x > 384).
-  // Right ramus: 114 px (38 mm), Left ramus: 126 px (42 mm) -> Habets asymmetry = 100*(38-42)/(38+42) = -5.0%
-  // Right cortical border thickness: 12 px (4.0 mm), Left cortical border thickness: 9 px (3.0 mm)
+  // Right Co-Go = 167.20 px, Left Co-Go = 179.12 px -> Habets-type asymmetry = -3.44%.
+  // Right cortical border thickness: 12 px (4.0 mm), Left cortical border thickness: 9 px (3.0 mm).
   const landmarks = {
     R_CO: { x: 112, y: 78 },
     R_GO: { x: 132, y: 244 },

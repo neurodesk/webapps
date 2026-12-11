@@ -1,10 +1,10 @@
 // Interactive 2D dental radiograph <canvas> viewer:
-// - Pan & zoom (wheel, pinch/drag, reset)
+// - Pan & zoom (wheel, drag, reset)
 // - Window/level brightness & contrast adjustment
 // - Draggable landmarks, click-to-place active landmark, keyboard arrow nudging
 // - Touch-friendly offset magnification loupe during landmark drag
 // - Vector overlay rendering (segments, polylines, circles, polygons, angles, labels)
-// - Annotated PNG export at full image resolution
+// - Snapshot-consistent annotated PNG export at full image resolution
 
 export function createRadiographViewer(canvas, {
   onSelectLandmark = null,
@@ -135,11 +135,13 @@ export function createRadiographViewer(canvas, {
     return best;
   }
 
-  function drawOverlaysOn(targetCtx, ox, oy, scale, dpr) {
+  function drawOverlaysOn(targetCtx, ox, oy, scale, dpr, customLandmarks = null, customOverlays = null) {
     const toX = (x) => ox + x * scale;
     const toY = (y) => oy + y * scale;
+    const overlaysToDraw = customOverlays ?? getOverlays();
+    const landmarksToDraw = customLandmarks ?? getLandmarks();
 
-    for (const ov of getOverlays()) {
+    for (const ov of overlaysToDraw) {
       targetCtx.save();
       targetCtx.strokeStyle = ov.color || '#22c55e';
       targetCtx.fillStyle = ov.fill || ov.color || '#22c55e';
@@ -190,8 +192,8 @@ export function createRadiographViewer(canvas, {
       targetCtx.restore();
     }
 
-    const activeId = getActiveLandmarkId();
-    for (const lm of getLandmarks()) {
+    const activeId = customLandmarks ? null : getActiveLandmarkId();
+    for (const lm of landmarksToDraw) {
       if (!Number.isFinite(lm.x) || !Number.isFinite(lm.y)) continue;
       const x = toX(lm.x);
       const y = toY(lm.y);
@@ -451,14 +453,14 @@ export function createRadiographViewer(canvas, {
       render();
     },
     render,
-    exportAnnotatedCanvas() {
+    exportAnnotatedCanvas(snapshot = null) {
       if (!imageBitmapCanvas) return null;
       const out = document.createElement('canvas');
       out.width = imageWidth;
       out.height = imageHeight;
       const octx = out.getContext('2d');
       octx.drawImage(imageBitmapCanvas, 0, 0);
-      drawOverlaysOn(octx, 0, 0, 1, 1);
+      drawOverlaysOn(octx, 0, 0, 1, 1, snapshot?.landmarks ?? null, snapshot?.overlays ?? null);
       return out;
     },
     destroy() {

@@ -28,10 +28,10 @@
               <span class="nd-info-icon" tabindex="0" aria-label="About calibration sources">i<span class="nd-info-tooltip">Choose how image pixels map to millimetres: known-diameter ball bearing or bar (REF_1–REF_2), DICOM pixel spacing tags, manual px/mm, or uncalibrated pixel-only mode.</span></span>
             </label>
             <select id="calibrationMode">
-              <option value="ruler" selected>Reference bar / sphere</option>
+              <option value="none" selected>Uncalibrated (px only)</option>
+              <option value="ruler">Reference bar / sphere</option>
               <option value="dicom">DICOM pixel spacing</option>
               <option value="manual">Manual scale (px/mm)</option>
-              <option value="none">Uncalibrated (px only)</option>
             </select>
           </div>
 
@@ -65,16 +65,25 @@
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field">
+                <label for="referencePlane">Reference plane
+                  <span class="nd-info-icon" tabindex="0" aria-label="About reference plane">i<span class="nd-info-tooltip">Plane of the REF_1–REF_2 reference in ruler mode. Object/tooth plane (default) already includes projection magnification; detector plane applies the magnification factor.</span></span>
+                </label>
+                <select id="referencePlane">
+                  <option value="object" selected>Object / tooth plane</option>
+                  <option value="detector">Detector / sensor plane</option>
+                </select>
+              </div>
+              <div class="nd-field">
                 <label for="manualPixelsPerMm">Manual scale <small>px/mm</small>
                   <span class="nd-info-icon" tabindex="0" aria-label="About manual scale">i<span class="nd-info-tooltip">Positive spatial scale in pixels per millimetre used when Calibration source is set to Manual scale.</span></span>
                 </label>
                 <input id="manualPixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
               <div class="nd-field">
-                <label for="magnificationFactor">Magnification factor <small>0.5–2.0</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About magnification factor">i<span class="nd-info-tooltip">Radiographic projection magnification factor (effective px/mm = raw px/mm × factor). Default 1.0 applies no extra scaling; always recorded in provenance.</span></span>
+                <label for="magnificationFactor">Magnification factor <small>1.0–2.0</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About magnification factor">i<span class="nd-info-tooltip">Radiographic projection magnification factor (1.0–2.0). Applied only to detector-plane references, DICOM ImagerPixelSpacing (without PixelSpacing), or manual scale.</span></span>
                 </label>
-                <input id="magnificationFactor" type="number" min="0.5" max="2.0" step="0.05" value="1" inputmode="decimal" />
+                <input id="magnificationFactor" type="number" min="1.0" max="2.0" step="0.05" value="1" inputmode="decimal" />
               </div>
               <label class="nd-check">
                 <input id="invertGray" type="checkbox" />
@@ -121,7 +130,7 @@
 
     <template id="aboutContent">
       <p>Dental Film Ruler provides calibrated linear distance, polyline perimeter, and 3-point interior angle measurements on 2D dental radiographs (periapical, bitewing, panoramic, and implant planning marker films) with explicit spatial calibration provenance.</p>
-      <p><strong>Spatial calibration &amp; provenance.</strong> Calibrate radiographs using a known-diameter radiopaque ball bearing or reference bar (<code>REF_1</code>–<code>REF_2</code>), DICOM <code>PixelSpacing</code> / <code>ImagerPixelSpacing</code> metadata, a manual pixels-per-millimetre scale, or pixel-only uncalibrated mode. Zero-length reference segments are rejected, and an optional radiographic magnification factor (0.5–2.0) is recorded explicitly in the exported metrics CSV and JSON provenance report.</p>
+      <p><strong>Spatial calibration &amp; provenance.</strong> Calibrate radiographs using a known-diameter radiopaque ball bearing or reference bar (<code>REF_1</code>–<code>REF_2</code>), DICOM <code>PixelSpacing</code> / <code>ImagerPixelSpacing</code> metadata, a manual pixels-per-millimetre scale, or pixel-only uncalibrated mode (default for ordinary uploads). Zero-length reference segments are rejected, and an optional radiographic magnification factor (1.0–2.0) is applied only to detector-plane references, DICOM <code>ImagerPixelSpacing</code> (when <code>PixelSpacing</code> is absent), or manual scale, and recorded explicitly in the exported metrics CSV and JSON provenance report.</p>
       <p><strong>Interactive geometry.</strong> Drag markers directly on the radiograph with the touch-friendly magnification loupe, click to place the active point, or nudge with arrow keys. Image coordinates are preserved across zoom, pan, viewport resize, and recalibration. Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
     <template id="privacyContent">

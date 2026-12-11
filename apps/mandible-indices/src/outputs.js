@@ -9,7 +9,12 @@ import {
   buildCsv,
   buildProvenanceReport,
 } from "@neurodesk/dental-core/report";
-import { APP, LATERALITY, PANORAMIC_MAGNIFICATION_CAVEAT } from "./config.js";
+import {
+  APP,
+  HABETS_POSITIONING_CAVEAT,
+  LATERALITY,
+  PANORAMIC_MAGNIFICATION_CAVEAT,
+} from "./config.js";
 
 export function outputStem(filename) {
   return baseStem(filename || "panoramic-opg");
@@ -128,6 +133,7 @@ export function buildMandibleProvenance(result, inputMeta = {}) {
     ...base,
     lateralityConvention: result.summary.lateralityConvention,
     panoramicMagnificationCaveat: PANORAMIC_MAGNIFICATION_CAVEAT,
+    habetsPositioningCaveat: HABETS_POSITIONING_CAVEAT,
     manualLandmarks: result.manualLandmarks,
     inputMeta: {
       name: inputMeta.name || "",
@@ -136,6 +142,7 @@ export function buildMandibleProvenance(result, inputMeta = {}) {
     },
     references: [
       "Ledgerton D, Horner K, Devlin H, Worthington H. Radiomorphometric indices of the mandible in a British female population. Dentomaxillofac Radiol. 1999;28(3):173–181.",
+      "Taguchi A, Tsuda M, Ohtsuka M, Kodama I, Sanada M, Nakamoto T, et al. Use of dental panoramic radiographs in identifying younger postmenopausal women with osteoporosis. Osteoporos Int. 2006;17(3):387–394.",
       "Benson BW, Prihoda TJ, Glass BJ. Variations in adult cortical bone mass as measured by a panoramic mandibular index. Oral Surg Oral Med Oral Pathol. 1991;71(3):349–356.",
       "Klemetti E, Kolmakov S, Kröger H. Pantomography in assessment of the osteoporosis risk group. Scand J Dent Res. 1994;102(1):68–72.",
       "Habets LLMH, Bezuur JN, Naeiji M, Hansson TL. The Orthopantomogram, an aid in diagnosis of temporomandibular joint problems. II. The vertical symmetry. J Oral Rehabil. 1988;15(5):465–471.",

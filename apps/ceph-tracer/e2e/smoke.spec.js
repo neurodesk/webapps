@@ -19,7 +19,7 @@ test("app boots on its workspace with analysis disabled and technical log collap
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#preset")).toHaveValue("all");
-  await expect(page.locator("#activeLandmark option")).toHaveCount(19);
+  await expect(page.locator("#activeLandmark option")).toHaveCount(21);
   await expect(page.locator("#technicalLog")).toHaveClass(/collapsed/);
 });
 
@@ -37,7 +37,10 @@ test("shared app bar owns About, Privacy, and theme toggle", async ({ page }) =>
   ).toBeVisible();
   await expect(dialog).toContainText("Steiner");
   await expect(dialog).toContainText("McNamara");
+  await expect(dialog).toContainText("Co–A");
+  await expect(dialog).toContainText("N–S–Ar");
   await expect(dialog).toContainText("Jacobson");
+  await expect(dialog).toContainText("pooled adult approximations");
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
@@ -270,4 +273,141 @@ test("cancelling an active worker analysis leaves no output and permits a comple
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Analysis complete · SNA /);
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+});
+
+test("rejected replacement load while loading is busy emits nd-files cancelPending and preserves committed file", async ({ page }) => {
+  const valid = syntheticCephPng();
+  await page.goto("./");
+
+  await page.evaluate(() => {
+    window.recordedNdFiles = [];
+    document.addEventListener("nd-files", (event) => {
+      window.recordedNdFiles.push({
+        files: [...(event.detail?.files ?? [])].map((f) => f.name),
+        cancelPending: Boolean(event.detail?.cancelPending),
+      });
+    });
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: valid.name,
+    mimeType: valid.mimeType,
+    buffer: valid.buffer,
+  });
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-lateral-ceph-t1.png");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Hold the next local file read so `loading` stays busy.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    window.holdNextRead = true;
+    File.prototype.arrayBuffer = function () {
+      const file = this;
+      if (!window.holdNextRead) return read.call(file);
+      window.holdNextRead = false;
+      return new Promise((resolve, reject) => {
+        window.finishHeldRead = () => {
+          File.prototype.arrayBuffer = read;
+          read.call(file).then(resolve, reject);
+        };
+      });
+    };
+  });
+
+  // Start a held replacement load (this sets `loading`).
+  await page.locator("#imageInput").setInputFiles({
+    name: "slow-replacement.png",
+    mimeType: valid.mimeType,
+    buffer: valid.buffer,
+  });
+  await page.waitForFunction(() => typeof window.finishHeldRead === "function");
+
+  // Trigger a second replacement load while `loading` is busy.
+  await page.evaluate(() => {
+    const input = document.getElementById("imageInput");
+    const dt = new DataTransfer();
+    dt.items.add(new File(["busy-drop"], "busy-drop.png", { type: "image/png" }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  await expect(page.locator("#statusText")).toContainText("Wait for the current operation");
+  await expect
+    .poll(() => page.evaluate(() => window.recordedNdFiles.at(-1)))
+    .toEqual({
+      files: ["synthetic-lateral-ceph-t1.png"],
+      cancelPending: true,
+    });
+
+  // Cancel the held load and confirm prior committed file stays intact.
+  await page.locator("#cancelButton").click();
+  await page.evaluate(() => window.finishHeldRead());
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-lateral-ceph-t1.png");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});
+
+test("changing preset, calibration, or landmarks clears stale output and locks landmark edits while running", async ({ page }) => {
+  const sample = syntheticCephPng();
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.locator("#runButton").click();
+  await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+
+  // Changing preset clears stale results and collapses outputSection.
+  await page.locator("#preset").selectOption("jarabak");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+
+  // Re-run, then edit calibration scale and verify stale output clears.
+  await page.locator("#runButton").click();
+  await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
+  await page.locator("#advancedSettings > summary").click();
+  await page.locator("#pixelsPerMm").fill("2.5");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+
+  // Hold the worker mid-run and confirm landmark nudges are ignored while running.
+  await page.locator("#pixelsPerMm").fill("2");
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (!window.heldWorkerForLock) {
+        window.heldWorkerForLock = true;
+        const origOnMessage = this.onmessage;
+        this.onmessage = (event) => {
+          if (event.data?.type === "result") {
+            window.releaseLockedWorker = () => origOnMessage?.(event);
+            return;
+          }
+          origOnMessage?.(event);
+        };
+      }
+      return post.call(this, message, transfer);
+    };
+  });
+
+  await page.locator("#activeLandmark").selectOption("B");
+  await page.locator("#runButton").click();
+  await page.waitForFunction(() => typeof window.releaseLockedWorker === "function");
+
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+
+  await page.evaluate(() => window.releaseLockedWorker());
+  await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+
+  // Once idle, nudging a landmark clears stale results and collapses outputSection.
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });

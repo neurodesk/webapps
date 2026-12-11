@@ -1,4 +1,5 @@
-/* Pointer crosshair over the interactive panoramic radiograph viewer. */
+/* Pointer crosshair and touch gesture lock over the interactive panoramic radiograph viewer. */
 .mandible-canvas {
   cursor: crosshair;
+  touch-action: none;
 }

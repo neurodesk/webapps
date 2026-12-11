@@ -59,8 +59,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1000,
-          "default": 0,
-          "description": "Manual spatial calibration in pixels per millimetre (0 defers to DICOM metadata or leaves measurements in pixels)."
+          "description": "Optional manual spatial calibration in pixels per millimetre (omit to preserve the loaded example or DICOM calibration; pass 0 to defer to DICOM metadata or leave measurements in pixels)."
         },
         "knownMm": {
           "type": "number",
@@ -75,6 +74,10 @@
           "maximum": 48,
           "default": 12,
           "description": "Half-height in pixels of the transverse band sampled for overlap vs. single-crown radiopacity confirmation."
+        },
+        "contactsJson": {
+          "type": "string",
+          "description": "Optional JSON array of explicit interproximal contact pairs: [{ id, toothA, toothB, arch?, aLeft: [x, y], aRight: [x, y], bLeft: [x, y], bRight: [x, y] }] with ISO 3950 FDI tooth numbers and finite pixel coordinates."
         }
       },
       "artifacts": {

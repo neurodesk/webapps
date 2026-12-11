@@ -17,18 +17,13 @@ import { DEFAULTS, DISCLAIMER, formatPairLabel } from "../config.js";
 
 const EPS = 1e-6;
 
+// App-defined heuristic QC bands (not published clinical guidelines or retake directives).
 export const OVERLAP_THRESHOLDS = Object.freeze({
+  minCrownSpanPx: 2,
   minimalPct: 5,
   severePct: 15,
   minimalMm: 0.5,
   radiopacityBoostMin: 1.15,
-});
-
-const GRADE_RANK = Object.freeze({
-  open: 0,
-  minimal: 1,
-  moderate: 2,
-  severe: 3,
 });
 
 export function resolveCalibration({
@@ -63,12 +58,22 @@ export function resolveCalibration({
   return uncalibrated("No spatial calibration set; measurements reported in pixels.");
 }
 
-export function gradeOverlap({ overlapPx, overlapMm = null, normalizedByMinPct = 0 }) {
+export function gradeOverlap({ overlapPx, overlapMm = null, normalizedByMinPct = 0, spanAPx, spanBPx }) {
+  if (
+    (spanAPx !== undefined && (!Number.isFinite(spanAPx) || spanAPx < OVERLAP_THRESHOLDS.minCrownSpanPx)) ||
+    (spanBPx !== undefined && (!Number.isFinite(spanBPx) || spanBPx < OVERLAP_THRESHOLDS.minCrownSpanPx))
+  ) {
+    return {
+      grade: "invalid",
+      label: "Invalid",
+      qcNote: `Collapsed crown span (<${OVERLAP_THRESHOLDS.minCrownSpanPx} px projected width) — place distinct proximal endpoints for both teeth.`,
+    };
+  }
   if (!Number.isFinite(overlapPx) || overlapPx <= EPS) {
     return {
       grade: "open",
       label: "Open",
-      qcNote: "Open contact — proximal surfaces separated for radiographic caries inspection.",
+      qcNote: "Open contact — projected proximal surfaces do not overlap.",
     };
   }
   if (normalizedByMinPct > OVERLAP_THRESHOLDS.severePct) {
@@ -76,7 +81,7 @@ export function gradeOverlap({ overlapPx, overlapMm = null, normalizedByMinPct =
       grade: "severe",
       label: "Severe",
       qcNote:
-        "Severe overlap (>15%) — proximal enamel surface obscured; review horizontal angulation / retake.",
+        "Severe overlap (app-defined heuristic QC band: >15%) — substantial projected proximal overlap flagged for horizontal-angulation QC review.",
     };
   }
   if (
@@ -86,13 +91,13 @@ export function gradeOverlap({ overlapPx, overlapMm = null, normalizedByMinPct =
     return {
       grade: "minimal",
       label: "Minimal",
-      qcNote: "Minimal overlap (<5% or <0.5 mm) — minor horizontal angulation error.",
+      qcNote: "Minimal overlap (app-defined heuristic QC band: <5% or <0.5 mm) — minor projected horizontal overlap.",
     };
   }
   return {
     grade: "moderate",
     label: "Moderate",
-    qcNote: "Moderate overlap (5–15%) — outer enamel overlap may reduce interproximal caries visibility.",
+    qcNote: "Moderate overlap (app-defined heuristic QC band: 5–15%) — partial projected proximal overlap.",
   };
 }
 
@@ -203,16 +208,22 @@ export function analyzeContact(
   const iv = intervalOverlap(tALeft, tARight, tBLeft, tBRight);
   const spanAPx = iv.spanA;
   const spanBPx = iv.spanB;
-  const overlapPx = iv.overlap;
-  const gapPx = iv.gap;
-  const normalizedByMinPct = iv.normalizedByMin * 100;
-  const normalizedByMeanPct = iv.normalizedByMean * 100;
+  const invalidSpan =
+    !Number.isFinite(spanAPx) ||
+    !Number.isFinite(spanBPx) ||
+    spanAPx < OVERLAP_THRESHOLDS.minCrownSpanPx ||
+    spanBPx < OVERLAP_THRESHOLDS.minCrownSpanPx;
+
+  const overlapPx = invalidSpan ? 0 : iv.overlap;
+  const gapPx = invalidSpan ? 0 : iv.gap;
+  const normalizedByMinPct = invalidSpan ? 0 : iv.normalizedByMin * 100;
+  const normalizedByMeanPct = invalidSpan ? 0 : iv.normalizedByMean * 100;
 
   const calibrated = isCalibrated(calibration);
   const spanAMm = calibrated ? pxToMm(spanAPx, calibration) : null;
   const spanBMm = calibrated ? pxToMm(spanBPx, calibration) : null;
-  const overlapMm = calibrated ? pxToMm(overlapPx, calibration) : null;
-  const gapMm = calibrated ? pxToMm(gapPx, calibration) : null;
+  const overlapMm = !invalidSpan && calibrated ? pxToMm(overlapPx, calibration) : null;
+  const gapMm = !invalidSpan && calibrated ? pxToMm(gapPx, calibration) : null;
 
   const effectiveBandHalf = Math.min(
     bandHalfPx,
@@ -226,7 +237,7 @@ export function analyzeContact(
   let singleCrownSampleCount = 0;
   let meanGapIntensity = null;
 
-  if (gray && width > 0 && height > 0) {
+  if (!invalidSpan && gray && width > 0 && height > 0) {
     const singleIntervals = [];
     if (overlapPx > EPS && iv.start !== null && iv.end !== null) {
       const ovSample = sampleBandIntensity(gray, width, height, frame, iv.start, iv.end, effectiveBandHalf);
@@ -267,6 +278,7 @@ export function analyzeContact(
   }
 
   const intensityBoostRatio =
+    !invalidSpan &&
     meanOverlapIntensity !== null &&
     meanSingleCrownIntensity !== null &&
     meanSingleCrownIntensity > EPS
@@ -274,15 +286,22 @@ export function analyzeContact(
       : null;
 
   const radiopacityConfirmed = Boolean(
-    overlapPx > EPS &&
+    !invalidSpan &&
+      overlapPx > EPS &&
       intensityBoostRatio !== null &&
       intensityBoostRatio >= OVERLAP_THRESHOLDS.radiopacityBoostMin,
   );
 
-  const classification = gradeOverlap({ overlapPx, overlapMm, normalizedByMinPct });
+  const classification = gradeOverlap({
+    overlapPx,
+    overlapMm,
+    normalizedByMinPct,
+    spanAPx,
+    spanBPx,
+  });
 
   const overlapPolygon =
-    overlapPx > EPS && iv.start !== null && iv.end !== null
+    !invalidSpan && overlapPx > EPS && iv.start !== null && iv.end !== null
       ? [
           pointOnFrame(frame, iv.start, -effectiveBandHalf),
           pointOnFrame(frame, iv.end, -effectiveBandHalf),
@@ -294,7 +313,7 @@ export function analyzeContact(
   const gapStart = Math.min(hiA, hiB);
   const gapEnd = Math.max(loA, loB);
   const gapSegment =
-    gapPx > EPS
+    !invalidSpan && gapPx > EPS
       ? {
           a: pointOnFrame(frame, gapStart, 0),
           b: pointOnFrame(frame, gapEnd, 0),
@@ -302,7 +321,7 @@ export function analyzeContact(
       : null;
 
   const labelT =
-    overlapPx > EPS && iv.start !== null && iv.end !== null
+    !invalidSpan && overlapPx > EPS && iv.start !== null && iv.end !== null
       ? 0.5 * (iv.start + iv.end)
       : 0.5 * (gapStart + gapEnd);
   const labelPoint = pointOnFrame(frame, labelT, -(effectiveBandHalf + 12));
@@ -391,12 +410,16 @@ export function analyzeBitewingOverlap({
   let minimalCount = 0;
   let moderateCount = 0;
   let severeCount = 0;
+  let invalidCount = 0;
   let maxOverlapPx = 0;
   let maxOverlapMm = null;
   let maxNormalizedByMinPct = 0;
-  let worstGrade = "open";
 
   for (const r of results) {
+    if (r.grade === "invalid") {
+      invalidCount++;
+      continue;
+    }
     if (r.grade === "open") openCount++;
     else if (r.grade === "minimal") minimalCount++;
     else if (r.grade === "moderate") moderateCount++;
@@ -409,10 +432,13 @@ export function analyzeBitewingOverlap({
     if (r.normalizedByMinPct > maxNormalizedByMinPct) {
       maxNormalizedByMinPct = r.normalizedByMinPct;
     }
-    if (GRADE_RANK[r.grade] > GRADE_RANK[worstGrade]) {
-      worstGrade = r.grade;
-    }
   }
+
+  let overallGrade = "open";
+  if (severeCount > 0) overallGrade = "severe";
+  else if (moderateCount > 0) overallGrade = "moderate";
+  else if (minimalCount > 0) overallGrade = "minimal";
+  else if (invalidCount > 0) overallGrade = "invalid";
 
   onProgress?.(1.0, "Contact overlap quantification complete");
 
@@ -431,11 +457,12 @@ export function analyzeBitewingOverlap({
       minimalCount,
       moderateCount,
       severeCount,
+      invalidCount,
       maxOverlapPx,
       maxOverlapMm,
       maxNormalizedByMinPct,
-      overallGrade: worstGrade,
-      retakeRecommended: severeCount > 0,
+      overallGrade,
+      severeOverlapFlag: severeCount > 0,
     },
     disclaimer: DISCLAIMER,
   };

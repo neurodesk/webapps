@@ -82,7 +82,7 @@ const info = createInfoDialog();
 $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-// Populate the 19 cephalometric landmarks dropdown.
+// Populate the 21 cephalometric landmarks dropdown.
 const activeLandmarkSelect = $("activeLandmark");
 for (const def of LANDMARK_DEFS) {
   const opt = document.createElement("option");
@@ -123,7 +123,6 @@ let run = null;
 let loading = null;
 let running = null;
 let activeView = "overlay";
-let exportingAnnotated = false;
 let workerMessageId = 0;
 
 function status(message, error = false, channel = "analysis") {
@@ -160,20 +159,30 @@ function syncCommittedFiles(cancelPending = false) {
 
 const canvas = $("canvas");
 
+function blockCanvasInteractionWhileBusy(event) {
+  if (loading || running) {
+    event.stopImmediatePropagation();
+  }
+}
+canvas.addEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
+
 function updateLandmarkLocationBar(id, pt) {
   if (!pt) return;
   $("location").textContent = `${id} (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)} px)`;
 }
 
 function handlePointUpdate(id, pt) {
+  if (loading || running) return;
   if (id === "R1") {
     rulerP1 = { x: pt.x, y: pt.y };
+    clearStaleRun();
     updateRulerCalibrationDisplay();
     updateLandmarkLocationBar("R1", rulerP1);
     return;
   }
   if (id === "R2") {
     rulerP2 = { x: pt.x, y: pt.y };
+    clearStaleRun();
     updateRulerCalibrationDisplay();
     updateLandmarkLocationBar("R2", rulerP2);
     return;
@@ -182,6 +191,7 @@ function handlePointUpdate(id, pt) {
     landmarks[id] = { x: pt.x, y: pt.y };
     activeLandmarkId = id;
     activeLandmarkSelect.value = id;
+    clearStaleRun();
     updateLandmarkLocationBar(id, pt);
   }
 }
@@ -189,7 +199,7 @@ function handlePointUpdate(id, pt) {
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () => {
     if (!input) return [];
-    if (!exportingAnnotated && activeView === "original") return [];
+    if (activeView === "original") return [];
     return viewerLandmarksList(landmarks, {
       rulerP1,
       rulerP2,
@@ -198,15 +208,17 @@ const viewer = createRadiographViewer(canvas, {
   },
   getOverlays: () => {
     if (!input) return [];
-    if (!exportingAnnotated && activeView === "original") return [];
+    if (activeView === "original") return [];
     const knownMm = Number($("knownMm").value) || 0;
     return buildCephalometricOverlays(landmarks, { rulerP1, rulerP2, knownMm });
   },
   getActiveLandmarkId: () => {
+    if (loading || running) return null;
     if (rulerPlacementStep) return rulerPlacementStep;
     return activeLandmarkId;
   },
   onSelectLandmark: (id) => {
+    if (loading || running) return;
     if (LANDMARK_IDS.includes(id)) {
       activeLandmarkId = id;
       activeLandmarkSelect.value = id;
@@ -214,13 +226,16 @@ const viewer = createRadiographViewer(canvas, {
     }
   },
   onMoveLandmark: (id, pt) => {
+    if (loading || running) return;
     handlePointUpdate(id, pt);
   },
   onPlacePoint: (id, pt) => {
+    if (loading || running) return;
     if (rulerPlacementStep === "R1") {
       rulerP1 = { x: pt.x, y: pt.y };
       rulerP2 = null;
       rulerPlacementStep = "R2";
+      clearStaleRun();
       status("Ruler R1 placed — click end point (R2) on the calibration bar", false, "technical");
       updateControls();
       return;
@@ -228,6 +243,7 @@ const viewer = createRadiographViewer(canvas, {
     if (rulerPlacementStep === "R2") {
       rulerP2 = { x: pt.x, y: pt.y };
       rulerPlacementStep = null;
+      clearStaleRun();
       updateRulerCalibrationDisplay();
       updateControls();
       return;
@@ -342,12 +358,17 @@ function updateControls() {
   $("runButton").disabled = busy || !hasInput;
 }
 
-function clearRun() {
+function clearRun({ resetView = true } = {}) {
   run = null;
   results.render();
   $("outputSection").open = false;
   $("report").replaceChildren();
-  setView("overlay");
+  setView(resetView || activeView === "report" ? "overlay" : activeView);
+}
+
+function clearStaleRun() {
+  if (!run) return;
+  clearRun({ resetView: false });
 }
 
 function beginOperation(message, signal) {
@@ -403,9 +424,18 @@ function initializeLandmarksForInput(isPhantom) {
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading radiograph…", restoreOnError = false, exampleId = null } = {},
+  { message = "Reading radiograph…", restoreOnError = true, exampleId = null } = {},
 ) {
-  const operation = beginOperation(message, signal);
+  let operation;
+  try {
+    operation = beginOperation(message, signal);
+  } catch (error) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      syncCommittedFiles(true);
+    }
+    throw error;
+  }
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
@@ -457,7 +487,7 @@ async function loadFiles(
     progress.setProgress(0);
 
     const readyMsg = isPhantom
-      ? `${file.name} loaded with 19 phantom landmarks (2.0 px/mm) · ready to compute`
+      ? `${file.name} loaded with ${LANDMARK_IDS.length} phantom landmarks (2.0 px/mm) · ready to compute`
       : `${file.name} loaded · adjust landmarks and compute analysis`;
     status(readyMsg);
     log.log(
@@ -471,7 +501,9 @@ async function loadFiles(
     if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    loading = null;
+    if (loading === operation.controller) {
+      loading = null;
+    }
     finishOperation(operation);
   }
 }
@@ -516,14 +548,11 @@ function runInWorker(payload, { signal, onProgress } = {}) {
   });
 }
 
-function captureAnnotatedPngBytes() {
-  exportingAnnotated = true;
-  let annotatedCanvas = null;
-  try {
-    annotatedCanvas = viewer.exportAnnotatedCanvas();
-  } finally {
-    exportingAnnotated = false;
-  }
+function captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays) {
+  const annotatedCanvas = viewer.exportAnnotatedCanvas({
+    landmarks: snapshotLandmarks,
+    overlays: snapshotOverlays,
+  });
   if (!annotatedCanvas) return new Uint8Array();
   const ctx = annotatedCanvas.getContext("2d");
   const imgData = ctx.getImageData(0, 0, annotatedCanvas.width, annotatedCanvas.height);
@@ -545,18 +574,32 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
   updateControls();
   progress.setCancellable(true);
   const current = operation.controller.signal;
-  clearRun();
+  clearRun({ resetView: false });
   try {
     const started = performance.now();
     const landmarksSnapshot = cloneLandmarks(landmarks);
+    const rulerP1Snapshot = settings.rulerP1 ? { ...settings.rulerP1 } : null;
+    const rulerP2Snapshot = settings.rulerP2 ? { ...settings.rulerP2 } : null;
+    const knownMmSnapshot = settings.knownMm;
+    const snapshotLandmarks = viewerLandmarksList(landmarksSnapshot, {
+      rulerP1: rulerP1Snapshot,
+      rulerP2: rulerP2Snapshot,
+      showRuler: false,
+    });
+    const snapshotOverlays = buildCephalometricOverlays(landmarksSnapshot, {
+      rulerP1: rulerP1Snapshot,
+      rulerP2: rulerP2Snapshot,
+      knownMm: knownMmSnapshot,
+    });
+
     const analysis = await runInWorker(
       {
         landmarks: landmarksSnapshot,
         calibrationInput: {
           pixelsPerMm: settings.pixelsPerMm,
-          rulerP1: settings.rulerP1,
-          rulerP2: settings.rulerP2,
-          knownMm: settings.knownMm,
+          rulerP1: rulerP1Snapshot,
+          rulerP2: rulerP2Snapshot,
+          knownMm: knownMmSnapshot,
           dicomCalibration: input.calibration,
         },
         preset: settings.preset,
@@ -571,7 +614,7 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
-    const annotatedPngBytes = captureAnnotatedPngBytes();
+    const annotatedPngBytes = captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays);
     const { record, files, csvText, landmarksPayload } = buildOutputFiles(analysis, {
       inputName: input.file.name,
       width: input.width,
@@ -623,7 +666,9 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    running = null;
+    if (running === operation.controller) {
+      running = null;
+    }
     finishOperation(operation);
   }
 }
@@ -632,7 +677,9 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
 // User events, examples, and WebMCP automation
 
 function importFiles(files) {
-  exampleControl.cancel();
+  if (!loading && !running) {
+    exampleControl.cancel();
+  }
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
 }
 
@@ -648,6 +695,10 @@ $("imageInput").addEventListener("change", (event) => {
   if (files.length) void importFiles(Promise.resolve(files));
 });
 
+$("preset").addEventListener("change", () => {
+  clearStaleRun();
+});
+
 activeLandmarkSelect.addEventListener("change", () => {
   activeLandmarkId = activeLandmarkSelect.value;
   rulerPlacementStep = null;
@@ -658,6 +709,7 @@ activeLandmarkSelect.addEventListener("change", () => {
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
   initializeLandmarksForInput(input.isPhantom);
+  clearStaleRun();
   viewer.render();
   updateControls();
   status("Landmarks reset to initial positions", false, "analysis");
@@ -675,12 +727,14 @@ $("clearRulerBtn").addEventListener("click", () => {
   rulerP1 = null;
   rulerP2 = null;
   rulerPlacementStep = null;
+  clearStaleRun();
   viewer.render();
   updateControls();
   status("2-point ruler cleared", false, "technical");
 });
 
-$("pixelsPerMm").addEventListener("change", () => {
+function handlePixelsPerMmChange() {
+  clearStaleRun();
   // Manual scale edit supersedes an active 2-point ruler.
   if (rulerP1 || rulerP2) {
     rulerP1 = null;
@@ -689,14 +743,21 @@ $("pixelsPerMm").addEventListener("change", () => {
     viewer.render();
     updateControls();
   }
-});
+}
 
-$("knownMm").addEventListener("change", () => {
+$("pixelsPerMm").addEventListener("input", handlePixelsPerMmChange);
+$("pixelsPerMm").addEventListener("change", handlePixelsPerMmChange);
+
+function handleKnownMmChange() {
+  clearStaleRun();
   if (rulerP1 && rulerP2) {
     updateRulerCalibrationDisplay();
     viewer.render();
   }
-});
+}
+
+$("knownMm").addEventListener("input", handleKnownMmChange);
+$("knownMm").addEventListener("change", handleKnownMmChange);
 
 $("invertRadiograph").addEventListener("change", () => {
   viewer.setWindowLevel({ inverted: $("invertRadiograph").checked });
@@ -747,6 +808,7 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  canvas.removeEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
   exampleControl.destroy();
   viewer.destroy();
   loading?.abort();

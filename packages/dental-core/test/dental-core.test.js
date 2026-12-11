@@ -263,3 +263,125 @@ test('Wave 1 synthetic phantoms decode cleanly and preserve analytic ground trut
   const circle = circumcircle3Points(curveStart, midCurve, apex);
   assert.ok(Math.abs(circle.radius / canal.truth.pixelsPerMm - 8.0) < 1e-6);
 });
+
+test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enforces allowlists/bounds', async () => {
+  const { encode } = await import('fast-png');
+  const { readJpegExifOrientation } = await import('../src/raster.js');
+
+  function makeDicom({
+    rows = 1,
+    cols = 2,
+    bitsAllocated = 16,
+    bitsStored = 12,
+    highBit = 11,
+    pixelRep = 1,
+    transferSyntax = '1.2.840.10008.1.2.1',
+    pixelSpacing = '0.2\\0.2',
+    pixelBytes,
+    extraChunks = [],
+  }) {
+    const chunks = [];
+    const pushTag = (g, e, vr, bytes) => {
+      const pad = bytes.length % 2 === 1 ? 1 : 0;
+      const len = bytes.length + pad;
+      const isLong = ['OB', 'OW', 'UN', 'SQ'].includes(vr);
+      const header = new ArrayBuffer(isLong ? 12 : 8);
+      const dv = new DataView(header);
+      dv.setUint16(0, g, true);
+      dv.setUint16(2, e, true);
+      const hb = new Uint8Array(header);
+      hb[4] = vr.charCodeAt(0);
+      hb[5] = vr.charCodeAt(1);
+      if (isLong) {
+        dv.setUint16(6, 0, true);
+        dv.setUint32(8, len, true);
+      } else {
+        dv.setUint16(6, len, true);
+      }
+      chunks.push(hb, bytes);
+      if (pad) chunks.push(new Uint8Array([vr === 'OB' || vr === 'OW' ? 0 : 0x20]));
+    };
+    const ascii = (s) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
+    const u16 = (v) => {
+      const b = new ArrayBuffer(2);
+      new DataView(b).setUint16(0, v, true);
+      return new Uint8Array(b);
+    };
+    const pre = new Uint8Array(132);
+    pre.set([0x44, 0x49, 0x43, 0x4d], 128);
+    chunks.push(pre);
+    pushTag(0x0002, 0x0010, 'UI', ascii(transferSyntax));
+    for (const c of extraChunks) chunks.push(c);
+    pushTag(0x0028, 0x0002, 'US', u16(1));
+    pushTag(0x0028, 0x0004, 'CS', ascii('MONOCHROME2'));
+    pushTag(0x0028, 0x0010, 'US', u16(rows));
+    pushTag(0x0028, 0x0011, 'US', u16(cols));
+    if (pixelSpacing) pushTag(0x0028, 0x0030, 'DS', ascii(pixelSpacing));
+    pushTag(0x0028, 0x0100, 'US', u16(bitsAllocated));
+    pushTag(0x0028, 0x0101, 'US', u16(bitsStored));
+    pushTag(0x0028, 0x0102, 'US', u16(highBit));
+    pushTag(0x0028, 0x0103, 'US', u16(pixelRep));
+    pushTag(0x7fe0, 0x0010, bitsAllocated === 16 ? 'OW' : 'OB', pixelBytes);
+    const total = chunks.reduce((s, c) => s + c.length, 0);
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const c of chunks) {
+      out.set(c, o);
+      o += c.length;
+    }
+    return out;
+  }
+
+  // Signed 12-in-16: [-100, 100] stored in low 12 bits as [3996, 100]
+  const px12 = new Uint8Array(4);
+  const dv12 = new DataView(px12.buffer);
+  dv12.setUint16(0, (-100) & 0x0fff, true);
+  dv12.setUint16(2, 100, true);
+  const parsed12 = parseSimpleDicom(makeDicom({ bitsAllocated: 16, bitsStored: 12, highBit: 11, pixelRep: 1, pixelBytes: px12 }));
+  assert.deepEqual([...parsed12.gray], [-100, 100]);
+
+  // Signed 8-bit: [-42, 42]
+  const px8 = new Uint8Array([(-42) & 0xff, 42]);
+  const parsed8 = parseSimpleDicom(makeDicom({ bitsAllocated: 8, bitsStored: 8, highBit: 7, pixelRep: 1, pixelBytes: px8 }));
+  assert.deepEqual([...parsed8.gray], [-42, 42]);
+
+  // Unequal row/column spacing withheld from isotropic calibration
+  const aniso = parseSimpleDicom(makeDicom({ pixelSpacing: '0.1\\0.2', pixelBytes: px12 }));
+  assert.equal(isCalibrated(aniso.calibration), false);
+  assert.match(aniso.calibration.note, /anisotropic/i);
+
+  // Nested undefined-length sequence skipped structurally without losing outer alignment
+  const nestedSq = new Uint8Array([
+    0x08, 0x00, 0x15, 0x11, 0x53, 0x51, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, // outer SQ undef
+    0xfe, 0xff, 0x00, 0xe0, 0xff, 0xff, 0xff, 0xff,                         // outer Item undef
+    0x08, 0x00, 0x16, 0x11, 0x53, 0x51, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, // inner SQ undef
+    0xfe, 0xff, 0xdd, 0xe0, 0x00, 0x00, 0x00, 0x00,                         // inner SQ delim
+    0xfe, 0xff, 0x0d, 0xe0, 0x00, 0x00, 0x00, 0x00,                         // outer Item delim
+    0xfe, 0xff, 0xdd, 0xe0, 0x00, 0x00, 0x00, 0x00,                         // outer SQ delim
+  ]);
+  const parsedSq = parseSimpleDicom(makeDicom({ extraChunks: [nestedSq], pixelBytes: px12 }));
+  assert.deepEqual([...parsedSq.gray], [-100, 100]);
+
+  // Unsupported transfer syntax rejected
+  assert.throws(
+    () => parseSimpleDicom(makeDicom({ transferSyntax: '1.2.840.10008.1.2.4.90', pixelBytes: px12 })),
+    /Unsupported DICOM transfer syntax/,
+  );
+
+  // Indexed 1-bit palette PNG (black & white 2-pixel) decodes to [0, 255]
+  const indexedPng = encode({
+    width: 2,
+    height: 1,
+    channels: 1,
+    depth: 1,
+    palette: [[0, 0, 0], [255, 255, 255]],
+    data: new Uint8Array([0b01000000]),
+  });
+  const decIdx = await decodeRadiographBytes(indexedPng, 'bw-indexed.png');
+  assert.equal(decIdx.gray[0], 0);
+  assert.equal(decIdx.gray[1], 255);
+
+  // Truncated JPEG APP1 EXIF safely returns 1 without throwing
+  const truncJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x0c, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x49, 0x49]);
+  assert.equal(readJpegExifOrientation(truncJpeg), 1);
+});

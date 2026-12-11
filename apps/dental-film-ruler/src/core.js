@@ -16,7 +16,7 @@ import {
   pxToMm,
   uncalibrated,
 } from "@neurodesk/dental-core";
-import { APP, DISCLAIMER, SettingsError } from "./config.js";
+import { APP, DISCLAIMER, REFERENCE_PLANES, SettingsError } from "./config.js";
 
 export const SYNTHETIC_PHANTOM_NAME = "synthetic-calibration-film.png";
 export const MAX_EXTRA_POINTS = 9;
@@ -41,8 +41,8 @@ export function defaultLandmarksForImage(width, height, { synthetic = false } = 
   const w = Math.max(16, Number(width) || 512);
   const h = Math.max(16, Number(height) || 512);
   return {
-    REF_1: { x: Math.round(w * 0.14), y: Math.round(h * 0.18) },
-    REF_2: { x: Math.round(w * 0.34), y: Math.round(h * 0.18) },
+    REF_1: null,
+    REF_2: null,
     P1: { x: Math.round(w * 0.28), y: Math.round(h * 0.4) },
     P2: { x: Math.round(w * 0.58), y: Math.round(h * 0.4) },
     P3: { x: Math.round(w * 0.58), y: Math.round(h * 0.72) },
@@ -63,10 +63,10 @@ export function nextExtraPointPosition(chain, width, height) {
 
 function withMagnificationAdjustment(base, magnificationFactor) {
   const mag = Number(magnificationFactor);
-  if (!Number.isFinite(mag) || mag < 0.5 || mag > 2.0) {
-    throw new SettingsError("magnificationFactor", "Magnification factor must be between 0.5 and 2.0.");
+  if (!Number.isFinite(mag) || mag < 1.0 || mag > 2.0) {
+    throw new SettingsError("magnificationFactor", "Magnification factor must be between 1.0 and 2.0.");
   }
-  if (Math.abs(mag - 1.0) <= 1e-9) {
+  if (!isCalibrated(base) || Math.abs(mag - 1.0) <= 1e-9) {
     return base;
   }
   const rawPixelsPerMm = base.rawPixelsPerMm ?? base.pixelsPerMm;
@@ -83,8 +83,9 @@ function withMagnificationAdjustment(base, magnificationFactor) {
 }
 
 export function resolveCalibration({
-  mode = "ruler",
+  mode = "none",
   referenceMm = 10.0,
+  referencePlane = "object",
   manualPixelsPerMm = 0,
   magnificationFactor = 1.0,
   ref1 = null,
@@ -92,8 +93,16 @@ export function resolveCalibration({
   dicomMeta = null,
 } = {}) {
   const mag = Number(magnificationFactor);
-  if (!Number.isFinite(mag) || mag < 0.5 || mag > 2.0) {
-    throw new SettingsError("magnificationFactor", "Magnification factor must be between 0.5 and 2.0.");
+  if (!Number.isFinite(mag) || mag < 1.0 || mag > 2.0) {
+    throw new SettingsError("magnificationFactor", "Magnification factor must be between 1.0 and 2.0.");
+  }
+
+  const plane = String(referencePlane ?? "object").trim();
+  if (!REFERENCE_PLANES.includes(plane)) {
+    throw new SettingsError(
+      "referencePlane",
+      `Unsupported reference plane "${plane}". Expected object or detector.`,
+    );
   }
 
   if (mode === "none") {
@@ -106,9 +115,14 @@ export function resolveCalibration({
     }
     const base = calibrationFromRuler(ref1, ref2, Number(referenceMm), {
       kind: "ruler",
-      plane: "object plane",
+      plane: plane === "detector" ? "detector plane" : "object plane",
       label: "Reference bar / sphere",
     });
+    // Object-plane references (e.g. a ball bearing at the tooth plane) already undergo the same
+    // projection magnification as the anatomy; apply magnificationFactor only on the detector plane.
+    if (plane === "object") {
+      return base;
+    }
     return withMagnificationAdjustment(base, mag);
   }
 
@@ -122,9 +136,14 @@ export function resolveCalibration({
         "No DICOM pixel spacing tags found in this image; use Reference bar/sphere, Manual scale, or Uncalibrated mode.",
       );
     }
+    // DICOM PixelSpacing (0028,0030) is defined at the patient/object plane; never apply
+    // magnificationFactor on top of it (effective factor = 1.0). Apply magnificationFactor
+    // only when ImagerPixelSpacing is used without PixelSpacing.
     if (hasPixelSpacing) {
-      const base = calibrationFromDicomMeta(meta);
-      return withMagnificationAdjustment(base, mag);
+      return calibrationFromDicomMeta({
+        ...meta,
+        magnificationFactor: 1.0,
+      });
     }
     return calibrationFromDicomMeta({
       ...meta,
@@ -264,12 +283,17 @@ export function measureFilmRuler({
     angleP1P3P2.deg !== null;
   const angleSumDeg = anglesValid ? angleP1P2P3.deg + angleP2P1P3.deg + angleP1P3P2.deg : null;
 
+  const effectiveMag = calibrated ? Number(calibration.magnificationFactor ?? 1.0) : 1.0;
   const warnings = [];
   if (!calibrated) {
     warnings.push("Uncalibrated image: linear measurements are reported in pixels only.");
   }
-  if (Math.abs(Number(magnificationFactor) - 1.0) > 1e-6) {
-    warnings.push(`Radiographic magnification factor applied (×${Number(magnificationFactor).toFixed(2)}).`);
+  if (calibrated && Math.abs(effectiveMag - 1.0) > 1e-6) {
+    warnings.push(`Radiographic magnification factor applied (×${effectiveMag.toFixed(2)}).`);
+  } else if (calibrated && Math.abs(Number(magnificationFactor) - 1.0) > 1e-6) {
+    warnings.push(
+      `Requested magnification factor (×${Number(magnificationFactor).toFixed(2)}) ignored because calibration is already defined on the object plane.`,
+    );
   }
   if (!anglesValid) {
     warnings.push("Degenerate triangle: coincident vertices leave one or more interior angles undefined.");
@@ -289,7 +313,7 @@ export function measureFilmRuler({
       id: "calibration_magnification_factor",
       label: "Radiographic magnification factor",
       group: "Calibration",
-      value: Number(calibration.magnificationFactor ?? magnificationFactor),
+      value: effectiveMag,
       valuePx: null,
       unit: "ratio",
       status: "provenance",
@@ -488,8 +512,8 @@ export function buildOutputArtifacts({
   const csvText = buildMetricsCsv(measurement.measures, { decimals: 3 });
 
   const landmarkMap = {
-    REF_1: landmarks.REF_1,
-    REF_2: landmarks.REF_2,
+    REF_1: landmarks.REF_1 ?? null,
+    REF_2: landmarks.REF_2 ?? null,
     P1: landmarks.P1,
     P2: landmarks.P2,
     P3: landmarks.P3,
@@ -507,12 +531,14 @@ export function buildOutputArtifacts({
     calibration: {
       ...calibration,
       requestedMode: settings.calibrationMode,
-      magnificationFactor: settings.magnificationFactor,
+      requestedReferencePlane: settings.referencePlane ?? "object",
+      requestedMagnificationFactor: settings.magnificationFactor,
     },
     notation: "none",
     parameters: {
       calibrationMode: settings.calibrationMode,
       referenceMm: settings.referenceMm,
+      referencePlane: settings.referencePlane ?? "object",
       manualPixelsPerMm: settings.manualPixelsPerMm,
       magnificationFactor: settings.magnificationFactor,
       pointCount: 3 + extraPoints.length,

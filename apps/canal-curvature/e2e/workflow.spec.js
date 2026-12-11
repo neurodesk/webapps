@@ -43,6 +43,8 @@ test("pinned synthetic curved canal example computes exact 30.0° Schneider and 
   await expect(page.locator("#report")).toContainText("Schneider 30.0°");
   await expect(page.locator("#report")).toContainText("Weine 45.0°");
   await expect(page.locator("#report")).toContainText("8.00 mm");
+  await expect(page.locator("#report")).toContainText("10–20°");
+  await expect(page.locator("#report")).toContainText("25–70°");
 
   // Switch back to Annotated view and verify initial CSV, annotated PNG, and JSON provenance
   await page.locator(".nd-view-tab[data-view='annotated']").click();
@@ -81,14 +83,16 @@ test("pinned synthetic curved canal example computes exact 30.0° Schneider and 
     await page.keyboard.press("Shift+ArrowRight");
   }
 
-  // Editing landmarks clears stale exports and prompts re-measurement
+  // Editing landmarks clears stale exports and collapses Output
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await expect(page.locator("#runButton")).toBeEnabled();
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Measurement complete · Schneider /, {
     timeout: 30000,
   });
+  await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(3);
 
   const updatedCsv = await downloadResult(page, "Canal curvature metrics");
@@ -100,6 +104,11 @@ test("pinned synthetic curved canal example computes exact 30.0° Schneider and 
   expect(updatedJson.results.schneider.angleDeg).toBeGreaterThan(initialJson.results.schneider.angleDeg + 5);
   expect(Math.abs(updatedJson.results.pruett.radiusMm - initialJson.results.pruett.radiusMm)).toBeGreaterThan(0.5);
   expect(updatedCsv.bytes.toString("utf8")).not.toBe(initialCsvText);
+
+  // Changing calibration control clears stale run and collapses Output
+  await page.locator("#knownFileLengthMm").fill("25");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
 });
 
 test("automation operation measure supports straight 0° canal parameters and downloads declared artifacts", async ({ page }) => {

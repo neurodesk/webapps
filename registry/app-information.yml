@@ -4094,6 +4094,14 @@ apps:
         title: Wits appraisal of jaw disharmony
         reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
         doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Jarabak and Fizzell facial height and saddle-angle norms
+        reference: "Jarabak JR, Fizzell JA. Technique and Treatment with Light-Wire Edgewise Appliances. 2nd ed. St. Louis: C.V. Mosby; 1972."
+        url: https://search.worldcat.org/title/599155
 
   mandible-indices:
     packages:
@@ -4117,6 +4125,10 @@ apps:
         title: Habets vertical asymmetry index
         reference: "Habets LLMH, Bezuur JN, Naeiji M, Hansson TL. The Orthopantomogram, an aid in diagnosis of temporomandibular joint problems. II. The vertical symmetry. Journal of Oral Rehabilitation. 1988;15(5):465–471."
         doi: 10.1111/j.1365-2842.1988.tb00182.x
+      - group: Mandibular cortical indices
+        title: Taguchi mandibular cortical width screening threshold
+        reference: "Taguchi A, Tsuda M, Ohtsuka M, Kodama I, Sanada M, Nakamoto T, Inagaki K, Noguchi T, Kudo Y, Suei Y, Tanimoto K, Bollen AM. Use of dental panoramic radiographs in identifying younger postmenopausal women with osteoporosis. Osteoporosis International. 2006;17(3):387–394."
+        doi: 10.1007/s00198-005-2029-7
 
   bone-level:
     packages:
@@ -4147,6 +4159,10 @@ apps:
         title: Pruett radius of curvature
         reference: "Pruett JP, Clement DJ, Carnes DL Jr. Cyclic fatigue testing of nickel-titanium endodontic instruments. Journal of Endodontics. 1997;23(2):77–85."
         doi: 10.1016/s0099-2399(97)80250-6
+      - group: Root canal curvature
+        title: Weine canal curvature method
+        reference: "Weine FS. Endodontic Therapy. 3rd ed. St. Louis: C.V. Mosby; 1982."
+        url: https://search.worldcat.org/title/8114084
 
   bitewing-overlap:
     packages:

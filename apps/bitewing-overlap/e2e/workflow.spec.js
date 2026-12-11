@@ -56,7 +56,10 @@ test("pinned synthetic bitewing example quantifies exact oracle, views, and all 
   expect(reportText).toContain("1.20 mm");
   expect(reportText).toContain("2.40 mm");
   expect(reportText).toContain("confirmed");
-  expect(reportText).toContain("Retake / horizontal angulation review flagged");
+  expect(reportText).toContain("Severe overlap QC flag");
+  expect(reportText).toContain("App-defined heuristic QC bands");
+  expect(reportText).toContain("Sewerin, 1981");
+  expect(reportText).not.toMatch(/retake/i);
   expect(reportText).toContain("Research and educational tool only");
 
   // Download and validate CSV, annotated PNG, and JSON provenance.
@@ -86,6 +89,14 @@ test("pinned synthetic bitewing example quantifies exact oracle, views, and all 
   expect(record.results.contacts[2].grade).toBe("severe");
   expect(record.results.contacts[2].overlapMm).toBeCloseTo(2.4, 4);
   expect(record.results.contacts[2].radiopacityConfirmed).toBe(true);
+  expect(record.results.summary.severeOverlapFlag).toBe(true);
+  expect("retakeRecommended" in record.results.summary).toBe(false);
+
+  // Changing notation, axis mode, or calibration clears stale outputs and collapses Output.
+  await page.locator("#advancedSettings > summary").click();
+  await page.locator("#notation").selectOption("universal");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });
 
 test("notation switching, ruler calibration, and keyboard handle nudging update results", async ({ page }) => {
@@ -120,7 +131,7 @@ test("notation switching, ruler calibration, and keyboard handle nudging update 
   expect(reportText).toContain("ruler");
 });
 
-test("neurodeskAutomation runs analyze and downloads verified artifacts", async ({ page }) => {
+test("neurodeskAutomation preserves example 10 px/mm scale, accepts contactsJson, and downloads verified artifacts", async ({ page }) => {
   const sample = syntheticBitewingPng();
   await page.goto("./");
   await page.locator("#neurodesk-input-transfer").setInputFiles({
@@ -129,6 +140,7 @@ test("neurodeskAutomation runs analyze and downloads verified artifacts", async 
     buffer: sample.buffer,
   });
 
+  // Omit pixelsPerMm so the loaded example's 10 px/mm calibration must be preserved.
   await page.evaluate(async () => {
     await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
     await globalThis.neurodeskAutomation.dispatch("start", {
@@ -136,7 +148,6 @@ test("neurodeskAutomation runs analyze and downloads verified artifacts", async 
         notation: "palmer",
         axisMode: "local",
         calibrationMode: "auto",
-        pixelsPerMm: 10,
       },
     });
   });
@@ -156,10 +167,12 @@ test("neurodeskAutomation runs analyze and downloads verified artifacts", async 
     "metrics",
     "provenance",
   ]);
+  expect(report.provenance.calibration.pixelsPerMm).toBe(10);
   expect(report.provenance.notation).toBe("palmer");
   expect(report.provenance.results.contacts[0].pairLabel).toBe("LR6–LR5");
   expect(report.provenance.results.contacts[1].overlapMm).toBeCloseTo(1.2, 4);
   expect(report.provenance.results.contacts[2].overlapMm).toBeCloseTo(2.4, 4);
+  expect(report.provenance.results.summary.severeOverlapFlag).toBe(true);
 
   const dlPromise = page.waitForEvent("download");
   await page.evaluate(() =>
@@ -167,4 +180,47 @@ test("neurodeskAutomation runs analyze and downloads verified artifacts", async 
   );
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.metrics.sha256);
+
+  // Supply explicit contact coordinates via contactsJson in batch automation.
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", {
+      parameters: {
+        notation: "fdi",
+        axisMode: "horizontal",
+        calibrationMode: "auto",
+        contactsJson: JSON.stringify([
+          {
+            id: "batch1",
+            toothA: 46,
+            toothB: 45,
+            aLeft: [100, 200],
+            aRight: [200, 200],
+            bLeft: [180, 200],
+            bRight: [280, 200],
+          },
+        ]),
+      },
+    });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
+    )
+    .toMatch(/succeeded|failed/);
+
+  const customSnapshot = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
+  expect(customSnapshot.error?.message ?? null).toBeNull();
+  expect(customSnapshot.report.provenance.results.contacts).toHaveLength(1);
+  expect(customSnapshot.report.provenance.results.contacts[0].id).toBe("batch1");
+  expect(customSnapshot.report.provenance.results.contacts[0].overlapPx).toBe(20);
+  expect(customSnapshot.report.provenance.results.contacts[0].overlapMm).toBeCloseTo(2.0, 4);
+  expect(customSnapshot.report.provenance.results.contacts[0].grade).toBe("severe");
 });

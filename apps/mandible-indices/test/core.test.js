@@ -1,6 +1,6 @@
 // Pure scientific unit tests for Mandible Indices:
-// exact Mental Index (MCW), Panoramic Mandibular Index (PMI), Habets condylar/ramus
-// asymmetry (exact zero symmetry & strict side-swap sign reversal), uncalibrated pixel mode,
+// exact Mental Index (MCW), Panoramic Mandibular Index (PMI), Ramus height asymmetry
+// (Co–Go, Habets-type index; exact zero symmetry & strict side-swap sign reversal), uncalibrated pixel mode,
 // automatic perpendicular gradient-extrema cortical border refinement vs manual preservation,
 // Klemetti MCI classes, and output serializers.
 import { test } from "node:test";
@@ -78,8 +78,21 @@ test("synthetic OPG phantom yields exact Right MI = 4.0 mm, Left MI = 3.0 mm, ex
   assert.equal(result.refinement.R.applied, false);
   assert.equal(result.refinement.L.applied, false);
 
-  // Panoramic magnification caveat always included
+  // Panoramic magnification and Habets head positioning caveats always included
   assert.ok(result.warnings.some((w) => /magnification/i.test(w)));
+  assert.ok(result.warnings.some((w) => /Habets et al\. \(1988\)/i.test(w) && /6%/.test(w)));
+
+  // Accurate Co–Go ramus height asymmetry naming (no inaccurate condylar height wording)
+  const signedMeasure = result.measures.find((m) => m.id === "habets_asymmetry_signed");
+  const absMeasure = result.measures.find((m) => m.id === "habets_asymmetry_abs");
+  assert.match(signedMeasure.label, /^Ramus height asymmetry \(Co–Go, Habets-type index\)/);
+  assert.match(absMeasure.label, /^Ramus height asymmetry \(Co–Go, Habets-type index\)/);
+  assert.equal(signedMeasure.group, "Ramus height asymmetry (Co–Go, Habets-type index)");
+  assert.equal(absMeasure.group, "Ramus height asymmetry (Co–Go, Habets-type index)");
+  for (const m of result.measures) {
+    assert.doesNotMatch(m.label, /condylar/i);
+    assert.doesNotMatch(m.group, /condylar/i);
+  }
 });
 
 test("PMI and Habets asymmetry are strictly invariant to calibration scale; uncalibrated mode reports px", () => {
@@ -239,8 +252,8 @@ test("output serializers produce valid CSV, cortical profiles JSON, and provenan
   assert.match(csv, /mi_right,.*Patient Right \(Image Left\).*,4,mm/);
   assert.match(csv, /mi_left,.*Patient Left \(Image Right\).*,3,mm/);
   assert.match(csv, /pmi_right,/);
-  assert.match(csv, /habets_asymmetry_signed,/);
-  assert.match(csv, /habets_asymmetry_abs,/);
+  assert.match(csv, /habets_asymmetry_signed,.*Ramus height asymmetry \(Co–Go, Habets-type index\)/);
+  assert.match(csv, /habets_asymmetry_abs,.*Ramus height asymmetry \(Co–Go, Habets-type index\)/);
   assert.match(csv, /mci_right,.*C1,class/);
   assert.match(csv, /mci_left,.*C3,class/);
 
@@ -254,6 +267,8 @@ test("output serializers produce valid CSV, cortical profiles JSON, and provenan
   assert.equal(prov.results.mci.R, "C1");
   assert.equal(prov.results.mci.L, "C3");
   assert.match(prov.panoramicMagnificationCaveat, /magnification/i);
+  assert.match(prov.habetsPositioningCaveat, /6%/);
+  assert.ok(prov.references.some((r) => /Taguchi/.test(r) && /2006/.test(r)));
 
   const { files } = buildOutputFiles(result, { name: "synthetic-opg.png" }, new Uint8Array([137, 80, 78, 71]));
   assert.equal(files.metrics.file.name, "synthetic-opg_mandible_indices.csv");

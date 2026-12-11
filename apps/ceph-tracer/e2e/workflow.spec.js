@@ -58,9 +58,14 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   expect(reportText).toContain("ANB (SNA − SNB)");
   expect(reportText).toContain("Facial Angle (N–Pg to FH)");
   expect(reportText).toContain("FMIA (180° − FMA − IMPA)");
+  expect(reportText).toContain("Effective Midfacial Length (Co–A, pooled adult)");
+  expect(reportText).toContain("Effective Mandibular Length (Co–Gn, pooled adult)");
+  expect(reportText).toContain("Maxillomandibular Differential (Co–Gn − Co–A, pooled adult)");
   expect(reportText).toContain("N-Perp to Point A");
-  expect(reportText).toContain("Saddle Angle (N–S–Ba)");
-  expect(reportText).toContain("Wits Appraisal (AO–BO on OP)");
+  expect(reportText).toContain("Saddle Angle (N–S–Ar)");
+  expect(reportText).toContain("Cranial Base Angle (N–S–Ba)");
+  expect(reportText).toContain("Wits Appraisal (AO–BO on OP, pooled adult)");
+  expect(reportText).toContain("pooled adult approximations");
   expect(reportText).toContain(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
@@ -71,13 +76,18 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   expect(csv.text).toContain("sna,SNA (Maxillary prognathism),Steiner,");
   expect(csv.text).toContain("snb,SNB (Mandibular prognathism),Steiner,");
   expect(csv.text).toContain("anb,ANB (SNA − SNB),Steiner,");
-  expect(csv.text).toContain("wits,Wits Appraisal (AO–BO on OP),Jacobson,");
+  expect(csv.text).toContain("co_a,");
+  expect(csv.text).toContain("co_gn,");
+  expect(csv.text).toContain("mm_diff,");
+  expect(csv.text).toContain("saddle_angle,Saddle Angle (N–S–Ar),Jarabak,");
+  expect(csv.text).toContain("cranial_base_angle,Cranial Base Angle (N–S–Ba),Jarabak,");
+  expect(csv.text).toContain("wits,");
   expect(csv.text).toContain(",mm,");
 
   const lmFile = await downloadRow(page, "Traced landmarks");
   expect(lmFile.name).toBe("synthetic-lateral-ceph-t1_landmarks.json");
   const lmBefore = JSON.parse(lmFile.text);
-  expect(Object.keys(lmBefore.landmarks)).toHaveLength(19);
+  expect(Object.keys(lmBefore.landmarks)).toHaveLength(21);
   expect(lmBefore.calibration.pixelsPerMm).toBe(2);
 
   const pngFile = await downloadRow(page, "Annotated cephalogram");
@@ -102,6 +112,7 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Shift+ArrowLeft");
   }
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
 
   // Re-compute analysis and verify SNB decreased and ANB increased
   await page.locator("#runButton").click();
@@ -116,9 +127,10 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   expect(recAfter.results.summary.anb).toBeGreaterThan(anbBefore + 4);
   expect(recAfter.results.summary.skeletalClass).toBe("Class II");
 
-  // Setting pixelsPerMm = 0 leaves linear measures in px without fabricating mm
+  // Setting pixelsPerMm = 0 clears stale output and leaves linear measures in px without fabricating mm
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#pixelsPerMm").fill("0");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("uncalibrated px");
 

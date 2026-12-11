@@ -12,15 +12,21 @@ export const APP = Object.freeze({
 export const DISCLAIMER = DENTAL_DISCLAIMER;
 
 export const CALIBRATION_MODES = Object.freeze([
+  "none",
   "ruler",
   "dicom",
   "manual",
-  "none",
+]);
+
+export const REFERENCE_PLANES = Object.freeze([
+  "object",
+  "detector",
 ]);
 
 export const DEFAULTS = Object.freeze({
-  calibrationMode: "ruler",
+  calibrationMode: "none",
   referenceMm: 10.0,
+  referencePlane: "object",
   manualPixelsPerMm: 0,
   magnificationFactor: 1.0,
 });
@@ -69,6 +75,14 @@ export function readSettings(raw = {}) {
     );
   }
 
+  const referencePlane = String(raw.referencePlane ?? DEFAULTS.referencePlane).trim();
+  if (!REFERENCE_PLANES.includes(referencePlane)) {
+    throw new SettingsError(
+      "referencePlane",
+      `Unsupported reference plane "${referencePlane}". Expected object or detector.`,
+    );
+  }
+
   const manualPixelsPerMm = Number(raw.manualPixelsPerMm ?? DEFAULTS.manualPixelsPerMm);
   if (!Number.isFinite(manualPixelsPerMm) || manualPixelsPerMm < 0 || manualPixelsPerMm > 1000) {
     throw new SettingsError(
@@ -84,16 +98,17 @@ export function readSettings(raw = {}) {
   }
 
   const magnificationFactor = Number(raw.magnificationFactor ?? DEFAULTS.magnificationFactor);
-  if (!Number.isFinite(magnificationFactor) || magnificationFactor < 0.5 || magnificationFactor > 2.0) {
+  if (!Number.isFinite(magnificationFactor) || magnificationFactor < 1.0 || magnificationFactor > 2.0) {
     throw new SettingsError(
       "magnificationFactor",
-      "Magnification factor must be between 0.5 and 2.0.",
+      "Magnification factor must be between 1.0 and 2.0.",
     );
   }
 
   return Object.freeze({
     calibrationMode,
     referenceMm,
+    referencePlane,
     manualPixelsPerMm,
     magnificationFactor,
     ref1: parsePoint(raw.ref1, "ref1"),

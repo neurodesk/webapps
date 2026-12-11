@@ -141,9 +141,18 @@ test("recalibration after zoom preserves image coordinates and updates CSV dista
   expect(Number(rowsDoubled.seg_p1_p3.value)).toBeCloseTo(100.0, 3);
   expect(Number(rowsDoubled.angle_p1_p2_p3.value)).toBeCloseTo(90.0, 3);
 
-  // Now apply magnification factor 1.25 while still zoomed (60 / 1.25 = 48 mm, 80 / 1.25 = 64 mm, 100 / 1.25 = 80 mm)
+  // Changing magnification factor on an object-plane ruler clears stale results and does NOT alter mm distances
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#magnificationFactor").fill("1.25");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("|P1-P2| 60.00 mm");
+
+  // Switch reference plane to detector -> clears stale results and applies magnification 1.25
+  // (60 / 1.25 = 48 mm, 80 / 1.25 = 64 mm, 100 / 1.25 = 80 mm)
+  await page.locator("#referencePlane").selectOption("detector");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("|P1-P2| 48.00 mm");
 
@@ -157,6 +166,7 @@ test("recalibration after zoom preserves image coordinates and updates CSV dista
   const provMag = await downloadRow(page, "Provenance report");
   const recordMag = JSON.parse(provMag.text);
   expect(recordMag.calibration.magnificationFactor).toBe(1.25);
+  expect(recordMag.parameters.referencePlane).toBe("detector");
   expect(recordMag.landmarks.P1).toEqual({ x: 150, y: 170 });
   expect(recordMag.landmarks.P2).toEqual({ x: 300, y: 170 });
   expect(recordMag.landmarks.P3).toEqual({ x: 300, y: 370 });
@@ -251,4 +261,54 @@ test("neurodeskAutomation runs measure with custom parameters and downloads veri
   );
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.metrics.sha256);
+});
+
+test("neurodeskAutomation defaults ordinary uploads to uncalibrated none mode and requires ref1/ref2 for ruler", async ({ page }) => {
+  const sample = syntheticFilmRulerPng();
+  await page.goto("./");
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "ordinary-bitewing.png",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", { parameters: {} });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+
+  const noneSnapshot = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
+  expect(noneSnapshot.report.provenance.calibration.kind).toBe("none");
+  expect(noneSnapshot.report.provenance.results.calibrated).toBe(false);
+  expect(noneSnapshot.report.provenance.results.segments.p1p2.mm).toBeNull();
+
+  // Requesting ruler mode on an ordinary upload without explicit ref1/ref2 fails cleanly
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "ordinary-bitewing.png",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", {
+      parameters: { calibrationMode: "ruler", referenceMm: 10 },
+    });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 30000 },
+    )
+    .toBe("failed");
+
+  const failedSnapshot = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
+  expect(failedSnapshot.error?.message).toMatch(/Place both REF_1 and REF_2/i);
 });

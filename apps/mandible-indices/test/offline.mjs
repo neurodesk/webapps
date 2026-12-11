@@ -39,7 +39,7 @@ export async function verifyOffline(page, { download }) {
   const csvText = metrics.bytes.toString("utf8");
   assert.match(csvText, /mi_right,.*Patient Right \(Image Left\).*,4,mm/);
   assert.match(csvText, /mi_left,.*Patient Left \(Image Right\).*,3,mm/);
-  assert.match(csvText, /habets_asymmetry_signed,/);
+  assert.match(csvText, /habets_asymmetry_signed,.*Ramus height asymmetry \(Co–Go, Habets-type index\)/);
 
   const profiles = await download(row("profiles"));
   assert.equal(profiles.filename, "synthetic-opg_cortical_profiles.json");
@@ -57,6 +57,7 @@ export async function verifyOffline(page, { download }) {
   assert.equal(provenance.filename, "synthetic-opg_provenance.json");
   const report = JSON.parse(provenance.bytes.toString("utf8"));
   assert.equal(report.app, "mandible-indices");
+  assert.match(report.habetsPositioningCaveat, /6%/);
   assert.ok(Math.abs(report.results.summary.right.mentalIndex - 4.0) < 1e-6);
   assert.ok(Math.abs(report.results.summary.left.mentalIndex - 3.0) < 1e-6);
 

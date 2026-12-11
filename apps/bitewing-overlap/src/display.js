@@ -7,6 +7,7 @@ const GRADE_COLORS = Object.freeze({
   minimal: "#38bdf8",
   moderate: "#f59e0b",
   severe: "#ef4444",
+  invalid: "#94a3b8",
 });
 
 const TOOTH_A_COLOR = "#38bdf8";
@@ -154,9 +155,11 @@ export function buildViewerOverlays(
 
     // Concise badge for this contact pair
     const valueText =
-      item.overlapPx > 1e-6
-        ? `${formatLength(item.overlapPx, calibration, 2)} (${item.normalizedByMinPct.toFixed(1)}%) ${item.gradeLabel}`
-        : `Open · ${formatLength(item.gapPx, calibration, 2)} gap`;
+      item.grade === "invalid"
+        ? "Invalid · collapsed crown span"
+        : item.overlapPx > 1e-6
+          ? `${formatLength(item.overlapPx, calibration, 2)} (${item.normalizedByMinPct.toFixed(1)}%) ${item.gradeLabel}`
+          : `Open · ${formatLength(item.gapPx, calibration, 2)} gap`;
     overlays.push({
       type: "label",
       point: labelPoint,
@@ -238,16 +241,18 @@ export function renderOverlapReport(container, run, inputName) {
   const maxText = calibrated && summary.maxOverlapMm !== null
     ? `${summary.maxOverlapMm.toFixed(2)} mm (${summary.maxOverlapPx.toFixed(1)} px)`
     : `${summary.maxOverlapPx.toFixed(1)} px`;
-  const retakeText = summary.retakeRecommended
-    ? " · Retake / horizontal angulation review flagged"
-    : " · No severe overlap detected";
+  const flagText = summary.severeOverlapFlag
+    ? " · Severe overlap QC flag (horizontal angulation review)"
+    : " · No severe overlap flagged";
+  const invalidPart = summary.invalidCount > 0 ? `, ${summary.invalidCount} invalid` : "";
   lead.textContent =
     `${summary.contactCount} contacts analyzed (${summary.openCount} open, ${summary.minimalCount} minimal, ` +
-    `${summary.moderateCount} moderate, ${summary.severeCount} severe) · Max overlap ${maxText}${retakeText}`;
+    `${summary.moderateCount} moderate, ${summary.severeCount} severe${invalidPart}) · Max overlap ${maxText}${flagText}`;
 
   const contactRows = contacts.map((c) => {
+    const isInvalid = c.grade === "invalid";
     const boostText =
-      c.overlapPx > 1e-6 && Number.isFinite(c.intensityBoostRatio)
+      !isInvalid && c.overlapPx > 1e-6 && Number.isFinite(c.intensityBoostRatio)
         ? `${c.intensityBoostRatio.toFixed(2)}× (${c.radiopacityConfirmed ? "confirmed" : "low boost"})`
         : "—";
     return {
@@ -256,13 +261,20 @@ export function renderOverlapReport(container, run, inputName) {
         c.arch,
         fmtSpan(c.spanAPx, c.spanAMm, calibrated),
         fmtSpan(c.spanBPx, c.spanBMm, calibrated),
-        c.overlapPx > 1e-6 ? fmtSpan(c.overlapPx, c.overlapMm, calibrated) : "0",
-        c.gapPx > 1e-6 ? fmtSpan(c.gapPx, c.gapMm, calibrated) : "0",
-        `${c.normalizedByMinPct.toFixed(1)}% / ${c.normalizedByMeanPct.toFixed(1)}%`,
+        isInvalid ? "—" : c.overlapPx > 1e-6 ? fmtSpan(c.overlapPx, c.overlapMm, calibrated) : "0",
+        isInvalid ? "—" : c.gapPx > 1e-6 ? fmtSpan(c.gapPx, c.gapMm, calibrated) : "0",
+        isInvalid ? "—" : `${c.normalizedByMinPct.toFixed(1)}% / ${c.normalizedByMeanPct.toFixed(1)}%`,
         boostText,
         `${c.gradeLabel} — ${c.qcNote}`,
       ],
-      flag: c.grade === "severe" ? "severe" : c.grade === "moderate" ? "moderate" : undefined,
+      flag:
+        c.grade === "severe"
+          ? "severe"
+          : c.grade === "moderate"
+            ? "moderate"
+            : isInvalid
+              ? "invalid"
+              : undefined,
     };
   });
 
@@ -304,7 +316,8 @@ export function renderOverlapReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Horizontal angulation error projects adjacent proximal enamel surfaces over each other, obscuring interproximal caries assessment (Whaites & Drage; White & Pharoah). QC grades: open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%).";
+    "Horizontal X-ray beam angulation error projects adjacent proximal enamel surfaces over each other (Sewerin, 1981). " +
+    "App-defined heuristic QC bands (not published clinical guidelines): open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%); collapsed crown spans (<2 px) are marked invalid.";
 
   stack.append(warning, lead, contactsTable, provenanceTable, notes);
   container.replaceChildren(stack);

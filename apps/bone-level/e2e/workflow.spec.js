@@ -51,6 +51,8 @@ test("pinned synthetic example pre-places landmarks, verifies exact 25% / 40% or
     await page.locator("nd-viewer-toolbar").getByRole("button", { name: label, exact: true }).click();
   }
   const reportText = await page.locator("#report").innerText();
+  expect(reportText).toContain("Projected CEJ–crest (root axis)");
+  expect(reportText).toContain("Direct CEJ–crest (Euclidean)");
   expect(reportText).toContain("25.0%");
   expect(reportText).toContain("3.50 mm");
   expect(reportText).toContain("40.0%");
@@ -64,6 +66,9 @@ test("pinned synthetic example pre-places landmarks, verifies exact 25% / 40% or
   expect(csv.name).toBe("synthetic-periapical-molar_bone_level.csv");
   expect(csv.text).toContain("mesial,46,46,fdi,schei_bone_loss_percent,25,%");
   expect(csv.text).toContain("mesial,46,46,fdi,cej_to_crest_projected,3.5,mm");
+  expect(csv.text).toContain("Projected CEJ–crest (root axis)");
+  expect(csv.text).toContain("mesial,46,46,fdi,cej_to_crest_direct_euclidean,3.5,mm");
+  expect(csv.text).toContain("Direct CEJ–crest (Euclidean)");
   expect(csv.text).toContain("distal,46,46,fdi,schei_bone_loss_percent,40,%");
   expect(csv.text).toContain("distal,46,46,fdi,cej_to_crest_projected,5.6,mm");
 
@@ -113,7 +118,10 @@ test("notation switching, uncalibrated pixel mode, physiologic allowance, and pa
   expect(uncalReport).toContain("56.0 px (uncalibrated)");
 
   // Re-calibrate to 10 px/mm, open Advanced settings, set 2.0 mm allowance and age 50.
+  // Changing scale must immediately clear the stale run and collapse Output.
   await page.locator("#pixelsPerMm").fill("10");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await page.locator("#advancedSettings summary").click();
   await page.locator("#physiologicAllowanceMm").fill("2");
   await page.locator("#patientAgeYears").fill("50");
@@ -124,6 +132,11 @@ test("notation switching, uncalibrated pixel mode, physiologic allowance, and pa
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();
   const adjReport = await page.locator("#report").innerText();
   expect(adjReport).toContain("0.51 (0.25–1.0)");
+
+  // Changing tooth FDI or notation must also clear stale results and collapse Output.
+  await page.locator("#toothFdi").selectOption("36");
+  await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });
 
 test("interactive keyboard nudging updates landmark position and changes measured RBL", async ({ page }) => {

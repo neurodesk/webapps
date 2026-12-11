@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Compute cephalometric analysis",
-      "description": "Compute lateral cephalometric angular, linear, and ratio measurements across Steiner, Downs, Tweed, McNamara, Jarabak, and Jacobson Wits analyses from 19 anatomical landmarks and optional calibration.",
+      "description": "Compute lateral cephalometric angular, linear, and ratio measurements across Steiner, Downs, Tweed, McNamara, Jarabak, and Jacobson Wits analyses from 21 anatomical landmarks and optional calibration.",
       "mode": "batch",
       "inputs": {
         "image": {
@@ -75,7 +75,7 @@
         },
         "landmarksJson": {
           "type": "string",
-          "description": "Optional JSON object overriding landmark coordinates by ID (S, N, Po, Or, Ba, ANS, PNS, A, B, Pg, Gn, Me, Go, U1E, U1A, L1E, L1A, OP1, OP2)."
+          "description": "Optional JSON object overriding landmark coordinates by ID (S, N, Po, Or, Ba, Ar, ANS, PNS, A, B, Pg, Gn, Me, Go, Co, U1E, U1A, L1E, L1A, OP1, OP2)."
         }
       },
       "artifacts": {

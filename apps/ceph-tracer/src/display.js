@@ -139,7 +139,7 @@ export function renderCephReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Reference norms represent published adult textbook averages: Steiner CC (1953) Am J Orthod 39:729–755; Downs WB (1948) Am J Orthod 34:812–840; Tweed CH (1954) Angle Orthod 24:121–169; McNamara JA Jr (1984) Am J Orthod 86:449–469 (Ba–A used as cranial-base midfacial proxy); Jarabak JR & Fizzell JA (1972); Jacobson A (1975) Am J Orthod 67:125–138. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Built-in adult reference norms (including Wits, LAFH, N-Perp–Pg, Co–A, Co–Gn, and Co–Gn − Co–A) are pooled adult approximations; sex- and age-specific norms vary. Citations: Steiner CC (1953) Am J Orthod 39:729–755; Downs WB (1948) Am J Orthod 34:812–840; Tweed CH (1954) Angle Orthod 24:121–169; McNamara JA Jr (1984) Am J Orthod 86:449–469; Jarabak JR & Fizzell JA (1972); Jacobson A (1975) Am J Orthod 67:125–138. Research and educational tool only; not a medical device or clinical diagnosis.";
 
   stack.append(warning, lead, skeletalBanner, measuresTable, landmarksTable, notes);
   container.replaceChildren(stack);

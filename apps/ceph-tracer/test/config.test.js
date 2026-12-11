@@ -21,19 +21,19 @@ test("app config is frozen and uses lowercase kebab-case id", () => {
   );
 });
 
-test("declares all 19 lateral cephalometric landmarks and all 6 presets", () => {
-  assert.equal(LANDMARK_DEFS.length, 19);
+test("declares all 21 lateral cephalometric landmarks and all 6 presets", () => {
+  assert.equal(LANDMARK_DEFS.length, 21);
   assert.deepEqual(LANDMARK_IDS, [
-    "S", "N", "Po", "Or", "Ba",
+    "S", "N", "Po", "Or", "Ba", "Ar",
     "ANS", "PNS", "A", "B",
-    "Pg", "Gn", "Me", "Go",
+    "Pg", "Gn", "Me", "Go", "Co",
     "U1E", "U1A", "L1E", "L1A",
     "OP1", "OP2",
   ]);
   assert.deepEqual(PRESET_IDS, ["all", "steiner", "tweed", "downs", "mcnamara", "jarabak"]);
 });
 
-test("defaultLandmarksForSize places all 19 landmarks strictly inside image bounds", () => {
+test("defaultLandmarksForSize places all 21 landmarks strictly inside image bounds", () => {
   const map = defaultLandmarksForSize(800, 600);
   for (const id of LANDMARK_IDS) {
     assert.ok(map[id], `missing ${id}`);

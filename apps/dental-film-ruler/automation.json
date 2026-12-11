@@ -29,13 +29,13 @@
         "calibrationMode": {
           "type": "string",
           "enum": [
+            "none",
             "ruler",
             "dicom",
-            "manual",
-            "none"
+            "manual"
           ],
-          "default": "ruler",
-          "description": "Spatial calibration source: known-size reference bar/sphere (ruler), DICOM PixelSpacing/ImagerPixelSpacing (dicom), manual pixels/mm (manual), or pixel-only uncalibrated mode (none)"
+          "default": "none",
+          "description": "Spatial calibration source: pixel-only uncalibrated mode (none, default), known-size reference bar/sphere (ruler), DICOM PixelSpacing/ImagerPixelSpacing (dicom), or manual pixels/mm (manual)"
         },
         "referenceMm": {
           "type": "number",
@@ -43,6 +43,15 @@
           "maximum": 500,
           "default": 10,
           "description": "Known physical length or diameter in millimetres between REF_1 and REF_2 (e.g., 5 mm or 10 mm radiopaque implant marker sphere)"
+        },
+        "referencePlane": {
+          "type": "string",
+          "enum": [
+            "object",
+            "detector"
+          ],
+          "default": "object",
+          "description": "Plane of the REF_1–REF_2 calibration reference in ruler mode: object/tooth plane (default; magnificationFactor is ignored) or detector/sensor plane (magnificationFactor is applied)"
         },
         "manualPixelsPerMm": {
           "type": "number",
@@ -53,10 +62,10 @@
         },
         "magnificationFactor": {
           "type": "number",
-          "minimum": 0.5,
+          "minimum": 1,
           "maximum": 2,
           "default": 1,
-          "description": "Optional radiographic magnification factor adjustment (0.5 to 2.0; 1.0 applies no extra magnification scaling)"
+          "description": "Optional radiographic magnification factor adjustment (1.0 to 2.0; 1.0 applies no extra magnification scaling). Applied only to detector-plane references, DICOM ImagerPixelSpacing without PixelSpacing, or manual scale."
         },
         "ref1": {
           "type": "array",

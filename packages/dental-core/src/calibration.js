@@ -89,17 +89,29 @@ export function calibrationFromDicomMeta(meta = {}) {
     : 1;
 
   if (pixelSpacing && pixelSpacing.length >= 2 && pixelSpacing[0] > 0 && pixelSpacing[1] > 0) {
+    const relDiff = Math.abs(pixelSpacing[0] - pixelSpacing[1]) / Math.max(pixelSpacing[0], pixelSpacing[1]);
+    if (relDiff > 0.01) {
+      return uncalibrated(
+        `DICOM PixelSpacing is anisotropic (${pixelSpacing[0].toFixed(4)}×${pixelSpacing[1].toFixed(4)} mm/px); isotropic 2D calibration withheld.`,
+      );
+    }
     const meanMmPerPx = 0.5 * (pixelSpacing[0] + pixelSpacing[1]);
     return makeCalibrated({
       kind: 'dicom-pixel-spacing',
       pixelsPerMm: 1 / meanMmPerPx,
       magnificationFactor: 1,
-      plane: meta.calibrationType || 'calibrated object plane',
+      plane: meta.calibrationType ? `DICOM PixelSpacing (${meta.calibrationType})` : 'DICOM PixelSpacing (unverified plane)',
       note: `DICOM PixelSpacing ${pixelSpacing[0].toFixed(4)}×${pixelSpacing[1].toFixed(4)} mm/px`,
     });
   }
 
   if (imagerSpacing && imagerSpacing.length >= 2 && imagerSpacing[0] > 0 && imagerSpacing[1] > 0) {
+    const relDiff = Math.abs(imagerSpacing[0] - imagerSpacing[1]) / Math.max(imagerSpacing[0], imagerSpacing[1]);
+    if (relDiff > 0.01) {
+      return uncalibrated(
+        `DICOM ImagerPixelSpacing is anisotropic (${imagerSpacing[0].toFixed(4)}×${imagerSpacing[1].toFixed(4)} mm/px); isotropic 2D calibration withheld.`,
+      );
+    }
     const meanMmPerPx = 0.5 * (imagerSpacing[0] + imagerSpacing[1]);
     return makeCalibrated({
       kind: 'dicom-imager-spacing',

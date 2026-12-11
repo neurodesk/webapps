@@ -77,9 +77,10 @@ export function buildViewerOverlays(landmarks, analysis, calibration) {
             });
           }
 
-          const pct = siteResult
-            ? siteResult.scheiPercent
-            : (100 * Math.max(0, Math.min(rootLen, proj.alongPx))) / rootLen;
+          const pct =
+            siteResult && siteResult.status === "complete"
+              ? siteResult.scheiPercent
+              : (100 * Math.max(0, Math.min(rootLen, proj.alongPx))) / rootLen;
           const distText = calibrated
             ? `${pxToMm(proj.alongPx, cal).toFixed(1)} mm`
             : `${proj.alongPx.toFixed(0)} px`;
@@ -183,24 +184,45 @@ export function renderBoneLevelReport(container, analysis, inputName) {
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  const mesialTxt = analysis.sites.mesial
-    ? `Mesial ${analysis.sites.mesial.scheiPercent.toFixed(1)}%${calibrated ? ` (${analysis.sites.mesial.cejToCrestMm.toFixed(2)} mm)` : ""}`
-    : "Mesial —";
-  const distalTxt = analysis.sites.distal
-    ? `Distal ${analysis.sites.distal.scheiPercent.toFixed(1)}%${calibrated ? ` (${analysis.sites.distal.cejToCrestMm.toFixed(2)} mm)` : ""}`
-    : "Distal —";
+  const mesialSite = analysis.sites.mesial;
+  const distalSite = analysis.sites.distal;
+  const mesialTxt =
+    mesialSite?.status === "complete"
+      ? `Mesial ${mesialSite.scheiPercent.toFixed(1)}%${calibrated ? ` (${mesialSite.cejToCrestMm.toFixed(2)} mm)` : ""}`
+      : "Mesial incomplete";
+  const distalTxt =
+    distalSite?.status === "complete"
+      ? `Distal ${distalSite.scheiPercent.toFixed(1)}%${calibrated ? ` (${distalSite.cejToCrestMm.toFixed(2)} mm)` : ""}`
+      : "Distal incomplete";
   lead.textContent = `${toothHeader}: ${mesialTxt} · ${distalTxt} · Worst site ${summary.worstSiteLabel} (${summary.rblBand.band})`;
 
   const siteRows = [];
   for (const key of ["mesial", "distal"]) {
     const s = analysis.sites[key];
     if (!s) continue;
+    if (s.status !== "complete") {
+      siteRows.push({
+        flag: "incomplete",
+        cells: [
+          s.label,
+          "Incomplete",
+          "—",
+          "—",
+          "—",
+          "—",
+          s.reason || "Missing required landmarks",
+          "—",
+        ],
+      });
+      continue;
+    }
     siteRows.push({
       flag: summary.worstSite === key ? "worst" : undefined,
       cells: [
         s.label,
         `${s.scheiPercent.toFixed(1)}%`,
         fmtDist(s.projectedCejToCrestPx, s.cejToCrestMm, calibrated),
+        fmtDist(s.directCejToCrestPx, s.directCejToCrestMm, calibrated),
         fmtDist(s.rootLengthPx, s.rootLengthMm, calibrated),
         s.angularDefect?.angleDeg !== null && s.angularDefect?.angleDeg !== undefined
           ? `${s.angularDefect.angleDeg.toFixed(1)}°`
@@ -216,6 +238,7 @@ export function renderBoneLevelReport(container, analysis, inputName) {
       `Tooth summary (worst: ${summary.worstSiteLabel})`,
       `${summary.maxScheiPercent.toFixed(1)}%`,
       fmtDist(summary.maxCejToCrestPx, summary.maxCejToCrestMm, calibrated),
+      fmtDist(summary.maxDirectCejToCrestPx, summary.maxDirectCejToCrestMm, calibrated),
       "—",
       "—",
       summary.rblBand.referenceCategory,
@@ -229,20 +252,35 @@ export function renderBoneLevelReport(container, analysis, inputName) {
     [
       "Site",
       "Schei RBL (%)",
-      "CEJ → Crest",
+      "Projected CEJ–crest (root axis)",
+      "Direct CEJ–crest (Euclidean)",
       "Root length",
       "Defect angle",
       "2018 World Workshop RBL reference category",
       "%RBL / age",
     ],
     siteRows,
-    { numeric: [1, 2, 3, 4, 6] },
+    { numeric: [1, 2, 3, 4, 5, 7] },
   );
 
   const geomRows = [];
   for (const key of ["mesial", "distal"]) {
     const s = analysis.sites[key];
     if (!s) continue;
+    if (s.status !== "complete") {
+      geomRows.push({
+        cells: [
+          s.label,
+          fmtPt(s.landmarks?.cej),
+          fmtPt(s.landmarks?.crest),
+          fmtPt(s.landmarks?.apex),
+          "—",
+          "—",
+          s.landmarks?.defect ? fmtPt(s.landmarks.defect) : "Not marked",
+        ],
+      });
+      continue;
+    }
     geomRows.push({
       cells: [
         s.label,
@@ -282,7 +320,7 @@ export function renderBoneLevelReport(container, analysis, inputName) {
         `${settings.physiologicAllowanceMm.toFixed(2)} mm`,
         settings.physiologicAllowanceMm > 0
           ? calibrated
-            ? "Subtracted from projected CEJ–crest distance before Schei %"
+            ? "Subtracted from projected CEJ–crest numerator only (full CEJ–apex denominator)"
             : "Requires calibration; raw Schei % reported"
           : "0 mm (raw Schei CEJ-to-crest ratio)",
       ],

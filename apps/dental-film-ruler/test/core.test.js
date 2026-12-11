@@ -1,10 +1,11 @@
 // DOM-independent scientific unit tests for Dental Film Ruler:
 // exact 3-4-5 right triangle oracle, zero-length reference rejection,
-// uncalibrated px-only mode, magnification adjustment, DICOM/manual modes,
-// extra polyline segments, overlays, and CSV/JSON artifact serialization.
+// uncalibrated px-only default, no double-magnification on DICOM PixelSpacing
+// or object-plane ruler, detector-plane/ImagerPixelSpacing magnification,
+// magnificationFactor < 1.0 rejection, extra polyline segments, overlays, and artifacts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateFilmRulerPhantom } from "@neurodesk/dental-core";
+import { generateFilmRulerPhantom, pxToMm } from "@neurodesk/dental-core";
 import {
   buildAngleArcPoints,
   buildOutputArtifacts,
@@ -24,6 +25,7 @@ test("exact 3-4-5 triangle oracle on synthetic calibration film phantom (10 mm s
   const calibration = resolveCalibration({
     mode: "ruler",
     referenceMm: 10.0,
+    referencePlane: "object",
     magnificationFactor: 1.0,
     ref1: landmarks.REF_1,
     ref2: landmarks.REF_2,
@@ -51,6 +53,28 @@ test("exact 3-4-5 triangle oracle on synthetic calibration film phantom (10 mm s
   assert.ok(Math.abs(result.angles.p1p3p2.deg - 36.869897646) < 1e-6);
   assert.ok(Math.abs(result.angles.sumDeg - 180.0) < 1e-9);
   assert.deepEqual(result.warnings, []);
+});
+
+test("ordinary non-synthetic image defaults to uncalibrated none mode with no invented ruler handles", () => {
+  const landmarks = defaultLandmarksForImage(640, 480, { synthetic: false });
+  assert.equal(landmarks.REF_1, null);
+  assert.equal(landmarks.REF_2, null);
+  assert.ok(landmarks.P1 && landmarks.P2 && landmarks.P3);
+
+  const calibration = resolveCalibration();
+  assert.equal(calibration.kind, "none");
+  assert.equal(calibration.pixelsPerMm, null);
+
+  assert.throws(
+    () =>
+      resolveCalibration({
+        mode: "ruler",
+        referenceMm: 10.0,
+        ref1: landmarks.REF_1,
+        ref2: landmarks.REF_2,
+      }),
+    /Place both REF_1 and REF_2/i,
+  );
 });
 
 test("zero-length reference segment is rejected cleanly in ruler calibration mode", () => {
@@ -105,11 +129,55 @@ test("uncalibrated (none) mode reports px only and never synthesizes millimetres
   assert.ok(result.warnings.some((w) => /uncalibrated/i.test(w)));
 });
 
-test("radiographic magnification factor scales effective px/mm and is recorded in provenance", () => {
+test("DICOM PixelSpacing ignores magnificationFactor and never double-magnifies (100 px -> 10.00 mm)", () => {
+  const cal = resolveCalibration({
+    mode: "dicom",
+    dicomMeta: { pixelSpacing: [0.1, 0.1], magnificationFactor: 1.1 },
+    magnificationFactor: 1.1,
+  });
+
+  assert.equal(cal.kind, "dicom-pixel-spacing");
+  assert.equal(cal.magnificationFactor, 1);
+  assert.ok(Math.abs(cal.pixelsPerMm - 10.0) < 1e-9);
+  assert.ok(Math.abs(pxToMm(100, cal) - 10.0) < 1e-9);
+});
+
+test("ruler calibration on object plane ignores magnificationFactor (100 px -> 10.00 mm)", () => {
+  const cal = resolveCalibration({
+    mode: "ruler",
+    referenceMm: 10,
+    referencePlane: "object",
+    magnificationFactor: 1.1,
+    ref1: { x: 0, y: 0 },
+    ref2: { x: 100, y: 0 },
+  });
+
+  assert.equal(cal.kind, "ruler");
+  assert.equal(cal.magnificationFactor, 1);
+  assert.ok(Math.abs(cal.pixelsPerMm - 10.0) < 1e-9);
+  assert.ok(Math.abs(pxToMm(100, cal) - 10.0) < 1e-9);
+});
+
+test("DICOM ImagerPixelSpacing without PixelSpacing DOES apply magnification (100 px -> 9.09 mm)", () => {
+  const cal = resolveCalibration({
+    mode: "dicom",
+    dicomMeta: { imagerPixelSpacing: [0.1, 0.1] },
+    magnificationFactor: 1.1,
+  });
+
+  assert.equal(cal.kind, "dicom-imager-spacing");
+  assert.equal(cal.magnificationFactor, 1.1);
+  assert.ok(Math.abs(cal.pixelsPerMm - 11.0) < 1e-9);
+  assert.ok(Math.abs(pxToMm(100, cal) - 100 / 11) < 1e-9);
+  assert.equal(pxToMm(100, cal).toFixed(2), "9.09");
+});
+
+test("detector-plane ruler applies radiographic magnification factor and records it in provenance", () => {
   const landmarks = defaultLandmarksForImage(512, 512, { synthetic: true });
   const calibration = resolveCalibration({
     mode: "ruler",
     referenceMm: 10.0,
+    referencePlane: "detector",
     magnificationFactor: 1.25,
     ref1: landmarks.REF_1,
     ref2: landmarks.REF_2,
@@ -127,10 +195,31 @@ test("radiographic magnification factor scales effective px/mm and is recorded i
   assert.ok(Math.abs(result.segments.p2p3.mm - 32.0) < 1e-9);
   assert.ok(Math.abs(result.segments.p1p3.mm - 40.0) < 1e-9);
   assert.ok(Math.abs(result.angles.p1p2p3.deg - 90.0) < 1e-9);
-  assert.ok(result.warnings.some((w) => /magnification factor/i.test(w)));
+  assert.ok(result.warnings.some((w) => /magnification factor applied/i.test(w)));
 });
 
-test("DICOM and manual calibration modes validate inputs and apply magnification", () => {
+test("magnificationFactor < 1.0 throws SettingsError in resolveCalibration", () => {
+  assert.throws(
+    () =>
+      resolveCalibration({
+        mode: "manual",
+        manualPixelsPerMm: 4.0,
+        magnificationFactor: 0.9,
+      }),
+    (err) => err instanceof SettingsError && err.field === "magnificationFactor",
+  );
+  assert.throws(
+    () =>
+      resolveCalibration({
+        mode: "dicom",
+        dicomMeta: { imagerPixelSpacing: [0.1, 0.1] },
+        magnificationFactor: 0.5,
+      }),
+    (err) => err instanceof SettingsError && err.field === "magnificationFactor",
+  );
+});
+
+test("DICOM and manual calibration modes validate inputs and apply valid magnification", () => {
   assert.throws(
     () => resolveCalibration({ mode: "dicom", dicomMeta: { format: "png" } }),
     (err) => err instanceof SettingsError && err.field === "calibrationMode",
@@ -148,20 +237,26 @@ test("DICOM and manual calibration modes validate inputs and apply magnification
   const manual = resolveCalibration({
     mode: "manual",
     manualPixelsPerMm: 4.0,
-    magnificationFactor: 0.8,
+    magnificationFactor: 1.25,
   });
   assert.equal(manual.kind, "manual-px-per-mm");
-  assert.ok(Math.abs(manual.pixelsPerMm - 3.2) < 1e-9);
-  assert.equal(manual.magnificationFactor, 0.8);
+  assert.ok(Math.abs(manual.pixelsPerMm - 5.0) < 1e-9);
+  assert.equal(manual.magnificationFactor, 1.25);
 });
 
 test("extra polyline points, angle arc, overlays, and output artifacts serialize cleanly", () => {
   const landmarks = defaultLandmarksForImage(512, 512, { synthetic: true });
   const extraPoints = [{ id: "P4", x: 350, y: 370 }]; // +50 px = +10.0 mm
-  const settings = readSettings({ calibrationMode: "ruler", referenceMm: 10.0, magnificationFactor: 1.0 });
+  const settings = readSettings({
+    calibrationMode: "ruler",
+    referenceMm: 10.0,
+    referencePlane: "object",
+    magnificationFactor: 1.0,
+  });
   const calibration = resolveCalibration({
     mode: settings.calibrationMode,
     referenceMm: settings.referenceMm,
+    referencePlane: settings.referencePlane,
     magnificationFactor: settings.magnificationFactor,
     ref1: landmarks.REF_1,
     ref2: landmarks.REF_2,
@@ -199,4 +294,5 @@ test("extra polyline points, angle arc, overlays, and output artifacts serialize
   assert.match(artifacts.csvText, /angle_p1_p2_p3,Interior angle ∠P1-P2-P3,Angles,90,deg/);
   assert.equal(artifacts.record.app, "dental-film-ruler");
   assert.equal(artifacts.record.results.anglesDeg.p1p2p3, 90);
+  assert.equal(artifacts.record.parameters.referencePlane, "object");
 });

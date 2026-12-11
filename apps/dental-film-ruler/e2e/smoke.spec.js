@@ -31,9 +31,31 @@ test("app boots on its workspace with primary action disabled and console collap
   await expect(page.locator("#viewer")).toBeVisible();
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(page.locator("#calibrationMode")).toHaveValue("ruler");
+  await expect(page.locator("#calibrationMode")).toHaveValue("none");
   await expect(page.locator("#referenceMm")).toHaveValue("10");
+  await expect(page.locator("#referencePlane")).toHaveValue("object");
   await expect(page.locator("#technicalLog")).toHaveClass(/collapsed/);
+});
+
+test("ordinary non-DICOM upload defaults to uncalibrated none mode and does not invent millimetres", async ({ page }) => {
+  const sample = syntheticFilmRulerPng();
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: "ordinary-radiograph.png",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await expect(page.locator("#fileInfo")).toContainText("ordinary-radiograph.png");
+  await expect(page.locator("#calibrationMode")).toHaveValue("none");
+  await expect(page.locator("#referencePlane")).toHaveValue("object");
+  await expect(page.locator("#magnificationFactor")).toHaveValue("1");
+  await expect(page.locator("#manualPixelsPerMm")).toHaveValue("0");
+  await expect(page.locator("#calibrationBadge")).toHaveText("Uncalibrated (px only)");
+
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("px");
+  await expect(page.locator("#statusText")).not.toContainText("mm");
 });
 
 test("shared app bar owns information actions, disclaimer, and theme toggle", async ({ page }) => {
@@ -213,6 +235,62 @@ test("example download disables Run from the start and can be cancelled via foot
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(await page.locator("#progress").evaluate((el) => el.hasAttribute("value"))).toBe(true);
+});
+
+test("file drop during an in-flight example download aborts it and restores nd-files on failure", async ({ page }) => {
+  const example = examples[0];
+  let releaseDownload;
+  const downloadHeld = new Promise((resolve) => {
+    releaseDownload = resolve;
+  });
+  let routeStarted;
+  const startedPromise = new Promise((resolve) => {
+    routeStarted = resolve;
+  });
+
+  await page.context().route(example.files[0].url, async (route) => {
+    routeStarted();
+    await downloadHeld;
+    await route.abort("aborted").catch(() => {});
+  });
+
+  await page.goto("./");
+  const sample = syntheticFilmRulerPng();
+  await page.evaluate(() => {
+    window.recordedNdFiles = [];
+    document.addEventListener("nd-files", (event) => {
+      window.recordedNdFiles.push({
+        files: [...(event.detail?.files ?? [])].map((f) => f.name),
+        cancelPending: Boolean(event.detail?.cancelPending),
+      });
+    });
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await expect(page.locator("#fileInfo")).toContainText(sample.name);
+
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(example.id);
+  await startedPromise;
+
+  // Drop a corrupt file directly on the input while the example fetch is still busy
+  await page.locator("#imageInput").evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["corrupt payload"], "broken.dcm", { type: "application/dicom" }));
+    el.files = dt.files;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  releaseDownload();
+
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#fileInfo")).toContainText(sample.name);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  const events = await page.evaluate(() => window.recordedNdFiles);
+  expect(events.at(-1)).toEqual({ files: [sample.name], cancelPending: true });
 });
 
 test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {

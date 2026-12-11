@@ -1,15 +1,22 @@
 // Browser & Node 2D dental radiograph IO:
-// - PNG via fast-png (8-bit and 16-bit grayscale / RGB / RGBA)
-// - JPEG in browser via createImageBitmap / HTMLImageElement with EXIF orientation
-// - Uncompressed 8/16-bit single-frame DICOM (explicit/implicit VR LE) with
-//   PhotometricInterpretation MONOCHROME1 inversion, PixelSpacing,
-//   ImagerPixelSpacing, EstimatedRadiographicMagnificationFactor, and WindowCenter/Width.
-// - Grayscale bilinear sampling and 1D intensity/gradient profile extraction.
+// - PNG via fast-png with CRC checking, indexed palette expansion, and 1/2/4/8/16-bit unpacking
+// - JPEG in browser via createImageBitmap with bounds-checked EXIF orientation parsing
+// - Uncompressed single-frame 8/16-bit DICOM (Implicit/Explicit VR LE allowlist) with
+//   structural sequence skipping, proper BitsStored/HighBit/PixelRepresentation sign extension,
+//   MONOCHROME1 normalization, PixelSpacingCalibrationType, and dimension/byte budgets.
 
-import { decode as decodePng, encode as encodePng } from 'fast-png';
+import { convertIndexedToRgb, decode as decodePng, encode as encodePng } from 'fast-png';
 import { calibrationFromDicomMeta, uncalibrated } from './calibration.js';
 
+export const MAX_RASTER_FILE_BYTES = 64 * 1024 * 1024;
+export const MAX_RASTER_PIXELS = 64_000_000;
+
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const ALLOWED_TRANSFER_SYNTAXES = new Set([
+  '1.2.840.10008.1.2',   // Implicit VR Little Endian
+  '1.2.840.10008.1.2.1', // Explicit VR Little Endian
+]);
+const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OW', 'SQ', 'UC', 'UN', 'UR', 'UT']);
 
 function isPngBytes(u8) {
   if (u8.length < 8) return false;
@@ -33,19 +40,22 @@ function isDicomBytes(u8) {
   );
 }
 
-// Parse EXIF Orientation tag (0x0112) from JPEG APP1 marker; defaults to 1.
+// Parse EXIF Orientation tag (0x0112) from JPEG APP1 marker; defaults to 1 on malformed/truncated segments.
 export function readJpegExifOrientation(u8) {
   if (!isJpegBytes(u8)) return 1;
   const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let offset = 2;
-  while (offset + 4 < u8.length) {
+  while (offset + 4 <= u8.length) {
     if (u8[offset] !== 0xff) break;
     const marker = u8[offset + 1];
     offset += 2;
     if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (offset + 2 > u8.length) break;
     const length = view.getUint16(offset, false);
-    if (marker === 0xe1 && offset + 8 < u8.length) {
-      // Check "Exif\0\0"
+    if (length < 2) break;
+    const segEnd = Math.min(u8.length, offset + length);
+    if (marker === 0xe1 && offset + 16 <= segEnd) {
       if (
         u8[offset + 2] === 0x45 &&
         u8[offset + 3] === 0x78 &&
@@ -55,28 +65,28 @@ export function readJpegExifOrientation(u8) {
         u8[offset + 7] === 0x00
       ) {
         const tiffStart = offset + 8;
+        if (tiffStart + 8 > segEnd) return 1;
         const little = u8[tiffStart] === 0x49 && u8[tiffStart + 1] === 0x49;
+        const big = u8[tiffStart] === 0x4d && u8[tiffStart + 1] === 0x4d;
+        if (!little && !big) return 1;
         const ifdOffset = view.getUint32(tiffStart + 4, little);
         const dirStart = tiffStart + ifdOffset;
-        if (dirStart + 2 <= u8.length) {
-          const entries = view.getUint16(dirStart, little);
-          for (let i = 0; i < entries; i++) {
-            const entry = dirStart + 2 + i * 12;
-            if (entry + 12 > u8.length) break;
-            if (view.getUint16(entry, little) === 0x0112) {
-              const val = view.getUint16(entry + 8, little);
-              return val >= 1 && val <= 8 ? val : 1;
-            }
+        if (dirStart < tiffStart || dirStart + 2 > segEnd) return 1;
+        const entries = view.getUint16(dirStart, little);
+        for (let i = 0; i < entries; i++) {
+          const entry = dirStart + 2 + i * 12;
+          if (entry + 12 > segEnd) break;
+          if (view.getUint16(entry, little) === 0x0112) {
+            const val = view.getUint16(entry + 8, little);
+            return val >= 1 && val <= 8 ? val : 1;
           }
         }
       }
     }
-    offset += length;
+    offset = segEnd;
   }
   return 1;
 }
-
-const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OW', 'SQ', 'UC', 'UN', 'UR', 'UT']);
 
 function readAscii(u8, start, len) {
   let out = '';
@@ -100,18 +110,87 @@ function parseDicomFirstNumber(str) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Structurally walk an undefined-length DICOM sequence starting at `pos`, handling nested
+// explicit-length and undefined-length items/sequences cleanly without losing alignment.
+function skipUndefinedLengthSequence(u8, view, startPos, isImplicit) {
+  let pos = startPos;
+  while (pos + 8 <= u8.length) {
+    const g = view.getUint16(pos, true);
+    const e = view.getUint16(pos + 2, true);
+    const len = view.getUint32(pos + 4, true);
+    pos += 8;
+    if (g === 0xfffe && e === 0xe0dd) {
+      return pos; // Sequence Delimitation Item
+    }
+    if (g === 0xfffe && e === 0xe000) {
+      if (len === 0xffffffff) {
+        pos = skipUndefinedLengthItem(u8, view, pos, isImplicit);
+      } else {
+        if (pos + len > u8.length) {
+          throw new Error('Truncated DICOM sequence item');
+        }
+        pos += len;
+      }
+      continue;
+    }
+    throw new Error(`Malformed DICOM sequence delimiter (0x${g.toString(16)},0x${e.toString(16)})`);
+  }
+  throw new Error('Unterminated undefined-length DICOM sequence');
+}
+
+function skipUndefinedLengthItem(u8, view, startPos, isImplicit) {
+  let pos = startPos;
+  while (pos + 8 <= u8.length) {
+    const g = view.getUint16(pos, true);
+    const e = view.getUint16(pos + 2, true);
+    if (g === 0xfffe && e === 0xe00d) {
+      return pos + 8; // Item Delimitation Item
+    }
+    pos += 4;
+    let len = 0;
+    if (isImplicit) {
+      len = view.getUint32(pos, true);
+      pos += 4;
+    } else {
+      if (pos + 4 > u8.length) throw new Error('Truncated DICOM element inside sequence item');
+      const vr = String.fromCharCode(u8[pos], u8[pos + 1]);
+      pos += 2;
+      if (EXPLICIT_LONG_VRS.has(vr)) {
+        if (pos + 6 > u8.length) throw new Error('Truncated DICOM long-VR element inside sequence item');
+        pos += 2;
+        len = view.getUint32(pos, true);
+        pos += 4;
+      } else {
+        len = view.getUint16(pos, true);
+        pos += 2;
+      }
+    }
+    if (len === 0xffffffff) {
+      pos = skipUndefinedLengthSequence(u8, view, pos, isImplicit);
+    } else {
+      if (pos + len > u8.length) throw new Error('Truncated DICOM element value inside sequence item');
+      pos += len;
+    }
+  }
+  throw new Error('Unterminated undefined-length DICOM sequence item');
+}
+
 // Parse uncompressed single-frame DICOM (Explicit or Implicit VR Little Endian).
 export function parseSimpleDicom(u8) {
   if (!isDicomBytes(u8)) {
     throw new Error('Not a valid Part-10 DICOM file (missing DICM preamble)');
+  }
+  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`DICOM file exceeds maximum supported 2D radiograph size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
   }
   const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let pos = 132;
   let transferSyntax = '1.2.840.10008.1.2.1';
   let rows = 0;
   let cols = 0;
-  let bitsAllocated = 8;
-  let bitsStored = 8;
+  let bitsAllocated = 0;
+  let bitsStored = 0;
+  let highBit = null;
   let pixelRepresentation = 0;
   let samplesPerPixel = 1;
   let photometric = 'MONOCHROME2';
@@ -120,13 +199,13 @@ export function parseSimpleDicom(u8) {
   let windowCenter = null;
   let windowWidth = null;
   let pixelSpacing = null;
+  let pixelSpacingCalibrationType = null;
   let imagerPixelSpacing = null;
   let magnificationFactor = null;
   let modality = '';
   let numberOfFrames = 1;
   let pixelDataOffset = -1;
   let pixelDataLength = 0;
-  let metaEnd = 0;
 
   while (pos + 8 <= u8.length) {
     const group = view.getUint16(pos, true);
@@ -134,17 +213,23 @@ export function parseSimpleDicom(u8) {
     pos += 4;
 
     const inMeta = group === 0x0002;
+    if (!inMeta && !ALLOWED_TRANSFER_SYNTAXES.has(transferSyntax)) {
+      throw new Error(`Unsupported DICOM transfer syntax "${transferSyntax}"; only uncompressed Implicit/Explicit VR Little Endian radiographs are supported.`);
+    }
     const isImplicit = !inMeta && transferSyntax === '1.2.840.10008.1.2';
     let vr = '';
     let len = 0;
 
     if (isImplicit) {
+      if (pos + 4 > u8.length) throw new Error('Truncated DICOM implicit-VR element header');
       len = view.getUint32(pos, true);
       pos += 4;
     } else {
+      if (pos + 4 > u8.length) throw new Error('Truncated DICOM explicit-VR element header');
       vr = String.fromCharCode(u8[pos], u8[pos + 1]);
       pos += 2;
       if (EXPLICIT_LONG_VRS.has(vr)) {
+        if (pos + 6 > u8.length) throw new Error('Truncated DICOM long-VR element header');
         pos += 2; // reserved
         len = view.getUint32(pos, true);
         pos += 4;
@@ -158,30 +243,26 @@ export function parseSimpleDicom(u8) {
       if (len === 0xffffffff) {
         throw new Error('Encapsulated/compressed DICOM pixel data is not supported by the lightweight 2D reader; convert with dcm2niix or export uncompressed DICOM/PNG.');
       }
+      if (pos + len > u8.length) {
+        throw new Error('DICOM PixelData length extends past end of file');
+      }
       pixelDataOffset = pos;
       pixelDataLength = len;
       break;
     }
 
     if (len === 0xffffffff) {
-      // Skip undefined-length sequence conservatively by scanning for Sequence Delimitation Item (FFFE,E0DD).
-      while (pos + 8 <= u8.length) {
-        if (view.getUint16(pos, true) === 0xfffe && view.getUint16(pos + 2, true) === 0xe0dd) {
-          pos += 8;
-          break;
-        }
-        pos += 2;
-      }
+      pos = skipUndefinedLengthSequence(u8, view, pos, isImplicit);
       continue;
     }
 
     const valStart = pos;
-    pos += len;
-    if (pos > u8.length) break;
+    if (valStart + len > u8.length) {
+      throw new Error(`Truncated DICOM element (0x${group.toString(16)},0x${element.toString(16)})`);
+    }
+    pos = valStart + len;
 
-    if (group === 0x0002 && element === 0x0000 && len === 4) {
-      metaEnd = pos + view.getUint32(valStart, true);
-    } else if (group === 0x0002 && element === 0x0010) {
+    if (group === 0x0002 && element === 0x0010) {
       transferSyntax = readAscii(u8, valStart, len);
     } else if (group === 0x0008 && element === 0x0060) {
       modality = readAscii(u8, valStart, len);
@@ -195,17 +276,24 @@ export function parseSimpleDicom(u8) {
       photometric = readAscii(u8, valStart, len).toUpperCase();
     } else if (group === 0x0028 && element === 0x0008) {
       const nf = Number.parseInt(readAscii(u8, valStart, len), 10);
-      if (Number.isInteger(nf) && nf > 0) numberOfFrames = nf;
+      if (!Number.isInteger(nf) || nf < 1) {
+        throw new Error(`Invalid DICOM NumberOfFrames value`);
+      }
+      numberOfFrames = nf;
     } else if (group === 0x0028 && element === 0x0010 && len >= 2) {
       rows = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0011 && len >= 2) {
       cols = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0030) {
       pixelSpacing = parseDicomDecimalPair(readAscii(u8, valStart, len));
+    } else if (group === 0x0028 && element === 0x0a02) {
+      pixelSpacingCalibrationType = readAscii(u8, valStart, len);
     } else if (group === 0x0028 && element === 0x0100 && len >= 2) {
       bitsAllocated = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0101 && len >= 2) {
       bitsStored = view.getUint16(valStart, true);
+    } else if (group === 0x0028 && element === 0x0102 && len >= 2) {
+      highBit = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0103 && len >= 2) {
       pixelRepresentation = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x1050) {
@@ -219,7 +307,6 @@ export function parseSimpleDicom(u8) {
       const v = parseDicomFirstNumber(readAscii(u8, valStart, len));
       if (v !== null) rescaleSlope = v;
     }
-    void metaEnd;
   }
 
   if (numberOfFrames > 1) {
@@ -228,40 +315,56 @@ export function parseSimpleDicom(u8) {
   if (rows <= 0 || cols <= 0 || pixelDataOffset < 0) {
     throw new Error('DICOM file is missing Rows, Columns, or uncompressed PixelData');
   }
+  const pixelCount = rows * cols;
+  if (pixelCount > MAX_RASTER_PIXELS) {
+    throw new Error(`DICOM dimensions (${cols}×${rows}) exceed maximum supported 2D radiograph budget (${MAX_RASTER_PIXELS} pixels)`);
+  }
   if (samplesPerPixel !== 1) {
     throw new Error(`Unsupported DICOM SamplesPerPixel=${samplesPerPixel}; expected single-channel monochrome radiograph`);
   }
-  if (transferSyntax === '1.2.840.10008.1.2.2') {
-    throw new Error('Big-endian DICOM transfer syntax is not supported');
+  if (bitsAllocated !== 8 && bitsAllocated !== 16) {
+    throw new Error(`Unsupported DICOM BitsAllocated=${bitsAllocated}; expected 8 or 16`);
+  }
+  const effBitsStored = bitsStored || bitsAllocated;
+  if (effBitsStored < 1 || effBitsStored > bitsAllocated) {
+    throw new Error(`Invalid DICOM BitsStored=${effBitsStored} for BitsAllocated=${bitsAllocated}`);
+  }
+  const effHighBit = highBit === null ? effBitsStored - 1 : highBit;
+  if (effHighBit < effBitsStored - 1 || effHighBit >= bitsAllocated) {
+    throw new Error(`Invalid DICOM HighBit=${effHighBit} for BitsStored=${effBitsStored}, BitsAllocated=${bitsAllocated}`);
+  }
+  if (pixelRepresentation !== 0 && pixelRepresentation !== 1) {
+    throw new Error(`Invalid DICOM PixelRepresentation=${pixelRepresentation}; expected 0 or 1`);
   }
 
-  const pixelCount = rows * cols;
   const bytesPerSample = bitsAllocated === 16 ? 2 : 1;
-  if (pixelDataOffset + pixelCount * bytesPerSample > u8.length || pixelDataLength < pixelCount * bytesPerSample) {
-    throw new Error('DICOM PixelData is truncated');
+  const requiredBytes = pixelCount * bytesPerSample;
+  if (pixelDataLength < requiredBytes || pixelDataOffset + requiredBytes > u8.length) {
+    throw new Error('DICOM PixelData is shorter than Rows × Columns × BytesPerSample');
   }
 
   const gray = new Float32Array(pixelCount);
   let min = Infinity;
   let max = -Infinity;
-  const mask = bitsStored < 16 ? (1 << bitsStored) - 1 : 0xffff;
+  const shift = effHighBit - (effBitsStored - 1);
+  const mask = effBitsStored === 16 ? 0xffff : (1 << effBitsStored) - 1;
+  const signBit = 1 << (effBitsStored - 1);
+  const signExtendSub = 1 << effBitsStored;
 
   for (let i = 0; i < pixelCount; i++) {
-    let raw = 0;
-    if (bytesPerSample === 2) {
-      const o = pixelDataOffset + i * 2;
-      raw = pixelRepresentation === 1 ? view.getInt16(o, true) : (view.getUint16(o, true) & mask);
-    } else {
-      raw = u8[pixelDataOffset + i];
+    const word = bytesPerSample === 2
+      ? view.getUint16(pixelDataOffset + i * 2, true)
+      : u8[pixelDataOffset + i];
+    let sample = (word >>> shift) & mask;
+    if (pixelRepresentation === 1 && (sample & signBit) !== 0) {
+      sample -= signExtendSub;
     }
-    const val = raw * rescaleSlope + rescaleIntercept;
+    const val = sample * rescaleSlope + rescaleIntercept;
     gray[i] = val;
     if (val < min) min = val;
     if (val > max) max = val;
   }
 
-  // Normalize MONOCHROME1 (high raw = dark) to MONOCHROME2 (high = bright radiopaque)
-  // so intensity profiles, thresholds, and display behave uniformly across sensors.
   const invertedFromMonochrome1 = photometric === 'MONOCHROME1';
   if (invertedFromMonochrome1) {
     for (let i = 0; i < pixelCount; i++) {
@@ -276,8 +379,11 @@ export function parseSimpleDicom(u8) {
     photometric,
     invertedFromMonochrome1,
     bitsAllocated,
-    bitsStored,
+    bitsStored: effBitsStored,
+    highBit: effHighBit,
+    pixelRepresentation,
     pixelSpacing,
+    calibrationType: pixelSpacingCalibrationType,
     imagerPixelSpacing,
     magnificationFactor,
     windowCenter,
@@ -330,11 +436,61 @@ export function grayFloatToRgba(gray, width, height, windowCenter = null, window
   return rgba;
 }
 
+function unpackLowBitGray(data, width, height, depth) {
+  const rowBytes = Math.ceil((width * depth) / 8);
+  const expected = rowBytes * height;
+  if (data.length !== expected) {
+    throw new Error(`Invalid packed ${depth}-bit PNG grayscale buffer length (got ${data.length}, expected ${expected})`);
+  }
+  const maxLevel = (1 << depth) - 1;
+  const out = new Uint8Array(width * height);
+  const mask = maxLevel;
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * rowBytes;
+    for (let x = 0; x < width; x++) {
+      const bitIndex = x * depth;
+      const byteVal = data[rowOffset + (bitIndex >> 3)];
+      const shift = 8 - depth - (bitIndex & 7);
+      const sample = (byteVal >>> shift) & mask;
+      out[y * width + x] = Math.round((sample * 255) / maxLevel);
+    }
+  }
+  return out;
+}
+
 export function decodePngRadiograph(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const img = decodePng(u8);
-  const { width, height, channels, depth, data } = img;
+  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`PNG file exceeds maximum supported size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
+  }
+  const img = decodePng(u8, { checkCrc: true });
+  const { width, height } = img;
   const count = width * height;
+  if (width <= 0 || height <= 0 || count > MAX_RASTER_PIXELS) {
+    throw new Error(`PNG dimensions (${width}×${height}) exceed maximum supported 2D radiograph budget`);
+  }
+
+  let data = img.data;
+  let channels = img.channels;
+  let depth = img.depth;
+
+  if (img.palette) {
+    data = convertIndexedToRgb(img);
+    channels = img.palette[0].length;
+    depth = 8;
+  } else if (depth < 8) {
+    if (channels !== 1) {
+      throw new Error(`Unsupported ${depth}-bit PNG with ${channels} channels`);
+    }
+    data = unpackLowBitGray(data, width, height, depth);
+    depth = 8;
+  }
+
+  const expectedSamples = count * channels;
+  if (data.length !== expectedSamples) {
+    throw new Error(`Decoded PNG sample count mismatch (got ${data.length}, expected ${expectedSamples})`);
+  }
+
   const maxCode = depth === 16 ? 65535 : 255;
   const gray = new Float32Array(count);
   const rgba = new Uint8ClampedArray(count * 4);
@@ -382,7 +538,7 @@ export function decodePngRadiograph(bytes) {
     min,
     max,
     calibration: uncalibrated('PNG radiograph carries no physical spacing; calibrate with ruler or px/mm.'),
-    meta: { format: 'png', depth, channels, min, max },
+    meta: { format: 'png', depth: img.depth, channels: img.channels, indexed: Boolean(img.palette), min, max },
   };
 }
 
@@ -395,6 +551,10 @@ async function decodeBrowserImageBytes(u8, mimeType) {
     const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
     const width = bitmap.width;
     const height = bitmap.height;
+    if (width * height > MAX_RASTER_PIXELS) {
+      bitmap.close?.();
+      throw new Error(`JPEG dimensions (${width}×${height}) exceed maximum supported 2D radiograph budget`);
+    }
     const canvas = typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(width, height)
       : Object.assign(document.createElement('canvas'), { width, height });
@@ -433,6 +593,9 @@ export function rgbaToRadiograph(rgba, width, height, format = 'rgba') {
 
 export async function decodeRadiographBytes(bytes, filename = '') {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`Input "${filename || 'image'}" exceeds maximum supported file size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
+  }
   if (isDicomBytes(u8)) {
     return parseSimpleDicom(u8);
   }
@@ -448,7 +611,6 @@ export async function decodeRadiographBytes(bytes, filename = '') {
   throw new Error(`Unsupported dental radiograph format for "${filename || 'input'}": expected PNG, JPEG, or uncompressed single-frame DICOM.`);
 }
 
-// Bilinearly sample a grayscale Float32Array image at fractional coordinates (x, y).
 export function sampleGrayBilinear(gray, width, height, x, y) {
   if (x < 0 || y < 0 || x > width - 1 || y > height - 1) return null;
   const x0 = Math.floor(x);
@@ -469,7 +631,6 @@ export function sampleGrayBilinear(gray, width, height, x, y) {
   );
 }
 
-// Sample a 1D intensity profile along a ray starting at origin in unit direction (dx, dy).
 export function sampleLineProfile(gray, width, height, origin, dir, tMin, tMax, stepPx = 0.5) {
   const samples = [];
   for (let t = tMin; t <= tMax + 1e-6; t += stepPx) {

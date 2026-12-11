@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   APP,
   DEFAULTS,
+  HABETS_POSITIONING_CAVEAT,
   LANDMARKS,
   LANDMARK_IDS,
   LATERALITY,
@@ -26,6 +27,9 @@ test("app config is frozen with lowercase kebab-case id and disclaimer", () => {
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
   assert.match(PANORAMIC_MAGNIFICATION_CAVEAT, /magnification/i);
+  assert.match(PANORAMIC_MAGNIFICATION_CAVEAT, /Ramus height asymmetry \(Co–Go, Habets-type index\)/);
+  assert.match(HABETS_POSITIONING_CAVEAT, /Habets et al\. \(1988\)/);
+  assert.match(HABETS_POSITIONING_CAVEAT, /6%/);
 });
 
 test("defines all 10 bilateral landmarks following radiological laterality convention", () => {

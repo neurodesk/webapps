@@ -164,6 +164,8 @@ export function measureSite({
 
   const rootLengthMm = calibrated ? pxToMm(rootLengthPx, calibration) : null;
   const cejToCrestMm = calibrated ? pxToMm(projectedCejToCrestPx, calibration) : null;
+  const directCejToCrestPx = dist2d(cej, crest);
+  const directCejToCrestMm = calibrated ? pxToMm(directCejToCrestPx, calibration) : null;
   const effectiveLossMm = calibrated ? pxToMm(effectiveLossPx, calibration) : null;
   const perpendicularOffsetMm = calibrated ? pxToMm(perpendicularOffsetPx, calibration) : null;
 
@@ -195,6 +197,7 @@ export function measureSite({
   return {
     site,
     label: siteLabel,
+    status: "complete",
     calibrated,
     landmarks: {
       cej: { x: cej.x, y: cej.y },
@@ -210,6 +213,8 @@ export function measureSite({
     projectedCejToCrestPx,
     clampedCejToCrestPx,
     cejToCrestMm,
+    directCejToCrestPx,
+    directCejToCrestMm,
     perpendicularOffsetPx,
     perpendicularOffsetMm,
     physiologicAllowanceMm,
@@ -226,19 +231,57 @@ export function measureSite({
   };
 }
 
+function buildIncompleteSite(site, { cej, crest, apex, defect }) {
+  const siteLabel = site === "mesial" ? "Mesial" : "Distal";
+  const prefix = site === "mesial" ? "M" : "D";
+  const missingLandmarks = [];
+  const missingNames = [];
+  if (!isValidPoint(cej)) {
+    missingLandmarks.push(`${prefix}_CEJ`);
+    missingNames.push("CEJ");
+  }
+  if (!isValidPoint(crest)) {
+    missingLandmarks.push(`${prefix}_CREST`);
+    missingNames.push("alveolar crest");
+  }
+  if (!isValidPoint(apex)) {
+    missingLandmarks.push(`${prefix}_APEX`);
+    missingNames.push("root apex");
+  }
+  const placed = {};
+  if (isValidPoint(cej)) placed.cej = { x: cej.x, y: cej.y };
+  if (isValidPoint(crest)) placed.crest = { x: crest.x, y: crest.y };
+  if (isValidPoint(apex)) placed.apex = { x: apex.x, y: apex.y };
+  if (isValidPoint(defect)) placed.defect = { x: defect.x, y: defect.y };
+  const reason = `${siteLabel} site is incomplete (missing ${missingNames.join(", ")}).`;
+  return {
+    site,
+    label: siteLabel,
+    status: "incomplete",
+    missingLandmarks,
+    reason,
+    landmarks: placed,
+    warnings: missingLandmarks.length < 3 ? [reason] : [],
+  };
+}
+
 /**
- * Resolve effective calibration: explicit manual pixelsPerMm takes precedence if > 0,
- * otherwise preserves provided calibration (e.g. DICOM PixelSpacing or uncalibrated).
+ * Resolve effective calibration:
+ * - When `manualScaleOverride` is false and `baseCalibration` is already calibrated
+ *   (e.g. DICOM PixelSpacing / ImagerPixelSpacing or synthetic phantom), preserve
+ *   `baseCalibration` verbatim without rounding loss or provenance relabelling.
+ * - Otherwise (manual override or no base DICOM spacing): positive finite `pixelsPerMm`
+ *   creates a manual calibration, and `pixelsPerMm === 0` returns uncalibrated.
  */
-export function resolveCalibration(pixelsPerMm, baseCalibration = null) {
+export function resolveCalibration(
+  pixelsPerMm,
+  baseCalibration = null,
+  { manualScaleOverride = false } = {},
+) {
+  if (!manualScaleOverride && isCalibrated(baseCalibration)) {
+    return baseCalibration;
+  }
   if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    if (
-      baseCalibration &&
-      baseCalibration.kind !== "none" &&
-      Math.abs(baseCalibration.pixelsPerMm - pixelsPerMm) < 1e-6
-    ) {
-      return baseCalibration;
-    }
     return calibrationFromPixelsPerMm(pixelsPerMm, {
       plane: "image plane",
       note: `Manual spatial scale (${pixelsPerMm} px/mm)`,
@@ -254,6 +297,7 @@ export function analyzeBoneLevel(
   {
     landmarks = {},
     calibration: baseCalibration = null,
+    manualScaleOverride = false,
     settings: rawSettings = {},
     imageWidth = 0,
     imageHeight = 0,
@@ -266,7 +310,9 @@ export function analyzeBoneLevel(
     ? { ...landmarks, ...settings.landmarksOverride }
     : { ...landmarks };
 
-  const calibration = resolveCalibration(settings.pixelsPerMm, baseCalibration);
+  const calibration = resolveCalibration(settings.pixelsPerMm, baseCalibration, {
+    manualScaleOverride,
+  });
   const toothMeta = describeTooth(settings.toothFdi);
   const toothDisplay = {
     fdi: formatTooth(settings.toothFdi, "fdi"),
@@ -277,10 +323,16 @@ export function analyzeBoneLevel(
     name: toothMeta.name,
   };
 
-  const hasAnyMesial = isValidPoint(mergedLandmarks.M_CEJ) || isValidPoint(mergedLandmarks.M_CREST) || isValidPoint(mergedLandmarks.M_APEX);
-  const hasAnyDistal = isValidPoint(mergedLandmarks.D_CEJ) || isValidPoint(mergedLandmarks.D_CREST) || isValidPoint(mergedLandmarks.D_APEX);
+  const hasCompleteMesial =
+    isValidPoint(mergedLandmarks.M_CEJ) &&
+    isValidPoint(mergedLandmarks.M_CREST) &&
+    isValidPoint(mergedLandmarks.M_APEX);
+  const hasCompleteDistal =
+    isValidPoint(mergedLandmarks.D_CEJ) &&
+    isValidPoint(mergedLandmarks.D_CREST) &&
+    isValidPoint(mergedLandmarks.D_APEX);
 
-  if (!hasAnyMesial && !hasAnyDistal) {
+  if (!hasCompleteMesial && !hasCompleteDistal) {
     throw new BoneLevelValidationError(
       "Place at least one complete site (CEJ, alveolar crest, and root apex) before measuring.",
     );
@@ -290,7 +342,7 @@ export function analyzeBoneLevel(
   const sites = {};
   const warnings = [];
 
-  if (hasAnyMesial) {
+  if (hasCompleteMesial) {
     sites.mesial = measureSite({
       site: "mesial",
       cej: mergedLandmarks.M_CEJ,
@@ -302,9 +354,17 @@ export function analyzeBoneLevel(
       patientAgeYears: settings.patientAgeYears,
     });
     warnings.push(...sites.mesial.warnings);
+  } else {
+    sites.mesial = buildIncompleteSite("mesial", {
+      cej: mergedLandmarks.M_CEJ,
+      crest: mergedLandmarks.M_CREST,
+      apex: mergedLandmarks.M_APEX,
+      defect: mergedLandmarks.M_DEFECT,
+    });
+    warnings.push(...sites.mesial.warnings);
   }
 
-  if (hasAnyDistal) {
+  if (hasCompleteDistal) {
     sites.distal = measureSite({
       site: "distal",
       cej: mergedLandmarks.D_CEJ,
@@ -316,10 +376,18 @@ export function analyzeBoneLevel(
       patientAgeYears: settings.patientAgeYears,
     });
     warnings.push(...sites.distal.warnings);
+  } else {
+    sites.distal = buildIncompleteSite("distal", {
+      cej: mergedLandmarks.D_CEJ,
+      crest: mergedLandmarks.D_CREST,
+      apex: mergedLandmarks.D_APEX,
+      defect: mergedLandmarks.D_DEFECT,
+    });
+    warnings.push(...sites.distal.warnings);
   }
 
   onProgress?.(0.85, "Summarizing tooth-level radiographic bone-loss reference categories…");
-  const measuredSites = Object.values(sites);
+  const measuredSites = Object.values(sites).filter((s) => s.status === "complete");
   const worstSite = measuredSites.reduce((best, cur) =>
     cur.scheiPercent > best.scheiPercent ? cur : best,
   );
@@ -334,6 +402,10 @@ export function analyzeBoneLevel(
     maxCejToCrestMm: isCalibrated(calibration)
       ? Math.max(...measuredSites.map((s) => s.cejToCrestMm))
       : null,
+    maxDirectCejToCrestPx: Math.max(...measuredSites.map((s) => s.directCejToCrestPx)),
+    maxDirectCejToCrestMm: isCalibrated(calibration)
+      ? Math.max(...measuredSites.map((s) => s.directCejToCrestMm))
+      : null,
     rblBand: classifyRblBand(worstSite.scheiPercent),
     rblAgeRatio: classifyRblAgeRatio(worstSite.scheiPercent, settings.patientAgeYears),
   };
@@ -347,7 +419,7 @@ export function analyzeBoneLevel(
     settings: {
       toothFdi: settings.toothFdi,
       notation: settings.notation,
-      pixelsPerMm: settings.pixelsPerMm,
+      pixelsPerMm: isCalibrated(calibration) ? calibration.pixelsPerMm : 0,
       physiologicAllowanceMm: settings.physiologicAllowanceMm,
       patientAgeYears: settings.patientAgeYears,
     },

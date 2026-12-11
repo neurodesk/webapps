@@ -123,7 +123,75 @@ test("disjoint, touching, and overlapping intervals compute exact spans, overlap
   assert.ok(Math.abs(severe.overlapMm - 2.4) < 1e-9);
   assert.ok(Math.abs(severe.normalizedByMinPct - (24 / 110) * 100) < 1e-9);
   assert.equal(severe.grade, "severe");
-  assert.match(severe.qcNote, /retake/i);
+  assert.match(severe.qcNote, /heuristic QC band/i);
+  assert.doesNotMatch(severe.qcNote, /retake/i);
+});
+
+test("collapsed zero-width or sub-2px crown spans are graded invalid and excluded from openCount", () => {
+  const cal = calibrationFromPixelsPerMm(10);
+
+  // Coincident endpoints on Tooth A (0 px span)
+  const collapsedA = {
+    id: "collapsed-a",
+    toothAFdi: 46,
+    toothBFdi: 45,
+    arch: "lower",
+    aLeft: { x: 150, y: 200 },
+    aRight: { x: 150, y: 200 },
+    bLeft: { x: 200, y: 200 },
+    bRight: { x: 300, y: 200 },
+  };
+  const single = analyzeContact(collapsedA, { calibration: cal, axisMode: "horizontal" });
+  assert.equal(single.spanAPx, 0);
+  assert.equal(single.spanBPx, 100);
+  assert.equal(single.grade, "invalid");
+  assert.notEqual(single.grade, "open");
+  assert.match(single.qcNote, /collapsed crown span/i);
+  assert.equal(single.overlapPx, 0);
+  assert.equal(single.overlapMm, null);
+  assert.equal(single.gapMm, null);
+
+  // Sub-2px span on Tooth B (1.5 px)
+  const narrowB = {
+    id: "narrow-b",
+    toothAFdi: 45,
+    toothBFdi: 44,
+    arch: "lower",
+    aLeft: { x: 100, y: 200 },
+    aRight: { x: 200, y: 200 },
+    bLeft: { x: 210, y: 200 },
+    bRight: { x: 211.5, y: 200 },
+  };
+  const openValid = {
+    id: "valid-open",
+    toothAFdi: 16,
+    toothBFdi: 15,
+    arch: "upper",
+    aLeft: { x: 100, y: 120 },
+    aRight: { x: 200, y: 120 },
+    bLeft: { x: 205, y: 120 },
+    bRight: { x: 305, y: 120 },
+  };
+
+  const batch = analyzeBitewingOverlap({
+    gray: new Float32Array(640 * 480),
+    width: 640,
+    height: 480,
+    contacts: [collapsedA, narrowB, openValid],
+    calibration: cal,
+    settings: { axisMode: "horizontal", notation: "fdi", bandHalfPx: 12 },
+  });
+  assert.equal(batch.summary.contactCount, 3);
+  assert.equal(batch.summary.openCount, 1);
+  assert.equal(batch.summary.invalidCount, 2);
+  assert.equal(batch.summary.severeOverlapFlag, false);
+  assert.equal(batch.summary.overallGrade, "invalid");
+
+  const csv = buildOverlapCsv(batch);
+  assert.match(csv, /collapsed-a,46–45,46–45,lower,horizontal,0,100,0,10,,,,,,,invalid,,,,n\/a,/);
+
+  const prov = buildProvenanceRecord(batch, { name: "test.png", format: "png" }, { contacts: [collapsedA, narrowB, openValid] });
+  assert.ok(prov.warnings.some((w) => /collapsed projected crown span/i.test(w)));
 });
 
 test("local occlusal axis preserves true overlap on rotated bitewing crowns", () => {
@@ -269,7 +337,9 @@ test("synthetic bitewing phantom matches exact ground truth and radiopacity boos
   assert.equal(result.summary.openCount, 1);
   assert.equal(result.summary.moderateCount, 1);
   assert.equal(result.summary.severeCount, 1);
-  assert.equal(result.summary.retakeRecommended, true);
+  assert.equal(result.summary.invalidCount, 0);
+  assert.equal(result.summary.severeOverlapFlag, true);
+  assert.equal("retakeRecommended" in result.summary, false);
   assert.equal(result.summary.overallGrade, "severe");
 
   // CSV and JSON provenance serialization
@@ -287,5 +357,7 @@ test("synthetic bitewing phantom matches exact ground truth and radiopacity boos
   assert.equal(prov.app, "bitewing-overlap");
   assert.equal(prov.calibration.pixelsPerMm, 10);
   assert.equal(prov.results.contacts.length, 3);
-  assert.equal(prov.results.summary.retakeRecommended, true);
+  assert.equal(prov.results.summary.severeOverlapFlag, true);
+  assert.equal("retakeRecommended" in prov.results.summary, false);
+  assert.ok(prov.warnings.every((w) => !/retake/i.test(w)));
 });

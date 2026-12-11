@@ -151,7 +151,10 @@ export const REFERENCE_THRESHOLDS = Object.freeze({
 });
 
 export const PANORAMIC_MAGNIFICATION_CAVEAT =
-  "Panoramic magnification varies horizontally across the focal trough; dimensionless ratios (PMI, Habets %) are preferred unless an in-image vertical calibration scale is supplied.";
+  "Panoramic magnification varies horizontally across the focal trough; dimensionless ratios (PMI, Ramus height asymmetry (Co–Go, Habets-type index)) are preferred unless an in-image vertical calibration scale is supplied.";
+
+export const HABETS_POSITIONING_CAVEAT =
+  "Habets et al. (1988) caveat: panoramic head positioning variation alone can introduce up to ~6% vertical asymmetry.";
 
 export class SettingsError extends Error {
   constructor(field, message) {

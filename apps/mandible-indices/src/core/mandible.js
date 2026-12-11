@@ -3,7 +3,7 @@
 // - Mental Index / Mandibular Cortical Width (MCW; Ledgerton et al. 1999)
 // - Panoramic Mandibular Index (PMI; Benson et al. 1991)
 // - Klemetti Mandibular Cortical Index classification (MCI C1/C2/C3; Klemetti et al. 1994)
-// - Habets Condylar/Ramus Asymmetry Index (Habets et al. 1988)
+// - Ramus height asymmetry (Co–Go, Habets-type index; formula from Habets et al. 1988)
 // - Optional perpendicular 1D gradient-extrema cortical border refinement
 //
 // Radiological laterality convention:
@@ -26,6 +26,7 @@ import {
 } from "@neurodesk/dental-core/geometry2d";
 import { sampleLineProfile } from "@neurodesk/dental-core/raster";
 import {
+  HABETS_POSITIONING_CAVEAT,
   LANDMARK_IDS,
   LATERALITY,
   MCI_CLASSES,
@@ -270,7 +271,7 @@ function buildMeasureSpecs() {
       group: "Cortical Width (MI / MCW)",
       kind: "distance",
       points: ["R_MC_IN", "R_MC_OUT"],
-      citation: "Ledgerton et al. 1999; Klemetti et al. 1994",
+      citation: "Ledgerton et al. 1999; Klemetti et al. 1994; Taguchi et al. 2006",
     },
     {
       id: "mi_left",
@@ -278,13 +279,13 @@ function buildMeasureSpecs() {
       group: "Cortical Width (MI / MCW)",
       kind: "distance",
       points: ["L_MC_IN", "L_MC_OUT"],
-      citation: "Ledgerton et al. 1999; Klemetti et al. 1994",
+      citation: "Ledgerton et al. 1999; Klemetti et al. 1994; Taguchi et al. 2006",
     },
     {
       id: "mi_mean",
       label: "Bilateral Mean Mental Index (MCW)",
       group: "Cortical Width (MI / MCW)",
-      citation: "Ledgerton et al. 1999",
+      citation: "Ledgerton et al. 1999; Taguchi et al. 2006",
       compute: (lm, cal) => {
         if (!lm.R_MC_IN || !lm.R_MC_OUT || !lm.L_MC_IN || !lm.L_MC_OUT) return null;
         const rPx = dist2d(lm.R_MC_IN, lm.R_MC_OUT);
@@ -361,7 +362,7 @@ function buildMeasureSpecs() {
     {
       id: "ramus_right",
       label: `Ramus Height (Co–Go) — ${LATERALITY.R.label}`,
-      group: "Ramus & Condylar Asymmetry (Habets)",
+      group: "Ramus height asymmetry (Co–Go, Habets-type index)",
       kind: "distance",
       points: ["R_CO", "R_GO"],
       citation: "Habets et al. 1988",
@@ -369,15 +370,15 @@ function buildMeasureSpecs() {
     {
       id: "ramus_left",
       label: `Ramus Height (Co–Go) — ${LATERALITY.L.label}`,
-      group: "Ramus & Condylar Asymmetry (Habets)",
+      group: "Ramus height asymmetry (Co–Go, Habets-type index)",
       kind: "distance",
       points: ["L_CO", "L_GO"],
       citation: "Habets et al. 1988",
     },
     {
       id: "habets_asymmetry_signed",
-      label: "Habets Ramus Asymmetry Index — Signed 100·(R−L)/(R+L)",
-      group: "Ramus & Condylar Asymmetry (Habets)",
+      label: "Ramus height asymmetry (Co–Go, Habets-type index) — Signed 100·(R−L)/(R+L)",
+      group: "Ramus height asymmetry (Co–Go, Habets-type index)",
       kind: "asymmetry",
       points: ["R_CO", "R_GO", "L_CO", "L_GO"],
       unit: "%",
@@ -385,8 +386,8 @@ function buildMeasureSpecs() {
     },
     {
       id: "habets_asymmetry_abs",
-      label: "Habets Ramus Asymmetry Index — Absolute |100·(R−L)/(R+L)|",
-      group: "Ramus & Condylar Asymmetry (Habets)",
+      label: "Ramus height asymmetry (Co–Go, Habets-type index) — Absolute |100·(R−L)/(R+L)|",
+      group: "Ramus height asymmetry (Co–Go, Habets-type index)",
       unit: "%",
       citation: "Habets et al. 1988",
       compute: (lm) => {
@@ -482,13 +483,13 @@ export function analyzeMandibleIndices({
     calibration = inputCalibration;
   } else {
     calibration = uncalibrated(
-      "Uncalibrated panoramic radiograph; linear measurements are in pixels. Dimensionless PMI and Habets % remain valid.",
+      "Uncalibrated panoramic radiograph; linear measurements are in pixels. Dimensionless PMI and Ramus height asymmetry (Co–Go, Habets-type index) remain valid.",
     );
   }
   const calibrated = isCalibrated(calibration);
 
   const effectiveLandmarks = cloneLandmarks(manualLandmarks);
-  const warnings = [PANORAMIC_MAGNIFICATION_CAVEAT];
+  const warnings = [PANORAMIC_MAGNIFICATION_CAVEAT, HABETS_POSITIONING_CAVEAT];
   if (!calibrated) {
     warnings.push(
       "No spatial calibration supplied: Mental Index (MCW) and Ramus Heights are reported in pixels (px); calibrated ~3.0 mm reference threshold does not apply.",
@@ -557,7 +558,7 @@ export function analyzeMandibleIndices({
 
   warnings.push(...checkLateralityWarnings(effectiveLandmarks, width));
 
-  onProgress?.(0.75, "Computing bilateral MI, PMI, and Habets ramus asymmetry…");
+  onProgress?.(0.75, "Computing bilateral MI, PMI, and Ramus height asymmetry (Co–Go, Habets-type index)…");
 
   const rawMeasures = evaluateMeasureSet(buildMeasureSpecs(), effectiveLandmarks, calibration);
   const measures = annotateMeasureStatuses(rawMeasures, calibrated);

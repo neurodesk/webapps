@@ -164,6 +164,49 @@ test("classifySchneider follows Schneider 1971 reference bands without gaps", ()
   assert.equal(classifySchneider(20).id, "moderate");
   assert.equal(classifySchneider(20.1).id, "severe");
   assert.equal(classifySchneider(30).id, "severe");
+  assert.match(classifySchneider(15).label, /continuous extension/i);
+  assert.match(classifySchneider(25).label, /continuous extension/i);
+});
+
+test("S-shaped / double-curvature canal emits Schneider underestimation warning recommending Weine and Pruett", () => {
+  const result = analyzeCanalCurvature({
+    landmarks: {
+      orifice: { x: 0, y: 0 },
+      curveStart: { x: 0, y: 100 },
+      midCurve: { x: 20, y: 140 },
+      apex: { x: 0, y: 180 },
+    },
+    settings: { knownFileLengthMm: 21.0, pixelsPerMm: 10.0 },
+    imageWidth: 512,
+    imageHeight: 512,
+  });
+
+  // Exact S-shaped oracle: Schneider 0°, Weine atan2(20, 40) = 26.565°, midOffset = 20 px (> 0.15 * 80 = 12 px)
+  assert.ok(Math.abs(result.schneider.angleDeg) < 1e-9);
+  assert.ok(Math.abs(result.weine.angleDeg - 26.565051177) < 1e-4);
+  assert.ok(Math.abs(result.schneider.midOffsetPx - 20) < 1e-9);
+  assert.equal(result.schneider.sShapedCurveSuspected, true);
+  assert.equal(result.pruett.isInfinite, false);
+  assert.ok(Math.abs(result.pruett.radiusPx - 50) < 1e-6);
+
+  const sWarning = result.warnings.find((w) => /S-shaped/i.test(w));
+  assert.ok(sWarning, "expected an S-shaped / double-curvature warning");
+  assert.match(sWarning, /Weine/i);
+  assert.match(sWarning, /Pruett/i);
+  assert.match(sWarning, /underestimates/i);
+
+  // Small midOffset <= 0.15 * chordBC does NOT emit the S-shaped warning
+  const mild = analyzeCanalCurvature({
+    landmarks: {
+      orifice: { x: 0, y: 0 },
+      curveStart: { x: 0, y: 100 },
+      midCurve: { x: 10, y: 140 },
+      apex: { x: 0, y: 180 },
+    },
+    settings: { knownFileLengthMm: 21.0, pixelsPerMm: 10.0 },
+  });
+  assert.equal(mild.schneider.sShapedCurveSuspected, false);
+  assert.equal(mild.warnings.some((w) => /S-shaped/i.test(w)), false);
 });
 
 test("CSV and provenance serializers emit expected schema and reject degenerate landmarks", () => {

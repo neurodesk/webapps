@@ -1,5 +1,5 @@
 // Pure lateral cephalometric geometry and multi-school orthodontic analysis engine.
-// Evaluates 19 standard lateral cephalometric landmarks across:
+// Evaluates 21 standard lateral cephalometric landmarks across:
 //   - Steiner (1953)
 //   - Downs (1948)
 //   - Tweed (1954)
@@ -96,7 +96,7 @@ export function resolveCalibration({
 }
 
 /**
- * All 21 lateral cephalometric measurement specifications across the 6 orthodontic schools.
+ * All 24 lateral cephalometric measurement specifications across the 6 orthodontic schools.
  */
 export const CEPH_MEASURE_SPECS = Object.freeze([
   // --- Steiner (1953) ---
@@ -340,17 +340,49 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
 
   // --- McNamara (1984) ---
   {
-    id: "ba_a",
-    label: "Midfacial Length (Ba–A proxy)",
+    id: "co_a",
+    label: "Effective Midfacial Length (Co–A, pooled adult)",
     group: "McNamara",
     kind: "distance",
-    points: ["Ba", "A"],
+    points: ["Co", "A"],
     unit: "mm",
     norm: 94.0,
     sd: 5.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984)",
+    citation: "McNamara (1984; pooled adult)",
     presets: ["all", "mcnamara"],
+  },
+  {
+    id: "co_gn",
+    label: "Effective Mandibular Length (Co–Gn, pooled adult)",
+    group: "McNamara",
+    kind: "distance",
+    points: ["Co", "Gn"],
+    unit: "mm",
+    norm: 122.0,
+    sd: 6.0,
+    requiresCalibrationForNorm: true,
+    citation: "McNamara (1984; pooled adult)",
+    presets: ["all", "mcnamara"],
+  },
+  {
+    id: "mm_diff",
+    label: "Maxillomandibular Differential (Co–Gn − Co–A, pooled adult)",
+    group: "McNamara",
+    unit: "mm",
+    norm: 28.0,
+    sd: 4.0,
+    requiresCalibrationForNorm: true,
+    citation: "McNamara (1984; pooled adult)",
+    presets: ["all", "mcnamara"],
+    compute(landmarks, calibration) {
+      const co = validPoint(landmarks, "Co");
+      const a = validPoint(landmarks, "A");
+      const gn = validPoint(landmarks, "Gn");
+      if (!co || !a || !gn) return null;
+      const rawPx = dist2d(co, gn) - dist2d(co, a);
+      return calibratedLinear(rawPx, calibration);
+    },
   },
   {
     id: "n_perp_a",
@@ -376,13 +408,13 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
   },
   {
     id: "n_perp_pg",
-    label: "N-Perp to Pogonion",
+    label: "N-Perp to Pogonion (pooled adult)",
     group: "McNamara",
     unit: "mm",
     norm: -2.0,
     sd: 4.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984)",
+    citation: "McNamara (1984; pooled adult)",
     presets: ["all", "mcnamara"],
     compute(landmarks, calibration) {
       const po = validPoint(landmarks, "Po");
@@ -398,7 +430,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
   },
   {
     id: "lafh",
-    label: "Lower Anterior Facial Height (ANS–Me)",
+    label: "Lower Anterior Facial Height (ANS–Me, pooled adult)",
     group: "McNamara",
     kind: "distance",
     points: ["ANS", "Me"],
@@ -406,21 +438,33 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     norm: 69.0,
     sd: 5.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984)",
+    citation: "McNamara (1984; pooled adult)",
     presets: ["all", "mcnamara"],
   },
 
   // --- Jarabak & Fizzell (1972) ---
   {
     id: "saddle_angle",
-    label: "Saddle Angle (N–S–Ba)",
+    label: "Saddle Angle (N–S–Ar)",
     group: "Jarabak",
     kind: "angle3",
-    points: ["N", "S", "Ba"],
+    points: ["N", "S", "Ar"],
     unit: "deg",
     norm: 123.0,
     sd: 5.0,
     citation: "Jarabak & Fizzell (1972)",
+    presets: ["all", "jarabak"],
+  },
+  {
+    id: "cranial_base_angle",
+    label: "Cranial Base Angle (N–S–Ba)",
+    group: "Jarabak",
+    kind: "angle3",
+    points: ["N", "S", "Ba"],
+    unit: "deg",
+    norm: null,
+    sd: null,
+    citation: "Cranial base flexure (N–S–Ba; Jarabak N–S–Ar norm not applied)",
     presets: ["all", "jarabak"],
   },
   {
@@ -439,13 +483,13 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
   // --- Jacobson Wits Appraisal (1975) ---
   {
     id: "wits",
-    label: "Wits Appraisal (AO–BO on OP)",
+    label: "Wits Appraisal (AO–BO on OP, pooled adult)",
     group: "Jacobson",
     unit: "mm",
     norm: -0.5,
     sd: 2.5,
     requiresCalibrationForNorm: true,
-    citation: "Jacobson (1975)",
+    citation: "Jacobson (1975; pooled adult)",
     presets: ["all", "steiner"],
     compute(landmarks, calibration) {
       const op1 = validPoint(landmarks, "OP1");
@@ -453,8 +497,12 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
       const a = validPoint(landmarks, "A");
       const b = validPoint(landmarks, "B");
       if (!op1 || !op2 || !a || !b) return null;
-      const opUnit = unit2d(sub2d(op2, op1));
+      let opUnit = unit2d(sub2d(op2, op1));
       if (!opUnit) return null;
+      const facing = detectFacingSign(landmarks);
+      if (opUnit.x * facing < 0) {
+        opUnit = { x: -opUnit.x, y: -opUnit.y };
+      }
       const rawPx = dot2d(sub2d(a, b), opUnit);
       return calibratedLinear(rawPx, calibration);
     },
@@ -564,9 +612,10 @@ export function buildCephalometricOverlays(landmarks, { rulerP1 = null, rulerP2 
     overlays.push({ type: "segment", a, b, color, dash, width, label });
   };
 
-  // Cranial base: S-N and S-Ba
+  // Cranial base: S-N, S-Ar (Jarabak saddle ray), and S-Ba
   addSeg("S", "N", "#38bdf8", { width: 2.0, label: "SN" });
-  addSeg("S", "Ba", "#38bdf8", { dash: [5, 4], width: 1.5 });
+  addSeg("S", "Ar", "#38bdf8", { dash: [4, 3], width: 1.5 });
+  addSeg("S", "Ba", "#38bdf8", { dash: [5, 4], width: 1.25 });
 
   // Frankfort Horizontal: Po-Or
   addSeg("Po", "Or", "#f59e0b", { width: 2.0, label: "FH" });
@@ -581,11 +630,13 @@ export function buildCephalometricOverlays(landmarks, { rulerP1 = null, rulerP2 
   // Occlusal plane: OP1-OP2
   addSeg("OP1", "OP2", "#e879f9", { width: 1.75, label: "OP" });
 
-  // Sagittal skeletal lines: N-A, N-B, N-Pg, S-Gn
+  // Sagittal skeletal lines: N-A, N-B, N-Pg, S-Gn, and McNamara Co-A / Co-Gn
   addSeg("N", "A", "#60a5fa", { width: 1.5 });
   addSeg("N", "B", "#34d399", { width: 1.5 });
   addSeg("N", "Pg", "#cbd5e1", { dash: [3, 4], width: 1.25 });
   addSeg("S", "Gn", "#fbbf24", { dash: [4, 4], width: 1.25 });
+  addSeg("Co", "A", "#60a5fa", { dash: [3, 4], width: 1.25 });
+  addSeg("Co", "Gn", "#34d399", { dash: [3, 4], width: 1.25 });
 
   // Incisor long axes: U1A-U1E and L1A-L1E
   addSeg("U1A", "U1E", "#f87171", { width: 2.0 });

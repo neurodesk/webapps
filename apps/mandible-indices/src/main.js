@@ -51,7 +51,7 @@ const workspace = mountImagingWorkspace({
   viewer: "#viewer",
   status: "#status",
   title: APP.title,
-  subtitle: "Panoramic mandibular cortical & ramus asymmetry indices",
+  subtitle: "Panoramic mandibular cortical & Co–Go ramus height asymmetry indices",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
@@ -176,6 +176,21 @@ function nextUnplacedLandmarkId(afterId) {
 // Interactive 2D radiograph viewer
 
 const canvas = $("canvas");
+function blockCanvasEditsWhenBusy(event) {
+  if (!loading && !running) return;
+  if (event.type === "keydown") {
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+canvas.addEventListener("pointerdown", blockCanvasEditsWhenBusy, true);
+canvas.addEventListener("keydown", blockCanvasEditsWhenBusy, true);
+
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () => buildViewerLandmarks(landmarks, viewerTokens()),
   getOverlays: () =>
@@ -186,20 +201,29 @@ const viewer = createRadiographViewer(canvas, {
       run,
       tokens: viewerTokens(),
     }),
-  getActiveLandmarkId: () => activeLandmarkId,
+  getActiveLandmarkId: () => (loading || running ? null : activeLandmarkId),
   onSelectLandmark: (id) => {
+    if (loading || running) return;
     activeLandmarkId = id;
     refreshLandmarkSelectLabels();
     viewer.render();
   },
   onMoveLandmark: (id, pt) => {
-    landmarks[id] = { x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)) };
+    if (loading || running) return;
+    const nextX = Number(pt.x.toFixed(2));
+    const nextY = Number(pt.y.toFixed(2));
+    const prev = landmarks[id];
+    if (prev && prev.x === nextX && prev.y === nextY) return;
+    landmarks[id] = { x: nextX, y: nextY };
+    invalidateRun();
     refreshLandmarkSelectLabels();
     updateControls();
   },
   onPlacePoint: (id, pt) => {
+    if (loading || running) return;
     landmarks[id] = { x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)) };
     activeLandmarkId = nextUnplacedLandmarkId(id);
+    invalidateRun();
     refreshLandmarkSelectLabels();
     updateControls();
   },
@@ -263,6 +287,7 @@ function updateControls() {
   const hasInput = Boolean(input);
   const hasLandmarks = Object.keys(landmarks).length > 0;
   results.inert = busy;
+  canvas.setAttribute("aria-busy", String(busy));
   for (const id of [
     "imageInput",
     "activeLandmark",
@@ -289,6 +314,13 @@ function clearRun() {
   $("outputSection").open = false;
   $("report").replaceChildren();
   setView("radiograph");
+}
+
+function invalidateRun() {
+  if (!run) return;
+  clearRun();
+  progress.setProgress(0);
+  status("Inputs changed · compute indices to update results");
 }
 
 function beginOperation(message, signal) {
@@ -332,9 +364,18 @@ function applyInitialLandmarksForFile(file, width, height) {
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading panoramic radiograph…", restoreOnError = false } = {},
+  { message = "Reading panoramic radiograph…", restoreOnError = true } = {},
 ) {
-  const operation = beginOperation(message, signal);
+  let operation;
+  try {
+    operation = beginOperation(message, signal);
+  } catch (error) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      syncCommittedFiles(true);
+    }
+    throw error;
+  }
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
@@ -456,8 +497,20 @@ function runInWorker(payload, { signal, onProgress } = {}) {
   });
 }
 
-function exportAnnotatedPngBytes() {
-  const annotatedCanvas = viewer.exportAnnotatedCanvas();
+function exportAnnotatedPngBytes(snapshotRun) {
+  const tokens = viewerTokens();
+  const snapshotLandmarks = buildViewerLandmarks(snapshotRun.landmarks, tokens);
+  const snapshotOverlays = buildViewerOverlays(snapshotRun.landmarks, {
+    width: snapshotRun.width,
+    height: snapshotRun.height,
+    calibration: snapshotRun.calibration,
+    run: snapshotRun,
+    tokens,
+  });
+  const annotatedCanvas = viewer.exportAnnotatedCanvas({
+    landmarks: snapshotLandmarks,
+    overlays: snapshotOverlays,
+  });
   if (!annotatedCanvas) return null;
   const ctx = annotatedCanvas.getContext("2d");
   const imgData = ctx.getImageData(0, 0, annotatedCanvas.width, annotatedCanvas.height);
@@ -494,6 +547,10 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
   const current = operation.controller.signal;
   clearRun();
 
+  const snapshotInputLandmarks = Object.fromEntries(
+    Object.entries(landmarks).map(([id, pt]) => [id, { x: pt.x, y: pt.y }]),
+  );
+
   try {
     const started = performance.now();
     const result = await runInWorker(
@@ -501,7 +558,7 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
         gray: input.gray,
         width: input.width,
         height: input.height,
-        landmarks,
+        landmarks: snapshotInputLandmarks,
         calibration: input.calibration,
         settings,
       },
@@ -515,15 +572,15 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
     );
     current.throwIfAborted();
 
-    // Update displayed landmarks if auto-refinement adjusted MC_IN / MC_OUT
+    // Update displayed landmarks if auto-refinement adjusted MC_IN / MC_OUT (cloned from run snapshot)
     if (settings.autoRefineCortex) {
-      landmarks = { ...result.landmarks };
+      landmarks = Object.fromEntries(
+        Object.entries(result.landmarks).map(([id, pt]) => [id, { x: pt.x, y: pt.y }]),
+      );
       refreshLandmarkSelectLabels();
     }
 
-    run = result;
-    viewer.render();
-    const annotatedBytes = exportAnnotatedPngBytes();
+    const annotatedBytes = exportAnnotatedPngBytes(result);
 
     const { record, profilesPayload, csvText, files } = buildOutputFiles(
       result,
@@ -549,10 +606,10 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
     const habets = Number.isFinite(s.bilateral.habetsSignedPct)
       ? `${s.bilateral.habetsSignedPct >= 0 ? "+" : ""}${s.bilateral.habetsSignedPct.toFixed(2)}%`
       : "—";
-    const done = `Indices ready · Right MI ${rMi}, Left MI ${lMi}, Habets ${habets}`;
+    const done = `Indices ready · Right MI ${rMi}, Left MI ${lMi}, Ramus height asymmetry (Co–Go, Habets-type index) ${habets}`;
 
     log.log(
-      `${LATERALITY.R.label}: MI=${rMi}, PMI=${s.right.pmi?.toFixed(3) ?? "—"}, MCI=${s.right.mciClass} | ${LATERALITY.L.label}: MI=${lMi}, PMI=${s.left.pmi?.toFixed(3) ?? "—"}, MCI=${s.left.mciClass} | Habets=${habets} (|${s.bilateral.habetsAbsPct?.toFixed(2) ?? "—"}%|)`,
+      `${LATERALITY.R.label}: MI=${rMi}, PMI=${s.right.pmi?.toFixed(3) ?? "—"}, MCI=${s.right.mciClass} | ${LATERALITY.L.label}: MI=${lMi}, PMI=${s.left.pmi?.toFixed(3) ?? "—"}, MCI=${s.left.mciClass} | Ramus height asymmetry (Co–Go, Habets-type index)=${habets} (|${s.bilateral.habetsAbsPct?.toFixed(2) ?? "—"}%|)`,
       "info",
       "analysis",
     );
@@ -584,7 +641,7 @@ async function computeIndices(signal, rawSettings = formValues(), landmarkOverri
 // User events, examples, and automation
 
 function importFiles(files) {
-  exampleControl.cancel();
+  if (!loading && !running) exampleControl.cancel();
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
 }
 
@@ -606,9 +663,10 @@ $("activeLandmark").addEventListener("change", (event) => {
 });
 
 $("defaultLandmarksBtn").addEventListener("click", () => {
-  if (!input) return;
+  if (!input || loading || running) return;
   applyInitialLandmarksForFile(input.file, input.width, input.height);
   activeLandmarkId = LANDMARK_IDS[0];
+  clearRun();
   refreshLandmarkSelectLabels();
   updateControls();
   viewer.render();
@@ -616,7 +674,7 @@ $("defaultLandmarksBtn").addEventListener("click", () => {
 });
 
 $("clearLandmarksBtn").addEventListener("click", () => {
-  if (!input) return;
+  if (!input || loading || running) return;
   landmarks = {};
   activeLandmarkId = LANDMARK_IDS[0];
   clearRun();
@@ -626,6 +684,10 @@ $("clearLandmarksBtn").addEventListener("click", () => {
   status("Cleared landmarks");
 });
 
+$("autoRefineCortex").addEventListener("change", () => invalidateRun());
+$("mciRight").addEventListener("change", () => invalidateRun());
+$("mciLeft").addEventListener("change", () => invalidateRun());
+
 function updateDisplayWindow() {
   viewer.setWindowLevel({
     center: Number($("windowCenter").value),
@@ -634,10 +696,16 @@ function updateDisplayWindow() {
   });
 }
 
+function handleCalibrationChange() {
+  invalidateRun();
+  viewer.render();
+}
+
 $("windowCenter").addEventListener("input", updateDisplayWindow);
 $("windowWidth").addEventListener("input", updateDisplayWindow);
 $("invertGray").addEventListener("change", updateDisplayWindow);
-$("pixelsPerMm").addEventListener("change", () => viewer.render());
+$("pixelsPerMm").addEventListener("input", handleCalibrationChange);
+$("pixelsPerMm").addEventListener("change", handleCalibrationChange);
 
 $("resetViewBtn").addEventListener("click", () => {
   $("windowCenter").value = "0.5";
@@ -674,7 +742,7 @@ registerAppAutomation({
   app: APP.id,
   operations: {
     analyze: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
+      await loadFiles(Promise.resolve(inputs.image), signal, { restoreOnError: true });
       const currentForm = formValues();
       const merged = readSettings({
         ...currentForm,
@@ -691,6 +759,8 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  canvas.removeEventListener("pointerdown", blockCanvasEditsWhenBusy, true);
+  canvas.removeEventListener("keydown", blockCanvasEditsWhenBusy, true);
   exampleControl.destroy();
   loading?.abort();
   running?.abort();

@@ -32,6 +32,7 @@ test("shared app bar owns information actions, scientific references, disclaimer
   ).toBeVisible();
   await expect(dialog).toContainText("Schei");
   await expect(dialog).toContainText("Tonetti et al. 2018");
+  await expect(dialog).toContainText("CEJ-to-crest numerator only");
   await expect(dialog).toContainText("Research and educational tool only; not a medical device or clinical diagnosis.");
   await dialog.getByRole("button", { name: "Close" }).click();
   await bar.locator("[data-neurodesk-theme-toggle]").click();
@@ -236,4 +237,73 @@ test("cancelling an active worker measurement leaves no output and permits a com
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Measurement complete · Tooth 46 · M 25.0% · D 40.0%");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(3);
+});
+
+test("busy replacement load during active run restores committed file via nd-files and blocks landmark nudging", async ({ page }) => {
+  const sample = syntheticPeriapicalPng();
+  await page.goto("./");
+
+  await page.evaluate(() => {
+    window.recordedNdFiles = [];
+    document.addEventListener("nd-files", (event) => {
+      window.recordedNdFiles.push({
+        files: [...(event.detail?.files ?? [])].map((f) => f.name),
+        cancelPending: Boolean(event.detail?.cancelPending),
+      });
+    });
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (!window.releaseBusyWorker) {
+        const origOnMessage = this.onmessage;
+        let heldResult = null;
+        this.onmessage = (event) => {
+          if (event.data?.type === "result") {
+            heldResult = event;
+          } else {
+            origOnMessage?.(event);
+          }
+        };
+        window.releaseBusyWorker = () => {
+          if (heldResult) origOnMessage?.(heldResult);
+        };
+      }
+      return post.call(this, message, transfer);
+    };
+  });
+
+  await page.locator("#runButton").click();
+  await page.waitForFunction(() => typeof window.releaseBusyWorker === "function");
+  await expect(page.locator("#cancelButton")).toBeVisible();
+
+  // Attempt keyboard nudging while running — must be ignored so landmarks stay frozen.
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("Shift+ArrowDown");
+
+  // Simulate a replacement drop/change while busy (page drop bypasses disabled input by dispatching change).
+  await page.evaluate(() => {
+    const inputEl = document.getElementById("imageInput");
+    const dt = new DataTransfer();
+    dt.items.add(new File(["replacement"], "replacement.png", { type: "image/png" }));
+    inputEl.files = dt.files;
+    inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#statusText")).toContainText("Wait for the current operation");
+  const events = await page.evaluate(() => window.recordedNdFiles);
+  expect(events.at(-1)).toEqual({ files: ["synthetic-periapical-molar.png"], cancelPending: true });
+
+  // Release the running worker and verify the original un-nudged 25.0% / 40.0% snapshot completed cleanly.
+  await page.evaluate(() => window.releaseBusyWorker());
+  await expect(page.locator("#statusText")).toContainText("Measurement complete · Tooth 46 · M 25.0% · D 40.0%");
 });

@@ -12,6 +12,12 @@
         "sha256": "91dee92dd0ed7d515ade4c596bdeceeee1a1fba5a67c53a1de92ecd25ad0d498",
         "bytes": 205557
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "calibrationMode": "ruler",
+        "referenceMm": 10
+      }
+    }
   }
 ]

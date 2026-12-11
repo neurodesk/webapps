@@ -31,29 +31,32 @@ export function buildOverlapCsv(result) {
     "qc_note",
   ];
 
-  const rows = result.contacts.map((c) => [
-    c.id,
-    c.pairLabelFdi,
-    c.pairLabel,
-    c.arch,
-    c.axisMode,
-    num(c.spanAPx, 2),
-    num(c.spanBPx, 2),
-    num(c.spanAMm, 3),
-    num(c.spanBMm, 3),
-    num(c.overlapPx, 2),
-    num(c.overlapMm, 3),
-    num(c.gapPx, 2),
-    num(c.gapMm, 3),
-    num(c.normalizedByMinPct, 2),
-    num(c.normalizedByMeanPct, 2),
-    c.grade,
-    num(c.meanOverlapIntensity, 2),
-    num(c.meanSingleCrownIntensity, 2),
-    num(c.intensityBoostRatio, 3),
-    c.overlapPx > 0 ? (c.radiopacityConfirmed ? "yes" : "no") : "n/a",
-    c.qcNote,
-  ]);
+  const rows = result.contacts.map((c) => {
+    const isInvalid = c.grade === "invalid";
+    return [
+      c.id,
+      c.pairLabelFdi,
+      c.pairLabel,
+      c.arch,
+      c.axisMode,
+      num(c.spanAPx, 2),
+      num(c.spanBPx, 2),
+      num(c.spanAMm, 3),
+      num(c.spanBMm, 3),
+      isInvalid ? "" : num(c.overlapPx, 2),
+      isInvalid ? "" : num(c.overlapMm, 3),
+      isInvalid ? "" : num(c.gapPx, 2),
+      isInvalid ? "" : num(c.gapMm, 3),
+      isInvalid ? "" : num(c.normalizedByMinPct, 2),
+      isInvalid ? "" : num(c.normalizedByMeanPct, 2),
+      c.grade,
+      isInvalid ? "" : num(c.meanOverlapIntensity, 2),
+      isInvalid ? "" : num(c.meanSingleCrownIntensity, 2),
+      isInvalid ? "" : num(c.intensityBoostRatio, 3),
+      !isInvalid && c.overlapPx > 0 ? (c.radiopacityConfirmed ? "yes" : "no") : "n/a",
+      c.qcNote,
+    ];
+  });
 
   return buildCsv(headers, rows);
 }
@@ -63,9 +66,14 @@ export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler 
   if (!result.calibrated) {
     warnings.push("Spatial calibration not set; linear outputs are reported in pixels only.");
   }
-  if (result.summary.retakeRecommended) {
+  if (result.summary.invalidCount > 0) {
     warnings.push(
-      `${result.summary.severeCount} contact(s) show severe overlap (>15%): proximal surface obscured; review horizontal angulation / retake.`,
+      `${result.summary.invalidCount} contact(s) had a collapsed projected crown span (<2 px) and were marked invalid.`,
+    );
+  }
+  if (result.summary.severeOverlapFlag) {
+    warnings.push(
+      `${result.summary.severeCount} contact(s) exceed the app-defined heuristic severe-overlap QC band (>15%): flagged for horizontal-angulation QC review.`,
     );
   }
 

@@ -37,6 +37,21 @@ export function boneLevelCsv(analysis) {
   for (const siteKey of ["mesial", "distal"]) {
     const site = analysis.sites[siteKey];
     if (!site) continue;
+    if (site.status !== "complete") {
+      rows.push([
+        site.site,
+        toothFdi,
+        toothDisplay,
+        notation,
+        "site_status",
+        "incomplete",
+        "",
+        "",
+        "",
+        site.reason || "missing required landmarks",
+      ]);
+      continue;
+    }
 
     rows.push([
       site.site,
@@ -76,7 +91,20 @@ export function boneLevelCsv(analysis) {
       site.calibrated ? "mm" : "px",
       fmtNum(site.projectedCejToCrestPx, 2),
       "",
-      calNote,
+      `Projected CEJ–crest (root axis); ${calNote}`,
+    ]);
+
+    rows.push([
+      site.site,
+      toothFdi,
+      toothDisplay,
+      notation,
+      "cej_to_crest_direct_euclidean",
+      site.calibrated ? fmtNum(site.directCejToCrestMm, 2) : fmtNum(site.directCejToCrestPx, 2),
+      site.calibrated ? "mm" : "px",
+      fmtNum(site.directCejToCrestPx, 2),
+      "",
+      `Direct CEJ–crest (Euclidean); ${calNote}`,
     ]);
 
     if (site.physiologicAllowanceApplied) {

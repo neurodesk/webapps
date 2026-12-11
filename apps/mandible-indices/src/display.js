@@ -3,6 +3,7 @@ import { formatLength } from "@neurodesk/dental-core/calibration";
 import { dist2d } from "@neurodesk/dental-core/geometry2d";
 import {
   APP,
+  HABETS_POSITIONING_CAVEAT,
   LANDMARKS,
   LATERALITY,
   PANORAMIC_MAGNIFICATION_CAVEAT,
@@ -242,14 +243,14 @@ export function renderMandibleReport(container, run, inputName) {
     summary.bilateral.habetsSignedPct !== null
       ? `${summary.bilateral.habetsSignedPct >= 0 ? "+" : ""}${summary.bilateral.habetsSignedPct.toFixed(2)}% (|${summary.bilateral.habetsAbsPct.toFixed(2)}%|)`
       : "—";
-  lead.textContent = `Mental Index: ${LATERALITY.R.label} ${rMi} · ${LATERALITY.L.label} ${lMi} · Habets ramus asymmetry ${habetsTxt}`;
+  lead.textContent = `Mental Index: ${LATERALITY.R.label} ${rMi} · ${LATERALITY.L.label} ${lMi} · Ramus height asymmetry (Co–Go, Habets-type index) ${habetsTxt}`;
 
   const miRefNote = (sideData) => {
     if (sideData.mentalIndex === null) return "Missing landmarks";
     if (!summary.calibrated) return "Uncalibrated (px only; ~3.0 mm reference requires vertical scale)";
     return sideData.below3mmRef
-      ? `Below ${REFERENCE_THRESHOLDS.mentalIndexMm.toFixed(1)} mm research reference (Klemetti/Taguchi)`
-      : `≥ ${REFERENCE_THRESHOLDS.mentalIndexMm.toFixed(1)} mm research reference (Klemetti/Taguchi)`;
+      ? `Below ${REFERENCE_THRESHOLDS.mentalIndexMm.toFixed(1)} mm research screening threshold (Klemetti/Ledgerton/Taguchi)`
+      : `≥ ${REFERENCE_THRESHOLDS.mentalIndexMm.toFixed(1)} mm research screening threshold (Klemetti/Ledgerton/Taguchi)`;
   };
 
   const corticalTable = makeTable(
@@ -315,12 +316,12 @@ export function renderMandibleReport(container, run, inputName) {
     summary.bilateral.habetsAbsPct === null
       ? "Place R_CO, R_GO, L_CO, L_GO"
       : summary.bilateral.exceedsHabets3Pct
-        ? `Exceeds Habets ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (> 3%)`
-        : `Within Habets ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (≤ 3%)`;
+        ? `Exceeds ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (> 3%); ${HABETS_POSITIONING_CAVEAT}`
+        : `Within ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (≤ 3%); ${HABETS_POSITIONING_CAVEAT}`;
 
   const ramusTable = makeTable(
     doc,
-    "Condylar / Ramus height & Habets asymmetry index (Habets et al. 1988)",
+    "Ramus height (Co–Go) & Ramus height asymmetry (Co–Go, Habets-type index; formula: Habets et al. 1988)",
     ["Measurement", "Value", "Units / Pixels", "Reference / Interpretation"],
     [
       {
@@ -341,7 +342,7 @@ export function renderMandibleReport(container, run, inputName) {
       },
       {
         cells: [
-          "Habets Asymmetry Index — Signed",
+          "Ramus height asymmetry (Co–Go, Habets-type index) — Signed",
           summary.bilateral.habetsSignedPct !== null
             ? `${summary.bilateral.habetsSignedPct >= 0 ? "+" : ""}${summary.bilateral.habetsSignedPct.toFixed(2)}%`
             : "—",
@@ -352,7 +353,7 @@ export function renderMandibleReport(container, run, inputName) {
       },
       {
         cells: [
-          "Habets Asymmetry Index — Absolute",
+          "Ramus height asymmetry (Co–Go, Habets-type index) — Absolute",
           formatNum(summary.bilateral.habetsAbsPct, 2, "%"),
           "%",
           habetsNote,
@@ -384,7 +385,7 @@ export function renderMandibleReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Radiological convention: Patient Right = Image Left (x < width/2), Patient Left = Image Right (x > width/2). References: Ledgerton et al. 1999 (MI/MCW), Benson et al. 1991 (PMI), Klemetti et al. 1994 (MCI C1–C3), Habets et al. 1988 (vertical ramus asymmetry).";
+    "Radiological convention: Patient Right = Image Left (x < width/2), Patient Left = Image Right (x > width/2). Straight-line Co–Go ramus height uses the Habets et al. (1988) asymmetry index formula 100·(R−L)/(R+L) %; panoramic head positioning variation alone can introduce up to ~6% vertical asymmetry. References: Ledgerton et al. 1999, Klemetti et al. 1994 & Taguchi et al. 2006 (MI/MCW ~3.0 mm research screening threshold), Benson et al. 1991 (PMI), Klemetti et al. 1994 (MCI C1–C3), Habets et al. 1988 (asymmetry index formula).";
 
   stack.append(warning, caveat, lead, corticalTable, ramusTable);
   if (chartGrid.childElementCount > 0) stack.append(chartGrid);

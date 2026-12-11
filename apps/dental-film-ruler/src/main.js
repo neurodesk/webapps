@@ -36,7 +36,7 @@ import { renderMeasurementReport } from "./display.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const ADVANCED_FIELDS = new Set(["manualPixelsPerMm", "magnificationFactor"]);
+const ADVANCED_FIELDS = new Set(["referencePlane", "manualPixelsPerMm", "magnificationFactor"]);
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -101,9 +101,13 @@ let landmarks = null;
 let extraPoints = [];
 let run = null;
 let loading = null;
+let computing = false;
+let loadSeq = 0;
 let activeView = "viewer";
 let currentZoom = 1;
 let isSyntheticInput = false;
+
+const isBusy = () => Boolean(loading || computing);
 
 function status(message, error = false, channel = "analysis") {
   $("statusText").textContent = message;
@@ -141,6 +145,7 @@ function formValues() {
   return {
     calibrationMode: $("calibrationMode").value,
     referenceMm: $("referenceMm").value,
+    referencePlane: $("referencePlane").value,
     manualPixelsPerMm: $("manualPixelsPerMm").value,
     magnificationFactor: $("magnificationFactor").value,
   };
@@ -149,6 +154,7 @@ function formValues() {
 function applyFormSettings(settings) {
   $("calibrationMode").value = settings.calibrationMode;
   $("referenceMm").value = String(settings.referenceMm);
+  $("referencePlane").value = settings.referencePlane;
   $("manualPixelsPerMm").value = String(settings.manualPixelsPerMm);
   $("magnificationFactor").value = String(settings.magnificationFactor);
 }
@@ -162,6 +168,7 @@ function tryLiveCalibration() {
     const calibration = resolveCalibration({
       mode: settings.calibrationMode,
       referenceMm: settings.referenceMm,
+      referencePlane: settings.referencePlane,
       manualPixelsPerMm: settings.manualPixelsPerMm,
       magnificationFactor: settings.magnificationFactor,
       ref1: landmarks.REF_1,
@@ -218,44 +225,55 @@ function rebuildActivePointOptions(selected = "") {
   select.value = baseOptions.some((o) => o.value === selected) ? selected : "";
 }
 
-function getViewerLandmarks() {
-  if (!landmarks) return [];
-  const mode = $("calibrationMode").value;
+function buildViewerLandmarks(lmMap, extras, mode) {
+  if (!lmMap) return [];
   const list = [];
-  if (mode === "ruler" || landmarks.REF_1 || landmarks.REF_2) {
-    if (landmarks.REF_1) {
-      list.push({ id: "REF_1", label: "REF_1", x: landmarks.REF_1.x, y: landmarks.REF_1.y, color: "#f59e0b" });
+  if (mode === "ruler" || lmMap.REF_1 || lmMap.REF_2) {
+    if (lmMap.REF_1) {
+      list.push({ id: "REF_1", label: "REF_1", x: lmMap.REF_1.x, y: lmMap.REF_1.y, color: "#f59e0b" });
     }
-    if (landmarks.REF_2) {
-      list.push({ id: "REF_2", label: "REF_2", x: landmarks.REF_2.x, y: landmarks.REF_2.y, color: "#f59e0b" });
+    if (lmMap.REF_2) {
+      list.push({ id: "REF_2", label: "REF_2", x: lmMap.REF_2.x, y: lmMap.REF_2.y, color: "#f59e0b" });
     }
   }
   for (const id of ["P1", "P2", "P3"]) {
-    const pt = landmarks[id];
+    const pt = lmMap[id];
     if (pt) {
       list.push({ id, label: id, x: pt.x, y: pt.y, color: "#22c55e" });
     }
   }
-  for (const pt of extraPoints) {
+  for (const pt of extras) {
     list.push({ id: pt.id, label: pt.id, x: pt.x, y: pt.y, color: "#a78bfa" });
   }
   return list;
 }
 
-function getViewerOverlays() {
-  if (!landmarks) return [];
-  const { calibration } = tryLiveCalibration();
-  const mode = $("calibrationMode").value;
+function buildViewerOverlays(lmMap, extras, calibration, mode) {
+  if (!lmMap) return [];
   return buildOverlays({
-    landmarks,
-    extraPoints,
+    landmarks: lmMap,
+    extraPoints: extras,
     calibration,
-    showReference: mode === "ruler" || Boolean(landmarks.REF_1 && landmarks.REF_2),
+    showReference: mode === "ruler" || Boolean(lmMap.REF_1 && lmMap.REF_2),
   });
 }
 
+function getViewerLandmarks() {
+  return buildViewerLandmarks(landmarks, extraPoints, $("calibrationMode").value);
+}
+
+function getViewerOverlays() {
+  if (!landmarks) return [];
+  const { calibration } = tryLiveCalibration();
+  return buildViewerOverlays(landmarks, extraPoints, calibration, $("calibrationMode").value);
+}
+
+function invalidateRun() {
+  if (run) clearRun();
+}
+
 function updateLandmarkPosition(id, pt) {
-  if (!landmarks) return;
+  if (!landmarks || isBusy()) return;
   const next = { x: pt.x, y: pt.y };
   if (id in landmarks) {
     landmarks[id] = next;
@@ -266,6 +284,7 @@ function updateLandmarkPosition(id, pt) {
       found.y = next.y;
     }
   }
+  invalidateRun();
   updateCalibrationBadge();
 }
 
@@ -276,14 +295,17 @@ const canvas = $("canvas");
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: getViewerLandmarks,
   getOverlays: getViewerOverlays,
-  getActiveLandmarkId: () => $("activePoint").value || null,
+  getActiveLandmarkId: () => (isBusy() ? null : ($("activePoint").value || null)),
   onSelectLandmark: () => {
+    if (isBusy()) return;
     updateCalibrationBadge();
   },
   onMoveLandmark: (id, pt) => {
+    if (isBusy()) return;
     updateLandmarkPosition(id, pt);
   },
   onPlacePoint: (id, pt) => {
+    if (isBusy()) return;
     updateLandmarkPosition(id, pt);
   },
   onHover: ({ x, y, intensity }) => {
@@ -348,13 +370,15 @@ const results = createResultList({
 });
 
 function updateControls() {
-  const busy = Boolean(loading);
+  const busy = isBusy();
   const hasInput = Boolean(input);
   results.inert = busy;
+  canvas.inert = busy;
   for (const id of [
     "imageInput",
     "calibrationMode",
     "referenceMm",
+    "referencePlane",
     "activePoint",
     "manualPixelsPerMm",
     "magnificationFactor",
@@ -380,7 +404,7 @@ function clearRun() {
 }
 
 function beginOperation(message, signal) {
-  if (loading) {
+  if (isBusy()) {
     throw new Error("Wait for the current operation to finish, or cancel it.");
   }
   signal?.throwIfAborted();
@@ -405,9 +429,21 @@ function finishOperation(operation) {
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading radiograph…", restoreOnError = false, syntheticHint = false } = {},
+  { message = "Reading radiograph…", restoreOnError = false, syntheticHint = false, replaceInFlight = false } = {},
 ) {
-  const operation = beginOperation(message, signal);
+  if (loading && replaceInFlight) {
+    const prev = loading;
+    loading = null;
+    prev.abort();
+  }
+  let operation;
+  try {
+    operation = beginOperation(message, signal);
+  } catch (error) {
+    if (restoreOnError) syncCommittedFiles(true);
+    throw error;
+  }
+  const token = ++loadSeq;
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
@@ -429,6 +465,17 @@ async function loadFiles(
     current.throwIfAborted();
 
     const synthetic = syntheticHint || isSyntheticCalibrationFilm(file.name, decoded.width, decoded.height);
+    const hasPixelSpacing =
+      Array.isArray(decoded.meta?.pixelSpacing) &&
+      decoded.meta.pixelSpacing.length >= 2 &&
+      decoded.meta.pixelSpacing[0] > 0 &&
+      decoded.meta.pixelSpacing[1] > 0;
+    const hasImagerSpacing =
+      Array.isArray(decoded.meta?.imagerPixelSpacing) &&
+      decoded.meta.imagerPixelSpacing.length >= 2 &&
+      decoded.meta.imagerPixelSpacing[0] > 0 &&
+      decoded.meta.imagerPixelSpacing[1] > 0;
+
     input = { file, ...decoded };
     isSyntheticInput = synthetic;
     extraPoints = [];
@@ -438,21 +485,24 @@ async function loadFiles(
     if (synthetic) {
       $("calibrationMode").value = "ruler";
       $("referenceMm").value = "10";
+      $("referencePlane").value = "object";
       $("manualPixelsPerMm").value = "0";
       $("magnificationFactor").value = "1";
-    } else if (
-      decoded.meta?.format === "dicom" &&
-      (decoded.meta.pixelSpacing || decoded.meta.imagerPixelSpacing)
-    ) {
+    } else if (decoded.meta?.format === "dicom" && (hasPixelSpacing || hasImagerSpacing)) {
       $("calibrationMode").value = "dicom";
+      $("referencePlane").value = "object";
+      $("manualPixelsPerMm").value = "0";
       const dicomMag = decoded.meta.magnificationFactor;
-      if (Number.isFinite(dicomMag) && dicomMag >= 0.5 && dicomMag <= 2.0) {
+      if (!hasPixelSpacing && hasImagerSpacing && Number.isFinite(dicomMag) && dicomMag >= 1.0 && dicomMag <= 2.0) {
         $("magnificationFactor").value = String(dicomMag);
       } else {
         $("magnificationFactor").value = "1";
       }
-    } else if ($("calibrationMode").value === "dicom") {
-      $("calibrationMode").value = "ruler";
+    } else {
+      $("calibrationMode").value = "none";
+      $("referencePlane").value = "object";
+      $("manualPixelsPerMm").value = "0";
+      $("magnificationFactor").value = "1";
     }
 
     $("invertGray").checked = false;
@@ -479,21 +529,26 @@ async function loadFiles(
     status(`${file.name} loaded · ready to measure`);
     log.log(`Loaded ${file.name} (${decoded.width} × ${decoded.height}, ${fmtLabel})`, "info", "technical");
   } catch (error) {
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    if (token === loadSeq) {
+      progress.stopTimer(true);
+      progress.setProgress(0);
+      if (restoreOnError) syncCommittedFiles(true);
+    }
     throw error;
   } finally {
-    loading = null;
-    finishOperation(operation);
+    operation.release();
+    if (loading === operation.controller) {
+      loading = null;
+      finishOperation(operation);
+    }
   }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Measurement & export
 
-function exportAnnotatedPngBytes() {
-  const exported = viewer.exportAnnotatedCanvas();
+function exportAnnotatedPngBytes(snapshot) {
+  const exported = viewer.exportAnnotatedCanvas(snapshot);
   if (!exported) {
     throw new Error("Could not render annotated radiograph.");
   }
@@ -507,99 +562,158 @@ function computeAndExport(signal, rawSettings = formValues()) {
   if (!input || !landmarks) {
     throw new Error("Load a dental radiograph before computing measurements.");
   }
+  if (isBusy()) {
+    throw new Error("Wait for the current operation to finish, or cancel it.");
+  }
 
-  let settings;
-  let calibration;
-  let measurement;
+  computing = true;
+  updateControls();
   try {
-    settings = readSettings(rawSettings);
+    let settings;
+    let snapshotLandmarks;
+    let snapshotExtraPoints;
+    let calibration;
+    let measurement;
+    try {
+      settings = readSettings(rawSettings);
+      snapshotLandmarks = Object.freeze({
+        REF_1: settings.ref1
+          ? Object.freeze({ ...settings.ref1 })
+          : landmarks.REF_1
+            ? Object.freeze({ ...landmarks.REF_1 })
+            : null,
+        REF_2: settings.ref2
+          ? Object.freeze({ ...settings.ref2 })
+          : landmarks.REF_2
+            ? Object.freeze({ ...landmarks.REF_2 })
+            : null,
+        P1: settings.p1
+          ? Object.freeze({ ...settings.p1 })
+          : landmarks.P1
+            ? Object.freeze({ ...landmarks.P1 })
+            : null,
+        P2: settings.p2
+          ? Object.freeze({ ...settings.p2 })
+          : landmarks.P2
+            ? Object.freeze({ ...landmarks.P2 })
+            : null,
+        P3: settings.p3
+          ? Object.freeze({ ...settings.p3 })
+          : landmarks.P3
+            ? Object.freeze({ ...landmarks.P3 })
+            : null,
+      });
+      snapshotExtraPoints = Object.freeze(
+        extraPoints.map((pt) => Object.freeze({ id: pt.id, x: pt.x, y: pt.y })),
+      );
+
+      calibration = resolveCalibration({
+        mode: settings.calibrationMode,
+        referenceMm: settings.referenceMm,
+        referencePlane: settings.referencePlane,
+        manualPixelsPerMm: settings.manualPixelsPerMm,
+        magnificationFactor: settings.magnificationFactor,
+        ref1: snapshotLandmarks.REF_1,
+        ref2: snapshotLandmarks.REF_2,
+        dicomMeta: input.meta,
+      });
+
+      measurement = measureFilmRuler({
+        landmarks: snapshotLandmarks,
+        extraPoints: snapshotExtraPoints,
+        calibration,
+        magnificationFactor: settings.magnificationFactor,
+      });
+    } catch (error) {
+      clearRun();
+      updateCalibrationBadge();
+      viewer.render();
+      progress.reset(input ? "Ready" : "Drag and drop files");
+      throw error;
+    }
+
     if (settings.ref1) landmarks.REF_1 = { ...settings.ref1 };
     if (settings.ref2) landmarks.REF_2 = { ...settings.ref2 };
     if (settings.p1) landmarks.P1 = { ...settings.p1 };
     if (settings.p2) landmarks.P2 = { ...settings.p2 };
     if (settings.p3) landmarks.P3 = { ...settings.p3 };
 
-    calibration = resolveCalibration({
-      mode: settings.calibrationMode,
-      referenceMm: settings.referenceMm,
-      manualPixelsPerMm: settings.manualPixelsPerMm,
-      magnificationFactor: settings.magnificationFactor,
-      ref1: landmarks.REF_1,
-      ref2: landmarks.REF_2,
-      dicomMeta: input.meta,
-    });
-
-    measurement = measureFilmRuler({
-      landmarks,
-      extraPoints,
+    const viewerLandmarks = Object.freeze(
+      buildViewerLandmarks(snapshotLandmarks, snapshotExtraPoints, settings.calibrationMode),
+    );
+    const viewerOverlays = Object.freeze(
+      buildViewerOverlays(snapshotLandmarks, snapshotExtraPoints, calibration, settings.calibrationMode),
+    );
+    const exportSnapshot = Object.freeze({
+      landmarks: viewerLandmarks,
+      overlays: viewerOverlays,
       calibration,
-      magnificationFactor: settings.magnificationFactor,
+      settings,
     });
-  } catch (error) {
-    clearRun();
-    updateCalibrationBadge();
+
     viewer.render();
-    progress.reset(input ? "Ready" : "Drag and drop files");
-    throw error;
+    const annotatedPngBytes = exportAnnotatedPngBytes(exportSnapshot);
+    const { record, files } = buildOutputArtifacts({
+      measurement,
+      calibration,
+      settings,
+      landmarks: snapshotLandmarks,
+      extraPoints: snapshotExtraPoints,
+      inputMeta: {
+        name: input.file.name,
+        width: input.width,
+        height: input.height,
+      },
+      annotatedPngBytes,
+    });
+
+    run = {
+      measurement,
+      calibration,
+      settings,
+      landmarks: snapshotLandmarks,
+      extraPoints: snapshotExtraPoints,
+      snapshot: exportSnapshot,
+      record,
+      files,
+    };
+
+    renderMeasurementReport($("report"), run, input.file.name);
+    results.render(run.files);
+    $("outputSection").open = true;
+    updateCalibrationBadge();
+
+    const seg12 = measurement.calibrated
+      ? `${measurement.segments.p1p2.mm.toFixed(2)} mm`
+      : `${measurement.segments.p1p2.px.toFixed(1)} px`;
+    const seg23 = measurement.calibrated
+      ? `${measurement.segments.p2p3.mm.toFixed(2)} mm`
+      : `${measurement.segments.p2p3.px.toFixed(1)} px`;
+    const ang = measurement.angles.p1p2p3.deg !== null
+      ? `${measurement.angles.p1p2p3.deg.toFixed(1)}°`
+      : "—";
+    const done = `Measured · |P1-P2| ${seg12} · |P2-P3| ${seg23} · ∠P1-P2-P3 ${ang}`;
+    const effectiveMag = Number(calibration.magnificationFactor ?? 1);
+
+    log.log(
+      `${done} · calibration=${calibration.kind}${measurement.calibrated ? ` (${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${effectiveMag.toFixed(2)})` : ""}`,
+      "info",
+      "analysis",
+    );
+    for (const warn of measurement.warnings) {
+      log.log(warn, "warning", "analysis");
+    }
+    progress.end(done);
+    status(done);
+
+    return {
+      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
+      provenance: run.record,
+    };
+  } finally {
+    computing = false;
+    updateControls();
   }
-
-  viewer.render();
-  const annotatedPngBytes = exportAnnotatedPngBytes();
-  const { record, files } = buildOutputArtifacts({
-    measurement,
-    calibration,
-    settings,
-    landmarks,
-    extraPoints,
-    inputMeta: {
-      name: input.file.name,
-      width: input.width,
-      height: input.height,
-    },
-    annotatedPngBytes,
-  });
-
-  run = {
-    measurement,
-    calibration,
-    settings,
-    landmarks: structuredClone(landmarks),
-    extraPoints: structuredClone(extraPoints),
-    record,
-    files,
-  };
-
-  renderMeasurementReport($("report"), run, input.file.name);
-  results.render(run.files);
-  $("outputSection").open = true;
-  updateCalibrationBadge();
-
-  const seg12 = measurement.calibrated
-    ? `${measurement.segments.p1p2.mm.toFixed(2)} mm`
-    : `${measurement.segments.p1p2.px.toFixed(1)} px`;
-  const seg23 = measurement.calibrated
-    ? `${measurement.segments.p2p3.mm.toFixed(2)} mm`
-    : `${measurement.segments.p2p3.px.toFixed(1)} px`;
-  const ang = measurement.angles.p1p2p3.deg !== null
-    ? `${measurement.angles.p1p2p3.deg.toFixed(1)}°`
-    : "—";
-  const done = `Measured · |P1-P2| ${seg12} · |P2-P3| ${seg23} · ∠P1-P2-P3 ${ang}`;
-
-  log.log(
-    `${done} · calibration=${calibration.kind}${measurement.calibrated ? ` (${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${settings.magnificationFactor.toFixed(2)})` : ""}`,
-    "info",
-    "analysis",
-  );
-  for (const warn of measurement.warnings) {
-    log.log(warn, "warning", "analysis");
-  }
-  progress.end(done);
-  status(done);
-
-  return {
-    artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-    provenance: run.record,
-  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -607,7 +721,7 @@ function computeAndExport(signal, rawSettings = formValues()) {
 
 function importFiles(files) {
   exampleControl.cancel();
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
+  return loadFiles(files, undefined, { restoreOnError: true, replaceInFlight: true }).catch(reportError);
 }
 
 $("cancelButton").onclick = () => {
@@ -644,12 +758,20 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
-for (const id of ["calibrationMode", "referenceMm", "manualPixelsPerMm", "magnificationFactor"]) {
+for (const id of [
+  "calibrationMode",
+  "referenceMm",
+  "referencePlane",
+  "manualPixelsPerMm",
+  "magnificationFactor",
+]) {
   $(id).addEventListener("input", () => {
+    invalidateRun();
     updateCalibrationBadge();
     viewer.render();
   });
   $(id).addEventListener("change", () => {
+    invalidateRun();
     updateCalibrationBadge();
     viewer.render();
   });
@@ -670,6 +792,7 @@ $("addPointButton").addEventListener("click", () => {
   const nextId = `P${4 + extraPoints.length}`;
   const pos = nextExtraPointPosition(chain, input.width, input.height);
   extraPoints.push({ id: nextId, x: pos.x, y: pos.y });
+  invalidateRun();
   rebuildActivePointOptions(nextId);
   updateControls();
   viewer.render();
@@ -680,6 +803,7 @@ $("resetPointsButton").addEventListener("click", () => {
   if (!input) return;
   extraPoints = [];
   landmarks = defaultLandmarksForImage(input.width, input.height, { synthetic: isSyntheticInput });
+  invalidateRun();
   rebuildActivePointOptions("");
   updateControls();
   updateCalibrationBadge();

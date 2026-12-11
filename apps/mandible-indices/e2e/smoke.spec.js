@@ -50,14 +50,22 @@ test("shared app bar owns information actions, scientific references, caveat, an
   ).toBeVisible();
   await expect(dialog).toContainText("Patient Right corresponds to Image Left");
   await expect(dialog).toContainText("Ledgerton et al. 1999");
+  await expect(dialog).toContainText("Taguchi et al. 2006");
   await expect(dialog).toContainText("Benson et al. 1991");
   await expect(dialog).toContainText("Klemetti et al. 1994");
   await expect(dialog).toContainText("Habets et al. 1988");
+  await expect(dialog).toContainText("Ramus height asymmetry (Co–Go, Habets-type index)");
+  await expect(dialog).toContainText("up to ~6% vertical asymmetry");
+  await expect(dialog).not.toContainText("condylar/ramus");
   await expect(dialog).toContainText("Panoramic magnification varies horizontally");
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
   await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("#calibrationSection")).toContainText("up to ~6% vertical asymmetry");
+  expect(
+    await page.locator("#canvas").evaluate((el) => getComputedStyle(el).touchAction),
+  ).toBe("none");
   await bar.locator("[data-neurodesk-theme-toggle]").click();
   await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
@@ -260,4 +268,82 @@ test("cancelling an active worker analysis leaves no output and permits a comple
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Indices ready · Right MI 4\.00 mm, Left MI 3\.00 mm/);
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
+});
+
+test("busy replacement upload restores committed file via nd-files and canvas landmark edits are blocked while running", async ({ page }) => {
+  const sample = syntheticOpgPng();
+  await page.goto("./");
+
+  await page.evaluate(() => {
+    window.recordedNdFiles = [];
+    document.addEventListener("nd-files", (event) => {
+      window.recordedNdFiles.push({
+        files: [...(event.detail?.files ?? [])].map((f) => f.name),
+        cancelPending: Boolean(event.detail?.cancelPending),
+      });
+    });
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-opg.png");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  const initialRightCondyleOption = await page
+    .locator('#activeLandmark option[value="R_CO"]')
+    .textContent();
+
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (!window.heldWorkerForBusyTest) {
+        window.heldWorkerForBusyTest = true;
+        const origOnMessage = this.onmessage;
+        this.onmessage = (event) => {
+          if (event.data?.type === "progress") origOnMessage?.(event);
+        };
+      }
+      return post.call(this, message, transfer);
+    };
+  });
+
+  await page.locator("#runButton").click();
+  await page.waitForFunction(() => window.heldWorkerForBusyTest === true);
+  await expect(page.locator("#canvas")).toHaveAttribute("aria-busy", "true");
+
+  // Attempt landmark placement click and arrow nudge while running: coordinates must not change
+  const box = await page.locator("#canvas").boundingBox();
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator('#activeLandmark option[value="R_CO"]')).toHaveText(
+    initialRightCondyleOption,
+  );
+
+  // Attempt a replacement load while running: busy rejection must restore committed file via nd-files
+  const beforeCount = await page.evaluate(() => window.recordedNdFiles.length);
+  await page.evaluate(() => {
+    const input = document.getElementById("imageInput");
+    const dt = new DataTransfer();
+    dt.items.add(new File(["replacement"], "replacement.png", { type: "image/png" }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#statusText")).toContainText("Wait for the current operation to finish");
+  await expect
+    .poll(() => page.evaluate(() => window.recordedNdFiles.length))
+    .toBeGreaterThan(beforeCount);
+  const events = await page.evaluate(() => window.recordedNdFiles);
+  expect(events.at(-1)).toEqual({ files: ["synthetic-opg.png"], cancelPending: true });
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-opg.png");
+
+  // Cancel the held worker and verify normal interaction and retry resume cleanly
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#canvas")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("#runButton")).toBeEnabled();
 });

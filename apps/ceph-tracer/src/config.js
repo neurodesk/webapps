@@ -28,6 +28,7 @@ export const LANDMARK_DEFS = Object.freeze([
   Object.freeze({ id: "Po", name: "Porion", group: "Cranial base", description: "Most superior point of the external auditory meatus" }),
   Object.freeze({ id: "Or", name: "Orbitale", group: "Cranial base", description: "Most inferior point of the orbital rim" }),
   Object.freeze({ id: "Ba", name: "Basion", group: "Cranial base", description: "Most inferior-posterior point on the anterior margin of foramen magnum" }),
+  Object.freeze({ id: "Ar", name: "Articulare", group: "Cranial base", description: "Intersection of the posterior border of the mandibular ramus and the inferior border of the cranial base" }),
   Object.freeze({ id: "ANS", name: "Anterior Nasal Spine", group: "Maxilla", description: "Anterior tip of the sharp bony process of the maxilla" }),
   Object.freeze({ id: "PNS", name: "Posterior Nasal Spine", group: "Maxilla", description: "Posterior spine of the palatine bone constituting the hard palate" }),
   Object.freeze({ id: "A", name: "Point A (Subspinale)", group: "Maxilla", description: "Deepest midline concavity on the anterior maxilla" }),
@@ -36,6 +37,7 @@ export const LANDMARK_DEFS = Object.freeze([
   Object.freeze({ id: "Gn", name: "Gnathion", group: "Mandible", description: "Most anteroinferior point on the mandibular symphysis" }),
   Object.freeze({ id: "Me", name: "Menton", group: "Mandible", description: "Most inferior point on the mandibular symphysis" }),
   Object.freeze({ id: "Go", name: "Gonion", group: "Mandible", description: "Most posteroinferior point at the mandibular angle" }),
+  Object.freeze({ id: "Co", name: "Condylion", group: "Mandible", description: "Most posterosuperior point on the outline of the mandibular condyle" }),
   Object.freeze({ id: "U1E", name: "Upper Incisor Edge", group: "Dental", description: "Incisal tip of the most prominent maxillary central incisor" }),
   Object.freeze({ id: "U1A", name: "Upper Incisor Apex", group: "Dental", description: "Root apex of the maxillary central incisor" }),
   Object.freeze({ id: "L1E", name: "Lower Incisor Edge", group: "Dental", description: "Incisal tip of the most prominent mandibular central incisor" }),
@@ -49,13 +51,14 @@ export const LANDMARK_IDS = Object.freeze(LANDMARK_DEFS.map((lm) => lm.id));
 export const SYNTHETIC_EXAMPLE_FILENAME = "synthetic-lateral-ceph-t1.png";
 
 // Proportional template coordinates normalized to [0, 1] for initializing arbitrary
-// lateral cephalograms (patient facing right) so all 19 landmarks sit inside bounds.
+// lateral cephalograms (patient facing right) so all 21 landmarks sit inside bounds.
 const PROPORTIONAL_TEMPLATE = Object.freeze({
   S: { x: 210 / 512, y: 175 / 512 },
   N: { x: 345 / 512, y: 165 / 512 },
   Po: { x: 165 / 512, y: 200 / 512 },
   Or: { x: 325 / 512, y: 200 / 512 },
   Ba: { x: 155 / 512, y: 235 / 512 },
+  Ar: { x: 184 / 512, y: 230 / 512 },
   ANS: { x: 356 / 512, y: 266 / 512 },
   PNS: { x: 252 / 512, y: 266 / 512 },
   A: { x: 348 / 512, y: 286 / 512 },
@@ -64,6 +67,7 @@ const PROPORTIONAL_TEMPLATE = Object.freeze({
   Gn: { x: 334 / 512, y: 406 / 512 },
   Me: { x: 320 / 512, y: 412 / 512 },
   Go: { x: 205 / 512, y: 365 / 512 },
+  Co: { x: 188 / 512, y: 214 / 512 },
   U1E: { x: 364 / 512, y: 322 / 512 },
   U1A: { x: 336 / 512, y: 274 / 512 },
   L1E: { x: 358 / 512, y: 324 / 512 },

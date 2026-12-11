@@ -54,7 +54,7 @@
           "minimum": 0,
           "maximum": 4,
           "default": 0,
-          "description": "Optional physiologic CEJ-to-alveolar-crest allowance in millimetres subtracted when calibrated (0 reports raw Schei ratio; typical literature option 1.5–2.0 mm)."
+          "description": "Optional physiologic CEJ-to-alveolar-crest allowance in millimetres subtracted from the CEJ-to-crest numerator only when calibrated (0 reports raw Schei ratio; typical literature option 1.5–2.0 mm)."
         },
         "patientAgeYears": {
           "type": "number",

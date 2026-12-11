@@ -75,21 +75,31 @@ export const LANDMARK_DEFS = Object.freeze([
 
 export const LANDMARK_IDS = Object.freeze(LANDMARK_DEFS.map((d) => d.id));
 
+// Schneider (1971) originally defined non-contiguous severity bands:
+// ≤ 5° (straight), 10–20° (moderate), and 25–70° (severe).
+// As a documented continuous extension, this app interpolates the 5–10° and
+// 20–25° gaps into ≤ 5° (straight), 5–20° (moderate), and > 20° (severe).
+export const SCHNEIDER_BAND_EXTENSION_NOTE =
+  "Schneider (1971) originally defined non-contiguous bands (≤ 5° straight, 10–20° moderate, 25–70° severe); this app interpolates the 5–10° and 20–25° gaps continuously (≤ 5° straight, 5–20° moderate, > 20° severe) as a documented extension.";
+
 export const SCHNEIDER_BANDS = Object.freeze([
   Object.freeze({
     id: "straight",
     maxDeg: 5,
+    originalBand: "≤ 5°",
     label: "Straight (≤ 5°, Schneider 1971)",
   }),
   Object.freeze({
     id: "moderate",
     maxDeg: 20,
-    label: "Moderate (5–20°, Schneider 1971)",
+    originalBand: "10–20°",
+    label: "Moderate (5–20°, continuous extension of Schneider 1971)",
   }),
   Object.freeze({
     id: "severe",
     maxDeg: Infinity,
-    label: "Severe (> 20°, Schneider 1971)",
+    originalBand: "25–70°",
+    label: "Severe (> 20°, continuous extension of Schneider 1971)",
   }),
 ]);
 

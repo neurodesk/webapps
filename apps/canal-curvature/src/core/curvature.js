@@ -15,12 +15,13 @@ import {
   dist2d,
   fitCircleLeastSquares,
   polylineLength,
+  projectPointOnLine,
   radToDeg,
   sampleCatmullRom,
   sub2d,
   vectorAngleDeg,
 } from "@neurodesk/dental-core/geometry2d";
-import { SCHNEIDER_BANDS } from "../config.js";
+import { SCHNEIDER_BANDS, SCHNEIDER_BAND_EXTENSION_NOTE } from "../config.js";
 
 const TWO_PI = Math.PI * 2;
 const MIN_SEGMENT_PX = 1e-3;
@@ -218,6 +219,11 @@ export function analyzeCanalCurvature(
   // Weine (1982): angle between coronal axis A->B and apical tangent direction M->C.
   const weineAngleDeg = Math.max(0, Math.min(180, vectorAngleDeg(A, B, M, C)));
 
+  // S-shaped / double-curvature check: perpendicular distance of M from chord B->C.
+  const midProj = projectPointOnLine(M, B, C);
+  const midOffsetPx = midProj ? midProj.distance : 0;
+  const sShapedCurveSuspected = schneiderAngleDeg <= 10 && midOffsetPx > 0.15 * chordBC;
+
   // Catmull-Rom curved segment B -> M -> C and full working path A -> B -> M -> C.
   const curvedSpline = sampleCatmullRom([B, M, C], 24);
   const fullSpline = [A, ...curvedSpline];
@@ -254,6 +260,11 @@ export function analyzeCanalCurvature(
   if (pruett.isInfinite) {
     warnings.push(
       "Curved segment landmarks (B, M, C) are collinear; Pruett radius of curvature is infinite (straight canal).",
+    );
+  }
+  if (sShapedCurveSuspected) {
+    warnings.push(
+      `Possible S-shaped / double curvature detected (M deviates ${midOffsetPx.toFixed(1)} px, ${((midOffsetPx / chordBC) * 100).toFixed(0)}% of the B–C chord, while Schneider angle is ${schneiderAngleDeg.toFixed(1)}°). Schneider's chord angle underestimates S-shaped / multi-planar curvature; review the Weine angle (${weineAngleDeg.toFixed(1)}°) and Pruett radius.`,
     );
   }
   if ((F1 && !F2) || (!F1 && F2)) {
@@ -405,6 +416,9 @@ export function analyzeCanalCurvature(
     schneider: {
       angleDeg: schneiderAngleDeg,
       category: schneiderCategory,
+      midOffsetPx,
+      sShapedCurveSuspected,
+      bandExtensionNote: SCHNEIDER_BAND_EXTENSION_NOTE,
       citation: "Schneider 1971",
     },
     weine: {
