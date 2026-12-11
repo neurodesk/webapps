@@ -22,6 +22,8 @@ const INDEPENDENT_CHECK_PATHS = [
   /^\.gitignore$/,
   /^\.github\/workflows\/(?!ci\.yml$)[^/]+$/,
   /^\.github\/aw\//,
+  // Only Renovate and test/renovate.test.mjs read this configuration.
+  /^\.github\/renovate\.json$/,
   INDEPENDENT_CONFIG,
   /^config\/dependency-/,
   /^config\/unused-code-baseline\.json$/,

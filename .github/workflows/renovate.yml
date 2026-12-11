@@ -1,0 +1,117 @@
+name: renovate
+
+on:
+  schedule:
+    - cron: '53 7 * * *'
+    - cron: '53 10 * * 4'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry-run mode
+        type: choice
+        options: ['off', 'extract', 'lookup', 'full']
+        default: 'off'
+      log_level:
+        description: Log level
+        type: choice
+        options: [info, debug]
+        default: info
+      ignore_schedule:
+        description: Run outside the configured update windows
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/renovate.json
+      - .github/workflows/renovate.yml
+
+permissions:
+  contents: read
+
+env:
+  RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.20.4@sha256:ad8bb4207f4e621e6077643fdd2c303bd3fd45b81d66653f08f28fa865ce0c17
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: renovate-validate-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate the repository configuration
+        run: >-
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo
+          "$RENOVATE_IMAGE"
+          renovate-config-validator --strict --no-global .github/renovate.json
+
+  renovate:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.repository == 'neurodesk/webapps' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    concurrency:
+      group: renovate
+      cancel-in-progress: false
+    steps:
+      - name: Choose the token
+        id: setup
+        env:
+          CLIENT_ID: ${{ vars.RENOVATE_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RENOVATE_PRIVATE_KEY != '' }}
+          DRY_RUN: ${{ inputs.dry_run || 'off' }}
+          IGNORE_SCHEDULE: ${{ inputs.ignore_schedule }}
+        run: |
+          if [[ "$DRY_RUN" != off ]]; then
+            echo "RENOVATE_DRY_RUN=$DRY_RUN" >> "$GITHUB_ENV"
+          fi
+          if [[ "$IGNORE_SCHEDULE" == true ]]; then
+            echo 'RENOVATE_FORCE={"schedule":null}' >> "$GITHUB_ENV"
+          fi
+          if [[ -n "$CLIENT_ID" && "$HAS_KEY" == true ]]; then
+            echo 'token=app' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$DRY_RUN" != off ]]; then
+            echo '::notice::Using the read-only workflow token for this dry run.'
+            echo 'token=workflow' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            echo '::warning::Renovate skipped. Configure the GitHub App as described in docs/architecture/renovate.md.'
+            echo 'token=none' >> "$GITHUB_OUTPUT"
+          else
+            echo '::error::Set RENOVATE_CLIENT_ID and RENOVATE_PRIVATE_KEY for the GitHub App. See docs/architecture/renovate.md.'
+            exit 1
+          fi
+      - name: Create the installation token
+        id: app
+        if: steps.setup.outputs.token == 'app'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-workflows: write
+          permission-statuses: write
+          permission-checks: read
+          permission-vulnerability-alerts: read
+      - name: Run Renovate
+        if: steps.setup.outputs.token != 'none'
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
+        with:
+          renovate-image: ${{ env.RENOVATE_IMAGE }}
+          token: ${{ steps.app.outputs.token || github.token }}
+        env:
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+          RENOVATE_PLATFORM: github
+          RENOVATE_PLATFORM_COMMIT: enabled
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: 'false'
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_PR_COMMITS_PER_RUN_LIMIT: '10'
