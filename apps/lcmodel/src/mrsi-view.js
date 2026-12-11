@@ -347,15 +347,10 @@ export function createMrsiViewer(host, {
       }
     },
     onComplexChange: () => {
-      if (state.spectralMapRequest && state.metabolite === "__spectral__") {
-        void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
-      } else if (state.spectralMap) {
-        bandAbort?.abort();
-        bandAbort = null;
+      if (state.spectralMapRequest) {
         state.spectralMap = null;
-        state.spectralMapRequest = null;
         spectralActions.hidden = true;
-        populateMapChoices();
+        void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
       }
     },
   });
@@ -1443,13 +1438,17 @@ export function createMrsiViewer(host, {
   // Spectral map actions
   specBaseCb.addEventListener("change", () => {
     state.spectralBaseline = specBaseCb.checked;
-    if (state.spectralMapRequest && state.metabolite === "__spectral__") {
+    if (state.spectralMapRequest) {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
       void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
     }
   });
   specLogCb.addEventListener("change", () => {
     state.spectralLog = specLogCb.checked;
-    if (state.spectralMapRequest && state.metabolite === "__spectral__") {
+    if (state.spectralMapRequest) {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
       void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
     }
   });
