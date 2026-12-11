@@ -141,6 +141,7 @@ export function createMrsiViewer(host, {
     previewSpectrum: null,
     // Spectral-point / ppm-band map ("From spectra")
     spectralMap: null, // { kind, values, min, max, descrip, bandPpm?, pointPpm? }
+    spectralMapRequest: null, // { kind, bandPpm?, pointPpm? } retained across rapid coil/rep changes
     spectralBaseline: false,
     spectralLog: false,
     // ROI mask state
@@ -336,11 +337,7 @@ export function createMrsiViewer(host, {
     onPointSelected: (ppmVal) => void buildSpectralMap("point", { pointPpm: ppmVal }),
     onCoilChange: (coil) => {
       state.selectedCoil = coil;
-      if (state.spectralMap) {
-        const prev = state.spectralMap;
-        state.spectralMap = null;
-        void buildSpectralMap(prev.kind, prev);
-      }
+      handleSelectionChangeForSpectralMap();
       void fetchCurrentVoxelSpectrum();
       if (state.roiMembers.length > 0) {
         state.roiMeanSpectrum = null;
@@ -1107,10 +1104,26 @@ export function createMrsiViewer(host, {
   // Spectral-point & ppm-band integral map computation ("From spectra")
   // -------------------------------------------------------------------------
 
+  function handleSelectionChangeForSpectralMap() {
+    bandAbort?.abort();
+    bandAbort = null;
+    const activeSpectral = state.metabolite === "__spectral__";
+    const req = state.spectralMapRequest;
+    state.spectralMap = null;
+    spectralActions.hidden = true;
+    if (activeSpectral && req) {
+      void buildSpectralMap(req.kind, req);
+    } else if (req) {
+      state.spectralMapRequest = null;
+      populateMapChoices();
+    }
+  }
+
   async function buildSpectralMap(kind, params) {
     bandAbort?.abort();
     const ctrl = new AbortController();
     bandAbort = ctrl;
+    state.spectralMapRequest = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
     const myStudy = studyToken;
     const activeCube = state.lazyCube;
     const activeResult = state.result;
@@ -1388,11 +1401,7 @@ export function createMrsiViewer(host, {
     state.selectedRep = Number(repInput.value);
     const total = state.lazyCube?.repetitions?.length ?? 1;
     repVal.textContent = `${state.selectedRep + 1}/${total}`;
-    if (state.spectralMap) {
-      const prev = state.spectralMap;
-      state.spectralMap = null;
-      void buildSpectralMap(prev.kind, prev);
-    }
+    handleSelectionChangeForSpectralMap();
     void fetchCurrentVoxelSpectrum();
     if (state.roiMembers.length > 0) {
       state.roiMeanSpectrum = null;
@@ -1431,7 +1440,10 @@ export function createMrsiViewer(host, {
     downloadFile(new File([nii], `${slug || "spectral_map"}.nii`));
   });
   clearSpectralBtn.addEventListener("click", () => {
+    bandAbort?.abort();
+    bandAbort = null;
     state.spectralMap = null;
+    state.spectralMapRequest = null;
     spectralActions.hidden = true;
     inspector.setBand(null);
     populateMapChoices();
@@ -1591,6 +1603,7 @@ export function createMrsiViewer(host, {
       state.previousResults = [];
       state.previewSpectrum = null;
       state.spectralMap = null;
+      state.spectralMapRequest = null;
       state.dmiTimeCourse = null;
       state.selectedCoil = "combined";
       state.selectedRep = 0;

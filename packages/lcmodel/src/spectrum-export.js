@@ -144,6 +144,18 @@ function dashFor(kind, lw) {
  * (respecting app theme tokens); when `standalone` is true, explicit theme colors
  * and background are embedded for direct `.svg` download and PNG rasterization.
  */
+function ppmMinMax(ppm) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < ppm.length; i += 1) {
+    const v = ppm[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : [0, 1];
+}
+
 export function renderSpectrumSvg({
   ppm,
   series,
@@ -168,18 +180,7 @@ export function renderSpectrumSvg({
   bandPpm = null,
   ariaLabel = "MR spectrum",
 }) {
-  let ppmLoVal = Infinity;
-  let ppmHiVal = -Infinity;
-  for (let i = 0; i < ppm.length; i += 1) {
-    const v = ppm[i];
-    if (!Number.isFinite(v)) continue;
-    if (v < ppmLoVal) ppmLoVal = v;
-    if (v > ppmHiVal) ppmHiVal = v;
-  }
-  if (!Number.isFinite(ppmLoVal) || !Number.isFinite(ppmHiVal)) {
-    ppmLoVal = 0;
-    ppmHiVal = 1;
-  }
+  const [ppmLoVal, ppmHiVal] = ppmMinMax(ppm);
   const [hi, lo] = range
     ? [Math.max(range[0], range[1]), Math.min(range[0], range[1])]
     : [ppmHiVal, ppmLoVal];
@@ -403,9 +404,10 @@ export function renderSpectrumPython({
   theme = "light",
   filename = "spectrum.py",
 }) {
+  const [ppmLoVal, ppmHiVal] = ppmMinMax(ppm);
   const [hi, lo] = range
     ? [Math.max(range[0], range[1]), Math.min(range[0], range[1])]
-    : [Math.max(...ppm), Math.min(...ppm)];
+    : [ppmHiVal, ppmLoVal];
   const activeSeries = matchPeaks ? applyMatchPeaks(ppm, series, [hi, lo]).series : series;
   const [ymin, ymax] = computePlotYRange(ppm, activeSeries, [hi, lo], { yRange, stableYMax });
   const pal = EXPORT_PALETTES[theme] ?? EXPORT_PALETTES.light;

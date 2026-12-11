@@ -257,11 +257,13 @@ export async function computeLazyMrsiMask(cube, { snrThreshold = null, excludeLi
         return;
       }
     }
-    const sp = spec ?? fidToSpectrum(fidRe, fidIm, {
-      spectralWidthHz: cube.header?.spectralWidthHz ?? 2000,
-      frequencyMhz: cube.header?.hzpppm ?? 123.25,
-      refPpm: cube.header?.refPpm ?? defaultRefPpm(cube.nucleus),
-    });
+    const sp = spec ?? (cube.isFrequencyDomain
+      ? { real: fidRe, imag: fidIm }
+      : fidToSpectrum(fidRe, fidIm, {
+          spectralWidthHz: cube.header?.spectralWidthHz ?? 2000,
+          frequencyMhz: cube.header?.hzpppm ?? 123.25,
+          refPpm: cube.header?.refPpm ?? defaultRefPpm(cube.nucleus),
+        }));
     const { real, imag } = sp;
     if (!real?.length) {
       isZero[idx] = 1;
@@ -490,10 +492,6 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
     throw new Error(`${name}: NIfTI-MRS has invalid vox_offset (${voxOffset}) for file size ${totalBytes}.`);
   }
 
-  const { xyzScale, tScale } = xyztScales(xyztUnits);
-  sform = scaleAffineXyz(sform, xyzScale);
-  qform = scaleAffineXyz(qform, xyzScale);
-
   const fullHead = voxOffset <= probe.byteLength ? probe : await readSlice(source, 0, Math.min(totalBytes, voxOffset));
   const hdv = new DataView(fullHead.buffer, fullHead.byteOffset, fullHead.byteLength);
   let meta = null;
@@ -515,6 +513,10 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
     }
   }
   if (!meta) return null;
+
+  const { xyzScale, tScale } = xyztScales(xyztUnits);
+  sform = scaleAffineXyz(sform, xyzScale);
+  qform = scaleAffineXyz(qform, xyzScale);
   const isKSpace = meta.kSpace === true || (Array.isArray(meta.kSpace) && meta.kSpace.some(Boolean));
   if (isKSpace) {
     throw new Error(`${name}: k-space NIfTI-MRS is not supported; reconstruct to spatial image space first.`);
@@ -1008,7 +1010,7 @@ const IMPLICIT_VR_MAP = Object.freeze({
   "0028,9001": "UL",
   "0028,9002": "UL",
   "0028,9003": "CS",
-  "0028,9004": "CS",
+  "0028,9108": "CS",
   "0028,9235": "CS",
   "0028,9110": "SQ",
   "0029,1010": "OB",
@@ -1263,12 +1265,12 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     || specDataOffset + requiredDataBytes > totalBytes
   ) return null;
 
-  // Validate DICOM Spectroscopy Data Representation (0028,9003) and Signal Domain (0028,9235)/(0028,9004).
-  const dataRep = String(tags.get("0028,9003") ?? "").toUpperCase();
+  // Validate DICOM Spectroscopy Data Representation (0028,9108) and Signal Domain Columns/Rows (0028,9003)/(0028,9235) per PS3.3 C.8.14.4.
+  const dataRep = String(tags.get("0028,9108") ?? "").toUpperCase();
   if (dataRep && dataRep !== "COMPLEX") {
     throw new Error(`${name}: unsupported DICOM spectroscopy DataRepresentation '${dataRep}' (expected COMPLEX).`);
   }
-  const signalDomain = String(tags.get("0028,9235") ?? tags.get("0028,9004") ?? "").toUpperCase();
+  const signalDomain = String(tags.get("0028,9003") ?? tags.get("0028,9235") ?? "").toUpperCase();
   if (signalDomain && signalDomain !== "TIME" && signalDomain !== "FREQUENCY") {
     throw new Error(`${name}: unsupported DICOM spectroscopy SignalDomain '${signalDomain}' (expected TIME or FREQUENCY).`);
   }
@@ -1323,9 +1325,19 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     let xStep = [-rx[0] * dx, -rx[1] * dx, rx[2] * dx];
     let yStep = [-cy[0] * dy, -cy[1] * dy, cy[2] * dy];
     let zStep = [-sn[0] * sliceThick, -sn[1] * sliceThick, sn[2] * sliceThick];
-    // For multi-slice Enhanced DICOM with per-frame IPPs, derive slice step from first/last IPP.
-    const uniqueIpps = (parsed.ippList ?? []).map(parseNums).filter((p) => p.length === 3);
-    if (nz > 1 && uniqueIpps.length >= nz) {
+    // For multi-slice Enhanced DICOM with distinct per-slice IPPs, derive slice step from first/last unique IPP.
+    const seenIpp = new Set();
+    const uniqueIpps = [];
+    for (const rawIpp of parsed.ippList ?? []) {
+      const p = parseNums(rawIpp);
+      if (p.length !== 3) continue;
+      const key = `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
+      if (!seenIpp.has(key)) {
+        seenIpp.add(key);
+        uniqueIpps.push(p);
+      }
+    }
+    if (nz > 1 && uniqueIpps.length === nz) {
       const pFirst = uniqueIpps[0];
       const pLast = uniqueIpps[uniqueIpps.length - 1];
       const dzLps = [
@@ -1397,6 +1409,7 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     nCoils: 1,
     nDyn: 1,
     nucleus,
+    isFrequencyDomain,
     totalBytes,
     geometry,
     studyUid: tags.get("0020,000d") ?? null,
@@ -1593,14 +1606,19 @@ export function combineDicomCoilCubes(cubes) {
     },
     async readVoxelSpectrum(x, y, z, { coil = "combined" } = {}) {
       const { real, imag } = await this.readVoxelFid(x, y, z, { coil });
-      const spec = fidToSpectrum(real, imag, {
-        spectralWidthHz: base.header.spectralWidthHz,
-        frequencyMhz: base.header.hzpppm,
-        refPpm: base.header.refPpm,
-      });
+      const spec = base.isFrequencyDomain
+        ? { ppm: buildPpmAxis(base.nPts, base.header.spectralWidthHz, base.header.hzpppm, base.header.refPpm), real, imag }
+        : fidToSpectrum(real, imag, {
+            spectralWidthHz: base.header.spectralWidthHz,
+            frequencyMhz: base.header.hzpppm,
+            refPpm: base.header.refPpm,
+          });
       return { ...spec, coilCount: nCoils, nucleus: base.nucleus, dwellS: base.header.dwellS, frequencyMhz: base.header.hzpppm };
     },
     async packVoxelRaw(x, y, z) {
+      if (base.isFrequencyDomain) {
+        throw new Error(`${base.name}: frequency-domain DICOM spectroscopy cannot be packed as time-domain LCModel .RAW.`);
+      }
       const { real, imag } = await this.readVoxelFid(x, y, z);
       const raw = formatLcmodelRaw(real, imag, {
         id: `${base.name}_${x}_${y}_${z}`,

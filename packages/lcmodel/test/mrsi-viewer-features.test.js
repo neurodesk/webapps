@@ -179,6 +179,7 @@ function makeSyntheticDicomMrsi({
   signalDomain = null,
   classicVe = false,
   shortSpecLen = false,
+  perFrameIpps = null,
 } = {}) {
   const chunks = [];
   const pushU16 = (v, le = !bigEndian) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, le); chunks.push(b); };
@@ -234,8 +235,13 @@ function makeSyntheticDicomMrsi({
   addTag(0x0028, 0x0011, "US", u16Bytes(cols));
   addTag(0x0028, 0x0030, "DS", "10\\10");
   addTag(0x0028, 0x9002, "UL", u32Bytes(nPts)); // DataPointColumns
-  if (dataRep) addTag(0x0028, 0x9003, "CS", dataRep);
-  if (signalDomain) addTag(0x0028, 0x9235, "CS", signalDomain);
+  if (dataRep) addTag(0x0028, 0x9108, "CS", dataRep); // Data Representation (PS3.3 C.8.14.4)
+  if (signalDomain) addTag(0x0028, 0x9003, "CS", signalDomain); // Signal Domain Columns
+  if (Array.isArray(perFrameIpps) && perFrameIpps.length) {
+    for (const ippStr of perFrameIpps) {
+      addTag(0x0020, 0x0032, "DS", ippStr);
+    }
+  }
 
   if (withUndefinedSq) {
     // Undefined-length SharedFunctionalGroupsSequence (5200,9229) with an empty undefined-length item
@@ -859,7 +865,7 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   assert.ok(Math.abs(dmiWithFov.geometry.affine[1][3] - 60) < 1e-3);
   assert.ok(Math.abs(dmiWithFov.geometry.affine[2][3] - 70) < 1e-3);
 
-  // 6. Lazy NIfTI-MRS rejects truncated payload and ignores non-MRS files with odd unit codes.
+  // 6. Lazy NIfTI-MRS rejects truncated payload and ignores non-MRS files (scalar OR complex) with odd unit codes.
   const nonMrsOddUnit = writeNifti1Float32(new Float32Array(64), [4, 4, 4], {
     affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
     sformCode: 1,
@@ -868,6 +874,11 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   nonMrsOddUnit[123] = 7; // invalid spatial unit code on non-complex scalar NIfTI
   assert.equal(await openLazyNiftiMrs(makeSliceable(nonMrsOddUnit, "scalar_odd_unit.nii"), "scalar_odd_unit.nii"), null);
 
+  const complexNoExtOddUnit = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
+  complexNoExtOddUnit[348] = 0; // remove NIfTI-MRS JSON extension flag
+  complexNoExtOddUnit[123] = 7; // invalid unit code
+  assert.equal(await openLazyNiftiMrs(makeSliceable(complexNoExtOddUnit, "complex_no_mrs.nii"), "complex_no_mrs.nii"), null);
+
   const truncMrs = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
   const truncated = truncMrs.subarray(0, truncMrs.byteLength - 16);
   await assert.rejects(
@@ -875,14 +886,19 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
     /truncated NIfTI-MRS payload/i,
   );
 
-  // 7. DICOM validates DataRepresentation, SignalDomain, declared element length, and VE half-voxel shift.
-  const realRepDcm = makeSyntheticDicomMrsi({ dataRep: "REAL" });
+  // 7. DICOM validates standard (0028,9108) DataRepresentation, (0028,9003) SignalDomain, declared length, multi-slice IPP step, and VE half-voxel shift.
+  const validTimeDcm = makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "TIME" });
+  const validTimeCube = await openLazyDicomMrsi(makeSliceable(validTimeDcm, "valid_time.dcm"), "valid_time.dcm");
+  assert.ok(validTimeCube && validTimeCube.isFrequencyDomain === false);
+
+  const realRepDcm = makeSyntheticDicomMrsi({ dataRep: "REAL", signalDomain: "TIME" });
   await assert.rejects(
     () => openLazyDicomMrsi(makeSliceable(realRepDcm, "real_rep.dcm"), "real_rep.dcm"),
     /unsupported DICOM spectroscopy DataRepresentation/i,
   );
-  const freqDcm = makeSyntheticDicomMrsi({ signalDomain: "FREQUENCY" });
+  const freqDcm = makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY" });
   const freqCube = await openLazyDicomMrsi(makeSliceable(freqDcm, "freq.dcm"), "freq.dcm");
+  assert.equal(freqCube.isFrequencyDomain, true);
   const freqSpec = await freqCube.readVoxelSpectrum(0, 0, 0);
   // First point of synthetic data is 1.0; if an inverse FFT had been applied it would be smeared.
   assert.ok(Math.abs(freqSpec.real[0] - 1.0) < 1e-5, `expected raw frequency value 1.0, got ${freqSpec.real[0]}`);
@@ -891,6 +907,16 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   const shortElemDcm = makeSyntheticDicomMrsi({ shortSpecLen: true });
   assert.equal(await openLazyDicomMrsi(makeSliceable(shortElemDcm, "short_elem.dcm"), "short_elem.dcm"), null);
 
+  // Multi-slice DICOM with reversed slice order (z: 5 -> -25 -> -55, step -30 mm in LPS/RAS Z).
+  const msDcm = makeSyntheticDicomMrsi({
+    frames: 3,
+    dataRep: "COMPLEX",
+    signalDomain: "TIME",
+    perFrameIpps: ["-20\\-10\\-25", "-20\\-10\\-55"], // tag 0020,0032 already emits -20\-10\5 first -> 3 unique IPPs
+  });
+  const msCube = await openLazyDicomMrsi(makeSliceable(msDcm, "multislice.dcm"), "multislice.dcm");
+  assert.ok(Math.abs(msCube.geometry.affine[2][2] - (-30)) < 1e-5, `expected zStep -30, got ${msCube.geometry.affine[2][2]}`);
+
   const veDcm = makeSyntheticDicomMrsi({ classicVe: true });
   const veCube = await openLazyDicomMrsi(makeSliceable(veDcm, "ve.dcm"), "ve.dcm");
   // LPS IPP=(-20,-10,5) -> RAS (20,10,5); dx=10, dy=10, xStep=(-10,0,0), yStep=(0,-10,0) -> half-voxel shift (-5,-5,0) => (15,5,5).
@@ -898,14 +924,19 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   assert.ok(Math.abs(veCube.geometry.affine[1][3] - 5) < 1e-5);
   assert.ok(Math.abs(veCube.geometry.affine[2][3] - 5) < 1e-5);
 
-  // 8. Python export strips newlines from caller-supplied filename.
-  const pySafe = renderSpectrumPython({
-    ppm: [4.0, 3.0, 2.0, 1.0],
-    series: [{ label: "Data", kind: "data", values: [1, 2, 3, 4] }],
-    range: [4.0, 1.0],
+  // 8. Python export strips newlines from caller-supplied filename and handles large ppm arrays without stack overflow.
+  const longPpm = new Float32Array(150_000);
+  const longVals = new Float32Array(150_000);
+  for (let i = 0; i < longPpm.length; i += 1) {
+    longPpm[i] = 4.0 - (i / longPpm.length) * 3.0;
+    longVals[i] = 1.0;
+  }
+  const pyLong = renderSpectrumPython({
+    ppm: longPpm,
+    series: [{ label: "Data", kind: "data", values: longVals }],
     filename: "evil\nimport os; os.system('id')\n.py",
   });
-  const firstLines = pySafe.split("\n").slice(0, 3);
+  const firstLines = pyLong.split("\n").slice(0, 3);
   assert.ok(!firstLines[1].includes("\n"));
   assert.equal(firstLines[2], "import matplotlib.pyplot as plt");
 });
