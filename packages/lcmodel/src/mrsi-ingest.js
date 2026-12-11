@@ -1547,6 +1547,7 @@ export function areCompatibleDicomCoils(cubes) {
     }
     if (b.dims.join(",") !== a.dims.join(",") || b.nPts !== a.nPts) return false;
     if (b.nucleus !== a.nucleus) return false;
+    if (Boolean(b.isFrequencyDomain) !== Boolean(a.isFrequencyDomain)) return false;
     if (Math.abs((b.header.hzpppm ?? 0) - (a.header.hzpppm ?? 0)) > 1e-3) return false;
     if (Math.abs((b.header.spectralWidthHz ?? 0) - (a.header.spectralWidthHz ?? 0)) > 1e-2) return false;
     if (!affinesMatch(b.geometry?.affine, a.geometry?.affine)) return false;
@@ -1562,6 +1563,9 @@ export function combineDicomCoilCubes(cubes) {
   if (!cubes?.length) return null;
   if (cubes.length === 1) return cubes[0];
   const base = cubes[0];
+  if (cubes.some((c) => Boolean(c.isFrequencyDomain) !== Boolean(base.isFrequencyDomain))) {
+    throw new Error("Cannot combine mixed time-domain and frequency-domain DICOM coil cubes.");
+  }
   const nCoils = cubes.length;
   return {
     ...base,
@@ -1583,12 +1587,28 @@ export function combineDicomCoilCubes(cubes) {
       const nt = base.nPts;
       const combRe = new Float32Array(nt);
       const combIm = new Float32Array(nt);
+      let refBin = 0;
+      if (base.isFrequencyDomain) {
+        let bestPower = -1;
+        for (let t = 0; t < nt; t += 1) {
+          let p = 0;
+          for (let c = 0; c < nCoils; c += 1) {
+            const r = parts[c].real[t];
+            const im = parts[c].imag[t];
+            p += r * r + im * im;
+          }
+          if (p > bestPower) {
+            bestPower = p;
+            refBin = t;
+          }
+        }
+      }
       let wNorm = 0;
       const wRe = new Float64Array(nCoils);
       const wIm = new Float64Array(nCoils);
       for (let c = 0; c < nCoils; c += 1) {
-        wRe[c] = parts[c].real[0];
-        wIm[c] = -parts[c].imag[0];
+        wRe[c] = parts[c].real[refBin];
+        wIm[c] = -parts[c].imag[refBin];
         wNorm += wRe[c] * wRe[c] + wIm[c] * wIm[c];
       }
       const denom = Math.sqrt(wNorm);

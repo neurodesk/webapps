@@ -924,6 +924,27 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   assert.ok(Math.abs(veCube.geometry.affine[1][3] - 5) < 1e-5);
   assert.ok(Math.abs(veCube.geometry.affine[2][3] - 5) < 1e-5);
 
+  // Mixed time/frequency DICOM coils are rejected, and frequency-domain coils with zero edge bin combine using peak bin.
+  const fdCoil1 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY", coilId: "C1", sopInstanceUid: "1.9.10" }), "fd1.dcm"), "fd1.dcm");
+  const fdCoil2 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY", coilId: "C2", sopInstanceUid: "1.9.11" }), "fd2.dcm"), "fd2.dcm");
+  const tdCoil = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "TIME", coilId: "C2", sopInstanceUid: "1.9.12" }), "td2.dcm"), "td2.dcm");
+  assert.equal(areCompatibleDicomCoils([fdCoil1, tdCoil]), false);
+  assert.throws(() => combineDicomCoilCubes([fdCoil1, tdCoil]), /mixed time-domain and frequency-domain/i);
+  assert.equal(areCompatibleDicomCoils([fdCoil1, fdCoil2]), true);
+  // Zero edge bin (bin 0) on both frequency-domain coils with peak at bin 8: combined peak must stay nonzero!
+  const zeroEdgeCoil = (base, peak) => ({
+    ...base,
+    async readVoxelFid() {
+      const real = new Float32Array(base.nPts);
+      const imag = new Float32Array(base.nPts);
+      real[8] = peak;
+      return { real, imag };
+    },
+  });
+  const combinedFd = combineDicomCoilCubes([zeroEdgeCoil(fdCoil1, 3), zeroEdgeCoil(fdCoil2, 4)]);
+  const combinedFdSpec = await combinedFd.readVoxelSpectrum(0, 0, 0);
+  assert.ok(Math.abs(combinedFdSpec.real[8] - 5) < 1e-4, `expected combined peak 5 at bin 8, got ${combinedFdSpec.real[8]}`);
+
   // 8. Python export strips newlines from caller-supplied filename and handles large ppm arrays without stack overflow.
   const longPpm = new Float32Array(150_000);
   const longVals = new Float32Array(150_000);
