@@ -111,6 +111,9 @@ export function readPngIhdr(u8) {
   let ihdrCount = 0;
   let iendSeen = false;
   const idatChunks = [];
+  const safeChunkSlices = [u8.subarray(0, 8)];
+  let strippedAncillary = false;
+  const UNSAFE_COMPRESSED_ANCILLARY = new Set(['iCCP', 'zTXt', 'iTXt']);
   while (pos + 12 <= u8.length) {
     const chunkLen = view.getUint32(pos, false);
     const type = String.fromCharCode(u8[pos + 4], u8[pos + 5], u8[pos + 6], u8[pos + 7]);
@@ -126,7 +129,13 @@ export function readPngIhdr(u8) {
       }
     } else if (type === 'IDAT') {
       idatChunks.push(u8.subarray(dataStart, dataStart + chunkLen));
-    } else if (type === 'IEND') {
+    }
+    if (UNSAFE_COMPRESSED_ANCILLARY.has(type)) {
+      strippedAncillary = true;
+    } else {
+      safeChunkSlices.push(u8.subarray(pos, chunkEnd));
+    }
+    if (type === 'IEND') {
       iendSeen = true;
       break;
     }
@@ -135,38 +144,53 @@ export function readPngIhdr(u8) {
   if (!iendSeen) {
     throw new Error('Truncated PNG: missing IEND chunk');
   }
-  return { ...ihdr, idatChunks };
+  let sanitized = u8;
+  if (strippedAncillary) {
+    const totalLen = safeChunkSlices.reduce((s, c) => s + c.length, 0);
+    sanitized = new Uint8Array(totalLen);
+    let off = 0;
+    for (const slice of safeChunkSlices) {
+      sanitized.set(slice, off);
+      off += slice.length;
+    }
+  }
+  return { ...ihdr, idatChunks, sanitized, strippedAncillary };
 }
 
 function maxExpectedPngInflatedBytes(ihdr) {
   const channels = PNG_CHANNELS_BY_COLOR_TYPE[ihdr.colorType];
-  if (!channels) return 0;
+  if (!channels) return { maxBytes: 0, filterRows: 0 };
   if (ihdr.interlaceMethod === 0) {
     const rowBytes = Math.ceil((ihdr.width * channels * ihdr.bitDepth) / 8);
-    return ihdr.height * (1 + rowBytes);
+    return { maxBytes: ihdr.height * (1 + rowBytes), filterRows: ihdr.height };
   }
-  // Adam7 upper bound across all 7 passes
   const passes = [
     [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
     [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2],
   ];
-  let total = 0;
+  let maxBytes = 0;
+  let filterRows = 0;
   for (const [x0, y0, xs, ys] of passes) {
     const pw = Math.ceil((ihdr.width - x0) / xs);
     const ph = Math.ceil((ihdr.height - y0) / ys);
     if (pw > 0 && ph > 0) {
-      total += ph * (1 + Math.ceil((pw * channels * ihdr.bitDepth) / 8));
+      filterRows += ph;
+      maxBytes += ph * (1 + Math.ceil((pw * channels * ihdr.bitDepth) / 8));
     }
   }
-  return total;
+  return { maxBytes, filterRows };
 }
 
 // Verify that decompressing the PNG IDAT stream does not exceed the IHDR-derived byte budget
 // (bounding memory before fast-png inflates the entire image).
 async function verifyPngInflationBudget(ihdr) {
-  if (typeof DecompressionStream === 'undefined' || !ihdr.idatChunks?.length) return;
-  const maxBytes = maxExpectedPngInflatedBytes(ihdr);
-  if (maxBytes <= 0 || maxBytes > MAX_RASTER_PIXELS * 8 + ihdr.height) {
+  if (!ihdr.idatChunks?.length) return;
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('PNG decompression budget enforcement requires DecompressionStream');
+  }
+  const { maxBytes, filterRows } = maxExpectedPngInflatedBytes(ihdr);
+  const absoluteCeiling = MAX_RASTER_PIXELS * 8 + filterRows;
+  if (maxBytes <= 0 || maxBytes > absoluteCeiling) {
     throw new Error(`PNG decoded byte budget (${maxBytes} bytes) exceeds supported limit`);
   }
   const ds = new DecompressionStream('deflate');
@@ -653,20 +677,23 @@ function unpackLowBitGray(data, width, height, depth) {
   return out;
 }
 
-export function decodePngRadiograph(bytes) {
+export async function decodePngRadiograph(bytes, precheckedIhdr = null) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
     throw new Error(`PNG file exceeds maximum supported size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
   }
-  const ihdr = readPngIhdr(u8);
+  const ihdr = precheckedIhdr ?? readPngIhdr(u8);
   if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
     throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
   }
   if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8) {
     throw new Error(`Interlaced (Adam7) ${ihdr.bitDepth}-bit PNGs are not supported by the pure-JS PNG decoder; re-save as 8-bit or non-interlaced PNG.`);
   }
+  if (!precheckedIhdr) {
+    await verifyPngInflationBudget(ihdr);
+  }
 
-  const img = decodePng(u8, { checkCrc: true });
+  const img = decodePng(ihdr.sanitized, { checkCrc: true });
   const { width, height } = img;
   const count = width * height;
   const isIndexed = ihdr.colorType === 3;
@@ -810,9 +837,9 @@ export async function decodeRadiographBytes(bytes, filename = '') {
     }
     await verifyPngInflationBudget(ihdr);
     if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8 && typeof createImageBitmap === 'function') {
-      return decodeBrowserImageBytes(u8, 'image/png');
+      return decodeBrowserImageBytes(ihdr.sanitized, 'image/png');
     }
-    return decodePngRadiograph(u8);
+    return decodePngRadiograph(u8, ihdr);
   }
   if (isJpegBytes(u8)) {
     const dims = readJpegDimensions(u8);

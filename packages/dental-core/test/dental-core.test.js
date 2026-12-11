@@ -453,6 +453,21 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   dupIhdr.set(rgbPng.subarray(33), 58);
   await assert.rejects(decodeRadiographBytes(dupIhdr, 'dup-ihdr.png'), /duplicate IHDR/);
 
+  // Compressed ancillary iCCP chunk is stripped before fast-png decodes (preventing unbounded iCCP inflation)
+  const iccpPayload = new Uint8Array([0x69, 0x43, 0x43, 0x50, 0x50, 0x00, 0x00, 0xde, 0xad, 0xbe, 0xef]); // invalid zlib inside iCCP
+  const iccpChunk = new Uint8Array(12 + 7);
+  const iccpDv = new DataView(iccpChunk.buffer);
+  iccpDv.setUint32(0, 7, false);
+  iccpChunk.set(iccpPayload, 4);
+  iccpDv.setUint32(15, crc32(iccpPayload), false);
+  const rgbWithIccp = new Uint8Array(rgbPng.length + iccpChunk.length);
+  rgbWithIccp.set(rgbPng.subarray(0, 33), 0);
+  rgbWithIccp.set(iccpChunk, 33);
+  rgbWithIccp.set(rgbPng.subarray(33), 33 + iccpChunk.length);
+  const decIccp = await decodeRadiographBytes(rgbWithIccp, 'iccp-skipped.png');
+  assert.equal(decIccp.width, 2);
+  assert.equal(decIccp.rgba[0], 255);
+
   // sha256Hex matches expected digest
   const hash = await sha256Hex(new Uint8Array([1, 2, 3]));
   assert.equal(hash.length, 64);

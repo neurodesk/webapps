@@ -287,9 +287,9 @@ test("gradeOverlap obeys mm and percentage thresholds", () => {
   assert.equal(gradeOverlap({ overlapPx: 24, overlapMm: 2.4, normalizedByMinPct: 21.8 }).grade, "severe");
 });
 
-test("synthetic bitewing phantom matches exact ground truth and radiopacity boost confirmation", () => {
+test("synthetic bitewing phantom matches exact ground truth and radiopacity boost confirmation", async () => {
   const phantom = generateBitewingPhantom();
-  const decoded = decodePngRadiograph(phantom.png);
+  const decoded = await decodePngRadiograph(phantom.png);
   const preset = buildPhantomPreset();
   const calibration = resolveCalibration({
     calibrationMode: "auto",

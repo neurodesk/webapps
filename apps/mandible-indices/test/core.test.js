@@ -20,7 +20,7 @@ import {
 } from "../src/outputs.js";
 
 const phantom = generatePanoramicPhantom();
-const decodedPhantom = decodePngRadiograph(phantom.png);
+const decodedPhantom = await decodePngRadiograph(phantom.png);
 
 test("synthetic OPG phantom yields exact Right MI = 4.0 mm, Left MI = 3.0 mm, exact PMI, and Habets asymmetry", () => {
   const result = analyzeMandibleIndices({
