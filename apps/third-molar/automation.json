@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "app": "third-molar",
+  "title": "Third Molar Risk",
+  "description": "Impacted mandibular third molar CBCT risk assessment: Winter angulation, Pell & Gregory class and level, Ganss eruption space ratio, 3D mandibular canal clearance, oblique reslicing, and Rood & Shehab checklist.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze Third Molar",
+      "description": "Compute Winter angulation, Pell & Gregory class/level, Ganss ratio, 3D M3 root-to-canal clearance, oblique sagittal and cross-sectional slices, and Rood & Shehab 7-sign checklist from a 3D CBCT NIfTI volume and 3D landmarks.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "toothFdi": {
+          "type": "string",
+          "enum": [
+            "38",
+            "48"
+          ],
+          "default": "48",
+          "description": "Mandibular third molar FDI tooth number (48 = lower right, 38 = lower left)."
+        },
+        "canalRadiusMm": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 5,
+          "default": 1.5,
+          "description": "Mandibular canal lumen radius in millimetres used to compute outer canal wall clearance."
+        },
+        "roodSignsJson": {
+          "type": "string",
+          "description": "Optional JSON array of positive Rood & Shehab (1990) sign IDs (darkening_of_root, deflection_of_root, narrowing_of_root, dark_bifid_apex, interruption_white_line, diversion_of_canal, narrowing_of_canal)."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object of 3D patient-space mm landmarks (m2OcclusalMm, m2CejMm, m2ApexMm, m2DistalMm, ramusAnteriorMm, m3CrownMesialMm, m3CrownDistalMm, m3CrownCenterMm, m3ApexMm, canalPointsMm). Required for non-example CBCT volumes."
+        }
+      },
+      "artifacts": {
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "app": "dental-airway",
+  "title": "Airway & Sinus Volumetry",
+  "description": "Browser-local 3D CBCT pharyngeal airway minimum cross-sectional area (MCA) profiling and maxillary sinus volumetry with virtual sinus-floor elevation graft fill estimation.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Segment & Measure",
+      "description": "Run leak-guarded 3D region growing in a CBCT NIfTI-1 volume to measure pharyngeal airway volume and MCA or maxillary sinus volume and virtual sinus-floor graft fill, exporting NIfTI mask, watertight STL, annotated PNG, profile CSV, and summary JSON.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "airway",
+            "sinus"
+          ],
+          "default": "airway",
+          "description": "Anatomical volumetry mode: pharyngeal airway (MCA & area profile) or maxillary sinus (+ virtual sinus-floor graft fill)."
+        },
+        "maxIntensity": {
+          "type": "number",
+          "minimum": -900,
+          "maximum": -100,
+          "default": -450,
+          "description": "Upper intensity threshold (HU / CBCT grey value) defining air lumen voxels."
+        },
+        "zMinMm": {
+          "type": "number",
+          "description": "Optional inferior Z-slice bound in patient-space millimetres."
+        },
+        "zMaxMm": {
+          "type": "number",
+          "description": "Optional superior Z-slice bound in patient-space millimetres."
+        },
+        "graftLiftMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 8,
+          "description": "Virtual sinus-floor elevation height above the segmented sinus floor in millimetres (used in sinus mode)."
+        },
+        "seedMmJson": {
+          "type": "string",
+          "description": "Seed coordinate inside the target cavity in patient-space mm as JSON [x, y, z] or {\"x\", \"y\", \"z\"}. Required for arbitrary user CBCT volumes."
+        }
+      },
+      "artifacts": {
+        "mask": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mesh": {
+          "type": "neuro:surface",
+          "mediaType": "model/stl",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "profile": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

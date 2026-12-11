@@ -16,7 +16,10 @@
     "./raster": "./src/raster.js",
     "./report": "./src/report.js",
     "./viewer2d": "./src/viewer2d.js",
-    "./phantoms": "./src/phantoms.js"
+    "./phantoms": "./src/phantoms.js",
+    "./volume3d": "./src/volume3d.js",
+    "./mprViewer": "./src/mprViewer.js",
+    "./phantoms3d": "./src/phantoms3d.js"
   },
   "files": [
     "src",

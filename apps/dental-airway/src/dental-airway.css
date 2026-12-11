@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the CBCT multiplanar canvas. */
+.airway-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

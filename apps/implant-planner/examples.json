@@ -1,0 +1,26 @@
+[
+  {
+    "id": "synthetic-cbct-mandible",
+    "label": "Synthetic CBCT mandible phantom (edentulous #46)",
+    "description": "Deterministic synthetic 3D CBCT mandible phantom (96×88×64 voxels, 0.8 mm isotropic) with an edentulous mandibular right first molar region (#46) and bilateral inferior alveolar canals. Synthetic data only — not a patient scan.",
+    "expectedResult": "Loads the synthetic CBCT mandible with reference #46 crest and mandibular canal landmarks, extracts a perpendicular buccal-lingual cross-section, computes alveolar ridge dimensions, residual bone walls, 3D canal clearance, CBCT grey-value summary, and exports virtual-implant.stl, implant-plan.png, implant-plan.csv, and implant-plan.json.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-mandible.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+        "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
+        "bytes": 605873
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "toothFdi": "46",
+        "diameterMm": 4.1,
+        "lengthMm": 10.0,
+        "buccolingualTiltDeg": 0,
+        "mesiodistalTiltDeg": 0
+      }
+    }
+  }
+]

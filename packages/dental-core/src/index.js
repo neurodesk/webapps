@@ -6,3 +6,6 @@ export * from './raster.js';
 export * from './report.js';
 export * from './viewer2d.js';
 export * from './phantoms.js';
+export * from './volume3d.js';
+export * from './mprViewer.js';
+export * from './phantoms3d.js';

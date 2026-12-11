@@ -30,6 +30,12 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `third-molar` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `tmj-space` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `dental-airway` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `implant-planner` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `canal-tracer` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `cbct-panorama` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `dental-film-ruler` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `bitewing-overlap` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `canal-curvature` | Template input copy | Replace the pass-through offline test and package the implemented method. |

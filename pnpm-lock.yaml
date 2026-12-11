@@ -574,6 +574,25 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/canal-tracer:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/carotid-flow:
     dependencies:
       '@neurodesk/carotid-flow':
@@ -595,6 +614,25 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/cbct-panorama:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/cellpose:
     dependencies:
@@ -774,6 +812,25 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/dental-airway:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/dental-film-ruler:
     dependencies:
@@ -1430,6 +1487,25 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/implant-planner:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/instanseg:
     dependencies:
@@ -2347,6 +2423,44 @@ importers:
       vite:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.0)
+
+  apps/third-molar:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/tmj-space:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/topofit:
     dependencies:

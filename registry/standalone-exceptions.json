@@ -32,5 +32,11 @@
   "bone-level": "interactive periapical and panoramic alveolar bone-level morphometry workspace requiring visual CEJ, crest, and apex placement; shared primitives live in @neurodesk/dental-core",
   "canal-curvature": "interactive endodontic root-canal curvature and working-length tracing workspace requiring visual orifice, curve, and apex placement; shared primitives live in @neurodesk/dental-core",
   "bitewing-overlap": "interactive bitewing interproximal contact-overlap QC workspace requiring visual crown-span placement; shared primitives live in @neurodesk/dental-core",
-  "dental-film-ruler": "interactive calibrated dental radiograph ruler and caliper workspace requiring visual reference and measurement placement; shared primitives live in @neurodesk/dental-core"
+  "dental-film-ruler": "interactive calibrated dental radiograph ruler and caliper workspace requiring visual reference and measurement placement; shared primitives live in @neurodesk/dental-core",
+  "cbct-panorama": "interactive 3D CBCT curved-MPR panoramic and buccal-lingual cross-section reslicing workspace requiring visual arch spline editing; shared 3D volume primitives live in @neurodesk/dental-core",
+  "canal-tracer": "interactive 3D CBCT inferior alveolar nerve canal tracing and diameter profiling workspace requiring visual foramen seed confirmation; shared 3D tracing primitives live in @neurodesk/dental-core",
+  "implant-planner": "interactive 3D CBCT virtual dental implant planning and anatomical clearance workspace requiring visual cross-sectional placement; shared 3D geometry primitives live in @neurodesk/dental-core",
+  "dental-airway": "interactive 3D CBCT pharyngeal airway and maxillary sinus volumetry workspace requiring visual seed and bounding-plane confirmation; shared 3D segmentation primitives live in @neurodesk/dental-core",
+  "tmj-space": "interactive 3D CBCT oblique condylar reslicing and TMJ joint-space morphometry workspace requiring visual condylar axis placement; shared 3D reslicing primitives live in @neurodesk/dental-core",
+  "third-molar": "interactive 3D CBCT impacted mandibular third molar angulation, Pell-Gregory, and canal clearance workspace requiring visual landmark confirmation; shared 3D geometry primitives live in @neurodesk/dental-core"
 }

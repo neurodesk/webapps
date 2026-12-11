@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Third Molar Risk — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input CBCT volume</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose CBCT NIfTI volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop CBCT NIfTI (.nii / .nii.gz)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Third molar assessment</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="toothFdi">Mandibular third molar (FDI)
+              <span class="nd-info-icon" tabindex="0" aria-label="About FDI third molar selection">i<span class="nd-info-tooltip">Select FDI #48 (mandibular right) or FDI #38 (mandibular left) so the buccal-lingual canal orientation matches the side of the mandible.</span></span>
+            </label>
+            <select id="toothFdi">
+              <option value="48" selected>FDI #48 — Lower right M3</option>
+              <option value="38">FDI #38 — Lower left M3</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeLandmark">Active 3D landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About 3D landmark placement">i<span class="nd-info-tooltip">Pick an anatomical landmark (M2, ramus, M3) or Append mandibular canal point, then click any MPR panel to place it in 3D patient-space mm.</span></span>
+            </label>
+            <select id="activeLandmark"></select>
+            <p id="landmarkStatus" class="nd-hint">0 / 9 landmarks · 0 canal pts</p>
+          </div>
+
+          <div class="nd-row">
+            <button id="undoCanalBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Undo canal pt</button>
+            <button id="clearLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear landmarks</button>
+          </div>
+
+          <details class="nd-sidebar-section" id="mprSlices" open>
+            <summary class="nd-section-title">MPR slices &amp; zoom</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="sliceSagittal">Sagittal (X) <small id="sliceSagittalVal">0</small></label>
+                <input id="sliceSagittal" type="range" min="0" max="1" value="0" disabled />
+              </div>
+              <div class="nd-field">
+                <label for="sliceCoronal">Cross-section (Y) <small id="sliceCoronalVal">0</small></label>
+                <input id="sliceCoronal" type="range" min="0" max="1" value="0" disabled />
+              </div>
+              <div class="nd-field">
+                <label for="sliceAxial">Axial (Z) <small id="sliceAxialVal">0</small></label>
+                <input id="sliceAxial" type="range" min="0" max="1" value="0" disabled />
+              </div>
+              <div class="nd-row">
+                <button id="zoomInBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom +</button>
+                <button id="zoomOutBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom −</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="roodSection">
+            <summary class="nd-section-title">Rood &amp; Shehab checklist</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input type="checkbox" data-rood-sign="darkening_of_root" /> Darkening of root</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="deflection_of_root" /> Deflection of root</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="narrowing_of_root" /> Narrowing of root</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="dark_bifid_apex" /> Dark &amp; bifid root apex</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="interruption_white_line" /> Interruption of white line of canal</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="diversion_of_canal" /> Diversion of canal</label>
+              <label class="nd-check"><input type="checkbox" data-rood-sign="narrowing_of_canal" /> Narrowing of canal</label>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Canal &amp; display settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="canalRadiusMm">Canal radius <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About mandibular canal radius">i<span class="nd-info-tooltip">Assumed mandibular canal lumen radius in millimetres (default 1.5 mm) subtracted from 3D centerline distance to estimate outer canal wall clearance.</span></span>
+                </label>
+                <input id="canalRadiusMm" type="number" min="0.5" max="5" step="0.1" value="1.5" inputmode="decimal" />
+              </div>
+              <div class="nd-field">
+                <label for="windowWidth">Window width <small>HU</small></label>
+                <input id="windowWidth" type="number" min="200" max="6000" step="100" value="2200" inputmode="numeric" />
+              </div>
+              <div class="nd-field">
+                <label for="windowCenter">Window center <small>HU</small></label>
+                <input id="windowCenter" type="number" min="-1000" max="2000" step="50" value="400" inputmode="numeric" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze Third Molar</button>
+          <p class="nd-hint">Click MPR panels to place 3D landmarks; scroll to zoom.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="mpr-canvas" tabindex="0" aria-label="3-panel CBCT MPR and oblique third molar viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a CBCT NIfTI volume anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Third molar risk report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Third Molar Risk performs browser-local 3D CBCT impaction classification and inferior alveolar nerve (IAN) proximity assessment inside a Web Worker. Users load a NIfTI-1 CBCT volume, place patient-space 3D landmarks on interactive Sagittal, Cross-Sectional, and Axial MPR panels, and generate oblique M2/M3 sagittal and M3/IAN cross-sectional reslices.</p>
+      <p><strong>Implemented methods.</strong> Winter's angulation (1926): signed angle between M3 and M2 long axes projected onto the sagittal tooth plane (Vertical −10°..+10°, Mesioangular +11°..+79°, Horizontal +80°..+100°, Distoangular −11°..−79°, Inverted/Other otherwise). Pell &amp; Gregory (1933): vertical impaction level (A/B/C relative to M2 occlusal plane and CEJ) and ramus relationship class (I/II/III). Ganss et al. (1993): retromolar eruption space ratio (M2 distal-to-ramus distance divided by M3 mesiodistal crown width; ≥ 1.0 favorable). 3D mandibular canal clearance (Tantanapornkul et al., 2007): shortest 3D Euclidean distance from M3 root apex to the canal polyline and outer canal wall, with buccal/lingual/inferior/contact topography. Rood &amp; Shehab (1990): structured 7-sign radiographic IAN proximity checklist exported in CSV and JSON reports.</p>
+      <p><strong>Reference phantom.</strong> The pinned synthetic CBCT phantom pre-populates reference FDI #48 landmarks only when both its exact filename and SHA-256 digest match. User CBCT uploads never fabricate landmarks and require interactive placement or explicit WebMCP coordinates.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>CBCT NIfTI volumes are decoded, resliced, and analyzed locally in your browser inside a Web Worker and are never uploaded to any server. Only the optional synthetic CBCT third molar phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

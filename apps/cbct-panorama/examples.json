@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-cbct-mandible",
+    "label": "Synthetic CBCT mandible phantom (0.8 mm isotropic)",
+    "description": "Synthetic 3D mandibular CBCT phantom (96×88×64, 0.8 mm isotropic) with cortical/trabecular bone, teeth, bilateral mandibular canals, and known analytical arch geometry. Synthetic data only — not a patient scan.",
+    "expectedResult": "Loads the mandibular CBCT phantom with its reference arch spline, reconstructs the curved panoramic MPR and perpendicular buccal-lingual cross-sections, and exports PNG, NIfTI-1, CSV, and JSON artifacts.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-mandible.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+        "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
+        "bytes": 605873
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "slabThicknessMm": 8,
+        "slabMode": "raysum",
+        "crossSectionSpacingMm": 4
+      }
+    }
+  }
+]

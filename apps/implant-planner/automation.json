@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 2,
+  "app": "implant-planner",
+  "title": "Implant Site Planner",
+  "description": "Virtual dental implant planning in 3D CBCT: perpendicular buccal-lingual cross-sectioning, alveolar ridge dimensions, residual cortical wall thickness, 3D mandibular canal or sinus floor clearance, relative CBCT grey-value summary, and binary STL export.",
+  "defaultOperation": "plan",
+  "operations": {
+    "plan": {
+      "title": "Evaluate implant plan",
+      "description": "Compute alveolar ridge width and height, buccal and lingual residual bone wall thickness, exact 3D Euclidean clearance to a marked mandibular canal or sinus hazard landmark, relative CBCT grey-value statistics, annotated PNG, and virtual implant binary STL.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "toothFdi": {
+          "type": "string",
+          "default": "46",
+          "enum": [
+            "18", "17", "16", "15", "14", "13", "12", "11",
+            "21", "22", "23", "24", "25", "26", "27", "28",
+            "38", "37", "36", "35", "34", "33", "32", "31",
+            "41", "42", "43", "44", "45", "46", "47", "48"
+          ],
+          "description": "Target permanent tooth position in ISO 3950 FDI two-digit notation (e.g. 46 for mandibular right first molar)."
+        },
+        "diameterMm": {
+          "type": "number",
+          "minimum": 3.0,
+          "maximum": 6.0,
+          "default": 4.1,
+          "description": "Coronal virtual implant diameter in millimetres (3.0–6.0 mm)."
+        },
+        "lengthMm": {
+          "type": "number",
+          "minimum": 6.0,
+          "maximum": 16.0,
+          "default": 10.0,
+          "description": "Virtual implant length in millimetres (6.0–16.0 mm)."
+        },
+        "taperRatio": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.0,
+          "default": 0.85,
+          "description": "Apical-to-coronal taper ratio (0.7–1.0; 1.0 is cylindrical)."
+        },
+        "buccolingualTiltDeg": {
+          "type": "number",
+          "minimum": -25,
+          "maximum": 25,
+          "default": 0,
+          "description": "Buccolingual apical angulation in degrees (-25° lingual to +25° buccal)."
+        },
+        "mesiodistalTiltDeg": {
+          "type": "number",
+          "minimum": -25,
+          "maximum": 25,
+          "default": 0,
+          "description": "Mesiodistal apical angulation in degrees (-25° distal to +25° mesial)."
+        },
+        "subcrestalDepthMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0.5,
+          "description": "Subcrestal implant platform depth offset in millimetres (0–2 mm)."
+        },
+        "boneThreshold": {
+          "type": "number",
+          "minimum": -200,
+          "maximum": 2000,
+          "default": 250,
+          "description": "CBCT relative grey-value threshold for alveolar bone boundary detection."
+        },
+        "crestMmJson": {
+          "type": "string",
+          "description": "Optional JSON 3-element array [x, y, z] in patient-space mm for the alveolar crest entry point (required for non-example CBCT volumes)."
+        },
+        "hazardMmJson": {
+          "type": "string",
+          "description": "Optional JSON 3-element array [x, y, z] in patient-space mm for the mandibular canal or maxillary sinus floor hazard landmark."
+        }
+      },
+      "artifacts": {
+        "stl": {
+          "type": "neuro:surface",
+          "mediaType": "model/stl",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plan": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

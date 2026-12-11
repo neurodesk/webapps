@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CBCT Panorama — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input volume</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose CBCT NIfTI volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a 3D CBCT NIfTI volume (.nii / .nii.gz)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Panoramic reslicing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="axialSlice">Axial slice <small id="axialSliceValue">—</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About axial slice selection">i<span class="nd-info-tooltip">Scroll through axial CBCT slices to inspect jaw anatomy and position arch control points along the mandibular or maxillary midline.</span></span>
+            </label>
+            <input id="axialSlice" type="range" min="0" max="0" step="1" value="0" disabled />
+          </div>
+
+          <div class="nd-field">
+            <label for="slabThicknessMm">Slab thickness <small>mm (1–20)</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About panoramic slab thickness">i<span class="nd-info-tooltip">Buccal-lingual focal trough thickness integrated perpendicular to the arch spline to generate the synthetic panoramic radiograph.</span></span>
+            </label>
+            <input id="slabThicknessMm" type="number" min="1" max="20" step="0.5" value="8" inputmode="decimal" />
+          </div>
+
+          <div class="nd-field">
+            <label for="slabMode">Projection mode
+              <span class="nd-info-icon" tabindex="0" aria-label="About slab projection mode">i<span class="nd-info-tooltip">Ray-sum integrates attenuated intensities for an OPG-like view; Mean averages HU across the slab; MIP highlights cortical bone and enamel.</span></span>
+            </label>
+            <select id="slabMode">
+              <option value="raysum" selected>Ray-sum (OPG-like)</option>
+              <option value="mean">Mean intensity (HU)</option>
+              <option value="mip">Maximum intensity (MIP)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="crossSectionSpacingMm">Cross-section spacing <small>mm (1–10)</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About cross-section spacing">i<span class="nd-info-tooltip">Arc-length interval in millimetres between consecutive perpendicular buccal-lingual cross-sections along the arch spline.</span></span>
+            </label>
+            <input id="crossSectionSpacingMm" type="number" min="1" max="10" step="0.5" value="4" inputmode="decimal" />
+          </div>
+
+          <div class="nd-field">
+            <label for="wlPreset">Window / level
+              <span class="nd-info-icon" tabindex="0" aria-label="About window width and level">i<span class="nd-info-tooltip">Display contrast window in Hounsfield Units (Bone: W 2500 / L 500, Soft tissue: W 400 / L 40, or Custom values in Cross-section &amp; display).</span></span>
+            </label>
+            <select id="wlPreset">
+              <option value="bone" selected>Bone (W 2500 / L 500)</option>
+              <option value="soft">Soft tissue (W 400 / L 40)</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Cross-section &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="crossSectionWidthMm">BL width <small>mm</small></label>
+                  <input id="crossSectionWidthMm" type="number" min="8" max="60" step="1" value="24" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="crossSectionHeightMm">SI height <small>mm</small></label>
+                  <input id="crossSectionHeightMm" type="number" min="10" max="80" step="1" value="28" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="windowWidth">Window W <small>HU</small></label>
+                  <input id="windowWidth" type="number" min="10" max="12000" step="50" value="2500" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="windowLevel">Window L <small>HU</small></label>
+                  <input id="windowLevel" type="number" min="-2000" max="4000" step="25" value="500" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-field">
+                <label for="activeSection">Active cross-section <small id="activeSectionValue">—</small></label>
+                <input id="activeSection" type="range" min="0" max="0" step="1" value="0" disabled />
+              </div>
+
+              <div class="nd-row">
+                <button id="addPointModeBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Add point</button>
+                <button id="removePointBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Remove pt</button>
+                <button id="resetArchBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset arch</button>
+              </div>
+
+              <div class="nd-row">
+                <button id="zoomInBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom +</button>
+                <button id="zoomOutBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom −</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset view</button>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Reconstruct Panorama</button>
+          <p class="nd-hint">Drag arch points on Axial; click Panorama to select cross-section.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="panorama-canvas" tabindex="0" aria-label="CBCT axial, curved panoramic, and cross-sectional viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI volume anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="CBCT panoramic reconstruction report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>CBCT Panorama reconstructs curved panoramic multiplanar reformations (ray-sum, mean, and maximum intensity projection slabs) and perpendicular buccal-lingual cross-sections from 3D dental CBCT NIfTI-1 volumes locally inside a browser Web Worker.</p>
+      <p><strong>Geometry &amp; affine provenance.</strong> All arch control points, arc-length resampling, slab thickness integration, and oblique cross-sectional planes are computed in patient-space millimetres using the NIfTI-1 sform, qform, or pixdim affine matrix. Anisotropic voxel spacing is preserved by trilinear world-space sampling. The included pinned example is a deterministic synthetic mandibular CBCT phantom (0.8 mm isotropic) with teeth, cortical/trabecular bone, and bilateral mandibular canals; its reference arch spline is auto-applied only when both filename and SHA-256 digest match.</p>
+      <p><strong>Exports.</strong> Reconstructed outputs are captured from a frozen run snapshot and cleared automatically whenever arch control points or reconstruction parameters change: panoramic PNG, cross-section montage PNG, 3D curved panoramic NIfTI-1 (.nii.gz), and arch geometry CSV and JSON reports.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>3D CBCT NIfTI volumes are decoded and resliced locally inside your browser using a Web Worker and are never uploaded to any server. Only the optional synthetic CBCT mandible phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "app": "tmj-space",
+  "title": "TMJ Joint Space",
+  "description": "Corrected oblique condylar CBCT reslicing with Ikeda-Kawamura sagittal and coronal joint space morphometry and Pullinger-Hollender condylar concentricity analysis.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Measure TMJ joint spaces",
+      "description": "Reslice corrected oblique sagittal and coronal TMJ planes perpendicular and parallel to the condylar mediolateral long axis, measure Ikeda-Kawamura joint spaces (AJS, SJS, PJS, MJS, CJS, LJS) and condylar dimensions, and compute Pullinger-Hollender concentricity.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "bilateral",
+            "right",
+            "left"
+          ],
+          "default": "bilateral",
+          "description": "TMJ side selection to measure: bilateral (computes right-left asymmetry), right only, or left only."
+        },
+        "boneThreshold": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 1200,
+          "default": 450,
+          "description": "Cortical bone intensity threshold (HU / CBCT grey value) used to locate the condylar head and glenoid fossa surfaces along measurement rays."
+        },
+        "rightCenterMmJson": {
+          "type": "string",
+          "description": "JSON 3-element array [x, y, z] in patient-space millimetres specifying the right condyle head center."
+        },
+        "rightAngleDeg": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 60,
+          "default": -20,
+          "description": "Horizontal axial condylar long-axis angle in degrees for the right condyle."
+        },
+        "leftCenterMmJson": {
+          "type": "string",
+          "description": "JSON 3-element array [x, y, z] in patient-space millimetres specifying the left condyle head center."
+        },
+        "leftAngleDeg": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 20,
+          "description": "Horizontal axial condylar long-axis angle in degrees for the left condyle."
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
