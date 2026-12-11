@@ -28,6 +28,9 @@ export const ANATOMY = new Map([
   ['prostate', 'Prostate'],
   ['neck', 'Neck'],
   ['skin', 'Skin'],
+  ['teeth', 'Teeth'],
+  ['jaws', 'Jaws & TMJ'],
+  ['face', 'Face & airway'],
   ['any', 'Any anatomy'],
 ]);
 export const MODALITIES = new Map([
@@ -38,6 +41,11 @@ export const MODALITIES = new Map([
   ['microscopy', 'Microscopy'],
   ['dermoscopy', 'Dermoscopy'],
   ['photography', 'Clinical photography'],
+  ['cbct', 'CBCT'],
+  ['panoramic', 'Panoramic X-ray'],
+  ['cephalogram', 'Cephalogram'],
+  ['intraoral-xray', 'Intraoral X-ray'],
+  ['intraoral-scan', 'Intraoral scan'],
   ['surface', 'Surfaces'],
 ]);
 export const INPUT_FORMATS = new Map([

@@ -194,6 +194,10 @@ const checks = [
     await expect(page.locator('#fileInfo')).toContainText('lesion.png');
     await expect(page.locator('#runButton')).toBeEnabled();
   }, { files: () => syntheticPng(), label: 'imports a PNG dermoscopy photograph' }],
+  ['ceph-tracer', '#imageInput', async page => {
+    await expect(page.locator('#fileInfo')).toContainText('lesion.png');
+    await expect(page.locator('#runButton')).toBeEnabled();
+  }, { files: () => syntheticPng(), label: 'imports a PNG dental radiograph' }],
 ];
 try {
   for (const [id, selector, verify, options = {}] of checks) {

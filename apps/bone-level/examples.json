@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-periapical-molar",
+    "label": "Synthetic periapical molar phantom (25% mesial, 40% distal RBL)",
+    "description": "Synthetic periapical molar radiograph phantom (FDI 46, 10 px/mm) with known mesial (25.0%, 3.5 mm) and distal (40.0%, 5.6 mm) radiographic bone loss; synthetic phantom, not a clinical radiograph.",
+    "expectedResult": "Pre-places mesial and distal CEJ, crest, and apex landmarks on FDI 46 and reports 25.0% (3.5 mm) mesial and 40.0% (5.6 mm) distal radiographic bone loss.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-periapical-molar.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-periapical-molar.png",
+        "sha256": "863210f1cadbe334137b4cb8eaaf8f8cf421b36ca3ccf04fa9e17ddb3d0f27af",
+        "bytes": 242623
+      }
+    ]
+  }
+]

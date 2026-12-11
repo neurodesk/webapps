@@ -1,0 +1,37 @@
+{
+  "name": "@neurodesk/dental-core",
+  "version": "0.1.20261211",
+  "description": "Shared browser-local dental imaging geometry, notation, calibration, radiograph IO, viewer, reporting, and synthetic phantom library",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./notation": "./src/notation.js",
+    "./calibration": "./src/calibration.js",
+    "./geometry2d": "./src/geometry2d.js",
+    "./analysis": "./src/analysis.js",
+    "./raster": "./src/raster.js",
+    "./report": "./src/report.js",
+    "./viewer2d": "./src/viewer2d.js",
+    "./phantoms": "./src/phantoms.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "fast-png": "8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/dental-core"
+  }
+}

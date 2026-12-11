@@ -4071,3 +4071,117 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  ceph-tracer:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive cephalogram display, landmark dragging, and loupe rendering }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Jarabak and Fizzell facial height and saddle-angle norms
+        reference: "Jarabak JR, Fizzell JA. Technique and Treatment with Light-Wire Edgewise Appliances. 2nd ed. St. Louis: C.V. Mosby; 1972."
+        url: https://search.worldcat.org/title/599155
+
+  mandible-indices:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: mandibular cortical profile sampling, asymmetry geometry, and radiograph IO }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive panoramic radiograph viewer and landmark overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Mandibular cortical indices
+        title: Panoramic mandibular index (PMI)
+        reference: "Benson BW, Prihoda TJ, Glass BJ. Variations in adult cortical bone mass as measured by a panoramic mandibular index. Oral Surgery, Oral Medicine, Oral Pathology. 1991;71(3):349–356."
+        doi: 10.1016/0030-4220(91)90314-3
+      - group: Mandibular cortical indices
+        title: Klemetti mandibular cortical index (MCI)
+        reference: "Klemetti E, Kolmakov S, Kröger H. Pantomography in assessment of the osteoporosis risk group. Scandinavian Journal of Dental Research. 1994;102(1):68–72."
+        doi: 10.1111/j.1600-0722.1994.tb01156.x
+      - group: Mandibular cortical indices
+        title: Mental index and mandibular radiomorphometry
+        reference: "Ledgerton D, Horner K, Devlin H, Worthington H. Radiomorphometric indices of the mandible in a British female population. Dentomaxillofacial Radiology. 1999;28(3):173–181."
+        doi: 10.1038/sj/dmfr/4600435
+      - group: Condylar and ramus asymmetry
+        title: Habets vertical asymmetry index
+        reference: "Habets LLMH, Bezuur JN, Naeiji M, Hansson TL. The Orthopantomogram, an aid in diagnosis of temporomandibular joint problems. II. The vertical symmetry. Journal of Oral Rehabilitation. 1988;15(5):465–471."
+        doi: 10.1111/j.1365-2842.1988.tb00182.x
+      - group: Mandibular cortical indices
+        title: Taguchi mandibular cortical width screening threshold
+        reference: "Taguchi A, Tsuda M, Ohtsuka M, Kodama I, Sanada M, Nakamoto T, Inagaki K, Noguchi T, Kudo Y, Suei Y, Tanimoto K, Bollen AM. Use of dental panoramic radiographs in identifying younger postmenopausal women with osteoporosis. Osteoporosis International. 2006;17(3):387–394."
+        doi: 10.1007/s00198-005-2029-7
+
+  bone-level:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive periapical/panoramic viewer and landmark dragging }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Radiographic bone-loss morphometry
+        title: Schei alveolar bone loss ratio
+        reference: "Schei O, Waerhaug J, Lovdal A, Arno A. Alveolar bone loss as related to oral hygiene and age. Journal of Periodontology. 1959;30(1):7–16."
+        doi: 10.1902/jop.1959.30.1.7
+      - group: Reference classification bands
+        title: 2018 World Workshop radiographic bone-loss framework
+        reference: "Tonetti MS, Greenwell H, Kornman KS. Staging and grading of periodontitis: Framework and proposal of a new classification and case definition. Journal of Periodontology. 2018;89(S1):S159–S172."
+        doi: 10.1002/jper.18-0006
+
+  canal-curvature:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spline interpolation, circle fitting, calibration, and radiograph IO }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive endodontic radiograph viewer and curvature overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Root canal curvature
+        title: Schneider canal curvature angle
+        reference: "Schneider SW. A comparison of canal preparations in straight and curved root canals. Oral Surgery, Oral Medicine, Oral Pathology. 1971;32(2):271–275."
+        doi: 10.1016/0030-4220(71)90230-1
+      - group: Root canal curvature
+        title: Pruett radius of curvature
+        reference: "Pruett JP, Clement DJ, Carnes DL Jr. Cyclic fatigue testing of nickel-titanium endodontic instruments. Journal of Endodontics. 1997;23(2):77–85."
+        doi: 10.1016/s0099-2399(97)80250-6
+      - group: Root canal curvature
+        title: Weine canal curvature method
+        reference: "Weine FS. Endodontic Therapy. 3rd ed. St. Louis: C.V. Mosby; 1982."
+        url: https://search.worldcat.org/title/8114084
+
+  bitewing-overlap:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: interval overlap geometry, tooth notation, calibration, and radiograph IO }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive bitewing radiograph viewer and contact span overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Interproximal projection geometry
+        title: Effect of horizontal X-ray angulation on proximal overlap
+        reference: "Sewerin I. Influence of X-ray beam angulation upon the radiographic image of proximal carious lesions. Community Dentistry and Oral Epidemiology. 1981;9(2):74–78."
+        doi: 10.1111/j.1600-0528.1981.tb01032.x
+
+  dental-film-ruler:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spatial calibration provenance, 2D distance/angle geometry, and radiograph IO }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive dental radiograph viewer and caliper overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Radiographic length calibration
+        title: Standardized paralleling radiographic length measurement
+        reference: "Larheim TA, Eggen S. Determination of tooth length with a standardized paralleling technique and calibrated radiographic measuring film. Oral Surgery, Oral Medicine, Oral Pathology. 1979;48(4):374–378."
+        doi: 10.1016/0030-4220(79)90038-0

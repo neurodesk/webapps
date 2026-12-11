@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 2,
+  "app": "dental-film-ruler",
+  "title": "Dental Film Ruler",
+  "description": "Calibrated linear distance, polyline perimeter, and 3-point interior angle measurements on 2D dental radiographs (periapical, bitewing, panoramic) with explicit spatial calibration provenance and optional magnification factor adjustment.",
+  "defaultOperation": "measure",
+  "operations": {
+    "measure": {
+      "title": "Measure calibrated distances and angles",
+      "description": "Compute calibrated linear segment lengths (|P1-P2|, |P2-P3|, |P1-P3|), polyline total length, triangle perimeter, and interior angles with explicit calibration provenance on one 2D dental radiograph.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "One 2D dental radiograph in PNG, JPEG, or uncompressed single-frame DICOM format",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "calibrationMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "ruler",
+            "dicom",
+            "manual"
+          ],
+          "description": "Spatial calibration source: pixel-only uncalibrated mode (none), known-size reference bar/sphere (ruler), DICOM PixelSpacing/ImagerPixelSpacing (dicom), or manual pixels/mm (manual). Omit to preserve DICOM spacing when present or default to none."
+        },
+        "referenceMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 500,
+          "default": 10,
+          "description": "Known physical length or diameter in millimetres between REF_1 and REF_2 (e.g., 5 mm or 10 mm radiopaque implant marker sphere)"
+        },
+        "referencePlane": {
+          "type": "string",
+          "enum": [
+            "object",
+            "detector"
+          ],
+          "default": "object",
+          "description": "Plane of the REF_1–REF_2 calibration reference in ruler mode: object/tooth plane (default; magnificationFactor is ignored) or detector/sensor plane (magnificationFactor is applied)"
+        },
+        "manualPixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Manual spatial scale in pixels per millimetre used when calibrationMode is manual"
+        },
+        "magnificationFactor": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "Optional radiographic magnification factor adjustment (1.0 to 2.0; 1.0 applies no extra magnification scaling). Applied only to detector-plane references, DICOM ImagerPixelSpacing without PixelSpacing, or manual scale. Omit to preserve DICOM magnification when applicable."
+        },
+        "ref1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)"
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] image pixel coordinates for calibration endpoint REF_1"
+        },
+        "ref2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)"
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] image pixel coordinates for calibration endpoint REF_2"
+        },
+        "p1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)"
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] image pixel coordinates for measurement point P1"
+        },
+        "p2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)"
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] image pixel coordinates for measurement vertex P2"
+        },
+        "p3": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)"
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] image pixel coordinates for measurement point P3"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

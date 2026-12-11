@@ -121,6 +121,26 @@ site:
         app_id: org.sciget.dermatology
         release: dermatology-webapps
         executable: dermatology-webapps
+    - id: dental
+      host: dentalapps.sciget.org
+      # Chrome's WebMCP origin trial token for this host; empty until one is registered.
+      webmcp_origin_trial: ''
+      hosting: worker
+      title: Dental Webapps
+      heading: Run Dental Imaging Tools in Your Browser
+      description: Trace lateral cephalograms, measure panoramic and intraoral radiographs, and view, convert, register and segment dental scans in your browser without uploading your images.
+      brand:
+        name: SciGet
+        logo: sciget-logo.svg
+        icon: sciget-icon.svg
+        theme: sciget
+        home: https://sciget.org/
+        more_apps: More dental web apps
+      desktop:
+        product_name: Dental Webapps
+        app_id: org.sciget.dental
+        release: dental-webapps
+        executable: dental-webapps
   analytics:
     measurement_id: G-4Z9774J59Y
     period_days: 30
@@ -154,7 +174,7 @@ site:
       description: Reconstruct fetal brain images from MRI stacks.
     - id: surfaces
       title: Surfaces & Meshes
-      description: Reconstruct, annotate and 3D-print cortical surfaces and brain meshes.
+      description: Reconstruct, annotate, measure and 3D-print cortical surfaces and dental scans.
     - id: preprocessing
       title: Preprocessing
       description: Prepare images with correction, denoising, brain extraction and image maths.
@@ -163,16 +183,19 @@ site:
       description: Convert scanner and microscope files to NIfTI, BIDS and OME-Zarr.
     - id: privacy
       title: Privacy
-      description: Remove identifying facial features from images before sharing.
+      description: Remove identifying facial features, metadata and burned-in text before sharing.
     - id: fibre-orientation
       title: Fibre Orientation
       description: Map fibre orientation and coherency in tissue images.
     - id: morphometry
       title: Morphometry
-      description: Measure neuronal, lesion and wound shape, area and profiles.
+      description: Measure neuronal, lesion, wound, tooth, jaw and alveolar bone geometry and profiles.
     - id: colorimetry
       title: Colorimetry & Chromophores
-      description: Quantify skin pigmentation, erythema, melanin and perceptual colour differences.
+      description: Quantify skin pigmentation, tooth shade, erythema, melanin and perceptual colour differences.
+    - id: orthodontics
+      title: Cephalometrics & Orthodontics
+      description: Trace cephalograms, score occlusion and assess craniofacial growth and maturation.
     - id: classification
       title: Classification
       description: Classify lesions and inspect model predictions.
@@ -435,7 +458,7 @@ apps:
   - id: niimath
     path: niimath
     catalog: neuro
-    also_in: [msk, microscopy, preclinical]
+    also_in: [msk, microscopy, preclinical, dental]
     title: NiiMath
     description: Apply image maths, filters and meshing with niimath.
     categories: [preprocessing]
@@ -461,7 +484,7 @@ apps:
   - id: mri2vid
     path: mri2vid
     catalog: neuro
-    also_in: [msk, microscopy, preclinical]
+    also_in: [msk, microscopy, preclinical, dental]
     former_paths: [dicom2vid]
     title: MRI2VID
     description: Convert DICOM, NIfTI or MGZ volumes into scrolling videos.
@@ -989,7 +1012,7 @@ apps:
   - id: elastix
     path: elastix
     catalog: neuro
-    also_in: [msk, microscopy, preclinical]
+    also_in: [msk, microscopy, preclinical, dental]
     title: elastix
     description: Rigid, affine and B-spline registration with elastix.
     categories: [registration]
@@ -1015,7 +1038,7 @@ apps:
   - id: dicomview
     path: dicomview
     catalog: neuro
-    also_in: [msk, preclinical]
+    also_in: [msk, preclinical, dental]
     title: DICOM View
     description: Browse DICOM series, images, headers and protocol.
     categories: [visualization, quality-control]
@@ -1151,7 +1174,7 @@ apps:
   - id: dcm2niix
     path: dcm2niix
     catalog: neuro
-    also_in: [msk, preclinical]
+    also_in: [msk, preclinical, dental]
     title: dcm2niix
     description: Convert scanner DICOM exports to anatomical and DWI BIDS.
     categories: [conversion]
@@ -1973,7 +1996,7 @@ apps:
   - id: medsam2
     path: medsam2
     catalog: neuro
-    also_in: [msk, preclinical]
+    also_in: [msk, preclinical, dental]
     title: MedSAM2
     description: Segment 3D MRI and CT interactively from clicks and boxes.
     categories: [segmentation]
@@ -2509,6 +2532,162 @@ apps:
     license: MIT
     maintainers: [neurodesk]
     support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: ceph-tracer
+    path: ceph-tracer
+    catalog: dental
+    title: Ceph Tracer
+    description: Trace lateral cephalograms and compute orthodontic analyses.
+    categories: [orthodontics]
+    keywords: [cephalometry, orthodontics, Steiner, McNamara, Downs, Tweed, Wits, landmarks, dental]
+    anatomy: [jaws, face]
+    modalities: [cephalogram]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: mandible-indices
+    path: mandible-indices
+    catalog: dental
+    title: Mandible Indices
+    description: Measure mandibular cortical indices on panoramic images.
+    categories: [morphometry]
+    keywords: [panoramic, OPG, mandibular cortical index, mental index, PMI, Klemetti, Habets, dental]
+    anatomy: [jaws]
+    modalities: [panoramic]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: bone-level
+    path: bone-level
+    catalog: dental
+    title: Bone Level
+    description: Measure alveolar bone level and percent bone loss on X-rays.
+    categories: [morphometry]
+    keywords: [periodontology, alveolar bone loss, CEJ, crest, Schei, periapical, panoramic, dental]
+    anatomy: [teeth, jaws]
+    modalities: [intraoral-xray, panoramic]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: canal-curvature
+    path: canal-curvature
+    catalog: dental
+    title: Canal Curvature
+    description: Measure root canal curvature, radius and working length.
+    categories: [morphometry]
+    keywords: [endodontics, root canal, Schneider angle, Weine, Pruett radius, working length, periapical, dental]
+    anatomy: [teeth]
+    modalities: [intraoral-xray]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: bitewing-overlap
+    path: bitewing-overlap
+    catalog: dental
+    title: Bitewing Contact Overlap
+    description: Quantify projected overlap and crown spans on bitewings.
+    categories: [morphometry]
+    keywords: [bitewing, interproximal contact, overlap, radiograph, crown width, dental]
+    anatomy: [teeth]
+    modalities: [intraoral-xray]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dental-film-ruler
+    path: dental-film-ruler
+    catalog: dental
+    title: Dental Film Ruler
+    description: Measure calibrated distances and angles on dental X-rays.
+    categories: [morphometry]
+    keywords: [radiograph, calibration, ruler, magnification, distance, angle, periapical, dental]
+    anatomy: [teeth, jaws]
+    modalities: [intraoral-xray, panoramic]
+    inputs: [dicom, png, jpeg]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
     shell: imaging-workspace
     ci:
       toolchains: [node]

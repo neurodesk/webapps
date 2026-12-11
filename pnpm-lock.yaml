@@ -249,6 +249,25 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/bitewing-overlap:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/blastct:
     dependencies:
       '@neurodesk/blastct':
@@ -266,6 +285,25 @@ importers:
       onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/bone-level:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -517,6 +555,25 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
+  apps/canal-curvature:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/carotid-flow:
     dependencies:
       '@neurodesk/carotid-flow':
@@ -563,6 +620,25 @@ importers:
       geotiff:
         specifier: 3.0.5
         version: 3.0.5
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/ceph-tracer:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
       vite:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
@@ -698,6 +774,25 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/dental-film-ruler:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/derm-compare:
     dependencies:
@@ -1473,6 +1568,25 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
       playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/mandible-indices:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
       vite:
@@ -2763,6 +2877,12 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+
+  packages/dental-core:
+    dependencies:
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
 
   packages/dependency-quality:
     dependencies:
