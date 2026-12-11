@@ -142,8 +142,9 @@ a u32 count, that many u32 pixel indices and that many f64 values.
 | --- | --- |
 | `prfProfile(source, params, xy) → Float64Array` | A pRF profile. `source` is a profile function name (`'prf_gaussian_rf'`, called with the parameters as scalars) or an anonymous function source (called as `f(params, xy)`). `xy` is interleaved coordinates (`n * 2`), or a number for the `xy x xy` screen grid, returned column-major. |
 | `predictTimecourse(rfp, apertures) → Float64Array` | `prf_predict_timecourse`: the percent overlap of the profile with each frame. |
+| `predictResponse(source, params, xy, apertures, divisiveNormalisation = false) → Float64Array \| null` | Evaluates `source(params, xy)` and returns the unconvolved predicted time course; with `divisiveNormalisation: true`, combines the two columns `[E, N]` as `(E - Delta * N) / (N + NormConst)` where the last two entries of `params` are `(Delta, NormConst)` (`null` on guard failure). |
 | `pearson(x, y) → number` | Pearson correlation; `NaN` for a constant input or one containing `NaN`. |
-| `errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false }) → number` | `prf_errfun`: `1 - r^2` between the convolved prediction and `observed`. `prfFunction` is a source string or a parsed model's `prfFunction`. `hrf` is a kernel, or `{ fit: tr }` to build it from the last five parameters. |
+| `errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false, divisiveNormalisation = false }) → number` | `prf_errfun`: `1 - r^2` between the convolved prediction and `observed`. `prfFunction` is a source string or a parsed model's `prfFunction`. `hrf` is a kernel, or `{ fit: tr }` to build it from the last five parameters. |
 
 ### HRF
 
@@ -276,7 +277,22 @@ What each analysis implements, and the SamSrf options the job refuses with
   `job.fineFit` records the resolved optimizer, budget/options, and bounds in
   analysis provenance.
   `Hrf = Inf` (the five HRF parameters appended, seeded with SPM's canonical),
-  `Compressive_Nonlinearity`, `Fine_Fit_Threshold`, the bad-fit filter with
+  `Compressive_Nonlinearity`, `Divisive_Normalisation` (web/CLI extension
+  beyond SamSrf 10.4 implementing Aqil, Knapen & Dumoulin 2021, PNAS
+  `10.1073/pnas.2108713118`: a 2-column `Prf_Function` such as
+  `prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)` with the last two base
+  parameters `(Delta, NormConst)` unscaled, `Only_Positive` = 0 or 1 on `Delta`,
+  and `Only_Positive` = 1 on `NormConst`, combined before HRF convolution as
+  `(E - Delta * N) / (N + NormConst)`, algebraically identical to
+  `(a * E + b) / (c * N + d) - b / d` up to overall GLM `Beta` for `Delta >= 0`
+  (`b >= 0`) with `Delta = b * c / (a * d)` and `NormConst = d / c` in % pRF
+  overlap; the preset defaults `Only_Positive` = 0 on `Delta`, extending Aqil
+  et al.'s `b >= 0` constraint to allow unconstrained/facilitatory `Delta < 0`
+  so compression-dominated vertices near `Delta = 0` are not discarded by
+  SamSrf's post-fit bad-fit filter. Cannot be combined with
+  `Compressive_Nonlinearity` or `Aperture_Mean_Response`, and works with all
+  four fine-fit optimizers, `Seed_Fine_Fit`, `Hrf = Inf`, `Coarse_Fit_Only`,
+  and `Data_Precision: "single"`), `Fine_Fit_Threshold`, the bad-fit filter with
   `Only_Positive` 1 and -1, `Replace_Bad_Fits`, `Aperture_Mean_Response`,
   `Noise_Ceiling_Threshold`, `Seed_Fine_Fit` (as maps), vertex-wise HRF maps
   (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, with legacy `R/U` alias), the

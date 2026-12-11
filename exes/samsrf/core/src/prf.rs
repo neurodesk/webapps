@@ -360,6 +360,106 @@ pub(crate) fn compress_matlab(prediction: &mut [f64], exponent: f64) {
     }
 }
 
+/// Mutually exclusive response nonlinearity applied to the unconvolved pRF time course.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nonlinearity {
+    None,
+    Compressive,
+    DivisiveNormalisation,
+}
+
+impl Nonlinearity {
+    pub fn from_flags(compressive: bool, divisive_normalisation: bool) -> Result<Self> {
+        match (compressive, divisive_normalisation) {
+            (true, true) => Err(Error::Model("`Divisive_Normalisation` cannot be combined with `Compressive_Nonlinearity`.".into())),
+            (true, false) => Ok(Self::Compressive),
+            (false, true) => Ok(Self::DivisiveNormalisation),
+            (false, false) => Ok(Self::None),
+        }
+    }
+}
+
+/// Aqil, Knapen & Dumoulin (2021) divisive-normalisation combiner in SamSrf's
+/// identifiable coordinates:
+/// `p(t) = (E(t) - delta * N(t)) / (N(t) + norm_const)`.
+///
+/// Algebraically identical to `(a E + b) / (c N + d) - b / d = (a / c) * (E - delta * N) / (N + norm_const)`
+/// with `delta = b c / (a d)`, `norm_const = d / c`, and `a / c` absorbed by GLM `Beta`.
+/// Blank frames (`E = N = 0`) yield exact `0` without `b / d` cancellation.
+///
+/// Returns `None` on domain guard failure (`!delta.is_finite()`, `!norm_const.is_finite()`,
+/// `norm_const <= 0`, length mismatch, any finite `N(t) + norm_const <= 0`, or non-finite quotient).
+/// Non-finite `E` or `N` propagates as an all-NaN course, matching `predict_timecourse`.
+pub fn divisive_normalisation(e: &[f64], n: &[f64], delta: f64, norm_const: f64) -> Option<Vec<f64>> {
+    if e.len() != n.len() || !delta.is_finite() || !norm_const.is_finite() || norm_const <= 0.0 {
+        return None;
+    }
+    if e.iter().chain(n.iter()).any(|value| !value.is_finite()) {
+        return Some(vec![f64::NAN; e.len()]);
+    }
+    let mut out = Vec::with_capacity(e.len());
+    for (&et, &nt) in e.iter().zip(n.iter()) {
+        let denom = nt + norm_const;
+        if !(denom.is_finite() && denom > 0.0) {
+            return None;
+        }
+        let value = (et - delta * nt) / denom;
+        if !value.is_finite() {
+            return None;
+        }
+        out.push(value);
+    }
+    Some(out)
+}
+
+/// Evaluates `prf_function(p, xy)` and produces the unconvolved response time course.
+/// Under `divisive_normalisation`, `prf_function` must return a 2-column `[activation, normalisation]`
+/// profile and the last two elements of `p[..base_len]` are `(Delta, NormConst)`.
+/// Returns `Ok(None)` when divisive normalisation hits a parameter or denominator guard.
+pub fn predict_response(
+    prf_function: &crate::expr::AnonymousFunction,
+    apertures: &Apertures,
+    xy_value: &Value,
+    p: &[f64],
+    base_len: usize,
+    divisive_normalisation_mode: bool,
+) -> Result<Option<Vec<f64>>> {
+    if divisive_normalisation_mode {
+        if base_len < 3 || p.len() < base_len {
+            return Err(Error::Shape(format!(
+                "divisive normalisation needs at least 3 base parameters, got {base_len} (parameter vector length {})",
+                p.len()
+            )));
+        }
+        let delta = p[base_len - 2];
+        let norm_const = p[base_len - 1];
+        if !delta.is_finite() || !norm_const.is_finite() || norm_const <= 0.0 {
+            return Ok(None);
+        }
+        let rfp = prf_function.evaluate(&[Value::column(p.to_vec()), xy_value.clone()])?;
+        if rfp.cols != 2 {
+            return Err(Error::Shape(format!(
+                "divisive normalisation requires a 2-column profile, got {} x {}",
+                rfp.rows, rfp.cols
+            )));
+        }
+        let e = predict_timecourse(&rfp.data[..rfp.rows], apertures);
+        let n = predict_timecourse(&rfp.data[rfp.rows..], apertures);
+        return Ok(divisive_normalisation(&e, &n, delta, norm_const));
+    }
+    let rfp = prf_function.evaluate(&[Value::column(p.to_vec()), xy_value.clone()])?;
+    if rfp.cols == 2 {
+        return Err(Error::NotImplemented("multi-condition predictions"));
+    }
+    if rfp.cols != 1 {
+        return Err(Error::Shape(format!(
+            "the pRF function returned a {} x {} profile",
+            rfp.rows, rfp.cols
+        )));
+    }
+    Ok(Some(predict_timecourse(&rfp.data, apertures)))
+}
+
 /// `prf_errfun`: `1 - corr(prediction, observed)^2` for parameters `p` (the pRF
 /// parameters, then the five HRF parameters when `hrf` is `Fit`), with the HRF
 /// bounds check, compressive nonlinearity and downsampling SamSrf applies.
@@ -422,6 +522,24 @@ pub fn errfun_with_reference(
     css_convention: crate::css::Convention,
     reference: crate::arithmetic::ArithmeticReference,
 ) -> Result<num_complex::Complex64> {
+    let nonlinearity = if css_nonlinearity { Nonlinearity::Compressive } else { Nonlinearity::None };
+    errfun_with_nonlinearity(prf_function, apertures, xy, hrf, p, observed, downsampling, nonlinearity, precision, css_convention, reference)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn errfun_with_nonlinearity(
+    prf_function: &crate::expr::AnonymousFunction,
+    apertures: &Apertures,
+    xy: &[[f64; 2]],
+    hrf: &crate::hrf::ErrfunHrf,
+    p: &[f64],
+    observed: &[f64],
+    downsampling: usize,
+    nonlinearity: Nonlinearity,
+    precision: Precision,
+    css_convention: crate::css::Convention,
+    reference: crate::arithmetic::ArithmeticReference,
+) -> Result<num_complex::Complex64> {
     use crate::hrf::ErrfunHrf;
     use num_complex::Complex64;
     let n = p.len();
@@ -445,22 +563,22 @@ pub fn errfun_with_reference(
         cols: 2,
         data: coordinates,
     };
-    let rfp = prf_function.evaluate(&[Value::column(p.to_vec()), xy_value])?;
-    if rfp.cols == 2 {
-        return Err(Error::NotImplemented("multi-condition predictions"));
-    }
-    if rfp.cols != 1 {
-        return Err(Error::Shape(format!(
-            "the pRF function returned a {} x {} profile",
-            rfp.rows, rfp.cols
-        )));
-    }
-    let mut yp = predict_timecourse(&rfp.data, apertures);
+    let mut yp = match predict_response(
+        prf_function,
+        apertures,
+        &xy_value,
+        p,
+        n - hrf_parameters,
+        nonlinearity == Nonlinearity::DivisiveNormalisation,
+    )? {
+        Some(yp) => yp,
+        None => return Ok(Complex64::new(1.0, 0.0)),
+    };
     let kernel = match hrf {
         ErrfunHrf::Fit { tr } => crate::hrf::doublegamma(*tr, &p[n - 5..]),
         ErrfunHrf::Kernel(kernel) => kernel.clone(),
     };
-    if css_nonlinearity {
+    if nonlinearity == Nonlinearity::Compressive {
         let exponent = *p.get(n - hrf_parameters - 1).ok_or_else(|| {
             Error::Shape("the compressive nonlinearity needs an exponent parameter before the HRF parameters".into())
         })?;
@@ -549,6 +667,24 @@ pub fn errfun_and_residual_with_reference(
     precision: Precision,
     reference: crate::arithmetic::ArithmeticReference,
 ) -> Result<(f64, Option<Vec<f64>>)> {
+    let nonlinearity = if css_nonlinearity { Nonlinearity::Compressive } else { Nonlinearity::None };
+    errfun_and_residual_with_nonlinearity(prf_function, apertures, xy, hrf, p, observed, observed_unit, downsampling, nonlinearity, precision, reference)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn errfun_and_residual_with_nonlinearity(
+    prf_function: &crate::expr::AnonymousFunction,
+    apertures: &Apertures,
+    xy: &[[f64; 2]],
+    hrf: &crate::hrf::ErrfunHrf,
+    p: &[f64],
+    observed: &[f64],
+    observed_unit: &[f64],
+    downsampling: usize,
+    nonlinearity: Nonlinearity,
+    precision: Precision,
+    reference: crate::arithmetic::ArithmeticReference,
+) -> Result<(f64, Option<Vec<f64>>)> {
     use crate::hrf::ErrfunHrf;
     use num_complex::Complex64;
     let n = p.len();
@@ -572,22 +708,22 @@ pub fn errfun_and_residual_with_reference(
         cols: 2,
         data: coordinates,
     };
-    let rfp = prf_function.evaluate(&[Value::column(p.to_vec()), xy_value])?;
-    if rfp.cols == 2 {
-        return Err(Error::NotImplemented("multi-condition predictions"));
-    }
-    if rfp.cols != 1 {
-        return Err(Error::Shape(format!(
-            "the pRF function returned a {} x {} profile",
-            rfp.rows, rfp.cols
-        )));
-    }
-    let mut yp = predict_timecourse(&rfp.data, apertures);
+    let mut yp = match predict_response(
+        prf_function,
+        apertures,
+        &xy_value,
+        p,
+        n - hrf_parameters,
+        nonlinearity == Nonlinearity::DivisiveNormalisation,
+    )? {
+        Some(yp) => yp,
+        None => return Ok((1.0, None)),
+    };
     let kernel = match hrf {
         ErrfunHrf::Fit { tr } => crate::hrf::doublegamma(*tr, &p[n - 5..]),
         ErrfunHrf::Kernel(kernel) => kernel.clone(),
     };
-    let (yp_conv, err) = if css_nonlinearity {
+    let (yp_conv, err) = if nonlinearity == Nonlinearity::Compressive {
         let exponent = *p.get(n - hrf_parameters - 1).ok_or_else(|| {
             Error::Shape("the compressive nonlinearity needs an exponent parameter before the HRF parameters".into())
         })?;
@@ -1011,5 +1147,86 @@ mod tests {
         let hrf = ErrfunHrf::Kernel(vec![1.0]);
         let error = errfun(&function, &apertures, &apertures.xy, &hrf, &[0.3, -0.2, 0.5], &[1.0, 2.0, 3.0], 1, false).unwrap_err();
         assert_eq!(error, Error::Expression("index 7 out of range for `P` with 3 elements".into()));
+    }
+
+    #[test]
+    fn divisive_normalisation_matches_literal_aqil_equation_and_blank_frames() {
+        let e = [0.0, 12.5, 45.0, 0.0, 82.0, 5.0];
+        let n = [0.0, 20.0, 60.0, 35.0, 90.0, 15.0];
+        for (a, b, c, d) in [
+            (1.0, 0.0, 1.0, 20.0),
+            (2.5, 4.0, 0.8, 12.0),
+            (0.4, 15.0, 3.2, 64.0),
+            (5.0, 0.2, 0.1, 200.0),
+        ] {
+            let delta = (b * c) / (a * d);
+            let norm_const = d / c;
+            let combined = divisive_normalisation(&e, &n, delta, norm_const).unwrap();
+            assert_eq!(combined[0], 0.0, "blank frame must be exact zero");
+            let scale = a / c;
+            for ((&et, &nt), &got) in e.iter().zip(&n).zip(&combined) {
+                let literal = (a * et + b) / (c * nt + d) - b / d;
+                let reconstructed = scale * got;
+                assert!((reconstructed - literal).abs() <= 1e-12 * literal.abs().max(1.0), "a={a} b={b} c={c} d={d}: {reconstructed} != {literal}");
+            }
+        }
+    }
+
+    #[test]
+    fn divisive_normalisation_guards_and_errfun_behaviour() {
+        let e = [0.0, 10.0, 25.0];
+        let n = [0.0, 15.0, 30.0];
+        assert_eq!(divisive_normalisation(&e, &n, 0.5, 0.0), None);
+        assert_eq!(divisive_normalisation(&e, &n, 0.5, -5.0), None);
+        assert_eq!(divisive_normalisation(&e, &n, f64::NAN, 10.0), None);
+        assert_eq!(divisive_normalisation(&e, &n, 0.5, f64::INFINITY), None);
+        assert_eq!(divisive_normalisation(&[0.0, 10.0], &[0.0, -5.0], 0.2, 5.0), None);
+        assert_eq!(divisive_normalisation(&[0.0, 10.0], &[0.0, -6.0], 0.2, 5.0), None);
+        // Non-finite E or N stays all-NaN (matching predict_timecourse).
+        let nan_out = divisive_normalisation(&[0.0, f64::NAN, 5.0], &n, 0.2, 10.0).unwrap();
+        assert!(nan_out.iter().all(|v| v.is_nan()));
+
+        // Through errfun_with_nonlinearity: guard failures return exact 1.0 (not NaN).
+        let dn_fn = AnonymousFunction::parse("@(P,ApWidth) prf_gaussian_rf_2sigma(P(1), P(2), P(3), P(4), ApWidth)").unwrap();
+        let aps = sweep(60);
+        let kernel = crate::hrf::spm_canonical(1.0);
+        let xy_val = {
+            let mut coords = Vec::with_capacity(2 * aps.xy.len());
+            coords.extend(aps.xy.iter().map(|q| q[0]));
+            coords.extend(aps.xy.iter().map(|q| q[1]));
+            Value { rows: aps.xy.len(), cols: 2, data: coords }
+        };
+        let truth = [0.2, -0.1, 0.5, 1.2, 0.4, 30.0];
+        let resp = predict_response(&dn_fn, &aps, &xy_val, &truth, 6, true).unwrap().unwrap();
+        let observed: Vec<f64> = crate::hrf::convolve(&resp, &kernel, 1).iter().map(|v| 2.0 * v - 0.5).collect();
+
+        let exact = errfun_with_nonlinearity(
+            &dn_fn, &aps, &aps.xy, &ErrfunHrf::Kernel(kernel.clone()), &truth, &observed, 1,
+            Nonlinearity::DivisiveNormalisation, Precision::Double, crate::css::Convention::Nonnegative,
+            crate::arithmetic::ArithmeticReference::Current,
+        ).unwrap();
+        assert!(exact.re.abs() <= 1e-12, "exact DN match should give ~0 loss, got {}", exact.re);
+
+        // NormConst <= 0 returns exact 1.0 (and (1.0, None) in residual path).
+        let mut bad = truth;
+        bad[5] = 0.0;
+        let guarded = errfun_with_nonlinearity(
+            &dn_fn, &aps, &aps.xy, &ErrfunHrf::Kernel(kernel.clone()), &bad, &observed, 1,
+            Nonlinearity::DivisiveNormalisation, Precision::Double, crate::css::Convention::Nonnegative,
+            crate::arithmetic::ArithmeticReference::Current,
+        ).unwrap();
+        assert_eq!(guarded.re, 1.0);
+        let obs_unit = centre_unit(&observed).unwrap();
+        let (res_loss, res_vec) = errfun_and_residual_with_nonlinearity(
+            &dn_fn, &aps, &aps.xy, &ErrfunHrf::Kernel(kernel), &bad, &observed, &obs_unit, 1,
+            Nonlinearity::DivisiveNormalisation, Precision::Double, crate::arithmetic::ArithmeticReference::Current,
+        ).unwrap();
+        assert_eq!(res_loss, 1.0);
+        assert!(res_vec.is_none());
+
+        // Single-column function under DN fails cleanly with Shape error.
+        let one_col = AnonymousFunction::parse("@(P,ApWidth) prf_gaussian_rf(P(1), P(2), P(3), ApWidth)").unwrap();
+        let err = predict_response(&one_col, &aps, &xy_val, &truth, 6, true).unwrap_err();
+        assert!(err.to_string().contains("2-column"), "{err}");
     }
 }

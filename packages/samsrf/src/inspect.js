@@ -29,15 +29,19 @@ function predictTimecourse(rfp, apertures) {
   return core.predictTimecourse(rfp, apertures);
 }
 
+function predictResponse(source, params, xy, apertures, divisiveNormalisation = false) {
+  return core.predictResponse(source, Float64Array.from(params), xy, apertures, Boolean(divisiveNormalisation)) ?? null;
+}
+
 function pearson(x, y) {
   return core.pearson(Float64Array.from(x), Float64Array.from(y));
 }
 
-function errfun({ prfFunction, apertures, xy, hrfSpec, params, observed, downsampling = 1, cssNonlinearity = false }) {
+function errfun({ prfFunction, apertures, xy, hrfSpec, params, observed, downsampling = 1, cssNonlinearity = false, divisiveNormalisation = false }) {
   const source = typeof prfFunction === 'string' ? prfFunction : prfFunction?.source;
   const fit = hrfSpec != null && !ArrayBuffer.isView(hrfSpec) && !Array.isArray(hrfSpec);
   const kernel = fit ? undefined : Float64Array.from(hrfSpec);
-  return core.errfun(source, apertures, xy, kernel, fit ? hrfSpec.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity);
+  return core.errfun(source, apertures, xy, kernel, fit ? hrfSpec.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity, Boolean(divisiveNormalisation));
 }
 
 function subjectHrfKernel(model, fP) {
@@ -112,6 +116,7 @@ export function rowUnit(analysis, rowName) {
   if (lower === 'vx') return 'vertex';
   if (lower === 'beta' || lower === 'baseline') return 'signal';
   if (lower === 'exponent') return 'exponent';
+  if (lower === 'normconst') return 'percent-overlap';
   if (lower === 'rlat' || lower === 'ulat' || lower === 'rdisp' || lower === 'udisp' || lower === 'amprat') return 'hrf';
   return `custom:${lower}`;
 }
@@ -690,8 +695,27 @@ export function createInspector(initialSpec, merged, meta = {}) {
       xy = extended;
     }
 
-    const rfp = prfProfileXy(parsed.prfFunction.source, rfParams, xy);
-    const rawResponse = predictTimecourse(rfp, ap);
+    const isDn = Boolean(parsed.divisiveNormalisation);
+    let rawResponse;
+    if (isDn) {
+      rawResponse = predictResponse(parsed.prfFunction.source, rfParams, xy, ap, true);
+      if (!rawResponse) {
+        return {
+          analysis: 'prf',
+          vertex,
+          times,
+          observed,
+          predicted: null,
+          savedR2,
+          traceR2: null,
+          parity: 'unfitted',
+          note: 'Divisive normalisation parameters are outside the valid domain (NormConst ≤ 0 or denominator ≤ 0) at this vertex.',
+        };
+      }
+    } else {
+      const rfp = prfProfileXy(parsed.prfFunction.source, rfParams, xy);
+      rawResponse = predictTimecourse(rfp, ap);
+    }
 
     // Match exes/samsrf/core/src/fit_prf.rs:313-317: SamSrf-convention CSS computes post-fit
     // Beta/Baseline with the final fitted parameter (AmpRat when HRF is fitted, else Exponent).
@@ -806,6 +830,7 @@ export function createInspector(initialSpec, merged, meta = {}) {
           observed,
           downsampling: downsample,
           cssNonlinearity: isCss,
+          divisiveNormalisation: isDn,
         });
         if (Number.isFinite(loss)) exactR2 = 1 - loss;
       } catch {
@@ -1210,15 +1235,50 @@ export function createInspector(initialSpec, merged, meta = {}) {
         const peakRadius = Number.isFinite(x0) && Number.isFinite(y0) ? Math.max(Math.abs(x0), Math.abs(y0)) : 0;
         const extent = peakRadius > baseExtent ? Math.ceil(peakRadius * 1.1) : baseExtent;
         const gridXy = buildSquareGridXy(PROFILE_GRID_SIDE, extent);
-        const grid = prfProfileXy(parsed.prfFunction.source, rfParams, gridXy);
-        return {
-          kind: '2d-prf',
-          grid,
-          side: PROFILE_GRID_SIDE,
-          extent,
-          peak: Number.isFinite(x0) && Number.isFinite(y0) ? { x: x0, y: y0 } : null,
-          note: `Fitted 2D pRF profile (±${extent}°).`,
-        };
+        const raw = prfProfileXy(parsed.prfFunction.source, rfParams, gridXy);
+        if (parsed.divisiveNormalisation) {
+          const pixels = PROFILE_GRID_SIDE * PROFILE_GRID_SIDE;
+          if (raw.length === pixels * 2 && rfParams.length >= 3) {
+            const g1 = raw.subarray(0, pixels);
+            const g2 = raw.subarray(pixels, pixels * 2);
+            let sum1 = 0;
+            let sum2 = 0;
+            for (let i = 0; i < pixels; i += 1) {
+              sum1 += Math.abs(g1[i]);
+              sum2 += Math.abs(g2[i]);
+            }
+            const delta = rfParams[rfParams.length - 2];
+            const normConst = rfParams[rfParams.length - 1];
+            const grid = new Float64Array(pixels);
+            for (let i = 0; i < pixels; i += 1) {
+              const t1 = sum1 > 0 ? g1[i] / sum1 : 0;
+              const t2 = sum2 > 0 ? g2[i] / sum2 : 0;
+              grid[i] = t1 - delta * t2;
+            }
+            const ncText = Number.isFinite(normConst) ? `${Number(normConst.toPrecision(3))}%` : '—';
+            return {
+              kind: '2d-prf',
+              grid,
+              side: PROFILE_GRID_SIDE,
+              extent,
+              peak: Number.isFinite(x0) && Number.isFinite(y0) ? { x: x0, y: y0 } : null,
+              note: `Linear-regime 2D DN profile (±${extent}°; NormConst = ${ncText} overlap).`,
+            };
+          }
+          return {
+            kind: 'unavailable',
+            note: 'Divisive normalisation 2D profile requires a 2-column [activation, normalisation] profile.',
+          };
+        } else {
+          return {
+            kind: '2d-prf',
+            grid: raw,
+            side: PROFILE_GRID_SIDE,
+            extent,
+            peak: Number.isFinite(x0) && Number.isFinite(y0) ? { x: x0, y: y0 } : null,
+            note: `Fitted 2D pRF profile (±${extent}°).`,
+          };
+        }
       }
     }
 

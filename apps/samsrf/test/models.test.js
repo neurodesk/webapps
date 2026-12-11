@@ -32,7 +32,7 @@ test("every preset belongs to one analysis and the forward models have a grid pe
     assert.equal(model.Scaled_Param.length, model.Param_Names.length, preset.id);
     if (preset.hookeJeeves) assert.equal(preset.hookeJeeves.length, model.Param_Names.length, preset.id);
   }
-  assert.equal(Object.keys(PRESETS).length, 12);
+  assert.equal(Object.keys(PRESETS).length, 13);
 });
 
 test("connective field models name the seed and template files", () => {
@@ -361,4 +361,39 @@ test("Hooke-Jeeves accepts base (N) or full (N + E) step vectors for CSS and con
   const hjCss = applyMatlabFitSettings({ ...cssHrf, Hooke_Jeeves_Steps: [0.01, 0.01, 0.01] }, "prf");
   assert.equal(hjCss.error, null);
   assert.ok(hjCss.notes.some((n) => /web extension/i.test(n)));
+});
+
+test("divisive normalisation preset, parseModel refusals, and MATLAB settings note", () => {
+  const dn = buildModel("divnorm", { scalingFactor: 9.5, tr: 1 });
+  assert.equal(dn.Name, "pRF_DivNorm");
+  assert.equal(dn.Divisive_Normalisation, true);
+  assert.equal(dn.Prf_Function, "@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)");
+  assert.deepEqual(dn.Param_Names, ["x0", "y0", "Centre", "Surround", "Delta", "NormConst"]);
+  assert.deepEqual(dn.Scaled_Param, [1, 1, 1, 1, 0, 0]);
+  assert.deepEqual(dn.Only_Positive, [0, 0, 1, 1, 0, 1]);
+  assert.equal(dn.Hrf, 0);
+  assert.deepEqual(dn.Param5, [0, 0.5]);
+  assert.deepEqual(dn.Param6, [10, 100, 1000]);
+  const totalGrid = [1, 2, 3, 4, 5, 6].reduce((acc, idx) => acc * dn[`Param${idx}`].length, 1);
+  assert.equal(totalGrid, 28800);
+  assert.deepEqual(setFineFit(dn, "hooke-jeeves", PRESETS.divnorm).Hooke_Jeeves_Steps, [0.01, 0.01, 0.01, 0.01, 0.02, 10]);
+  assert.deepEqual(parseModel(JSON.stringify(dn), "prf"), dn);
+
+  // Refusals mirror Rust model.rs 1:1.
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Divisive_Normalisation: null }), "prf"), /Divisive_Normalisation/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Aperture_Mean_Response: null }), "prf"), /Aperture_Mean_Response/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Compressive_Nonlinearity: true }), "prf"), /Compressive_Nonlinearity/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Aperture_Mean_Response: true }), "prf"), /Aperture_Mean_Response/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Param_Names: ["Delta", "NormConst"], Scaled_Param: [0, 0], Only_Positive: [0, 1] }), "prf"), /at least 3/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Scaled_Param: [1, 1, 1, 1, 1, 0] }), "prf"), /Scaled_Param/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Scaled_Param: [1, 1, 1, 1, 0, 1] }), "prf"), /Scaled_Param/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, -1, 1] }), "prf"), /Delta.*Only_Positive/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, 0, 0] }), "prf"), /Only_Positive/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, 0, -1] }), "prf"), /Only_Positive/);
+
+  // applyMatlabFitSettings allows single precision on DN and notes no MATLAB reference.
+  const matlabDn = applyMatlabFitSettings(dn, "prf");
+  assert.equal(matlabDn.error, null);
+  assert.equal(matlabDn.model.Data_Precision, "single");
+  assert.ok(matlabDn.notes.some((n) => /no MATLAB reference/i.test(n)));
 });
