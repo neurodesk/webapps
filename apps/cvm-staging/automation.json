@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 2,
+  "app": "cvm-staging",
+  "title": "CVM Staging",
+  "description": "Interactive C2–C4 cervical vertebral maturation (CVM) staging using Baccetti, Franchi & McNamara (2005) CS1–CS6 criteria and Mito, Sato & Mitani (2002) female cervical vertebral bone age regression with calibrated spatial provenance.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute CVM stage",
+      "description": "Compute facing- and head-tilt-invariant C2–C4 inferior border concavities, C3/C4 vertebral body shape ratios, Baccetti (2005) CS1–CS6 stage with transparent rule trace, and Mito et al. (2002) female CVBA regression.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "One 2D lateral cephalogram radiograph showing cervical vertebrae C2–C4 in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "patientSex": {
+          "type": "string",
+          "enum": [
+            "unspecified",
+            "female",
+            "male"
+          ],
+          "default": "unspecified",
+          "description": "Patient biological sex for Mito et al. (2002) CVBA applicability warning (derived in Japanese girls; not calibrated for males)."
+        },
+        "clinicianStage": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "CS1",
+            "CS2",
+            "CS3",
+            "CS4",
+            "CS5",
+            "CS6"
+          ],
+          "default": "auto",
+          "description": "Optional clinician visual confirmation override recorded alongside the rule-based Baccetti stage."
+        },
+        "concavityThresholdMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5,
+          "default": 1,
+          "description": "Quantitative inferior border concavity threshold in millimetres when calibrated (default 1.0 mm)."
+        },
+        "concavityThresholdPct": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 8,
+          "description": "Quantitative inferior border concavity threshold as percent of inferior chord width when uncalibrated (default 8.0%)."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Optional manual spatial calibration override in pixels per millimetre (0 keeps uncalibrated px mode or preserves DICOM pixel spacing)."
+        },
+        "knownMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Optional known physical length in millimetres between rulerP1 and rulerP2."
+        },
+        "rulerP1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler start point."
+        },
+        "rulerP2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler end point."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object overriding C2–C4 landmark coordinates by ID (C2p, C2m, C2a, C3up, C3ua, C3lp, C3m, C3la, C4up, C4ua, C4lp, C4m, C4la)."
+        }
+      },
+      "artifacts": {
+        "tracing": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

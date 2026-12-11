@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 2,
+  "app": "ceph-superimpose",
+  "title": "Ceph Superimpose",
+  "description": "Longitudinal T1/T2 lateral cephalogram superimposition (Björk & Skieller anterior cranial-base Kabsch, Steiner S–N at Sella, maxillary and mandibular regional fits) with Pancherz (1982) sagittal occlusal analysis and angular growth deltas.",
+  "defaultOperation": "superimpose",
+  "operations": {
+    "superimpose": {
+      "title": "Superimpose T1 and T2 cephalograms",
+      "description": "Register follow-up T2 onto baseline T1 using 2D rigid Kabsch/Procrustes or regional anatomical alignment with independent T1/T2 physical calibration, then compute Pancherz (1982) sagittal occlusal skeletal vs dental decomposition, angular deltas, landmark displacement vectors, and composite overlay PNG.",
+      "mode": "batch",
+      "inputs": {
+        "baseline": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "Baseline (T1) 2D lateral cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "followup": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "Follow-up (T2) 2D lateral cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "cranial-base-kabsch",
+            "sn-at-sella",
+            "maxillary-regional",
+            "mandibular-regional"
+          ],
+          "default": "cranial-base-kabsch",
+          "description": "Rigid 2D cephalometric registration method."
+        },
+        "pxPerMmT1": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Baseline T1 spatial calibration in pixels per millimetre (0 uses DICOM spacing if available or stays uncalibrated in px)."
+        },
+        "pxPerMmT2": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Follow-up T2 spatial calibration in pixels per millimetre (0 uses DICOM spacing if available or stays uncalibrated in px)."
+        },
+        "landmarksT1Json": {
+          "type": "string",
+          "description": "Optional JSON object overriding T1 landmark coordinates by ID (S, N, Se, AW, Po, Or, ANS, PNS, A, B, Pg, Me, Go, U1, U1a, L1, L1a, U6, L6)."
+        },
+        "landmarksT2Json": {
+          "type": "string",
+          "description": "Optional JSON object overriding T2 landmark coordinates by ID (S, N, Se, AW, Po, Or, ANS, PNS, A, B, Pg, Me, Go, U1, U1a, L1, L1a, U6, L6)."
+        }
+      },
+      "artifacts": {
+        "overlay": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "pancherz": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

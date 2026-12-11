@@ -472,3 +472,131 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   const hash = await sha256Hex(new Uint8Array([1, 2, 3]));
   assert.equal(hash.length, 64);
 });
+
+test('Siddon DRR ray integral, Frankfort reorientation, perspective magnification, and half-skull isolation', async () => {
+  const {
+    buildEulerRotation3,
+    castSiddonRay,
+    computeFrankfortReorientation,
+    synthesizeCbctCephalogram,
+  } = await import('../src/drr.js');
+  const { decodeNiftiVolume, encodeNiftiVolume } = await import('../src/volume3d.js');
+  const {
+    buildSkullCbctPhantomData,
+    generatePaCephPhantom,
+    generateSerialCephPairPhantom,
+    generateCvmCephPhantom,
+    generateSoftProfilePhantom,
+    generatePediatricOpgPhantom,
+  } = await import('../src/phantomsWave3.js');
+
+  // 1. Exact Siddon ray integral through a uniform 10x10x10 cube of 2 mm voxels at 0 HU (mu = 1.0)
+  const cubeData = new Float32Array(10 * 10 * 10).fill(0);
+  const cubeNii = encodeNiftiVolume({
+    data: cubeData,
+    dims: [10, 10, 10],
+    spacing: [2, 2, 2],
+    affine: [2, 0, 0, -10, 0, 2, 0, -10, 0, 0, 2, -10, 0, 0, 0, 1],
+  });
+  const cubeVol = await decodeNiftiVolume(cubeNii);
+  // Ray along X passes through all 10 voxels -> exact length 20.0 mm * mu(1.0) = 20.0
+  const axialIntegral = castSiddonRay(cubeVol, [-30, 0, 0], [30, 0, 0]);
+  assert.ok(Math.abs(axialIntegral - 20.0) < 1e-4, `expected 20.0, got ${axialIntegral}`);
+  // Diagonal ray through center of cube along (1,1,0)/sqrt(2) -> exact length 20*sqrt(2)
+  const diagIntegral = castSiddonRay(cubeVol, [-30, -30, 0], [30, 30, 0]);
+  assert.ok(Math.abs(diagIntegral - 20 * Math.SQRT2) < 1e-3, `expected ${20 * Math.SQRT2}, got ${diagIntegral}`);
+
+  // 2. Frankfort Horizontal reorientation recovers known tilted head angles
+  const rTilt = buildEulerRotation3(6, -8, 4);
+  // Tilted landmarks: applying inverse rotation should level them back to Z = 8
+  const rInv = [
+    rTilt[0], rTilt[3], rTilt[6],
+    rTilt[1], rTilt[4], rTilt[7],
+    rTilt[2], rTilt[5], rTilt[8],
+  ];
+  const unrot = (p) => [
+    rInv[0] * p[0] + rInv[1] * p[1] + rInv[2] * p[2],
+    rInv[3] * p[0] + rInv[4] * p[1] + rInv[5] * p[2],
+    rInv[6] * p[0] + rInv[7] * p[1] + rInv[8] * p[2],
+  ];
+  const poR = unrot([52, -18, 8]);
+  const poL = unrot([-52, -18, 8]);
+  const orR = unrot([26, 52, 8]);
+  const orL = unrot([-26, 52, 8]);
+  const fh = computeFrankfortReorientation({
+    porionRight: poR,
+    porionLeft: poL,
+    orbitaleRight: orR,
+    orbitaleLeft: orL,
+  });
+  const rRec = buildEulerRotation3(fh.yawDeg, fh.pitchDeg, fh.rollDeg);
+  const applyRec = (p) => [
+    rRec[0] * p[0] + rRec[1] * p[1] + rRec[2] * p[2],
+    rRec[3] * p[0] + rRec[4] * p[1] + rRec[5] * p[2],
+    rRec[6] * p[0] + rRec[7] * p[1] + rRec[8] * p[2],
+  ];
+  const poR2 = applyRec(poR);
+  const poL2 = applyRec(poL);
+  const orR2 = applyRec(orR);
+  assert.ok(Math.abs(poR2[1] - poL2[1]) < 1e-2, 'inter-porion aligned to X');
+  assert.ok(Math.abs(poR2[2] - poL2[2]) < 1e-2, 'inter-porion leveled in Z');
+  assert.ok(Math.abs(orR2[2] - poR2[2]) < 1e-2, 'FH leveled in Z');
+
+  // 3. Perspective vs orthogonal DRR + half-skull right vs left isolation on skull phantom
+  const skullBuilt = buildSkullCbctPhantomData();
+  const skullNii = encodeNiftiVolume({
+    data: skullBuilt.data,
+    dims: skullBuilt.dims,
+    spacing: skullBuilt.spacing,
+    affine: skullBuilt.affine,
+  });
+  const skullVol = await decodeNiftiVolume(skullNii);
+
+  const persp = synthesizeCbctCephalogram(skullVol, {
+    view: 'lateral-right',
+    geometry: 'perspective',
+    sourceToMidplaneMm: 1524,
+    midplaneToDetectorMm: 152,
+    detectorMmPerPx: 1.5,
+  });
+  assert.ok(Math.abs(persp.magnificationFactor - (1524 + 152) / 1524) < 1e-5);
+  assert.ok(persp.pngBytes.length > 500);
+
+  const ortho = synthesizeCbctCephalogram(skullVol, {
+    view: 'lateral-right',
+    geometry: 'orthogonal',
+    detectorMmPerPx: 1.5,
+  });
+  assert.equal(ortho.magnificationFactor, 1);
+
+  const halfRight = synthesizeCbctCephalogram(skullVol, {
+    view: 'half-right',
+    geometry: 'orthogonal',
+    detectorMmPerPx: 1.8,
+  });
+  const halfLeft = synthesizeCbctCephalogram(skullVol, {
+    view: 'half-left',
+    geometry: 'orthogonal',
+    detectorMmPerPx: 1.8,
+  });
+  let sumR = 0;
+  let sumL = 0;
+  for (let i = 0; i < halfRight.rawIntegral.length; i++) {
+    sumR += halfRight.rawIntegral[i];
+    sumL += halfLeft.rawIntegral[i];
+  }
+  // Right half contains the high-density +2200 HU marker bead -> noticeably higher integrated attenuation
+  assert.ok(sumR > sumL + 50, `expected half-right (${sumR}) > half-left (${sumL})`);
+
+  // 4. All 2D Wave 3 phantoms generate deterministic valid PNGs
+  const pa = generatePaCephPhantom();
+  const pair = generateSerialCephPairPhantom();
+  const cvm = generateCvmCephPhantom();
+  const soft = generateSoftProfilePhantom();
+  const opg = generatePediatricOpgPhantom();
+  for (const bytes of [pa.pngBytes, pair.t1.pngBytes, pair.t2.pngBytes, cvm.pngBytes, soft.pngBytes, opg.pngBytes]) {
+    assert.equal(bytes[0], 0x89);
+    assert.equal(bytes[1], 0x50);
+    assert.ok(bytes.length > 2000);
+  }
+});

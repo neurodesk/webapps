@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Soft Profile — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input profile image</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose lateral cephalogram or profile photo" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a lateral cephalogram or profile photo (DICOM, PNG, JPEG)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Soft-tissue tracing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="activeLandmark">Active landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About soft-tissue landmarks">i<span class="nd-info-tooltip">Select any of the 12 soft-tissue or 4 optional skeletal landmarks, click the image to place it, drag markers with the magnification loupe, or nudge with arrow keys (Shift for 5 px).</span></span>
+            </label>
+            <select id="activeLandmark"></select>
+          </div>
+
+          <label class="nd-check">
+            <input id="omitSkeletal" type="checkbox" />
+            Omit skeletal points (photo mode)
+          </label>
+
+          <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset landmarks</button>
+
+          <details class="nd-sidebar-section" id="overlaySettings">
+            <summary class="nd-section-title">Reference planes</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="showContour" type="checkbox" checked /> Soft-tissue contour</label>
+              <label class="nd-check"><input id="showELine" type="checkbox" checked /> Ricketts E-line (Pn–Pg')</label>
+              <label class="nd-check"><input id="showSLine" type="checkbox" checked /> Steiner S-line (S_mid–Pg')</label>
+              <label class="nd-check"><input id="showHLine" type="checkbox" checked /> Holdaway H-line &amp; N'–Pg'</label>
+              <label class="nd-check"><input id="showZLine" type="checkbox" checked /> Merrifield Z-line &amp; FH</label>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Calibration &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="pixelsPerMm">Scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About spatial scale calibration">i<span class="nd-info-tooltip">Manual calibration in pixels per millimetre. Set to 0 to use DICOM pixel spacing when present, or keep uncalibrated linear distances in pixels with mm norms suppressed.</span></span>
+                </label>
+                <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+              </div>
+
+              <div class="nd-field">
+                <label for="knownMm">Ruler length <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About 2-point ruler calibration">i<span class="nd-info-tooltip">Known physical length in millimetres of a scale bar on the image. Click Place 2-point ruler, then click both ends of the bar.</span></span>
+                </label>
+                <input id="knownMm" type="number" min="1" max="500" step="any" value="50" inputmode="decimal" />
+              </div>
+
+              <div class="nd-row">
+                <button id="placeRulerBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Place 2-point ruler</button>
+                <button id="clearRulerBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear ruler</button>
+              </div>
+
+              <label class="nd-check">
+                <input id="invertRadiograph" type="checkbox" />
+                Invert image polarity
+              </label>
+
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute analysis</button>
+          <p class="nd-hint">Click or drag landmarks; arrow keys nudge.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="profile-canvas" tabindex="0" aria-label="Soft-tissue profile tracing viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a lateral profile image anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Soft-tissue profile report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Soft Profile provides interactive lateral soft-tissue facial profile tracing and deterministic orthodontic soft-tissue analysis in a browser Web Worker. Twelve soft-tissue landmarks (G', N', Pn, Cm, Sn, A', Ls, Stms, Li, B', Pg', Me') and four optional skeletal reference landmarks (Po, Or, N, B) can be placed, dragged with a magnification loupe, and nudged with arrow keys.</p>
+      <p><strong>Implemented soft-tissue analyses.</strong> Ricketts (1968) E-line (Pn–Pg'): upper lip (Ls, adult norm −4.0 ± 2.0 mm) and lower lip (Li, −2.0 ± 2.0 mm). Steiner (1960) S-line (midpoint of Sn–Pn to Pg'): upper and lower lip distances (ideal 0.0 ± 2.0 mm). Holdaway (1983): H-line (Ls–Pg'), H-angle between N'–Pg' and Ls–Pg' (ideal 10°, range 7°–15°), lower lip to H-line, superior sulcus depth (A', 5.0 ± 2.0 mm), inferior sulcus depth (B', 5.0 ± 2.0 mm), and soft-tissue facial angle (FH to N'–Pg', 91 ± 7°). Merrifield (1966): Profile Line from Pg' tangent to the more protrusive lip (Ls or Li) and Z-angle with Frankfort Horizontal (adult 80 ± 5°). Facial profile angles and vertical proportions: nasolabial angle (Cm–Sn–Ls, 100 ± 10°), mentolabial angle (Li–B'–Pg', 125 ± 15°), soft-tissue facial convexity (inner angle G'–Sn–Pg', 168 ± 4°), middle-to-lower facial height ratio (G'–Sn / Sn–Me'), and upper-to-lower-third ratio of the lower face (Sn–Stms / Stms–Me').</p>
+      <p><strong>Orientation and calibration provenance.</strong> Facing direction (right or left) is detected automatically so signed lip distances are positive anteriorly and invariant under horizontal mirroring. Omitting skeletal landmarks (Po, Or) skips Frankfort-dependent angles gracefully for pure profile photographs. Uncompressed DICOM files read PixelSpacing/ImagerPixelSpacing; PNG and JPEG images remain in pixels with millimetre norms suppressed unless calibrated via the 2-point ruler or manual px/mm scale.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>Lateral cephalograms and profile photographs are decoded, traced, and analyzed locally in your browser inside a Web Worker and are never uploaded to any server. Only the optional synthetic soft-tissue profile phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

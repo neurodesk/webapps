@@ -9,3 +9,5 @@ export * from './phantoms.js';
 export * from './volume3d.js';
 export * from './mprViewer.js';
 export * from './phantoms3d.js';
+export * from './drr.js';
+export * from './phantomsWave3.js';

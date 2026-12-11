@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dental Age — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input radiograph</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose panoramic radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a panoramic radiograph (DICOM, PNG, JPEG)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Dental age staging</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="sex">Sex</label>
+              <select id="sex">
+                <option value="male" selected>Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="chronologicalAge">Chrono age <small>y</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About chronological age">i<span class="nd-info-tooltip">Optional known chronological age in years. When entered, computes Dental Age minus Chronological Age residuals for both Willems (2001) and Cameriere (2006).</span></span>
+              </label>
+              <input id="chronologicalAge" type="number" min="0" max="30" step="0.1" placeholder="Optional" inputmode="decimal" />
+            </div>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="activeTooth">Active tooth
+                <span class="nd-info-icon" tabindex="0" aria-label="About interactive tooth calipers">i<span class="nd-info-tooltip">Select one of the 7 left mandibular permanent teeth (FDI 31–37; substitute contralateral right 41–47 if absent). Click the OPG to place crown tip, apex center, and open-apex edges, drag pins with loupe, or edit L and A directly in the table.</span></span>
+              </label>
+              <select id="activeTooth">
+                <option value="31" selected>31 — Central incisor</option>
+                <option value="32">32 — Lateral incisor</option>
+                <option value="33">33 — Canine</option>
+                <option value="34">34 — First premolar</option>
+                <option value="35">35 — Second premolar</option>
+                <option value="36">36 — First molar</option>
+                <option value="37">37 — Second molar</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="caliperStep">Caliper point
+                <span class="nd-info-icon" tabindex="0" aria-label="About open-apex calipers">i<span class="nd-info-tooltip">Measure tooth length L from crown tip to apex center and open-apex width A across inner root walls (for 2-rooted molars 36 and 37, enter sum of mesial and distal open-apex widths). Normalized ratio x = A/L is scale-invariant.</span></span>
+              </label>
+              <select id="caliperStep">
+                <option value="CROWN" selected>Crown tip (L start)</option>
+                <option value="APEX">Apex center (L end)</option>
+                <option value="A1">Apex edge 1 (A start)</option>
+                <option value="A2">Apex edge 2 (A end)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="nd-table-scroll">
+            <table class="da-staging-table" aria-label="Left mandibular teeth 31 to 37 staging and open-apex measurements">
+              <thead>
+                <tr>
+                  <th scope="col">FDI</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Closed</th>
+                  <th scope="col">L (px)</th>
+                  <th scope="col">A (px)</th>
+                </tr>
+              </thead>
+              <tbody id="teethTableBody"></tbody>
+            </table>
+          </div>
+
+          <button id="resetCalipersBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset calipers</button>
+
+          <details class="nd-sidebar-section" id="thirdMolarSection">
+            <summary class="nd-section-title">Third molar (Mincer 1993)</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="thirdMolarStage">Stage
+                    <span class="nd-info-icon" tabindex="0" aria-label="About Mincer third molar table">i<span class="nd-info-tooltip">Optional third-molar Demirjian stage (D–H) evaluated against Mincer et al. (1993) Table 2 (American White cohort, upper sample age cutoff 24.9 y). P(age &gt;= 18) is a Gaussian approximation; population variation and open-ended Stage H caveats apply.</span></span>
+                  </label>
+                  <select id="thirdMolarStage">
+                    <option value="none" selected>None</option>
+                    <option value="D">Stage D</option>
+                    <option value="E">Stage E</option>
+                    <option value="F">Stage F</option>
+                    <option value="G">Stage G</option>
+                    <option value="H">Stage H (terminal)</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="thirdMolarJaw">Jaw</label>
+                  <select id="thirdMolarJaw">
+                    <option value="mandible" selected>Mandible (38/48)</option>
+                    <option value="maxilla">Maxilla (18/28)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="displaySection">
+            <summary class="nd-section-title">Display &amp; windowing</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="windowCenter">Brightness <small>level</small></label>
+                <input id="windowCenter" type="range" min="0" max="1" step="0.02" value="0.5" />
+              </div>
+              <div class="nd-field">
+                <label for="windowWidth">Contrast <small>window</small></label>
+                <input id="windowWidth" type="range" min="0.1" max="2" step="0.05" value="1" />
+              </div>
+              <label class="nd-check">
+                <input id="invertGray" type="checkbox" />
+                Invert grayscale
+              </label>
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset view</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Estimate dental age</button>
+          <p class="nd-hint">Patient Left = Image Right. Click or drag pins; research use only.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="dental-age-canvas" tabindex="0" aria-label="Panoramic dental age radiograph viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a panoramic radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Dental age estimation report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Dental Age estimates pediatric and late-adolescent dental maturation age from panoramic radiographs (OPG) entirely in your browser using Demirjian (1973) eight-stage criteria, Willems (2001) sex-specific direct age tables, Cameriere (2006) scale-invariant open-apex linear regression, and Mincer (1993) third-molar reference tables.</p>
+      <p><strong>Methods &amp; reference tables.</strong> Seven left mandibular permanent teeth (FDI 31–37; substitute homologous right-side tooth 41–47 if a left tooth is missing) are staged A–H per Demirjian et al. (1973) and summed directly from Willems et al. (2001) sex-specific tables (maturity ceiling &gt;= 16.03 y male / &gt;= 15.79 y female when all 7 teeth reach Stage H). For Cameriere et al. (2006), tooth length L and open-apex inner width A (mesial + distal sum for two-rooted molars 36 and 37; 0 if closed) produce dimensionless scale-invariant ratios x_i = A_i / L_i suitable for uncalibrated OPGs, entering Age = 8.971 + 0.375·g + 1.631·x5 + 0.674·N0 − 1.034·s − 0.176·s·N0 (saturating at ~13.7–14.1 y when N0 = 7). Optional third-molar stages (D–H) use Mincer et al. (1993) Table 2 (American White cohort, upper age cutoff 24.9 y) with Gaussian P(age &gt;= 18) approximation and explicit population-variation and terminal Stage H caveats.</p>
+      <p><strong>Synthetic example.</strong> The bundled pinned example is a deterministic synthetic pediatric mixed-dentition OPG phantom (~9.5 y male) for reproducible verification; reference stages and calipers are auto-applied only when both filename and SHA-256 match.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>Panoramic radiographs are decoded, measured, and analyzed locally in your browser and are never uploaded to any server. Only the optional synthetic pediatric OPG phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

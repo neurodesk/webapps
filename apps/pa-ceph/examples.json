@@ -1,0 +1,23 @@
+[
+  {
+    "id": "synthetic-pa-ceph",
+    "label": "Synthetic PA frontal cephalogram phantom (50 mm ruler)",
+    "description": "Synthetic posteroanterior (PA) frontal cephalogram phantom (640×720 px, 4.0 px/mm) with a 50 mm calibration bar and deliberate mandibular asymmetry (Menton +4.0 mm toward Patient Left, ~2.96° occlusal cant). Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, head-roll projection distortion, or anatomical variability.",
+    "expectedResult": "Loads the synthetic PA cephalogram with verified reference landmarks and 4.0 px/mm scale, then computes Grummons paired triangles, horizontal plane cants, midline deviations (+4.0 mm Menton), and Ricketts frontal transverse widths with downloadable tracing PNG, JSON report, and CSV.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-pa-ceph.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pa-ceph.png",
+        "sha256": "beac005fb7822c5f5513968dc0cda698e6a6ac3057cbc2b04adaed5f6aeb7691",
+        "bytes": 420311
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "msrMode": "grummons-z-perp",
+        "viewerLeftIsPatientRight": true
+      }
+    }
+  }
+]

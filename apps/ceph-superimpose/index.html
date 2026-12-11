@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ceph Superimpose — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input radiographs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+
+          <label class="nd-file" id="t1DropZone">
+            <input id="t1Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose Baseline T1 lateral cephalogram" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Baseline T1 (DICOM, PNG, or JPEG)</span>
+          </label>
+          <p id="t1FileInfo" class="nd-file-info" hidden></p>
+
+          <label class="nd-file" id="t2DropZone">
+            <input id="t2Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose Follow-up T2 lateral cephalogram" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Follow-up T2 (DICOM, PNG, or JPEG)</span>
+          </label>
+          <p id="t2FileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Superimposition</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="method">Registration method
+              <span class="nd-info-icon" tabindex="0" aria-label="About registration methods">i<span class="nd-info-tooltip">Anterior cranial base Kabsch (Björk &amp; Skieller 1983) performs an exact 2D proper rigid fit (det(R) = +1) on S, N, Se, AW. Steiner S–N aligns Sella and S–N. Maxillary (ANS–PNS) and Mandibular (Pg–Me–Go) fit regional stable structures.</span></span>
+            </label>
+            <select id="method">
+              <option value="cranial-base-kabsch" selected>Anterior cranial base (Björk Kabsch)</option>
+              <option value="sn-at-sella">S–N at Sella (Steiner)</option>
+              <option value="maxillary-regional">Maxillary regional (ANS–PNS)</option>
+              <option value="mandibular-regional">Mandibular regional (Pg–Me–Go)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeTimepoint">Edit timepoint
+              <span class="nd-info-icon" tabindex="0" aria-label="About editing landmarks">i<span class="nd-info-tooltip">Choose whether pointer clicks, drags, and keyboard arrow keys edit Baseline T1 or Follow-up T2 landmarks on the canvas.</span></span>
+            </label>
+            <select id="activeTimepoint">
+              <option value="t1" selected>Baseline T1 (cyan)</option>
+              <option value="t2">Follow-up T2 (amber)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeLandmark">Active landmark</label>
+            <select id="activeLandmark"></select>
+          </div>
+
+          <div class="nd-row">
+            <button id="flickerBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Flicker: T1</button>
+            <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset landmarks</button>
+          </div>
+
+          <div class="nd-field">
+            <label for="blendOpacity">Blend opacity <small id="blendOpacityValue">50%</small></label>
+            <input id="blendOpacity" type="range" min="0" max="100" step="1" value="50" />
+          </div>
+
+          <div class="nd-field">
+            <label for="wipePosition">Split wipe <small id="wipePositionValue">50%</small></label>
+            <input id="wipePosition" type="range" min="0" max="100" step="1" value="50" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Calibration &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="pxPerMmT1">T1 scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About T1 scale">i<span class="nd-info-tooltip">Baseline T1 calibration in pixels per millimetre. Independent T1 and T2 scales apply isotropic physical scaling (pxPerMmT1 / pxPerMmT2) before rigid alignment without shear.</span></span>
+                </label>
+                <input id="pxPerMmT1" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+              </div>
+
+              <div class="nd-field">
+                <label for="pxPerMmT2">T2 scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About T2 scale">i<span class="nd-info-tooltip">Follow-up T2 calibration in pixels per millimetre. Leave both at 0 to keep linear outputs in uncalibrated pixels without fabricating millimetres.</span></span>
+                </label>
+                <input id="pxPerMmT2" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+              </div>
+
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute superimposition</button>
+          <p class="nd-hint">Click or drag landmarks; arrow keys nudge active point.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="ceph-superimpose-canvas" tabindex="0" aria-label="Longitudinal cephalogram superimposition viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop Baseline T1 and Follow-up T2 cephalograms, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Cephalometric superimposition report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Ceph Superimpose performs longitudinal T1/T2 lateral cephalogram superimposition, growth vector mapping, and sagittal occlusal (SO) skeletal-versus-dental decomposition locally in your browser.</p>
+      <p><strong>Registration methods.</strong> Anterior cranial-base Kabsch/Procrustes (Björk &amp; Skieller 1983) computes the exact 2D proper rigid transform (rotation θ, translation tx/ty, det(R) = +1 with reflection disallowed) over S, N, Se, and AW with RMS registration residual. Classic Steiner (1953) S–N registration aligns Sella and rotates S–N. Maxillary regional (ANS–PNS) and mandibular regional (Pg–Me–Go) fits isolate local dentoalveolar changes.</p>
+      <p><strong>Pancherz (1982) SO analysis &amp; angular deltas.</strong> The T1 Occlusal Line (OL through U6–U1) and its perpendicular through Sella (OLp) are rigidly transferred to T2 via cranial-base registration, with automatic patient facing detection so anterior projections are always positive. Overjet and molar relation changes are decomposed exactly into skeletal ((A−Pg)/OLp) plus dental components alongside facing-invariant angular deltas (ΔSNA, ΔSNB, ΔANB, ΔSN–GoMe, ΔU1–SN, ΔIMPA).</p>
+      <p><strong>Independent calibration provenance.</strong> T1 and T2 carry independent physical scales (from DICOM PixelSpacing/ImagerPixelSpacing or manual px/mm). When calibrated across different cephalostats or magnifications, T2 is isotropically scaled by pxPerMmT1 / pxPerMmT2 prior to rigid registration without anisotropic shear. Uncalibrated pairs remain in pixels (px) without fabricating millimetres.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>Baseline T1 and Follow-up T2 cephalograms are decoded, registered, and analyzed locally in your browser and are never uploaded to any server. Only the optional synthetic longitudinal cephalogram pair example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

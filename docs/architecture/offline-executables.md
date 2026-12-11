@@ -30,6 +30,12 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `dental-age` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `soft-profile` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `cvm-staging` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `ceph-superimpose` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `pa-ceph` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `cbct-ceph` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `third-molar` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `tmj-space` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `dental-airway` | Template input copy | Replace the pass-through offline test and package the implemented method. |

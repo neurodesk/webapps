@@ -38,5 +38,11 @@
   "implant-planner": "interactive 3D CBCT virtual dental implant planning and anatomical clearance workspace requiring visual cross-sectional placement; shared 3D geometry primitives live in @neurodesk/dental-core",
   "dental-airway": "interactive 3D CBCT pharyngeal airway and maxillary sinus volumetry workspace requiring visual seed and bounding-plane confirmation; shared 3D segmentation primitives live in @neurodesk/dental-core",
   "tmj-space": "interactive 3D CBCT oblique condylar reslicing and TMJ joint-space morphometry workspace requiring visual condylar axis placement; shared 3D reslicing primitives live in @neurodesk/dental-core",
-  "third-molar": "interactive 3D CBCT impacted mandibular third molar angulation, Pell-Gregory, and canal clearance workspace requiring visual landmark confirmation; shared 3D geometry primitives live in @neurodesk/dental-core"
+  "third-molar": "interactive 3D CBCT impacted mandibular third molar angulation, Pell-Gregory, and canal clearance workspace requiring visual landmark confirmation; shared 3D geometry primitives live in @neurodesk/dental-core",
+  "cbct-ceph": "interactive 3D CBCT-to-cephalogram DRR synthesis and Frankfort Horizontal reorientation workspace; shared Siddon ray-sum primitives live in @neurodesk/dental-core",
+  "pa-ceph": "interactive PA frontal cephalogram Grummons triangle and Ricketts transverse asymmetry workspace requiring visual landmark placement; shared primitives live in @neurodesk/dental-core",
+  "ceph-superimpose": "interactive serial T1/T2 cephalogram cranial-base superimposition and Pancherz sagittal growth workspace requiring visual landmark verification; shared primitives live in @neurodesk/dental-core",
+  "cvm-staging": "interactive cervical vertebral maturation (Baccetti CS1–CS6 and Mito CVBA) workspace requiring visual C2–C4 border landmark placement and clinician confirmation; shared primitives live in @neurodesk/dental-core",
+  "soft-profile": "interactive lateral soft-tissue facial profile analysis workspace (Holdaway, Ricketts E-line, Steiner S-line, Merrifield Z-angle) requiring visual landmark placement; shared primitives live in @neurodesk/dental-core",
+  "dental-age": "interactive pediatric and forensic panoramic dental age workspace (Demirjian/Willems staging, Cameriere open-apex calipers and Mincer third-molar reference) requiring visual radiograph staging; shared primitives live in @neurodesk/dental-core"
 }

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CBCT-to-Ceph — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input volume</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose CBCT NIfTI volume or DICOM series" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a 3D CBCT NIfTI volume or DICOM series</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Cephalogram synthesis</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="viewSelect">Projection view
+              <span class="nd-info-icon" tabindex="0" aria-label="About projection view">i<span class="nd-info-tooltip">Right or Left Lateral whole-skull, PA frontal (viewer left = patient Right), or Right / Left half-skull lateral slabs to eliminate bilateral superposition.</span></span>
+            </label>
+            <select id="viewSelect">
+              <option value="lateral-right" selected>Right Lateral (facing right)</option>
+              <option value="lateral-left">Left Lateral (facing left)</option>
+              <option value="pa">PA Frontal (viewer left = R)</option>
+              <option value="half-right">Right Half-Skull (lateral slab)</option>
+              <option value="half-left">Left Half-Skull (lateral slab)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="geometrySelect">Projection geometry
+              <span class="nd-info-icon" tabindex="0" aria-label="About projection geometry">i<span class="nd-info-tooltip">Cone-beam perspective simulates a conventional cephalostat (~1.10× midsagittal magnification); orthogonal parallel-ray projection is 1.000× distortion-free.</span></span>
+            </label>
+            <select id="geometrySelect">
+              <option value="perspective" selected>Perspective cone-beam (~1.10×)</option>
+              <option value="orthogonal">Orthogonal parallel (1.000×)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="modeSelect">Projection mode
+              <span class="nd-info-icon" tabindex="0" aria-label="About projection mode">i<span class="nd-info-tooltip">Ray-sum computes the exact Siddon (1985) voxel-ray attenuation integral; MIP emphasizes dense bone and enamel; AVG computes mean path attenuation.</span></span>
+            </label>
+            <select id="modeSelect">
+              <option value="ray-sum" selected>Ray-sum (Siddon integral)</option>
+              <option value="mip">Maximum intensity (MIP)</option>
+              <option value="avg">Average attenuation (AVG)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="reorientationSettings">
+            <summary class="nd-section-title">Head reorientation</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="yawDeg">Yaw <small>°</small></label>
+                  <input id="yawDeg" type="number" min="-45" max="45" step="0.5" value="0" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="pitchDeg">Pitch <small>°</small></label>
+                  <input id="pitchDeg" type="number" min="-45" max="45" step="0.5" value="0" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="rollDeg">Roll <small>°</small></label>
+                  <input id="rollDeg" type="number" min="-45" max="45" step="0.5" value="0" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <button id="levelFrankfortBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Level to Frankfort</button>
+                <button id="resetAnglesBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset 0°</button>
+              </div>
+              <p id="frankfortHint" class="nd-hint">Euler angles in [-45°, +45°]; demo FH active on verified phantom.</p>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Geometry &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="sourceToMidplaneMm">Source–mid <small>mm</small></label>
+                  <input id="sourceToMidplaneMm" type="number" min="400" max="5000" step="10" value="1524" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="midplaneToDetectorMm">Mid–det <small>mm</small></label>
+                  <input id="midplaneToDetectorMm" type="number" min="0" max="1000" step="5" value="152" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="detectorMmPerPx">Pitch <small>mm/px</small></label>
+                  <input id="detectorMmPerPx" type="number" min="0.3" max="2.0" step="0.1" value="0.8" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="slabOverlapMm">Slab overlap <small>mm</small></label>
+                  <input id="slabOverlapMm" type="number" min="0" max="30" step="1" value="4" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-field">
+                <label for="gamma">Gamma <small>0.5–2.0</small></label>
+                <input id="gamma" type="number" min="0.5" max="2.0" step="0.05" value="1.0" inputmode="decimal" />
+              </div>
+
+              <label class="nd-check">
+                <input id="invertPolarity" type="checkbox" />
+                Invert polarity (black-bone)
+              </label>
+
+              <div class="nd-row">
+                <button id="zoomInBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom +</button>
+                <button id="zoomOutBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom −</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset view</button>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Synthesize Cephalogram</button>
+          <p class="nd-hint">Scroll to zoom, drag to pan; inspect Report for calibration.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="ceph-canvas" tabindex="0" aria-label="Synthesized CBCT cephalogram viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI volume or DICOM series anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="CBCT-to-Ceph geometry and calibration report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>CBCT-to-Ceph synthesizes calibrated 2D lateral, half-skull lateral, and posteroanterior (PA) cephalograms from 3D dental CBCT NIfTI-1 volumes or DICOM series locally in a browser Web Worker using Siddon (1985) exact 3D voxel-ray intersection integration and Kumar, Ludlow &amp; Mol (2007) cephalostat projection geometry.</p>
+      <p><strong>Geometry &amp; calibration.</strong> Cone-beam perspective projection models a conventional cephalostat (default source-to-midplane 1524 mm, midplane-to-detector 152 mm, midsagittal magnification 1.0997×), whereas orthogonal parallel-ray projection yields distortion-free 1.0000× cephalograms. The annotated scale bar (50 mm with 10 mm ticks) is explicitly calibrated at the patient midsagittal plane; in perspective mode, bilateral structures off the midsagittal plane experience differential magnification. Half-right and half-left lateral slabs isolate each hemiskull to eliminate bilateral superimposition. The bundled example is a deterministic Synthetic CBCT Craniofacial Skull Phantom (96×104×96, 1.8 mm isotropic) with Frankfort Horizontal at Z = +8 mm and an asymmetric right-ramus marker bead; demo Frankfort landmarks are enabled only when both filename and SHA-256 digest match.</p>
+      <p><strong>Exports.</strong> All outputs are frozen at Run completion: annotated PNG with orientation labels and midsagittal scale bar (cbct-ceph-annotated.png), unannotated raw DRR PNG ready for downstream 2D cephalometry apps (cbct-ceph-raw.png), JSON geometry/provenance report (cbct-ceph-report.json), and CSV summary (cbct-ceph-metrics.csv).</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>3D CBCT NIfTI volumes and DICOM series are converted, decoded, and projected locally inside your browser using Web Workers and are never uploaded to any server. Only the optional Synthetic CBCT Craniofacial Skull Phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

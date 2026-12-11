@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "app": "cbct-ceph",
+  "title": "CBCT-to-Ceph",
+  "description": "Synthesize calibrated lateral, half-skull, and PA cephalograms from 3D dental CBCT NIfTI-1 volumes or DICOM series using Siddon exact ray-sum DRR projection.",
+  "defaultOperation": "run",
+  "operations": {
+    "run": {
+      "title": "Synthesize CBCT cephalogram",
+      "description": "Synthesize a calibrated lateral, PA, or half-skull cephalogram (perspective cone-beam or distortion-free orthogonal) with optional Frankfort Horizontal Euler reorientation.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "One 3D CBCT volume as NIfTI-1 (.nii or .nii.gz) or a single DICOM series.",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "lateral-right",
+            "lateral-left",
+            "pa",
+            "half-right",
+            "half-left"
+          ],
+          "description": "Cephalogram projection view: lateral-right (facing right), lateral-left (facing left), pa (frontal, viewer left = patient Right), half-right, or half-left."
+        },
+        "geometry": {
+          "type": "string",
+          "enum": [
+            "perspective",
+            "orthogonal"
+          ],
+          "description": "Projection geometry: perspective (cone-beam cephalostat, ~1.10x magnification) or orthogonal (parallel-ray 1.00x)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "ray-sum",
+            "mip",
+            "avg"
+          ],
+          "description": "Ray attenuation integration mode: ray-sum (Siddon exact line integral), mip (maximum intensity), or avg (average attenuation)."
+        },
+        "sourceToMidplaneMm": {
+          "type": "number",
+          "minimum": 400,
+          "maximum": 5000,
+          "description": "X-ray source to patient midsagittal plane distance in mm for perspective projection (default 1524 mm)."
+        },
+        "midplaneToDetectorMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Patient midsagittal plane to detector distance in mm for perspective projection (default 152 mm)."
+        },
+        "yawDeg": {
+          "type": "number",
+          "minimum": -45,
+          "maximum": 45,
+          "description": "Head yaw reorientation angle around Superior-Inferior Z axis in degrees (-45 to +45)."
+        },
+        "pitchDeg": {
+          "type": "number",
+          "minimum": -45,
+          "maximum": 45,
+          "description": "Head pitch reorientation angle around Right-Left X axis in degrees (-45 to +45)."
+        },
+        "rollDeg": {
+          "type": "number",
+          "minimum": -45,
+          "maximum": 45,
+          "description": "Head roll reorientation angle around Anterior-Posterior Y axis in degrees (-45 to +45)."
+        },
+        "detectorMmPerPx": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 2.0,
+          "description": "Detector pixel pitch in mm/px (0.3 to 2.0; default 0.8 mm/px)."
+        },
+        "gamma": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2.0,
+          "description": "Display gamma curve exponent (0.5 to 2.0; default 1.0)."
+        },
+        "invertPolarity": {
+          "type": "boolean",
+          "description": "Invert radiographic display polarity (black-bone vs white-bone)."
+        },
+        "slabOverlapMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30,
+          "description": "Midsagittal overlap margin in mm for half-right and half-left lateral slabs (0 to 30; default 4 mm)."
+        },
+        "levelToFrankfort": {
+          "type": "boolean",
+          "description": "If true and verified demo phantom or frankfortLandmarksJson is supplied, compute Frankfort Horizontal Euler angles before synthesis."
+        },
+        "frankfortLandmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object with RAS mm coordinates for porionRight, porionLeft, and orbitaleRight/orbitaleLeft."
+        }
+      },
+      "artifacts": {
+        "annotated_png": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "raw_png": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "report_json": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics_csv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
