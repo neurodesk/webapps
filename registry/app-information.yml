@@ -4363,8 +4363,8 @@ apps:
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive T1/T2 overlay, flicker, wipe and displacement vector display" }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and composite superimposition PNG export" }
     citations:
-      - group: Structural cephalometric superimposition
-        title: Longitudinal cephalometric implant studies and cranial base superimposition
+      - group: Longitudinal cephalometric superimposition context
+        title: Longitudinal cephalometric implant studies and cranial base superimposition (structural reference; this app uses rigid landmark approximations)
         reference: "Björk A, Skieller V. Normal and abnormal growth of the mandible. A synthesis of longitudinal cephalometric implant studies over a period of 25 years. European Journal of Orthodontics. 1983;5(1):1–46."
         doi: 10.1093/ejo/5.1.1
       - group: Sagittal occlusal growth and treatment analysis

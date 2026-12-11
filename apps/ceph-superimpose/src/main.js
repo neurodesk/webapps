@@ -1,5 +1,5 @@
 // Ceph Superimpose: longitudinal T1/T2 lateral cephalogram superimposition
-// (Björk & Skieller 1983; Steiner 1953; Pancherz 1982 SO analysis).
+// (rigid landmark Kabsch approximations, Steiner 1953, and Pancherz 1982 SO analysis).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import "./ceph-superimpose.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";

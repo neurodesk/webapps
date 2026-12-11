@@ -192,16 +192,16 @@ export const SOFT_PROFILE_MEASURE_SPECS = Object.freeze([
     },
   },
 
-  // 2. Steiner S-line (1960)
+  // 2. Steiner S-line (1960; approximated via Sn–Pn chord midpoint)
   {
     id: "s_line_ls",
-    label: "Upper lip to Steiner S-line (Ls to S_mid–Pg')",
+    label: "Upper lip to Steiner S-line (Ls to Sn–Pn midpoint–Pg')",
     group: "Steiner S-line",
     unit: "mm",
     norm: 0.0,
     sd: 2.0,
     requiresCalibrationForNorm: true,
-    citation: "Steiner (1960)",
+    citation: "Steiner (1960; Sn–Pn midpoint approx.)",
     compute(landmarks, calibration, ctx) {
       const ls = validPoint(landmarks, "Ls");
       const pn = validPoint(landmarks, "Pn");
@@ -214,13 +214,13 @@ export const SOFT_PROFILE_MEASURE_SPECS = Object.freeze([
   },
   {
     id: "s_line_li",
-    label: "Lower lip to Steiner S-line (Li to S_mid–Pg')",
+    label: "Lower lip to Steiner S-line (Li to Sn–Pn midpoint–Pg')",
     group: "Steiner S-line",
     unit: "mm",
     norm: 0.0,
     sd: 2.0,
     requiresCalibrationForNorm: true,
-    citation: "Steiner (1960)",
+    citation: "Steiner (1960; Sn–Pn midpoint approx.)",
     compute(landmarks, calibration, ctx) {
       const li = validPoint(landmarks, "Li");
       const pn = validPoint(landmarks, "Pn");
@@ -273,21 +273,26 @@ export const SOFT_PROFILE_MEASURE_SPECS = Object.freeze([
   },
   {
     id: "superior_sulcus_depth",
-    label: "Superior sulcus depth (A' posterior to H-line)",
+    label: "Superior sulcus depth (A' posterior to FH-perp through Ls)",
     group: "Holdaway",
     unit: "mm",
-    norm: 5.0,
-    sd: 2.0,
+    norm: 3.0,
+    sd: 1.0,
     requiresCalibrationForNorm: true,
+    optionalSkeletal: true,
     citation: "Holdaway (1983)",
-    compute(landmarks, calibration, ctx) {
+    compute(landmarks, calibration) {
       const ap = validPoint(landmarks, "Ap");
       const ls = validPoint(landmarks, "Ls");
-      const pgp = validPoint(landmarks, "Pgp");
-      if (!ap || !ls || !pgp) return null;
-      const antPx = anteriorSignedDistancePx(ap, ls, pgp, ctx.facingSign);
-      if (antPx === null) return null;
-      return calibratedLinear(-antPx, calibration);
+      const po = validPoint(landmarks, "Po");
+      const or = validPoint(landmarks, "Or");
+      if (!ap || !ls || !po || !or) return null;
+      const fhDx = or.x - po.x;
+      const fhDy = or.y - po.y;
+      const fhLen = Math.hypot(fhDx, fhDy);
+      if (fhLen <= EPS) return null;
+      const posteriorPx = ((ls.x - ap.x) * fhDx + (ls.y - ap.y) * fhDy) / fhLen;
+      return calibratedLinear(posteriorPx, calibration);
     },
   },
   {
@@ -447,13 +452,14 @@ export const SOFT_PROFILE_MEASURE_SPECS = Object.freeze([
 ]);
 
 function evaluateSpec(spec, landmarks, calibration, ctx) {
+  const suppressMmNorm = Boolean(spec.requiresCalibrationForNorm && !isCalibrated(calibration));
   const base = {
     id: spec.id,
     label: spec.label,
     group: spec.group,
-    unit: spec.unit,
-    norm: spec.norm ?? null,
-    sd: spec.sd ?? null,
+    unit: suppressMmNorm ? "px" : spec.unit,
+    norm: suppressMmNorm ? null : (spec.norm ?? null),
+    sd: suppressMmNorm ? null : (spec.sd ?? null),
     citation: spec.citation || null,
     value: null,
     valuePx: null,
@@ -536,7 +542,7 @@ export function computeSoftProfileAnalysis(landmarks, calibration = uncalibrated
   }
   if (!hasFrankfort) {
     warnings.push(
-      "Frankfort Horizontal landmarks (Po, Or) are omitted (profile photograph mode): Soft-tissue facial angle and Merrifield Z-angle are skipped.",
+      "Frankfort Horizontal landmarks (Po, Or) are omitted (profile photograph mode): Holdaway superior sulcus depth, Soft-tissue facial angle, and Merrifield Z-angle are skipped.",
     );
   }
   if (softTissueCount < SOFT_TISSUE_IDS.length) {

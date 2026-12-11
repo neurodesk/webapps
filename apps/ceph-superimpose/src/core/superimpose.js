@@ -2,8 +2,8 @@
 // - Independent T1 & T2 physical calibration (isotropic scaleRatio = pxPerMmT1 / pxPerMmT2;
 //   never applies anisotropic shear and never fabricates mm when uncalibrated)
 // - 2D proper rigid Kabsch/Procrustes registration (det(R) = +1, no reflection)
-//   for Björk & Skieller (1983) anterior cranial base (S, N, Se, AW), maxillary regional
-//   (ANS, PNS), and mandibular regional (Pg, Me, Go) fits, plus Steiner S–N at Sella
+//   for landmark-based cranial-base (S, N, Se, AW), maxillary (ANS, PNS), and
+//   mandibular (Pg, Me, Go) approximate fits, plus Steiner S–N at Sella
 // - Pancherz (1982) Sagittal Occlusal (SO) analysis with facing-invariant anterior OL/OLp
 //   grid transferred via cranial-base superimposition and exact skeletal + dental decomposition
 // - Facing-invariant standard angular deltas (ΔSNA, ΔSNB, ΔANB, ΔSN-GoMe, ΔU1-SN, ΔIMPA)

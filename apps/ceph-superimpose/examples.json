@@ -3,7 +3,7 @@
     "id": "synthetic-serial-ceph-pair",
     "label": "Synthetic T1/T2 lateral cephalogram pair (5° pose shift + growth)",
     "description": "Synthetic longitudinal lateral cephalogram pair (640×600 px, 3.0 px/mm) with known cranial-base head-pose shift (+5.0° rotation, +15/−9 px translation) and biological growth (+1.5 mm maxilla A, +4.5 mm mandible Pg, −3.0 mm overjet change). Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, projection magnification variation, or anatomical variability.",
-    "expectedResult": "Loads baseline T1 and follow-up T2 synthetic cephalograms with reference landmarks and 3.0 px/mm calibration, performs Björk anterior cranial-base Kabsch superimposition (recovering −5.0° rotation and < 0.05 mm RMS), computes Pancherz (1982) sagittal occlusal skeletal vs dental decomposition and angular deltas, and exports composite overlay PNG, report JSON, and Pancherz CSV.",
+    "expectedResult": "Loads baseline T1 and follow-up T2 synthetic cephalograms with reference landmarks and 3.0 px/mm calibration, performs cranial-base landmark Kabsch superimposition (recovering −5.0° rotation and < 0.05 mm RMS), computes Pancherz (1982) sagittal occlusal skeletal vs dental decomposition and angular deltas, and exports composite overlay PNG, report JSON, and Pancherz CSV.",
     "files": [
       {
         "role": "baseline",

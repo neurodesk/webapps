@@ -26,7 +26,7 @@ import { APP, LANDMARK_DEFS, LANDMARK_IDS } from "../config.js";
 const GRUMMONS_CITATION = "Grummons & Kappeyne van de Coppello (1987)";
 const RICKETTS_CITATION = "Ricketts (1978, 1981)";
 const RICKETTS_MMW_NOTE =
-  "Ricketts age-dependent reference: ~10 mm at age 9, ~12–14 mm adult (not applied as fixed norm).";
+  "Signed distance: positive (+) when J is medial to Z–Ag frontolateral line, negative (−) when J is lateral. Ricketts age-dependent reference: ~10 mm at age 9, ~12–14 mm adult (not applied as fixed norm).";
 
 export const TRIANGLE_SPECS = Object.freeze([
   Object.freeze({
@@ -802,7 +802,10 @@ export function computePaCephAnalysis(
 
   // Ricketts Frontal Maxillomandibular Width:
   // JR perpendicular to line ZR–AgR (Right) and JL perpendicular to line ZL–AgL (Left).
-  function addRickettsFrontolateral(id, label, jId, zId, agId) {
+  // Signed so medial (inward toward facial midline) is positive and lateral is negative,
+  // invariant under horizontal mirroring when viewerLeftIsPatientRight flips.
+  const orientSign = viewerLeftIsPatientRight ? 1 : -1;
+  function addRickettsFrontolateral(id, label, jId, zId, agId, side) {
     const jPt = getPoint(landmarks, jId);
     const zPt = getPoint(landmarks, zId);
     const agPt = getPoint(landmarks, agId);
@@ -821,13 +824,15 @@ export function computePaCephAnalysis(
       });
       return;
     }
-    const conv = toLinear(proj.distance, cal);
+    const sideDir = side === "right" ? -1 : 1;
+    const signedPx = sideDir * orientSign * proj.signedDistance;
+    const conv = toLinear(signedPx, cal);
     addRickettsMeasure({
       id,
       label,
       points: [jId, zId, agId],
       value: conv.value,
-      valuePx: proj.distance,
+      valuePx: signedPx,
       unit: conv.unit,
       status: linearStatus,
       note: RICKETTS_MMW_NOTE,
@@ -841,6 +846,7 @@ export function computePaCephAnalysis(
     "JR",
     "ZR",
     "AgR",
+    "right",
   );
   addRickettsFrontolateral(
     "ricketts_mmw_left",
@@ -848,6 +854,7 @@ export function computePaCephAnalysis(
     "JL",
     "ZL",
     "AgL",
+    "left",
   );
 
   const validAsymmetries = triangles

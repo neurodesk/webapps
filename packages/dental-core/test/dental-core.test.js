@@ -588,7 +588,71 @@ test('Siddon DRR ray integral, Frankfort reorientation, perspective magnificatio
   // Right half contains the high-density +2200 HU marker bead -> noticeably higher integrated attenuation
   assert.ok(sumR > sumL + 50, `expected half-right (${sumR}) > half-left (${sumL})`);
 
-  // 4. All 2D Wave 3 phantoms generate deterministic valid PNGs
+  // 4. Rotated asymmetric FOV keeps off-center anatomy inside detector (no silent cropping)
+  const asymData = new Float32Array(100 * 20 * 20).fill(-1000);
+  // Place a high-density bead at RAS (80, 0, 0) -> voxel (90, 10, 10) for affine origin (-100, -20, -20), spacing 2 mm
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        asymData[(10 + dz) * 100 * 20 + (10 + dy) * 100 + (90 + dx)] = 2500;
+      }
+    }
+  }
+  const asymNii = encodeNiftiVolume({
+    data: asymData,
+    dims: [100, 20, 20],
+    spacing: [2, 2, 2],
+    affine: [2, 0, 0, -100, 0, 2, 0, -20, 0, 0, 2, -20, 0, 0, 0, 1],
+  });
+  const asymVol = await decodeNiftiVolume(asymNii);
+  for (const geom of ['orthogonal', 'perspective']) {
+    const rotated = synthesizeCbctCephalogram(asymVol, {
+      view: 'lateral-right',
+      geometry: geom,
+      yawDeg: 45,
+      detectorMmPerPx: 1.5,
+    });
+    let maxVal = 0;
+    for (let i = 0; i < rotated.rawIntegral.length; i++) {
+      if (rotated.rawIntegral[i] > maxVal) maxVal = rotated.rawIntegral[i];
+    }
+    assert.ok(rotated.width > 100, `${geom} rotated asymmetric FOV must expand width, got ${rotated.width}`);
+    assert.ok(maxVal > 5, `${geom} rotated asymmetric FOV must keep bead inside detector, got peak ${maxVal}`);
+  }
+
+  // 5. Perspective virtual detector inside volume (midplaneToDetectorMm = 0) integrates full cube thickness
+  const perspAtMid = synthesizeCbctCephalogram(cubeVol, {
+    view: 'lateral-right',
+    geometry: 'perspective',
+    sourceToMidplaneMm: 1524,
+    midplaneToDetectorMm: 0,
+    detectorMmPerPx: 1.0,
+  });
+  const perspOutside = synthesizeCbctCephalogram(cubeVol, {
+    view: 'lateral-right',
+    geometry: 'perspective',
+    sourceToMidplaneMm: 1524,
+    midplaneToDetectorMm: 20,
+    detectorMmPerPx: 1.0,
+  });
+  const centerMid = perspAtMid.rawIntegral[
+    Math.floor(perspAtMid.height / 2) * perspAtMid.width + Math.floor(perspAtMid.width / 2)
+  ];
+  const centerOut = perspOutside.rawIntegral[
+    Math.floor(perspOutside.height / 2) * perspOutside.width + Math.floor(perspOutside.width / 2)
+  ];
+  assert.ok(Math.abs(centerMid - 20.0) < 0.2, `midplane detector must integrate full 20 mm cube, got ${centerMid}`);
+  assert.ok(Math.abs(centerOut - 20.0) < 0.2, `outside detector must integrate full 20 mm cube, got ${centerOut}`);
+
+  // 6. castSiddonRay explicitly rejects non-finite coordinates and malformed volume/affine
+  assert.throws(() => castSiddonRay(cubeVol, [NaN, 0, 0], [30, 0, 0]), /finite/i);
+  assert.throws(() => castSiddonRay({ ...cubeVol, dims: [0, 10, 10] }, [-30, 0, 0], [30, 0, 0]), /dims/i);
+  assert.throws(
+    () => castSiddonRay({ ...cubeVol, invAffine: cubeVol.invAffine.map((v, idx) => (idx === 0 ? NaN : v)) }, [-30, 0, 0], [30, 0, 0]),
+    /non-finite/i,
+  );
+
+  // 7. All 2D Wave 3 phantoms generate deterministic valid PNGs
   const pa = generatePaCephPhantom();
   const pair = generateSerialCephPairPhantom();
   const cvm = generateCvmCephPhantom();

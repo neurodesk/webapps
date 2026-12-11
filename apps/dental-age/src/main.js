@@ -804,7 +804,7 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
 
     const seconds = (performance.now() - started) / 1000;
     const wText = estimate.willems.atMaturityCeiling
-      ? `>=${estimate.willems.ageYears.toFixed(2)} y`
+      ? `${estimate.willems.ageYears.toFixed(2)} y (saturated)`
       : `${estimate.willems.ageYears.toFixed(2)} y`;
     const cText = `${estimate.cameriere.ageYears.toFixed(2)} y`;
     const done = `Dental age ready · Willems ${wText} · Cameriere ${cText}`;

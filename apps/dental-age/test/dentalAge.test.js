@@ -179,17 +179,29 @@ test("Mincer (1993) Table 2 lookup, Gaussian P(age >= 18), null SD handling, and
   assert.ok(maleMandG.probAtLeast18 > 0.55 && maleMandG.probAtLeast18 < 0.57);
   assert.equal(maleMandG.isTerminalStageH, false);
 
-  // Male maxilla Stage D: sd === null -> probAtLeast18 is null with explicit warning
+  // Male maxilla Stage D: mean 16.0, sd 1.97 -> finite P(age >= 18) ≈ 15.5%
   const maleMaxD = evaluateMincer({ sex: "male", stage: "D", jaw: "maxilla" });
   assert.equal(maleMaxD.meanYears, 16.0);
-  assert.equal(maleMaxD.sdYears, null);
-  assert.equal(maleMaxD.probAtLeast18, null);
-  assert.ok(maleMaxD.warnings.some((w) => w.includes("SD")));
+  assert.equal(maleMaxD.sdYears, 1.97);
+  const expectedMaleMaxD = 1 - normalCdf((18 - 16.0) / 1.97);
+  assert.ok(Math.abs(maleMaxD.probAtLeast18 - expectedMaleMaxD) < 1e-4);
+  assert.ok(maleMaxD.probAtLeast18 > 0.15 && maleMaxD.probAtLeast18 < 0.16);
 
-  // Female mandible Stage H: sd === null AND open-ended terminal stage H caveat
+  // Male maxilla Stage E: mean 16.6, sd 2.38 -> finite P(age >= 18) ≈ 27.8%
+  const maleMaxE = evaluateMincer({ sex: "male", stage: "E", jaw: "maxilla" });
+  assert.equal(maleMaxE.meanYears, 16.6);
+  assert.equal(maleMaxE.sdYears, 2.38);
+  const expectedMaleMaxE = 1 - normalCdf((18 - 16.6) / 2.38);
+  assert.ok(Math.abs(maleMaxE.probAtLeast18 - expectedMaleMaxE) < 1e-4);
+  assert.ok(maleMaxE.probAtLeast18 > 0.27 && maleMaxE.probAtLeast18 < 0.29);
+
+  // Female mandible Stage H: mean 20.9, sd 2.01 AND open-ended terminal stage H caveat
   const femaleMandH = evaluateMincer({ sex: "female", stage: "H", jaw: "mandible" });
   assert.equal(femaleMandH.meanYears, 20.9);
-  assert.equal(femaleMandH.sdYears, null);
+  assert.equal(femaleMandH.sdYears, 2.01);
+  const expectedFemaleMandH = 1 - normalCdf((18 - 20.9) / 2.01);
+  assert.ok(Math.abs(femaleMandH.probAtLeast18 - expectedFemaleMandH) < 1e-4);
+  assert.ok(femaleMandH.probAtLeast18 > 0.92 && femaleMandH.probAtLeast18 < 0.93);
   assert.equal(femaleMandH.isTerminalStageH, true);
   assert.equal(femaleMandH.terminalStageCaveat, MINCER_STAGE_H_CAVEAT);
   assert.ok(femaleMandH.warnings.includes(MINCER_STAGE_H_CAVEAT));
@@ -202,10 +214,15 @@ test("Mincer (1993) Table 2 lookup, Gaussian P(age >= 18), null SD handling, and
   assert.equal(maleMandH.isTerminalStageH, true);
   assert.ok(maleMandH.warnings.includes(MINCER_STAGE_H_CAVEAT));
 
-  // Verify exact counts in Table 2
+  // Verify exact counts and finite positive means/SDs across all 20 cells of Table 2
   for (const sex of ["male", "female"]) {
     for (const jaw of ["maxilla", "mandible"]) {
       assert.deepEqual(Object.keys(MINCER_TABLE_2[sex][jaw]), ["D", "E", "F", "G", "H"]);
+      for (const stage of ["D", "E", "F", "G", "H"]) {
+        const entry = MINCER_TABLE_2[sex][jaw][stage];
+        assert.ok(Number.isFinite(entry.mean) && entry.mean > 14, `${sex} ${jaw} ${stage} mean`);
+        assert.ok(Number.isFinite(entry.sd) && entry.sd > 1, `${sex} ${jaw} ${stage} sd`);
+      }
     }
   }
 });

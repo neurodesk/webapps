@@ -190,7 +190,7 @@ export function renderSuperimposeReport(container, run) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Citations: Björk A & Skieller V (1983) Eur J Orthod 5(1):1–46; Pancherz H (1982) Am J Orthod 82(2):104–113; Steiner CC (1953) Am J Orthod 39:729–755; Tweed CH (1946) Am J Orthod Oral Surg 32:175–230. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Note: Cranial-base (S, N, Se, AW) and regional (ANS–PNS, Pg–Me–Go) modes are rigid point-landmark approximations rather than Björk structural contour fits on internal stable structures. Citations: Kabsch W (1976) Acta Crystallogr A32:922–923; Björk A & Skieller V (1983) Eur J Orthod 5(1):1–46 (structural context); Pancherz H (1982) Am J Orthod 82(2):104–113; Steiner CC (1953) Am J Orthod 39:729–755; Tweed CH (1946) Am J Orthod Oral Surg 32:175–230. Research and educational tool only; not a medical device or clinical diagnosis.";
   stack.append(notes);
 
   container.replaceChildren(stack);

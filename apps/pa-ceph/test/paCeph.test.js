@@ -112,10 +112,30 @@ test("analytic symmetric PA radiograph yields zero asymmetry, zero cants, zero m
   assert.ok(Math.abs(res.rickettsById.mandibular_intermolar.value - 80) < 1e-6);
   assert.ok(Math.abs(res.rickettsById.maxillomandibular_diff.value - 50) < 1e-6);
   assert.ok(Math.abs(res.rickettsById.jj_ag_ratio.value - (100 / 150) * 100) < 1e-6);
+  assert.ok(res.rickettsById.ricketts_mmw_right.value > 0);
   assert.ok(
     Math.abs(
       res.rickettsById.ricketts_mmw_right.value - res.rickettsById.ricketts_mmw_left.value,
     ) < 1e-6,
+  );
+
+  // Move JR lateral to ZR–AgR (maxillary excess / crossbite pattern) -> negative signed distance
+  const lateralLm = { ...lm, JR: { x: 80, y: 300 }, JL: { x: 520, y: 300 } };
+  const resLat = computePaCephAnalysis(lateralLm, cal, {
+    msrMode: "grummons-z-perp",
+    viewerLeftIsPatientRight: true,
+  });
+  const resLatMir = computePaCephAnalysis(mirrorLandmarksHorizontally(lateralLm, 600), cal, {
+    msrMode: "grummons-z-perp",
+    viewerLeftIsPatientRight: false,
+  });
+  assert.ok(resLat.rickettsById.ricketts_mmw_right.value < 0, "Lateral JR must produce negative Ricketts MMW");
+  assert.ok(resLat.rickettsById.ricketts_mmw_left.value < 0, "Lateral JL must produce negative Ricketts MMW");
+  assert.ok(
+    Math.abs(resLat.rickettsById.ricketts_mmw_right.value - resLatMir.rickettsById.ricketts_mmw_right.value) < 1e-9,
+  );
+  assert.ok(
+    Math.abs(resLat.rickettsById.ricketts_mmw_left.value - resLatMir.rickettsById.ricketts_mmw_left.value) < 1e-9,
   );
 });
 

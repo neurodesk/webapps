@@ -154,7 +154,7 @@ export function buildViewerOverlays(
 
   if (estimate && height > 0) {
     const wStr = estimate.willems.atMaturityCeiling
-      ? `>=${estimate.willems.ageYears.toFixed(2)} y`
+      ? `${estimate.willems.ageYears.toFixed(2)} y (saturated)`
       : `${estimate.willems.ageYears.toFixed(2)} y`;
     const cStr = `${estimate.cameriere.ageYears.toFixed(2)} y`;
     overlays.push({
@@ -230,7 +230,7 @@ export function renderDentalAgeReport(container, run, inputName) {
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
   const wLead = willems.atMaturityCeiling
-    ? `>= ${willems.ageYears.toFixed(2)} y (ceiling)`
+    ? `${willems.ageYears.toFixed(2)} y (saturated)`
     : `${willems.ageYears.toFixed(2)} y`;
   const cLead = cameriere.atMaturityCeiling
     ? `${cameriere.ageYears.toFixed(2)} y (N0=7 saturation)`
@@ -247,10 +247,10 @@ export function renderDentalAgeReport(container, run, inputName) {
     {
       cells: [
         "Willems (2001)",
-        willems.atMaturityCeiling ? `>= ${willems.ageYears.toFixed(2)} y` : `${willems.ageYears.toFixed(2)} y`,
+        willems.atMaturityCeiling ? `${willems.ageYears.toFixed(2)} y (saturated)` : `${willems.ageYears.toFixed(2)} y`,
         fmtSigned(residuals.willemsMinusChronologicalYears),
         willems.atMaturityCeiling
-          ? `Maturity ceiling (>= ${willems.maturityCeilingYears.toFixed(2)} y, all 7 teeth Stage H)`
+          ? `Saturated score sum (${willems.maturityCeilingYears.toFixed(2)} y, all 7 teeth Stage H; chronological age unresolved beyond dental maturity)`
           : willems.outOfTableCount > 0
             ? `${willems.outOfTableCount} tooth/teeth below minimum table stage (scored 0.00 y)`
             : "Sum of 7 sex-specific direct age scores (Belgian reference)",

@@ -33,13 +33,13 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="method">Registration method
-              <span class="nd-info-icon" tabindex="0" aria-label="About registration methods">i<span class="nd-info-tooltip">Anterior cranial base Kabsch (Björk &amp; Skieller 1983) performs an exact 2D proper rigid fit (det(R) = +1) on S, N, Se, AW. Steiner S–N aligns Sella and S–N. Maxillary (ANS–PNS) and Mandibular (Pg–Me–Go) fit regional stable structures.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About registration methods">i<span class="nd-info-tooltip">Cranial-base landmark Kabsch performs an exact 2D proper rigid fit (det(R) = +1) on S, N, Se, AW. Steiner S–N aligns Sella and S–N. Maxillary (ANS–PNS) and Mandibular (Pg–Me–Go) are landmark-based regional approximations (not traced Björk structural contours, as N, ANS/PNS, Me, and Go remodel with growth).</span></span>
             </label>
             <select id="method">
-              <option value="cranial-base-kabsch" selected>Anterior cranial base (Björk Kabsch)</option>
+              <option value="cranial-base-kabsch" selected>Cranial-base landmark Kabsch (S, N, Se, AW)</option>
               <option value="sn-at-sella">S–N at Sella (Steiner)</option>
-              <option value="maxillary-regional">Maxillary regional (ANS–PNS)</option>
-              <option value="mandibular-regional">Mandibular regional (Pg–Me–Go)</option>
+              <option value="maxillary-regional">Maxillary landmark fit (ANS–PNS)</option>
+              <option value="mandibular-regional">Mandibular landmark fit (Pg–Me–Go)</option>
             </select>
           </div>
 
@@ -129,7 +129,7 @@
 
     <template id="aboutContent">
       <p>Ceph Superimpose performs longitudinal T1/T2 lateral cephalogram superimposition, growth vector mapping, and sagittal occlusal (SO) skeletal-versus-dental decomposition locally in your browser.</p>
-      <p><strong>Registration methods.</strong> Anterior cranial-base Kabsch/Procrustes (Björk &amp; Skieller 1983) computes the exact 2D proper rigid transform (rotation θ, translation tx/ty, det(R) = +1 with reflection disallowed) over S, N, Se, and AW with RMS registration residual. Classic Steiner (1953) S–N registration aligns Sella and rotates S–N. Maxillary regional (ANS–PNS) and mandibular regional (Pg–Me–Go) fits isolate local dentoalveolar changes.</p>
+      <p><strong>Registration methods.</strong> Cranial-base landmark Kabsch/Procrustes computes the exact 2D proper rigid transform (rotation θ, translation tx/ty, det(R) = +1 with reflection disallowed) over S, N, Se, and AW with RMS registration residual. Classic Steiner (1953) S–N registration aligns Sella and rotates S–N. Maxillary (ANS–PNS) and mandibular (Pg–Me–Go) regional landmark fits provide local approximations. Because point landmarks such as N, ANS/PNS, Me, and Go undergo growth remodeling, these landmark fits do not substitute for true Björk &amp; Skieller (1983) structural contour superimposition on internal stable structures.</p>
       <p><strong>Pancherz (1982) SO analysis &amp; angular deltas.</strong> The T1 Occlusal Line (OL through U6–U1) and its perpendicular through Sella (OLp) are rigidly transferred to T2 via cranial-base registration, with automatic patient facing detection so anterior projections are always positive. Overjet and molar relation changes are decomposed exactly into skeletal ((A−Pg)/OLp) plus dental components alongside facing-invariant angular deltas (ΔSNA, ΔSNB, ΔANB, ΔSN–GoMe, ΔU1–SN, ΔIMPA).</p>
       <p><strong>Independent calibration provenance.</strong> T1 and T2 carry independent physical scales (from DICOM PixelSpacing/ImagerPixelSpacing or manual px/mm). When calibrated across different cephalostats or magnifications, T2 is isotropically scaled by pxPerMmT1 / pxPerMmT2 prior to rigid registration without anisotropic shear. Uncalibrated pairs remain in pixels (px) without fabricating millimetres.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>

@@ -30,7 +30,7 @@ async function downloadRow(page, label) {
   };
 }
 
-test("pinned dual-file example runs Björk Kabsch + Pancherz SO, switches all overlay modes, edits landmarks, and exports verified PNG + JSON + CSV", async ({ page }) => {
+test("pinned dual-file example runs cranial-base Kabsch + Pancherz SO, switches all overlay modes, edits landmarks, and exports verified PNG + JSON + CSV", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
@@ -57,7 +57,7 @@ test("pinned dual-file example runs Björk Kabsch + Pancherz SO, switches all ov
   }
 
   const reportText = await page.locator("#report").innerText();
-  expect(reportText).toContain("Anterior cranial base (Björk Kabsch)");
+  expect(reportText).toContain("Cranial-base landmark Kabsch (S, N, Se, AW)");
   expect(reportText).toContain("Maxillary base (A/OLp)");
   expect(reportText).toContain("Mandibular base (Pg/OLp)");
   expect(reportText).toContain("Overjet ((U1−L1)/OLp)");

@@ -31,9 +31,9 @@ export const PHANTOM_GUARDS = Object.freeze({
 export const REGISTRATION_METHODS = Object.freeze([
   Object.freeze({
     id: "cranial-base-kabsch",
-    label: "Anterior cranial base (Björk Kabsch)",
+    label: "Cranial-base landmark Kabsch (S, N, Se, AW)",
     landmarks: Object.freeze(["S", "N", "Se", "AW"]),
-    citation: "Björk & Skieller (1983)",
+    citation: "Kabsch (1976) landmark approximation (Nasion remodels with growth; not Björk structural)",
   }),
   Object.freeze({
     id: "sn-at-sella",
@@ -43,15 +43,15 @@ export const REGISTRATION_METHODS = Object.freeze([
   }),
   Object.freeze({
     id: "maxillary-regional",
-    label: "Maxillary regional (ANS–PNS)",
+    label: "Maxillary landmark fit (ANS–PNS)",
     landmarks: Object.freeze(["ANS", "PNS"]),
-    citation: "Björk & Skieller (1983)",
+    citation: "Palatal-plane landmark approximation (ANS/PNS remodel; not Björk structural)",
   }),
   Object.freeze({
     id: "mandibular-regional",
-    label: "Mandibular regional (Pg–Me–Go)",
+    label: "Mandibular landmark fit (Pg–Me–Go)",
     landmarks: Object.freeze(["Pg", "Me", "Go"]),
-    citation: "Björk & Skieller (1983)",
+    citation: "Mandibular-border landmark approximation (Me/Go remodel; not Björk structural)",
   }),
 ]);
 

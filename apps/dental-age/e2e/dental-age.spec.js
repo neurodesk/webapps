@@ -309,7 +309,7 @@ test("editing stages to all H and Mincer Stage H clears stale run and flags matu
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(
-    /^Dental age ready · Willems >=15\.79 y · Cameriere 13\.69 y/,
+    /^Dental age ready · Willems 15\.79 y \(saturated\) · Cameriere 13\.69 y/,
   );
 
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();

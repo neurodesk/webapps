@@ -125,8 +125,22 @@ test("analytic verification of Holdaway H-angle (positive & negative), sulcus de
 
   // Li to H-line: +1 px / 2 = +0.5 mm
   assert.ok(Math.abs(res.byId.h_line_li.value - 0.5) < 1e-6);
-  // Superior sulcus depth (Ap posterior to H-line): +10 px / 2 = +5.0 mm
+  // Superior sulcus depth (Ap posterior to FH-perpendicular through Ls): +10 px / 2 = +5.0 mm
   assert.ok(Math.abs(res.byId.superior_sulcus_depth.value - 5.0) < 1e-6);
+  assert.equal(res.byId.superior_sulcus_depth.norm, 3.0);
+  // Sloping H-line fixture: Pg' shifted posteriorly while FH stays horizontal ->
+  // FH-perpendicular superior sulcus depth stays 5.0 mm (must NOT follow the sloping H-line!).
+  const slopingH = {
+    ...lm,
+    Ls: { x: 100, y: 100 },
+    Ap: { x: 90, y: 80 },
+    Pgp: { x: 60, y: 200 },
+  };
+  const resSlopingH = computeSoftProfileAnalysis(slopingH, cal);
+  assert.ok(
+    Math.abs(resSlopingH.byId.superior_sulcus_depth.value - 5.0) < 1e-6,
+    `Expected FH-perpendicular superior sulcus depth 5.0 mm on sloping H-line, got ${resSlopingH.byId.superior_sulcus_depth.value}`,
+  );
   // Inferior sulcus depth (Bp posterior to H-line): +12 px / 2 = +6.0 mm
   assert.ok(Math.abs(res.byId.inferior_sulcus_depth.value - 6.0) < 1e-6);
 
@@ -241,7 +255,7 @@ test("exact left-right mirror invariance across all 15 measurements and both Mer
   assert.equal(selectMerrifieldTangentLip({ Pgp: { x: 450, y: 480 }, Ls: { x: 468, y: 368 } }, 1).lipId, "Ls");
 });
 
-test("skeletal-omitted pure profile photo mode skips FH angles gracefully while computing all 13 soft-tissue measures", () => {
+test("skeletal-omitted pure profile photo mode skips FH-dependent measures gracefully while computing all 12 soft-tissue measures", () => {
   const phantom = generateSoftProfilePhantom();
   const photoOnly = { ...phantom.landmarks };
   for (const id of SKELETAL_IDS) delete photoOnly[id];
@@ -250,13 +264,15 @@ test("skeletal-omitted pure profile photo mode skips FH angles gracefully while 
   assert.equal(res.hasFrankfort, false);
   assert.equal(res.skeletalCount, 0);
   assert.equal(res.softTissueCount, 12);
+  assert.equal(res.byId.superior_sulcus_depth.value, null);
+  assert.equal(res.byId.superior_sulcus_depth.status, "missing-landmarks");
   assert.equal(res.byId.soft_tissue_facial_angle.value, null);
   assert.equal(res.byId.soft_tissue_facial_angle.status, "missing-landmarks");
   assert.equal(res.byId.z_angle.value, null);
   assert.equal(res.byId.z_angle.status, "missing-landmarks");
 
   const computedCount = res.measures.filter((m) => Number.isFinite(m.value)).length;
-  assert.equal(computedCount, 13);
+  assert.equal(computedCount, 12);
   assert.ok(Number.isFinite(res.byId.h_angle.value));
   assert.ok(Number.isFinite(res.byId.e_line_ls.value));
   assert.ok(Number.isFinite(res.byId.nasolabial_angle.value));

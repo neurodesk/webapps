@@ -64,8 +64,8 @@ export const WILLEMS_MATURITY_CEILING = Object.freeze({
 export const MINCER_TABLE_2 = Object.freeze({
   male: Object.freeze({
     maxilla: Object.freeze({
-      D: Object.freeze({ mean: 16.0, sd: null }),
-      E: Object.freeze({ mean: 16.6, sd: 1.97 }),
+      D: Object.freeze({ mean: 16.0, sd: 1.97 }),
+      E: Object.freeze({ mean: 16.6, sd: 2.38 }),
       F: Object.freeze({ mean: 17.7, sd: 2.28 }),
       G: Object.freeze({ mean: 18.2, sd: 1.91 }),
       H: Object.freeze({ mean: 20.2, sd: 2.09 }),
@@ -91,7 +91,7 @@ export const MINCER_TABLE_2 = Object.freeze({
       E: Object.freeze({ mean: 16.9, sd: 1.75 }),
       F: Object.freeze({ mean: 17.7, sd: 1.80 }),
       G: Object.freeze({ mean: 19.1, sd: 2.18 }),
-      H: Object.freeze({ mean: 20.9, sd: null }),
+      H: Object.freeze({ mean: 20.9, sd: 2.01 }),
     }),
   }),
 });
@@ -181,7 +181,7 @@ export function evaluateWillems({ sex, teeth }) {
   const ceilingYears = WILLEMS_MATURITY_CEILING[sexKey];
   if (allStageH) {
     warnings.push(
-      `All 7 mandibular teeth (31–37) are at Demirjian Stage H: Willems (2001) reaches its maturity ceiling (>= ${ceilingYears.toFixed(2)} y for ${sexKey}); use third-molar assessment (Mincer 1993) for late adolescents and adults.`,
+      `All 7 mandibular teeth (31–37) are at Demirjian Stage H: Willems (2001) reaches its saturated maturity ceiling (${ceilingYears.toFixed(2)} y for ${sexKey}; chronological age unresolved beyond dental maturity); use third-molar assessment (Mincer 1993) for late adolescents and adults.`,
     );
   }
 

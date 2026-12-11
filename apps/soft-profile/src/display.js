@@ -151,7 +151,7 @@ export function renderSoftProfileReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Signed lip distances to E-line, S-line, and H-line are positive (+) anteriorly/protrusively and negative (−) posteriorly/retrusively regardless of patient facing direction. Sulcus depths (A', B') are reported as positive depth posterior to the H-line. Citations: Holdaway RA (1983) Am J Orthod 84:1–28; Ricketts RM (1968) Am J Orthod 54:272–289; Steiner CC (1960) Am J Orthod 46:721–735; Merrifield LL (1966) Am J Orthod 52:804–822. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Signed lip distances to E-line, S-line (approximated via Sn–Pn chord midpoint), and H-line are positive (+) anteriorly/protrusively and negative (−) posteriorly/retrusively regardless of patient facing direction. Holdaway superior sulcus depth (A') is measured posterior to the line perpendicular to Frankfort Horizontal through Ls (ideal 3.0 ± 1.0 mm, range 1–4 mm); inferior sulcus depth (B') is measured posterior to the H-line. Citations: Holdaway RA (1983) Am J Orthod 84:1–28; Ricketts RM (1968) Am J Orthod 54:272–289; Steiner CC (1960) Am J Orthod 46:721–735; Merrifield LL (1966) Am J Orthod 52:804–822. Research and educational tool only; not a medical device or clinical diagnosis.";
 
   stack.append(measuresTable, landmarksTable, notes);
   container.replaceChildren(stack);

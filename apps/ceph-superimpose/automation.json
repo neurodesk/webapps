@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "app": "ceph-superimpose",
   "title": "Ceph Superimpose",
-  "description": "Longitudinal T1/T2 lateral cephalogram superimposition (Björk & Skieller anterior cranial-base Kabsch, Steiner S–N at Sella, maxillary and mandibular regional fits) with Pancherz (1982) sagittal occlusal analysis and angular growth deltas.",
+  "description": "Longitudinal T1/T2 lateral cephalogram superimposition (cranial-base landmark Kabsch fit, Steiner S–N at Sella, maxillary and mandibular landmark fits) with Pancherz (1982) sagittal occlusal analysis and angular growth deltas.",
   "defaultOperation": "superimpose",
   "operations": {
     "superimpose": {

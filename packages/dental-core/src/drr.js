@@ -145,6 +145,41 @@ export function computeFrankfortReorientation({
   };
 }
 
+function validateVolumeForDrr(volume) {
+  if (!volume || !volume.data || !Array.isArray(volume.dims) || volume.dims.length !== 3) {
+    throw new RangeError('Valid 3D NIfTI volume with 3 dims and voxel data is required.');
+  }
+  const [nx, ny, nz] = volume.dims;
+  if (
+    !Number.isInteger(nx) || nx <= 0 ||
+    !Number.isInteger(ny) || ny <= 0 ||
+    !Number.isInteger(nz) || nz <= 0
+  ) {
+    throw new RangeError('Volume dims must be three positive integers.');
+  }
+  if (volume.data.length < nx * ny * nz) {
+    throw new RangeError('Volume data length is smaller than nx * ny * nz.');
+  }
+  if (!volume.invAffine || volume.invAffine.length < 12) {
+    throw new RangeError('Volume must provide a valid 4x4 invAffine matrix.');
+  }
+  for (let i = 0; i < 12; i++) {
+    if (!Number.isFinite(volume.invAffine[i])) {
+      throw new RangeError('Volume invAffine contains non-finite values.');
+    }
+  }
+  if (volume.affine) {
+    if (volume.affine.length < 12) {
+      throw new RangeError('Volume affine must have at least 12 finite entries.');
+    }
+    for (let i = 0; i < 12; i++) {
+      if (!Number.isFinite(volume.affine[i])) {
+        throw new RangeError('Volume affine contains non-finite values.');
+      }
+    }
+  }
+}
+
 /**
  * Exact Siddon (1985) 3D DDA voxel-ray intersection integral.
  * Integrates linear attenuation proxy mu(v) = max(0, (hu - airBaselineHu) / 1000)
@@ -153,12 +188,33 @@ export function computeFrankfortReorientation({
  * Voxel centers sit at integer indices [0..nx-1], so voxel i spans [i - 0.5, i + 0.5].
  */
 export function castSiddonRay(volume, p1World, p2World, options = {}) {
+  if (!volume || !volume.data || !Array.isArray(volume.dims) || volume.dims.length !== 3 || !volume.invAffine) {
+    throw new RangeError('castSiddonRay requires a valid volume with dims, data, and invAffine.');
+  }
   const {
     airBaselineHu = -1000,
     mode = 'ray-sum',
     slabBoundsVoxelX = null,
   } = options;
+  if (!Number.isFinite(airBaselineHu)) {
+    throw new RangeError('airBaselineHu must be a finite number.');
+  }
+  if (
+    !p1World || !p2World ||
+    !Number.isFinite(p1World[0]) || !Number.isFinite(p1World[1]) || !Number.isFinite(p1World[2]) ||
+    !Number.isFinite(p2World[0]) || !Number.isFinite(p2World[1]) || !Number.isFinite(p2World[2])
+  ) {
+    throw new RangeError('Ray endpoints p1World and p2World must have finite 3D coordinates.');
+  }
   const [nx, ny, nz] = volume.dims;
+  if (
+    !Number.isInteger(nx) || nx <= 0 ||
+    !Number.isInteger(ny) || ny <= 0 ||
+    !Number.isInteger(nz) || nz <= 0 ||
+    volume.data.length < nx * ny * nz
+  ) {
+    throw new RangeError('Volume dims must be positive integers matching voxel data length.');
+  }
   const inv = volume.invAffine;
   const data = volume.data;
 
@@ -169,6 +225,13 @@ export function castSiddonRay(volume, p1World, p2World, options = {}) {
   const x2 = inv[0] * p2World[0] + inv[1] * p2World[1] + inv[2] * p2World[2] + inv[3];
   const y2 = inv[4] * p2World[0] + inv[5] * p2World[1] + inv[6] * p2World[2] + inv[7];
   const z2 = inv[8] * p2World[0] + inv[9] * p2World[1] + inv[10] * p2World[2] + inv[11];
+
+  if (
+    !Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(z1) ||
+    !Number.isFinite(x2) || !Number.isFinite(y2) || !Number.isFinite(z2)
+  ) {
+    throw new RangeError('Volume invAffine produced non-finite voxel coordinates.');
+  }
 
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -325,6 +388,7 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
   if (!volume || !volume.data || !volume.dims || !volume.affine || !volume.invAffine) {
     throw new Error('Valid 3D NIfTI volume is required for DRR synthesis.');
   }
+  validateVolumeForDrr(volume);
 
   const view = options.view || 'lateral-right';
   if (!['lateral-right', 'lateral-left', 'pa', 'half-right', 'half-left'].includes(view)) {
@@ -368,7 +432,6 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
 
   const bounds = computeVolumeWorldBounds(volume);
   const center = bounds.center;
-  const maxSpan = Math.max(bounds.extent[0], bounds.extent[1], bounds.extent[2]);
   const marginMm = 12;
 
   const magnificationFactor = geometry === 'perspective'
@@ -384,28 +447,89 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
   let uAxis;
   let vDownAxis;
   let rayDir;
-  let fovWidthMm;
-  let fovHeightMm;
 
   if (view === 'pa') {
     uAxis = [-1, 0, 0];
     vDownAxis = [0, 0, -1];
     rayDir = [0, 1, 0];
-    fovWidthMm = (bounds.extent[0] + 2 * marginMm) * magnificationFactor;
-    fovHeightMm = (bounds.extent[2] + 2 * marginMm) * magnificationFactor;
   } else if (view === 'lateral-left') {
     uAxis = [0, -1, 0];
     vDownAxis = [0, 0, -1];
     rayDir = [-1, 0, 0];
-    fovWidthMm = (bounds.extent[1] + 2 * marginMm) * magnificationFactor;
-    fovHeightMm = (bounds.extent[2] + 2 * marginMm) * magnificationFactor;
   } else {
     // lateral-right, half-right, half-left
     uAxis = [0, 1, 0];
     vDownAxis = [0, 0, -1];
     rayDir = [1, 0, 0];
-    fovWidthMm = (bounds.extent[1] + 2 * marginMm) * magnificationFactor;
-    fovHeightMm = (bounds.extent[2] + 2 * marginMm) * magnificationFactor;
+  }
+
+  // Rotation R maps original volume world points -> reoriented patient RAS space.
+  // Therefore R^T maps a ray in reoriented patient RAS space back into the volume's native world space!
+  const rot = buildEulerRotation3(yawDeg, pitchDeg, rollDeg);
+  const invRot = mat3Transpose(rot);
+
+  // Transform all 8 voxel-boundary corners into reoriented patient RAS space so detector coverage
+  // and ray traversal bounds reflect Euler reorientation (and perspective corner magnification).
+  const [nx, ny, nz] = volume.dims;
+  let maxAbsU = 0;
+  let maxAbsV = 0;
+  let minS = Infinity;
+  let maxS = -Infinity;
+  const reorientedCornersRel = [];
+  for (const xi of [-0.5, nx - 0.5]) {
+    for (const yi of [-0.5, ny - 0.5]) {
+      for (const zi of [-0.5, nz - 0.5]) {
+        const pNative = applyAffine4(volume.affine, [xi, yi, zi]);
+        const relNative = [
+          pNative[0] - center[0],
+          pNative[1] - center[1],
+          pNative[2] - center[2],
+        ];
+        const relReoriented = mat3MulVec(rot, relNative);
+        const u = relReoriented[0] * uAxis[0] + relReoriented[1] * uAxis[1] + relReoriented[2] * uAxis[2];
+        const v = relReoriented[0] * vDownAxis[0] + relReoriented[1] * vDownAxis[1] + relReoriented[2] * vDownAxis[2];
+        const s = relReoriented[0] * rayDir[0] + relReoriented[1] * rayDir[1] + relReoriented[2] * rayDir[2];
+        if (Math.abs(u) > maxAbsU) maxAbsU = Math.abs(u);
+        if (Math.abs(v) > maxAbsV) maxAbsV = Math.abs(v);
+        if (s < minS) minS = s;
+        if (s > maxS) maxS = s;
+        reorientedCornersRel.push({ u, v, s });
+      }
+    }
+  }
+  const maxDepthSpan = Math.max(Math.abs(minS), Math.abs(maxS)) + 1;
+
+  let fovWidthMm;
+  let fovHeightMm;
+  let perspectiveFarT = 1;
+  if (geometry === 'perspective') {
+    const minDepthFromSource = sourceToMidplaneMm + minS;
+    if (minDepthFromSource <= 1) {
+      throw new Error(
+        `Source-to-midplane distance (${sourceToMidplaneMm} mm) places the X-ray source inside the rotated volume (requires > ${(-minS + 1).toFixed(1)} mm).`,
+      );
+    }
+    const sidMm = sourceToMidplaneMm + midplaneToDetectorMm;
+    let maxAbsUDet = 0;
+    let maxAbsVDet = 0;
+    for (const corner of reorientedCornersRel) {
+      const dSrc = sourceToMidplaneMm + corner.s;
+      const projScale = sidMm / dSrc;
+      const uDet = Math.abs(corner.u * projScale);
+      const vDet = Math.abs(corner.v * projScale);
+      if (uDet > maxAbsUDet) maxAbsUDet = uDet;
+      if (vDet > maxAbsVDet) maxAbsVDet = vDet;
+    }
+    fovWidthMm = 2 * (maxAbsUDet + marginMm * magnificationFactor);
+    fovHeightMm = 2 * (maxAbsVDet + marginMm * magnificationFactor);
+    // Treat the detector as a virtual projection plane: if midplaneToDetectorMm places it
+    // inside the rotated volume (e.g. 0 mm virtual midplane detector), extend ray integration
+    // along the exact perspective ray beyond pDet through the full rotated volume.
+    const farS = Math.max(midplaneToDetectorMm, maxS + 1);
+    perspectiveFarT = (sourceToMidplaneMm + farS) / sidMm;
+  } else {
+    fovWidthMm = 2 * (maxAbsU + marginMm);
+    fovHeightMm = 2 * (maxAbsV + marginMm);
   }
 
   let detectorMmPerPx = Number(options.detectorMmPerPx ?? 0.6);
@@ -424,11 +548,6 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
 
   const midplaneMmPerPx = detectorMmPerPx / magnificationFactor;
 
-  // Rotation R maps original volume world points -> reoriented patient RAS space.
-  // Therefore R^T maps a ray in reoriented patient RAS space back into the volume's native world space!
-  const rot = buildEulerRotation3(yawDeg, pitchDeg, rollDeg);
-  const invRot = mat3Transpose(rot);
-
   const toNativeWorld = (pReoriented) => {
     const rel = [
       pReoriented[0] - center[0],
@@ -439,20 +558,18 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
     return [r[0] + center[0], r[1] + center[1], r[2] + center[2]];
   };
 
-  // Optional half-skull slab bounds along patient X (Right-Left) in voxel index X when volume is X-aligned,
-  // or by clipping the ray segment along rayDir in reoriented space!
-  // Clipping the ray segment along rayDir in reoriented space works identically for ANY oblique CBCT affine!
-  let slabMinAlongRay = -maxSpan;
-  let slabMaxAlongRay = maxSpan;
+  // Optional half-skull slab bounds along rayDir in reoriented space work identically for ANY oblique CBCT affine.
+  let slabMinAlongRay = -maxDepthSpan;
+  let slabMaxAlongRay = maxDepthSpan;
   let slabRangeMm = null;
   if (view === 'half-right') {
     // Keep right half (x >= centerX - slabOverlapMm) along rayDir = +X
     slabMinAlongRay = -slabOverlapMm;
-    slabMaxAlongRay = maxSpan;
+    slabMaxAlongRay = maxDepthSpan;
     slabRangeMm = { axis: 'X (R-L)', side: 'right', minOffsetFromMidplaneMm: -slabOverlapMm };
   } else if (view === 'half-left') {
     // Keep left half (x <= centerX + slabOverlapMm) along rayDir = +X
-    slabMinAlongRay = -maxSpan;
+    slabMinAlongRay = -maxDepthSpan;
     slabMaxAlongRay = slabOverlapMm;
     slabRangeMm = { axis: 'X (R-L)', side: 'left', maxOffsetFromMidplaneMm: slabOverlapMm };
   }
@@ -467,9 +584,9 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
     center[2] - rayDir[2] * sourceToMidplaneMm,
   ];
   const detectorCenter = [
-    center[0] + rayDir[0] * (geometry === 'perspective' ? midplaneToDetectorMm : maxSpan),
-    center[1] + rayDir[1] * (geometry === 'perspective' ? midplaneToDetectorMm : maxSpan),
-    center[2] + rayDir[2] * (geometry === 'perspective' ? midplaneToDetectorMm : maxSpan),
+    center[0] + rayDir[0] * (geometry === 'perspective' ? midplaneToDetectorMm : maxDepthSpan),
+    center[1] + rayDir[1] * (geometry === 'perspective' ? midplaneToDetectorMm : maxDepthSpan),
+    center[2] + rayDir[2] * (geometry === 'perspective' ? midplaneToDetectorMm : maxDepthSpan),
   ];
 
   for (let row = 0; row < height; row++) {
@@ -485,18 +602,24 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
       let pStartReoriented;
       let pEndReoriented;
       if (geometry === 'perspective') {
+        const dRay = [
+          pDet[0] - sourceReoriented[0],
+          pDet[1] - sourceReoriented[1],
+          pDet[2] - sourceReoriented[2],
+        ];
         pStartReoriented = sourceReoriented;
-        pEndReoriented = pDet;
+        pEndReoriented = perspectiveFarT > 1
+          ? [
+            sourceReoriented[0] + dRay[0] * perspectiveFarT,
+            sourceReoriented[1] + dRay[1] * perspectiveFarT,
+            sourceReoriented[2] + dRay[2] * perspectiveFarT,
+          ]
+          : pDet;
         // Clip ray segment to half-skull slab if requested
         if (slabRangeMm) {
-          const dRay = [
-            pEndReoriented[0] - pStartReoriented[0],
-            pEndReoriented[1] - pStartReoriented[1],
-            pEndReoriented[2] - pStartReoriented[2],
-          ];
-          const s0 = (pStartReoriented[0] - center[0]) * rayDir[0] +
-            (pStartReoriented[1] - center[1]) * rayDir[1] +
-            (pStartReoriented[2] - center[2]) * rayDir[2];
+          const s0 = (sourceReoriented[0] - center[0]) * rayDir[0] +
+            (sourceReoriented[1] - center[1]) * rayDir[1] +
+            (sourceReoriented[2] - center[2]) * rayDir[2];
           const sd = dRay[0] * rayDir[0] + dRay[1] * rayDir[1] + dRay[2] * rayDir[2];
           if (Math.abs(sd) < 1e-9) {
             rawIntegral[row * width + col] = 0;
@@ -510,7 +633,7 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
             tB = tmp;
           }
           tA = Math.max(0, tA);
-          tB = Math.min(1, tB);
+          tB = Math.min(perspectiveFarT, tB);
           if (tB <= tA) {
             rawIntegral[row * width + col] = 0;
             continue;
@@ -527,8 +650,8 @@ export function synthesizeCbctCephalogram(volume, options = {}) {
           ];
         }
       } else {
-        const sStart = slabRangeMm ? slabMinAlongRay : -maxSpan;
-        const sEnd = slabRangeMm ? slabMaxAlongRay : maxSpan;
+        const sStart = slabRangeMm ? slabMinAlongRay : -maxDepthSpan;
+        const sEnd = slabRangeMm ? slabMaxAlongRay : maxDepthSpan;
         const base = [
           center[0] + uAxis[0] * du + vDownAxis[0] * dv,
           center[1] + uAxis[1] * du + vDownAxis[1] * dv,
