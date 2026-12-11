@@ -237,6 +237,35 @@ const REQUIRED_METHODS = {
     '10.1016/j.tripleo.2006.06.060',
     '10.1016/0030-4220(93)90035-3',
   ],
+  'cbct-ceph': [
+    '10.1259/dmfr/98032356',
+    '10.1118/1.595715',
+  ],
+  'pa-ceph': [
+    'pubmed.ncbi.nlm.nih.gov/3477576',
+    '10.2478/aoj-1978-0002',
+    'pubmed.ncbi.nlm.nih.gov/6942666',
+  ],
+  'ceph-superimpose': [
+    '10.1093/ejo/5.1.1',
+    '10.1016/0002-9416(82)90489-4',
+  ],
+  'cvm-staging': [
+    '10.1053/j.sodo.2005.04.005',
+    '10.1067/mod.2002.126896',
+  ],
+  'soft-profile': [
+    '10.1016/0002-9416(83)90144-6',
+    '10.1016/s0002-9416(68)90278-9',
+    '10.1016/0002-9416(60)90145-7',
+    '10.1016/0002-9416(66)90250-8',
+  ],
+  'dental-age': [
+    'pubmed.ncbi.nlm.nih.gov/4714564',
+    '10.1520/jfs15064j',
+    '10.1007/s00414-005-0047-9',
+    '10.1520/jfs13418j',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

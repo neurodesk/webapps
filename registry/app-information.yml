@@ -4321,3 +4321,114 @@ apps:
         title: Pell and Gregory impaction depth and ramus space classification
         reference: "Pell GJ, Gregory GT. Impacted mandibular third molars: classification and modified technique for removal. Dental Digest. 1933;39:330–338."
         url: https://scholar.google.com/scholar?q=Pell+Gregory+1933+Impacted+mandibular+third+molars+Dental+Digest
+
+  cbct-ceph:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "Siddon exact ray-sum DRR projection, Frankfort reorientation and NIfTI I/O" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive synthesized cephalogram and scale-bar display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "calibrated synthesized cephalogram PNG export" }
+    citations:
+      - group: CBCT synthesized cephalograms
+        title: Comparison of conventional and cone beam CT synthesized cephalograms
+        reference: "Kumar V, Ludlow JB, Mol A, Cevidanes L. Comparison of conventional and cone beam CT synthesized cephalograms. Dentomaxillofacial Radiology. 2007;36(5):263–269."
+        doi: 10.1259/dmfr/98032356
+      - group: Exact voxel-ray radiological path
+        title: Fast calculation of the exact radiological path for a three-dimensional CT array
+        reference: "Siddon RL. Fast calculation of the exact radiological path for a three-dimensional CT array. Medical Physics. 1985;12(2):252–255."
+        doi: 10.1118/1.595715
+
+  pa-ceph:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive PA cephalogram landmark and Grummons triangle viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated PA tracing export" }
+    citations:
+      - group: Frontal asymmetry analysis
+        title: Grummons frontal asymmetry analysis
+        reference: "Grummons DC, Kappeyne van de Coppello MA. A frontal asymmetry analysis. Journal of Clinical Orthodontics. 1987;21(7):448–465."
+        url: https://pubmed.ncbi.nlm.nih.gov/3477576/
+      - group: Frontal cephalometric widths and norms
+        title: Computerized frontal and lateral cephalometrics (Ricketts)
+        reference: "Ricketts RM. An update on the status of computerized cephalometrics. Australasian Orthodontic Journal. 1978;5(3):89–104."
+        doi: 10.2478/aoj-1978-0002
+      - group: Frontal cephalometric widths and norms
+        title: Perspectives in the clinical application of cephalometrics
+        reference: "Ricketts RM. Perspectives in the clinical application of cephalometrics: the first fifty years. The Angle Orthodontist. 1981;51(2):115–150."
+        url: https://pubmed.ncbi.nlm.nih.gov/6942666/
+
+  ceph-superimpose:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive T1/T2 overlay, flicker, wipe and displacement vector display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and composite superimposition PNG export" }
+    citations:
+      - group: Longitudinal cephalometric superimposition context
+        title: Longitudinal cephalometric implant studies and cranial base superimposition (structural reference; this app uses rigid landmark approximations)
+        reference: "Björk A, Skieller V. Normal and abnormal growth of the mandible. A synthesis of longitudinal cephalometric implant studies over a period of 25 years. European Journal of Orthodontics. 1983;5(1):1–46."
+        doi: 10.1093/ejo/5.1.1
+      - group: Sagittal occlusal growth and treatment analysis
+        title: Pancherz sagittal occlusal (SO) analysis
+        reference: "Pancherz H. The mechanism of Class II correction in Herbst appliance treatment. American Journal of Orthodontics. 1982;82(2):104–113."
+        doi: 10.1016/0002-9416(82)90489-4
+
+  cvm-staging:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive C2–C4 vertebral landmark and concavity viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated CVM tracing export" }
+    citations:
+      - group: Cervical vertebral maturation staging
+        title: Cervical Vertebral Maturation (CVM) method (CS1–CS6)
+        reference: "Baccetti T, Franchi L, McNamara JA Jr. The Cervical Vertebral Maturation (CVM) method for the assessment of optimal treatment timing in dentofacial orthopedics. Seminars in Orthodontics. 2005;11(3):119–129."
+        doi: 10.1053/j.sodo.2005.04.005
+      - group: Quantitative cervical vertebral bone age
+        title: Cervical vertebral bone age regression in females
+        reference: "Mito T, Sato K, Mitani H. Cervical vertebral bone age in girls. American Journal of Orthodontics and Dentofacial Orthopedics. 2002;122(4):380–385."
+        doi: 10.1067/mod.2002.126896
+
+  soft-profile:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive lateral soft-tissue profile reference line viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated soft-tissue profile PNG export" }
+    citations:
+      - group: Soft-tissue cephalometric analysis
+        title: Holdaway soft-tissue cephalometric analysis (H-line and H-angle)
+        reference: "Holdaway RA. A soft-tissue cephalometric analysis and its use in orthodontic treatment planning. Part I. American Journal of Orthodontics. 1983;84(1):1–28."
+        doi: 10.1016/0002-9416(83)90144-6
+      - group: Soft-tissue aesthetic lip planes
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
+      - group: Soft-tissue aesthetic lip planes
+        title: Steiner S-line
+        reference: "Steiner CC. The use of cephalometrics as an aid to planning and assessing orthodontic treatment. American Journal of Orthodontics. 1960;46(10):721–735."
+        doi: 10.1016/0002-9416(60)90145-7
+      - group: Soft-tissue aesthetic lip planes
+        title: Merrifield profile line and Z-angle
+        reference: "Merrifield LL. The profile line as an aid in critically evaluating facial esthetics. American Journal of Orthodontics. 1966;52(11):804–822."
+        doi: 10.1016/0002-9416(66)90250-8
+
+  dental-age:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D panoramic radiograph decoder, FDI notation, caliper geometry and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive panoramic tooth-staging and open-apex caliper viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated panoramic dental-age PNG export" }
+    citations:
+      - group: Seven-tooth mineralization staging
+        title: Demirjian eight-stage (A–H) dental maturity system
+        reference: "Demirjian A, Goldstein H, Tanner JM. A new system of dental age assessment. Human Biology. 1973;45(2):211–227."
+        url: https://pubmed.ncbi.nlm.nih.gov/4714564/
+      - group: Seven-tooth mineralization staging
+        title: Willems sex-specific direct dental age score tables
+        reference: "Willems G, Van Olmen A, Spiessens B, Carels C. Dental age estimation in Belgian children: Demirjian's technique revisited. Journal of Forensic Sciences. 2001;46(4):893–895."
+        doi: 10.1520/jfs15064j
+      - group: Open-apex panoramic regression
+        title: Cameriere open-apex normalized ratio dental age formula
+        reference: "Cameriere R, Ferrante L, Cingolani M. Age estimation in children by measurement of open apices in teeth. International Journal of Legal Medicine. 2006;120(1):49–52."
+        doi: 10.1007/s00414-005-0047-9
+      - group: Third molar late-adolescent age estimation
+        title: A.B.F.O. third molar mineralization study (Mincer)
+        reference: "Mincer HH, Harris EF, Berryman HE. The A.B.F.O. study of third molar development and its use as an estimator of chronological age. Journal of Forensic Sciences. 1993;38(2):379–390."
+        doi: 10.1520/jfs13418j

@@ -2847,3 +2847,158 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: cbct-ceph
+    path: cbct-ceph
+    catalog: dental
+    title: CBCT-to-Ceph
+    description: Synthesize lateral and PA cephalograms from CBCT volumes.
+    categories: [orthodontics]
+    keywords: [CBCT, cephalogram, DRR, Siddon, Frankfort, orthodontics, lateral, PA]
+    anatomy: [face, jaws]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: pa-ceph
+    path: pa-ceph
+    catalog: dental
+    title: PA Ceph
+    description: Measure frontal skeletal asymmetry on PA cephalograms.
+    categories: [orthodontics]
+    keywords: [PA cephalogram, frontal, Grummons, Ricketts, asymmetry, cant, orthodontics]
+    anatomy: [face, jaws]
+    modalities: [cephalogram]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: ceph-superimpose
+    path: ceph-superimpose
+    catalog: dental
+    title: Ceph Superimpose
+    description: Superimpose T1 and T2 cephalograms to measure growth change.
+    categories: [orthodontics]
+    keywords: [cephalogram, superimposition, Bjork, Pancherz, growth, T1, T2, orthodontics]
+    anatomy: [face, jaws]
+    modalities: [cephalogram]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cvm-staging
+    path: cvm-staging
+    catalog: dental
+    title: CVM Staging
+    description: Stage cervical vertebral maturation on lateral cephalograms.
+    categories: [orthodontics]
+    keywords: [CVM, cervical vertebrae, Baccetti, Mito, skeletal maturation, growth, cephalogram]
+    anatomy: [neck, face]
+    modalities: [cephalogram]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: soft-profile
+    path: soft-profile
+    catalog: dental
+    title: Soft Profile
+    description: Measure soft-tissue facial profile on lateral cephalograms.
+    categories: [orthodontics]
+    keywords: [soft tissue, profile, Holdaway, Ricketts E-line, Steiner S-line, Merrifield Z-angle]
+    anatomy: [face]
+    modalities: [cephalogram]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dental-age
+    path: dental-age
+    catalog: dental
+    title: Dental Age
+    description: Estimate dental age from panoramic tooth maturation stages.
+    categories: [morphometry]
+    keywords: [dental age, Demirjian, Willems, Cameriere, Mincer, panoramic, forensic, pediatric]
+    anatomy: [teeth, jaws]
+    modalities: [panoramic]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

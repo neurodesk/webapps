@@ -8099,6 +8099,55 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cbct-skull.nii.gz": {
+      "sha256": "4050bd0a6b2bc7fe7a5c0fdcf7b67114c04ba7e5efff9dc49799390b0d9cb808",
+      "bytes": 779684,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pa-ceph.png": {
+      "sha256": "beac005fb7822c5f5513968dc0cda698e6a6ac3057cbc2b04adaed5f6aeb7691",
+      "bytes": 420311,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t1.png": {
+      "sha256": "aff6d9cee8aa1d6518e26120f9f0d79005a2b9e4b12699dfe35fd72892421b95",
+      "bytes": 334300,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t2.png": {
+      "sha256": "ebf015f6e82bad2572f46c21e8f1559e690872932db44ae088a1f45d6ad67486",
+      "bytes": 334523,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cvm-ceph.png": {
+      "sha256": "daf1597be6c88dc9cd0da5a3bbccbf00b9c7331b67a7e35513b227d0e26003b5",
+      "bytes": 236341,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-soft-profile.png": {
+      "sha256": "098cc3427256cb86fb03cd411ff0276856372b41f6fcdc4b86e6a9a053294e3f",
+      "bytes": 358113,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png": {
+      "sha256": "b3e2b9b512c1f5a4b3a6a26d8eff26954b60f04fc8076c20780113eae52650fa",
+      "bytes": 310228,
+      "contentType": "image/png",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -9944,6 +9993,25 @@
     ],
     "third-molar": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-third-molar.nii.gz"
+    ],
+    "cbct-ceph": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cbct-skull.nii.gz"
+    ],
+    "pa-ceph": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pa-ceph.png"
+    ],
+    "ceph-superimpose": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t1.png",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t2.png"
+    ],
+    "cvm-staging": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cvm-ceph.png"
+    ],
+    "soft-profile": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-soft-profile.png"
+    ],
+    "dental-age": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png"
     ]
   }
 }

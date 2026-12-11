@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the soft-tissue profile canvas. */
+.profile-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

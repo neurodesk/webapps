@@ -1,0 +1,39 @@
+/* Interactive panoramic radiograph viewer cursor and compact 7-tooth staging grid. */
+.dental-age-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.da-staging-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+}
+
+.da-staging-table th,
+.da-staging-table td {
+  padding: 2px 3px;
+  text-align: left;
+  border-bottom: 1px solid var(--nd-color-border);
+  vertical-align: middle;
+}
+
+.da-staging-table tr[data-active="true"] {
+  background: var(--nd-color-primary-glow);
+}
+
+.da-tooth-id {
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.da-stage-select {
+  min-width: 48px;
+  width: 52px;
+}
+
+.da-num-input {
+  min-width: 52px;
+  width: 56px;
+}

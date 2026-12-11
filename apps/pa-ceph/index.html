@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PA Ceph — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input radiograph</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose PA frontal cephalogram radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a PA cephalogram (DICOM, PNG, or JPEG)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Frontal PA tracing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="msrMode">Midsagittal reference (MSR)
+              <span class="nd-info-icon" tabindex="0" aria-label="About MSR construction">i<span class="nd-info-tooltip">Choose Grummons (1987) construction through Crista Galli (Cg) perpendicular to the Z-plane (ZR–ZL), or the Cg–ANS midline axis.</span></span>
+            </label>
+            <select id="msrMode">
+              <option value="grummons-z-perp" selected>Grummons Z-perpendicular (Cg ⊥ ZR–ZL)</option>
+              <option value="cg-ans">Midline axis (Cg–ANS)</option>
+            </select>
+          </div>
+
+          <label class="nd-check">
+            <input id="viewerLeftIsPatientRight" type="checkbox" checked />
+            Viewer left is Patient Right (PA)
+            <span class="nd-info-icon" tabindex="0" aria-label="About PA radiographic orientation">i<span class="nd-info-tooltip">Standard PA cephalograms display Patient Right on the viewer's left. Uncheck for horizontally mirrored radiographs to preserve Patient Left/Right labels.</span></span>
+          </label>
+
+          <div class="nd-field">
+            <label for="activeLandmark">Active landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About PA landmarks">i<span class="nd-info-tooltip">Select any of the 19 PA frontal landmarks, then click the radiograph to place it, drag any marker with a magnification loupe, or press arrow keys (Shift for 5 px) to nudge.</span></span>
+            </label>
+            <select id="activeLandmark"></select>
+          </div>
+
+          <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset landmarks</button>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Calibration &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="calibrationMode">Calibration source
+                  <span class="nd-info-icon" tabindex="0" aria-label="About calibration source">i<span class="nd-info-tooltip">Auto uses DICOM PixelSpacing/ImagerPixelSpacing when present, or stays in uncalibrated pixels (px) without fabricating mm. Select 2-point ruler or manual scale to calibrate PNG/JPEG radiographs.</span></span>
+                </label>
+                <select id="calibrationMode">
+                  <option value="auto" selected>Auto (DICOM / uncalibrated)</option>
+                  <option value="dicom">DICOM pixel spacing</option>
+                  <option value="ruler">2-point ruler</option>
+                  <option value="manual">Manual scale (px/mm)</option>
+                  <option value="none">Uncalibrated (px only)</option>
+                </select>
+              </div>
+
+              <div class="nd-field">
+                <label for="pixelsPerMm">Scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About manual spatial scale">i<span class="nd-info-tooltip">Manual calibration in pixels per millimetre. Used when Calibration source is Manual (or Auto with a positive value). Set to 0 or choose Uncalibrated to keep linear measures in px.</span></span>
+                </label>
+                <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+              </div>
+
+              <div class="nd-field">
+                <label for="knownMm">Ruler length <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About 2-point ruler calibration">i<span class="nd-info-tooltip">Known physical length in millimetres of a radiopaque calibration bar. Click Place 2-point ruler, then click both ends of the bar on the radiograph.</span></span>
+                </label>
+                <input id="knownMm" type="number" min="1" max="500" step="any" value="50" inputmode="decimal" />
+              </div>
+
+              <div class="nd-row">
+                <button id="placeRulerBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Place 2-point ruler</button>
+                <button id="clearRulerBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear ruler</button>
+              </div>
+
+              <label class="nd-check">
+                <input id="showTriangles" type="checkbox" checked />
+                Show Grummons triangles &amp; planes
+              </label>
+
+              <label class="nd-check">
+                <input id="invertRadiograph" type="checkbox" />
+                Invert radiograph polarity
+              </label>
+
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute PA analysis</button>
+          <p class="nd-hint">Click or drag landmarks; use arrow keys to nudge.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="pa-ceph-canvas" tabindex="0" aria-label="PA frontal cephalogram tracing viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a PA cephalogram anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="PA frontal asymmetry report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>PA Ceph provides interactive posteroanterior (PA) frontal cephalometric landmark tracing and deterministic skeletal asymmetry analysis in a browser Web Worker. Nineteen anatomical landmarks (Cg, ZR, ZL, ZA_R, ZA_L, CoR, CoL, JR, JL, ANS, UMR, UML, LMR, LML, U1, L1, AgR, AgL, Me) can be placed, dragged with a magnification loupe, and nudged with keyboard arrow keys.</p>
+      <p><strong>Grummons frontal asymmetry analysis (Grummons &amp; Kappeyne van de Coppello, 1987).</strong> Constructs the horizontal Z-plane (ZR–ZL) and Midsagittal Reference Plane (MSR) through Crista Galli (Cg) perpendicular to ZR–ZL (or optionally Cg–ANS). Evaluates four paired triangles — Jugal (Cg–JR–JL), Antegonial (Cg–AgR–AgL), Condylar (Cg–CoR–CoL), and Mandibular morphology (Me–AgR–AgL) — reporting bilateral leg lengths, perpendicular distances from MSR (dR vs dL), vertical level offset along MSR (Δz = zR − zL), triangle area (mm² or px²), and bilateral asymmetry index |R − L| / ((R + L)/2) × 100%. Computes signed horizontal plane cants (condylar, maxillary/jugal, occlusal, mandibular; positive = Patient Left higher) and signed midline linear deviations from MSR (ANS, U1, L1, Me; positive = Patient Left).</p>
+      <p><strong>Ricketts frontal transverse widths (Ricketts, 1978, 1981).</strong> Reports Facial width (ZA_R–ZA_L), Maxillary/Jugal width (JR–JL), Mandibular/Antegonial width (AgR–AgL), Maxillary and Mandibular intermolar widths (UMR–UML, LMR–LML), Maxillomandibular differential (Ag–Ag − J–J), J–J / Ag–Ag ratio (%), and bilateral Ricketts Frontal Maxillomandibular Width (JR to ZR–AgR and JL to ZL–AgL; age-dependent reference ~10 mm at age 9, ~12–14 mm in adults).</p>
+      <p><strong>Spatial calibration &amp; orientation provenance.</strong> Uncompressed single-frame DICOM files automatically read PixelSpacing or ImagerPixelSpacing (with MONOCHROME1 normalization). Uncalibrated PNG and JPEG radiographs keep linear distances in px and areas in px² without fabricating millimetres, while preserving exact angular, ratio, and asymmetry % metrics. Toggling radiographic orientation (Viewer left is Patient Right) preserves exact mirror-invariance for mirrored images. The pinned example is a deterministic synthetic PA cephalogram phantom (4.0 px/mm, 50 mm bar, +4.0 mm Menton shift) for reproducible verification.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>PA cephalograms are decoded, traced, and analyzed locally in your browser inside a Web Worker and are never uploaded to any server. Only the optional synthetic PA cephalogram phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

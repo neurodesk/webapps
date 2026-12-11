@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 2,
+  "app": "pa-ceph",
+  "title": "PA Ceph",
+  "description": "Interactive posteroanterior (PA) frontal cephalogram asymmetry analysis implementing Grummons paired triangles (1987), horizontal plane cants, midline deviations from the midsagittal reference plane (MSR), and Ricketts frontal transverse widths (1978, 1981).",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute PA frontal asymmetry analysis",
+      "description": "Compute Grummons paired triangles, horizontal plane cants relative to the Z-plane (ZR-ZL), midline deviations from MSR, and Ricketts frontal transverse widths from 19 PA cephalometric landmarks and optional spatial calibration.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "One 2D posteroanterior (PA) frontal cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "msrMode": {
+          "type": "string",
+          "enum": [
+            "grummons-z-perp",
+            "cg-ans"
+          ],
+          "default": "grummons-z-perp",
+          "description": "Midsagittal Reference Plane (MSR) construction: Grummons line through Cg perpendicular to Z-plane ZR-ZL (grummons-z-perp) or line through Cg and ANS (cg-ans)."
+        },
+        "viewerLeftIsPatientRight": {
+          "type": "boolean",
+          "default": true,
+          "description": "Radiographic PA orientation: true when viewer left corresponds to Patient Right (standard PA view); set false for horizontally mirrored radiographs."
+        },
+        "calibrationMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dicom",
+            "ruler",
+            "manual",
+            "none"
+          ],
+          "description": "Optional spatial calibration override: auto (preserve DICOM spacing if present, else uncalibrated px), dicom, ruler, manual, or none (force uncalibrated px). Omit to preserve DICOM spacing or verified phantom calibration."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Optional manual spatial calibration in pixels per millimetre. Omit to preserve DICOM pixel spacing or verified phantom calibration."
+        },
+        "knownMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Optional known physical length in millimetres between rulerP1 and rulerP2 for 2-point ruler calibration."
+        },
+        "rulerP1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler start point."
+        },
+        "rulerP2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler end point."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object overriding PA landmark coordinates by ID (Cg, ZR, ZL, ZA_R, ZA_L, CoR, CoL, JR, JL, ANS, UMR, UML, LMR, LML, U1, L1, AgR, AgL, Me)."
+        }
+      },
+      "artifacts": {
+        "tracing": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "measurements": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
