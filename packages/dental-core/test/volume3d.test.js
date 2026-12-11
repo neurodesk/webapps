@@ -233,10 +233,12 @@ test('NIfTI-1 decoder honors scl_slope=0 ignoring scl_inter, rejects vox_offset<
   const decoded0 = await decodeNiftiVolume(slopeZero);
   assert.equal(decoded0.data[0], 123);
 
-  // vox_offset=348 on single-file n+1 must be rejected
-  const badOffset = new Uint8Array(base);
-  new DataView(badOffset.buffer).setFloat32(108, 348, true);
-  await assert.rejects(() => decodeNiftiVolume(badOffset), /vox_offset/);
+  // vox_offset < 352 (348, 0, -4) on single-file n+1 must be rejected
+  for (const invalidOff of [348, 0, -4]) {
+    const badOffset = new Uint8Array(base);
+    new DataView(badOffset.buffer).setFloat32(108, invalidOff, true);
+    await assert.rejects(() => decodeNiftiVolume(badOffset), /vox_offset/);
+  }
 
   // mismatched bitpix must be rejected
   const badBitpix = new Uint8Array(base);

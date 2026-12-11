@@ -264,20 +264,31 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
   let minVoxelCenterZ = Infinity;
   let maxVoxelCenterZ = -Infinity;
   let totalSinusVoxels = 0;
+  const sliceAreaMm2 = vol.spacing[0] * vol.spacing[1];
+  let minSubstantialCenterZ = Infinity;
 
   for (let k = 0; k < nz; k++) {
     const base = k * xy;
+    let sliceCount = 0;
+    let sliceMinZ = Infinity;
     for (let j = 0; j < ny; j++) {
       const row = base + j * nx;
       for (let i = 0; i < nx; i++) {
         if (!mask[row + i]) continue;
         totalSinusVoxels++;
+        sliceCount++;
         const wz = a8 * i + a9 * j + a10 * k + a11;
         if (wz < minVoxelCenterZ) minVoxelCenterZ = wz;
         if (wz > maxVoxelCenterZ) maxVoxelCenterZ = wz;
+        if (wz < sliceMinZ) sliceMinZ = wz;
       }
     }
+    // Require >= 4 mm^2 slice cross-section to anchor the floor so one stray voxel cannot shift floorZ
+    if (sliceCount * sliceAreaMm2 >= 4.0 && sliceMinZ < minSubstantialCenterZ) {
+      minSubstantialCenterZ = sliceMinZ;
+    }
   }
+  const anchorCenterZ = Number.isFinite(minSubstantialCenterZ) ? minSubstantialCenterZ : minVoxelCenterZ;
 
   const graftMask = new Uint8Array(nx * ny * nz);
   if (totalSinusVoxels === 0 || !Number.isFinite(minVoxelCenterZ)) {
@@ -296,7 +307,7 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
     };
   }
 
-  const floorZ = minVoxelCenterZ - halfDz;
+  const floorZ = anchorCenterZ - halfDz;
   const roofZ = maxVoxelCenterZ + halfDz;
   const topZ = floorZ + liftHeightMm;
   let graftVoxelWeight = 0;
@@ -433,19 +444,15 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
     profile.worldBoundsMm !== null &&
     profile.worldBoundsMm.xMin < -5 &&
     profile.worldBoundsMm.xMax > 5;
-  const ostiumLeakSuspected = sinusVolumeLeak || sinusMidlineLeak;
-  if (ostiumLeakSuspected) {
-    const reasons = [];
-    if (sinusVolumeLeak) {
-      reasons.push(`volume ${profile.volumeCm3.toFixed(1)} cm³ exceeds 35 cm³`);
-    }
-    if (sinusMidlineLeak) {
-      reasons.push(
-        `cavity crosses patient midline (X = ${profile.worldBoundsMm.xMin.toFixed(1)} to ${profile.worldBoundsMm.xMax.toFixed(1)} mm)`,
-      );
-    }
+  const ostiumLeakSuspected = sinusVolumeLeak;
+  if (sinusVolumeLeak) {
     warnings.push(
-      `Warning: possible ostium / nasal-cavity leak detected (${reasons.join("; ")}). Open maxillary ostia may require threshold adjustment or manual bounding.`,
+      `Warning: possible ostium / nasal-cavity leak detected (volume ${profile.volumeCm3.toFixed(1)} cm³ exceeds 35 cm³). Open maxillary ostia may require threshold adjustment or manual bounding.`,
+    );
+  }
+  if (sinusMidlineLeak) {
+    warnings.push(
+      `Heuristic notice: segmented cavity spans scanner X = ${profile.worldBoundsMm.xMin.toFixed(1)} to ${profile.worldBoundsMm.xMax.toFixed(1)} mm (assuming scanner X = 0 approximates patient midline; verify visually for nasal-cavity / ostium extension).`,
     );
   }
 

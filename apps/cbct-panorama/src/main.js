@@ -18,6 +18,7 @@ import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix
 import {
   MAX_NIFTI_FILE_BYTES,
   assertNiftiFileSize,
+  assertTotalInputSize,
   worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
 import workerUrl from "./worker.js?worker&url";
@@ -857,7 +858,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     run: async ({ inputs, inputDetails, parameters, signal }) => {
       await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);

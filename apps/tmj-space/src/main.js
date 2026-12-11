@@ -17,6 +17,7 @@ import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {
   assertNiftiFileSize,
+  assertTotalInputSize,
   voxelToWorld,
   worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
@@ -436,7 +437,7 @@ function runWorkerTask(message, { transfer = [], signal, onProgress } = {}) {
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading CBCT volume…", restoreOnError = true } = {},
+  { message = "Reading CBCT volume…", restoreOnError = true, rethrowSuperseded = false } = {},
 ) {
   if (running) {
     if (restoreOnError) {
@@ -470,10 +471,14 @@ async function loadFiles(
     const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     current.throwIfAborted();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      return;
+    }
     if (!rawFiles || rawFiles.length === 0) {
       throw new Error("Choose a 3D CBCT NIfTI file or DICOM series.");
     }
+    assertTotalInputSize(rawFiles);
 
     const isDirectNiftiOnly = rawFiles.every((f) => /\.nii(\.gz)?$/i.test(f.name));
     if (!isDirectNiftiOnly) {
@@ -482,7 +487,10 @@ async function loadFiles(
     }
     const converted = await readImageFiles(rawFiles, { signal: current });
     current.throwIfAborted();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      return;
+    }
     if (converted.length !== 1) {
       throw new Error(
         `Choose one 3D CBCT NIfTI file or a single DICOM series; found ${converted.length} volumes.`,
@@ -494,13 +502,19 @@ async function loadFiles(
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
     current.throwIfAborted();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      return;
+    }
     const bytes = new Uint8Array(buffer);
     assertNiftiFileSize(bytes.byteLength);
 
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      return;
+    }
 
     const volume = await runWorkerTask(
       { action: "decode", bytes },
@@ -515,7 +529,10 @@ async function loadFiles(
       },
     );
     current.throwIfAborted();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by newer load", "AbortError");
+      return;
+    }
 
     // Auto-apply reference condyle centers ONLY when exact filename AND SHA-256 match the pinned example.
     const isPinnedExample = rawFiles.length === 1 && matchesPinnedExample(file.name, digest);
@@ -568,7 +585,7 @@ async function loadFiles(
     );
   } catch (error) {
     if (seq !== loadSeq) {
-      if (signal?.aborted) throw error;
+      if (rethrowSuperseded || signal?.aborted) throw error;
       return;
     }
     progress.stopTimer(true);
@@ -879,7 +896,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       const incomingFiles = imageFiles(inputs, inputDetails);
@@ -889,7 +909,7 @@ registerAppAutomation({
         incomingFiles.length === input.sourceFiles.length &&
         incomingFiles.every((f, idx) => f === input.sourceFiles[idx]);
       if (!sameLoadedInput) {
-        await loadFiles(Promise.resolve(incomingFiles), signal);
+        await loadFiles(Promise.resolve(incomingFiles), signal, { rethrowSuperseded: true });
       }
 
       const currentUi = formValues();

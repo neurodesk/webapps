@@ -51,6 +51,27 @@ export function assertNiftiFileSize(fileOrSize, maxBytes = MAX_NIFTI_FILE_BYTES)
   return size;
 }
 
+export function assertTotalInputSize(files, maxBytes = MAX_NIFTI_FILE_BYTES) {
+  const list = Array.from(files || []);
+  let total = 0;
+  for (const file of list) {
+    const size = file?.size ?? file?.byteLength ?? 0;
+    if (!Number.isFinite(size) || size < 0) {
+      throw new Error('Invalid input file size.');
+    }
+    total += size;
+    if (total > maxBytes) {
+      throw new Error(
+        `Input selection (${(total / (1024 * 1024)).toFixed(1)} MiB) exceeds the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
+      );
+    }
+  }
+  if (total === 0) {
+    throw new Error('Selected input is empty.');
+  }
+  return total;
+}
+
 /**
  * Bounded streaming gzip inflation using DecompressionStream('gzip').
  * Fails closed if DecompressionStream is unavailable or output exceeds maxBytes.
@@ -381,14 +402,12 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   }
 
   const voxOffsetRaw = dv.getFloat32(108, littleEndian);
-  if (Number.isFinite(voxOffsetRaw) && voxOffsetRaw > 0 && voxOffsetRaw < 352) {
+  if (!Number.isFinite(voxOffsetRaw) || voxOffsetRaw < 352) {
     throw new Error(
       `Invalid single-file NIfTI-1 vox_offset (${voxOffsetRaw}); n+1 files require vox_offset >= 352 bytes.`,
     );
   }
-  const voxOffset = Number.isFinite(voxOffsetRaw) && voxOffsetRaw >= 352
-    ? Math.floor(voxOffsetRaw)
-    : 352;
+  const voxOffset = Math.floor(voxOffsetRaw);
   const requiredEnd = voxOffset + voxelCount * dtInfo.bytes;
   if (requiredEnd > bytes.byteLength) {
     throw new Error(`Truncated NIfTI voxel payload: expected ${requiredEnd} bytes, got ${bytes.byteLength}.`);
@@ -1017,25 +1036,53 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const e = [clamp(endVox[0], 0, nx - 1), clamp(endVox[1], 0, ny - 1), clamp(endVox[2], 0, nz - 1)];
 
   // Default to a physical 12 mm search margin so high-resolution CBCT volumes (e.g. 0.15 mm)
-  // are never cropped to a few millimetres around the chord.
+  // are never cropped to a few millimetres around the chord. If the ROI exceeds the 12M voxel
+  // budget on ultra-high-resolution scans, adaptively shrink the margin down to >= 6 mm.
+  const MAX_ROI_VOXELS = 12_000_000;
   const useMm = marginMm !== null ? marginMm : (marginVoxels === null ? 12.0 : null);
-  const mx = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sx))) : Math.max(1, Math.round(marginVoxels));
-  const my = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sy))) : Math.max(1, Math.round(marginVoxels));
-  const mz = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sz))) : Math.max(1, Math.round(marginVoxels));
+  const computeBox = (curMm) => {
+    const mx = curMm !== null ? Math.max(2, Math.ceil(curMm / Math.max(0.05, sx))) : Math.max(1, Math.round(marginVoxels));
+    const my = curMm !== null ? Math.max(2, Math.ceil(curMm / Math.max(0.05, sy))) : Math.max(1, Math.round(marginVoxels));
+    const mz = curMm !== null ? Math.max(2, Math.ceil(curMm / Math.max(0.05, sz))) : Math.max(1, Math.round(marginVoxels));
+    const lx0 = Math.max(0, Math.min(s[0], e[0]) - mx);
+    const lx1 = Math.min(nx - 1, Math.max(s[0], e[0]) + mx);
+    const ly0 = Math.max(0, Math.min(s[1], e[1]) - my);
+    const ly1 = Math.min(ny - 1, Math.max(s[1], e[1]) + my);
+    const lz0 = Math.max(0, Math.min(s[2], e[2]) - mz);
+    const lz1 = Math.min(nz - 1, Math.max(s[2], e[2]) + mz);
+    const lbx = lx1 - lx0 + 1;
+    const lby = ly1 - ly0 + 1;
+    const lbz = lz1 - lz0 + 1;
+    return { x0: lx0, x1: lx1, y0: ly0, y1: ly1, z0: lz0, z1: lz1, bx: lbx, by: lby, bz: lbz, bSize: lbx * lby * lbz };
+  };
 
-  const x0 = Math.max(0, Math.min(s[0], e[0]) - mx);
-  const x1 = Math.min(nx - 1, Math.max(s[0], e[0]) + mx);
-  const y0 = Math.max(0, Math.min(s[1], e[1]) - my);
-  const y1 = Math.min(ny - 1, Math.max(s[1], e[1]) + my);
-  const z0 = Math.max(0, Math.min(s[2], e[2]) - mz);
-  const z1 = Math.min(nz - 1, Math.max(s[2], e[2]) + mz);
-
-  const bx = x1 - x0 + 1;
-  const by = y1 - y0 + 1;
-  const bz = z1 - z0 + 1;
-  const bSize = bx * by * bz;
-  if (bSize > 12_000_000) {
-    throw new Error('Mandibular canal search ROI exceeds safety voxel budget.');
+  let curMarginMm = useMm;
+  let box = computeBox(curMarginMm);
+  if (useMm !== null && box.bSize > MAX_ROI_VOXELS) {
+    let lo = 6.0;
+    let hi = useMm;
+    const minBox = computeBox(lo);
+    if (minBox.bSize <= MAX_ROI_VOXELS) {
+      for (let iter = 0; iter < 12; iter++) {
+        const mid = (lo + hi) * 0.5;
+        const cand = computeBox(mid);
+        if (cand.bSize <= MAX_ROI_VOXELS) {
+          lo = mid;
+          box = cand;
+        } else {
+          hi = mid;
+        }
+      }
+      curMarginMm = lo;
+    } else {
+      box = minBox;
+    }
+  }
+  const { x0, x1, y0, y1, z0, z1, bx, by, bz, bSize } = box;
+  if (bSize > MAX_ROI_VOXELS) {
+    throw new Error(
+      `Mandibular canal search ROI (${bSize.toLocaleString()} voxels) exceeds the ${MAX_ROI_VOXELS.toLocaleString()}-voxel budget. Place closer seeds or downsample ultra-high-resolution CBCT volumes before tracing.`,
+    );
   }
 
   const bIdx = (x, y, z) => (x - x0) + (y - y0) * bx + (z - z0) * bx * by;

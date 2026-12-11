@@ -15,7 +15,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { assertNiftiFileSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
+import { assertNiftiFileSize, assertTotalInputSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -453,6 +453,7 @@ async function loadFiles(
     if (!chosen.length) {
       throw new Error("Choose one CBCT NIfTI file (.nii or .nii.gz) or one DICOM series.");
     }
+    assertTotalInputSize(chosen);
     const images = await readImageFiles(chosen, { signal: current });
     assertCurrentLoad();
     if (images.length !== 1) {
@@ -804,7 +805,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     analyze: async ({ inputs, parameters = {}, signal }) => {
       const priorForm = formValues();

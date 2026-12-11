@@ -111,7 +111,15 @@ export function renderCanalReport(container, run, inputName) {
         "stations",
       ],
     },
-    { cells: ["3D canal mask volume", `${summary.maskVolumeMm3.toFixed(1)} (${summary.maskVoxelCount} vox)`, "mm³"] },
+    {
+      cells: [
+        "3D canal mask volume",
+        summary.nominalDisplayRadiusMm !== null
+          ? `Nominal display only (wall unmeasured; ${summary.maskVolumeMm3.toFixed(1)} mm³ at r=${summary.nominalDisplayRadiusMm.toFixed(1)} mm)`
+          : `${summary.maskVolumeMm3.toFixed(1)} (${summary.maskVoxelCount} vox)`,
+        summary.nominalDisplayRadiusMm !== null ? "—" : "mm³",
+      ],
+    },
     { cells: ["Exported binary STL triangles", String(summary.stlTriangleCount), "triangles"] },
     { cells: ["STL coordinate frame", "Scanner RAS (note for LPS CAD)", "mm"] },
   ];

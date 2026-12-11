@@ -28,14 +28,12 @@
             "airway",
             "sinus"
           ],
-          "default": "airway",
-          "description": "Anatomical volumetry mode: pharyngeal airway (axial MCA & area profile) or maxillary sinus (+ virtual sinus-floor graft fill)."
+          "description": "Anatomical volumetry mode: pharyngeal airway (axial MCA & area profile) or maxillary sinus (+ virtual sinus-floor graft fill). Defaults to the active UI selection when omitted."
         },
         "maxIntensity": {
           "type": "number",
           "minimum": -1500,
           "maximum": 4000,
-          "default": -450,
           "description": "Upper CBCT grey-value threshold (-1500 to 4000) defining air lumen voxels. CBCT grey values are relative scanner intensities, not calibrated Hounsfield Units."
         },
         "zMinMm": {
@@ -50,7 +48,6 @@
           "type": "number",
           "minimum": 0,
           "maximum": 15,
-          "default": 8,
           "description": "Virtual sinus-floor elevation height above the segmented sinus floor in millimetres (used in sinus mode)."
         },
         "seedMmJson": {

@@ -18,6 +18,7 @@ import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix
 import { describeTooth } from "@neurodesk/dental-core/notation";
 import {
   assertNiftiFileSize,
+  assertTotalInputSize,
   extractOrthoSlice,
   sampleVolumeWorld,
   voxelToWorld,
@@ -703,6 +704,7 @@ async function loadFiles(
     if (!sourceFiles.length) {
       throw new Error("Choose a 3D CBCT NIfTI volume (.nii/.nii.gz) or a DICOM series.");
     }
+    assertTotalInputSize(sourceFiles);
 
     const images = await readImageFiles(sourceFiles, { signal: current });
     current.throwIfAborted();
@@ -1089,7 +1091,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     plan: async ({ inputs, inputDetails, parameters, signal }) => {
       await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);

@@ -350,11 +350,11 @@ export function checkToothSideConsistency(landmarks, toothFdi) {
   const warnings = [];
   if (fdi === "48" && meanX < -5) {
     warnings.push(
-      `Tooth-side mismatch: FDI #48 (mandibular right) is selected, but landmarks average X = ${meanX.toFixed(1)} mm (< −5 mm, left of patient midline). Buccal/lingual orientation may be inverted — verify tooth FDI selection (38 vs 48).`,
+      `Heuristic tooth-side notice (assuming scanner X = 0 approximates patient midline): FDI #48 (mandibular right) is selected, but landmarks average X = ${meanX.toFixed(1)} mm. Verify tooth FDI selection (38 vs 48) if buccal/lingual orientation appears inverted.`,
     );
   } else if (fdi === "38" && meanX > 5) {
     warnings.push(
-      `Tooth-side mismatch: FDI #38 (mandibular left) is selected, but landmarks average X = ${meanX.toFixed(1)} mm (> +5 mm, right of patient midline). Buccal/lingual orientation may be inverted — verify tooth FDI selection (38 vs 48).`,
+      `Heuristic tooth-side notice (assuming scanner X = 0 approximates patient midline): FDI #38 (mandibular left) is selected, but landmarks average X = ${meanX.toFixed(1)} mm. Verify tooth FDI selection (38 vs 48) if buccal/lingual orientation appears inverted.`,
     );
   }
   return warnings;

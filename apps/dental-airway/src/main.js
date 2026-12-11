@@ -15,7 +15,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
+import { assertNiftiFileSize, assertTotalInputSize } from "@neurodesk/dental-core/volume3d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -386,7 +386,7 @@ function runWorkerTask(message, transfer = [], { signal, onProgress } = {}) {
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading CBCT volume…", restoreOnError = true } = {},
+  { message = "Reading CBCT volume…", restoreOnError = true, rethrowSuperseded = false } = {},
 ) {
   if (running) {
     if (restoreOnError) {
@@ -418,13 +418,18 @@ async function loadFiles(
   try {
     const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      return;
+    }
     current.throwIfAborted();
 
     const filesList = Array.from(rawFiles || []);
     if (filesList.length === 0) {
       throw new Error("Choose a 3D CBCT NIfTI volume or DICOM series.");
     }
+    // Enforce total input byte budget BEFORE calling dcm2niix or reading file bytes.
+    assertTotalInputSize(filesList);
 
     const hasDicom = filesList.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
     if (hasDicom) {
@@ -432,7 +437,10 @@ async function loadFiles(
       log.log(`Converting ${filesList.length} DICOM file(s) via dcm2niix…`, "info", "technical");
     }
     const images = await readImageFiles(filesList, { signal: current });
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      return;
+    }
     current.throwIfAborted();
 
     if (images.length !== 1) {
@@ -444,7 +452,10 @@ async function loadFiles(
     // Enforce pre-allocation byte budget BEFORE reading the file into memory.
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      return;
+    }
     current.throwIfAborted();
     assertNiftiFileSize(buffer.byteLength);
 
@@ -460,7 +471,10 @@ async function loadFiles(
         },
       },
     );
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      return;
+    }
     current.throwIfAborted();
 
     const verifiedPinned = isVerifiedPinnedExample(file.name, sha256);
@@ -507,7 +521,10 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (rethrowSuperseded) throw error;
+      return;
+    }
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
@@ -778,7 +795,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     segment: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       // Only overlay parameters explicitly supplied by the WebMCP caller;
@@ -795,7 +815,9 @@ registerAppAutomation({
         !zBoundsAutoApplied &&
         ($("zMinMm").value.trim() !== "" || $("zMaxMm").value.trim() !== "");
 
-      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
+      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, {
+        rethrowSuperseded: true,
+      });
 
       const requestedMode = definedParams.mode ?? priorUi.mode;
       // Apply mode-specific pinned reference seed & Z-bounds ONLY for the verified pinned example

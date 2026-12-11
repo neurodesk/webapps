@@ -15,7 +15,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { MAX_NIFTI_FILE_BYTES, assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
+import { MAX_NIFTI_FILE_BYTES, assertNiftiFileSize, assertTotalInputSize } from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -842,7 +842,10 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
-  convertDicom: runDcm2niix,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
   operations: {
     trace: async ({ inputs, parameters = {}, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal, { supersede: true });

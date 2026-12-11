@@ -28,14 +28,12 @@
             "38",
             "48"
           ],
-          "default": "48",
-          "description": "Mandibular third molar FDI tooth number (48 = lower right, 38 = lower left)."
+          "description": "Mandibular third molar FDI tooth number (48 = lower right, 38 = lower left). Preserves active UI selection when omitted."
         },
         "canalRadiusMm": {
           "type": "number",
           "minimum": 0.5,
           "maximum": 5,
-          "default": 1.5,
           "description": "Mandibular canal lumen radius in millimetres used to compute outer canal wall clearance."
         },
         "roodSignsJson": {

@@ -193,8 +193,10 @@ export function resolveResampleStepMm(vol, controlPointsMm, requestedStepMm = nu
   let stepMm = Math.max(0.25, Math.min(0.6, Number((minSpacing * 0.625).toFixed(2))));
   const bounds = volumeWorldBounds(vol);
   const maxSpan = Math.max(totalLengthMm, bounds.extentZ);
-  if (maxSpan / stepMm > MAX_PANORAMA_AXIS_PX) {
-    stepMm = Number((maxSpan / MAX_PANORAMA_AXIS_PX).toFixed(3));
+  const maxIntervals = Math.min(MAX_PANORAMA_AXIS_PX, LIMITS.maxArchSamples - 1);
+  if (Math.round(maxSpan / stepMm) > maxIntervals) {
+    // Round UP to 3 decimal places so Math.round(totalLengthMm / stepMm) + 1 never exceeds maxArchSamples
+    stepMm = Math.ceil((maxSpan / maxIntervals) * 1000) / 1000;
   }
   return stepMm;
 }

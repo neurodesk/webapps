@@ -24,69 +24,60 @@
       "parameters": {
         "toothFdi": {
           "type": "string",
-          "default": "46",
           "enum": [
             "18", "17", "16", "15", "14", "13", "12", "11",
             "21", "22", "23", "24", "25", "26", "27", "28",
             "38", "37", "36", "35", "34", "33", "32", "31",
             "41", "42", "43", "44", "45", "46", "47", "48"
           ],
-          "description": "Target permanent tooth position in ISO 3950 FDI two-digit notation (e.g. 46 for mandibular right first molar)."
+          "description": "Target permanent tooth position in ISO 3950 FDI two-digit notation (e.g. 46 for mandibular right first molar). Preserves active UI selection when omitted."
         },
         "diameterMm": {
           "type": "number",
           "minimum": 3.0,
           "maximum": 6.0,
-          "default": 4.1,
           "description": "Coronal virtual implant diameter in millimetres (3.0–6.0 mm)."
         },
         "lengthMm": {
           "type": "number",
           "minimum": 6.0,
           "maximum": 16.0,
-          "default": 8.0,
           "description": "Virtual implant length in millimetres (6.0–16.0 mm)."
         },
         "taperRatio": {
           "type": "number",
           "minimum": 0.7,
           "maximum": 1.0,
-          "default": 0.85,
           "description": "Apical-to-coronal taper ratio (0.7–1.0; 1.0 is cylindrical)."
         },
         "buccolingualTiltDeg": {
           "type": "number",
           "minimum": -25,
           "maximum": 25,
-          "default": 0,
           "description": "Buccolingual apical angulation relative to scanner ±Z in degrees (-25° lingual to +25° buccal)."
         },
         "mesiodistalTiltDeg": {
           "type": "number",
           "minimum": -25,
           "maximum": 25,
-          "default": 0,
           "description": "Mesiodistal apical angulation relative to scanner ±Z in degrees (-25° distal to +25° mesial)."
         },
         "subcrestalDepthMm": {
           "type": "number",
           "minimum": 0,
           "maximum": 2,
-          "default": 0.5,
           "description": "Subcrestal implant platform depth offset in millimetres (0–2 mm)."
         },
         "boneThreshold": {
           "type": "number",
           "minimum": -200,
           "maximum": 2000,
-          "default": 250,
           "description": "CBCT relative grey-value threshold for outer alveolar cortical border detection."
         },
         "hazardRadiusMm": {
           "type": "number",
           "minimum": 0,
           "maximum": 4.0,
-          "default": 0,
           "description": "Radius in millimetres subtracted from the 3D distance to hazardMmJson (0 when marking the superior canal wall or sinus floor directly; e.g. 1.6 mm when marking the mandibular canal centerline)."
         },
         "crestMmJson": {
