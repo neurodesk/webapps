@@ -20,13 +20,14 @@ import {
   encodeRgbaToPng,
   formatTooth,
   isCalibrated,
+  readImageFileChecked,
+  sha256Hex,
   uncalibrated,
 } from "@neurodesk/dental-core";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
   PERMANENT_FDI_TEETH,
-  SYNTHETIC_BITEWING_FILENAME,
   SettingsError,
   buildDefaultContacts,
   buildDefaultRuler,
@@ -45,6 +46,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const ADVANCED_FIELDS = new Set([
   "notation",
   "axisMode",
@@ -484,9 +486,7 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function applyInitialPresetForImage(file, width, height) {
-  const isSyntheticPhantom =
-    file.name.toLowerCase() === SYNTHETIC_BITEWING_FILENAME && width === 640 && height === 480;
+function applyInitialPresetForImage(isSyntheticPhantom, width, height) {
   if (isSyntheticPhantom) {
     const preset = buildPhantomPreset();
     contacts = preset.contacts;
@@ -538,16 +538,19 @@ async function loadFiles(
     }
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
+    const isSyntheticPhantom = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
 
-    input = { file, ...decoded };
+    input = { file, ...decoded, isSyntheticPhantom };
     zoomLevel = 1;
     inverted = false;
     invertBtn.setAttribute("aria-pressed", "false");
-    applyInitialPresetForImage(file, decoded.width, decoded.height);
+    applyInitialPresetForImage(isSyntheticPhantom, decoded.width, decoded.height);
     clearRun();
     setView("overlay");
     viewer.setImage(decoded);
@@ -867,7 +870,7 @@ for (const id of ["axisMode", "calibrationMode", "pixelsPerMm", "knownMm", "band
 
 $("resetContactsButton").addEventListener("click", () => {
   if (!input) return;
-  applyInitialPresetForImage(input.file, input.width, input.height);
+  applyInitialPresetForImage(Boolean(input.isSyntheticPhantom), input.width, input.height);
   clearRun();
   updateCalibrationBadge();
   viewer.render();

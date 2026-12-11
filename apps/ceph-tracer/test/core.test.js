@@ -100,8 +100,12 @@ test("computes all 24 cephalometric measures accurately on calibrated synthetic 
   assert.equal(byId.wits.unit, "mm");
   assert.ok(byId.wits.value > 3.5 && byId.wits.value < 4.5);
 
-  // Pooled adult norms transparency in labels/citations
-  for (const pooledId of ["co_a", "co_gn", "mm_diff", "n_perp_pg", "lafh", "wits"]) {
+  // Medium-face composite & pooled adult norms transparency in labels/citations
+  for (const compositeId of ["co_a", "co_gn", "mm_diff"]) {
+    assert.match(byId[compositeId].label, /medium-face composite/i);
+    assert.match(byId[compositeId].citation, /medium-face composite/i);
+  }
+  for (const pooledId of ["n_perp_pg", "lafh", "wits"]) {
     assert.match(byId[pooledId].label, /pooled adult/i, `${pooledId} label should note pooled adult`);
     assert.match(byId[pooledId].citation, /pooled adult/i, `${pooledId} citation should note pooled adult`);
   }

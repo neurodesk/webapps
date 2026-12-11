@@ -58,9 +58,9 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   expect(reportText).toContain("ANB (SNA − SNB)");
   expect(reportText).toContain("Facial Angle (N–Pg to FH)");
   expect(reportText).toContain("FMIA (180° − FMA − IMPA)");
-  expect(reportText).toContain("Effective Midfacial Length (Co–A, pooled adult)");
-  expect(reportText).toContain("Effective Mandibular Length (Co–Gn, pooled adult)");
-  expect(reportText).toContain("Maxillomandibular Differential (Co–Gn − Co–A, pooled adult)");
+  expect(reportText).toContain("Effective Midfacial Length (Co–A, medium-face composite)");
+  expect(reportText).toContain("Effective Mandibular Length (Co–Gn, medium-face composite)");
+  expect(reportText).toContain("Maxillomandibular Differential (Co–Gn − Co–A, medium-face composite)");
   expect(reportText).toContain("N-Perp to Point A");
   expect(reportText).toContain("Saddle Angle (N–S–Ar)");
   expect(reportText).toContain("Cranial Base Angle (N–S–Ba)");

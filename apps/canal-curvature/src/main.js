@@ -16,7 +16,12 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { formatLength } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
-import { decodeRadiographBytes, encodeRgbaToPng } from "@neurodesk/dental-core/raster";
+import {
+  decodeRadiographBytes,
+  encodeRgbaToPng,
+  readImageFileChecked,
+  sha256Hex,
+} from "@neurodesk/dental-core/raster";
 import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -36,6 +41,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "notation", "toothId"]);
 const EXAMPLE_SYNTHETIC_ID = "synthetic-curved-canal";
 let cachedPhantomTruth = null;
@@ -460,10 +466,27 @@ async function loadFiles(
     }
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
-    const buffer = await file.arrayBuffer();
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
-    const decoded = await decodeRadiographBytes(new Uint8Array(buffer), file.name);
+    const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
+    const isPhantomBytes = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
+    if (!presetLandmarks && isPhantomBytes) {
+      const truth = getPhantomTruth();
+      presetLandmarks = {
+        orifice: truth.points.orifice,
+        curveStart: truth.points.curveStart,
+        midCurve: truth.points.midCurve,
+        apex: truth.points.apex,
+        fileStart: truth.fileRef.p1,
+        fileEnd: truth.fileRef.p2,
+      };
+      if (presetKnownFileLengthMm == null) {
+        presetKnownFileLengthMm = truth.fileRef.knownMm;
+      }
+    }
 
     input = { file, ...decoded };
     invertedDisplay = false;
@@ -772,22 +795,8 @@ registerAppAutomation({
   operations: {
     measure: async ({ inputs, parameters, signal }) => {
       const incoming = inputs.image;
-      const isPhantomName = incoming?.[0]?.name === "synthetic-periapical-curved-canal.png";
-      const truth = isPhantomName ? getPhantomTruth() : null;
-      const presetLandmarks = truth
-        ? {
-            orifice: truth.points.orifice,
-            curveStart: truth.points.curveStart,
-            midCurve: truth.points.midCurve,
-            apex: truth.points.apex,
-            fileStart: truth.fileRef.p1,
-            fileEnd: truth.fileRef.p2,
-          }
-        : null;
       await loadFiles(Promise.resolve(incoming), signal, {
         restoreOnError: true,
-        presetLandmarks,
-        presetKnownFileLengthMm: truth ? truth.fileRef.knownMm : null,
       });
       const merged = readSettings({ ...formValues(), ...parameters });
       applyFormSettings(merged);

@@ -14,7 +14,12 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { decodeRadiographBytes, encodeRgbaToPng } from "@neurodesk/dental-core/raster";
+import {
+  decodeRadiographBytes,
+  encodeRgbaToPng,
+  readImageFileChecked,
+  sha256Hex,
+} from "@neurodesk/dental-core/raster";
 import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import { isCalibrated } from "@neurodesk/dental-core/calibration";
 import { generateLateralCephPhantom } from "@neurodesk/dental-core/phantoms";
@@ -23,7 +28,6 @@ import {
   APP,
   LANDMARK_DEFS,
   LANDMARK_IDS,
-  SYNTHETIC_EXAMPLE_FILENAME,
   SettingsError,
   defaultLandmarksForSize,
   readSettings,
@@ -38,6 +42,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "knownMm"]);
 
 const workspace = mountImagingWorkspace({
@@ -391,13 +396,9 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function isSyntheticPhantomFile(file, decoded, exampleId = null) {
+function isSyntheticPhantomBytes(digest, exampleId = null) {
   if (exampleId === "synthetic-lateral-ceph") return true;
-  return (
-    file.name === SYNTHETIC_EXAMPLE_FILENAME &&
-    decoded.width === 512 &&
-    decoded.height === 512
-  );
+  return Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
 }
 
 function initializeLandmarksForInput(isPhantom) {
@@ -449,12 +450,14 @@ async function loadFiles(
     }
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
 
-    const isPhantom = isSyntheticPhantomFile(file, decoded, exampleId);
+    const isPhantom = isSyntheticPhantomBytes(digest, exampleId);
     input = {
       file,
       ...decoded,

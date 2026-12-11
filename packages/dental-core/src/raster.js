@@ -1,9 +1,12 @@
 // Browser & Node 2D dental radiograph IO:
-// - PNG via fast-png with CRC checking, indexed palette expansion, and 1/2/4/8/16-bit unpacking
+// - Pre-allocation file-size & header-dimension guards (PNG IHDR, JPEG SOF, DICOM Rows/Cols)
+// - PNG via fast-png with CRC checking, colorType===3 palette expansion (ignoring optional
+//   PLTE on truecolor), non-interlaced 1/2/4-bit unpacking, and native/explicit handling for
+//   Adam7 sub-byte layouts
 // - JPEG in browser via createImageBitmap with bounds-checked EXIF orientation parsing
-// - Uncompressed single-frame 8/16-bit DICOM (Implicit/Explicit VR LE allowlist) with
-//   structural sequence skipping, proper BitsStored/HighBit/PixelRepresentation sign extension,
-//   MONOCHROME1 normalization, PixelSpacingCalibrationType, and dimension/byte budgets.
+// - Uncompressed single-frame 8/16-bit DICOM (Implicit/Explicit VR LE allowlist, PS3.5 §7.1.2
+//   long VRs including OV/SV/UV, structural sequence skipping, explicit BitsStored/HighBit/
+//   PixelRepresentation sign extension, MONOCHROME1 normalization, PixelSpacingCalibrationType).
 
 import { convertIndexedToRgb, decode as decodePng, encode as encodePng } from 'fast-png';
 import { calibrationFromDicomMeta, uncalibrated } from './calibration.js';
@@ -16,7 +19,10 @@ const ALLOWED_TRANSFER_SYNTAXES = new Set([
   '1.2.840.10008.1.2',   // Implicit VR Little Endian
   '1.2.840.10008.1.2.1', // Explicit VR Little Endian
 ]);
-const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OW', 'SQ', 'UC', 'UN', 'UR', 'UT']);
+// DICOM PS3.5 §7.1.2: all Explicit VRs with 2 reserved bytes + 4-byte unsigned length.
+const EXPLICIT_LONG_VRS = new Set([
+  'OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT', 'UV',
+]);
 
 function isPngBytes(u8) {
   if (u8.length < 8) return false;
@@ -38,6 +44,87 @@ function isDicomBytes(u8) {
     u8[130] === 0x43 &&
     u8[131] === 0x4d
   );
+}
+
+// Compute lowercase hex SHA-256 digest of bytes (works in modern browsers & Node >= 20).
+export async function sha256Hex(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', u8);
+  const out = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < out.length; i++) {
+    hex += out[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+// Check File.size before reading bytes into memory.
+export async function readImageFileChecked(file) {
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    throw new Error('Invalid image file input');
+  }
+  if (Number.isFinite(file.size) && file.size > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`Input "${file.name || 'image'}" exceeds maximum supported file size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
+  }
+  const buffer = await file.arrayBuffer();
+  const u8 = new Uint8Array(buffer);
+  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`Input "${file.name || 'image'}" exceeds maximum supported file size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
+  }
+  return u8;
+}
+
+// Read PNG IHDR metadata before inflating pixel data.
+export function readPngIhdr(u8) {
+  if (!isPngBytes(u8) || u8.length < 33) {
+    throw new Error('Truncated or invalid PNG header');
+  }
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const ihdrLen = view.getUint32(8, false);
+  const tag = String.fromCharCode(u8[12], u8[13], u8[14], u8[15]);
+  if (tag !== 'IHDR' || ihdrLen !== 13) {
+    throw new Error('PNG file is missing a valid IHDR chunk');
+  }
+  return {
+    width: view.getUint32(16, false),
+    height: view.getUint32(20, false),
+    bitDepth: u8[24],
+    colorType: u8[25],
+    compressionMethod: u8[26],
+    filterMethod: u8[27],
+    interlaceMethod: u8[28],
+  };
+}
+
+// Read JPEG frame dimensions from SOF marker before calling createImageBitmap.
+export function readJpegDimensions(u8) {
+  if (!isJpegBytes(u8)) return null;
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let offset = 2;
+  while (offset + 4 <= u8.length) {
+    if (u8[offset] !== 0xff) break;
+    while (offset < u8.length && u8[offset] === 0xff) offset++;
+    if (offset >= u8.length) break;
+    const marker = u8[offset++];
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (offset + 2 > u8.length) break;
+    const length = view.getUint16(offset, false);
+    if (length < 2) break;
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && offset + 7 <= u8.length) {
+      return {
+        height: view.getUint16(offset + 3, false),
+        width: view.getUint16(offset + 5, false),
+      };
+    }
+    offset = Math.min(u8.length, offset + length);
+  }
+  return null;
 }
 
 // Parse EXIF Orientation tag (0x0112) from JPEG APP1 marker; defaults to 1 on malformed/truncated segments.
@@ -110,8 +197,6 @@ function parseDicomFirstNumber(str) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Structurally walk an undefined-length DICOM sequence starting at `pos`, handling nested
-// explicit-length and undefined-length items/sequences cleanly without losing alignment.
 function skipUndefinedLengthSequence(u8, view, startPos, isImplicit) {
   let pos = startPos;
   while (pos + 8 <= u8.length) {
@@ -120,7 +205,7 @@ function skipUndefinedLengthSequence(u8, view, startPos, isImplicit) {
     const len = view.getUint32(pos + 4, true);
     pos += 8;
     if (g === 0xfffe && e === 0xe0dd) {
-      return pos; // Sequence Delimitation Item
+      return pos;
     }
     if (g === 0xfffe && e === 0xe000) {
       if (len === 0xffffffff) {
@@ -144,7 +229,7 @@ function skipUndefinedLengthItem(u8, view, startPos, isImplicit) {
     const g = view.getUint16(pos, true);
     const e = view.getUint16(pos + 2, true);
     if (g === 0xfffe && e === 0xe00d) {
-      return pos + 8; // Item Delimitation Item
+      return pos + 8;
     }
     pos += 4;
     let len = 0;
@@ -190,6 +275,7 @@ export function parseSimpleDicom(u8) {
   let cols = 0;
   let bitsAllocated = 0;
   let bitsStored = 0;
+  let bitsStoredSeen = false;
   let highBit = null;
   let pixelRepresentation = 0;
   let samplesPerPixel = 1;
@@ -230,7 +316,7 @@ export function parseSimpleDicom(u8) {
       pos += 2;
       if (EXPLICIT_LONG_VRS.has(vr)) {
         if (pos + 6 > u8.length) throw new Error('Truncated DICOM long-VR element header');
-        pos += 2; // reserved
+        pos += 2;
         len = view.getUint32(pos, true);
         pos += 4;
       } else {
@@ -277,7 +363,7 @@ export function parseSimpleDicom(u8) {
     } else if (group === 0x0028 && element === 0x0008) {
       const nf = Number.parseInt(readAscii(u8, valStart, len), 10);
       if (!Number.isInteger(nf) || nf < 1) {
-        throw new Error(`Invalid DICOM NumberOfFrames value`);
+        throw new Error('Invalid DICOM NumberOfFrames value');
       }
       numberOfFrames = nf;
     } else if (group === 0x0028 && element === 0x0010 && len >= 2) {
@@ -292,6 +378,7 @@ export function parseSimpleDicom(u8) {
       bitsAllocated = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0101 && len >= 2) {
       bitsStored = view.getUint16(valStart, true);
+      bitsStoredSeen = true;
     } else if (group === 0x0028 && element === 0x0102 && len >= 2) {
       highBit = view.getUint16(valStart, true);
     } else if (group === 0x0028 && element === 0x0103 && len >= 2) {
@@ -325,7 +412,7 @@ export function parseSimpleDicom(u8) {
   if (bitsAllocated !== 8 && bitsAllocated !== 16) {
     throw new Error(`Unsupported DICOM BitsAllocated=${bitsAllocated}; expected 8 or 16`);
   }
-  const effBitsStored = bitsStored || bitsAllocated;
+  const effBitsStored = bitsStoredSeen ? bitsStored : bitsAllocated;
   if (effBitsStored < 1 || effBitsStored > bitsAllocated) {
     throw new Error(`Invalid DICOM BitsStored=${effBitsStored} for BitsAllocated=${bitsAllocated}`);
   }
@@ -463,18 +550,27 @@ export function decodePngRadiograph(bytes) {
   if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
     throw new Error(`PNG file exceeds maximum supported size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
   }
+  const ihdr = readPngIhdr(u8);
+  if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
+    throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
+  }
+  if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8) {
+    throw new Error(`Interlaced (Adam7) ${ihdr.bitDepth}-bit PNGs are not supported by the pure-JS PNG decoder; re-save as 8-bit or non-interlaced PNG.`);
+  }
+
   const img = decodePng(u8, { checkCrc: true });
   const { width, height } = img;
   const count = width * height;
-  if (width <= 0 || height <= 0 || count > MAX_RASTER_PIXELS) {
-    throw new Error(`PNG dimensions (${width}×${height}) exceed maximum supported 2D radiograph budget`);
-  }
+  const isIndexed = ihdr.colorType === 3;
 
   let data = img.data;
   let channels = img.channels;
   let depth = img.depth;
 
-  if (img.palette) {
+  if (isIndexed) {
+    if (!img.palette || !img.palette.length) {
+      throw new Error('Indexed PNG (colorType 3) is missing a PLTE palette');
+    }
     data = convertIndexedToRgb(img);
     channels = img.palette[0].length;
     depth = 8;
@@ -538,13 +634,13 @@ export function decodePngRadiograph(bytes) {
     min,
     max,
     calibration: uncalibrated('PNG radiograph carries no physical spacing; calibrate with ruler or px/mm.'),
-    meta: { format: 'png', depth: img.depth, channels: img.channels, indexed: Boolean(img.palette), min, max },
+    meta: { format: 'png', depth: ihdr.bitDepth, colorType: ihdr.colorType, channels: img.channels, indexed: isIndexed, min, max },
   };
 }
 
 async function decodeBrowserImageBytes(u8, mimeType) {
   if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') {
-    throw new Error('JPEG decoding requires a browser environment');
+    throw new Error(`${mimeType} decoding requires a browser environment`);
   }
   const blob = new Blob([u8], { type: mimeType });
   if (typeof createImageBitmap === 'function') {
@@ -553,7 +649,7 @@ async function decodeBrowserImageBytes(u8, mimeType) {
     const height = bitmap.height;
     if (width * height > MAX_RASTER_PIXELS) {
       bitmap.close?.();
-      throw new Error(`JPEG dimensions (${width}×${height}) exceed maximum supported 2D radiograph budget`);
+      throw new Error(`Image dimensions (${width}×${height}) exceed maximum supported 2D radiograph budget`);
     }
     const canvas = typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(width, height)
@@ -562,7 +658,7 @@ async function decodeBrowserImageBytes(u8, mimeType) {
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close?.();
     const imgData = ctx.getImageData(0, 0, width, height);
-    return rgbaToRadiograph(imgData.data, width, height, mimeType === 'image/jpeg' ? 'jpeg' : 'image');
+    return rgbaToRadiograph(imgData.data, width, height, mimeType === 'image/jpeg' ? 'jpeg' : 'png');
   }
   throw new Error('Browser does not support createImageBitmap');
 }
@@ -600,9 +696,20 @@ export async function decodeRadiographBytes(bytes, filename = '') {
     return parseSimpleDicom(u8);
   }
   if (isPngBytes(u8)) {
+    const ihdr = readPngIhdr(u8);
+    if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
+      throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
+    }
+    if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8 && typeof createImageBitmap === 'function') {
+      return decodeBrowserImageBytes(u8, 'image/png');
+    }
     return decodePngRadiograph(u8);
   }
   if (isJpegBytes(u8)) {
+    const dims = readJpegDimensions(u8);
+    if (dims && dims.width > 0 && dims.height > 0 && dims.width * dims.height > MAX_RASTER_PIXELS) {
+      throw new Error(`JPEG dimensions (${dims.width}×${dims.height}) exceed maximum supported 2D radiograph budget`);
+    }
     const orientation = readJpegExifOrientation(u8);
     const decoded = await decodeBrowserImageBytes(u8, 'image/jpeg');
     decoded.meta.exifOrientation = orientation;

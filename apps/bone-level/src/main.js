@@ -22,7 +22,12 @@ import {
 } from "@neurodesk/dental-core/calibration";
 import { describeTooth, formatTooth, listPermanentFdi } from "@neurodesk/dental-core/notation";
 import { generatePeriapicalBonePhantom } from "@neurodesk/dental-core/phantoms";
-import { decodeRadiographBytes, encodeRgbaToPng } from "@neurodesk/dental-core/raster";
+import {
+  decodeRadiographBytes,
+  encodeRgbaToPng,
+  readImageFileChecked,
+  sha256Hex,
+} from "@neurodesk/dental-core/raster";
 import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -43,6 +48,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const ADVANCED_FIELDS = new Set(["physiologicAllowanceMm", "patientAgeYears"]);
 const PERMANENT_FDI = listPermanentFdi();
 const CORE_LANDMARK_IDS = LANDMARK_SPECS.filter((s) => s.required).map((s) => s.id);
@@ -396,7 +402,7 @@ async function loadFiles(
   try {
     operation = beginOperation(message, signal);
   } catch (error) {
-    if (restoreOnError) syncCommittedFiles(true);
+    if (restoreOnError) queueMicrotask(() => syncCommittedFiles(true));
     throw error;
   }
   loading = operation.controller;
@@ -412,16 +418,15 @@ async function loadFiles(
     }
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
 
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
 
-    const isSyntheticPhantom =
-      file.name === "synthetic-periapical-molar.png" &&
-      decoded.width === 512 &&
-      decoded.height === 512;
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
+    const isSyntheticPhantom = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
 
     input = {
       file,

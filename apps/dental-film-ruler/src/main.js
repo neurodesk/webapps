@@ -19,6 +19,8 @@ import {
   decodeRadiographBytes,
   encodeRgbaToPng,
   isCalibrated,
+  readImageFileChecked,
+  sha256Hex,
   uncalibrated,
 } from "@neurodesk/dental-core";
 import { APP, SettingsError, readSettings } from "./config.js";
@@ -27,7 +29,6 @@ import {
   buildOutputArtifacts,
   buildOverlays,
   defaultLandmarksForImage,
-  isSyntheticCalibrationFilm,
   measureFilmRuler,
   nextExtraPointPosition,
   resolveCalibration,
@@ -36,6 +37,7 @@ import { renderMeasurementReport } from "./display.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const ADVANCED_FIELDS = new Set(["referencePlane", "manualPixelsPerMm", "magnificationFactor"]);
 
 const workspace = mountImagingWorkspace({
@@ -440,7 +442,7 @@ async function loadFiles(
   try {
     operation = beginOperation(message, signal);
   } catch (error) {
-    if (restoreOnError) syncCommittedFiles(true);
+    if (restoreOnError) queueMicrotask(() => syncCommittedFiles(true));
     throw error;
   }
   const token = ++loadSeq;
@@ -458,13 +460,20 @@ async function loadFiles(
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
 
-    const buffer = await file.arrayBuffer();
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
 
-    const decoded = await decodeRadiographBytes(new Uint8Array(buffer), file.name);
+    const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
 
-    const synthetic = syntheticHint || isSyntheticCalibrationFilm(file.name, decoded.width, decoded.height);
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
+    const synthetic = Boolean(
+      syntheticHint ||
+        (file.name.toLowerCase() === "synthetic-calibration-film.png" &&
+          PHANTOM_SHA256 &&
+          digest === PHANTOM_SHA256),
+    );
     const hasPixelSpacing =
       Array.isArray(decoded.meta?.pixelSpacing) &&
       decoded.meta.pixelSpacing.length >= 2 &&
@@ -822,9 +831,12 @@ $("runButton").addEventListener("click", () => {
 registerAppAutomation({
   app: APP.id,
   operations: {
-    measure: async ({ inputs, parameters, signal }) => {
+    measure: async ({ inputs, parameters = {}, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal);
-      const merged = readSettings({ ...formValues(), ...parameters });
+      const explicit = Object.fromEntries(
+        Object.entries(parameters).filter(([, value]) => value !== undefined),
+      );
+      const merged = readSettings({ ...formValues(), ...explicit });
       applyFormSettings(merged);
       return computeAndExport(signal, merged);
     },

@@ -22,6 +22,8 @@ import { generatePanoramicPhantom } from "@neurodesk/dental-core/phantoms";
 import {
   decodeRadiographBytes,
   encodeRgbaToPng,
+  readImageFileChecked,
+  sha256Hex,
 } from "@neurodesk/dental-core/raster";
 import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
@@ -44,6 +46,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
 const CALIBRATION_FIELDS = new Set(["pixelsPerMm"]);
 
 const workspace = mountImagingWorkspace({
@@ -343,9 +346,7 @@ function finishOperation(operation) {
   updateControls();
 }
 
-function applyInitialLandmarksForFile(file, width, height) {
-  const isSyntheticOpg =
-    file.name.toLowerCase() === "synthetic-opg.png" && width === 768 && height === 384;
+function applyInitialLandmarksForFile(isSyntheticOpg, width, height) {
   if (isSyntheticOpg) {
     const { truth } = generatePanoramicPhantom();
     landmarks = Object.fromEntries(
@@ -389,12 +390,15 @@ async function loadFiles(
     }
     const [file] = files;
     if (!file.size) throw new Error(`${file.name} is empty.`);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readImageFileChecked(file);
     current.throwIfAborted();
     const decoded = await decodeRadiographBytes(bytes, file.name);
     current.throwIfAborted();
+    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
+    current.throwIfAborted();
+    const isSyntheticOpg = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
 
-    input = { file, ...decoded };
+    input = { file, ...decoded, isSyntheticOpg };
     $("mciRight").value = "unscored";
     $("mciLeft").value = "unscored";
     $("windowCenter").value = "0.5";
@@ -407,7 +411,7 @@ async function loadFiles(
       $("pixelsPerMm").value = "0";
     }
 
-    const usedPhantomTruth = applyInitialLandmarksForFile(file, decoded.width, decoded.height);
+    const usedPhantomTruth = applyInitialLandmarksForFile(isSyntheticOpg, decoded.width, decoded.height);
     activeLandmarkId = LANDMARK_IDS[0];
     clearRun();
     viewer.setImage({
@@ -664,7 +668,7 @@ $("activeLandmark").addEventListener("change", (event) => {
 
 $("defaultLandmarksBtn").addEventListener("click", () => {
   if (!input || loading || running) return;
-  applyInitialLandmarksForFile(input.file, input.width, input.height);
+  applyInitialLandmarksForFile(Boolean(input.isSyntheticOpg), input.width, input.height);
   activeLandmarkId = LANDMARK_IDS[0];
   clearRun();
   refreshLandmarkSelectLabels();

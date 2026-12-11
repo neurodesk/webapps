@@ -2,7 +2,7 @@
 // Evaluates 21 standard lateral cephalometric landmarks across:
 //   - Steiner (1953)
 //   - Downs (1948)
-//   - Tweed (1954)
+//   - Tweed (1946, 1954)
 //   - McNamara (1984)
 //   - Jarabak & Fizzell (1972)
 //   - Jacobson Wits Appraisal (1975)
@@ -287,7 +287,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     presets: ["all", "downs"],
   },
 
-  // --- Tweed (1954) & Downs MP-FH ---
+  // --- Tweed (1946, 1954) & Downs MP-FH ---
   {
     id: "fma",
     label: "FMA / MP–FH (Go–Me to FH)",
@@ -298,7 +298,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     unit: "deg",
     norm: 25.0,
     sd: 5.0,
-    citation: "Tweed (1954); Downs (1948)",
+    citation: "Tweed (1946, 1954); Downs (1948)",
     presets: ["all", "downs", "tweed"],
   },
   {
@@ -311,7 +311,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     unit: "deg",
     norm: 90.0,
     sd: 5.0,
-    citation: "Tweed (1954)",
+    citation: "Tweed (1946, 1954)",
     presets: ["all", "tweed"],
   },
   {
@@ -321,7 +321,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     unit: "deg",
     norm: 65.0,
     sd: 5.0,
-    citation: "Tweed (1954)",
+    citation: "Tweed (1946, 1954)",
     presets: ["all", "tweed"],
     compute(landmarks) {
       const po = validPoint(landmarks, "Po");
@@ -341,7 +341,7 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
   // --- McNamara (1984) ---
   {
     id: "co_a",
-    label: "Effective Midfacial Length (Co–A, pooled adult)",
+    label: "Effective Midfacial Length (Co–A, medium-face composite)",
     group: "McNamara",
     kind: "distance",
     points: ["Co", "A"],
@@ -349,12 +349,12 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     norm: 94.0,
     sd: 5.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984; pooled adult)",
+    citation: "McNamara (1984; medium-face composite)",
     presets: ["all", "mcnamara"],
   },
   {
     id: "co_gn",
-    label: "Effective Mandibular Length (Co–Gn, pooled adult)",
+    label: "Effective Mandibular Length (Co–Gn, medium-face composite)",
     group: "McNamara",
     kind: "distance",
     points: ["Co", "Gn"],
@@ -362,18 +362,18 @@ export const CEPH_MEASURE_SPECS = Object.freeze([
     norm: 122.0,
     sd: 6.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984; pooled adult)",
+    citation: "McNamara (1984; medium-face composite)",
     presets: ["all", "mcnamara"],
   },
   {
     id: "mm_diff",
-    label: "Maxillomandibular Differential (Co–Gn − Co–A, pooled adult)",
+    label: "Maxillomandibular Differential (Co–Gn − Co–A, medium-face composite)",
     group: "McNamara",
     unit: "mm",
     norm: 28.0,
     sd: 4.0,
     requiresCalibrationForNorm: true,
-    citation: "McNamara (1984; pooled adult)",
+    citation: "McNamara (1984; medium-face composite)",
     presets: ["all", "mcnamara"],
     compute(landmarks, calibration) {
       const co = validPoint(landmarks, "Co");

@@ -14,7 +14,7 @@ export const APP = Object.freeze({
 export const ANALYSIS_PRESETS = Object.freeze([
   Object.freeze({ id: "all", label: "All analyses (Steiner, Downs, Tweed, McNamara, Jarabak, Wits)" }),
   Object.freeze({ id: "steiner", label: "Steiner (1953) + Wits (1975)" }),
-  Object.freeze({ id: "tweed", label: "Tweed (1954)" }),
+  Object.freeze({ id: "tweed", label: "Tweed (1946, 1954)" }),
   Object.freeze({ id: "downs", label: "Downs (1948)" }),
   Object.freeze({ id: "mcnamara", label: "McNamara (1984)" }),
   Object.freeze({ id: "jarabak", label: "Jarabak & Fizzell (1972)" }),

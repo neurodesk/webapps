@@ -40,7 +40,7 @@ test("shared app bar owns About, Privacy, and theme toggle", async ({ page }) =>
   await expect(dialog).toContainText("Co–A");
   await expect(dialog).toContainText("N–S–Ar");
   await expect(dialog).toContainText("Jacobson");
-  await expect(dialog).toContainText("pooled adult approximations");
+  await expect(dialog).toContainText("pooled approximations");
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );

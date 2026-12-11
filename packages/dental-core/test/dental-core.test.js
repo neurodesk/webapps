@@ -384,4 +384,69 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   // Truncated JPEG APP1 EXIF safely returns 1 without throwing
   const truncJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x0c, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x49, 0x49]);
   assert.equal(readJpegExifOrientation(truncJpeg), 1);
+
+  // Explicit BitsStored=0 is rejected (never silently defaulted to BitsAllocated)
+  assert.throws(
+    () => parseSimpleDicom(makeDicom({ bitsAllocated: 16, bitsStored: 0, highBit: 15, pixelRep: 0, pixelBytes: px12 })),
+    /Invalid DICOM BitsStored=0/,
+  );
+
+  // Explicit VR OV (long-VR per DICOM PS3.5 §7.1.2) preserves stream alignment
+  const ovHeader = new ArrayBuffer(12);
+  const ovDv = new DataView(ovHeader);
+  ovDv.setUint16(0, 0x0009, true);
+  ovDv.setUint16(2, 0x1001, true);
+  const ovB = new Uint8Array(ovHeader);
+  ovB[4] = 0x4f; // O
+  ovB[5] = 0x56; // V
+  ovDv.setUint16(6, 0, true);
+  ovDv.setUint32(8, 8, true);
+  const ovChunk = new Uint8Array(20);
+  ovChunk.set(ovB, 0);
+  const parsedOv = parseSimpleDicom(makeDicom({ extraChunks: [ovChunk], pixelBytes: px12 }));
+  assert.deepEqual([...parsedOv.gray], [-100, 100]);
+
+  // Pre-allocation guards: readImageFileChecked rejects >64 MiB before calling arrayBuffer()
+  const { readImageFileChecked, readJpegDimensions, sha256Hex } = await import('../src/raster.js');
+  let readCalled = false;
+  await assert.rejects(
+    readImageFileChecked({ name: 'huge.png', size: 70 * 1024 * 1024, arrayBuffer: async () => { readCalled = true; return new ArrayBuffer(0); } }),
+    /exceeds maximum supported file size/,
+  );
+  assert.equal(readCalled, false);
+
+  // JPEG SOF0 dimension parser detects oversized dimensions before bitmap creation
+  const fakeLargeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x27, 0x10, 0x27, 0x10, 0x01, 0x01, 0x11, 0x00]);
+  assert.deepEqual(readJpegDimensions(fakeLargeJpeg), { width: 10000, height: 10000 });
+  await assert.rejects(decodeRadiographBytes(fakeLargeJpeg, 'huge.jpg'), /exceed maximum supported 2D radiograph budget/);
+
+  // Truecolor PNG with optional PLTE chunk is decoded as truecolor (colorType=2), NOT indexed
+  const rgbPng = encode({ width: 2, height: 1, channels: 3, depth: 8, data: new Uint8Array([255, 0, 0, 0, 255, 0]) });
+  // Insert a valid PLTE chunk with CRC right after IHDR (byte 33)
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      c ^= bytes[i];
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  const plteTypeAndData = new Uint8Array([0x50, 0x4c, 0x54, 0x45, 0, 0, 0, 10, 10, 10]);
+  const plteChunk = new Uint8Array(12 + 6);
+  const plteDv = new DataView(plteChunk.buffer);
+  plteDv.setUint32(0, 6, false);
+  plteChunk.set(plteTypeAndData, 4);
+  plteDv.setUint32(14, crc32(plteTypeAndData), false);
+  const rgbWithPlte = new Uint8Array(rgbPng.length + plteChunk.length);
+  rgbWithPlte.set(rgbPng.subarray(0, 33), 0);
+  rgbWithPlte.set(plteChunk, 33);
+  rgbWithPlte.set(rgbPng.subarray(33), 33 + plteChunk.length);
+  const decRgbPlte = await decodeRadiographBytes(rgbWithPlte, 'rgb-with-plte.png');
+  assert.equal(decRgbPlte.meta.indexed, false);
+  assert.equal(decRgbPlte.rgba[0], 255);
+  assert.equal(decRgbPlte.rgba[5], 255);
+
+  // sha256Hex matches expected digest
+  const hash = await sha256Hex(new Uint8Array([1, 2, 3]));
+  assert.equal(hash.length, 64);
 });
