@@ -74,7 +74,19 @@ export async function readImageFileChecked(file) {
   return u8;
 }
 
-// Read PNG IHDR metadata before inflating pixel data.
+const PNG_CHANNELS_BY_COLOR_TYPE = {
+  0: 1, // Grayscale
+  2: 3, // Truecolor
+  3: 1, // Indexed
+  4: 2, // Grayscale + Alpha
+  6: 4, // Truecolor + Alpha
+};
+
+// Walk all PNG chunks to verify:
+// 1. First chunk is a valid 13-byte IHDR and NO duplicate IHDR exists (preventing
+//    decoder dimension override).
+// 2. Every chunk length fits strictly within u8.length and ends at IEND.
+// 3. Returns IHDR metadata + collected IDAT byte spans for bounded inflation check.
 export function readPngIhdr(u8) {
   if (!isPngBytes(u8) || u8.length < 33) {
     throw new Error('Truncated or invalid PNG header');
@@ -85,7 +97,7 @@ export function readPngIhdr(u8) {
   if (tag !== 'IHDR' || ihdrLen !== 13) {
     throw new Error('PNG file is missing a valid IHDR chunk');
   }
-  return {
+  const ihdr = {
     width: view.getUint32(16, false),
     height: view.getUint32(20, false),
     bitDepth: u8[24],
@@ -94,6 +106,102 @@ export function readPngIhdr(u8) {
     filterMethod: u8[27],
     interlaceMethod: u8[28],
   };
+
+  let pos = 8;
+  let ihdrCount = 0;
+  let iendSeen = false;
+  const idatChunks = [];
+  while (pos + 12 <= u8.length) {
+    const chunkLen = view.getUint32(pos, false);
+    const type = String.fromCharCode(u8[pos + 4], u8[pos + 5], u8[pos + 6], u8[pos + 7]);
+    const dataStart = pos + 8;
+    const chunkEnd = dataStart + chunkLen + 4; // +4 CRC
+    if (chunkLen > 0x7fffffff || chunkEnd > u8.length) {
+      throw new Error(`Truncated PNG chunk "${type}"`);
+    }
+    if (type === 'IHDR') {
+      ihdrCount++;
+      if (ihdrCount > 1) {
+        throw new Error('Invalid PNG: duplicate IHDR chunk detected');
+      }
+    } else if (type === 'IDAT') {
+      idatChunks.push(u8.subarray(dataStart, dataStart + chunkLen));
+    } else if (type === 'IEND') {
+      iendSeen = true;
+      break;
+    }
+    pos = chunkEnd;
+  }
+  if (!iendSeen) {
+    throw new Error('Truncated PNG: missing IEND chunk');
+  }
+  return { ...ihdr, idatChunks };
+}
+
+function maxExpectedPngInflatedBytes(ihdr) {
+  const channels = PNG_CHANNELS_BY_COLOR_TYPE[ihdr.colorType];
+  if (!channels) return 0;
+  if (ihdr.interlaceMethod === 0) {
+    const rowBytes = Math.ceil((ihdr.width * channels * ihdr.bitDepth) / 8);
+    return ihdr.height * (1 + rowBytes);
+  }
+  // Adam7 upper bound across all 7 passes
+  const passes = [
+    [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+    [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2],
+  ];
+  let total = 0;
+  for (const [x0, y0, xs, ys] of passes) {
+    const pw = Math.ceil((ihdr.width - x0) / xs);
+    const ph = Math.ceil((ihdr.height - y0) / ys);
+    if (pw > 0 && ph > 0) {
+      total += ph * (1 + Math.ceil((pw * channels * ihdr.bitDepth) / 8));
+    }
+  }
+  return total;
+}
+
+// Verify that decompressing the PNG IDAT stream does not exceed the IHDR-derived byte budget
+// (bounding memory before fast-png inflates the entire image).
+async function verifyPngInflationBudget(ihdr) {
+  if (typeof DecompressionStream === 'undefined' || !ihdr.idatChunks?.length) return;
+  const maxBytes = maxExpectedPngInflatedBytes(ihdr);
+  if (maxBytes <= 0 || maxBytes > MAX_RASTER_PIXELS * 8 + ihdr.height) {
+    throw new Error(`PNG decoded byte budget (${maxBytes} bytes) exceeds supported limit`);
+  }
+  const ds = new DecompressionStream('deflate');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
+  let inflated = 0;
+  let exceeded = false;
+
+  const writePromise = (async () => {
+    try {
+      for (const chunk of ihdr.idatChunks) {
+        if (exceeded) break;
+        await writer.write(chunk);
+      }
+      if (!exceeded) await writer.close();
+    } catch {
+      // Expected if reader cancels on decompression-bomb abort.
+    }
+  })();
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      inflated += value.byteLength;
+      if (inflated > maxBytes) {
+        exceeded = true;
+        await reader.cancel('PNG inflated byte budget exceeded');
+        await writer.abort('PNG inflated byte budget exceeded').catch(() => {});
+        throw new Error(`PNG inflated data exceeds IHDR byte budget (${maxBytes} bytes)`);
+      }
+    }
+  } finally {
+    await writePromise;
+  }
 }
 
 // Read JPEG frame dimensions from SOF marker before calling createImageBitmap.
@@ -700,6 +808,7 @@ export async function decodeRadiographBytes(bytes, filename = '') {
     if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
       throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
     }
+    await verifyPngInflationBudget(ihdr);
     if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8 && typeof createImageBitmap === 'function') {
       return decodeBrowserImageBytes(u8, 'image/png');
     }

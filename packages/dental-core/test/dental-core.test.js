@@ -446,6 +446,13 @@ test('DICOM reader sign-extends signed 8-bit and signed 12-in-16 pixels and enfo
   assert.equal(decRgbPlte.rgba[0], 255);
   assert.equal(decRgbPlte.rgba[5], 255);
 
+  // Duplicate IHDR chunk is rejected before fast-png can replace checked dimensions
+  const dupIhdr = new Uint8Array(rgbPng.length + 25);
+  dupIhdr.set(rgbPng.subarray(0, 33), 0);
+  dupIhdr.set(rgbPng.subarray(8, 33), 33);
+  dupIhdr.set(rgbPng.subarray(33), 58);
+  await assert.rejects(decodeRadiographBytes(dupIhdr, 'dup-ihdr.png'), /duplicate IHDR/);
+
   // sha256Hex matches expected digest
   const hash = await sha256Hex(new Uint8Array([1, 2, 3]));
   assert.equal(hash.length, 64);
