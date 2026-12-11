@@ -677,20 +677,9 @@ function unpackLowBitGray(data, width, height, depth) {
   return out;
 }
 
-export async function decodePngRadiograph(bytes, precheckedIhdr = null) {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
-    throw new Error(`PNG file exceeds maximum supported size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
-  }
-  const ihdr = precheckedIhdr ?? readPngIhdr(u8);
-  if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
-    throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
-  }
+function decodeVerifiedPng(ihdr) {
   if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8) {
     throw new Error(`Interlaced (Adam7) ${ihdr.bitDepth}-bit PNGs are not supported by the pure-JS PNG decoder; re-save as 8-bit or non-interlaced PNG.`);
-  }
-  if (!precheckedIhdr) {
-    await verifyPngInflationBudget(ihdr);
   }
 
   const img = decodePng(ihdr.sanitized, { checkCrc: true });
@@ -773,6 +762,19 @@ export async function decodePngRadiograph(bytes, precheckedIhdr = null) {
   };
 }
 
+export async function decodePngRadiograph(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.byteLength > MAX_RASTER_FILE_BYTES) {
+    throw new Error(`PNG file exceeds maximum supported size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB)`);
+  }
+  const ihdr = readPngIhdr(u8);
+  if (ihdr.width <= 0 || ihdr.height <= 0 || ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
+    throw new Error(`PNG dimensions (${ihdr.width}×${ihdr.height}) exceed maximum supported 2D radiograph budget`);
+  }
+  await verifyPngInflationBudget(ihdr);
+  return decodeVerifiedPng(ihdr);
+}
+
 async function decodeBrowserImageBytes(u8, mimeType) {
   if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') {
     throw new Error(`${mimeType} decoding requires a browser environment`);
@@ -839,7 +841,7 @@ export async function decodeRadiographBytes(bytes, filename = '') {
     if (ihdr.interlaceMethod === 1 && ihdr.bitDepth < 8 && typeof createImageBitmap === 'function') {
       return decodeBrowserImageBytes(ihdr.sanitized, 'image/png');
     }
-    return decodePngRadiograph(u8, ihdr);
+    return decodeVerifiedPng(ihdr);
   }
   if (isJpegBytes(u8)) {
     const dims = readJpegDimensions(u8);
