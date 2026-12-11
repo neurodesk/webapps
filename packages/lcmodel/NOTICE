@@ -24,3 +24,10 @@ Source and license: https://www.npmjs.com/package/@brainchop/core
 
 dcm2niix (@niivue/dcm2niix 1.4.20261029), BSD-2-Clause, DICOM conversion.
 Source: https://github.com/rordenlab/dcm2niix
+
+MRSI-VoxelSpectrum-Viewer
+Copyright (c) 2026 Korbinian Eckstein, MIT License.
+Source: https://github.com/korbinian90/MRSI-VoxelSpectrum-Viewer
+MRSI visualization, ROI analysis, spectrum inspection, and extended ingest
+workflows were adapted from the MIT-licensed core (excluding the optional
+AGPL-3.0 MINC loader).

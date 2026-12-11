@@ -336,6 +336,11 @@ export function createMrsiViewer(host, {
     onPointSelected: (ppmVal) => void buildSpectralMap("point", { pointPpm: ppmVal }),
     onCoilChange: (coil) => {
       state.selectedCoil = coil;
+      if (state.spectralMap) {
+        const prev = state.spectralMap;
+        state.spectralMap = null;
+        void buildSpectralMap(prev.kind, prev);
+      }
       void fetchCurrentVoxelSpectrum();
       if (state.roiMembers.length > 0) {
         state.roiMeanSpectrum = null;
@@ -660,8 +665,21 @@ export function createMrsiViewer(host, {
       let labelB;
       if (targetKey === "prev" && state.previousResults.length) {
         const prevRes = state.previousResults[state.previousResults.length - 1];
-        volB = getVolumeForMapKey(prevRes, state.metabolite, state.metric, { applyQc: true });
-        labelB = `${state.metabolite} (${prevRes.method.toUpperCase()})`;
+        if (state.metabolite === "__spectral__") {
+          const total = dims[0] * dims[1] * dims[2];
+          volB = {
+            values: new Float32Array(total).fill(NaN),
+            mask: new Uint8Array(total),
+            unitLabel: "",
+            label: "Previous fit (not available for spectral map)",
+            kept: 0,
+            evaluated: 0,
+          };
+          labelB = volB.label;
+        } else {
+          volB = getVolumeForMapKey(prevRes, state.metabolite, state.metric, { applyQc: true });
+          labelB = `${state.metabolite} (${prevRes.method.toUpperCase()})`;
+        }
       } else {
         volB = getVolumeForMapKey(state.result, targetKey, state.metric, { applyQc: true });
         labelB = volB.label;
@@ -774,12 +792,19 @@ export function createMrsiViewer(host, {
           let baseBytes;
           const affineKey = JSON.stringify(geom?.affine ?? null);
           if (state.nvAlignMrsi && geom?.affine) {
-            if (reslicedAnatCache && reslicedAnatCache.anatRef === anat && reslicedAnatCache.mrsiAffineKey === affineKey) {
+            const anatKey = JSON.stringify([anat.name ?? null, anat.dims ?? null, anat.affine ?? null]);
+            const anatBuf = anat.buffer ?? anat.data;
+            if (
+              reslicedAnatCache
+              && reslicedAnatCache.anatBuf === anatBuf
+              && reslicedAnatCache.anatKey === anatKey
+              && reslicedAnatCache.mrsiAffineKey === affineKey
+            ) {
               baseBytes = reslicedAnatCache.niftiBytes;
             } else {
               const aligned = resliceVolumeToMrsiFrame(anat, { dims, affine: geom.affine }, { maxDim: 192 });
               baseBytes = writeNifti1Float32(aligned.data, aligned.dims, { affine: aligned.affine, sformCode: 1, qformCode: 1 });
-              reslicedAnatCache = { anatRef: anat, mrsiAffineKey: affineKey, niftiBytes: baseBytes };
+              reslicedAnatCache = { anatBuf, anatKey, mrsiAffineKey: affineKey, niftiBytes: baseBytes };
             }
             volumes.push({ url: new File([baseBytes], "t1_mrsi_frame.nii"), name: "t1_mrsi_frame.nii", isColorbarVisible: false });
           } else {
@@ -1363,6 +1388,11 @@ export function createMrsiViewer(host, {
     state.selectedRep = Number(repInput.value);
     const total = state.lazyCube?.repetitions?.length ?? 1;
     repVal.textContent = `${state.selectedRep + 1}/${total}`;
+    if (state.spectralMap) {
+      const prev = state.spectralMap;
+      state.spectralMap = null;
+      void buildSpectralMap(prev.kind, prev);
+    }
     void fetchCurrentVoxelSpectrum();
     if (state.roiMembers.length > 0) {
       state.roiMeanSpectrum = null;

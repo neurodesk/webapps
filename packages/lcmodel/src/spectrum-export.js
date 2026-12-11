@@ -168,8 +168,18 @@ export function renderSpectrumSvg({
   bandPpm = null,
   ariaLabel = "MR spectrum",
 }) {
-  const ppmLoVal = Math.min(...ppm);
-  const ppmHiVal = Math.max(...ppm);
+  let ppmLoVal = Infinity;
+  let ppmHiVal = -Infinity;
+  for (let i = 0; i < ppm.length; i += 1) {
+    const v = ppm[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < ppmLoVal) ppmLoVal = v;
+    if (v > ppmHiVal) ppmHiVal = v;
+  }
+  if (!Number.isFinite(ppmLoVal) || !Number.isFinite(ppmHiVal)) {
+    ppmLoVal = 0;
+    ppmHiVal = 1;
+  }
   const [hi, lo] = range
     ? [Math.max(range[0], range[1]), Math.min(range[0], range[1])]
     : [ppmHiVal, ppmLoVal];
@@ -222,27 +232,31 @@ export function renderSpectrumSvg({
 
   // X grid & ticks (decreasing ppm)
   const xStep = tickStep(hi - lo, Math.max(4, Math.round(plotW / 90)));
-  for (let t = Math.ceil(lo / xStep) * xStep; t <= hi + 1e-9; t += xStep) {
-    const tx = x(t).toFixed(1);
-    parts.push(
-      standalone
-        ? `<line x1="${tx}" x2="${tx}" y1="${margin.top}" y2="${margin.top + plotH}" stroke="${pal.grid}" stroke-dasharray="2 4"/>`
-        : `<line class="lcm-grid" x1="${tx}" x2="${tx}" y1="${margin.top}" y2="${margin.top + plotH}"/>`,
-    );
-    parts.push(
-      standalone
-        ? `<text x="${tx}" y="${margin.top + plotH + fontSize + 4}" text-anchor="middle" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${Number(t.toFixed(3))}</text>`
-        : `<text x="${tx}" y="${margin.top + plotH + 14}" text-anchor="middle">${Number(t.toFixed(3))}</text>`,
-    );
+  if (xStep > 0 && Number.isFinite(xStep)) {
+    for (let t = Math.ceil(lo / xStep) * xStep; t <= hi + 1e-9; t += xStep) {
+      const tx = x(t).toFixed(1);
+      parts.push(
+        standalone
+          ? `<line x1="${tx}" x2="${tx}" y1="${margin.top}" y2="${margin.top + plotH}" stroke="${pal.grid}" stroke-dasharray="2 4"/>`
+          : `<line class="lcm-grid" x1="${tx}" x2="${tx}" y1="${margin.top}" y2="${margin.top + plotH}"/>`,
+      );
+      parts.push(
+        standalone
+          ? `<text x="${tx}" y="${margin.top + plotH + fontSize + 4}" text-anchor="middle" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${Number(t.toFixed(3))}</text>`
+          : `<text x="${tx}" y="${margin.top + plotH + 14}" text-anchor="middle">${Number(t.toFixed(3))}</text>`,
+      );
+    }
   }
 
   // Optional Y ticks (for standalone publication SVG)
   if (standalone) {
     const yStep = tickStep(ymax - ymin, 5);
-    for (let t = Math.ceil(ymin / yStep) * yStep; t <= ymax + 1e-12; t += yStep) {
-      const ty = y(t).toFixed(1);
-      parts.push(`<line x1="${margin.left}" x2="${margin.left + plotW}" y1="${ty}" y2="${ty}" stroke="${pal.grid}" stroke-dasharray="2 4"/>`);
-      parts.push(`<text x="${margin.left - 6}" y="${(Number(ty) + fontSize * 0.35).toFixed(1)}" text-anchor="end" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${escapeXml(fmtTick(t))}</text>`);
+    if (yStep > 0 && Number.isFinite(yStep)) {
+      for (let t = Math.ceil(ymin / yStep) * yStep; t <= ymax + 1e-12; t += yStep) {
+        const ty = y(t).toFixed(1);
+        parts.push(`<line x1="${margin.left}" x2="${margin.left + plotW}" y1="${ty}" y2="${ty}" stroke="${pal.grid}" stroke-dasharray="2 4"/>`);
+        parts.push(`<text x="${margin.left - 6}" y="${(Number(ty) + fontSize * 0.35).toFixed(1)}" text-anchor="end" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${escapeXml(fmtTick(t))}</text>`);
+      }
     }
   }
 
@@ -434,13 +448,14 @@ export function renderSpectrumPython({
     : [];
   const markersPy = markers.map((m) => `    (${m.ppm}, ${pyStr(m.label)}),`).join("\n");
 
+  const safeStem = String(stem ?? "spectrum").replace(/[\r\n\0]+/g, " ").trim() || "spectrum";
   return [
     "#!/usr/bin/env python3",
-    `# Reproducible MR-spectroscopy figure exported from Neurodesk (${stem})`,
+    `# Reproducible MR-spectroscopy figure exported from Neurodesk (${safeStem})`,
     "import matplotlib.pyplot as plt",
     "",
     `TITLE = ${pyStr(title)}`,
-    `PPM_RANGE = (${hi}, ${lo})`,
+    `PPM_RANGE = (${pyNum(hi)}, ${pyNum(lo)})`,
     `Y_RANGE = (${pyNum(ymin)}, ${pyNum(ymax)})`,
     `BG = ${pyStr(pal.bg)}`,
     `FG = ${pyStr(pal.text)}`,

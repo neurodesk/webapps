@@ -57,18 +57,24 @@ export const DEFAULT_DISPLAY_PPM = Object.freeze({
   "31P": Object.freeze([10.0, -20.0]),
 });
 
-/** Normalize a nucleus string or NIfTI-MRS array ("1H", "2H", "31P"); defaults to "1H". */
+/**
+ * Normalize a nucleus string or NIfTI-MRS array ("1H", "2H", "31P").
+ * Missing/empty values default to "1H"; explicit unsupported nuclei (e.g. "13C")
+ * are preserved as cleaned uppercase tokens rather than misclassified as "1H".
+ */
 export function parseNucleus(value) {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== "string") return "1H";
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!cleaned || cleaned === "1H" || cleaned === "H1" || cleaned === "PROTON") return "1H";
   if (cleaned === "2H" || cleaned === "H2" || cleaned === "DEUTERIUM") return "2H";
   if (cleaned === "31P" || cleaned === "P31" || cleaned === "PHOSPHORUS") return "31P";
-  return "1H";
+  return cleaned;
 }
 
 export function defaultRefPpm(nucleus) {
-  return (CARRIER_REFERENCE[parseNucleus(nucleus)] ?? CARRIER_REFERENCE["1H"]).ppm;
+  const n = parseNucleus(nucleus);
+  return CARRIER_REFERENCE[n] ? CARRIER_REFERENCE[n].ppm : 0.0;
 }
 
 export function defaultPpmRange(nucleus) {
@@ -77,11 +83,12 @@ export function defaultPpmRange(nucleus) {
 }
 
 export function peakMarkersFor(nucleus) {
-  return PEAK_MARKERS[parseNucleus(nucleus)] ?? PEAK_MARKERS["1H"];
+  return PEAK_MARKERS[parseNucleus(nucleus)] ?? [];
 }
 
 export function fieldStrengthT(frequencyMhz, nucleus = "1H") {
-  const gamma = GYROMAGNETIC_MHZ_PER_T[parseNucleus(nucleus)] ?? GYROMAGNETIC_MHZ_PER_T["1H"];
+  const gamma = GYROMAGNETIC_MHZ_PER_T[parseNucleus(nucleus)];
+  if (!gamma) return null;
   return Number.isFinite(frequencyMhz) && frequencyMhz > 0 ? frequencyMhz / gamma : null;
 }
 
@@ -639,39 +646,109 @@ export function computeRoiMetaboliteStats(mrsiResult, members, qcLimits = {}) {
   };
 }
 
-/** Average an array of equal-length spectrum objects (`{ ppm, real, imag?, fit?, background? }`). */
+function ppmAxesMatch(a, b, tol = 1e-4) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (Math.abs(a[i] - b[i]) > tol) return false;
+  }
+  return true;
+}
+
+/** Linearly resample a monotonic (ascending or descending) spectrum array onto `targetPpm`. */
+function resampleToPpm(srcPpm, srcVals, targetPpm) {
+  const m = srcPpm.length;
+  const n = targetPpm.length;
+  const out = new Float32Array(n);
+  if (m === 0) return { values: out, covered: new Uint8Array(n) };
+  const desc = m > 1 && srcPpm[0] > srcPpm[m - 1];
+  const covered = new Uint8Array(n);
+  const pMin = desc ? srcPpm[m - 1] : srcPpm[0];
+  const pMax = desc ? srcPpm[0] : srcPpm[m - 1];
+  for (let k = 0; k < n; k += 1) {
+    const p = targetPpm[k];
+    if (p < pMin - 1e-6 || p > pMax + 1e-6) continue;
+    let lo = 0;
+    let hi = m - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (desc ? srcPpm[mid] >= p : srcPpm[mid] <= p) lo = mid;
+      else hi = mid;
+    }
+    const p0 = srcPpm[lo];
+    const p1 = srcPpm[hi];
+    const span = p1 - p0;
+    const t = Math.abs(span) > 1e-12 ? Math.max(0, Math.min(1, (p - p0) / span)) : 0;
+    const v0 = srcVals[lo];
+    const v1 = srcVals[hi];
+    if (Number.isFinite(v0) && Number.isFinite(v1)) {
+      out[k] = v0 + t * (v1 - v0);
+      covered[k] = 1;
+    }
+  }
+  return { values: out, covered };
+}
+
+/** Average an array of spectrum objects (`{ ppm, real, imag?, fit?, background? }`), resampling if ppm axes differ. */
 export function computeRoiMeanSpectrum(spectra) {
   const valid = (spectra ?? []).filter((s) => s?.ppm?.length && (s.real?.length || s.data?.length));
   if (!valid.length) return null;
   const ref = valid[0];
   const n = ref.ppm.length;
   const real = new Float32Array(n);
-  const hasImag = valid.every((s) => s.imag?.length === n);
+  const binCounts = new Uint32Array(n);
+  const hasImag = valid.every((s) => s.imag?.length === s.ppm.length);
   const imag = hasImag ? new Float32Array(n) : null;
-  const hasFit = valid.every((s) => s.fit?.length === n);
+  const hasFit = valid.every((s) => s.fit?.length === s.ppm.length);
   const fit = hasFit ? new Float32Array(n) : null;
-  const hasBg = valid.every((s) => s.background?.length === n);
+  const hasBg = valid.every((s) => s.background?.length === s.ppm.length);
   const background = hasBg ? new Float32Array(n) : null;
 
   let count = 0;
   for (const s of valid) {
     const src = s.real ?? s.data;
-    if (src.length !== n) continue;
-    count += 1;
-    for (let k = 0; k < n; k += 1) {
-      real[k] += src[k];
-      if (imag) imag[k] += s.imag[k];
-      if (fit) fit[k] += s.fit[k];
-      if (background) background[k] += s.background[k];
+    if (src.length !== s.ppm.length) continue;
+    if (ppmAxesMatch(s.ppm, ref.ppm)) {
+      count += 1;
+      for (let k = 0; k < n; k += 1) {
+        real[k] += src[k];
+        binCounts[k] += 1;
+        if (imag) imag[k] += s.imag[k];
+        if (fit) fit[k] += s.fit[k];
+        if (background) background[k] += s.background[k];
+      }
+    } else {
+      const rReal = resampleToPpm(s.ppm, src, ref.ppm);
+      const rImag = imag ? resampleToPpm(s.ppm, s.imag, ref.ppm) : null;
+      const rFit = fit ? resampleToPpm(s.ppm, s.fit, ref.ppm) : null;
+      const rBg = background ? resampleToPpm(s.ppm, s.background, ref.ppm) : null;
+      let contributed = false;
+      for (let k = 0; k < n; k += 1) {
+        if (!rReal.covered[k]) continue;
+        contributed = true;
+        real[k] += rReal.values[k];
+        binCounts[k] += 1;
+        if (imag && rImag) imag[k] += rImag.values[k];
+        if (fit && rFit) fit[k] += rFit.values[k];
+        if (background && rBg) background[k] += rBg.values[k];
+      }
+      if (contributed) count += 1;
     }
   }
   if (!count) return null;
-  const inv = 1 / count;
   for (let k = 0; k < n; k += 1) {
-    real[k] *= inv;
-    if (imag) imag[k] *= inv;
-    if (fit) fit[k] *= inv;
-    if (background) background[k] *= inv;
+    const c = binCounts[k];
+    if (c > 0) {
+      const inv = 1 / c;
+      real[k] *= inv;
+      if (imag) imag[k] *= inv;
+      if (fit) fit[k] *= inv;
+      if (background) background[k] *= inv;
+    } else {
+      real[k] = NaN;
+      if (imag) imag[k] = NaN;
+      if (fit) fit[k] = NaN;
+      if (background) background[k] = NaN;
+    }
   }
   return {
     count,
@@ -1033,16 +1110,25 @@ export function computeMapDelta(valsA, valsB) {
     for (let i = 0; i < m; i += 1) { sx += xs[i]; sy += ys[i]; }
     const mx = sx / m;
     const my = sy / m;
-    let num = 0, dx2 = 0, dy2 = 0;
+    let maxDx = 0, maxDy = 0;
     for (let i = 0; i < m; i += 1) {
-      const dx = xs[i] - mx;
-      const dy = ys[i] - my;
-      num += dx * dy;
-      dx2 += dx * dx;
-      dy2 += dy * dy;
+      const adx = Math.abs(xs[i] - mx);
+      const ady = Math.abs(ys[i] - my);
+      if (adx > maxDx) maxDx = adx;
+      if (ady > maxDy) maxDy = ady;
     }
-    const den = Math.sqrt(dx2 * dy2);
-    pearsonR = den > 1e-18 ? num / den : null;
+    if (maxDx > 0 && maxDy > 0) {
+      let num = 0, dx2 = 0, dy2 = 0;
+      for (let i = 0; i < m; i += 1) {
+        const dx = (xs[i] - mx) / maxDx;
+        const dy = (ys[i] - my) / maxDy;
+        num += dx * dy;
+        dx2 += dx * dx;
+        dy2 += dy * dy;
+      }
+      const den = Math.sqrt(dx2 * dy2);
+      pearsonR = den > 0 ? Math.max(-1, Math.min(1, num / den)) : null;
+    }
   }
   const absStats = meanStdMedianIqr(absDiffs);
   return {
