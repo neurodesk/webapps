@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TMJ Joint Space — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input CBCT</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 3D CBCT NIfTI or DICOM volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a 3D CBCT NIfTI or DICOM series</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">TMJ reslicing &amp; space</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="side">Analysis side
+              <span class="nd-info-icon" tabindex="0" aria-label="About analysis side">i<span class="nd-info-tooltip">Measure both temporomandibular joints (computing right-left joint-space asymmetry) or a single condyle side.</span></span>
+            </label>
+            <select id="side">
+              <option value="bilateral" selected>Bilateral (Right &amp; Left)</option>
+              <option value="right">Right TMJ only</option>
+              <option value="left">Left TMJ only</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeSide">Active condyle panel
+              <span class="nd-info-icon" tabindex="0" aria-label="About active condyle panel">i<span class="nd-info-tooltip">Choose which condyle to place on the Axial slice and inspect in the Corrected Oblique Sagittal and Coronal panels.</span></span>
+            </label>
+            <select id="activeSide">
+              <option value="right" selected>Right condyle</option>
+              <option value="left">Left condyle</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="axialSlice">Axial slice <small id="axialSliceValue" class="tmj-range-value">—</small></label>
+            <input id="axialSlice" type="range" min="0" max="1" step="1" value="0" disabled />
+          </div>
+
+          <div class="nd-field">
+            <label for="horizontalAngleDeg">Condylar angle <small id="horizontalAngleValue" class="tmj-range-value">20°</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About horizontal condylar angle">i<span class="nd-info-tooltip">Horizontal axial rotation of the condylar mediolateral long axis (degrees). Ordinary scans default to anatomical posteromedial convergence (right +20°, left −20° in RAS); the synthetic phantom uses −20°/+20° synthetic geometry.</span></span>
+            </label>
+            <input id="horizontalAngleDeg" type="range" min="-60" max="60" step="1" value="20" disabled />
+          </div>
+
+          <div class="nd-field">
+            <label for="boneThreshold">Bone threshold <small id="boneThresholdValue" class="tmj-range-value">450 HU</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About cortical bone threshold">i<span class="nd-info-tooltip">Intensity threshold (HU / CBCT grey value) separating cortical condylar and glenoid fossa bone from radiolucent joint space soft tissue along directional rays.</span></span>
+            </label>
+            <input id="boneThreshold" type="range" min="100" max="1200" step="10" value="450" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Condyle centers &amp; view</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="rightCenterMmJson">Right center <small>mm [x, y, z]</small></label>
+                <input id="rightCenterMmJson" type="text" placeholder="Click axial slice" />
+              </div>
+
+              <div class="nd-field">
+                <label for="leftCenterMmJson">Left center <small>mm [x, y, z]</small></label>
+                <input id="leftCenterMmJson" type="text" placeholder="Click axial slice" />
+              </div>
+
+              <div class="nd-row">
+                <button id="zoomInBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom +</button>
+                <button id="zoomOutBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom −</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset</button>
+              </div>
+
+              <button id="clearOverridesBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset manual pairs</button>
+
+              <label class="nd-check">
+                <input id="invertDisplay" type="checkbox" />
+                Invert grayscale polarity
+              </label>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Measure Joint Spaces</button>
+          <p class="nd-hint">Click axial slice to place condyle; drag sagittal/coronal handles.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="tmj-canvas" tabindex="0" aria-label="Axial, corrected oblique sagittal, and corrected oblique coronal TMJ viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI or DICOM series anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="TMJ joint space analysis report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>TMJ Joint Space performs corrected oblique condylar CBCT reslicing and quantitative temporomandibular joint-space morphometry locally in a browser Web Worker. From an axial condyle head seed and horizontal condylar long-axis angle (defaulting on ordinary scans to anatomical posteromedial convergence of right +20° / left −20° in RAS, whereas the verified synthetic phantom uses its −20° / +20° synthetic geometry), the tool refines the condylar head geometric center within ±3 mm and extracts true oblique sagittal slices (perpendicular to the condylar mediolateral axis) and true oblique coronal slices (parallel to the condylar axis).</p>
+      <p><strong>Ikeda &amp; Kawamura (2009, 2011) Joint Spaces.</strong> Automated condyle-center refinement and superior-fossa-zenith (SF) ray/tangent measurements (with optional manual handle adjustment) provide a CBCT approximation of the Ikeda &amp; Kawamura (2009) sagittal and Ikeda, Kawamura &amp; Ikeda (2011) coronal manual tangent methodology for Anterior (AJS), Superior (SJS), Posterior (PJS), Medial (MJS), Central (CJS), and Lateral (LJS) joint spaces plus condylar mediolateral width and anteroposterior depth. Displayed literature reference means ± SD (Ikeda &amp; Kawamura 2009: AJS 1.3 ± 0.2, SJS 2.5 ± 0.5, PJS 2.1 ± 0.3 mm; Ikeda, Kawamura &amp; Ikeda 2011: MJS 2.4 ± 0.5, CJS 2.7 ± 0.5, LJS 1.8 ± 0.4 mm) are adolescent/young-adult CBCT optimal-position reference values, not diagnostic cutoffs.</p>
+      <p><strong>Pullinger &amp; Hollender (1986) Concentricity.</strong> Condylar position is summarized via the Pullinger &amp; Hollender (1986, Oral Surg Oral Med Oral Pathol 62(6):719–727) linear ratio ((PJS − AJS) / (PJS + AJS)) × 100% alongside an Exploratory symmetric log ratio (ln(PJS/AJS)), accompanied by classic Pullinger &amp; Hollender (1986) reference bands (−12% to +12% concentric, &gt; +12% anterior position, &lt; −12% posterior position) and right–left bilateral asymmetry when both sides are measured. Note explicitly that Ikeda's optimal-position means (AJS 1.3 / PJS 2.1 mm) correspond to Pullinger +23.5%, which falls outside Pullinger's ±12% concentricity band because the two frameworks use different reference cohorts and definitions. Reference condyle centers are auto-populated only for the verified synthetic CBCT phantom; user CBCT scans require explicit condyle placement.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>CBCT NIfTI and DICOM volumes are converted, decoded, resliced, and measured locally in your browser inside Web Workers and are never uploaded to any server. Only the optional synthetic bilateral TMJ CBCT phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

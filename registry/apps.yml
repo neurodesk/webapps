@@ -128,7 +128,7 @@ site:
       hosting: worker
       title: Dental Webapps
       heading: Run Dental Imaging Tools in Your Browser
-      description: Trace lateral cephalograms, measure panoramic and intraoral radiographs, and view, convert, register and segment dental scans in your browser without uploading your images.
+      description: Trace lateral cephalograms, measure panoramic and intraoral radiographs, and reslice, segment and plan on 3D dental CBCT volumes in your browser without uploading your images.
       brand:
         name: SciGet
         logo: sciget-logo.svg
@@ -196,6 +196,9 @@ site:
     - id: orthodontics
       title: Cephalometrics & Orthodontics
       description: Trace cephalograms, score occlusion and assess craniofacial growth and maturation.
+    - id: treatment-planning
+      title: Treatment Planning
+      description: Plan implants, assess impacted teeth and measure anatomical clearances in 3D CBCT.
     - id: classification
       title: Classification
       description: Classify lesions and inspect model predictions.
@@ -2688,6 +2691,156 @@ apps:
     maintainers: [neurodesk]
     support_status: experimental
     handoff: none
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cbct-panorama
+    path: cbct-panorama
+    catalog: dental
+    title: CBCT Panorama
+    description: Curved panoramic and cross-sectional CBCT reslicer
+    categories: [visualization]
+    keywords: [cbct, panoramic, curved mpr, cross-section, arch spline, dental, opg, mandible, maxilla]
+    anatomy: [jaws, teeth]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: canal-tracer
+    path: canal-tracer
+    catalog: dental
+    title: Mandibular Canal Tracer
+    description: Trace inferior alveolar nerve canal and diameter in CBCT
+    categories: [segmentation]
+    keywords: [mandibular canal, inferior alveolar nerve, ian, cbct, centerline, mental foramen, stl, dental]
+    anatomy: [jaws, teeth]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: implant-planner
+    path: implant-planner
+    catalog: dental
+    title: Implant Site Planner
+    description: Virtual dental implant planning and canal clearance in CBCT
+    categories: [treatment-planning]
+    keywords: [dental implant, cbct, alveolar ridge, clearance, inferior alveolar nerve, cross-section, stl, planning]
+    anatomy: [jaws, teeth]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dental-airway
+    path: dental-airway
+    catalog: dental
+    title: Airway & Sinus Volumetry
+    description: Pharyngeal airway MCA and maxillary sinus volumetry in CBCT
+    categories: [morphometry]
+    keywords: [pharyngeal airway, mca, minimum cross-sectional area, maxillary sinus, sinus lift, graft volume, cbct, stl]
+    anatomy: [jaws, face]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: tmj-space
+    path: tmj-space
+    catalog: dental
+    title: TMJ Joint Space
+    description: Oblique TMJ condylar reslicing and joint space analysis
+    categories: [morphometry]
+    keywords: [tmj, temporomandibular joint, condyle, ikeda, kawamura, pullinger, joint space, cbct, oblique mpr]
+    anatomy: [jaws]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: third-molar
+    path: third-molar
+    catalog: dental
+    title: Third Molar Risk
+    description: Impacted third molar angulation and CBCT canal clearance
+    categories: [treatment-planning]
+    keywords: [third molar, wisdom tooth, winter, pell gregory, ganss, rood shehab, mandibular canal, impaction, cbct]
+    anatomy: [teeth, jaws]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
     shell: imaging-workspace
     ci:
       toolchains: [node]

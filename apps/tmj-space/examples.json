@@ -1,0 +1,27 @@
+[
+  {
+    "id": "synthetic-cbct-tmj",
+    "label": "Synthetic bilateral TMJ CBCT phantom (0.6 mm iso)",
+    "description": "Synthetic bilateral temporomandibular joint CBCT volume (168×64×52, 0.6 mm isotropic) with rotated condylar long axes (±20°), anterior right condyle position, and concentric left condyle position. Synthetic data only — not a patient CBCT scan.",
+    "expectedResult": "Loads the synthetic bilateral TMJ CBCT phantom with its reference Right and Left condyle centers and horizontal angles, extracts corrected oblique sagittal and coronal planes, measures Ikeda-Kawamura joint spaces and Pullinger-Hollender concentricity, and exports annotated PNG, CSV, and JSON reports.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-tmj.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-tmj.nii.gz",
+        "sha256": "13123d71666c2075292bca6a0a04a68b8fa8a145dd1dff0a465da5acc9e8a1b2",
+        "bytes": 581337
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "side": "bilateral",
+        "boneThreshold": 450,
+        "rightCenterMmJson": "[34, 0, -1.5]",
+        "rightAngleDeg": -20,
+        "leftCenterMmJson": "[-34, 0, -1.5]",
+        "leftAngleDeg": 20
+      }
+    }
+  }
+]

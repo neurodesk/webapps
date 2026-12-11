@@ -8071,6 +8071,34 @@
       "contentType": "image/png",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz": {
+      "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
+      "bytes": 605873,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-airway-sinus.nii.gz": {
+      "sha256": "9c5c7d5a4432dbc283be1caa1f07cc78c9b7c44a46370fbf5b25f57332e7d574",
+      "bytes": 629581,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-tmj.nii.gz": {
+      "sha256": "13123d71666c2075292bca6a0a04a68b8fa8a145dd1dff0a465da5acc9e8a1b2",
+      "bytes": 581337,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-third-molar.nii.gz": {
+      "sha256": "0b4f43593d662f4bb491dce7e06e5f624b769f3719fbda905ec48ba863cf2a86",
+      "bytes": 445211,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -9898,6 +9926,24 @@
     "dental-film-ruler": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-calibration-film.png"
+    ],
+    "cbct-panorama": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+    ],
+    "canal-tracer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+    ],
+    "implant-planner": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+    ],
+    "dental-airway": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-airway-sinus.nii.gz"
+    ],
+    "tmj-space": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-tmj.nii.gz"
+    ],
+    "third-molar": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-third-molar.nii.gz"
     ]
   }
 }

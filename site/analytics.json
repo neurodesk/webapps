@@ -805,6 +805,54 @@
       "users": 0,
       "pageViews": 0,
       "countries": []
+    },
+    {
+      "id": "cbct-panorama",
+      "path": "cbct-panorama",
+      "title": "CBCT Panorama",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "canal-tracer",
+      "path": "canal-tracer",
+      "title": "Mandibular Canal Tracer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "implant-planner",
+      "path": "implant-planner",
+      "title": "Implant Site Planner",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-airway",
+      "path": "dental-airway",
+      "title": "Airway & Sinus Volumetry",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tmj-space",
+      "path": "tmj-space",
+      "title": "TMJ Joint Space",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "third-molar",
+      "path": "third-molar",
+      "title": "Third Molar Risk",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
     }
   ]
 }

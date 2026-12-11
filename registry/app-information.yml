@@ -4074,8 +4074,8 @@ apps:
 
   ceph-tracer:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive cephalogram display, landmark dragging, and loupe rendering }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cephalogram display, landmark dragging, and loupe rendering" }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
       - group: Cephalometric analysis
@@ -4105,7 +4105,7 @@ apps:
 
   mandible-indices:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: mandibular cortical profile sampling, asymmetry geometry, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "mandibular cortical profile sampling, asymmetry geometry, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive panoramic radiograph viewer and landmark overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4132,7 +4132,7 @@ apps:
 
   bone-level:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive periapical/panoramic viewer and landmark dragging }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4147,7 +4147,7 @@ apps:
 
   canal-curvature:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spline interpolation, circle fitting, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spline interpolation, circle fitting, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive endodontic radiograph viewer and curvature overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4166,7 +4166,7 @@ apps:
 
   bitewing-overlap:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: interval overlap geometry, tooth notation, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "interval overlap geometry, tooth notation, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive bitewing radiograph viewer and contact span overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4177,7 +4177,7 @@ apps:
 
   dental-film-ruler:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spatial calibration provenance, 2D distance/angle geometry, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spatial calibration provenance, 2D distance/angle geometry, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive dental radiograph viewer and caliper overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4185,3 +4185,139 @@ apps:
         title: Standardized paralleling radiographic length measurement
         reference: "Larheim TA, Eggen S. Determination of tooth length with a standardized paralleling technique and calibrated radiographic measuring film. Oral Surgery, Oral Medicine, Oral Pathology. 1979;48(4):374–378."
         doi: 10.1016/0030-4220(79)90038-0
+
+  cbct-panorama:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "NIfTI-1 CBCT volume reader, curved MPR and oblique cross-section engine" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial, curved panoramic and cross-sectional display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated panoramic and montage PNG export" }
+    citations:
+      - group: Curved panoramic CBCT reconstruction
+        title: CBCT panoramic and cross-sectional mandibular canal assessment
+        reference: "Angelopoulos C, Thomas S, Hechler S, Parissis N, Hlavacek M. Comparison between digital panoramic radiography and cone-beam computed tomography for the identification of the mandibular canal as part of presurgical dental implant assessment. Journal of Oral and Maxillofacial Surgery. 2008;66(10):2130–2135."
+        doi: 10.1016/j.joms.2008.06.021
+      - group: Curved panoramic CBCT reconstruction
+        title: Cone-beam computed tomography principles and multiplanar reformation
+        reference: "Scarfe WC, Farman AG. Cone-Beam Computed Tomography. In: White SC, Pharoah MJ, eds. Oral Radiology: Principles and Interpretation. 7th ed. Mosby; 2014:185–198."
+        doi: 10.1016/b978-0-323-09633-1.00011-0
+
+  canal-tracer:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "3D minimal-path Dijkstra tubular tracer, radial diameter estimator and STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar CBCT viewer and canal overlay" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated multiplanar PNG export" }
+    citations:
+      - group: Mandibular canal and mental foramen anatomy
+        title: Mental foramen and inferior alveolar nerve anatomical factors
+        reference: "Greenstein G, Tarnow D. The mental foramen and nerve: clinical and anatomical factors related to dental implant placement: a literature review. Journal of Periodontology. 2006;77(12):1933–1943."
+        doi: 10.1902/jop.2006.060197
+      - group: Mandibular canal and mental foramen anatomy
+        title: CBCT mandibular canal identification
+        reference: "Angelopoulos C, Thomas S, Hechler S, Parissis N, Hlavacek M. Comparison between digital panoramic radiography and cone-beam computed tomography for the identification of the mandibular canal as part of presurgical dental implant assessment. Journal of Oral and Maxillofacial Surgery. 2008;66(10):2130–2135."
+        doi: 10.1016/j.joms.2008.06.021
+      - group: Minimal-path centerline tracing
+        title: Shortest-path graph search (Dijkstra algorithm)
+        reference: "Dijkstra EW. A note on two problems in connexion with graphs. Numerische Mathematik. 1959;1(1):269–271."
+        doi: 10.1007/bf01386390
+
+  implant-planner:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique ridge reslicing, 3D clearance geometry and virtual implant STL export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cross-sectional and multiplanar implant workspace" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated planning PNG export" }
+    citations:
+      - group: CBCT presurgical implant planning
+        title: AAOMR position statement on CBCT for dental implants
+        reference: "Tyndall DA, Price JB, Tetradis S, Ganz SD, Hildebolt C, Scarfe WC. Position statement of the American Academy of Oral and Maxillofacial Radiology on selection criteria for the use of radiology in dental implantology with emphasis on cone beam computed tomography. Oral Surgery, Oral Medicine, Oral Pathology and Oral Radiology. 2012;113(6):817–826."
+        doi: 10.1016/j.oooo.2012.03.005
+      - group: CBCT presurgical implant planning
+        title: ICOI consensus on CBCT in implant dentistry
+        reference: "Benavides E, Rios HF, Ganz SD, et al. Use of cone beam computed tomography in implant dentistry: the International Congress of Oral Implantologists consensus report. Implant Dentistry. 2012;21(2):78–86."
+        doi: 10.1097/id.0b013e31824885b5
+      - group: CBCT presurgical implant planning
+        title: Inferior alveolar nerve safety margin factors
+        reference: "Greenstein G, Tarnow D. The mental foramen and nerve: clinical and anatomical factors related to dental implant placement: a literature review. Journal of Periodontology. 2006;77(12):1933–1943."
+        doi: 10.1902/jop.2006.060197
+      - group: Facial bone wall thickness
+        title: Influence of facial cortical bone thickness on marginal bone response
+        reference: "Spray JR, Black CG, Morris HF, Ochi S. The influence of bone thickness on facial marginal bone response: stage 1 placement through stage 2 uncovering. Annals of Periodontology. 2000;5(1):119–128."
+        doi: 10.1902/annals.2000.5.1.119
+
+  dental-airway:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "leak-guarded 3D region growing, axial MCA profiler and binary STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar mask and area-profile display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated airway and sinus PNG export" }
+    citations:
+      - group: Upper pharyngeal airway CBCT volumetry
+        title: Systematic review of CBCT upper airway imaging and analysis
+        reference: "Guijarro-Martínez R, Swennen GRJ. Cone-beam computerized tomography imaging and analysis of the upper airway: a systematic review of the literature. International Journal of Oral and Maxillofacial Surgery. 2011;40(11):1227–1237."
+        doi: 10.1016/j.ijom.2011.06.017
+      - group: Upper pharyngeal airway CBCT volumetry
+        title: 3D upper airway software volumetry validation
+        reference: "Weissheimer A, Menezes LM, Sameshima GT, Enciso R, Pham J, Grauer D. Imaging software accuracy for 3-dimensional analysis of the upper airway. American Journal of Orthodontics and Dentofacial Orthopedics. 2012;142(6):801–813."
+        doi: 10.1016/j.ajodo.2012.07.015
+      - group: Maxillary sinus CT/CBCT volumetry
+        title: Maxillary sinus CT volume morphometry
+        reference: "Ariji Y, Kuroki T, Moriguchi S, Ariji E, Kanda S. Age changes in the volume of the human maxillary sinus: a study using computed tomography. Dentomaxillofacial Radiology. 1994;23(3):163–168."
+        doi: 10.1259/dmfr.23.3.7835518
+      - group: Maxillary sinus CT/CBCT volumetry
+        title: Maxillary and frontal sinus CT dimensional measurements
+        reference: "Sahlstrand-Johnson P, Jannert M, Strömbeck A, Abul-Kasim K. Computed tomography measurements of different dimensions of maxillary and frontal sinuses. BMC Medical Imaging. 2011;11:8."
+        doi: 10.1186/1471-2342-11-8
+      - group: Maxillary sinus floor elevation graft volumetry
+        title: Maxillary sinus size and graft volume estimation
+        reference: "Uchida Y, Goto M, Katsuki T, Akiyoshi T. A cadaveric study of maxillary sinus size as an aid in bone grafting of the maxillary sinus floor. Journal of Oral and Maxillofacial Surgery. 1998;56(10):1158–1163."
+        doi: 10.1016/s0278-2391(98)90761-3
+
+  tmj-space:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "corrected oblique condylar MPR reslicing and joint-space morphometry" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial condylar axis and oblique sagittal/coronal TMJ viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated TMJ joint-space PNG export" }
+    citations:
+      - group: CBCT TMJ joint space morphometry
+        title: Optimal condylar position in sagittal CBCT
+        reference: "Ikeda K, Kawamura A. Assessment of optimal condylar position with limited cone-beam computed tomography. American Journal of Orthodontics and Dentofacial Orthopedics. 2009;135(4):495–501."
+        doi: 10.1016/j.ajodo.2007.05.021
+      - group: CBCT TMJ joint space morphometry
+        title: Optimal condylar position in coronal and axial CBCT
+        reference: "Ikeda K, Kawamura A, Ikeda R. Assessment of optimal condylar position in the coronal and axial planes with limited cone-beam computed tomography. Journal of Prosthodontics. 2011;20(6):432–438."
+        doi: 10.1111/j.1532-849x.2011.00730.x
+      - group: Condylar concentricity index
+        title: Condyle-fossa concentricity ratio
+        reference: "Pullinger AG, Hollender L. Variation in condyle-fossa relationships according to different methods of evaluation in tomograms. Oral Surgery, Oral Medicine, Oral Pathology. 1986;62(6):719–727."
+        doi: 10.1016/0030-4220(86)90270-7
+
+  third-molar:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique third-molar reslicing, impaction geometry and 3D canal clearance" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive sagittal and cross-sectional M3/IAN viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated third-molar proximity PNG export" }
+    citations:
+      - group: Inferior alveolar nerve risk prediction
+        title: Radiological prediction of inferior alveolar nerve injury (Rood and Shehab signs)
+        reference: "Rood JP, Nooraldeen Shehab BAA. The radiological prediction of inferior alveolar nerve injury during third molar surgery. British Journal of Oral and Maxillofacial Surgery. 1990;28(1):20–25."
+        doi: 10.1016/0266-4356(90)90005-6
+      - group: Inferior alveolar nerve risk prediction
+        title: CBCT vs panoramic assessment of mandibular third molar and mandibular canal
+        reference: "Tantanapornkul W, Okouchi K, Fujiwara Y, et al. A comparative study of cone-beam computed tomography and conventional panoramic radiography in assessing the topographic relationship between the mandibular canal and impacted third molars. Oral Surgery, Oral Medicine, Oral Pathology, Oral Radiology, and Endodontology. 2007;103(2):253–259."
+        doi: 10.1016/j.tripleo.2006.06.060
+      - group: Third molar impaction classification and eruption space
+        title: Retromolar eruption space ratio (Ganss ratio)
+        reference: "Ganss C, Hochban W, Kielbassa AM, Umstadt HE. Prognosis of third molar eruption. Oral Surgery, Oral Medicine, Oral Pathology. 1993;76(6):688–693."
+        doi: 10.1016/0030-4220(93)90035-3
+      - group: Third molar impaction classification and eruption space
+        title: Winter angulation classification of impacted mandibular third molars
+        reference: "Winter GB. Principles of Exodontia as Applied to the Impacted Mandibular Third Molar. St. Louis: American Medical Book Company; 1926."
+        url: https://search.worldcat.org/title/14729269
+      - group: Third molar impaction classification and eruption space
+        title: Pell and Gregory impaction depth and ramus space classification
+        reference: "Pell GJ, Gregory GT. Impacted mandibular third molars: classification and modified technique for removal. Dental Digest. 1933;39:330–338."
+        url: https://scholar.google.com/scholar?q=Pell+Gregory+1933+Impacted+mandibular+third+molars+Dental+Digest

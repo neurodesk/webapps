@@ -1,0 +1,23 @@
+[
+  {
+    "id": "synthetic-cbct-mandible",
+    "label": "Synthetic mandible CBCT phantom (0.8 mm isotropic)",
+    "description": "Synthetic 3D CBCT mandible phantom (96×88×64, 0.8 mm isotropic) with bilateral inferior alveolar canals (3.2 mm nominal diameter) and known mandibular and mental foramen reference seeds. Synthetic data only — not a patient scan.",
+    "expectedResult": "Loads the synthetic mandible CBCT with verified reference foramen seeds, traces the 3D mandibular canal centerline and 1 mm radial diameter profile, and exports binary STL, 3D NIfTI mask, annotated multiplanar PNG, CSV, and JSON.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-mandible.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+        "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
+        "bytes": 605873
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "side": "right",
+        "targetIntensity": -200
+      }
+    }
+  }
+]

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Implant Site Planner — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input CBCT</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 3D CBCT NIfTI volume or DICOM series" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a 3D CBCT NIfTI (.nii/.nii.gz) or DICOM series</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Implant planning</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="toothFdi">Tooth position (FDI)
+              <span class="nd-info-icon" tabindex="0" aria-label="About FDI tooth selection">i<span class="nd-info-tooltip">ISO 3950 two-digit FDI tooth code. Mandibular teeth (31–48) orient the implant apex along scanner −Z; maxillary teeth (11–28) orient the apex along scanner +Z (not an occlusal plane).</span></span>
+            </label>
+            <select id="toothFdi"></select>
+          </div>
+
+          <div class="nd-field">
+            <label for="clickMode">Viewer click tool
+              <span class="nd-info-icon" tabindex="0" aria-label="About interactive landmark placement">i<span class="nd-info-tooltip">Choose whether clicking the Axial or Cross-Section slice places the alveolar Crest Entry point, the Superior Canal Wall / Sinus Floor point, or pans the view.</span></span>
+            </label>
+            <select id="clickMode">
+              <option value="crest" selected>Place Crest Entry</option>
+              <option value="hazard">Place Superior Canal Wall / Sinus Floor</option>
+              <option value="pan">Pan / Inspect</option>
+            </select>
+          </div>
+
+          <div class="nd-row">
+            <button id="clearHazardBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear wall point</button>
+            <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset points</button>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="diameterMm">Diameter <small>mm</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About implant diameter">i<span class="nd-info-tooltip">Coronal diameter of the virtual implant (3.0–6.0 mm). Residual buccal and lingual bone walls are measured to the outermost cortical borders.</span></span>
+              </label>
+              <input id="diameterMm" type="number" min="3" max="6" step="0.1" value="4.1" inputmode="decimal" />
+            </div>
+
+            <div class="nd-field">
+              <label for="lengthMm">Length <small>mm</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About implant length">i<span class="nd-info-tooltip">Virtual implant length from platform to apex (6.0–16.0 mm). Exact 3D Euclidean clearance is computed from the tapered implant body to the marked superior canal wall / sinus floor point.</span></span>
+              </label>
+              <input id="lengthMm" type="number" min="6" max="16" step="0.5" value="8" inputmode="decimal" />
+            </div>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Angulation, offset &amp; display</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="taperRatio">Taper ratio
+                    <span class="nd-info-icon" tabindex="0" aria-label="About apical taper ratio">i<span class="nd-info-tooltip">Ratio of apical diameter to coronal diameter (0.70–1.00; 1.00 produces a straight cylinder).</span></span>
+                  </label>
+                  <input id="taperRatio" type="number" min="0.7" max="1" step="0.05" value="0.85" inputmode="decimal" />
+                </div>
+
+                <div class="nd-field">
+                  <label for="subcrestalDepthMm">Subcrestal <small>mm</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About subcrestal platform offset">i<span class="nd-info-tooltip">Apical offset of the implant platform below the marked alveolar crest entry point (0–2.0 mm).</span></span>
+                  </label>
+                  <input id="subcrestalDepthMm" type="number" min="0" max="2" step="0.1" value="0.5" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="buccolingualTiltDeg">B–L tilt <small>deg</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About buccolingual tilt">i<span class="nd-info-tooltip">Buccolingual angulation relative to scanner ±Z (-25° to +25°). Positive values tilt the implant apex buccally; negative values tilt lingually.</span></span>
+                  </label>
+                  <input id="buccolingualTiltDeg" type="number" min="-25" max="25" step="1" value="0" inputmode="decimal" />
+                </div>
+
+                <div class="nd-field">
+                  <label for="mesiodistalTiltDeg">M–D tilt <small>deg</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About mesiodistal tilt">i<span class="nd-info-tooltip">Mesiodistal angulation relative to scanner ±Z (-25° to +25°). Tilts the implant axis along the alveolar arch tangent.</span></span>
+                  </label>
+                  <input id="mesiodistalTiltDeg" type="number" min="-25" max="25" step="1" value="0" inputmode="decimal" />
+                </div>
+              </div>
+
+              <label class="nd-check" for="canalCenterlineMode">
+                <input id="canalCenterlineMode" type="checkbox" />
+                <span>Canal centerline mode (−1.6 mm radius)</span>
+              </label>
+
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="hazardRadiusMm">Wall radius <small>mm</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About canal radius subtraction">i<span class="nd-info-tooltip">Radius subtracted from distance to the marked point: 0 mm when marking the superior canal wall / sinus floor directly, or 1.6 mm when marking the mandibular canal centerline.</span></span>
+                  </label>
+                  <input id="hazardRadiusMm" type="number" min="0" max="4" step="0.1" value="0" inputmode="decimal" />
+                </div>
+
+                <div class="nd-field">
+                  <label for="boneThreshold">Bone threshold <small>GV</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About CBCT bone threshold">i<span class="nd-info-tooltip">Relative CBCT grey-value threshold used to detect outer alveolar cortical borders. CBCT grey values are scanner-dependent and not calibrated Hounsfield Units.</span></span>
+                  </label>
+                  <input id="boneThreshold" type="number" min="-200" max="2000" step="10" value="250" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-field">
+                <label for="axialSlice">Axial slice <small id="axialSliceLabel">—</small></label>
+                <input id="axialSlice" type="range" min="0" max="0" step="1" value="0" disabled />
+              </div>
+
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="windowWidth">Window W</label>
+                  <input id="windowWidth" type="number" min="200" max="6000" step="50" value="2200" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="windowCenter">Window C</label>
+                  <input id="windowCenter" type="number" min="-1000" max="2500" step="50" value="400" inputmode="decimal" />
+                </div>
+              </div>
+
+              <div class="nd-row">
+                <button id="zoomInBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom +</button>
+                <button id="zoomOutBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Zoom −</button>
+                <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset</button>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Evaluate Implant Plan</button>
+          <p class="nd-hint">Click Axial or Cross-Section to place Crest and Superior Canal Wall / Sinus Floor.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="implant-canvas" tabindex="0" aria-label="CBCT implant planning multiplanar viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI or DICOM series anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Implant plan report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Implant Site Planner evaluates virtual dental implant placement in 3D CBCT NIfTI-1 volumes or DICOM series (converted locally in-browser via dcm2niix) inside a Web Worker. From a user-placed alveolar crest entry landmark and optional Superior Canal Wall / Sinus Floor landmark, the tool extracts a perpendicular buccal–lingual cross-section and reports scanner RAS millimetre geometry alongside an outward-wound binary STL mesh.</p>
+      <p><strong>Alveolar ridge &amp; wall clearance.</strong> Measures buccal–lingual ridge width at 1, 3, and 5 mm apical to the crest using the outermost cortical borders (spanning enclosed cancellous marrow), available bone height along the implant axis stopping at interior dark lumens (&gt;= 1.5 mm, such as the mandibular canal) or the inferior cortical border, and residual buccal (&gt;= 2.0 mm reference per Spray et al. 2000, doi:10.1902/annals.2000.5.1.119) and lingual (&gt;= 1.0 mm app-defined reference) walls. Computes exact 3D Euclidean distance from the tapered implant body to the marked superior canal wall / sinus floor point (or subtracts the canal radius in canal centerline mode) against the Greenstein &amp; Tarnow (2006) &gt;= 2.0 mm inferior alveolar nerve reference (&gt;= 2.0 mm wall clearance, 1.0–2.0 mm wall clearance, &lt; 1.0 mm wall clearance / contact). Clearance is strictly geometric CBCT distance to the marked wall point only and is not a surgical guide.</p>
+      <p><strong>Coordinate frame &amp; relative CBCT grey values.</strong> The vertical reference axis aligns with scanner ±Z (not an anatomical occlusal plane), and exported binary STL coordinates are in scanner RAS mm. Summarises mean, SD, P10/P50/P90, and histogram bins within the virtual implant envelope; per Tyndall et al. (2012) AAOMR and Benavides et al. (2012) ICOI, CBCT grey values are relative, scanner-dependent intensity units and are not calibrated Hounsfield Units.</p>
+      <p><strong>Reference example vs. user CBCT volumes.</strong> Reference edentulous #46 crest and superior canal wall landmarks are auto-applied only when the pinned synthetic mandible phantom filename and SHA-256 checksum both match, and are cleared whenever the FDI tooth changes away from #46. Arbitrary user CBCT volumes require explicit placement of the alveolar crest entry point (or supplying coordinates via WebMCP) and never fabricate anatomical coordinates.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>CBCT NIfTI volumes and DICOM series are converted, decoded, resliced, and evaluated locally in your browser inside a Web Worker and are never uploaded to any server. Only the optional synthetic CBCT mandible phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
