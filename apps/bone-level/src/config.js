@@ -21,14 +21,14 @@ export const DEFAULTS = Object.freeze({
 export const MIN_ROOT_LENGTH_PX = 5;
 
 export const LANDMARK_SPECS = Object.freeze([
-  Object.freeze({ id: "M_CEJ", label: "Mesial CEJ", shortLabel: "M-CEJ", site: "mesial", role: "cej", required: true }),
-  Object.freeze({ id: "M_CREST", label: "Mesial crest", shortLabel: "M-Crest", site: "mesial", role: "crest", required: true }),
-  Object.freeze({ id: "M_APEX", label: "Mesial apex", shortLabel: "M-Apex", site: "mesial", role: "apex", required: true }),
-  Object.freeze({ id: "D_CEJ", label: "Distal CEJ", shortLabel: "D-CEJ", site: "distal", role: "cej", required: true }),
-  Object.freeze({ id: "D_CREST", label: "Distal crest", shortLabel: "D-Crest", site: "distal", role: "crest", required: true }),
-  Object.freeze({ id: "D_APEX", label: "Distal apex", shortLabel: "D-Apex", site: "distal", role: "apex", required: true }),
-  Object.freeze({ id: "M_DEFECT", label: "Mesial defect base (optional)", shortLabel: "M-Def", site: "mesial", role: "defect", required: false }),
-  Object.freeze({ id: "D_DEFECT", label: "Distal defect base (optional)", shortLabel: "D-Def", site: "distal", role: "defect", required: false }),
+  Object.freeze({ id: "M_CEJ", label: "Mesial CEJ", shortLabel: "M-CEJ", surface: "mesial", role: "cej", required: true }),
+  Object.freeze({ id: "M_CREST", label: "Mesial crest", shortLabel: "M-Crest", surface: "mesial", role: "crest", required: true }),
+  Object.freeze({ id: "M_APEX", label: "Mesial apex", shortLabel: "M-Apex", surface: "mesial", role: "apex", required: true }),
+  Object.freeze({ id: "D_CEJ", label: "Distal CEJ", shortLabel: "D-CEJ", surface: "distal", role: "cej", required: true }),
+  Object.freeze({ id: "D_CREST", label: "Distal crest", shortLabel: "D-Crest", surface: "distal", role: "crest", required: true }),
+  Object.freeze({ id: "D_APEX", label: "Distal apex", shortLabel: "D-Apex", surface: "distal", role: "apex", required: true }),
+  Object.freeze({ id: "M_DEFECT", label: "Mesial defect base (optional)", shortLabel: "M-Def", surface: "mesial", role: "defect", required: false }),
+  Object.freeze({ id: "D_DEFECT", label: "Distal defect base (optional)", shortLabel: "D-Def", surface: "distal", role: "defect", required: false }),
 ]);
 
 export const LANDMARK_IDS = Object.freeze(LANDMARK_SPECS.map((spec) => spec.id));

@@ -16,7 +16,7 @@ export class BoneLevelValidationError extends Error {
   constructor(message, site = null) {
     super(message);
     this.name = "BoneLevelValidationError";
-    this.site = site;
+    this.surface = site;
   }
 }
 
@@ -196,6 +196,7 @@ export function measureSite({
 
   return {
     site,
+    surface: site,
     label: siteLabel,
     status: "complete",
     calibrated,
@@ -256,6 +257,7 @@ function buildIncompleteSite(site, { cej, crest, apex, defect }) {
   const reason = `${siteLabel} site is incomplete (missing ${missingNames.join(", ")}).`;
   return {
     site,
+    surface: site,
     label: siteLabel,
     status: "incomplete",
     missingLandmarks,
@@ -394,7 +396,7 @@ export function analyzeBoneLevel(
 
   const summary = {
     measuredSiteCount: measuredSites.length,
-    worstSite: worstSite.site,
+    worstSite: worstSite.surface,
     worstSiteLabel: worstSite.label,
     maxScheiPercent: worstSite.scheiPercent,
     maxRawScheiPercent: Math.max(...measuredSites.map((s) => s.rawScheiPercent)),

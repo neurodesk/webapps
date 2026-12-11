@@ -39,7 +39,7 @@ export function boneLevelCsv(analysis) {
     if (!site) continue;
     if (site.status !== "complete") {
       rows.push([
-        site.site,
+        site.surface,
         toothFdi,
         toothDisplay,
         notation,
@@ -54,7 +54,7 @@ export function boneLevelCsv(analysis) {
     }
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -69,7 +69,7 @@ export function boneLevelCsv(analysis) {
     ]);
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -82,7 +82,7 @@ export function boneLevelCsv(analysis) {
     ]);
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -95,7 +95,7 @@ export function boneLevelCsv(analysis) {
     ]);
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -109,7 +109,7 @@ export function boneLevelCsv(analysis) {
 
     if (site.physiologicAllowanceApplied) {
       rows.push([
-        site.site,
+        site.surface,
         toothFdi,
         toothDisplay,
         notation,
@@ -123,7 +123,7 @@ export function boneLevelCsv(analysis) {
     }
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -136,7 +136,7 @@ export function boneLevelCsv(analysis) {
     ]);
 
     rows.push([
-      site.site,
+      site.surface,
       toothFdi,
       toothDisplay,
       notation,
@@ -150,7 +150,7 @@ export function boneLevelCsv(analysis) {
 
     if (site.angularDefect) {
       rows.push([
-        site.site,
+        site.surface,
         toothFdi,
         toothDisplay,
         notation,
@@ -162,7 +162,7 @@ export function boneLevelCsv(analysis) {
         "angle CEJ-DefectBase-Crest",
       ]);
       rows.push([
-        site.site,
+        site.surface,
         toothFdi,
         toothDisplay,
         notation,
@@ -179,7 +179,7 @@ export function boneLevelCsv(analysis) {
 
     if (site.rblAgeRatio) {
       rows.push([
-        site.site,
+        site.surface,
         toothFdi,
         toothDisplay,
         notation,

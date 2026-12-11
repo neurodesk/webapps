@@ -22,7 +22,7 @@ export function buildViewerLandmarks(landmarks, activeId) {
     const pt = landmarks?.[spec.id];
     if (!isValidPoint(pt)) continue;
     const isDefect = spec.role === "defect";
-    const baseColor = isDefect ? DEFECT_COLOR : SITE_COLOR[spec.site];
+    const baseColor = isDefect ? DEFECT_COLOR : SITE_COLOR[spec.surface];
     out.push({
       id: spec.id,
       x: pt.x,
