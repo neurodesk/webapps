@@ -9828,6 +9828,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d11659e962e0cd2fb7bdcf40d7eee030e7354b78/limbstack/models/musclemap-wholebody-v1.4-fp32.onnx",
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-leg-v0.0-fp32.onnx",
       "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/09599eb2e065662debc491435eadc56b3bb6da11/musclemap/musclemap-forearm-v0.0-fp32.onnx"
+    ],
+    "tractstudio": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/251637c4e003d4841ea3e28a583bca7dc264a610/disconnectome/tracts/enigma_display.trx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz"
     ]
   }
 }

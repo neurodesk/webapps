@@ -4027,3 +4027,38 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  tractstudio:
+    about:
+      - TractStudio is an interactive workspace for visualizing, manually refining, quality-controlling, and quantifying diffusion MRI tractography outputs in TCK, TRK, and TRX formats alongside anatomical or scalar MRI volumes.
+      - All editing operations are non-destructive and recorded in a replayable JSON provenance history with SHA-256 source checksums.
+    packages:
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image and tractogram viewer }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: TRX archive and gzip compression }
+    citations:
+      - group: Tractography formats & clustering
+        title: MRtrix3
+        reference: "Tournier JD, Smith R, Raffelt D, Tabbara R, Dhollander T, Pietsch M, Christiaens D, Jeurissen B, Yeh CH, Connelly A. MRtrix3: A fast, flexible and open software framework for medical image processing and visualisation. NeuroImage. 2019;202:116137."
+        doi: 10.1016/j.neuroimage.2019.116137
+      - group: Tractography formats & clustering
+        title: QuickBundles
+        reference: "Garyfallidis E, Brett M, Correia MM, Williams GB, Nimmo-Smith I. QuickBundles, a method for tractography simplification. Frontiers in Neuroscience. 2012;6:175."
+        doi: 10.3389/fnins.2012.00175
+      - group: Tractography formats & clustering
+        title: TRX tractogram specification
+        reference: "Rheault F, Hayot-Sasson V, Smith R, et al. TRX: A community-driven file format for diffusion MRI tractography [Computer software]."
+        url: https://github.com/tee-ar-ex/trx-python
+      - group: Example data
+        title: ENIGMA Symmetric White Matter Tractography Atlas
+        reference: "Ba Gari I, Alibrando JD, Feng Y, Villalon-Reina JE, Cabalinan A, Nabulsi L, Thompson PM, Yeh FC, Chandio BQ, Nir TM, Jahanshad N. ENIGMA Symmetric White Matter Tractography Atlas v1.0.0. Zenodo; 2026."
+        doi: 10.5281/zenodo.19656193
+        url: https://zenodo.org/records/19656193
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
