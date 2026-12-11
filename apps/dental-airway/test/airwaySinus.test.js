@@ -346,7 +346,7 @@ test("axial MCA AP and lateral diameters reflect patient-space affine orientatio
   assert.equal(analysis.metrics.extentsMm.ml, 9);
 });
 
-test("sinus mode flags ostium / nasal-cavity leak on midline crossing or volume > 35 cm³", () => {
+test("sinus mode emits heuristic midline notice and flags ostium / nasal-cavity leak when volume > 35 cm³", () => {
   // Case 1: enclosed cavity crossing patient midline (x = -10 to +10 mm)
   const midlineAffine = [
     1, 0, 0, -14,

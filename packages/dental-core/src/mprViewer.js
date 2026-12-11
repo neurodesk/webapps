@@ -4,7 +4,9 @@
  * touch-safe interactive pan/zoom/hit-testing, and snapshot-based PNG export.
  */
 
-import { encode as encodePng } from 'fast-png';
+import { encodeRgbaToPng } from './raster.js';
+
+export { encodeRgbaToPng };
 
 export function windowLevelByte(val, windowWidth, windowCenter) {
   const ww = Math.max(1, Number(windowWidth) || 2000);
@@ -49,19 +51,6 @@ export function sliceToRgba(sliceData, width, height, {
     rgba[o + 3] = 255;
   }
   return rgba;
-}
-
-/**
- * Encode an RGBA canvas or raw RGBA pixel buffer as PNG bytes using fast-png.
- */
-export function encodeRgbaToPng(rgba, width, height) {
-  return encodePng({
-    width,
-    height,
-    data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-    depth: 8,
-    channels: 4,
-  });
 }
 
 /**
