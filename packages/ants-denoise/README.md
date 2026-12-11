@@ -10,6 +10,20 @@ On a 193x229x193 T1 the module took 588 seconds in Node on the validation host w
 
 On the MS FLAIR example of the ANTs DenoiseImage app (240x240x81), the module's output equals native ANTs 2.6.5 `DenoiseImage` (Neurodesk container `ants_2.6.5_20261012`, `ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS=1`) byte for byte: Gaussian and Rician noise, Rician inside a mask of the nonzero voxels, and patch and search radii of 2 and 2, 1 and 3, and 2 and 3. With its default threads, native ANTs gives other voxels (13.6 % of them, by up to 39.8 on a range of 2011), because the adaptive filter's estimates depend on how ITK splits the image. In Node the example took 57 seconds with a 802 MB heap (1058 MB with the Rician model), and a 166x210x160 whole-head T1 took 394 seconds. `apps/ants-denoise/e2e/expected.json` pins two of these native outputs, and the app's browser tests reproduce them.
 
+## Several workers: `@neurodesk/ants-denoise/slabs`
+
+The module runs one ITK thread: the pinned ITK-Wasm toolchain builds ITK without `ITK_USE_PTHREADS`, so neither of ITK's multi-threaded threaders is compiled in. `denoiseInSlabs({image, mask, parts, settings, denoise})` uses several workers instead. It cuts a 3D NIfTI-1 image into z-slabs, each with a halo of its neighbours' slices, and runs up to `parts` of them at once through `denoise({image, mask})`, which the caller backs with one worker (one module) per call. It then joins the slabs' interiors.
+
+The joined output is the same bytes, header included, as one `denoise` call. The filter gives each voxel a value from the input within a fixed reach: the local mean and variance (radius 1), the search radius, two patch radii, and for the Rician model a Gaussian of variance 2 mm² on the bias image. It also uses one global number, the input's maximum. `haloSlices(settings)` is beyond that reach (16 slices at the defaults and 1 mm). A slab that doesn't contain the maximum gets it in its outermost halo slice, a halo away from anything it keeps.
+
+Each slab keeps at least two halos of interior. An image too thin for two slabs, a shrink factor other than 1, and files the slabs don't handle (NIfTI-2, 4D, unusual datatypes) all go to one call unchanged.
+
+Native multi-threaded `DenoiseImage` is not deterministic, and the slabs avoid that: its threads add patch estimates and counts into shared voxels without locks (`itkAdaptiveNonLocalMeansDenoisingImageFilter.hxx`), which is where the 13.6 % of differing voxels above comes from.
+
+Checks:
+- `test/slabs.test.js`: the bytes of one call, for Gaussian and Rician, with and without a mask.
+- A 208x240x256 T1 (Rician, 8 slabs): 0 of 12,779,520 voxels differ from one call. Run one after another, the slabs take 393 s against 336 s for one call; run at once, the whole image takes about as long as one slab (about 50 s).
+
 Rebuild from the repository root:
 
 ```bash
