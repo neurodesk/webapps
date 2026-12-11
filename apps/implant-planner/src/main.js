@@ -13,7 +13,8 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { describeTooth } from "@neurodesk/dental-core/notation";
 import {
   assertNiftiFileSize,
@@ -30,7 +31,9 @@ import {
   PERMANENT_FDI_OPTIONS,
   SettingsError,
   matchesPinnedExample,
+  mergeAutomationParameters,
   readSettings,
+  resolveLandmarksForToothChange,
 } from "./config.js";
 import {
   computeImplantPose,
@@ -55,6 +58,7 @@ const ADVANCED_FIELDS = new Set([
   "buccolingualTiltDeg",
   "mesiodistalTiltDeg",
   "boneThreshold",
+  "hazardRadiusMm",
 ]);
 
 const workspace = mountImagingWorkspace({
@@ -111,9 +115,11 @@ for (const optDef of PERMANENT_FDI_OPTIONS) {
 toothSelect.value = DEFAULTS.toothFdi;
 
 // Application state
-let input = null; // { file, rawBytes, sha256, isReferencePhantom, volume }
+let input = null; // { file, sourceFiles, rawBytes, sha256, isReferencePhantom, volume }
 let crestMm = null;
 let hazardMm = null;
+let crestIsExamplePreset = false;
+let hazardIsExamplePreset = false;
 let axialSliceIndex = 0;
 let previewFrame = null;
 let previewPose = null;
@@ -128,6 +134,7 @@ let activeView = "plan";
 let run = null;
 let loading = null;
 let running = null;
+let loadSeq = 0;
 let workerMessageId = 0;
 
 function status(message, error = false, channel = "analysis") {
@@ -152,7 +159,7 @@ function syncCommittedFiles(cancelPending = false) {
     new CustomEvent("nd-files", {
       bubbles: true,
       detail: {
-        files: input ? [input.file] : [],
+        files: input ? input.sourceFiles : [],
         ...(cancelPending ? { cancelPending: true } : {}),
       },
     }),
@@ -178,7 +185,23 @@ function formValues() {
     mesiodistalTiltDeg: $("mesiodistalTiltDeg").value,
     subcrestalDepthMm: $("subcrestalDepthMm").value,
     boneThreshold: $("boneThreshold").value,
+    hazardRadiusMm: $("hazardRadiusMm").value,
   };
+}
+
+function applyToothLandmarkPolicy(toothFdi) {
+  const resolved = resolveLandmarksForToothChange({
+    toothFdi,
+    crestMm,
+    hazardMm,
+    crestIsExamplePreset,
+    hazardIsExamplePreset,
+  });
+  crestMm = resolved.crestMm;
+  hazardMm = resolved.hazardMm;
+  crestIsExamplePreset = resolved.crestIsExamplePreset;
+  hazardIsExamplePreset = resolved.hazardIsExamplePreset;
+  return resolved.cleared;
 }
 
 function applyFormSettings(settings) {
@@ -190,8 +213,12 @@ function applyFormSettings(settings) {
   $("mesiodistalTiltDeg").value = String(settings.mesiodistalTiltDeg);
   $("subcrestalDepthMm").value = String(settings.subcrestalDepthMm);
   $("boneThreshold").value = String(settings.boneThreshold);
+  $("hazardRadiusMm").value = String(settings.hazardRadiusMm);
+  $("canalCenterlineMode").checked = settings.hazardRadiusMm > 0;
+  applyToothLandmarkPolicy(settings.toothFdi);
   if (settings.crestOverrideMm) {
     crestMm = [...settings.crestOverrideMm];
+    crestIsExamplePreset = false;
     if (input) {
       const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
       axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
@@ -199,6 +226,7 @@ function applyFormSettings(settings) {
   }
   if (settings.hazardOverrideMm) {
     hazardMm = [...settings.hazardOverrideMm];
+    hazardIsExamplePreset = false;
   }
 }
 
@@ -246,8 +274,8 @@ function updateLocationSummary() {
     ? `Crest (${crestMm[0].toFixed(1)}, ${crestMm[1].toFixed(1)}, ${crestMm[2].toFixed(1)}) mm`
     : "Crest: not placed";
   const hazardText = hazardMm
-    ? `Hazard (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`
-    : "Hazard: none";
+    ? `Wall (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`
+    : "Wall point: none";
   $("location").textContent = `${crestText} · ${hazardText}`;
 }
 
@@ -413,6 +441,7 @@ canvas.addEventListener("pointerdown", (event) => {
 
   if (mode === "crest") {
     crestMm = worldPt;
+    crestIsExamplePreset = false;
     const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
     clearStaleRun();
@@ -426,12 +455,13 @@ canvas.addEventListener("pointerdown", (event) => {
     );
   } else if (mode === "hazard") {
     hazardMm = worldPt;
+    hazardIsExamplePreset = false;
     clearStaleRun();
     updateLocationSummary();
     renderViewer();
     updateControls();
     status(
-      `Canal/sinus hazard placed at (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`,
+      `Superior canal wall / sinus floor placed at (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`,
       false,
       "analysis",
     );
@@ -526,6 +556,8 @@ function updateControls() {
     "subcrestalDepthMm",
     "buccolingualTiltDeg",
     "mesiodistalTiltDeg",
+    "canalCenterlineMode",
+    "hazardRadiusMm",
     "boneThreshold",
     "windowWidth",
     "windowCenter",
@@ -568,11 +600,13 @@ function beginOperation(message, signal) {
   return { controller, release: () => signal?.removeEventListener("abort", abort) };
 }
 
-function finishOperation(operation) {
+function finishOperation(operation, stillCurrent = true) {
   operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
+  if (stillCurrent) {
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateControls();
+  }
 }
 
 function runWorkerTask(message, transfer, { signal, onProgress } = {}) {
@@ -610,13 +644,19 @@ function runWorkerTask(message, transfer, { signal, onProgress } = {}) {
 function initializeLandmarksForVolume(isReferencePhantom, volume) {
   if (isReferencePhantom) {
     $("toothFdi").value = EXAMPLE_REFERENCE.toothFdi;
+    $("hazardRadiusMm").value = "0";
+    $("canalCenterlineMode").checked = false;
     crestMm = [...EXAMPLE_REFERENCE.crestMm];
     hazardMm = [...EXAMPLE_REFERENCE.hazardMm];
+    crestIsExamplePreset = true;
+    hazardIsExamplePreset = true;
     const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
   } else {
     crestMm = null;
     hazardMm = null;
+    crestIsExamplePreset = false;
+    hazardIsExamplePreset = false;
     axialSliceIndex = Math.floor(volume.dims[2] * 0.5);
   }
   zoom = 1;
@@ -625,39 +665,61 @@ function initializeLandmarksForVolume(isReferencePhantom, volume) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CBCT NIfTI-1 loading (size-checked before arrayBuffer, decoded in Web Worker)
+// CBCT NIfTI-1 / DICOM loading (supersedes in-flight loads via monotonic loadSeq)
 
 async function loadFiles(
   filesSource,
   signal,
   { message = "Reading CBCT volume…", restoreOnError = true } = {},
 ) {
-  let operation;
-  try {
-    operation = beginOperation(message, signal);
-  } catch (error) {
-    if (restoreOnError) {
-      await Promise.resolve();
-      syncCommittedFiles(true);
-    }
-    throw error;
-  }
-  loading = operation.controller;
+  signal?.throwIfAborted();
+  // Supersede any in-flight load or evaluation so Undo replays and new drops never fail as busy.
+  const seq = ++loadSeq;
+  const superseded = new DOMException("Superseded by a newer load.", "AbortError");
+  loading?.abort(superseded);
+  running?.abort(superseded);
+
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(signal.reason);
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+  const operation = {
+    controller,
+    release: () => signal?.removeEventListener("abort", onExternalAbort),
+  };
+
+  loading = controller;
+  progress.begin(message);
+  status(message, false, "technical");
   updateControls();
   progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = controller.signal;
   try {
-    const files =
+    const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one 3D CBCT NIfTI volume; this selection has ${files.length} files.`);
+    if (seq !== loadSeq) throw superseded;
+
+    const sourceFiles = Array.from(rawFiles || []);
+    if (!sourceFiles.length) {
+      throw new Error("Choose a 3D CBCT NIfTI volume (.nii/.nii.gz) or a DICOM series.");
     }
-    const [file] = files;
+
+    const images = await readImageFiles(sourceFiles, { signal: current });
+    current.throwIfAborted();
+    if (seq !== loadSeq) throw superseded;
+
+    if (images.length !== 1) {
+      throw new Error(
+        `Choose one 3D CBCT NIfTI volume or one DICOM series; this selection produced ${images.length} volumes.`,
+      );
+    }
+    const [file] = images;
     // Enforce pre-allocation byte budget BEFORE reading file bytes into memory.
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
     current.throwIfAborted();
+    if (seq !== loadSeq) throw superseded;
+
     const rawBytes = new Uint8Array(buffer);
     assertNiftiFileSize(rawBytes.byteLength);
 
@@ -668,16 +730,19 @@ async function loadFiles(
       {
         signal: current,
         onProgress: (value, msg) => {
+          if (seq !== loadSeq) return;
           progress.setProgress(value * 0.9, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
+    if (seq !== loadSeq) throw superseded;
 
     const isReferencePhantom = matchesPinnedExample(file.name, decoded.sha256);
     input = {
       file,
+      sourceFiles,
       rawBytes,
       sha256: decoded.sha256,
       isReferencePhantom,
@@ -700,7 +765,7 @@ async function loadFiles(
     progress.setProgress(0);
 
     const readyMsg = isReferencePhantom
-      ? `${file.name} loaded with reference #46 crest & canal landmarks · ready to evaluate`
+      ? `${file.name} loaded with reference #46 crest & superior canal wall · ready to evaluate`
       : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
     status(readyMsg);
     log.log(
@@ -709,15 +774,18 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
+    if (seq !== loadSeq) {
+      throw error;
+    }
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    if (loading === operation.controller) {
+    if (loading === controller) {
       loading = null;
     }
-    finishOperation(operation);
+    finishOperation(operation, seq === loadSeq);
   }
 }
 
@@ -725,15 +793,18 @@ async function loadFiles(
 // Plan evaluation in Web Worker
 
 async function evaluatePlan(signal, rawSettings = formValues()) {
-  if (!input) throw new Error("Load a 3D CBCT NIfTI volume before evaluating an implant plan.");
+  if (!input) throw new Error("Load a 3D CBCT NIfTI volume or DICOM series before evaluating an implant plan.");
   const settings = readSettings(rawSettings);
+  applyToothLandmarkPolicy(settings.toothFdi);
   if (settings.crestOverrideMm) {
     crestMm = [...settings.crestOverrideMm];
+    crestIsExamplePreset = false;
     const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
   }
   if (settings.hazardOverrideMm) {
     hazardMm = [...settings.hazardOverrideMm];
+    hazardIsExamplePreset = false;
   }
   if (!crestMm) {
     throw new Error(
@@ -741,6 +812,7 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
     );
   }
 
+  const evalSeq = loadSeq;
   const operation = beginOperation(`Evaluating implant plan on ${input.file.name}…`, signal);
   running = operation.controller;
   updateControls();
@@ -767,6 +839,7 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
           mesiodistalTiltDeg: settings.mesiodistalTiltDeg,
           subcrestalDepthMm: settings.subcrestalDepthMm,
           boneThreshold: settings.boneThreshold,
+          hazardRadiusMm: settings.hazardRadiusMm,
           crestMm: crestSnapshot,
           hazardMm: hazardSnapshot,
           axialIndex: axialSnapshot,
@@ -776,12 +849,16 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
       {
         signal: current,
         onProgress: (value, msg) => {
+          if (evalSeq !== loadSeq) return;
           progress.setProgress(value * 0.9, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
+    if (evalSeq !== loadSeq) {
+      throw new DOMException("Superseded by a newer input.", "AbortError");
+    }
 
     const { windowWidth, windowCenter } = getWindowLevel();
     const annotatedPngBytes = renderSnapshotPngBytes(plan, { windowWidth, windowCenter });
@@ -809,8 +886,8 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
     const { summary } = plan;
     const clrStr =
       summary.clearanceMm !== null
-        ? `Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceStatus})`
-        : "Hazard not marked";
+        ? `Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceLabel})`
+        : "Wall point not marked";
     const done = `Plan ready · FDI #${summary.toothFdi} (${summary.diameterMm.toFixed(1)}×${summary.lengthMm.toFixed(1)} mm) · ${clrStr} · Ridge W3 ${summary.width3Mm.toFixed(1)} mm`;
 
     log.log(
@@ -831,16 +908,18 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
       provenance: run.record,
     };
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    if (evalSeq === loadSeq) {
+      run = null;
+      results.render();
+      $("outputSection").open = false;
+      progress.reset(input ? "Ready" : "Drag and drop files");
+    }
     throw error;
   } finally {
     if (running === operation.controller) {
       running = null;
     }
-    finishOperation(operation);
+    finishOperation(operation, evalSeq === loadSeq);
   }
 }
 
@@ -848,10 +927,12 @@ async function evaluatePlan(signal, rawSettings = formValues()) {
 // User events, examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
-    exampleControl.cancel();
-  }
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
+  exampleControl.cancel();
+  const expectedSeq = loadSeq + 1;
+  return loadFiles(files, undefined, { restoreOnError: true }).catch((error) => {
+    if (expectedSeq !== loadSeq && error?.name === "AbortError") return;
+    reportError(error);
+  });
 }
 
 $("cancelButton").onclick = () => {
@@ -874,8 +955,43 @@ function handleGeometryParamChange() {
   }
 }
 
+function handleToothFdiChange() {
+  const fdi = $("toothFdi").value;
+  const cleared = applyToothLandmarkPolicy(fdi);
+  clearStaleRun();
+  if (input) {
+    rebuildPreviewGeometry();
+    renderViewer();
+    updateControls();
+    if (cleared) {
+      status(
+        `Switched to FDI #${fdi}; cleared #46 reference landmarks — click Axial view to place crest entry`,
+        false,
+        "analysis",
+      );
+    }
+  }
+}
+
+$("toothFdi").addEventListener("input", handleToothFdiChange);
+$("toothFdi").addEventListener("change", handleToothFdiChange);
+
+$("canalCenterlineMode").addEventListener("change", () => {
+  $("hazardRadiusMm").value = $("canalCenterlineMode").checked
+    ? String(EXAMPLE_REFERENCE.canalRadiusMm)
+    : "0";
+  handleGeometryParamChange();
+});
+
+const handleHazardRadiusChange = () => {
+  const r = Number($("hazardRadiusMm").value);
+  $("canalCenterlineMode").checked = Number.isFinite(r) && r > 0;
+  handleGeometryParamChange();
+};
+$("hazardRadiusMm").addEventListener("input", handleHazardRadiusChange);
+$("hazardRadiusMm").addEventListener("change", handleHazardRadiusChange);
+
 for (const id of [
-  "toothFdi",
   "diameterMm",
   "lengthMm",
   "taperRatio",
@@ -904,11 +1020,12 @@ $("axialSlice").addEventListener("input", () => {
 $("clearHazardBtn").addEventListener("click", () => {
   if (!input || !hazardMm) return;
   hazardMm = null;
+  hazardIsExamplePreset = false;
   clearStaleRun();
   updateLocationSummary();
   renderViewer();
   updateControls();
-  status("Canal/sinus hazard landmark cleared", false, "analysis");
+  status("Superior canal wall / sinus floor point cleared", false, "analysis");
 });
 
 $("resetLandmarksBtn").addEventListener("click", () => {
@@ -920,7 +1037,7 @@ $("resetLandmarksBtn").addEventListener("click", () => {
   updateControls();
   status(
     input.isReferencePhantom
-      ? "Landmarks reset to synthetic #46 reference positions"
+      ? "Landmarks reset to synthetic #46 crest & superior canal wall positions"
       : "Landmarks cleared; click Axial view to place crest entry",
     false,
     "analysis",
@@ -972,14 +1089,16 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
-    plan: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
-      const merged = readSettings({ ...formValues(), ...parameters });
-      applyFormSettings(merged);
+    plan: async ({ inputs, inputDetails, parameters, signal }) => {
+      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
+      const rawMerged = mergeAutomationParameters(formValues(), parameters);
+      const settings = readSettings(rawMerged);
+      applyFormSettings(settings);
       rebuildPreviewGeometry();
       renderViewer();
-      return evaluatePlan(signal, merged);
+      return evaluatePlan(signal, rawMerged);
     },
   },
 });

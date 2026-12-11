@@ -12,15 +12,17 @@ import { encodeRgbaToPng, sliceToRgba } from "@neurodesk/dental-core/mprViewer";
 import { buildCsv, buildProvenanceReport, DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 import {
   APP,
+  LIMITS,
   PHANTOM_FILENAME,
   PHANTOM_SHA256,
   REFERENCE_MANDIBLE_ARCH_MM,
+  validateArchControlPoints,
 } from "../config.js";
 
 const DEFAULT_FILL_HU = -1000;
 const BONE_THRESHOLD_HU = 300;
 const MAX_CROSS_SECTIONS = 80;
-const MAX_PANORAMA_AXIS_PX = 1024;
+const MAX_PANORAMA_AXIS_PX = LIMITS.maxArchSamples - 1;
 
 function checkAbort(signal) {
   if (signal?.aborted) {
@@ -123,18 +125,73 @@ export function describeArchOrigin(origin) {
   }
 }
 
+function axisLabelsFromVector(vec) {
+  const ax = Math.abs(vec[0]);
+  const ay = Math.abs(vec[1]);
+  const az = Math.abs(vec[2]);
+  if (ax >= ay && ax >= az) {
+    return vec[0] >= 0 ? { neg: "L", pos: "R" } : { neg: "R", pos: "L" };
+  }
+  if (ay >= az) {
+    return vec[1] >= 0 ? { neg: "P", pos: "A" } : { neg: "A", pos: "P" };
+  }
+  return vec[2] >= 0 ? { neg: "I", pos: "S" } : { neg: "S", pos: "I" };
+}
+
+/**
+ * Derive anatomical orientation labels for the axial display panel (where +col = +i
+ * and upward = +j) from the volume's RAS+ affine matrix.
+ */
+export function deriveAxialOrientationLabels(affine) {
+  if (!Array.isArray(affine) || affine.length < 12) {
+    return { left: "L", right: "R", top: "A", bottom: "P" };
+  }
+  const horiz = axisLabelsFromVector([affine[0], affine[4], affine[8]]);
+  const vert = axisLabelsFromVector([affine[1], affine[5], affine[9]]);
+  return {
+    left: horiz.neg,
+    right: horiz.pos,
+    top: vert.pos,
+    bottom: vert.neg,
+  };
+}
+
+/**
+ * Derive left/right patient orientation labels for the curved panoramic panel
+ * from the arch start and end points in RAS+ patient space (+X = Right, -X = Left).
+ */
+export function derivePanoramaEndLabels(samples) {
+  if (!Array.isArray(samples) || samples.length < 2) {
+    return { left: "R", right: "L" };
+  }
+  const first = samples[0].point;
+  const last = samples[samples.length - 1].point;
+  return last[0] - first[0] <= 0 ? { left: "R", right: "L" } : { left: "L", right: "R" };
+}
+
 /**
  * Select a bounded physical resampling step (mm) respecting anisotropic voxel
  * spacing while keeping panoramic output dimensions interactive.
  */
 export function resolveResampleStepMm(vol, controlPointsMm, requestedStepMm = null) {
+  const validated = validateArchControlPoints(controlPointsMm);
+  const { totalLengthMm } = resampleArchSpline3d(validated, 1.0, {
+    maxLengthMm: LIMITS.maxArchLengthMm,
+    maxSamples: LIMITS.maxArchSamples,
+  });
   if (Number.isFinite(requestedStepMm) && requestedStepMm > 0) {
-    return Math.max(0.1, Number(requestedStepMm));
+    const step = Math.max(0.1, Number(requestedStepMm));
+    const expectedSamples = Math.max(2, Math.round(totalLengthMm / step) + 1);
+    if (expectedSamples > LIMITS.maxArchSamples) {
+      throw new Error(
+        `Arch sample count (${expectedSamples}) exceeds the ${LIMITS.maxArchSamples} sample safety limit.`,
+      );
+    }
+    return step;
   }
   const minSpacing = Math.min(...vol.spacing.filter((s) => Number.isFinite(s) && s > 0));
   let stepMm = Math.max(0.25, Math.min(0.6, Number((minSpacing * 0.625).toFixed(2))));
   const bounds = volumeWorldBounds(vol);
-  const { totalLengthMm } = resampleArchSpline3d(controlPointsMm, Math.max(0.5, stepMm));
   const maxSpan = Math.max(totalLengthMm, bounds.extentZ);
   if (maxSpan / stepMm > MAX_PANORAMA_AXIS_PX) {
     stepMm = Number((maxSpan / MAX_PANORAMA_AXIS_PX).toFixed(3));
@@ -195,8 +252,19 @@ function interpolateArchSample(samples, targetArcMm) {
     u[2] + (v[2] - u[2]) * frac,
   ];
   const tangent = norm3(lerp3(a.tangent, b.tangent));
-  const rawNormal = norm3([tangent[1], -tangent[0], 0]);
-  const normal = rawNormal[0] === 0 && rawNormal[1] === 0 ? a.normal : rawNormal;
+  // Preserve resampleArchSpline3d's centroid-oriented outward buccal normal while
+  // keeping the normal orthogonal to the interpolated tangent in XY.
+  const interpNormal = norm3(lerp3(a.normal, b.normal));
+  const refNormal =
+    interpNormal[0] === 0 && interpNormal[1] === 0 ? a.normal : interpNormal;
+  const baseNormal = norm3([tangent[1], -tangent[0], 0]);
+  let normal;
+  if (baseNormal[0] === 0 && baseNormal[1] === 0) {
+    normal = refNormal;
+  } else {
+    const sign = baseNormal[0] * refNormal[0] + baseNormal[1] * refNormal[1] < 0 ? -1 : 1;
+    normal = [baseNormal[0] * sign, baseNormal[1] * sign, 0];
+  }
   return {
     point: lerp3(a.point, b.point),
     tangent,
@@ -247,14 +315,12 @@ export function reconstructCbctPanorama(
   } = {},
 ) {
   checkAbort(signal);
-  if (!Array.isArray(controlPointsMm) || controlPointsMm.length < 2) {
-    throw new Error("At least 2 arch control points are required for panoramic reconstruction.");
-  }
+  const validatedControlPoints = validateArchControlPoints(controlPointsMm);
 
-  const resolvedStepMm = resolveResampleStepMm(vol, controlPointsMm, stepMm);
+  const resolvedStepMm = resolveResampleStepMm(vol, validatedControlPoints, stepMm);
   onProgress?.(0.1, "Resampling arch spline and building curved panoramic MPR…");
 
-  const panorama = buildCurvedMpr(vol, controlPointsMm, {
+  const panorama = buildCurvedMpr(vol, validatedControlPoints, {
     stepMm: resolvedStepMm,
     slabThicknessMm,
     slabMode,
@@ -383,6 +449,7 @@ export async function encodePanoramaNiftiGz(reconstruction) {
     data: oriented,
     datatype: "FLOAT32",
     descrip: `CBCT Panorama ${metrics.slabMode} ${metrics.slabThicknessMm}mm`,
+    sformCode: 0,
   });
 }
 

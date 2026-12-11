@@ -185,3 +185,59 @@ test("WebMCP / neurodeskAutomation runs cbct-panorama.run with custom archPoints
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.metrics_csv.sha256);
 });
+
+test("WebMCP batch run omitting optional parameters preserves prior UI settings (12 mm MIP)", async ({ page }) => {
+  const generated = await generateMandibleCbctPhantom();
+  await page.goto("./");
+
+  // Configure UI settings before batch run
+  await page.locator("#slabThicknessMm").fill("12");
+  await page.locator("#slabMode").selectOption("mip");
+  await page.locator("#crossSectionSpacingMm").fill("6");
+
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "preserve-ui-mandible.nii.gz",
+    mimeType: "application/gzip",
+    buffer: Buffer.from(generated.niiGz),
+  });
+
+  const customArch = JSON.stringify([
+    [22, -4, 6],
+    [16, 12, 6],
+    [0, 21, 6],
+    [-16, 12, 6],
+    [-22, -4, 6],
+  ]);
+
+  // Supply ONLY archPointsJson; omit slabThicknessMm, slabMode, crossSectionSpacingMm
+  await page.evaluate(async (archPointsJson) => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", {
+      operation: "run",
+      parameters: { archPointsJson },
+    });
+  }, customArch);
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
+    )
+    .toMatch(/succeeded|failed/);
+
+  const snapshot = await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch("snapshot"),
+  );
+  expect(snapshot.error?.message ?? null).toBeNull();
+  expect(snapshot.state).toBe("succeeded");
+
+  const { report } = snapshot;
+  expect(report.provenance.parameters.slabThicknessMm).toBe(12);
+  expect(report.provenance.parameters.slabMode).toBe("mip");
+  expect(report.provenance.parameters.crossSectionSpacingMm).toBe(6);
+  expect(report.provenance.results.archOrigin).toBe("parameter-supplied");
+
+  await expect(page.locator("#slabThicknessMm")).toHaveValue("12");
+  await expect(page.locator("#slabMode")).toHaveValue("mip");
+  await expect(page.locator("#crossSectionSpacingMm")).toHaveValue("6");
+});

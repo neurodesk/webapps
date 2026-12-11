@@ -63,9 +63,16 @@ test("readSettings validates ranges and Z bounds", () => {
   assert.equal(custom.graftLiftMm, 10);
   assert.deepEqual(custom.seedMm, [22, 12, 44]);
 
+  const unsignedCbct = readSettings({
+    mode: "airway",
+    maxIntensity: 1200,
+    seedMmJson: "[0, -16, 36]",
+  });
+  assert.equal(unsignedCbct.maxIntensity, 1200);
+
   assert.throws(() => readSettings({ mode: "invalid" }), SettingsError);
-  assert.throws(() => readSettings({ maxIntensity: -950 }), SettingsError);
-  assert.throws(() => readSettings({ maxIntensity: -50 }), SettingsError);
+  assert.throws(() => readSettings({ maxIntensity: -1550 }), SettingsError);
+  assert.throws(() => readSettings({ maxIntensity: 4050 }), SettingsError);
   assert.throws(() => readSettings({ graftLiftMm: -1 }), SettingsError);
   assert.throws(() => readSettings({ graftLiftMm: 20 }), SettingsError);
   assert.throws(() => readSettings({ zMinMm: 50, zMaxMm: 20 }), SettingsError);

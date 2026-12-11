@@ -9,6 +9,7 @@ export function buildProfileCsv(analysis) {
   const floorZ = analysis.metrics.sinus?.floorZMm ?? null;
   const topZ = analysis.metrics.sinus?.graftTopZMm ?? null;
   const liftMm = analysis.metrics.sinus?.graftLiftMm ?? 0;
+  const sliceDz = analysis.metrics.sinus?.sliceThicknessMm ?? analysis.volume?.spacingMm?.[2] ?? 1;
   const mcaSlice = analysis.metrics.mca?.sliceIndex ?? -1;
 
   const headers = [
@@ -18,7 +19,7 @@ export function buildProfileCsv(analysis) {
     "area_mm2",
     "ap_diameter_mm",
     "lateral_diameter_mm",
-    "is_mca",
+    "is_axial_mca",
     "in_virtual_graft_zone",
   ];
 
@@ -28,8 +29,7 @@ export function buildProfileCsv(analysis) {
       liftMm > 0 &&
       floorZ !== null &&
       topZ !== null &&
-      row.zMm >= floorZ - 1e-6 &&
-      row.zMm <= topZ + 1e-6;
+      Math.min(row.zMm + 0.5 * sliceDz, topZ) - Math.max(row.zMm - 0.5 * sliceDz, floorZ) > 1e-6;
     return [
       row.sliceIndex,
       row.zMm,
@@ -75,6 +75,13 @@ export function buildOutputFiles(
     },
     results: {
       mode: analysis.mode,
+      coordinateSystem: "RAS mm",
+      intensityScaleNote:
+        "CBCT grey values are relative scanner intensities, not calibrated Hounsfield Units.",
+      graftModel:
+        analysis.mode === "sinus"
+          ? "Full-sinus-width planar horizontal sinus-floor elevation lift (Uchida et al., 1998)"
+          : null,
       volume: analysis.volume,
       leakGuard: analysis.leakGuard,
       metrics: analysis.metrics,
@@ -111,7 +118,7 @@ export function buildOutputFiles(
         file: maskFile,
       },
       mesh: {
-        description: "Watertight 3D surface mesh (STL)",
+        description: "Watertight 3D surface mesh (STL, RAS mm)",
         file: meshFile,
       },
       annotated: {

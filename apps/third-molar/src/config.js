@@ -199,6 +199,62 @@ export function cloneLandmarks(src) {
   return out;
 }
 
+/**
+ * Reconcile 3D landmarks when `toothFdi` changes or WebMCP supplies overrides.
+ * Switching away from FDI #48 clears pinned #48 synthetic example landmarks so a #38
+ * assessment never reuses #48's reference coordinates.
+ */
+export function resolveLandmarksForToothFdi({
+  landmarks,
+  toothFdi = DEFAULTS.toothFdi,
+  fromPinnedPreset = false,
+  landmarkOverrides = null,
+}) {
+  const fdi = String(toothFdi ?? DEFAULTS.toothFdi);
+  const clearedPinnedPreset = Boolean(fromPinnedPreset && fdi !== DEFAULTS.toothFdi);
+  const next = clearedPinnedPreset ? createEmptyLandmarks() : cloneLandmarks(landmarks);
+  let nextFromPinnedPreset = clearedPinnedPreset ? false : Boolean(fromPinnedPreset);
+
+  if (landmarkOverrides) {
+    for (const id of POINT_LANDMARK_IDS) {
+      if (Object.prototype.hasOwnProperty.call(landmarkOverrides, id)) {
+        next[id] = landmarkOverrides[id] ? [...landmarkOverrides[id]] : null;
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(landmarkOverrides, "canalPointsMm")) {
+      next.canalPointsMm = Array.isArray(landmarkOverrides.canalPointsMm)
+        ? landmarkOverrides.canalPointsMm.map((pt) => [...pt])
+        : [];
+    }
+    const replacesAll =
+      POINT_LANDMARK_IDS.every((id) =>
+        Object.prototype.hasOwnProperty.call(landmarkOverrides, id),
+      ) && Object.prototype.hasOwnProperty.call(landmarkOverrides, "canalPointsMm");
+    if (replacesAll) nextFromPinnedPreset = false;
+  }
+
+  return {
+    landmarks: next,
+    fromPinnedPreset: nextFromPinnedPreset,
+    clearedPinnedPreset,
+  };
+}
+
+/**
+ * Merge optional WebMCP parameters onto currently loaded UI form values without
+ * overwriting existing UI fields when optional keys are omitted, null, or empty.
+ */
+export function mergeParameters(currentForm = {}, overrides = {}) {
+  const merged = { ...currentForm };
+  if (overrides && typeof overrides === "object") {
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined || value === null || value === "") continue;
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
 function parsePoint3(raw, field, label) {
   if (raw === null || raw === undefined) return null;
   let coords;

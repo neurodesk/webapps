@@ -50,6 +50,8 @@ test("shared app bar owns About, Privacy, Cite, and theme toggle", async ({ page
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
+  await expect(dialog).toContainText("geometric distortion");
+  await expect(dialog).toContainText("calibrated Hounsfield Units");
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await bar.getByRole("button", { name: "Privacy", exact: true }).click();
@@ -200,7 +202,7 @@ test("cancelling an active worker reconstruction leaves no output and permits re
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(5);
 });
 
-test("rejected replacement load while busy emits nd-files cancelPending and preserves committed volume", async ({ page }) => {
+test("superseding an in-flight load immediately aborts it and loads the new file; failed supersede preserves committed volume", async ({ page }) => {
   const validBuffer = await getPhantomBuffer();
   await page.goto("./");
 
@@ -244,26 +246,82 @@ test("rejected replacement load while busy emits nd-files cancelPending and pres
   });
   await page.waitForFunction(() => typeof window.finishHeldRead === "function");
 
+  // Simulate Undo replay (or immediate replacement) while slow-replacement.nii.gz is still in flight
+  await page.evaluate((bytesArr) => {
+    const input = document.getElementById("imageInput");
+    const dt = new DataTransfer();
+    dt.items.add(
+      new File([new Uint8Array(bytesArr)], "undo-replayed.nii.gz", { type: "application/gzip" }),
+    );
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, Array.from(validBuffer));
+
+  await expect(page.locator("#fileInfo")).toContainText("undo-replayed.nii.gz");
+  await expect(page.locator("#statusText")).not.toContainText("Wait for the current operation");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Completing the superseded slow read afterwards must NOT clobber undo-replayed.nii.gz
+  await page.evaluate(() => window.finishHeldRead());
+  await expect(page.locator("#fileInfo")).toContainText("undo-replayed.nii.gz");
+
+  // Now verify that a failing superseding load still emits nd-files cancelPending with the committed file
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    window.holdSecondRead = true;
+    File.prototype.arrayBuffer = function () {
+      const file = this;
+      if (!window.holdSecondRead) return read.call(file);
+      window.holdSecondRead = false;
+      return new Promise((resolve, reject) => {
+        window.finishSecondHeldRead = () => {
+          File.prototype.arrayBuffer = read;
+          read.call(file).then(resolve, reject);
+        };
+      });
+    };
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "slow-second.nii.gz",
+    mimeType: "application/gzip",
+    buffer: validBuffer,
+  });
+  await page.waitForFunction(() => typeof window.finishSecondHeldRead === "function");
+
   await page.evaluate(() => {
     const input = document.getElementById("imageInput");
     const dt = new DataTransfer();
-    dt.items.add(new File(["busy-drop"], "busy-drop.nii.gz", { type: "application/gzip" }));
+    dt.items.add(new File(["corrupt-nifti"], "corrupt-supersede.nii", { type: "application/octet-stream" }));
     input.files = dt.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
-  await expect(page.locator("#statusText")).toContainText("Wait for the current operation");
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#statusText")).toContainText("348-byte NIfTI-1");
   await expect
     .poll(() => page.evaluate(() => window.recordedNdFiles.at(-1)))
     .toEqual({
-      files: ["committed-cbct.nii.gz"],
+      files: ["undo-replayed.nii.gz"],
       cancelPending: true,
     });
-
-  await page.locator("#cancelButton").click();
-  await page.evaluate(() => window.finishHeldRead());
-  await expect(page.locator("#fileInfo")).toContainText("committed-cbct.nii.gz");
+  await page.evaluate(() => window.finishSecondHeldRead());
+  await expect(page.locator("#fileInfo")).toContainText("undo-replayed.nii.gz");
   await expect(page.locator("#runButton")).toBeEnabled();
+});
+
+test("selecting multiple NIfTI volumes rejects cleanly with single-series error", async ({ page }) => {
+  const validBuffer = await getPhantomBuffer();
+  await page.goto("./");
+
+  await page.locator("#imageInput").setInputFiles([
+    { name: "series-a.nii.gz", mimeType: "application/gzip", buffer: validBuffer },
+    { name: "series-b.nii.gz", mimeType: "application/gzip", buffer: validBuffer },
+  ]);
+
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#statusText")).toContainText("one series at a time");
+  await expect(page.locator("#runButton")).toBeDisabled();
 });
 
 test("editing reconstruction parameters or nudging arch points clears stale output", async ({ page }) => {

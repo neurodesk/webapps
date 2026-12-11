@@ -139,13 +139,22 @@ function drawSagittalObliqueAnnotations(ctx, rect, transform, slice, analysis, p
   ctx.fillText("Occlusal (A)", rect.x + 14, m2Occ[1] - 4);
   ctx.fillText("CEJ (B/C)", rect.x + 14, m2Cej[1] - 4);
 
-  // Retromolar space line (M2 distal -> Anterior ramus)
+  // Projected retromolar space segment along mesial-distal occlusal axis (M2 distal -> ramus X)
   ctx.strokeStyle = palette.info;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(m2Dist[0], m2Dist[1]);
-  ctx.lineTo(ramus[0], ramus[1]);
+  ctx.lineTo(ramus[0], m2Dist[1]);
   ctx.stroke();
+  if (Math.abs(ramus[1] - m2Dist[1]) > 1.5) {
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ramus[0], m2Dist[1]);
+    ctx.lineTo(ramus[0], ramus[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // M2 long axis
   ctx.strokeStyle = palette.accent;
@@ -333,7 +342,7 @@ export function renderAnnotatedSnapshotPng({
   ctx.strokeRect(summaryRect.x + 0.5, summaryRect.y + 0.5, summaryRect.w - 1, summaryRect.h - 1);
 
   const lines = [
-    `Third Molar Risk Summary · FDI #${analysis.toothFdi}`,
+    `Third Molar Assessment Summary · FDI #${analysis.toothFdi}`,
     `Volume: ${inputName}`,
     `Winter Angulation: ${analysis.winter.angleDeg >= 0 ? "+" : ""}${analysis.winter.angleDeg.toFixed(1)}° (${analysis.winter.classification})`,
     `Pell & Gregory: Class ${analysis.pellGregory.ramusClass}, Level ${analysis.pellGregory.level} (${analysis.pellGregory.code})`,
@@ -388,6 +397,8 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
   let panStart = null;
   let activePointers = new Map();
   let lastPinchDist = null;
+  let pendingTap = null;
+  let pinchGestureActive = false;
 
   function syncCanvasSize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -632,22 +643,33 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
   function onPointerDown(event) {
     if (!volume) return;
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (activePointers.size === 2) {
-      const [a, b] = [...activePointers.values()];
-      lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (activePointers.size >= 2) {
+      pendingTap = null;
+      pinchGestureActive = true;
       isPanning = false;
+      panStart = null;
+      if (activePointers.size === 2) {
+        const [a, b] = [...activePointers.values()];
+        lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      }
       return;
     }
     if (event.button === 1 || event.button === 2 || event.shiftKey) {
+      pendingTap = null;
       isPanning = true;
       panStart = { x: event.clientX - panX, y: event.clientY - panY };
       canvas.setPointerCapture?.(event.pointerId);
       return;
     }
-    if (event.button === 0 && mode === "mpr") {
+    if (event.button === 0 && mode === "mpr" && !pinchGestureActive) {
       const hit = hitTestPanel(event.clientX, event.clientY);
       if (hit) {
-        callbacks.onPlacePoint?.(hit);
+        pendingTap = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          hit,
+        };
       }
     }
   }
@@ -657,13 +679,22 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
     if (activePointers.has(event.pointerId)) {
       activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
-    if (activePointers.size === 2 && lastPinchDist) {
-      const [a, b] = [...activePointers.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (dist > 8) {
-        zoom = Math.max(0.5, Math.min(6, zoom * (dist / lastPinchDist)));
-        lastPinchDist = dist;
-        render();
+    if (pendingTap && pendingTap.pointerId === event.pointerId) {
+      if (Math.hypot(event.clientX - pendingTap.startX, event.clientY - pendingTap.startY) >= 6) {
+        pendingTap = null;
+      }
+    }
+    if (activePointers.size >= 2) {
+      pendingTap = null;
+      pinchGestureActive = true;
+      if (activePointers.size === 2 && lastPinchDist) {
+        const [a, b] = [...activePointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (dist > 8) {
+          zoom = Math.max(0.5, Math.min(6, zoom * (dist / lastPinchDist)));
+          lastPinchDist = dist;
+          render();
+        }
       }
       return;
     }
@@ -682,8 +713,35 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
   }
 
   function onPointerUp(event) {
+    const shouldCommitTap =
+      !pinchGestureActive &&
+      activePointers.size === 1 &&
+      pendingTap &&
+      pendingTap.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - pendingTap.startX, event.clientY - pendingTap.startY) < 6;
+    const tapHit = shouldCommitTap ? pendingTap.hit : null;
+    if (pendingTap?.pointerId === event.pointerId) {
+      pendingTap = null;
+    }
     activePointers.delete(event.pointerId);
     if (activePointers.size < 2) lastPinchDist = null;
+    if (activePointers.size === 0) pinchGestureActive = false;
+    if (isPanning) {
+      isPanning = false;
+      panStart = null;
+    }
+    if (tapHit && mode === "mpr") {
+      callbacks.onPlacePoint?.(tapHit);
+    }
+  }
+
+  function onPointerCancel(event) {
+    if (pendingTap?.pointerId === event.pointerId) {
+      pendingTap = null;
+    }
+    activePointers.delete(event.pointerId);
+    if (activePointers.size < 2) lastPinchDist = null;
+    if (activePointers.size === 0) pinchGestureActive = false;
     if (isPanning) {
       isPanning = false;
       panStart = null;
@@ -705,7 +763,7 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
-  canvas.addEventListener("pointercancel", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerCancel);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("contextmenu", onContextMenu);
 
@@ -721,6 +779,7 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
   return {
     setVolume(vol, initialSlices = null) {
       volume = vol;
+      pendingTap = null;
       if (vol) {
         slices = initialSlices || {
           i: Math.floor(vol.dims[0] / 2),
@@ -745,6 +804,7 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
     setMode(nextMode, runSnapshot = null) {
       mode = nextMode;
       obliqueRun = runSnapshot;
+      pendingTap = null;
       render();
     },
     zoomBy(factor) {
@@ -762,7 +822,7 @@ export function createThirdMolarViewer(canvas, callbacks = {}) {
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerCancel);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       resizeObserver.disconnect();

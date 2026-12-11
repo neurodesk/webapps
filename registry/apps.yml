@@ -2706,7 +2706,7 @@ apps:
     keywords: [cbct, panoramic, curved mpr, cross-section, arch spline, dental, opg, mandible, maxilla]
     anatomy: [jaws, teeth]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -2731,7 +2731,7 @@ apps:
     keywords: [mandibular canal, inferior alveolar nerve, ian, cbct, centerline, mental foramen, stl, dental]
     anatomy: [jaws, teeth]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -2756,7 +2756,7 @@ apps:
     keywords: [dental implant, cbct, alveolar ridge, clearance, inferior alveolar nerve, cross-section, stl, planning]
     anatomy: [jaws, teeth]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -2781,7 +2781,7 @@ apps:
     keywords: [pharyngeal airway, mca, minimum cross-sectional area, maxillary sinus, sinus lift, graft volume, cbct, stl]
     anatomy: [jaws, face]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -2806,7 +2806,7 @@ apps:
     keywords: [tmj, temporomandibular joint, condyle, ikeda, kawamura, pullinger, joint space, cbct, oblique mpr]
     anatomy: [jaws]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -2831,7 +2831,7 @@ apps:
     keywords: [third molar, wisdom tooth, winter, pell gregory, ganss, rood shehab, mandibular canal, impaction, cbct]
     anatomy: [teeth, jaws]
     modalities: [cbct]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm

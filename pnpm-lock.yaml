@@ -579,6 +579,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -620,6 +623,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -818,6 +824,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -1493,6 +1502,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -2429,6 +2441,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -2448,6 +2463,9 @@ importers:
       '@neurodesk/dental-core':
         specifier: workspace:*
         version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components

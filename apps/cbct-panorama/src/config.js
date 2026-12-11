@@ -41,7 +41,10 @@ export const LIMITS = Object.freeze({
   crossSectionHeightMm: Object.freeze({ min: 10, max: 80, default: 28 }),
   windowWidth: Object.freeze({ min: 10, max: 12000, default: 2500 }),
   windowLevel: Object.freeze({ min: -2000, max: 4000, default: 500 }),
+  archCoordMm: Object.freeze({ min: -500, max: 500 }),
   maxArchPoints: 32,
+  maxArchLengthMm: 500,
+  maxArchSamples: 1000,
 });
 
 export class SettingsError extends Error {
@@ -66,6 +69,61 @@ function readBoundedNumber(raw, field, { min, max, default: fallback }, label) {
   return value;
 }
 
+export function validateArchControlPoints(points, field = "archPointsJson") {
+  if (!Array.isArray(points) || points.length < 2) {
+    throw new SettingsError(
+      field,
+      "Arch spline requires at least 2 [x, y, z] control points in mm.",
+    );
+  }
+  if (points.length > LIMITS.maxArchPoints) {
+    throw new SettingsError(
+      field,
+      `Arch spline supports at most ${LIMITS.maxArchPoints} control points.`,
+    );
+  }
+  const { min: coordMin, max: coordMax } = LIMITS.archCoordMm;
+  const normalized = points.map((pt, index) => {
+    if (!Array.isArray(pt) || pt.length !== 3) {
+      throw new SettingsError(
+        field,
+        `Arch control point #${index + 1} must be an [x, y, z] array in mm.`,
+      );
+    }
+    const coords = pt.map(Number);
+    if (!coords.every(Number.isFinite)) {
+      throw new SettingsError(
+        field,
+        `Arch control point #${index + 1} contains non-finite coordinates.`,
+      );
+    }
+    if (coords.some((c) => c < coordMin || c > coordMax)) {
+      throw new SettingsError(
+        field,
+        `Arch control point #${index + 1} coordinates must be within [${coordMin}, ${coordMax}] mm.`,
+      );
+    }
+    return coords;
+  });
+
+  let polylineLengthMm = 0;
+  for (let i = 1; i < normalized.length; i++) {
+    const a = normalized[i - 1];
+    const b = normalized[i];
+    polylineLengthMm += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    if (polylineLengthMm > LIMITS.maxArchLengthMm) {
+      throw new SettingsError(
+        field,
+        `Arch length (${polylineLengthMm.toFixed(1)} mm) exceeds the ${LIMITS.maxArchLengthMm} mm safety limit.`,
+      );
+    }
+  }
+  if (polylineLengthMm < 1e-6) {
+    throw new SettingsError(field, "Arch control points are collapsed to zero length.");
+  }
+  return normalized;
+}
+
 export function parseArchPointsJson(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
     return null;
@@ -79,34 +137,7 @@ export function parseArchPointsJson(raw) {
       "archPointsJson must be a valid JSON array of [x, y, z] coordinates in mm.",
     );
   }
-  if (!Array.isArray(parsed) || parsed.length < 2) {
-    throw new SettingsError(
-      "archPointsJson",
-      "Arch spline requires at least 2 [x, y, z] control points in mm.",
-    );
-  }
-  if (parsed.length > LIMITS.maxArchPoints) {
-    throw new SettingsError(
-      "archPointsJson",
-      `Arch spline supports at most ${LIMITS.maxArchPoints} control points.`,
-    );
-  }
-  return parsed.map((pt, index) => {
-    if (!Array.isArray(pt) || pt.length !== 3) {
-      throw new SettingsError(
-        "archPointsJson",
-        `Arch control point #${index + 1} must be an [x, y, z] array in mm.`,
-      );
-    }
-    const coords = pt.map(Number);
-    if (!coords.every(Number.isFinite)) {
-      throw new SettingsError(
-        "archPointsJson",
-        `Arch control point #${index + 1} contains non-finite coordinates.`,
-      );
-    }
-    return coords;
-  });
+  return validateArchControlPoints(parsed, "archPointsJson");
 }
 
 export function readSettings(raw = {}) {

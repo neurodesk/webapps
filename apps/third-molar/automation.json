@@ -2,23 +2,23 @@
   "schemaVersion": 2,
   "app": "third-molar",
   "title": "Third Molar Risk",
-  "description": "Impacted mandibular third molar CBCT risk assessment: Winter angulation, Pell & Gregory class and level, Ganss eruption space ratio, 3D mandibular canal clearance, oblique reslicing, and Rood & Shehab checklist.",
+  "description": "Impacted mandibular third molar CBCT anatomical proximity and impaction assessment: Winter angulation, Pell & Gregory class and level, Ganss eruption space ratio, 3D mandibular canal clearance, oblique reslicing, and Rood & Shehab checklist.",
   "defaultOperation": "analyze",
   "operations": {
     "analyze": {
       "title": "Analyze Third Molar",
-      "description": "Compute Winter angulation, Pell & Gregory class/level, Ganss ratio, 3D M3 root-to-canal clearance, oblique sagittal and cross-sectional slices, and Rood & Shehab 7-sign checklist from a 3D CBCT NIfTI volume and 3D landmarks.",
+      "description": "Compute Winter angulation, Pell & Gregory class/level, Ganss ratio, 3D M3 root-to-canal clearance, oblique sagittal and cross-sectional slices, and Rood & Shehab 7-sign checklist from a 3D CBCT NIfTI volume or DICOM series and 3D landmarks.",
       "mode": "batch",
       "inputs": {
         "image": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
-          "minimum": 1,
-          "maximum": 1
+          "description": "One 3D CBCT volume as NIfTI-1 (.nii or .nii.gz) or a DICOM series.",
+          "minimum": 1
         }
       },
       "parameters": {

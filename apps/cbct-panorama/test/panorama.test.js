@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decode as decodePng } from "fast-png";
+import { gunzipSync } from "node:zlib";
 import {
   decodeNiftiVolume,
   dot3,
@@ -15,12 +16,15 @@ import {
   PHANTOM_FILENAME,
   PHANTOM_SHA256,
   REFERENCE_MANDIBLE_ARCH_MM,
+  SettingsError,
 } from "../src/config.js";
 import {
   buildDefaultArchControlPoints,
   buildPanoramaMetricsCsv,
   buildPanoramaProvenanceJson,
   computePanoramaDisplayWindow,
+  deriveAxialOrientationLabels,
+  derivePanoramaEndLabels,
   encodePanoramaNiftiGz,
   getReferenceMandibleArchMm,
   isReferenceMandiblePhantom,
@@ -202,13 +206,21 @@ test("CSV, JSON, NIfTI-1 (.nii.gz), and PNG exports are valid and round-trip cle
     archOrigin: "reference-phantom",
   });
 
-  // 1. Curved panoramic NIfTI-1 (.nii.gz)
+  // 1. Curved panoramic NIfTI-1 (.nii.gz) carries non-scanner sform_code === 0
   const panoNiftiGz = await encodePanoramaNiftiGz(recon);
   assert.ok(panoNiftiGz.byteLength > 500);
+  const inflatedPano = gunzipSync(panoNiftiGz);
+  const panoHdrDv = new DataView(
+    inflatedPano.buffer,
+    inflatedPano.byteOffset,
+    inflatedPano.byteLength,
+  );
+  assert.equal(panoHdrDv.getInt16(252, true), 0, "curved panoramic qform_code must be 0");
+  assert.equal(panoHdrDv.getInt16(254, true), 0, "curved panoramic sform_code must be 0");
   const decodedPano = await decodeNiftiVolume(panoNiftiGz);
   assert.deepEqual(decodedPano.dims, [recon.panorama.width, recon.panorama.height, 1]);
   assert.equal(decodedPano.datatype, "FLOAT32");
-  assert.equal(decodedPano.affineSource, "sform");
+  assert.equal(decodedPano.affineSource, "pixdim-fallback");
   assert.ok(Math.abs(decodedPano.spacing[0] - recon.panorama.stepMm) < 1e-4);
   assert.ok(Math.abs(decodedPano.spacing[2] - 8) < 1e-4);
 
@@ -276,5 +288,157 @@ test("reconstructCbctPanorama aborts immediately when signal is aborted", async 
         signal: controller.signal,
       }),
     (err) => err.name === "AbortError",
+  );
+});
+
+test("reversed arch control points produce outward buccal normals matching forward order", async () => {
+  const generated = await generateMandibleCbctPhantom();
+  const vol = await decodeNiftiVolume(generated.niiGz);
+  const forwardPts = generated.groundTruth.archControlPointsMm;
+  const reversedPts = [...forwardPts].reverse();
+
+  const fwd = reconstructCbctPanorama(vol, forwardPts, {
+    slabThicknessMm: 8,
+    slabMode: "mean",
+    crossSectionSpacingMm: 5,
+    stepMm: 0.5,
+  });
+  const rev = reconstructCbctPanorama(vol, reversedPts, {
+    slabThicknessMm: 8,
+    slabMode: "mean",
+    crossSectionSpacingMm: 5,
+    stepMm: 0.5,
+  });
+
+  assert.ok(
+    Math.abs(fwd.metrics.totalArchLengthMm - rev.metrics.totalArchLengthMm) < 0.1,
+    `Forward (${fwd.metrics.totalArchLengthMm}) vs reversed (${rev.metrics.totalArchLengthMm}) arch length mismatch`,
+  );
+
+  // Every panoramic spline sample normal must point in the same outward buccal direction
+  const n = fwd.panorama.samples.length;
+  assert.equal(rev.panorama.samples.length, n);
+  let invertedCount = 0;
+  for (let i = 0; i < n; i++) {
+    const fn = fwd.panorama.samples[i].normal;
+    const rn = rev.panorama.samples[n - 1 - i].normal;
+    if (dot3(fn, rn) < 0.98) invertedCount++;
+  }
+  assert.equal(invertedCount, 0, "Expected 0 inverted buccal normals when reversing arch order");
+
+  // Every cross-section normal must point outward from the arch XY centroid
+  let cx = 0;
+  let cy = 0;
+  for (const s of fwd.panorama.samples) {
+    cx += s.point[0];
+    cy += s.point[1];
+  }
+  cx /= n;
+  cy /= n;
+  for (const recon of [fwd, rev]) {
+    for (const sec of recon.crossSections) {
+      const radial = [sec.centerMm[0] - cx, sec.centerMm[1] - cy, 0];
+      assert.ok(
+        dot3(sec.normal, radial) > 0,
+        `Cross-section #${sec.index + 1} normal should point outward (buccal)`,
+      );
+    }
+  }
+
+  // Panoramic end labels flip cleanly when arch control point order is reversed
+  assert.deepEqual(derivePanoramaEndLabels(fwd.panorama.samples), { left: "R", right: "L" });
+  assert.deepEqual(derivePanoramaEndLabels(rev.panorama.samples), { left: "L", right: "R" });
+});
+
+test("10,000 mm two-point arch and >500 mm arch are rejected cleanly before resampling", async () => {
+  const generated = await generateMandibleCbctPhantom();
+  const vol = await decodeNiftiVolume(generated.niiGz);
+
+  assert.throws(
+    () =>
+      reconstructCbctPanorama(vol, [
+        [0, 0, 0],
+        [10000, 0, 0],
+      ]),
+    (err) => err instanceof SettingsError && /\[-500, 500\]/.test(err.message),
+  );
+
+  assert.throws(
+    () =>
+      reconstructCbctPanorama(vol, [
+        [-350, 0, 0],
+        [350, 0, 0],
+      ]),
+    (err) => err instanceof SettingsError && /500 mm safety limit/.test(err.message),
+  );
+});
+
+test("oblique 45-degree rotated volume curved MPR spans full 8-corner Z range", async () => {
+  const nx = 32;
+  const ny = 32;
+  const nz = 32;
+  const c = Math.SQRT1_2;
+  const s = Math.SQRT1_2;
+  // 45-degree pitch rotation in Y-Z plane: z(i,j,k) = s*j + c*k
+  const affine = [
+    1, 0, 0, -15.5,
+    0, c, -s, 0,
+    0, s, c, 0,
+    0, 0, 0, 1,
+  ];
+  const data = new Float32Array(nx * ny * nz);
+  data.fill(-1000);
+  // Place a high-intensity bone block near high-j, high-k corner (z ~ 35 mm, above naive 2-corner max ~22 mm)
+  for (let k = 22; k < 30; k++) {
+    for (let j = 22; j < 30; j++) {
+      for (let i = 10; i < 22; i++) {
+        data[i + j * nx + k * nx * ny] = 1100;
+      }
+    }
+  }
+  const niiGz = await encodeNiftiGz({
+    dims: [nx, ny, nz],
+    affine,
+    data,
+    datatype: "INT16",
+    descrip: "Oblique 45-deg CBCT",
+  });
+  const vol = await decodeNiftiVolume(niiGz);
+  const bounds = volumeWorldBounds(vol);
+  // Expected 8-corner Z span: [0, 31*(sin45 + cos45)] = [0, 43.84 mm]
+  assert.ok(bounds.maxZ - bounds.minZ > 43, `Expected oblique Z extent > 43 mm, got ${bounds.maxZ - bounds.minZ}`);
+
+  const arch = [
+    [-8, 0, 20],
+    [0, 2, 20],
+    [8, 0, 20],
+  ];
+  const recon = reconstructCbctPanorama(vol, arch, {
+    slabThicknessMm: 4,
+    slabMode: "mip",
+    crossSectionSpacingMm: 8,
+    stepMm: 0.5,
+  });
+
+  assert.ok(
+    Math.abs(recon.panorama.zMinMm - bounds.minZ) < 1e-3,
+    `Expected panorama zMinMm (${recon.panorama.zMinMm}) to match 8-corner minZ (${bounds.minZ})`,
+  );
+  assert.ok(
+    Math.abs(recon.panorama.zMaxMm - bounds.maxZ) < 1e-3,
+    `Expected panorama zMaxMm (${recon.panorama.zMaxMm}) to match 8-corner maxZ (${bounds.maxZ})`,
+  );
+});
+
+test("deriveAxialOrientationLabels follows RAS+ affine sign for R/L and A/P", () => {
+  // RAS: +i -> +X (Right), +j -> +Y (Anterior)
+  assert.deepEqual(
+    deriveAxialOrientationLabels([0.8, 0, 0, -30, 0, 0.8, 0, -30, 0, 0, 0.8, -20, 0, 0, 0, 1]),
+    { left: "L", right: "R", top: "A", bottom: "P" },
+  );
+  // LAS: +i -> -X (Left), +j -> +Y (Anterior)
+  assert.deepEqual(
+    deriveAxialOrientationLabels([-0.8, 0, 0, 30, 0, 0.8, 0, -30, 0, 0, 0.8, -20, 0, 0, 0, 1]),
+    { left: "R", right: "L", top: "A", bottom: "P" },
   );
 });

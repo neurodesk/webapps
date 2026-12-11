@@ -25,50 +25,26 @@ export function axialPixelAreaMm2(affine) {
 }
 
 /**
- * Compute the world-space Z range [zMinMm, zMaxMm] along the volume center column.
+ * Compute the full world-space Z range [zMinMm, zMaxMm] across all 8 volume corners
+ * (required for oblique or rotated CBCT volumes).
  */
 export function volumeZRangeMm(vol) {
   const [nx, ny, nz] = vol.dims;
-  const ci = (nx - 1) * 0.5;
-  const cj = (ny - 1) * 0.5;
-  const zFirst = voxelToWorld(vol.affine, ci, cj, 0)[2];
-  const zLast = voxelToWorld(vol.affine, ci, cj, nz - 1)[2];
-  return [Math.min(zFirst, zLast), Math.max(zFirst, zLast)];
-}
-
-/**
- * Convert optional patient-space [zMinMm, zMaxMm] bounds into axial slice indices [z0, z1].
- */
-export function zBoundsMmToSliceRange(vol, zMinMm, zMaxMm, refIJ = null) {
-  const [nx, ny, nz] = vol.dims;
-  if (zMinMm === null && zMaxMm === null) {
-    const [lo, hi] = volumeZRangeMm(vol);
-    return { z0: 0, z1: nz - 1, zMinActualMm: lo, zMaxActualMm: hi };
-  }
-  const ri = refIJ ? refIJ[0] : (nx - 1) * 0.5;
-  const rj = refIJ ? refIJ[1] : (ny - 1) * 0.5;
-  const loBound = zMinMm !== null ? zMinMm : -Infinity;
-  const hiBound = zMaxMm !== null ? zMaxMm : Infinity;
-
-  let z0 = nz;
-  let z1 = -1;
-  let zMinActual = Infinity;
-  let zMaxActual = -Infinity;
-  for (let k = 0; k < nz; k++) {
-    const zMm = voxelToWorld(vol.affine, ri, rj, k)[2];
-    if (zMm >= loBound - 1e-6 && zMm <= hiBound + 1e-6) {
-      if (k < z0) z0 = k;
-      if (k > z1) z1 = k;
-      if (zMm < zMinActual) zMinActual = zMm;
-      if (zMm > zMaxActual) zMaxActual = zMm;
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  const xs = [0, nx - 1];
+  const ys = [0, ny - 1];
+  const zs = [0, nz - 1];
+  for (const ci of xs) {
+    for (const cj of ys) {
+      for (const ck of zs) {
+        const zCorner = voxelToWorld(vol.affine, ci, cj, ck)[2];
+        if (zCorner < zMin) zMin = zCorner;
+        if (zCorner > zMax) zMax = zCorner;
+      }
     }
   }
-  if (z1 < z0) {
-    throw new Error(
-      `No axial slices fall inside Z range [${zMinMm ?? "−∞"}, ${zMaxMm ?? "+∞"}] mm.`,
-    );
-  }
-  return { z0, z1, zMinActualMm: zMinActual, zMaxActualMm: zMaxActual };
+  return [zMin, zMax];
 }
 
 /**
@@ -117,31 +93,36 @@ export function extractOrthoMaskSlice(mask, dims, plane, index) {
 }
 
 /**
- * Compute slice-by-slice axial cross-sectional area profile, MCA, AP/lateral diameters,
- * and 3D bounding extents from a binary segmentation mask.
+ * Compute slice-by-slice axial cross-sectional area profile, axial-plane MCA,
+ * affine-aware AP (world Y) and lateral (world X) diameters, and 3D bounding extents
+ * in patient-space millimetres from a binary segmentation mask.
  */
 export function computeAxialAreaProfile(mask, vol) {
   const [nx, ny, nz] = vol.dims;
-  const [sx, sy, sz] = vol.spacing;
   const xy = nx * ny;
   const pixelArea = axialPixelAreaMm2(vol.affine);
+  const voxSpanX = Math.max(1e-6, Math.hypot(vol.affine[0], vol.affine[1], vol.affine[2]));
+  const voxSpanY = Math.max(1e-6, Math.hypot(vol.affine[4], vol.affine[5], vol.affine[6]));
+  const voxSpanZ = Math.max(1e-6, Math.hypot(vol.affine[8], vol.affine[9], vol.affine[10]));
 
   const occupied = [];
   let totalVoxels = 0;
-  let gMinI = nx;
-  let gMaxI = -1;
-  let gMinJ = ny;
-  let gMaxJ = -1;
   let gMinK = nz;
   let gMaxK = -1;
+  let gMinWx = Infinity;
+  let gMaxWx = -Infinity;
+  let gMinWy = Infinity;
+  let gMaxWy = -Infinity;
+  let gMinWz = Infinity;
+  let gMaxWz = -Infinity;
 
   for (let k = 0; k < nz; k++) {
     const base = k * xy;
     let count = 0;
-    let minI = nx;
-    let maxI = -1;
-    let minJ = ny;
-    let maxJ = -1;
+    let minWx = Infinity;
+    let maxWx = -Infinity;
+    let minWy = Infinity;
+    let maxWy = -Infinity;
     let sumI = 0;
     let sumJ = 0;
 
@@ -152,19 +133,22 @@ export function computeAxialAreaProfile(mask, vol) {
         count++;
         sumI += i;
         sumJ += j;
-        if (i < minI) minI = i;
-        if (i > maxI) maxI = i;
-        if (j < minJ) minJ = j;
-        if (j > maxJ) maxJ = j;
+        const [wx, wy, wz] = voxelToWorld(vol.affine, i, j, k);
+        if (wx < minWx) minWx = wx;
+        if (wx > maxWx) maxWx = wx;
+        if (wy < minWy) minWy = wy;
+        if (wy > maxWy) maxWy = wy;
+        if (wx < gMinWx) gMinWx = wx;
+        if (wx > gMaxWx) gMaxWx = wx;
+        if (wy < gMinWy) gMinWy = wy;
+        if (wy > gMaxWy) gMaxWy = wy;
+        if (wz < gMinWz) gMinWz = wz;
+        if (wz > gMaxWz) gMaxWz = wz;
       }
     }
 
     if (count > 0) {
       totalVoxels += count;
-      if (minI < gMinI) gMinI = minI;
-      if (maxI > gMaxI) gMaxI = maxI;
-      if (minJ < gMinJ) gMinJ = minJ;
-      if (maxJ > gMaxJ) gMaxJ = maxJ;
       if (k < gMinK) gMinK = k;
       if (k > gMaxK) gMaxK = k;
 
@@ -176,8 +160,8 @@ export function computeAxialAreaProfile(mask, vol) {
         zMm: roundTo(centroidMm[2], 3),
         voxelCount: count,
         areaMm2: roundTo(count * pixelArea, 3),
-        lateralMm: roundTo((maxI - minI + 1) * sx, 3),
-        apMm: roundTo((maxJ - minJ + 1) * sy, 3),
+        lateralMm: roundTo(maxWx - minWx + voxSpanX, 3),
+        apMm: roundTo(maxWy - minWy + voxSpanY, 3),
         centroidMm: centroidMm.map((v) => roundTo(v, 2)),
       });
     }
@@ -188,6 +172,7 @@ export function computeAxialAreaProfile(mask, vol) {
   if (occupied.length === 0) {
     return {
       slices: [],
+      sliceIndexRange: null,
       voxelCount: 0,
       volumeMm3: 0,
       volumeCm3: 0,
@@ -196,6 +181,7 @@ export function computeAxialAreaProfile(mask, vol) {
       maxAreaMm2: 0,
       zMinOccupiedMm: null,
       zMaxOccupiedMm: null,
+      worldBoundsMm: null,
       extentsMm: { ml: 0, ap: 0, si: 0 },
       mca: null,
     };
@@ -203,9 +189,9 @@ export function computeAxialAreaProfile(mask, vol) {
 
   const volumeMm3 = totalVoxels * vol.voxelVolumeMm3;
   const volumeCm3 = volumeMm3 / 1000;
-  const zMinOccupiedMm = occupied[0].zMm;
-  const zMaxOccupiedMm = occupied[occupied.length - 1].zMm;
-  const heightMm = zMaxOccupiedMm - zMinOccupiedMm + sz;
+  const zMinOccupiedMm = gMinWz;
+  const zMaxOccupiedMm = gMaxWz;
+  const heightMm = gMaxWz - gMinWz + voxSpanZ;
 
   let sumArea = 0;
   let minArea = Infinity;
@@ -223,6 +209,7 @@ export function computeAxialAreaProfile(mask, vol) {
 
   return {
     slices: occupied,
+    sliceIndexRange: [gMinK, gMaxK],
     voxelCount: totalVoxels,
     volumeMm3: roundTo(volumeMm3, 2),
     volumeCm3: roundTo(volumeCm3, 4),
@@ -231,12 +218,21 @@ export function computeAxialAreaProfile(mask, vol) {
     maxAreaMm2: roundTo(maxArea, 2),
     zMinOccupiedMm: roundTo(zMinOccupiedMm, 2),
     zMaxOccupiedMm: roundTo(zMaxOccupiedMm, 2),
+    worldBoundsMm: {
+      xMin: roundTo(gMinWx, 2),
+      xMax: roundTo(gMaxWx, 2),
+      yMin: roundTo(gMinWy, 2),
+      yMax: roundTo(gMaxWy, 2),
+      zMin: roundTo(gMinWz, 2),
+      zMax: roundTo(gMaxWz, 2),
+    },
     extentsMm: {
-      ml: roundTo((gMaxI - gMinI + 1) * sx, 2),
-      ap: roundTo((gMaxJ - gMinJ + 1) * sy, 2),
+      ml: roundTo(gMaxWx - gMinWx + voxSpanX, 2),
+      ap: roundTo(gMaxWy - gMinWy + voxSpanY, 2),
       si: roundTo(heightMm, 2),
     },
     mca: {
+      plane: "axial",
       areaMm2: roundTo(mcaSlice.areaMm2, 2),
       zMm: roundTo(mcaSlice.zMm, 2),
       sliceIndex: mcaSlice.sliceIndex,
@@ -249,8 +245,11 @@ export function computeAxialAreaProfile(mask, vol) {
 }
 
 /**
- * Compute virtual maxillary sinus-floor elevation graft fill volume from a segmented sinus mask:
- * volume of all segmented sinus voxels whose world Z lies in [floorZ, floorZ + liftHeightMm].
+ * Compute virtual maxillary sinus-floor elevation graft fill volume using a
+ * full-sinus-width planar horizontal lift model (Uchida et al., 1998):
+ * defines `floorZ = minVoxelCenterZ - 0.5 * sliceThicknessMm` (the physical bottom
+ * surface of the lowest segmented sinus voxel) and integrates exact fractional
+ * vertical voxel overlap with `[floorZ, floorZ + liftHeightMm]`.
  */
 export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
   const [nx, ny, nz] = vol.dims;
@@ -259,9 +258,11 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
   const a9 = vol.affine[9];
   const a10 = vol.affine[10];
   const a11 = vol.affine[11];
+  const sliceThicknessMm = Math.max(1e-6, Math.hypot(a8, a9, a10));
+  const halfDz = 0.5 * sliceThicknessMm;
 
-  let floorZ = Infinity;
-  let roofZ = -Infinity;
+  let minVoxelCenterZ = Infinity;
+  let maxVoxelCenterZ = -Infinity;
   let totalSinusVoxels = 0;
 
   for (let k = 0; k < nz; k++) {
@@ -271,18 +272,19 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
       for (let i = 0; i < nx; i++) {
         if (!mask[row + i]) continue;
         totalSinusVoxels++;
-        const z = a8 * i + a9 * j + a10 * k + a11;
-        if (z < floorZ) floorZ = z;
-        if (z > roofZ) roofZ = z;
+        const wz = a8 * i + a9 * j + a10 * k + a11;
+        if (wz < minVoxelCenterZ) minVoxelCenterZ = wz;
+        if (wz > maxVoxelCenterZ) maxVoxelCenterZ = wz;
       }
     }
   }
 
   const graftMask = new Uint8Array(nx * ny * nz);
-  if (totalSinusVoxels === 0 || !Number.isFinite(floorZ)) {
+  if (totalSinusVoxels === 0 || !Number.isFinite(minVoxelCenterZ)) {
     return {
       graftMask,
       liftHeightMm: roundTo(liftHeightMm, 2),
+      sliceThicknessMm: roundTo(sliceThicknessMm, 4),
       floorZMm: null,
       roofZMm: null,
       graftTopZMm: null,
@@ -290,11 +292,14 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
       graftVolumeMm3: 0,
       graftVolumeCm3: 0,
       graftFractionPct: 0,
+      model: "full-sinus-width planar horizontal lift (Uchida et al., 1998)",
     };
   }
 
+  const floorZ = minVoxelCenterZ - halfDz;
+  const roofZ = maxVoxelCenterZ + halfDz;
   const topZ = floorZ + liftHeightMm;
-  let graftVoxels = 0;
+  let graftVoxelWeight = 0;
   if (liftHeightMm > 0) {
     for (let k = 0; k < nz; k++) {
       const base = k * xy;
@@ -303,30 +308,35 @@ export function computeVirtualSinusGraft(mask, vol, liftHeightMm) {
         for (let i = 0; i < nx; i++) {
           const idx = row + i;
           if (!mask[idx]) continue;
-          const z = a8 * i + a9 * j + a10 * k + a11;
-          if (z >= floorZ - 1e-6 && z <= topZ + 1e-6) {
+          const wz = a8 * i + a9 * j + a10 * k + a11;
+          const overlap =
+            Math.max(0, Math.min(wz + halfDz, topZ) - Math.max(wz - halfDz, floorZ)) /
+            sliceThicknessMm;
+          if (overlap > 1e-9) {
+            graftVoxelWeight += overlap;
             graftMask[idx] = 1;
-            graftVoxels++;
           }
         }
       }
     }
   }
 
-  const graftVolumeMm3 = graftVoxels * vol.voxelVolumeMm3;
+  const graftVolumeMm3 = graftVoxelWeight * vol.voxelVolumeMm3;
   const graftVolumeCm3 = graftVolumeMm3 / 1000;
-  const graftFractionPct = (graftVoxels / totalSinusVoxels) * 100;
+  const graftFractionPct = (graftVoxelWeight / totalSinusVoxels) * 100;
 
   return {
     graftMask,
     liftHeightMm: roundTo(liftHeightMm, 2),
+    sliceThicknessMm: roundTo(sliceThicknessMm, 4),
     floorZMm: roundTo(floorZ, 2),
     roofZMm: roundTo(roofZ, 2),
     graftTopZMm: roundTo(topZ, 2),
-    graftVoxelCount: graftVoxels,
+    graftVoxelCount: roundTo(graftVoxelWeight, 2),
     graftVolumeMm3: roundTo(graftVolumeMm3, 2),
     graftVolumeCm3: roundTo(graftVolumeCm3, 4),
     graftFractionPct: roundTo(graftFractionPct, 2),
+    model: "full-sinus-width planar horizontal lift (Uchida et al., 1998)",
   };
 }
 
@@ -361,18 +371,34 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
     );
   }
 
-  const zRange = zBoundsMmToSliceRange(vol, settings.zMinMm, settings.zMaxMm, [si, sj]);
-  if (sk < zRange.z0 || sk > zRange.z1) {
-    throw new Error(
-      `Seed Z (${settings.seedMm[2].toFixed(1)} mm) lies outside the active Z bounds [${zRange.zMinActualMm.toFixed(1)}, ${zRange.zMaxActualMm.toFixed(1)}] mm.`,
-    );
+  const [volZMin, volZMax] = volumeZRangeMm(vol);
+  const hasWorldZBounds = settings.zMinMm !== null || settings.zMaxMm !== null;
+  const activeZMinMm = settings.zMinMm !== null ? settings.zMinMm : volZMin;
+  const activeZMaxMm = settings.zMaxMm !== null ? settings.zMaxMm : volZMax;
+  const seedWorldRaw = voxelToWorld(vol.affine, si, sj, sk);
+
+  if (hasWorldZBounds) {
+    if (
+      activeZMinMm > activeZMaxMm + 1e-6 ||
+      activeZMinMm > volZMax + 1e-6 ||
+      activeZMaxMm < volZMin - 1e-6
+    ) {
+      throw new Error(
+        `No volume voxels fall inside Z range [${settings.zMinMm ?? "−∞"}, ${settings.zMaxMm ?? "+∞"}] mm.`,
+      );
+    }
+    if (seedWorldRaw[2] < activeZMinMm - 1e-6 || seedWorldRaw[2] > activeZMaxMm + 1e-6) {
+      throw new Error(
+        `Seed Z (${seedWorldRaw[2].toFixed(1)} mm) lies outside the active Z bounds [${activeZMinMm.toFixed(1)}, ${activeZMaxMm.toFixed(1)}] mm.`,
+      );
+    }
   }
 
   const minVal = Math.min(-4000, (vol.minVal ?? -1000) - 1);
   const region = regionGrow3d(vol, [si, sj, sk], {
     minVal,
     maxVal: settings.maxIntensity,
-    boundsVox: { z0: zRange.z0, z1: zRange.z1 },
+    worldZBounds: hasWorldZBounds ? [activeZMinMm, activeZMaxMm] : null,
     maxVoxels: 2_000_000,
     signal,
   });
@@ -392,16 +418,38 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
   const warnings = [...(vol.warnings || [])];
   if (region.touchedBoundary) {
     warnings.push(
-      "Leak guard triggered: segmented cavity reached the volume exterior boundary. Lower the upper threshold or narrow the Z bounds.",
+      "Warning: segmented cavity touched volume exterior face (leak guard triggered). Lower the CBCT grey-value threshold or narrow the Z bounds.",
     );
   }
   if (region.truncatedByBudget) {
     warnings.push(
-      "Leak guard triggered: segmented region hit the 2,000,000-voxel safety limit and was truncated.",
+      "Warning: segmented region hit the 2,000,000-voxel safety limit and was truncated.",
     );
   }
 
-  const seedWorldActual = voxelToWorld(vol.affine, si, sj, sk).map((v) => roundTo(v, 2));
+  const sinusVolumeLeak = settings.mode === "sinus" && profile.volumeCm3 > 35;
+  const sinusMidlineLeak =
+    settings.mode === "sinus" &&
+    profile.worldBoundsMm !== null &&
+    profile.worldBoundsMm.xMin < -5 &&
+    profile.worldBoundsMm.xMax > 5;
+  const ostiumLeakSuspected = sinusVolumeLeak || sinusMidlineLeak;
+  if (ostiumLeakSuspected) {
+    const reasons = [];
+    if (sinusVolumeLeak) {
+      reasons.push(`volume ${profile.volumeCm3.toFixed(1)} cm³ exceeds 35 cm³`);
+    }
+    if (sinusMidlineLeak) {
+      reasons.push(
+        `cavity crosses patient midline (X = ${profile.worldBoundsMm.xMin.toFixed(1)} to ${profile.worldBoundsMm.xMax.toFixed(1)} mm)`,
+      );
+    }
+    warnings.push(
+      `Warning: possible ostium / nasal-cavity leak detected (${reasons.join("; ")}). Open maxillary ostia may require threshold adjustment or manual bounding.`,
+    );
+  }
+
+  const seedWorldActual = seedWorldRaw.map((v) => roundTo(v, 2));
 
   const analysis = {
     mode: settings.mode,
@@ -412,9 +460,9 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
       minIntensity: minVal,
       zMinMm: settings.zMinMm,
       zMaxMm: settings.zMaxMm,
-      activeZMinMm: roundTo(zRange.zMinActualMm, 2),
-      activeZMaxMm: roundTo(zRange.zMaxActualMm, 2),
-      activeSliceRange: [zRange.z0, zRange.z1],
+      activeZMinMm: roundTo(activeZMinMm, 2),
+      activeZMaxMm: roundTo(activeZMaxMm, 2),
+      activeSliceRange: profile.sliceIndexRange ?? [0, nz - 1],
       graftLiftMm: settings.mode === "sinus" ? settings.graftLiftMm : null,
       seedMm: settings.seedMm.map((v) => roundTo(v, 2)),
       seedVoxel: [si, sj, sk],
@@ -431,7 +479,8 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
     leakGuard: {
       touchedBoundary: region.touchedBoundary,
       truncatedByBudget: region.truncatedByBudget,
-      passed: !region.touchedBoundary && !region.truncatedByBudget,
+      ostiumLeakSuspected,
+      passed: !region.touchedBoundary && !region.truncatedByBudget && !ostiumLeakSuspected,
     },
     metrics: {
       voxelCount: profile.voxelCount,
@@ -442,6 +491,7 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
       maxAreaMm2: profile.maxAreaMm2,
       zMinOccupiedMm: profile.zMinOccupiedMm,
       zMaxOccupiedMm: profile.zMaxOccupiedMm,
+      worldBoundsMm: profile.worldBoundsMm,
       extentsMm: profile.extentsMm,
       mca: profile.mca,
       sinus: graftInfo
@@ -450,6 +500,7 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
             volumeCm3: profile.volumeCm3,
             floorZMm: graftInfo.floorZMm,
             roofZMm: graftInfo.roofZMm,
+            sliceThicknessMm: graftInfo.sliceThicknessMm,
             superiorExtentMm: profile.extentsMm.si,
             apExtentMm: profile.extentsMm.ap,
             mlExtentMm: profile.extentsMm.ml,
@@ -459,6 +510,7 @@ export function segmentAirwayOrSinus(vol, rawSettings = {}, { signal = null } = 
             graftVolumeMm3: graftInfo.graftVolumeMm3,
             graftVolumeCm3: graftInfo.graftVolumeCm3,
             graftFractionPct: graftInfo.graftFractionPct,
+            graftModel: graftInfo.model,
           }
         : null,
     },

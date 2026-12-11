@@ -209,3 +209,41 @@ test("cancelling an active worker measurement leaves no output and permits retry
   await expect(page.locator("#statusText")).toHaveText(/^Measured · R AJS /);
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(3);
 });
+
+test("a newer file load (Undo replay) supersedes an in-flight decode instead of rejecting as busy", async ({ page }) => {
+  const sample = await syntheticTmjNiftiGz();
+  await page.goto("./");
+
+  // Hold the very first decode worker response to simulate a slow in-flight load
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (message?.action === "decode" && !window.heldFirstDecode) {
+        window.heldFirstDecode = true;
+        const origOnMessage = this.onmessage;
+        this.onmessage = (event) => {
+          if (event.data?.type === "progress") origOnMessage?.(event);
+        };
+      }
+      return post.call(this, message, transfer);
+    };
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "slow-first.nii.gz",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await page.waitForFunction(() => window.heldFirstDecode === true);
+
+  // Immediately replay a replacement load (as Undo does) while the first decode is still in flight
+  await page.locator("#imageInput").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await expect(page.locator("#fileInfo")).toContainText(sample.name);
+  await expect(page.locator("#statusText")).not.toHaveClass(/error/);
+  await expect(page.locator("#runButton")).toBeEnabled();
+});

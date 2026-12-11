@@ -96,6 +96,12 @@ test("non-phantom CBCT upload does NOT fabricate seeds and requires user seed pl
   await page.mouse.click(box.x + box.width * 0.22, box.y + box.height * 0.65);
   await expect(page.locator("#seedSummary")).not.toContainText("MnF: not placed");
   await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Switching mandibular side on a non-phantom scan must clear opposite-side seeds and disable Run.
+  await page.locator("#side").selectOption("left");
+  await expect(page.locator("#seedSummary")).toContainText("MF: not placed");
+  await expect(page.locator("#seedSummary")).toContainText("MnF: not placed");
+  await expect(page.locator("#runButton")).toBeDisabled();
 });
 
 test("corrupt local upload resets progress, reports error, preserves prior input, and restores nd-files", async ({ page }) => {
@@ -222,7 +228,7 @@ test("cancelling an active worker trace via footer × leaves no output and permi
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(5);
 });
 
-test("rejected replacement load while loading is busy emits nd-files cancelPending and preserves committed file", async ({ page }) => {
+test("superseding #imageInput change while loading aborts in-flight load and commits new scan (Undo safe)", async ({ page }) => {
   const valid = await syntheticMandibleNifti();
   await page.goto("./");
 
@@ -267,29 +273,31 @@ test("rejected replacement load while loading is busy emits nd-files cancelPendi
   });
   await page.waitForFunction(() => typeof window.finishHeldRead === "function");
 
-  await page.evaluate(() => {
-    const input = document.getElementById("imageInput");
-    const dt = new DataTransfer();
-    dt.items.add(new File(["busy-drop"], "busy-drop.nii.gz", { type: "application/gzip" }));
-    input.files = dt.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+  // Simulate Shell Undo restoring the previous valid scan while slow-replacement is still in flight.
+  await page.locator("#imageInput").setInputFiles({
+    name: valid.name,
+    mimeType: valid.mimeType,
+    buffer: valid.buffer,
   });
 
-  await expect(page.locator("#statusText")).toContainText("Wait for the current operation");
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-mandible.nii.gz");
+  await expect(page.locator("#runButton")).toBeEnabled();
   await expect
     .poll(() => page.evaluate(() => window.recordedNdFiles.at(-1)))
     .toEqual({
       files: ["synthetic-cbct-mandible.nii.gz"],
-      cancelPending: true,
+      cancelPending: false,
     });
 
-  await page.locator("#cancelButton").click();
+  // When the superseded slow-replacement read later finishes, it must NOT clobber the committed scan.
   await page.evaluate(() => window.finishHeldRead());
+  await page.waitForTimeout(150);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-mandible.nii.gz");
   await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#statusText")).not.toHaveClass(/error/);
 });
 
-test("changing side or target HU clears stale output and collapses outputSection", async ({ page }) => {
+test("changing side or target CBCT grey value clears stale output and collapses outputSection", async ({ page }) => {
   const sample = await syntheticMandibleNifti();
   await page.goto("./");
   await page.locator("#imageInput").setInputFiles({

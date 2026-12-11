@@ -38,6 +38,11 @@ function serializeSideForJson(sideResult) {
   return {
     side: sideResult.side,
     centerMm: sideResult.centerMm.map((v) => Number(v.toFixed(3))),
+    seedCenterMm: sideResult.seedCenterMm
+      ? sideResult.seedCenterMm.map((v) => Number(v.toFixed(3)))
+      : sideResult.centerMm.map((v) => Number(v.toFixed(3))),
+    centerRefined: Boolean(sideResult.centerRefined),
+    centerShiftMm: roundOrNull(sideResult.centerShiftMm ?? 0, 3),
     horizontalAngleDeg: Number(sideResult.horizontalAngleDeg.toFixed(2)),
     spaces,
     condyle: {
@@ -104,7 +109,7 @@ export function buildTmjCsv(analysis) {
       "",
       "measured",
       "raycast",
-      "Ikeda & Kawamura (2011)",
+      "Ikeda, Kawamura & Ikeda (2011)",
     ]);
 
     rows.push([
@@ -140,7 +145,7 @@ export function buildTmjCsv(analysis) {
     rows.push([
       sideRes.side,
       "pullinger_log_ratio",
-      "Pullinger-Hollender Log Ratio (ln(PJS / AJS))",
+      "Exploratory symmetric log ratio (ln(PJS/AJS))",
       "Oblique Sagittal",
       roundOrNull(sideRes.pullinger.logRatio, 4) ?? "",
       "ln-ratio",
@@ -149,7 +154,7 @@ export function buildTmjCsv(analysis) {
       "",
       sideRes.pullinger.category,
       "derived",
-      "Pullinger & Hollender (1986)",
+      "Exploratory symmetric log ratio",
     ]);
   }
 

@@ -58,6 +58,8 @@ test("pinned example runs full 3D analysis, updates on Rood & Shehab toggle, and
   expect(reportText).toContain("Pell & Gregory Class II, Level B");
   expect(reportText).toContain("lingual-inferior");
   expect(reportText).toContain("Rood & Shehab");
+  expect(reportText).toContain("Not marked");
+  expect(reportText).not.toContain("Absent");
   expect(reportText).toContain(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
@@ -83,18 +85,18 @@ test("pinned example runs full 3D analysis, updates on Rood & Shehab toggle, and
   expect(decodedPng.height).toBe(640);
   expect(decodedPng.channels).toBe(4);
 
-  const csvFile = await downloadRow(page, "Third molar risk table");
+  const csvFile = await downloadRow(page, "Third molar assessment metrics");
   expect(csvFile.name).toBe("third-molar-risk.csv");
   expect(csvFile.text).toContain("winter_angulation,Winter's Angulation,45,deg,Mesioangular");
   expect(csvFile.text).toContain("ganss_ratio,Ganss eruption space ratio,");
   expect(csvFile.text).toContain("canal_wall_clearance,3D M3 apex to canal outer wall,");
-  expect(csvFile.text).toContain("rood_shehab,darkening_of_root,Darkening of root,present");
+  expect(csvFile.text).toContain("rood_shehab,darkening_of_root,Darkening of root,Present");
   expect(csvFile.text).toContain(
-    "rood_shehab,interruption_white_line,Interruption of white line of canal,present",
+    "rood_shehab,interruption_white_line,Interruption of white line of canal,Present",
   );
-  expect(csvFile.text).toContain("rood_shehab,narrowing_of_canal,Narrowing of canal,absent");
+  expect(csvFile.text).toContain("rood_shehab,narrowing_of_canal,Narrowing of canal,Not marked");
 
-  const jsonFile = await downloadRow(page, "Structured risk & provenance");
+  const jsonFile = await downloadRow(page, "Structured assessment & provenance");
   expect(jsonFile.name).toBe("third-molar-risk.json");
   const record = JSON.parse(jsonFile.text);
   expect(record.app).toBe("third-molar");
@@ -112,6 +114,11 @@ test("pinned example runs full 3D analysis, updates on Rood & Shehab toggle, and
     "darkening_of_root",
     "interruption_white_line",
   ]);
+
+  // Switching toothFdi from 48 to 38 clears pinned #48 reference landmarks so #38 never uses #48's apex
+  await page.locator("#toothFdi").selectOption("38");
+  await expect(page.locator("#landmarkStatus")).toContainText("0 / 9 landmarks · 0 canal pts");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });
 
 test("ordinary non-example CBCT upload never fabricates landmarks and rejects missing landmarks", async ({ page }) => {

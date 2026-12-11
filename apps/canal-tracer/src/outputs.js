@@ -22,7 +22,7 @@ export function buildProfileCsv(analysis) {
     "z_mm",
     "diameter_mm",
     "radius_mm",
-    "lumen_hu",
+    "lumen_grey_value",
     "wall_rays",
     "quality",
   ];
@@ -33,9 +33,9 @@ export function buildProfileCsv(analysis) {
     st.pointMm[0].toFixed(3),
     st.pointMm[1].toFixed(3),
     st.pointMm[2].toFixed(3),
-    st.diameterMm.toFixed(3),
-    st.radiusMm.toFixed(3),
-    st.lumenHu,
+    st.diameterMm !== null ? st.diameterMm.toFixed(3) : "",
+    st.radiusMm !== null ? st.radiusMm.toFixed(3) : "",
+    st.lumenGreyValue,
     st.wallRays,
     st.quality,
   ]);
@@ -53,6 +53,12 @@ export function buildOutputFiles(
     app: APP.id,
     version: APP.version,
     disclaimer: APP.disclaimer,
+    coordinateSystem: "scanner-RAS-mm",
+    stlCoordinateNote:
+      "Binary STL vertex coordinates are in scanner RAS millimetres; LPS-based dental CAD software may require X and Y axis inversion.",
+    intensityScale: "relative-cbct-grey-value",
+    intensityNote:
+      "CBCT grey values are relative voxel intensities, not calibrated Hounsfield Units (HU).",
     input: {
       name: inputName || "",
       dims: volumeMeta.dims,
@@ -63,7 +69,7 @@ export function buildOutputFiles(
     },
     parameters: {
       side: settings.side,
-      targetIntensityHu: settings.targetIntensity,
+      targetGreyValue: settings.targetIntensity,
       stepMm: analysis.stepMm,
     },
     seeds: analysis.seeds,
@@ -97,7 +103,7 @@ export function buildOutputFiles(
     csvText,
     files: {
       stl: {
-        description: "Mandibular canal mesh (STL)",
+        description: "Mandibular canal mesh (STL, RAS mm)",
         file: stlFile,
       },
       mask: {

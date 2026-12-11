@@ -14,11 +14,11 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
-          "minimum": 1,
-          "maximum": 1
+          "description": "One 3D CBCT volume as NIfTI-1 (.nii or .nii.gz) or a single DICOM series.",
+          "minimum": 1
         }
       },
       "parameters": {
@@ -26,8 +26,7 @@
           "type": "number",
           "minimum": 1,
           "maximum": 20,
-          "default": 8,
-          "description": "Curved panoramic focal trough slab thickness in millimetres (1 to 20 mm)."
+          "description": "Optional curved panoramic focal trough slab thickness in millimetres (1 to 20 mm; omits to keep current UI setting, default 8 mm)."
         },
         "slabMode": {
           "type": "string",
@@ -36,29 +35,25 @@
             "mean",
             "mip"
           ],
-          "default": "raysum",
-          "description": "Slab projection mode across the panoramic focal trough (raysum, mean, or mip)."
+          "description": "Optional slab projection mode across the panoramic focal trough (raysum, mean, or mip; omits to keep current UI setting, default raysum)."
         },
         "crossSectionSpacingMm": {
           "type": "number",
           "minimum": 1,
           "maximum": 10,
-          "default": 4,
-          "description": "Arc-length interval in millimetres between consecutive perpendicular buccal-lingual cross-sections (1 to 10 mm)."
+          "description": "Optional arc-length interval in millimetres between consecutive perpendicular buccal-lingual cross-sections (1 to 10 mm; omits to keep current UI setting, default 4 mm)."
         },
         "crossSectionWidthMm": {
           "type": "number",
           "minimum": 8,
           "maximum": 60,
-          "default": 24,
-          "description": "Buccal-lingual field of view of each perpendicular cross-section in millimetres (8 to 60 mm)."
+          "description": "Optional buccal-lingual field of view of each perpendicular cross-section in millimetres (8 to 60 mm; omits to keep current UI setting, default 24 mm)."
         },
         "crossSectionHeightMm": {
           "type": "number",
           "minimum": 10,
           "maximum": 80,
-          "default": 28,
-          "description": "Superior-inferior field of view of each perpendicular cross-section in millimetres (10 to 80 mm)."
+          "description": "Optional superior-inferior field of view of each perpendicular cross-section in millimetres (10 to 80 mm; omits to keep current UI setting, default 28 mm)."
         },
         "archPointsJson": {
           "type": "string",

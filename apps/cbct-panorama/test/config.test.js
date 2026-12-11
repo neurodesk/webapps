@@ -54,4 +54,8 @@ test("readSettings rejects out-of-range and malformed inputs with SettingsError"
   assert.throws(() => parseArchPointsJson("not-json"), SettingsError);
   assert.throws(() => parseArchPointsJson("[[0,0,0]]"), SettingsError);
   assert.throws(() => parseArchPointsJson("[[0,0],[1,1]]"), SettingsError);
+  assert.throws(() => parseArchPointsJson("[[0,0,0],[10000,0,0]]"), SettingsError);
+  assert.throws(() => parseArchPointsJson("[[-501,0,0],[0,0,0]]"), SettingsError);
+  assert.throws(() => parseArchPointsJson("[[-300,0,0],[300,0,0]]"), SettingsError);
+  assert.throws(() => parseArchPointsJson("[[5,5,5],[5,5,5]]"), SettingsError);
 });

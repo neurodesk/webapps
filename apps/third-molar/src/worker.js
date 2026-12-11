@@ -60,7 +60,7 @@ self.onmessage = async (event) => {
         id,
         type: "progress",
         value: 0.95,
-        message: "Finalizing surgical risk report…",
+        message: "Finalizing anatomical proximity and impaction assessment report…",
       });
 
       const transferables = [

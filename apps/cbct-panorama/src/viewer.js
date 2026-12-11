@@ -12,7 +12,12 @@ import {
   drawSliceInPanel,
   resolveThemeCanvasColors,
 } from "@neurodesk/dental-core/mprViewer";
-import { computePanoramaDisplayWindow } from "./core/panorama.js";
+import {
+  computePanoramaDisplayWindow,
+  deriveAxialOrientationLabels,
+  derivePanoramaEndLabels,
+} from "./core/panorama.js";
+import { LIMITS, validateArchControlPoints } from "./config.js";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -131,10 +136,14 @@ export function createCbctPanoramaViewer(canvas, callbacks = {}) {
     ctx.rect(rect.x, rect.y, rect.w, rect.h);
     ctx.clip();
 
-    // Smooth Catmull-Rom arch curve preview
+    // Smooth Catmull-Rom arch curve preview (bounded BEFORE resampling on the main thread)
     if (controlPointsMm.length >= 2) {
       try {
-        const { samples } = resampleArchSpline3d(controlPointsMm, 1.0);
+        validateArchControlPoints(controlPointsMm);
+        const { samples } = resampleArchSpline3d(controlPointsMm, 1.0, {
+          maxLengthMm: LIMITS.maxArchLengthMm,
+          maxSamples: LIMITS.maxArchSamples,
+        });
         ctx.strokeStyle = palette.accent;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -145,7 +154,7 @@ export function createCbctPanoramaViewer(canvas, callbacks = {}) {
         }
         ctx.stroke();
       } catch {
-        // Skip preview when points are transiently collapsed
+        // Skip preview when points are transiently collapsed or out of safe bounds
       }
     }
 
@@ -195,12 +204,17 @@ export function createCbctPanoramaViewer(canvas, callbacks = {}) {
       ctx.fillText(`P${i + 1}`, cx + 7, cy - 5);
     }
 
-    // Orientation labels (R on right side of image = +x in phantom, A at top = +y)
+    // Affine-derived axial anatomical orientation labels (RAS+ convention)
+    const axialLabels = deriveAxialOrientationLabels(volume.affine);
     ctx.fillStyle = palette.muted;
     ctx.font = "600 11px Inter, system-ui, sans-serif";
-    ctx.fillText("A", rect.x + rect.w * 0.5 - 4, rect.y + 32);
-    ctx.fillText("L", rect.x + 10, rect.y + rect.h * 0.5);
-    ctx.fillText("R", rect.x + rect.w - 18, rect.y + rect.h * 0.5);
+    ctx.textAlign = "center";
+    ctx.fillText(axialLabels.top, rect.x + rect.w * 0.5, rect.y + 32);
+    ctx.fillText(axialLabels.bottom, rect.x + rect.w * 0.5, rect.y + rect.h - 8);
+    ctx.textAlign = "left";
+    ctx.fillText(axialLabels.left, rect.x + 10, rect.y + rect.h * 0.5);
+    ctx.textAlign = "right";
+    ctx.fillText(axialLabels.right, rect.x + rect.w - 10, rect.y + rect.h * 0.5);
 
     ctx.restore();
   }
@@ -242,11 +256,14 @@ export function createCbctPanoramaViewer(canvas, callbacks = {}) {
       }
     }
 
-    // R / L panoramic orientation labels
+    // Arch-order-aware panoramic R / L orientation labels
+    const panoLabels = derivePanoramaEndLabels(panorama.samples);
     ctx.fillStyle = palette.muted;
     ctx.font = "600 11px Inter, system-ui, sans-serif";
-    ctx.fillText("R", rect.x + 10, rect.y + rect.h - 10);
-    ctx.fillText("L", rect.x + rect.w - 18, rect.y + rect.h - 10);
+    ctx.textAlign = "left";
+    ctx.fillText(panoLabels.left, rect.x + 10, rect.y + rect.h - 10);
+    ctx.textAlign = "right";
+    ctx.fillText(panoLabels.right, rect.x + rect.w - 10, rect.y + rect.h - 10);
 
     ctx.restore();
   }

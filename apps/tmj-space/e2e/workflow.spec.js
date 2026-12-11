@@ -61,6 +61,11 @@ test("real pinned TMJ CBCT example measures bilateral spaces, reports Pullinger 
   expect(reportText).toContain("Lateral Joint Space (LJS)");
   expect(reportText).toContain("Bilateral Right–Left Joint Space Asymmetry");
   expect(reportText).toContain("adolescent/young-adult CBCT optimal-position reference values");
+  expect(reportText).toContain("Ikeda, Kawamura & Ikeda (2011)");
+  expect(reportText).toContain("Exploratory symmetric log ratio (ln(PJS/AJS))");
+  expect(reportText).toContain("Oral Surg Oral Med Oral Pathol 1986;62(6):719–727");
+  expect(reportText).not.toContain("J Prosthet Dent");
+  expect(reportText).toContain("+23.5%");
   expect(reportText).toContain(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
   );
@@ -150,4 +155,46 @@ test("neurodeskAutomation runs bilateral and single-side TMJ analysis and downlo
   );
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.metrics.sha256);
+});
+
+test("neurodeskAutomation preserves current UI parameters when optional fields are omitted", async ({ page }) => {
+  const sample = await syntheticTmjNiftiGz();
+  await page.goto("./");
+
+  // Customize UI boneThreshold and side before WebMCP run omits them
+  await page.locator("#side").selectOption("right");
+  await page.locator("#boneThreshold").fill("520");
+  await page.locator("#boneThreshold").dispatchEvent("input");
+
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "custom-tmj-scan.nii.gz",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", {
+      parameters: {
+        rightCenterMmJson: "[34, 0, -1.5]",
+        rightAngleDeg: -20,
+      },
+    });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
+    )
+    .toMatch(/succeeded|failed/);
+
+  const snapshot = await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch("snapshot"),
+  );
+  expect(snapshot.error?.message ?? null).toBeNull();
+  expect(snapshot.report.provenance.parameters.side).toBe("right");
+  expect(snapshot.report.provenance.parameters.boneThreshold).toBe(520);
+  expect(snapshot.report.provenance.results.right).toBeTruthy();
+  expect(snapshot.report.provenance.results.left).toBeNull();
 });

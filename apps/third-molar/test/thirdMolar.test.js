@@ -13,6 +13,8 @@ import {
   cloneLandmarks,
   createEmptyLandmarks,
   isPinnedSyntheticExample,
+  mergeParameters,
+  resolveLandmarksForToothFdi,
 } from "../src/config.js";
 import {
   computeThirdMolarAnalysis,
@@ -96,8 +98,11 @@ test("generateThirdMolarCbctPhantom matches pinned hash and yields exact expecte
   assert.ok(csv.includes("winter_angulation"));
   assert.ok(csv.includes("ganss_ratio"));
   assert.ok(csv.includes("canal_wall_clearance"));
-  assert.ok(csv.includes("rood_shehab,darkening_of_root,Darkening of root,present"));
-  assert.ok(csv.includes("rood_shehab,narrowing_of_canal,Narrowing of canal,absent"));
+  assert.ok(csv.includes("rood_shehab,darkening_of_root,Darkening of root,Present"));
+  assert.ok(csv.includes("rood_shehab,narrowing_of_canal,Narrowing of canal,Not marked"));
+  assert.ok(!csv.toLowerCase().includes(",absent,"));
+  assert.equal(analysis.roodShehab.signs.find((s) => s.id === "narrowing_of_canal")?.status, "Not marked");
+  assert.deepEqual(analysis.warnings, []);
 
   const out = buildOutputFiles(analysis, {
     inputName: SYNTHETIC_EXAMPLE_FILENAME,
@@ -159,7 +164,7 @@ test("Winter angulation classifies Vertical (0°), Horizontal (+90°), Distoangu
   assert.equal(inv.winter.classification, "Inverted/Other");
 });
 
-test("Pell & Gregory Level A / C and Class I / III (Ganss ratio thresholds)", () => {
+test("Pell & Gregory Level A / C and anatomical Class I / II / III with Ganss (1993) threshold", () => {
   // Level A: highest M3 crown point at or above M2 occlusal plane (z = 11.0)
   // Class I: retromolar space = 12 mm, M3 crown width = 10 mm -> Ganss = 1.2 >= 1.0
   const levelAClassI = computeThirdMolarAnalysis({
@@ -174,11 +179,10 @@ test("Pell & Gregory Level A / C and Class I / III (Ganss ratio thresholds)", ()
   assert.equal(levelAClassI.pellGregory.level, "A");
   assert.equal(levelAClassI.pellGregory.ramusClass, "I");
   assert.ok(Math.abs(levelAClassI.pellGregory.ganssRatio - 1.2) < 1e-6);
-  assert.match(levelAClassI.pellGregory.ganssPrognosis, /Favorable/);
+  assert.match(levelAClassI.pellGregory.ganssPrognosis, /Favorable eruption space/);
 
-  // Level C: highest M3 crown point below M2 CEJ (z = 5.0)
-  // Class III: retromolar space = 3 mm, M3 crown width = 10 mm -> Ganss = 0.3 < 0.5
-  const levelCClassIII = computeThirdMolarAnalysis({
+  // Level C + Class II (partial ramus overlap: 0 < ratio < 1.0, even when ratio = 0.3)
+  const levelCClassII = computeThirdMolarAnalysis({
     landmarks: makeBaseLandmarks({
       m2DistalMm: [0, 3.0, 7.0],
       ramusAnteriorMm: [0, 0.0, 7.0],
@@ -187,13 +191,120 @@ test("Pell & Gregory Level A / C and Class I / III (Ganss ratio thresholds)", ()
       m3CrownCenterMm: [0, -2.0, 3.0],
     }),
   });
-  assert.equal(levelCClassIII.pellGregory.level, "C");
-  assert.equal(levelCClassIII.pellGregory.ramusClass, "III");
-  assert.ok(Math.abs(levelCClassIII.pellGregory.ganssRatio - 0.3) < 1e-6);
-  assert.match(levelCClassIII.pellGregory.ganssPrognosis, /Unfavorable/);
+  assert.equal(levelCClassII.pellGregory.level, "C");
+  assert.equal(levelCClassII.pellGregory.ramusClass, "II");
+  assert.ok(Math.abs(levelCClassII.pellGregory.ganssRatio - 0.3) < 1e-6);
+  assert.match(levelCClassII.pellGregory.ganssPrognosis, /Reduced eruption space/);
+  assert.ok(!/borderline/i.test(levelCClassII.pellGregory.ganssPrognosis));
+
+  // Class III (a): zero / negative retromolar space (ramusAnteriorMm at or anterior to m2DistalMm)
+  const classIIIZeroSpace = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks({
+      m2DistalMm: [0, 3.0, 7.0],
+      ramusAnteriorMm: [0, 3.0, 7.0],
+      m3CrownMesialMm: [0, 2.5, 3.5],
+      m3CrownDistalMm: [0, -7.5, 3.5],
+      m3CrownCenterMm: [0, -2.5, 3.0],
+    }),
+  });
+  assert.equal(classIIIZeroSpace.pellGregory.ramusClass, "III");
+  assert.ok(classIIIZeroSpace.pellGregory.ganssRatio <= 0);
+  assert.match(classIIIZeroSpace.pellGregory.ganssPrognosis, /Reduced eruption space/);
+
+  // Class III (b): M3 crown lies entirely posterior to (within) the anterior ramus border
+  const classIIIWithinRamus = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks({
+      m2DistalMm: [0, 5.2, 7.0],
+      ramusAnteriorMm: [0, 2.0, 7.0],
+      m3CrownMesialMm: [0, 1.5, 3.5],
+      m3CrownDistalMm: [0, -6.5, 3.5],
+      m3CrownCenterMm: [0, -2.5, 3.0],
+    }),
+  });
+  assert.equal(classIIIWithinRamus.pellGregory.ramusClass, "III");
 });
 
-test("Direct canal contact (0 mm wall clearance) and buccal/lingual orientation for FDI #48 vs #38", () => {
+test("Shifting ramusAnteriorMm 4 mm superiorly and 2.5 mm buccally leaves retromolarSpaceMm, Ganss ratio, and Pell & Gregory Class unchanged", () => {
+  const baseline = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks(),
+    toothFdi: "48",
+  });
+  const shiftedRamus = makeBaseLandmarks({
+    ramusAnteriorMm: [
+      SYNTHETIC_EXAMPLE_LANDMARKS.ramusAnteriorMm[0] + 2.5,
+      SYNTHETIC_EXAMPLE_LANDMARKS.ramusAnteriorMm[1],
+      SYNTHETIC_EXAMPLE_LANDMARKS.ramusAnteriorMm[2] + 4.0,
+    ],
+  });
+  const shifted = computeThirdMolarAnalysis({
+    landmarks: shiftedRamus,
+    toothFdi: "48",
+  });
+
+  assert.ok(
+    Math.abs(shifted.pellGregory.retromolarSpaceMm - baseline.pellGregory.retromolarSpaceMm) < 1e-9,
+    `expected ${baseline.pellGregory.retromolarSpaceMm}, got ${shifted.pellGregory.retromolarSpaceMm}`,
+  );
+  assert.ok(
+    Math.abs(shifted.pellGregory.ganssRatio - baseline.pellGregory.ganssRatio) < 1e-9,
+    `expected ${baseline.pellGregory.ganssRatio}, got ${shifted.pellGregory.ganssRatio}`,
+  );
+  assert.equal(shifted.pellGregory.ramusClass, baseline.pellGregory.ramusClass);
+});
+
+test("Canal 3.6 mm above M3 root apex classifies as superior (never inferior) and handles level/buccal-superior", () => {
+  // Canal directly 3.6 mm superior to M3 apex (x = 0, z = -2.1 + 3.6 = +1.5)
+  const superiorCanal = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks({
+      m3ApexMm: [0.0, -6.5, -2.1],
+      canalPointsMm: [
+        [0.0, -14.0, 1.5],
+        [0.0, -6.5, 1.5],
+        [0.0, 2.0, 1.5],
+      ],
+    }),
+    toothFdi: "48",
+    canalRadiusMm: 1.5,
+  });
+  assert.ok(Math.abs(superiorCanal.canal.superiorOffsetMm - 3.6) < 1e-6);
+  assert.equal(superiorCanal.canal.canalPosition, "superior");
+  assert.equal(superiorCanal.canal.tantanapornkulClass, "superior");
+  assert.notEqual(superiorCanal.canal.canalPosition, "inferior");
+
+  // Canal 3.6 mm superior and 1.5 mm buccal -> buccal-superior
+  const buccalSuperior = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks({
+      m3ApexMm: [0.0, -6.5, -2.1],
+      canalPointsMm: [
+        [1.5, -14.0, 1.5],
+        [1.5, -6.5, 1.5],
+        [1.5, 2.0, 1.5],
+      ],
+    }),
+    toothFdi: "48",
+    canalRadiusMm: 1.5,
+  });
+  assert.equal(buccalSuperior.canal.canalPosition, "buccal-superior");
+  assert.equal(buccalSuperior.canal.tantanapornkulClass, "buccal");
+
+  // Canal level with apex (same z = -2.1), 2.5 mm lingual -> lingual-level
+  const lingualLevel = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks({
+      m3ApexMm: [0.0, -6.5, -2.1],
+      canalPointsMm: [
+        [-2.5, -14.0, -2.1],
+        [-2.5, -6.5, -2.1],
+        [-2.5, 2.0, -2.1],
+      ],
+    }),
+    toothFdi: "48",
+    canalRadiusMm: 1.5,
+  });
+  assert.equal(lingualLevel.canal.canalPosition, "lingual-level");
+  assert.equal(lingualLevel.canal.tantanapornkulClass, "lingual");
+});
+
+test("wallClearanceMm <= 0.2 reports contact / intimate proximity (not interradicular or cortical loss) and mirrors FDI #48 vs #38", () => {
   // Direct contact: apex sits 1.2 mm from canal centerline with radius 1.5 mm -> wallClearance = 0
   const contact = computeThirdMolarAnalysis({
     landmarks: makeBaseLandmarks({
@@ -202,8 +313,12 @@ test("Direct canal contact (0 mm wall clearance) and buccal/lingual orientation 
     canalRadiusMm: 1.5,
   });
   assert.equal(contact.canal.wallClearanceMm, 0);
-  assert.equal(contact.canal.canalPosition, "interradicular/contact");
-  assert.equal(contact.canal.tantanapornkulClass, "interradicular/contact");
+  assert.equal(contact.canal.canalPosition, "contact / intimate proximity");
+  assert.equal(contact.canal.tantanapornkulClass, "contact / intimate proximity");
+  assert.match(contact.canal.proximityTier, /Contact \/ intimate proximity/i);
+  assert.ok(!/interradicular/i.test(contact.canal.canalPosition));
+  assert.ok(!/interradicular/i.test(contact.canal.tantanapornkulClass));
+  assert.ok(!/cortical loss/i.test(contact.canal.proximityTier));
 
   // Same coordinates on FDI #38 (mirrored mandible side) flips -x from lingual to buccal
   const leftSide = computeThirdMolarAnalysis({
@@ -213,6 +328,119 @@ test("Direct canal contact (0 mm wall clearance) and buccal/lingual orientation 
   });
   assert.equal(leftSide.canal.canalPosition, "buccal-inferior");
   assert.ok(leftSide.canal.buccalOffsetMm > 1.0);
+});
+
+test("Switching toothFdi from 48 to 38 clears #48 preset landmarks", () => {
+  const switched = resolveLandmarksForToothFdi({
+    landmarks: SYNTHETIC_EXAMPLE_LANDMARKS,
+    toothFdi: "38",
+    fromPinnedPreset: true,
+  });
+  assert.equal(switched.clearedPinnedPreset, true);
+  assert.equal(switched.fromPinnedPreset, false);
+  assert.equal(switched.landmarks.m3ApexMm, null);
+  assert.equal(switched.landmarks.m2OcclusalMm, null);
+  assert.deepEqual(switched.landmarks.canalPointsMm, []);
+  assert.throws(
+    () => computeThirdMolarAnalysis({ landmarks: switched.landmarks, toothFdi: "38" }),
+    /Incomplete 3D landmarks/,
+  );
+
+  // Even partial WebMCP landmark overrides on #38 never inherit remaining #48 preset landmarks
+  const switchedPartial = resolveLandmarksForToothFdi({
+    landmarks: SYNTHETIC_EXAMPLE_LANDMARKS,
+    toothFdi: "38",
+    fromPinnedPreset: true,
+    landmarkOverrides: { m3ApexMm: [-20, -6.5, -2.1] },
+  });
+  assert.equal(switchedPartial.clearedPinnedPreset, true);
+  assert.deepEqual(switchedPartial.landmarks.m3ApexMm, [-20, -6.5, -2.1]);
+  assert.equal(switchedPartial.landmarks.m2OcclusalMm, null);
+  assert.deepEqual(switchedPartial.landmarks.canalPointsMm, []);
+
+  // Staying on #48 keeps preset landmarks; non-preset user landmarks are preserved across FDI changes
+  const stay48 = resolveLandmarksForToothFdi({
+    landmarks: SYNTHETIC_EXAMPLE_LANDMARKS,
+    toothFdi: "48",
+    fromPinnedPreset: true,
+  });
+  assert.equal(stay48.clearedPinnedPreset, false);
+  assert.deepEqual(stay48.landmarks.m3ApexMm, [...SYNTHETIC_EXAMPLE_LANDMARKS.m3ApexMm]);
+
+  const userLandmarks = resolveLandmarksForToothFdi({
+    landmarks: SYNTHETIC_EXAMPLE_LANDMARKS,
+    toothFdi: "38",
+    fromPinnedPreset: false,
+  });
+  assert.equal(userLandmarks.clearedPinnedPreset, false);
+  assert.deepEqual(userLandmarks.landmarks.m3ApexMm, [...SYNTHETIC_EXAMPLE_LANDMARKS.m3ApexMm]);
+});
+
+test("Unticked Rood & Shehab signs serialize as 'Not marked' in analysis and CSV", () => {
+  const analysis = computeThirdMolarAnalysis({
+    landmarks: makeBaseLandmarks(),
+    toothFdi: "48",
+    roodSignIds: ["darkening_of_root"],
+  });
+  const marked = analysis.roodShehab.signs.find((s) => s.id === "darkening_of_root");
+  const unticked = analysis.roodShehab.signs.filter((s) => s.id !== "darkening_of_root");
+  assert.equal(marked.status, "Present");
+  assert.equal(unticked.length, 6);
+  for (const s of unticked) {
+    assert.equal(s.present, false);
+    assert.equal(s.status, "Not marked");
+  }
+  const csv = buildRiskCsv(analysis);
+  assert.ok(csv.includes("rood_shehab,darkening_of_root,Darkening of root,Present"));
+  assert.ok(csv.includes("rood_shehab,deflection_of_root,Deflection of root,Not marked"));
+  assert.ok(csv.includes("rood_shehab,narrowing_of_canal,Narrowing of canal,Not marked"));
+  assert.ok(!/\babsent\b/i.test(csv));
+});
+
+test("Tooth-side X-coordinate consistency warns when landmarks sit on opposite side of patient midline", () => {
+  const shiftX = (dx) => {
+    const base = makeBaseLandmarks();
+    const out = { canalPointsMm: base.canalPointsMm.map(([x, y, z]) => [x + dx, y, z]) };
+    for (const [k, v] of Object.entries(base)) {
+      if (k !== "canalPointsMm") out[k] = [v[0] + dx, v[1], v[2]];
+    }
+    return out;
+  };
+
+  // Left-side landmarks (x = -20) with FDI #48 (right) -> warning
+  const wrong48 = computeThirdMolarAnalysis({ landmarks: shiftX(-20), toothFdi: "48" });
+  assert.equal(wrong48.warnings.length, 1);
+  assert.match(wrong48.warnings[0], /inverted/i);
+
+  // Right-side landmarks (x = +20) with FDI #38 (left) -> warning
+  const wrong38 = computeThirdMolarAnalysis({ landmarks: shiftX(+20), toothFdi: "38" });
+  assert.equal(wrong38.warnings.length, 1);
+  assert.match(wrong38.warnings[0], /inverted/i);
+
+  // Matching sides -> no warning
+  const right48 = computeThirdMolarAnalysis({ landmarks: shiftX(+20), toothFdi: "48" });
+  assert.deepEqual(right48.warnings, []);
+  const left38 = computeThirdMolarAnalysis({ landmarks: shiftX(-20), toothFdi: "38" });
+  assert.deepEqual(left38.warnings, []);
+});
+
+test("mergeParameters preserves loaded UI values when optional WebMCP fields are omitted or empty", () => {
+  const ui = {
+    toothFdi: "38",
+    canalRadiusMm: "2.2",
+    roodSignIds: ["darkening_of_root"],
+  };
+  const merged = mergeParameters(ui, {
+    toothFdi: undefined,
+    canalRadiusMm: "",
+    roodSignsJson: "",
+    landmarksJson: JSON.stringify({ m3ApexMm: [-20, -6.5, -2.1] }),
+  });
+  assert.equal(merged.toothFdi, "38");
+  assert.equal(merged.canalRadiusMm, "2.2");
+  assert.deepEqual(merged.roodSignIds, ["darkening_of_root"]);
+  assert.equal(merged.roodSignsJson, undefined);
+  assert.ok(merged.landmarksJson);
 });
 
 test("Rejects missing or incomplete landmarks on non-example volumes (never fabricates landmarks)", () => {

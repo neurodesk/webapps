@@ -1,5 +1,10 @@
 // Structured HTML report renderer for `#report` (.nd-viewer-report) in Implant Site Planner.
-import { CBCT_GREY_VALUE_NOTE, CLINICAL_CLEARANCE_NOTE } from "./core/implantPlanner.js";
+import {
+  CBCT_GREY_VALUE_NOTE,
+  CLINICAL_CLEARANCE_NOTE,
+  COORDINATE_FRAME_NOTE,
+  formatClearanceStatusLabel,
+} from "./core/implantPlanner.js";
 
 function formatPoint3(pt) {
   if (!Array.isArray(pt) || pt.length !== 3) return "—";
@@ -9,17 +14,17 @@ function formatPoint3(pt) {
 function formatStatusLabel(status) {
   switch (status) {
     case "adequate":
-      return "Adequate";
+      return "Meets reference";
     case "caution":
-      return "Caution";
+      return "Below reference";
     case "violation":
-      return "Violation";
+      return "Below minimum";
     case "not-marked":
-      return "Hazard not marked";
+      return "Wall point not marked";
     case "narrow":
       return "Narrow ridge";
     case "insufficient":
-      return "Insufficient height";
+      return "Insufficient bone height";
     case "relative-non-hu":
       return "Relative (non-HU)";
     case "planned":
@@ -65,7 +70,7 @@ function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
 export function renderImplantReport(container, run, inputName) {
   const doc = container.ownerDocument;
   const { plan } = run;
-  const { summary, tooth, pose, walls, clearance, greyValues } = plan;
+  const { summary, tooth, pose, ridge, walls, clearance, greyValues } = plan;
 
   const stack = doc.createElement("div");
   stack.className = "nd-report-stack";
@@ -74,28 +79,38 @@ export function renderImplantReport(container, run, inputName) {
   warning.className = "nd-message warning";
   warning.textContent = plan.disclaimer;
 
+  const clrLabel = summary.clearanceLabel || formatClearanceStatusLabel(summary.clearanceStatus);
   const clrSummary =
     summary.clearanceMm !== null
-      ? `3D Clearance ${summary.clearanceMm.toFixed(2)} mm (${formatStatusLabel(summary.clearanceStatus)})`
-      : "3D Clearance: Hazard not marked";
+      ? `3D Wall Clearance ${summary.clearanceMm.toFixed(2)} mm (${clrLabel})`
+      : "3D Wall Clearance: Wall point not marked";
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  lead.textContent = `FDI #${tooth.fdi} (${tooth.name}) · Implant ${pose.diameterMm.toFixed(1)} × ${pose.lengthMm.toFixed(1)} mm (taper ${pose.taperRatio.toFixed(2)}) · Ridge W(1/3/5 mm) ${summary.width1Mm.toFixed(1)} / ${summary.width3Mm.toFixed(1)} / ${summary.width5Mm.toFixed(1)} mm · ${clrSummary}`;
+  lead.textContent = `FDI #${tooth.fdi} (${tooth.name}) · Implant ${pose.diameterMm.toFixed(1)} × ${pose.lengthMm.toFixed(1)} mm (taper ${pose.taperRatio.toFixed(2)}) · Ridge W(1/3/5 mm) ${summary.width1Mm.toFixed(1)} / ${summary.width3Mm.toFixed(1)} / ${summary.width5Mm.toFixed(1)} mm · Height ${summary.ridgeHeightMm.toFixed(1)} mm · ${clrSummary}`;
 
   const safetyBanner = doc.createElement("p");
+  const modeSuffix = clearance?.centerlineMode
+    ? ` (canal centerline mode: −${clearance.hazardRadiusMm.toFixed(1)} mm radius)`
+    : "";
   if (clearance?.status === "violation") {
     safetyBanner.className = "nd-message error";
-    safetyBanner.textContent = `Safety margin violation (< 1.0 mm): 3D clearance is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
+    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
   } else if (clearance?.status === "caution") {
     safetyBanner.className = "nd-message warning";
-    safetyBanner.textContent = `Safety margin caution (1.0–2.0 mm): 3D clearance is ${clearance.clearanceMm.toFixed(2)} mm (< 2.0 mm reference). ${CLINICAL_CLEARANCE_NOTE}`;
+    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm (< 2.0 mm Greenstein & Tarnow 2006 reference). ${CLINICAL_CLEARANCE_NOTE}`;
   } else if (clearance?.status === "adequate") {
     safetyBanner.className = "nd-message success";
-    safetyBanner.textContent = `Safety margin adequate (≥ 2.0 mm): 3D clearance is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
+    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
   } else {
     safetyBanner.className = "nd-message info";
-    safetyBanner.textContent = `No mandibular canal or maxillary sinus hazard landmark marked. ${CLINICAL_CLEARANCE_NOTE}`;
+    safetyBanner.textContent = `No superior canal wall / sinus floor point marked. ${CLINICAL_CLEARANCE_NOTE}`;
+  }
+
+  const heightBanner = ridge?.heightInsufficient ? doc.createElement("p") : null;
+  if (heightBanner) {
+    heightBanner.className = "nd-message error";
+    heightBanner.textContent = `Available bone height along implant axis (${ridge.ridgeHeightMm.toFixed(2)} mm) is less than implant length + subcrestal depth (${ridge.requiredDepthMm.toFixed(2)} mm).`;
   }
 
   const measureRows = plan.measures.map((m) => ({
@@ -107,20 +122,27 @@ export function renderImplantReport(container, run, inputName) {
       formatStatusLabel(m.status),
       m.citation || "",
     ],
-    flag: m.status === "violation" || m.status === "caution" ? m.status : undefined,
+    flag:
+      m.status === "violation" ||
+      m.status === "insufficient" ||
+      m.status === "< 1.0 mm wall clearance / contact"
+        ? "violation"
+        : m.status === "caution" || m.status === "1.0–2.0 mm wall clearance"
+          ? "caution"
+          : undefined,
   }));
 
   const measuresTable = makeTable(
     doc,
-    `Alveolar ridge, wall thickness, and 3D clearance (${inputName})`,
-    ["Measurement", "Group", "Value", "Unit", "Status", "Citation"],
+    `Alveolar ridge, wall thickness, and 3D wall clearance (${inputName})`,
+    ["Measurement", "Group", "Value", "Unit", "Status", "Reference"],
     measureRows,
     { numeric: [2] },
   );
 
   const greyNote = doc.createElement("p");
   greyNote.className = "nd-message info";
-  greyNote.textContent = CBCT_GREY_VALUE_NOTE;
+  greyNote.textContent = `${CBCT_GREY_VALUE_NOTE} ${COORDINATE_FRAME_NOTE}`;
 
   const histRows = greyValues.histogram.map((bin) => ({
     cells: [
@@ -139,19 +161,21 @@ export function renderImplantReport(container, run, inputName) {
   );
 
   const landmarkRows = [
-    { cells: ["Crest Entry", "Alveolar crest point", formatPoint3(pose.crestMm)] },
+    { cells: ["Crest Entry", "Alveolar crest point (scanner RAS mm)", formatPoint3(pose.crestMm)] },
     { cells: ["Implant Platform", `Subcrestal ${pose.subcrestalDepthMm.toFixed(2)} mm`, formatPoint3(pose.platformMm)] },
-    { cells: ["Implant Apex", `Length ${pose.lengthMm.toFixed(1)} mm`, formatPoint3(pose.apexMm)] },
+    { cells: ["Implant Apex", `Length ${pose.lengthMm.toFixed(1)} mm (axis relative to scanner ±Z)`, formatPoint3(pose.apexMm)] },
     {
       cells: [
-        "Canal / Sinus Hazard",
-        clearance ? `Closest on ${clearance.closestRegion}` : "Not placed",
+        "Superior Canal Wall / Sinus Floor",
+        clearance
+          ? `Closest on ${clearance.closestRegion}${clearance.centerlineMode ? ` · centerline radius −${clearance.hazardRadiusMm.toFixed(1)} mm` : ""}`
+          : "Not placed",
         clearance ? formatPoint3(clearance.hazardMm) : "—",
       ],
     },
     {
       cells: [
-        "Residual Walls",
+        "Residual Cortical Walls",
         `Buccal min @ ${walls.minBuccalDepthMm.toFixed(1)} mm · Lingual min @ ${walls.minLingualDepthMm.toFixed(1)} mm`,
         `B ${walls.minBuccalWallMm.toFixed(2)} mm · L ${walls.minLingualWallMm.toFixed(2)} mm`,
       ],
@@ -159,7 +183,7 @@ export function renderImplantReport(container, run, inputName) {
     {
       cells: [
         "Virtual Implant STL",
-        "Watertight binary STL mesh (patient-space mm)",
+        "Outward-wound binary STL mesh in scanner RAS mm",
         `${plan.stl.triangleCount} triangles (${plan.stl.stlBytes.byteLength} bytes)`,
       ],
     },
@@ -167,7 +191,7 @@ export function renderImplantReport(container, run, inputName) {
 
   const landmarksTable = makeTable(
     doc,
-    "3D patient-space coordinates and virtual implant export summary",
+    "3D scanner RAS coordinates (mm) and virtual implant export summary",
     ["Entity", "Detail", "Value (mm)"],
     landmarkRows,
   );
@@ -175,8 +199,18 @@ export function renderImplantReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Citations: Tyndall DA et al. (2012) AAOMR position statement on CBCT in dental implantology, Oral Surg Oral Med Oral Pathol Oral Radiol 113(6):817–826; Benavides E et al. (2012) ICOI consensus report on CBCT in implant dentistry, Implant Dent 21(2):78–86; Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "References: Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943 (>= 2.0 mm inferior alveolar nerve clearance reference); Spray JR, Black CG, Morris HF & Ochi S (2000) Ann Periodontol 5(1):119–128 (doi:10.1902/annals.2000.5.1.119, >= 2.0 mm facial/buccal bone wall reference); Tyndall DA et al. (2012) AAOMR Oral Surg Oral Med Oral Pathol Oral Radiol 113(6):817–826 & Benavides E et al. (2012) ICOI Implant Dent 21(2):78–86 (CBCT cross-sectional imaging & non-calibrated grey-value caveats). Vertical reference axis is scanner ±Z (not an occlusal plane); STL export uses scanner RAS mm. Research and educational tool only; not a medical device, surgical guide, or clinical diagnosis.";
 
-  stack.append(warning, lead, safetyBanner, measuresTable, greyNote, histTable, landmarksTable, notes);
+  stack.append(
+    warning,
+    lead,
+    safetyBanner,
+    ...(heightBanner ? [heightBanner] : []),
+    measuresTable,
+    greyNote,
+    histTable,
+    landmarksTable,
+    notes,
+  );
   container.replaceChildren(stack);
 }

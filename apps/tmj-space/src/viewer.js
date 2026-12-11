@@ -15,11 +15,11 @@ import {
 } from "@neurodesk/dental-core/mprViewer";
 import {
   computeCondylarFrame,
-  computeVolumeBoundsMm,
   extractTmjObliqueSlices,
   obliqueSlicePxToWorld,
   worldToObliqueSlicePx,
 } from "./core/tmjSpace.js";
+import { DEFAULT_LEFT_ANGLE_DEG, DEFAULT_RIGHT_ANGLE_DEG } from "./config.js";
 
 const WINDOW_WIDTH = 2200;
 const WINDOW_CENTER = 400;
@@ -83,13 +83,12 @@ function drawAxialOverlay(ctx, volume, transform, panelRect, {
   sideMode,
   palette,
 }) {
-  const bounds = computeVolumeBoundsMm(volume);
   const drawSide = (side, centerMm, angleDeg) => {
     if (!centerMm) return;
     if (sideMode === "right" && side !== "right") return;
     if (sideMode === "left" && side !== "left") return;
 
-    const frame = computeCondylarFrame(centerMm, angleDeg, side, bounds.midMm[0]);
+    const frame = computeCondylarFrame(centerMm, angleDeg, side);
     const isActive = side === activeSide;
     const axisColor = isActive ? palette.accent : palette.info;
 
@@ -293,9 +292,9 @@ export function createTmjViewer(canvas, callbacks = {}) {
     sideMode: "bilateral",
     activeSide: "right",
     rightCenterMm: null,
-    rightAngleDeg: -20,
+    rightAngleDeg: DEFAULT_RIGHT_ANGLE_DEG,
     leftCenterMm: null,
-    leftAngleDeg: 20,
+    leftAngleDeg: DEFAULT_LEFT_ANGLE_DEG,
     analysis: null,
     invert: false,
     zoom: 1,
@@ -306,7 +305,21 @@ export function createTmjViewer(canvas, callbacks = {}) {
   let panels = [];
   let handles = [];
   let dragMode = null; // null | { kind: 'axial' } | { kind: 'pan', startX, startY, ox, oy } | { kind: 'handle', handle }
+  let activePointerId = null;
   let dpr = 1;
+
+  function cancelDrag() {
+    if (!dragMode) return;
+    if (activePointerId !== null) {
+      try {
+        canvas.releasePointerCapture?.(activePointerId);
+      } catch {
+        // Ignore if pointer capture is no longer active.
+      }
+      activePointerId = null;
+    }
+    dragMode = null;
+  }
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
@@ -517,11 +530,15 @@ export function createTmjViewer(canvas, callbacks = {}) {
   }
 
   function onPointerDown(event) {
-    if (!state.volume || callbacks.isBusy?.()) return;
+    if (!state.volume || callbacks.isBusy?.()) {
+      cancelDrag();
+      return;
+    }
     const [cx, cy] = eventPoint(event);
 
     if (event.button === 1 || event.altKey) {
       dragMode = { kind: "pan", startX: cx, startY: cy, ox: state.panX, oy: state.panY };
+      activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       return;
     }
@@ -530,6 +547,7 @@ export function createTmjViewer(canvas, callbacks = {}) {
     const handle = hitHandle(cx, cy);
     if (handle) {
       dragMode = { kind: "handle", handle };
+      activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       return;
     }
@@ -537,6 +555,7 @@ export function createTmjViewer(canvas, callbacks = {}) {
     const panel = hitPanel(cx, cy);
     if (panel?.id === "axial") {
       dragMode = { kind: "axial", panel };
+      activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       emitAxialPlacement(panel, cx, cy);
     }
@@ -544,6 +563,10 @@ export function createTmjViewer(canvas, callbacks = {}) {
 
   function onPointerMove(event) {
     if (!state.volume) return;
+    if (callbacks.isBusy?.()) {
+      cancelDrag();
+      return;
+    }
     const [cx, cy] = eventPoint(event);
 
     if (dragMode) {
@@ -584,7 +607,12 @@ export function createTmjViewer(canvas, callbacks = {}) {
 
   function onPointerUp(event) {
     if (!dragMode) return;
-    canvas.releasePointerCapture?.(event.pointerId);
+    try {
+      canvas.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore if capture was already released.
+    }
+    activePointerId = null;
     dragMode = null;
   }
 
@@ -611,6 +639,10 @@ export function createTmjViewer(canvas, callbacks = {}) {
       state = { ...state, ...patch };
       render();
     },
+    setBusy(busy) {
+      if (busy) cancelDrag();
+    },
+    cancelDrag,
     zoomIn() {
       state.zoom = Math.min(4.0, state.zoom * 1.2);
       render();
@@ -703,9 +735,9 @@ export function renderSnapshotPngBytes(volume, analysis, { inputName = "", inver
   });
   drawAxialOverlay(ctx, volume, axialTransform, axialRect, {
     rightCenterMm: analysis.right?.centerMm ?? null,
-    rightAngleDeg: analysis.right?.horizontalAngleDeg ?? -20,
+    rightAngleDeg: analysis.right?.horizontalAngleDeg ?? DEFAULT_RIGHT_ANGLE_DEG,
     leftCenterMm: analysis.left?.centerMm ?? null,
-    leftAngleDeg: analysis.left?.horizontalAngleDeg ?? 20,
+    leftAngleDeg: analysis.left?.horizontalAngleDeg ?? DEFAULT_LEFT_ANGLE_DEG,
     activeSide: analysis.right ? "right" : "left",
     sideMode: analysis.sideMode,
     palette,

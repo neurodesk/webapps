@@ -29,7 +29,7 @@ async function downloadRow(page, label) {
   };
 }
 
-test("pinned CBCT mandible example evaluates 10 mm adequate plan, downloads verified STL/PNG/CSV/JSON, and flags 14 mm violation", async ({ page }) => {
+test("pinned CBCT mandible example evaluates 8 mm wall-clearance plan, downloads verified STL/PNG/CSV/JSON, and flags 10 mm violation", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
@@ -39,13 +39,14 @@ test("pinned CBCT mandible example evaluates 10 mm adequate plan, downloads veri
     timeout: 60000,
   });
   await expect(page.locator("#fileInfo")).toContainText("Reference #46 landmarks loaded");
+  await expect(page.locator("#lengthMm")).toHaveValue("8");
   await expect(page.locator("#runButton")).toBeEnabled();
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Plan ready · FDI #46 /, {
     timeout: 60000,
   });
-  await expect(page.locator("#statusText")).toContainText("adequate");
+  await expect(page.locator("#statusText")).toContainText(">= 2.0 mm wall clearance");
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
 
@@ -60,8 +61,10 @@ test("pinned CBCT mandible example evaluates 10 mm adequate plan, downloads veri
   expect(reportText).toContain("Alveolar Ridge Width (3 mm apical to crest)");
   expect(reportText).toContain("Alveolar Ridge Width (5 mm apical to crest)");
   expect(reportText).toContain("Minimum Buccal Residual Bone Wall");
-  expect(reportText).toContain("3D Clearance to Mandibular Canal / Sinus Hazard");
-  expect(reportText).toContain("Safety margin adequate");
+  expect(reportText).toContain("3D Clearance to Superior Canal Wall / Sinus Floor");
+  expect(reportText).toContain(">= 2.0 mm wall clearance");
+  expect(reportText).not.toContain("Safety margin adequate");
+  expect(reportText).toContain("Spray");
   expect(reportText).toContain("not calibrated Hounsfield Units");
   expect(reportText).toContain(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
@@ -88,7 +91,7 @@ test("pinned CBCT mandible example evaluates 10 mm adequate plan, downloads veri
   expect(csv.text).toContain("ridge_width_3mm,");
   expect(csv.text).toContain("ridge_width_5mm,");
   expect(csv.text).toContain("hazard_clearance_3d,");
-  expect(csv.text).toContain(",adequate,");
+  expect(csv.text).toContain(">= 2.0 mm wall clearance");
 
   const jsonFile = await downloadRow(page, "Implant plan & provenance");
   expect(jsonFile.name).toBe("implant-plan.json");
@@ -96,24 +99,28 @@ test("pinned CBCT mandible example evaluates 10 mm adequate plan, downloads veri
   expect(planDoc.app).toBe("implant-planner");
   expect(planDoc.results.summary.clearanceMm).toBeGreaterThan(2.0);
   expect(planDoc.results.summary.clearanceStatus).toBe("adequate");
+  expect(planDoc.results.summary.clearanceLabel).toBe(">= 2.0 mm wall clearance");
   expect(planDoc.results.summary.width3Mm).toBeGreaterThan(6.0);
   expect(planDoc.results.summary.width3Mm).toBeLessThan(9.0);
+  expect(planDoc.results.summary.ridgeHeightMm).toBeLessThan(13.0);
   expect(planDoc.results.greyValues.calibratedHu).toBe(false);
 
-  // Change implant length to 14 mm -> stale output clears -> re-evaluate -> violation (< 2.0 mm)
-  await page.locator("#lengthMm").fill("14");
+  // Change implant length to 10 mm -> stale output clears -> re-evaluate -> < 1.0 mm violation
+  await page.locator("#lengthMm").fill("10");
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("violation", { timeout: 60000 });
+  await expect(page.locator("#statusText")).toContainText("< 1.0 mm wall clearance / contact", {
+    timeout: 60000,
+  });
 
   const jsonAfter = await downloadRow(page, "Implant plan & provenance");
   const planAfter = JSON.parse(jsonAfter.text);
-  expect(planAfter.results.summary.clearanceMm).toBeLessThan(2.0);
+  expect(planAfter.results.summary.clearanceMm).toBeLessThan(1.0);
   expect(planAfter.results.summary.clearanceStatus).toBe("violation");
   expect(planAfter.results.summary.safetyMarginMet).toBe(false);
 });
 
-test("neurodeskAutomation runs plan with explicit crestMmJson and hazardMmJson and downloads verified artifacts", async ({ page }) => {
+test("neurodeskAutomation runs plan with explicit crestMmJson, canal centerline + hazardRadiusMm, and downloads verified artifacts", async ({ page }) => {
   const built = await generateMandibleCbctPhantom();
   const buf = Buffer.from(built.niiGz);
   await page.goto("./");
@@ -134,9 +141,10 @@ test("neurodeskAutomation runs plan with explicit crestMmJson and hazardMmJson a
         parameters: {
           toothFdi: "46",
           diameterMm: 4.1,
-          lengthMm: 10.0,
+          lengthMm: 8.0,
           buccolingualTiltDeg: 0,
           mesiodistalTiltDeg: 0,
+          hazardRadiusMm: 1.6,
           crestMmJson,
           hazardMmJson,
         },
@@ -165,6 +173,7 @@ test("neurodeskAutomation runs plan with explicit crestMmJson and hazardMmJson a
   ]);
   expect(report.provenance.results.summary.clearanceStatus).toBe("adequate");
   expect(report.provenance.results.summary.clearanceMm).toBeGreaterThan(2.0);
+  expect(report.provenance.results.clearance.centerlineMode).toBe(true);
 
   const dlPromise = page.waitForEvent("download");
   await page.evaluate(() =>
@@ -174,7 +183,7 @@ test("neurodeskAutomation runs plan with explicit crestMmJson and hazardMmJson a
   expect(sha256(dlBytes)).toBe(report.artifacts.stl.sha256);
 });
 
-test("interactive click placement of Crest Entry and Hazard Point on a non-example CBCT evaluates cleanly", async ({ page }) => {
+test("interactive click placement of Crest Entry and Superior Canal Wall / Sinus Floor on a non-example CBCT evaluates cleanly", async ({ page }) => {
   const built = await generateMandibleCbctPhantom();
   const buf = Buffer.from(built.niiGz);
   await page.goto("./");
@@ -193,10 +202,10 @@ test("interactive click placement of Crest Entry and Hazard Point on a non-examp
   await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.42);
   await expect(page.locator("#statusText")).toContainText("Crest entry placed at");
 
-  // Switch to Hazard click mode and click Cross-Section panel (right half of canvas)
+  // Switch to Superior Canal Wall / Sinus Floor mode and click Cross-Section panel (right half of canvas)
   await page.locator("#clickMode").selectOption("hazard");
   await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.68);
-  await expect(page.locator("#statusText")).toContainText("Canal/sinus hazard placed at");
+  await expect(page.locator("#statusText")).toContainText("Superior canal wall / sinus floor placed at");
 
   // Evaluate plan and verify 4 output artifacts
   await page.locator("#runButton").click();

@@ -30,8 +30,8 @@ export function buildRiskCsv(analysis) {
       "rood_shehab",
       sign.id,
       sign.label,
-      sign.present ? "present" : "absent",
-      "boolean",
+      sign.status || (sign.present ? "Present" : "Not marked"),
+      "finding",
       sign.category,
       "Rood & Shehab (1990)",
     ]);
@@ -127,7 +127,7 @@ export function buildOutputFiles(
       roodShehab: analysis.roodShehab,
       measures: analysis.measures,
     },
-    warnings: [],
+    warnings: analysis.warnings || [],
   });
 
   const annotatedFile = new File(
@@ -153,11 +153,11 @@ export function buildOutputFiles(
         file: annotatedFile,
       },
       metrics: {
-        description: "Third molar risk table (CSV)",
+        description: "Third molar assessment metrics (CSV)",
         file: metricsFile,
       },
       provenance: {
-        description: "Structured risk & provenance (JSON)",
+        description: "Structured assessment & provenance (JSON)",
         file: reportFile,
       },
     },

@@ -16,10 +16,17 @@ export const PINNED_EXAMPLE = Object.freeze({
   sha256: "13123d71666c2075292bca6a0a04a68b8fa8a145dd1dff0a465da5acc9e8a1b2",
   bytes: 581337,
   rightCenterMm: Object.freeze([34, 0, -1.5]),
+  // Synthetic phantom geometry uses -20° (right) / +20° (left) horizontal rotation.
   rightAngleDeg: -20,
   leftCenterMm: Object.freeze([-34, 0, -1.5]),
   leftAngleDeg: 20,
 });
+
+// Anatomical posteromedial condylar convergence defaults for ordinary CBCT scans in RAS:
+// +X = right, +Y = anterior -> right medial (-X) tilts posteriorly (-Y) at +20°,
+// left medial (+X) tilts posteriorly (-Y) at -20°.
+export const DEFAULT_RIGHT_ANGLE_DEG = 20;
+export const DEFAULT_LEFT_ANGLE_DEG = -20;
 
 export const VALID_SIDES = Object.freeze(["bilateral", "right", "left"]);
 
@@ -30,10 +37,10 @@ export const MIN_ANGLE_DEG = -60;
 export const MAX_ANGLE_DEG = 60;
 
 export const IKEDA_NORM_CAVEAT =
-  "Ikeda & Kawamura (2009, 2011) values are adolescent/young-adult CBCT optimal-position reference values, not diagnostic cutoffs.";
+  "Automated condyle-center refinement and superior-fossa-zenith (SF) ray/tangent measurements are a CBCT approximation of the Ikeda & Kawamura (2009) and Ikeda, Kawamura & Ikeda (2011) manual tangent methodology. Reference values are adolescent/young-adult CBCT optimal-position reference values, not diagnostic cutoffs.";
 
 export const PULLINGER_BAND_NOTE =
-  "Pullinger & Hollender (1986) reference bands: −12% to +12% concentric, > +12% anterior position, < −12% posterior position (reference bands only, not a clinical diagnosis).";
+  "Pullinger & Hollender (1986) reference bands: −12% to +12% concentric, > +12% anterior position, < −12% posterior position (reference bands only, not a clinical diagnosis). Note that Ikeda & Kawamura (2009) optimal-position means (AJS 1.3 mm / PJS 2.1 mm) correspond to Pullinger +23.5%, which falls outside Pullinger's ±12% concentricity band because the two frameworks use different reference cohorts and definitions.";
 
 export const IKEDA_NORMS = Object.freeze({
   ajs: Object.freeze({
@@ -75,10 +82,10 @@ export const IKEDA_NORMS = Object.freeze({
     label: "Medial Joint Space (MJS)",
     plane: "Oblique Coronal",
     angleDeg: 45,
-    angleNote: "45° medial to central superior pole",
+    angleNote: "45° / SF tangent medial to central superior pole",
     meanMm: 2.4,
     sdMm: 0.5,
-    citation: "Ikeda & Kawamura (2011)",
+    citation: "Ikeda, Kawamura & Ikeda (2011)",
   }),
   cjs: Object.freeze({
     id: "cjs",
@@ -86,10 +93,10 @@ export const IKEDA_NORMS = Object.freeze({
     label: "Central Joint Space (CJS)",
     plane: "Oblique Coronal",
     angleDeg: 90,
-    angleNote: "90° central superior pole",
+    angleNote: "90° central superior zenith (SF)",
     meanMm: 2.7,
     sdMm: 0.5,
-    citation: "Ikeda & Kawamura (2011)",
+    citation: "Ikeda, Kawamura & Ikeda (2011)",
   }),
   ljs: Object.freeze({
     id: "ljs",
@@ -97,10 +104,10 @@ export const IKEDA_NORMS = Object.freeze({
     label: "Lateral Joint Space (LJS)",
     plane: "Oblique Coronal",
     angleDeg: 45,
-    angleNote: "45° lateral to central superior pole",
+    angleNote: "45° / SF tangent lateral to central superior pole",
     meanMm: 1.8,
     sdMm: 0.4,
-    citation: "Ikeda & Kawamura (2011)",
+    citation: "Ikeda, Kawamura & Ikeda (2011)",
   }),
 });
 
@@ -115,9 +122,8 @@ export class SettingsError extends Error {
 }
 
 export function matchesPinnedExample(filename, sha256) {
-  const baseName = String(filename || "").replace(/^.*[/\\]/, "");
   return (
-    baseName === PINNED_EXAMPLE.filename &&
+    String(filename || "").toLowerCase() === PINNED_EXAMPLE.filename &&
     typeof sha256 === "string" &&
     sha256.toLowerCase() === PINNED_EXAMPLE.sha256
   );
@@ -210,11 +216,11 @@ export function readSettings(raw = {}) {
   const fallbackRightAngle =
     side === "right" && raw.horizontalAngleDeg !== undefined
       ? Number(raw.horizontalAngleDeg)
-      : -20;
+      : DEFAULT_RIGHT_ANGLE_DEG;
   const fallbackLeftAngle =
     side === "left" && raw.horizontalAngleDeg !== undefined
       ? Number(raw.horizontalAngleDeg)
-      : 20;
+      : DEFAULT_LEFT_ANGLE_DEG;
 
   const rightAngleDeg = parseAngleDeg(raw.rightAngleDeg, fallbackRightAngle, "horizontalAngleDeg");
   const leftAngleDeg = parseAngleDeg(raw.leftAngleDeg, fallbackLeftAngle, "horizontalAngleDeg");

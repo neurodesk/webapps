@@ -93,10 +93,10 @@ export function computeSliceTransform(canvasW, canvasH, sliceW, sliceH, {
     scaleX: drawW / sliceW,
     scaleY: drawH / sliceH,
     toCanvas(col, row) {
-      return [ox + col * (drawW / sliceW), oy + row * (drawH / sliceH)];
+      return [ox + (col + 0.5) * (drawW / sliceW), oy + (row + 0.5) * (drawH / sliceH)];
     },
     toSlice(cx, cy) {
-      return [(cx - ox) / (drawW / sliceW), (cy - oy) / (drawH / sliceH)];
+      return [(cx - ox) / (drawW / sliceW) - 0.5, (cy - oy) / (drawH / sliceH) - 0.5];
     },
   };
 }
@@ -204,10 +204,10 @@ export function drawSliceInPanel(ctx, slice, panelRect, {
   return {
     ...transform,
     toCanvas(col, row) {
-      return [x + transform.ox + col * transform.scaleX, y + transform.oy + row * transform.scaleY];
+      return [x + transform.ox + (col + 0.5) * transform.scaleX, y + transform.oy + (row + 0.5) * transform.scaleY];
     },
     toSlice(cx, cy) {
-      return [(cx - x - transform.ox) / transform.scaleX, (cy - y - transform.oy) / transform.scaleY];
+      return [(cx - x - transform.ox) / transform.scaleX - 0.5, (cy - y - transform.oy) / transform.scaleY - 0.5];
     },
   };
 }

@@ -14,6 +14,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { assertNiftiFileSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
@@ -28,7 +29,9 @@ import {
   cloneLandmarks,
   createEmptyLandmarks,
   isPinnedSyntheticExample,
+  mergeParameters,
   readSettings,
+  resolveLandmarksForToothFdi,
 } from "./config.js";
 import { createThirdMolarViewer, renderAnnotatedSnapshotPng } from "./viewer.js";
 import { renderRiskReport } from "./display.js";
@@ -43,7 +46,7 @@ const workspace = mountImagingWorkspace({
   viewer: "#viewer",
   status: "#status",
   title: APP.title,
-  subtitle: "CBCT impaction & mandibular canal risk",
+  subtitle: "CBCT impaction & mandibular canal proximity",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
@@ -95,12 +98,14 @@ activeLandmarkSelect.append(canalOpt);
 activeLandmarkSelect.value = POINT_LANDMARK_IDS[0];
 
 // Application state
-let input = null; // { file, volume, sha256, isPinnedExample }
+let input = null; // { file, sourceFiles, volume, sha256, isPinnedExample }
 let landmarks = createEmptyLandmarks();
+let fromPinnedPreset = false;
 let activeLandmarkId = POINT_LANDMARK_IDS[0];
 let run = null; // frozen snapshot of completed analysis + oblique slices + output files
 let loading = null;
 let running = null;
+let loadSeq = 0;
 let activeView = "mpr";
 let workerMessageId = 0;
 
@@ -127,7 +132,7 @@ function syncCommittedFiles(cancelPending = false) {
     new CustomEvent("nd-files", {
       bubbles: true,
       detail: {
-        files: input ? [input.file] : [],
+        files: input ? input.sourceFiles : [],
         ...(cancelPending ? { cancelPending: true } : {}),
       },
     }),
@@ -221,7 +226,7 @@ function setView(viewId) {
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   if ((detail.value === "oblique" || detail.value === "report") && !run) {
-    status("Run Analyze Third Molar to view oblique slices and risk report");
+    status("Run Analyze Third Molar to view oblique slices and assessment report");
     toolbar.setActive(activeView);
     return;
   }
@@ -255,15 +260,19 @@ function applyFormSettings(settings) {
   if (settings.roodSignOverrides !== null) {
     setSelectedRoodSignIds(settings.roodSignOverrides);
   }
-  if (settings.landmarkOverrides) {
-    for (const id of POINT_LANDMARK_IDS) {
-      if (Object.prototype.hasOwnProperty.call(settings.landmarkOverrides, id)) {
-        landmarks[id] = settings.landmarkOverrides[id];
-      }
-    }
-    if (Object.prototype.hasOwnProperty.call(settings.landmarkOverrides, "canalPointsMm")) {
-      landmarks.canalPointsMm = settings.landmarkOverrides.canalPointsMm;
-    }
+  const resolved = resolveLandmarksForToothFdi({
+    landmarks,
+    toothFdi: settings.toothFdi,
+    fromPinnedPreset,
+    landmarkOverrides: settings.landmarkOverrides,
+  });
+  landmarks = resolved.landmarks;
+  fromPinnedPreset = resolved.fromPinnedPreset;
+  if (resolved.clearedPinnedPreset) {
+    activeLandmarkId = POINT_LANDMARK_IDS[0];
+    activeLandmarkSelect.value = POINT_LANDMARK_IDS[0];
+  }
+  if (resolved.clearedPinnedPreset || settings.landmarkOverrides) {
     updateLandmarkSummary();
   }
 }
@@ -398,13 +407,23 @@ function configureSliceSliders(volume, centerWorldMm = null) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CBCT NIfTI loading (assertNiftiFileSize BEFORE file.arrayBuffer(), decode in worker)
+// CBCT NIfTI & DICOM loading (readImageFiles, assertNiftiFileSize BEFORE arrayBuffer(), decode in worker)
 
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading CBCT NIfTI volume…", restoreOnError = true } = {},
+  {
+    message = "Reading CBCT volume…",
+    restoreOnError = true,
+    replaceInFlight = false,
+    preserveUiParameters = false,
+  } = {},
 ) {
+  if (loading && replaceInFlight) {
+    const prev = loading;
+    loading = null;
+    prev.abort(new DOMException("Superseded", "AbortError"));
+  }
   let operation;
   try {
     operation = beginOperation(message, signal);
@@ -415,25 +434,40 @@ async function loadFiles(
     }
     throw error;
   }
+  const token = ++loadSeq;
   loading = operation.controller;
   updateControls();
   progress.setCancellable(true);
   const current = operation.controller.signal;
-  try {
-    const files =
-      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+  const assertCurrentLoad = () => {
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one CBCT NIfTI file (.nii or .nii.gz); got ${files.length} files.`);
+    if (token !== loadSeq) {
+      throw new DOMException("Superseded", "AbortError");
     }
-    const [file] = files;
+  };
+  try {
+    const rawFiles =
+      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    assertCurrentLoad();
+    const chosen = Array.from(rawFiles || []);
+    if (!chosen.length) {
+      throw new Error("Choose one CBCT NIfTI file (.nii or .nii.gz) or one DICOM series.");
+    }
+    const images = await readImageFiles(chosen, { signal: current });
+    assertCurrentLoad();
+    if (images.length !== 1) {
+      throw new Error(
+        `Choose one CBCT NIfTI file or one DICOM series; got ${images.length} volumes.`,
+      );
+    }
+    const [file] = images;
     // Enforce byte budget BEFORE reading the file into memory.
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
-    current.throwIfAborted();
+    assertCurrentLoad();
     const bytes = new Uint8Array(buffer);
     const digest = await sha256Hex(bytes);
-    current.throwIfAborted();
+    assertCurrentLoad();
 
     const volume = await runWorkerCommand(
       { type: "decode", bytes },
@@ -441,25 +475,32 @@ async function loadFiles(
       {
         signal: current,
         onProgress: (value, msg) => {
+          if (token !== loadSeq) return;
           progress.setProgress(value * 0.9, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
-    current.throwIfAborted();
+    assertCurrentLoad();
 
     const pinned = isPinnedSyntheticExample(file.name, digest);
-    input = { file, volume, sha256: digest, isPinnedExample: pinned };
+    input = { file, sourceFiles: chosen, volume, sha256: digest, isPinnedExample: pinned };
 
     // Auto-apply reference landmarks ONLY when BOTH filename and SHA-256 match the pinned phantom.
     if (pinned) {
       landmarks = cloneLandmarks(SYNTHETIC_EXAMPLE_LANDMARKS);
-      $("toothFdi").value = "48";
-      $("canalRadiusMm").value = "1.5";
+      fromPinnedPreset = true;
+      if (!preserveUiParameters) {
+        $("toothFdi").value = "48";
+        $("canalRadiusMm").value = "1.5";
+      }
     } else {
       landmarks = createEmptyLandmarks();
+      fromPinnedPreset = false;
     }
-    setSelectedRoodSignIds([]);
+    if (!preserveUiParameters) {
+      setSelectedRoodSignIds([]);
+    }
     activeLandmarkId = POINT_LANDMARK_IDS[0];
     activeLandmarkSelect.value = POINT_LANDMARK_IDS[0];
     updateLandmarkSummary();
@@ -494,15 +535,18 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    if (token === loadSeq) {
+      progress.stopTimer(true);
+      progress.setProgress(0);
+      if (restoreOnError) syncCommittedFiles(true);
+    }
     throw error;
   } finally {
+    operation.release();
     if (loading === operation.controller) {
       loading = null;
+      finishOperation(operation);
     }
-    finishOperation(operation);
   }
 }
 
@@ -510,7 +554,7 @@ async function loadFiles(
 // Worker-backed third molar analysis + frozen snapshot exports
 
 async function computeAnalysis(signal, rawSettings = formValues()) {
-  if (!input) throw new Error("Load a CBCT NIfTI volume before running analysis.");
+  if (!input) throw new Error("Load a CBCT volume before running analysis.");
   const settings = readSettings(rawSettings);
   applyFormSettings(settings);
 
@@ -588,6 +632,9 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
       `Analysis complete · FDI #${analysis.toothFdi} · Winter ${analysis.winter.angleDeg >= 0 ? "+" : ""}${analysis.winter.angleDeg.toFixed(1)}° (${analysis.winter.classification})` +
       ` · P&G ${analysis.pellGregory.code} · Wall clearance ${analysis.canal.wallClearanceMm.toFixed(2)} mm`;
     log.log(done, "info", "analysis");
+    for (const warningMsg of analysis.warnings || []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Computed 3D metrics & 3 oblique reslices in ${seconds.toFixed(2)} s (canal=${analysis.canal.canalPosition}, rood=${analysis.roodShehab.positiveCount}/7)`,
       "info",
@@ -618,10 +665,16 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
 // UI event wiring, examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
+  if (!running) {
     exampleControl.cancel();
   }
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
+  return loadFiles(files, undefined, {
+    restoreOnError: true,
+    replaceInFlight: true,
+  }).catch((error) => {
+    if (error?.name === "AbortError" && error?.message === "Superseded") return;
+    reportError(error);
+  });
 }
 
 $("cancelButton").onclick = () => {
@@ -637,7 +690,26 @@ $("imageInput").addEventListener("change", (event) => {
 });
 
 $("toothFdi").addEventListener("change", () => {
+  const resolved = resolveLandmarksForToothFdi({
+    landmarks,
+    toothFdi: $("toothFdi").value,
+    fromPinnedPreset,
+  });
+  landmarks = resolved.landmarks;
+  fromPinnedPreset = resolved.fromPinnedPreset;
   clearStaleRun();
+  if (resolved.clearedPinnedPreset) {
+    activeLandmarkId = POINT_LANDMARK_IDS[0];
+    activeLandmarkSelect.value = POINT_LANDMARK_IDS[0];
+    updateLandmarkSummary();
+    updateControls();
+    viewer.render();
+    status(
+      `Switched to FDI #${$("toothFdi").value} — cleared reference #48 landmarks; place landmarks for #${$("toothFdi").value}`,
+      false,
+      "analysis",
+    );
+  }
 });
 
 $("canalRadiusMm").addEventListener("input", () => clearStaleRun());
@@ -667,6 +739,7 @@ $("undoCanalBtn").addEventListener("click", () => {
 $("clearLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
   landmarks = createEmptyLandmarks();
+  fromPinnedPreset = false;
   activeLandmarkId = POINT_LANDMARK_IDS[0];
   activeLandmarkSelect.value = POINT_LANDMARK_IDS[0];
   clearStaleRun();
@@ -717,6 +790,7 @@ const exampleControl = createExampleSelector({
       {
         message: `Loading ${example.label}…`,
         restoreOnError: true,
+        replaceInFlight: true,
       },
     );
     assertCurrent();
@@ -730,10 +804,14 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
-    analyze: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
-      const merged = readSettings({ ...formValues(), ...parameters });
+    analyze: async ({ inputs, parameters = {}, signal }) => {
+      const priorForm = formValues();
+      await loadFiles(Promise.resolve(inputs.image), signal, {
+        preserveUiParameters: true,
+      });
+      const merged = readSettings(mergeParameters(priorForm, parameters));
       applyFormSettings(merged);
       viewer.render();
       return computeAnalysis(signal, merged);

@@ -38,7 +38,7 @@ export async function verifyOffline(page, { download }) {
 
   const row = (label) => `#resultList .nd-volume-toggle:has-text("${label}") .nd-download-btn`;
 
-  const pngFile = await download(row("Annotated multi-panel PNG"));
+  const pngFile = await download(row("Annotated M3/IAN 3-panel view"));
   assert.equal(pngFile.filename, "third-molar-risk.png");
   const img = decode(new Uint8Array(pngFile.bytes));
   assert.ok(img.width >= 600 && img.height >= 400);

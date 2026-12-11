@@ -98,13 +98,17 @@ test("real pinned example traces right mandibular canal, inspects metrics, and d
 
   const csv = await downloadRow(page, "Centerline & diameter profile");
   expect(csv.name).toBe("mandibular-canal.csv");
-  expect(csv.text).toMatch(/^station,side,arc_mm,x_mm,y_mm,z_mm,diameter_mm,/);
+  expect(csv.text).toMatch(
+    /^station,side,arc_mm,x_mm,y_mm,z_mm,diameter_mm,radius_mm,lumen_grey_value,wall_rays,quality\n/,
+  );
   expect(csv.text.trim().split("\n").length).toBeGreaterThanOrEqual(25);
 
   const jsonFile = await downloadRow(page, "Canal morphometry report");
   expect(jsonFile.name).toBe("mandibular-canal.json");
   const rec = JSON.parse(jsonFile.text);
   expect(rec.app).toBe("canal-tracer");
+  expect(rec.coordinateSystem).toBe("scanner-RAS-mm");
+  expect(rec.intensityScale).toBe("relative-cbct-grey-value");
   expect(rec.input.verifiedSyntheticPhantom).toBe(true);
   expect(rec.summary.lengthMm).toBeGreaterThanOrEqual(29);
   expect(rec.summary.lengthMm).toBeLessThanOrEqual(50);
@@ -221,4 +225,38 @@ test("neurodeskAutomation rejects arbitrary CBCT without explicit seeds and succ
       { timeout: 60000 },
     )
     .toBe("succeeded");
+});
+
+test("neurodeskAutomation preserves loaded UI settings when optional parameters are omitted", async ({ page }) => {
+  const sample = await syntheticMandibleNifti();
+  await page.goto("./");
+
+  // Set non-default UI settings before invoking WebMCP with omitted parameters.
+  await page.locator("#side").selectOption("left");
+  await page.locator("#advancedSettings > summary").click();
+  await page.locator("#targetIntensity").fill("-150");
+
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: sample.name,
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    await globalThis.neurodeskAutomation.dispatch("start", { parameters: {} });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
+    )
+    .toBe("succeeded");
+
+  const snapshot = await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch("snapshot"),
+  );
+  expect(snapshot.report.provenance.summary.side).toBe("left");
+  expect(snapshot.report.provenance.parameters.targetGreyValue).toBe(-150);
 });

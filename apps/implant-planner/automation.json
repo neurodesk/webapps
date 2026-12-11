@@ -7,18 +7,18 @@
   "operations": {
     "plan": {
       "title": "Evaluate implant plan",
-      "description": "Compute alveolar ridge width and height, buccal and lingual residual bone wall thickness, exact 3D Euclidean clearance to a marked mandibular canal or sinus hazard landmark, relative CBCT grey-value statistics, annotated PNG, and virtual implant binary STL.",
+      "description": "Compute alveolar ridge width and available bone height, buccal and lingual residual bone wall thickness, exact 3D Euclidean clearance to a marked Superior Canal Wall / Sinus Floor landmark, relative CBCT grey-value statistics, annotated PNG, and outward-wound virtual implant binary STL in scanner RAS mm.",
       "mode": "batch",
       "inputs": {
         "image": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
-          "minimum": 1,
-          "maximum": 1
+          "description": "One 3D CBCT volume, as NIfTI (.nii or .nii.gz) or a DICOM series.",
+          "minimum": 1
         }
       },
       "parameters": {
@@ -44,7 +44,7 @@
           "type": "number",
           "minimum": 6.0,
           "maximum": 16.0,
-          "default": 10.0,
+          "default": 8.0,
           "description": "Virtual implant length in millimetres (6.0–16.0 mm)."
         },
         "taperRatio": {
@@ -59,14 +59,14 @@
           "minimum": -25,
           "maximum": 25,
           "default": 0,
-          "description": "Buccolingual apical angulation in degrees (-25° lingual to +25° buccal)."
+          "description": "Buccolingual apical angulation relative to scanner ±Z in degrees (-25° lingual to +25° buccal)."
         },
         "mesiodistalTiltDeg": {
           "type": "number",
           "minimum": -25,
           "maximum": 25,
           "default": 0,
-          "description": "Mesiodistal apical angulation in degrees (-25° distal to +25° mesial)."
+          "description": "Mesiodistal apical angulation relative to scanner ±Z in degrees (-25° distal to +25° mesial)."
         },
         "subcrestalDepthMm": {
           "type": "number",
@@ -80,15 +80,22 @@
           "minimum": -200,
           "maximum": 2000,
           "default": 250,
-          "description": "CBCT relative grey-value threshold for alveolar bone boundary detection."
+          "description": "CBCT relative grey-value threshold for outer alveolar cortical border detection."
+        },
+        "hazardRadiusMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4.0,
+          "default": 0,
+          "description": "Radius in millimetres subtracted from the 3D distance to hazardMmJson (0 when marking the superior canal wall or sinus floor directly; e.g. 1.6 mm when marking the mandibular canal centerline)."
         },
         "crestMmJson": {
           "type": "string",
-          "description": "Optional JSON 3-element array [x, y, z] in patient-space mm for the alveolar crest entry point (required for non-example CBCT volumes)."
+          "description": "Optional JSON 3-element array [x, y, z] in scanner RAS mm for the alveolar crest entry point (required for non-example CBCT volumes or non-#46 teeth)."
         },
         "hazardMmJson": {
           "type": "string",
-          "description": "Optional JSON 3-element array [x, y, z] in patient-space mm for the mandibular canal or maxillary sinus floor hazard landmark."
+          "description": "Optional JSON 3-element array [x, y, z] in scanner RAS mm for the Superior Canal Wall / Sinus Floor landmark (or mandibular canal centerline when hazardRadiusMm > 0)."
         }
       },
       "artifacts": {

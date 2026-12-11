@@ -14,7 +14,8 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import { MAX_NIFTI_FILE_BYTES, assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -24,6 +25,7 @@ import {
   isVerifiedMandiblePhantom,
   readSettings,
   referenceSeedsForSide,
+  resolveSeedsForSide,
 } from "./config.js";
 import { createMprCanvasViewer, renderMprSnapshotPng } from "./mprCanvas.js";
 import { renderCanalReport } from "./display.js";
@@ -75,11 +77,13 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 // Application state
-let input = null; // { file, volume, isVerifiedPhantom, sha256 }
+let input = null; // { file, sourceFiles, volume, isVerifiedPhantom, sha256 }
 let seeds = { startMm: null, endMm: null, rootApexMm: null };
+let activeSide = $("side").value;
 let run = null;
 let loading = null;
 let running = null;
+let loadSeq = 0;
 let activeView = "mpr";
 let workerMessageId = 0;
 
@@ -105,7 +109,7 @@ function syncCommittedFiles(cancelPending = false) {
     new CustomEvent("nd-files", {
       bubbles: true,
       detail: {
-        files: input ? [input.file] : [],
+        files: input ? input.sourceFiles : [],
         ...(cancelPending ? { cancelPending: true } : {}),
       },
     }),
@@ -196,10 +200,10 @@ const viewer = createMprCanvasViewer(canvas, {
     }
     $("location").textContent = `World (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm`;
   },
-  onHover: ({ worldMm, hu }) => {
+  onHover: ({ worldMm, greyValue }) => {
     if (!input) return;
     $("location").textContent =
-      `(${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · ${Math.round(hu)} HU`;
+      `(${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · ${Math.round(greyValue)} CBCT GV`;
   },
 });
 
@@ -339,13 +343,53 @@ function runWorker(payload, { signal, onProgress, transfer = [] } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Volume loading (size check BEFORE arrayBuffer, decoded inside src/worker.js)
+// Volume loading (size check BEFORE reading bytes, DICOM series via dcm2niix,
+// single-file NIfTI pass-through, decoded inside src/worker.js)
+
+const NIFTI_FILE_RE = /\.nii(\.gz)?$/i;
+
+function makeSupersededError() {
+  return Object.assign(new DOMException("Superseded", "AbortError"), { superseded: true });
+}
+
+function assertTotalInputSize(files) {
+  let total = 0;
+  for (const f of files) {
+    const size = f?.size;
+    if (!Number.isFinite(size) || size < 0) {
+      throw new Error("Invalid input file size.");
+    }
+    total += size;
+  }
+  if (total === 0) {
+    throw new Error("Selected input file(s) are empty.");
+  }
+  if (total > MAX_NIFTI_FILE_BYTES) {
+    throw new Error(
+      `Selected input (${(total / (1024 * 1024)).toFixed(1)} MiB) exceeds the ${(MAX_NIFTI_FILE_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
+    );
+  }
+  return total;
+}
 
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading CBCT volume…", restoreOnError = true } = {},
+  { message = "Reading CBCT volume…", restoreOnError = true, supersede = false } = {},
 ) {
+  if (running) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      syncCommittedFiles(true);
+    }
+    throw new Error("Wait for the current operation to finish, or cancel it.");
+  }
+  if (supersede && loading) {
+    const prev = loading;
+    loading = null;
+    prev.abort(makeSupersededError());
+  }
+  const seq = ++loadSeq;
   let operation;
   try {
     operation = beginOperation(message, signal);
@@ -361,19 +405,45 @@ async function loadFiles(
   progress.setCancellable(true);
   const current = operation.controller.signal;
   try {
-    const files =
+    const rawList =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    if (seq !== loadSeq) throw makeSupersededError();
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one 3D CBCT NIfTI file; this selection has ${files.length} files.`);
+    const rawFiles = Array.from(rawList || []);
+    if (!rawFiles.length) {
+      throw new Error("Choose a 3D CBCT NIfTI file or DICOM series.");
     }
-    const [file] = files;
-    // Enforce byte budget strictly BEFORE reading bytes into memory.
-    assertNiftiFileSize(file.size);
+    // Enforce total byte budget strictly BEFORE reading bytes or launching dcm2niix.
+    assertTotalInputSize(rawFiles);
+
+    let file;
+    if (rawFiles.length === 1 && NIFTI_FILE_RE.test(rawFiles[0].name)) {
+      [file] = rawFiles;
+      assertNiftiFileSize(file.size);
+    } else {
+      progress.setProgress(0.1, "Converting DICOM series with dcm2niix…");
+      log.log(`Converting ${rawFiles.length} file(s) with dcm2niix…`, "info", "technical");
+      const converted = await readImageFiles(rawFiles, { signal: current });
+      if (seq !== loadSeq) throw makeSupersededError();
+      current.throwIfAborted();
+      if (converted.length === 0) {
+        throw new Error("No 3D NIfTI volume was produced from the selected files.");
+      }
+      if (converted.length > 1) {
+        throw new Error(
+          `Selection produced ${converted.length} NIfTI series (${converted.map((f) => f.name).join(", ")}); choose a single CBCT series or one .nii/.nii.gz volume.`,
+        );
+      }
+      [file] = converted;
+      assertNiftiFileSize(file.size);
+    }
+
     const buf = await file.arrayBuffer();
+    if (seq !== loadSeq) throw makeSupersededError();
     current.throwIfAborted();
     const bytes = new Uint8Array(buf);
     const digest = await sha256Hex(bytes);
+    if (seq !== loadSeq) throw makeSupersededError();
     current.throwIfAborted();
 
     const workerCopy = bytes.slice();
@@ -383,23 +453,27 @@ async function loadFiles(
         signal: current,
         transfer: [workerCopy.buffer],
         onProgress: (value, msg) => {
+          if (seq !== loadSeq) return;
           progress.setProgress(value, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
+    if (seq !== loadSeq) throw makeSupersededError();
     current.throwIfAborted();
 
     const verifiedPhantom = isVerifiedMandiblePhantom(file.name, digest);
     input = {
       file,
+      sourceFiles: rawFiles,
       volume,
       isVerifiedPhantom: verifiedPhantom,
       sha256: digest,
     };
+    activeSide = $("side").value;
 
     if (verifiedPhantom) {
-      const ref = referenceSeedsForSide($("side").value);
+      const ref = referenceSeedsForSide(activeSide);
       seeds = { startMm: ref.startMm, endMm: ref.endMm, rootApexMm: null };
       $("seedMode").value = "rootApex";
     } else {
@@ -438,7 +512,7 @@ async function loadFiles(
     progress.setProgress(0);
 
     const readyMsg = verifiedPhantom
-      ? `${file.name} loaded with verified ${$("side").value} reference foramen seeds · ready to trace`
+      ? `${file.name} loaded with verified ${activeSide} reference foramen seeds · ready to trace`
       : `${file.name} loaded · place Mandibular Foramen and Mental Foramen seeds to trace`;
     status(readyMsg);
     log.log(
@@ -447,6 +521,9 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
+    if (seq !== loadSeq) {
+      throw makeSupersededError();
+    }
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
@@ -455,7 +532,11 @@ async function loadFiles(
     if (loading === operation.controller) {
       loading = null;
     }
-    finishOperation(operation);
+    if (seq === loadSeq) {
+      finishOperation(operation);
+    } else {
+      operation.release();
+    }
   }
 }
 
@@ -573,11 +654,17 @@ async function traceCanal(signal, rawSettings = formValues()) {
     const seconds = (performance.now() - started) / 1000;
     const { summary } = analysis;
     const apexNote = summary.rootApex
-      ? ` · Apex clearance ${summary.rootApex.wallClearanceMm.toFixed(1)} mm`
+      ? summary.rootApex.wallClearanceMm !== null
+        ? ` · Apex clearance ${summary.rootApex.wallClearanceMm.toFixed(1)} mm`
+        : ` · Apex centerline ${summary.rootApex.centerlineDistanceMm.toFixed(1)} mm (wall unmeasured)`
       : "";
+    const diamNote =
+      summary.meanDiameterMm !== null
+        ? `Mean Ø ${summary.meanDiameterMm.toFixed(2)} mm`
+        : "Diameter unmeasured";
     const done =
       `Canal traced (${summary.side}) · Length ${summary.lengthMm.toFixed(1)} mm · ` +
-      `Mean Ø ${summary.meanDiameterMm.toFixed(2)} mm${apexNote}`;
+      `${diamNote}${apexNote}`;
 
     log.log(
       `${done} · Lowest Z ${summary.lowestZMm.toFixed(2)} mm · ${summary.stlTriangleCount} STL tris`,
@@ -614,10 +701,13 @@ async function traceCanal(signal, rawSettings = formValues()) {
 // UI event bindings, examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
+  if (!running) {
     exampleControl.cancel();
   }
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
+  return loadFiles(files, undefined, { restoreOnError: true, supersede: true }).catch((error) => {
+    if (error?.superseded) return;
+    reportError(error);
+  });
 }
 
 $("cancelButton").onclick = () => {
@@ -633,18 +723,34 @@ $("imageInput").addEventListener("change", (event) => {
 });
 
 $("side").addEventListener("change", () => {
+  const nextSide = $("side").value;
   clearStaleRun();
-  if (input?.isVerifiedPhantom) {
-    const ref = referenceSeedsForSide($("side").value);
-    seeds = { startMm: ref.startMm, endMm: ref.endMm, rootApexMm: null };
+  if (input) {
+    seeds = resolveSeedsForSide({
+      currentSeeds: seeds,
+      previousSide: activeSide,
+      nextSide,
+      isVerifiedPhantom: Boolean(input.isVerifiedPhantom),
+    });
     updateSeedSummary();
-    viewer.focusWorldMm([
-      0.5 * (ref.startMm[0] + ref.endMm[0]),
-      0.5 * (ref.startMm[1] + ref.endMm[1]),
-      0.5 * (ref.startMm[2] + ref.endMm[2]),
-    ]);
-    status(`Applied verified ${$("side").value} reference foramen seeds`, false, "technical");
+    if (input.isVerifiedPhantom && seeds.startMm && seeds.endMm) {
+      viewer.focusWorldMm([
+        0.5 * (seeds.startMm[0] + seeds.endMm[0]),
+        0.5 * (seeds.startMm[1] + seeds.endMm[1]),
+        0.5 * (seeds.startMm[2] + seeds.endMm[2]),
+      ]);
+      status(`Applied verified ${nextSide} reference foramen seeds`, false, "technical");
+    } else if (activeSide !== nextSide) {
+      $("seedMode").value = "start";
+      viewer.render();
+      status(
+        `Switched to ${nextSide} mandible — previous seeds cleared; place both foramen seeds`,
+        false,
+        "analysis",
+      );
+    }
   }
+  activeSide = nextSide;
   updateControls();
 });
 
@@ -736,9 +842,11 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
     trace: async ({ inputs, parameters = {}, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
+      await loadFiles(Promise.resolve(inputs.image), signal, { supersede: true });
+      const previousSide = activeSide;
       const parsed = readSettings({
         side: parameters.side ?? $("side").value,
         targetIntensity: parameters.targetIntensity ?? $("targetIntensity").value,
@@ -748,17 +856,18 @@ registerAppAutomation({
       });
 
       $("side").value = parsed.side;
+      activeSide = parsed.side;
       $("targetIntensity").value = String(parsed.targetIntensity);
 
-      // On verified phantom, switch reference seeds when side changes unless explicit seeds given.
-      if (input?.isVerifiedPhantom && !parsed.startMm && !parsed.endMm) {
-        const ref = referenceSeedsForSide(parsed.side);
-        seeds.startMm = ref.startMm;
-        seeds.endMm = ref.endMm;
-      }
-      if (parsed.startMm) seeds.startMm = [...parsed.startMm];
-      if (parsed.endMm) seeds.endMm = [...parsed.endMm];
-      if (parsed.rootApexMm) seeds.rootApexMm = [...parsed.rootApexMm];
+      seeds = resolveSeedsForSide({
+        currentSeeds: seeds,
+        previousSide,
+        nextSide: parsed.side,
+        isVerifiedPhantom: Boolean(input?.isVerifiedPhantom),
+        startMm: parsed.startMm,
+        endMm: parsed.endMm,
+        rootApexMm: parsed.rootApexMm,
+      });
 
       updateSeedSummary();
       updateControls();

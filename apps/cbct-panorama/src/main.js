@@ -13,8 +13,13 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { assertNiftiFileSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
+import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import {
+  MAX_NIFTI_FILE_BYTES,
+  assertNiftiFileSize,
+  worldToVoxel,
+} from "@neurodesk/dental-core/volume3d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -90,8 +95,87 @@ let run = null; // { reconstruction, inputName, record, files, csvText }
 let activeCrossSectionIndex = 0;
 let loading = null;
 let running = null;
+let loadSeq = 0;
 let activeView = "all";
 let workerMessageId = 0;
+
+function makeSupersededError() {
+  return new DOMException("Superseded", "AbortError");
+}
+
+function isSupersededError(error) {
+  return error?.name === "AbortError" && error?.message === "Superseded";
+}
+
+function readArrayBufferAbortable(file, signal) {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    file.arrayBuffer().then(
+      (buffer) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(buffer);
+      },
+      (error) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function resolveSingleNiftiFile(files, signal) {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error("Choose a 3D CBCT NIfTI volume or a single DICOM series.");
+  }
+  const isSingleNifti = files.length === 1 && /\.nii(\.gz)?$/i.test(files[0].name);
+  if (isSingleNifti) {
+    const [file] = files;
+    // Enforce NIfTI file size limit BEFORE reading bytes into memory.
+    assertNiftiFileSize(file.size);
+    return file;
+  }
+
+  // Enforce total input size budget (128 MiB) BEFORE reading or converting DICOM series.
+  let totalBytes = 0;
+  for (const f of files) {
+    const size = Number(f?.size);
+    if (!Number.isFinite(size) || size < 0) {
+      throw new Error("Invalid input file size.");
+    }
+    totalBytes += size;
+    if (totalBytes > MAX_NIFTI_FILE_BYTES) {
+      throw new Error(
+        `Selected files (${(totalBytes / (1024 * 1024)).toFixed(1)} MiB) exceed the ${(MAX_NIFTI_FILE_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
+      );
+    }
+  }
+  if (totalBytes === 0) {
+    throw new Error("Selected files are empty.");
+  }
+
+  const hasNonNifti = files.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
+  if (hasNonNifti) {
+    progress.setProgress(0.1, "Converting DICOM series to NIfTI-1…");
+    log.log(`Converting ${files.length} input file(s) via dcm2niix…`, "info", "technical");
+  }
+  const converted = await readImageFiles(files, { signal });
+  signal?.throwIfAborted();
+  if (converted.length === 0) {
+    throw new Error(
+      "No 3D NIfTI volume could be produced. Choose one NIfTI file or a single DICOM series.",
+    );
+  }
+  if (converted.length > 1) {
+    throw new Error(
+      `Expected one 3D CBCT volume or a single DICOM series, but found ${converted.length} volumes. Select one series at a time.`,
+    );
+  }
+  const [niftiFile] = converted;
+  assertNiftiFileSize(niftiFile.size);
+  return niftiFile;
+}
 
 function status(message, error = false, channel = "analysis") {
   $("statusText").textContent = message;
@@ -389,18 +473,24 @@ function runInWorker(message, { signal, onProgress, transfer = [] } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Volume loading (size guard BEFORE arrayBuffer, decoded inside cancellable Web Worker)
+// Volume loading (size guard BEFORE arrayBuffer/DICOM conversion, decoded in Web Worker)
 
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Loading CBCT volume…", restoreOnError = true } = {},
+  { message = "Loading CBCT volume…", restoreOnError = true, supersedeLoading = false } = {},
 ) {
+  const mySeq = ++loadSeq;
+  if (supersedeLoading && loading && !running) {
+    const prevLoading = loading;
+    loading = null;
+    prevLoading.abort(makeSupersededError());
+  }
   let operation;
   try {
     operation = beginOperation(message, signal);
   } catch (error) {
-    if (restoreOnError) {
+    if (restoreOnError && mySeq === loadSeq) {
       await Promise.resolve();
       syncCommittedFiles(true);
     }
@@ -414,14 +504,15 @@ async function loadFiles(
     const files =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one 3D CBCT NIfTI volume; this selection has ${files.length} files.`);
-    }
-    const [file] = files;
-    // Enforce NIfTI file size limit BEFORE reading bytes into memory.
-    assertNiftiFileSize(file.size);
-    const arrayBuffer = await file.arrayBuffer();
+    if (mySeq !== loadSeq) throw makeSupersededError();
+
+    const file = await resolveSingleNiftiFile(files, current);
     current.throwIfAborted();
+    if (mySeq !== loadSeq) throw makeSupersededError();
+
+    const arrayBuffer = await readArrayBufferAbortable(file, current);
+    current.throwIfAborted();
+    if (mySeq !== loadSeq) throw makeSupersededError();
     const bytes = new Uint8Array(arrayBuffer);
 
     const decoded = await runInWorker(
@@ -430,12 +521,14 @@ async function loadFiles(
         signal: current,
         transfer: [bytes.buffer],
         onProgress: (value, msg) => {
+          if (mySeq !== loadSeq) return;
           progress.setProgress(value, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
+    if (mySeq !== loadSeq) throw makeSupersededError();
 
     const { volume, sha256 } = decoded;
     const isRefPhantom = isReferenceMandiblePhantom(file.name, sha256);
@@ -482,15 +575,23 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
+    if (mySeq !== loadSeq) {
+      throw makeSupersededError();
+    }
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
+    operation.release();
     if (loading === operation.controller) {
       loading = null;
     }
-    finishOperation(operation);
+    if (mySeq === loadSeq) {
+      progress.stopTimer();
+      progress.setCancellable(false);
+      updateControls();
+    }
   }
 }
 
@@ -612,10 +713,22 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
 // User events, examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
+  if (loading && !running) {
+    loadSeq += 1;
+    const prevLoading = loading;
+    loading = null;
+    prevLoading.abort(makeSupersededError());
+  }
+  if (!running) {
     exampleControl.cancel();
   }
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
+  return loadFiles(files, undefined, {
+    restoreOnError: true,
+    supersedeLoading: true,
+  }).catch((error) => {
+    if (isSupersededError(error)) return;
+    reportError(error);
+  });
 }
 
 $("cancelButton").onclick = () => {
@@ -730,6 +843,7 @@ const exampleControl = createExampleSelector({
       {
         message: `Loading ${example.label}…`,
         restoreOnError: true,
+        supersedeLoading: true,
       },
     );
     assertCurrent();
@@ -743,10 +857,14 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
-    run: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
-      const merged = readSettings({ ...formValues(), ...parameters });
+    run: async ({ inputs, inputDetails, parameters, signal }) => {
+      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
+      const overrides = Object.fromEntries(
+        Object.entries(parameters ?? {}).filter(([, value]) => value !== undefined),
+      );
+      const merged = readSettings({ ...formValues(), ...overrides });
       applyFormSettings(merged);
       viewer.render();
       return reconstructPanorama(signal, merged);

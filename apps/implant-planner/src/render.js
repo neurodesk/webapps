@@ -201,7 +201,7 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.stroke();
-    drawBadge(ctx, x + 9, y + 14, "Hazard", palette.bg, col);
+    drawBadge(ctx, x + 9, y + 14, "Canal Wall / Sinus", palette.bg, col);
   }
 
   drawScaleBar(ctx, panelRect, transform.scaleX / volumeMeta.spacing[0], palette);
@@ -337,8 +337,8 @@ function drawCrossSectionOverlays(ctx, panelRect, transform, state, palette) {
     ctx.stroke();
 
     const clearanceLabel = clearance
-      ? `Clearance ${clearance.clearanceMm.toFixed(2)} mm (${clearance.status})`
-      : "Canal / Sinus Hazard";
+      ? `${clearance.clearanceMm.toFixed(2)} mm (${clearance.statusLabel})`
+      : "Superior Canal Wall / Sinus Floor";
     drawBadge(ctx, hx + 9, hy + 14, clearanceLabel, palette.bg, col);
   }
 
@@ -482,8 +482,8 @@ export function renderSnapshotPngBytes(planSnapshot, {
   const { summary } = planSnapshot;
   const clrText =
     summary.clearanceMm !== null
-      ? `3D Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceStatus})`
-      : "Hazard not marked";
+      ? `3D Wall Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceLabel || summary.clearanceStatus})`
+      : "Wall point not marked";
   const headerLine = `Implant Plan · FDI #${summary.toothFdi} (${summary.diameterMm.toFixed(1)}×${summary.lengthMm.toFixed(1)} mm) · Ridge W(1/3/5mm): ${summary.width1Mm.toFixed(1)}/${summary.width3Mm.toFixed(1)}/${summary.width5Mm.toFixed(1)} mm · ${clrText}`;
 
   ctx.fillStyle = palette.fg;
@@ -492,7 +492,7 @@ export function renderSnapshotPngBytes(planSnapshot, {
   ctx.fillStyle = palette.muted;
   ctx.font = "400 11px Inter, system-ui, sans-serif";
   ctx.fillText(
-    "Geometric CBCT planning only; relative non-calibrated CBCT grey values; not a surgical guide or clinical diagnosis.",
+    "Geometric CBCT distance to marked wall point only (scanner ±Z vertical, RAS mm STL); relative CBCT grey values; not a surgical guide.",
     12,
     36,
   );

@@ -18,6 +18,8 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
       affineSource: plan.volumeMeta.affineSource,
       spacingMm: plan.volumeMeta.spacing,
       dims: plan.volumeMeta.dims,
+      verticalAxis: "scanner-z",
+      stlCoordinateSpace: "scanner-ras-mm",
     },
     notation: "fdi",
     parameters: {
@@ -29,6 +31,7 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
       mesiodistalTiltDeg: settings.mesiodistalTiltDeg,
       subcrestalDepthMm: settings.subcrestalDepthMm,
       boneThreshold: settings.boneThreshold,
+      hazardRadiusMm: settings.hazardRadiusMm,
     },
     landmarks: {
       crestMm: plan.pose.crestMm,
@@ -38,6 +41,7 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
     },
     results: {
       inputSha256,
+      coordinateFrameNote: plan.coordinateFrameNote,
       tooth: plan.tooth,
       summary: plan.summary,
       frame: plan.frame,
@@ -58,6 +62,10 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
         width3Mm: plan.ridge.width3Mm,
         width5Mm: plan.ridge.width5Mm,
         ridgeHeightMm: plan.ridge.ridgeHeightMm,
+        heightToHazardMm: plan.ridge.heightToHazardMm,
+        requiredDepthMm: plan.ridge.requiredDepthMm,
+        heightInsufficient: plan.ridge.heightInsufficient,
+        stoppedAtInteriorLumen: plan.ridge.stoppedAtInteriorLumen,
       },
       walls: {
         minBuccalWallMm: plan.walls.minBuccalWallMm,
@@ -73,6 +81,7 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
       greyValues: plan.greyValues,
       stl: {
         filename: "virtual-implant.stl",
+        coordinateSpace: "scanner-ras-mm",
         triangleCount: plan.stl.triangleCount,
         byteLength: plan.stl.stlBytes.byteLength,
       },

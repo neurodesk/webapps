@@ -14,9 +14,10 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
+          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz) or a single-series DICOM CBCT set.",
           "minimum": 1,
           "maximum": 1
         }
@@ -28,15 +29,13 @@
             "right",
             "left"
           ],
-          "default": "right",
-          "description": "Mandibular side to trace (right or left)."
+          "description": "Mandibular side to trace (right or left). Omit to preserve the currently selected UI side (default: right)."
         },
         "targetIntensity": {
           "type": "number",
-          "minimum": -1000,
-          "maximum": 600,
-          "default": -200,
-          "description": "Target canal lumen intensity in HU for minimal-path tracing."
+          "minimum": -1500,
+          "maximum": 4000,
+          "description": "Target canal lumen relative CBCT grey value (not calibrated Hounsfield Units) for minimal-path tracing. Omit to preserve the currently loaded UI setting (default: -200)."
         },
         "startMmJson": {
           "type": "string",

@@ -263,11 +263,11 @@ function drawPanelAnnotations(
     ctx.setLineDash([]);
     ctx.font = "600 11px Inter, system-ui, sans-serif";
     ctx.fillStyle = palette.danger;
-    ctx.fillText(
-      `${rootApexClearance.wallClearanceMm.toFixed(1)} mm`,
-      (ax + bx) * 0.5 + 4,
-      (ay + by) * 0.5 - 4,
-    );
+    const clearanceLabel =
+      rootApexClearance.wallClearanceMm !== null
+        ? `${rootApexClearance.wallClearanceMm.toFixed(1)} mm`
+        : `${rootApexClearance.centerlineDistanceMm.toFixed(1)} mm (CL)`;
+    ctx.fillText(clearanceLabel, (ax + bx) * 0.5 + 4, (ay + by) * 0.5 - 4);
   }
 
   // Placed seed markers (MF = Mandibular Foramen, MnF = Mental Foramen, RA = Root Apex)
@@ -513,8 +513,8 @@ export function createMprCanvasViewer(
     const [col, row] = hit.transform.toSlice(hit.cx, hit.cy);
     const vox = panelCoordsToVoxel(hit.plane, col, row, volume.dims, slices);
     const worldMm = voxelToWorld(volume.affine, vox[0], vox[1], vox[2]);
-    const hu = sampleVolumeTrilinear(volume, vox[0], vox[1], vox[2]);
-    onHover?.({ plane: hit.plane, voxel: vox, worldMm, hu });
+    const greyValue = sampleVolumeTrilinear(volume, vox[0], vox[1], vox[2]);
+    onHover?.({ plane: hit.plane, voxel: vox, worldMm, greyValue });
   }
 
   function handlePointerUp(event) {

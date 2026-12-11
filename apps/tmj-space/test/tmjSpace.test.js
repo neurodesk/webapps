@@ -1,15 +1,23 @@
 // Unit tests for CBCT TMJ Joint Space core engine (Node, no browser).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
+import { decodeNiftiVolume, encodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 import { generateTmjCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 import {
   analyzeTmjSpace,
+  computeCondylarFrame,
   computePullingerConcentricity,
   obliqueSlicePxToWorld,
   worldToObliqueSlicePx,
 } from "../src/core/tmjSpace.js";
-import { PINNED_EXAMPLE, matchesPinnedExample, readSettings } from "../src/config.js";
+import {
+  DEFAULT_LEFT_ANGLE_DEG,
+  DEFAULT_RIGHT_ANGLE_DEG,
+  IKEDA_NORMS,
+  PINNED_EXAMPLE,
+  matchesPinnedExample,
+  readSettings,
+} from "../src/config.js";
 
 test("Pullinger & Hollender (1986) linear ratio and ln(PJS/AJS) match exact analytic formulas", () => {
   // Concentric: PJS == AJS -> 0%, ln(1) = 0
@@ -153,10 +161,18 @@ test("missing condyle center is rejected on a non-example volume (never fabricat
   );
 });
 
-test("pinned example matcher requires BOTH exact filename and exact SHA-256", () => {
+test("pinned example matcher requires BOTH exact filename (no path prefix) and exact SHA-256", () => {
   assert.equal(
     matchesPinnedExample(PINNED_EXAMPLE.filename, PINNED_EXAMPLE.sha256),
     true,
+  );
+  assert.equal(
+    matchesPinnedExample(`backup\\${PINNED_EXAMPLE.filename}`, PINNED_EXAMPLE.sha256),
+    false,
+  );
+  assert.equal(
+    matchesPinnedExample(`nested/${PINNED_EXAMPLE.filename}`, PINNED_EXAMPLE.sha256),
+    false,
   );
   assert.equal(
     matchesPinnedExample("other-cbct.nii.gz", PINNED_EXAMPLE.sha256),
@@ -166,4 +182,151 @@ test("pinned example matcher requires BOTH exact filename and exact SHA-256", ()
     matchesPinnedExample(PINNED_EXAMPLE.filename, "0".repeat(64)),
     false,
   );
+});
+
+test("limited-FOV single-joint right TMJ crop (x in [28, 50] mm) keeps medial toward -X and does not swap MJS/LJS", async () => {
+  // Volume x spans [28, 50] mm (midX = 39 mm > right condyle x = 35 mm):
+  // previously, volume-midline logic flipped medial to +X on this single-joint crop.
+  const nx = 45;
+  const ny = 48;
+  const nz = 48;
+  const sp = 0.5;
+  const ox = 28.0;
+  const oy = -12.0;
+  const oz = -12.0;
+  const affine = [
+    sp, 0, 0, ox,
+    0, sp, 0, oy,
+    0, 0, sp, oz,
+    0, 0, 0, 1,
+  ];
+  const data = new Float32Array(nx * ny * nz);
+  const cx = 35.0;
+  const cy = 0.0;
+  const cz = -1.5;
+  const rxC = 5.0;
+  const ryC = 4.0;
+  const rzC = 5.0;
+  // Shift fossa medially (-X, fu = u + 1.0) so medial joint space (-X) is clearly wider than lateral (+X).
+  const fossaShiftX = -1.0;
+
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    const z = oz + k * sp;
+    const dz = z - cz;
+    for (let j = 0; j < ny; j++) {
+      const y = oy + j * sp;
+      const dy = y - cy;
+      for (let i = 0; i < nx; i++) {
+        const x = ox + i * sp;
+        const dx = x - cx;
+        let hu = 35;
+
+        const rCond = Math.hypot(dx / rxC, dy / ryC, dz / rzC);
+        if (rCond <= 1.0) {
+          hu = rCond >= 0.78 ? 1150 : 380;
+        }
+        const fx = dx - fossaShiftX;
+        const rInner = Math.hypot(fx / (rxC + 2.4), dy / (ryC + 2.2), dz / (rzC + 2.4));
+        const rOuter = Math.hypot(fx / (rxC + 4.4), dy / (ryC + 4.2), dz / (rzC + 4.4));
+        if (dz >= -1.5 && rInner >= 1.0 && rOuter <= 1.0) {
+          hu = 1220;
+        }
+        data[i + j * nx + k * xy] = hu;
+      }
+    }
+  }
+
+  const nii = encodeNiftiVolume({ dims: [nx, ny, nz], affine, data, datatype: "INT16" });
+  const volume = await decodeNiftiVolume(nii);
+
+  const frame = computeCondylarFrame([cx, cy, cz], 20, "right");
+  assert.ok(frame.medialAxis[0] < 0, `expected right medialAxis x (${frame.medialAxis[0]}) < 0 (-X)`);
+  assert.ok(frame.lateralAxis[0] > 0, `expected right lateralAxis x (${frame.lateralAxis[0]}) > 0 (+X)`);
+
+  const leftFrame = computeCondylarFrame([-35, 0, -1.5], -20, "left");
+  assert.ok(leftFrame.medialAxis[0] > 0, `expected left medialAxis x (${leftFrame.medialAxis[0]}) > 0 (+X)`);
+  assert.ok(leftFrame.lateralAxis[0] < 0, `expected left lateralAxis x (${leftFrame.lateralAxis[0]}) < 0 (-X)`);
+
+  const result = analyzeTmjSpace(
+    volume,
+    readSettings({
+      side: "right",
+      boneThreshold: 450,
+      rightCenterMm: [cx, cy, cz],
+      rightAngleDeg: 0,
+    }),
+  );
+
+  const { mjs, cjs, ljs } = result.right.spaces;
+  assert.ok(result.right.frame.medialAxis[0] < 0, "right medialAxis points toward -X in RAS");
+  assert.ok(
+    mjs.fossaPointMm[0] < cjs.fossaPointMm[0] && cjs.fossaPointMm[0] < ljs.fossaPointMm[0],
+    `expected MJS x (${mjs.fossaPointMm[0].toFixed(2)}) < CJS x (${cjs.fossaPointMm[0].toFixed(2)}) < LJS x (${ljs.fossaPointMm[0].toFixed(2)})`,
+  );
+  assert.ok(
+    mjs.distanceMm > ljs.distanceMm + 0.5,
+    `expected wider medial space MJS (${mjs.distanceMm.toFixed(2)} mm) > LJS (${ljs.distanceMm.toFixed(2)} mm) without M/L swap`,
+  );
+});
+
+test("shifting condyle click vertically by ±1.5 mm keeps AJS, SJS, and PJS stable within < 0.25 mm", async () => {
+  const phantom = await generateTmjCbctPhantom();
+  const volume = await decodeNiftiVolume(phantom.niiGz);
+
+  const measureAtShift = (dz) =>
+    analyzeTmjSpace(
+      volume,
+      readSettings({
+        side: "bilateral",
+        boneThreshold: 450,
+        rightCenterMm: [
+          phantom.groundTruth.rightCenterMm[0],
+          phantom.groundTruth.rightCenterMm[1],
+          phantom.groundTruth.rightCenterMm[2] + dz,
+        ],
+        rightAngleDeg: phantom.groundTruth.rightAngleDeg,
+        leftCenterMm: [
+          phantom.groundTruth.leftCenterMm[0],
+          phantom.groundTruth.leftCenterMm[1],
+          phantom.groundTruth.leftCenterMm[2] + dz,
+        ],
+        leftAngleDeg: phantom.groundTruth.leftAngleDeg,
+      }),
+    );
+
+  const base = measureAtShift(0);
+  const up = measureAtShift(1.5);
+  const down = measureAtShift(-1.5);
+
+  for (const side of ["right", "left"]) {
+    assert.equal(base[side].centerRefined, true);
+    assert.equal(up[side].centerRefined, true);
+    assert.equal(down[side].centerRefined, true);
+    for (const key of ["ajs", "sjs", "pjs"]) {
+      const v0 = base[side].spaces[key].distanceMm;
+      const vUp = up[side].spaces[key].distanceMm;
+      const vDown = down[side].spaces[key].distanceMm;
+      assert.ok(
+        Math.abs(vUp - v0) < 0.25,
+        `expected ${side} ${key.toUpperCase()} +1.5 mm shift delta (${Math.abs(vUp - v0).toFixed(3)} mm) < 0.25 mm`,
+      );
+      assert.ok(
+        Math.abs(vDown - v0) < 0.25,
+        `expected ${side} ${key.toUpperCase()} -1.5 mm shift delta (${Math.abs(vDown - v0).toFixed(3)} mm) < 0.25 mm`,
+      );
+    }
+  }
+});
+
+test("default condylar angles follow anatomical posteromedial convergence in RAS and coronal norms credit all three authors", () => {
+  const defaults = readSettings({});
+  assert.equal(defaults.rightAngleDeg, DEFAULT_RIGHT_ANGLE_DEG);
+  assert.equal(defaults.leftAngleDeg, DEFAULT_LEFT_ANGLE_DEG);
+  assert.equal(defaults.rightAngleDeg, 20);
+  assert.equal(defaults.leftAngleDeg, -20);
+
+  for (const key of ["mjs", "cjs", "ljs"]) {
+    assert.equal(IKEDA_NORMS[key].citation, "Ikeda, Kawamura & Ikeda (2011)");
+  }
 });

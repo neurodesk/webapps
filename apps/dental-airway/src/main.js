@@ -13,7 +13,8 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -36,7 +37,7 @@ const workspace = mountImagingWorkspace({
   viewer: "#viewer",
   status: "#status",
   title: APP.title,
-  subtitle: "CBCT pharyngeal airway MCA & maxillary sinus volumetry",
+  subtitle: "CBCT pharyngeal airway axial MCA & maxillary sinus volumetry",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
@@ -74,11 +75,13 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 // Application state
-let input = null; // { file, vol, sha256, isPinnedExample }
+let input = null; // { file, sourceFiles, vol, sha256, isPinnedExample }
 let seedMm = null; // [x, y, z] | null
 let run = null; // { analysis, mask, graftMask, record, files, csvText }
 let loading = null;
 let running = null;
+let loadSeq = 0;
+let zBoundsAutoApplied = false;
 let activeView = "mpr";
 let workerMessageId = 0;
 
@@ -103,7 +106,7 @@ function syncCommittedFiles(cancelPending = false) {
     new CustomEvent("nd-files", {
       bubbles: true,
       detail: {
-        files: input ? [input.file] : [],
+        files: input ? input.sourceFiles : [],
         ...(cancelPending ? { cancelPending: true } : {}),
       },
     }),
@@ -169,8 +172,8 @@ const mpr = createMprCanvasController(canvas, {
   },
   onHover: ({ plane, voxel, worldMm, intensity }) => {
     if (!input) return;
-    const huStr = Number.isFinite(intensity) ? `${intensity.toFixed(0)} HU` : "—";
-    $("location").textContent = `${plane} · (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · vox [${voxel.join(", ")}] · ${huStr}`;
+    const greyStr = Number.isFinite(intensity) ? `${intensity.toFixed(0)} CBCT grey` : "—";
+    $("location").textContent = `${plane} · (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · vox [${voxel.join(", ")}] · ${greyStr}`;
   },
 });
 
@@ -244,16 +247,22 @@ function syncViewerDisplayOptions() {
   });
 }
 
-function applyPinnedReferenceForMode(modeVal) {
+function applyPinnedReferenceForMode(modeVal, { preserveZBounds = false } = {}) {
   if (!input?.isPinnedExample) return;
   if (modeVal === "sinus") {
     seedMm = [...PINNED_REFERENCE.rightSinusSeedMm];
-    $("zMinMm").value = "";
-    $("zMaxMm").value = "";
+    if (!preserveZBounds) {
+      $("zMinMm").value = "";
+      $("zMaxMm").value = "";
+      zBoundsAutoApplied = true;
+    }
   } else {
     seedMm = [...PINNED_REFERENCE.airwaySeedMm];
-    $("zMinMm").value = String(PINNED_REFERENCE.airwayZRangeMm[0]);
-    $("zMaxMm").value = String(PINNED_REFERENCE.airwayZRangeMm[1]);
+    if (!preserveZBounds) {
+      $("zMinMm").value = String(PINNED_REFERENCE.airwayZRangeMm[0]);
+      $("zMaxMm").value = String(PINNED_REFERENCE.airwayZRangeMm[1]);
+      zBoundsAutoApplied = true;
+    }
   }
   mpr.setSeedMm(seedMm, true);
   updateSliceSlidersFromViewer(mpr.getSlices());
@@ -281,8 +290,8 @@ function updateControls() {
   const busy = Boolean(loading || running);
   const hasInput = Boolean(input);
   results.inert = busy;
+  $("imageInput").disabled = Boolean(running);
   for (const id of [
-    "imageInput",
     "mode",
     "maxIntensity",
     "zMinMm",
@@ -372,38 +381,70 @@ function runWorkerTask(message, transfer = [], { signal, onProgress } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CBCT NIfTI loading
+// CBCT NIfTI & DICOM loading (monotonic loadSeq supersedes in-flight loads for Undo/re-drop)
 
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Reading CBCT NIfTI volume…", restoreOnError = true } = {},
+  { message = "Reading CBCT volume…", restoreOnError = true } = {},
 ) {
-  let operation;
-  try {
-    operation = beginOperation(message, signal);
-  } catch (error) {
+  if (running) {
     if (restoreOnError) {
       await Promise.resolve();
       syncCommittedFiles(true);
     }
-    throw error;
+    throw new Error("Wait for the current segmentation to finish, or cancel it.");
   }
-  loading = operation.controller;
+  signal?.throwIfAborted();
+
+  // Supersede any in-flight load (e.g., page-drop Undo replay or rapid re-drop).
+  const seq = ++loadSeq;
+  if (loading) {
+    loading.abort(new DOMException("Superseded by a newer load", "AbortError"));
+  }
+
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  const release = () => signal?.removeEventListener("abort", abort);
+
+  loading = controller;
+  progress.begin(message);
+  status(message, false, "technical");
   updateControls();
   progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = controller.signal;
+
   try {
-    const files =
+    const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    if (seq !== loadSeq) return;
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one 3D CBCT NIfTI volume; this selection has ${files.length} files.`);
+
+    const filesList = Array.from(rawFiles || []);
+    if (filesList.length === 0) {
+      throw new Error("Choose a 3D CBCT NIfTI volume or DICOM series.");
     }
-    const [file] = files;
+
+    const hasDicom = filesList.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
+    if (hasDicom) {
+      progress.setProgress(0.1, "Converting DICOM series via dcm2niix…");
+      log.log(`Converting ${filesList.length} DICOM file(s) via dcm2niix…`, "info", "technical");
+    }
+    const images = await readImageFiles(filesList, { signal: current });
+    if (seq !== loadSeq) return;
+    current.throwIfAborted();
+
+    if (images.length !== 1) {
+      throw new Error(
+        `Choose one 3D CBCT NIfTI volume or one DICOM series; this selection produced ${images.length} volumes.`,
+      );
+    }
+    const [file] = images;
     // Enforce pre-allocation byte budget BEFORE reading the file into memory.
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
+    if (seq !== loadSeq) return;
     current.throwIfAborted();
     assertNiftiFileSize(buffer.byteLength);
 
@@ -413,15 +454,17 @@ async function loadFiles(
       {
         signal: current,
         onProgress: (value, msg) => {
-          progress.setProgress(value * 0.9, msg);
+          if (seq !== loadSeq) return;
+          progress.setProgress(0.1 + value * 0.85, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
+    if (seq !== loadSeq) return;
     current.throwIfAborted();
 
     const verifiedPinned = isVerifiedPinnedExample(file.name, sha256);
-    input = { file, vol, sha256, isPinnedExample: verifiedPinned };
+    input = { file, sourceFiles: filesList, vol, sha256, isPinnedExample: verifiedPinned };
 
     clearRun();
     mpr.setVolume(vol);
@@ -429,10 +472,13 @@ async function loadFiles(
     if (verifiedPinned) {
       applyPinnedReferenceForMode($("mode").value);
     } else {
-      // Never fabricate seeds or Z-bounds on arbitrary user CBCT uploads.
+      // Never fabricate seeds on arbitrary user CBCT uploads; only clear auto-applied phantom Z bounds.
       seedMm = null;
-      $("zMinMm").value = "";
-      $("zMaxMm").value = "";
+      if (zBoundsAutoApplied) {
+        $("zMinMm").value = "";
+        $("zMaxMm").value = "";
+        zBoundsAutoApplied = false;
+      }
       mpr.setSeedMm(null, false);
       updateSliceSlidersFromViewer(mpr.getSlices());
       updateSeedReadout();
@@ -461,15 +507,21 @@ async function loadFiles(
       "technical",
     );
   } catch (error) {
+    if (seq !== loadSeq) return;
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    if (loading === operation.controller) {
-      loading = null;
+    release();
+    if (seq === loadSeq) {
+      if (loading === controller) {
+        loading = null;
+      }
+      progress.stopTimer();
+      progress.setCancellable(false);
+      updateControls();
     }
-    finishOperation(operation);
   }
 }
 
@@ -580,7 +632,7 @@ async function runSegmentation(signal, rawSettings = formValues()) {
       done = `Sinus complete · Vol ${s.volumeCm3.toFixed(2)} cm³ · Graft (+${s.graftLiftMm.toFixed(0)} mm) ${s.graftVolumeCm3.toFixed(2)} cm³${leakSuffix}`;
     } else {
       const mca = analysis.metrics.mca;
-      done = `Airway complete · Vol ${analysis.metrics.volumeCm3.toFixed(2)} cm³ · MCA ${mca.areaMm2.toFixed(1)} mm² @ Z=${mca.zMm.toFixed(1)} mm${leakSuffix}`;
+      done = `Airway complete · Vol ${analysis.metrics.volumeCm3.toFixed(2)} cm³ · Axial MCA ${mca.areaMm2.toFixed(1)} mm² @ Z=${mca.zMm.toFixed(1)} mm${leakSuffix}`;
     }
 
     log.log(done, analysis.leakGuard.passed ? "info" : "warn", "analysis");
@@ -619,7 +671,7 @@ async function runSegmentation(signal, rawSettings = formValues()) {
 // User events, examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
+  if (!running) {
     exampleControl.cancel();
   }
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
@@ -650,10 +702,12 @@ $("mode").addEventListener("change", () => {
 
 for (const id of ["maxIntensity", "zMinMm", "zMaxMm", "graftLiftMm"]) {
   $(id).addEventListener("input", () => {
+    if (id === "zMinMm" || id === "zMaxMm") zBoundsAutoApplied = false;
     clearStaleRun();
     syncViewerDisplayOptions();
   });
   $(id).addEventListener("change", () => {
+    if (id === "zMinMm" || id === "zMaxMm") zBoundsAutoApplied = false;
     clearStaleRun();
     syncViewerDisplayOptions();
   });
@@ -724,23 +778,40 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
-    segment: async ({ inputs, parameters = {}, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
+    segment: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+      // Only overlay parameters explicitly supplied by the WebMCP caller;
+      // omitted optional fields preserve currently loaded UI values.
+      const definedParams = {};
+      for (const [key, value] of Object.entries(parameters ?? {})) {
+        if (value !== undefined && value !== null && value !== "") {
+          definedParams[key] = value;
+        }
+      }
 
-      const requestedMode = parameters.mode ?? formValues().mode;
+      const priorUi = formValues();
+      const hadManualZBounds =
+        !zBoundsAutoApplied &&
+        ($("zMinMm").value.trim() !== "" || $("zMaxMm").value.trim() !== "");
+
+      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
+
+      const requestedMode = definedParams.mode ?? priorUi.mode;
       // Apply mode-specific pinned reference seed & Z-bounds ONLY for the verified pinned example
-      // when caller did not explicitly supply seedMmJson / Z-bounds.
+      // without overwriting manually entered UI Z-bounds or explicit caller overrides.
       if (input?.isPinnedExample) {
-        applyPinnedReferenceForMode(requestedMode);
+        applyPinnedReferenceForMode(requestedMode, {
+          preserveZBounds: hadManualZBounds,
+        });
       }
 
       const base = formValues();
       const rawMerged = {
         ...base,
-        ...parameters,
+        ...definedParams,
         // Preserve explicit seedMmJson override over any pinned reference seed
-        seedMm: parameters.seedMmJson ? undefined : base.seedMm,
+        seedMm: definedParams.seedMmJson !== undefined ? undefined : base.seedMm,
       };
       const merged = readSettings(rawMerged);
       applyFormSettings(merged);

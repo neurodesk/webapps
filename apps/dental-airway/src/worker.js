@@ -61,8 +61,8 @@ self.onmessage = async ({ data }) => {
 
       const headerLabel =
         analysis.mode === "airway"
-          ? "Neurodesk Dental Pharyngeal Airway STL"
-          : "Neurodesk Dental Maxillary Sinus STL";
+          ? "Neurodesk Dental Pharyngeal Airway STL (RAS mm)"
+          : "Neurodesk Dental Maxillary Sinus STL (RAS mm)";
       const { stlBytes, triangleCount } = maskToBinaryStl(mask, vol, {
         headerText: headerLabel,
       });

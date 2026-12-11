@@ -176,7 +176,7 @@ function drawOrthoPanel(ctx, {
         drawZGuide(
           analysis.metrics.mca.zMm,
           colors.danger,
-          `MCA ${analysis.metrics.mca.areaMm2.toFixed(0)} mm²`,
+          `Axial MCA ${analysis.metrics.mca.areaMm2.toFixed(0)} mm²`,
           false,
         );
       }
@@ -323,7 +323,7 @@ function drawAreaProfilePanel(ctx, {
     const mca = analysis.metrics.mca;
     ctx.fillStyle = colors.danger;
     ctx.fillText(
-      `Vol ${analysis.metrics.volumeCm3.toFixed(2)} cm³ · MCA ${mca.areaMm2.toFixed(1)} mm² @ Z=${mca.zMm.toFixed(1)} mm`,
+      `Vol ${analysis.metrics.volumeCm3.toFixed(2)} cm³ · Axial MCA ${mca.areaMm2.toFixed(1)} mm² @ Z=${mca.zMm.toFixed(1)} mm`,
       x + 10,
       y + 33,
     );

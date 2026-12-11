@@ -12,7 +12,7 @@ export const APP = Object.freeze({
 });
 
 export const MODES = Object.freeze([
-  Object.freeze({ id: "airway", label: "Pharyngeal airway (MCA)" }),
+  Object.freeze({ id: "airway", label: "Pharyngeal airway (axial MCA)" }),
   Object.freeze({ id: "sinus", label: "Maxillary sinus (+ virtual graft)" }),
 ]);
 
@@ -38,8 +38,8 @@ export const DEFAULTS = Object.freeze({
 });
 
 export const LIMITS = Object.freeze({
-  maxIntensityMin: -900,
-  maxIntensityMax: -100,
+  maxIntensityMin: -1500,
+  maxIntensityMax: 4000,
   graftLiftMin: 0,
   graftLiftMax: 15,
 });

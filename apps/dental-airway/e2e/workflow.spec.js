@@ -56,7 +56,7 @@ test("real pinned example runs Airway mode & Sinus mode and downloads verified N
     await page.locator("nd-viewer-toolbar").getByRole("button", { name: label, exact: true }).click();
   }
   const airwayReport = await page.locator("#report").innerText();
-  expect(airwayReport).toContain("Minimum cross-sectional area (MCA)");
+  expect(airwayReport).toContain("Axial-plane Minimum Cross-Sectional Area (axial MCA)");
   expect(airwayReport).toContain("Passed (enclosed cavity)");
   expect(airwayReport).toContain(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
@@ -171,4 +171,47 @@ test("neurodeskAutomation runs segment with seedMmJson in sinus mode and verifie
   );
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.mesh.sha256);
+});
+
+test("WebMCP omits optional parameters without overwriting currently loaded UI values", async ({ page }) => {
+  const sample = await syntheticAirwaySinusNiiGz();
+  await page.goto("./");
+
+  // Pre-configure optional Z-bounds in the UI before invoking WebMCP
+  await page.locator("#zMinMm").fill("14");
+  await page.locator("#zMaxMm").fill("58");
+
+  await page.locator("#neurodesk-input-transfer").setInputFiles({
+    name: "user-cbct-ui-preserve.nii.gz",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await page.evaluate(async () => {
+    await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    // Omit optional zMinMm and zMaxMm; only provide mode and seedMmJson
+    await globalThis.neurodeskAutomation.dispatch("start", {
+      parameters: {
+        mode: "airway",
+        seedMmJson: "[0, -16, 36]",
+      },
+    });
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
+    )
+    .toMatch(/succeeded|failed/);
+
+  const snapshot = await page.evaluate(() =>
+    globalThis.neurodeskAutomation.dispatch("snapshot"),
+  );
+  expect(snapshot.error?.message ?? null).toBeNull();
+  expect(snapshot.report.provenance.results.mode).toBe("airway");
+  expect(snapshot.report.provenance.parameters.zMinMm).toBe(14);
+  expect(snapshot.report.provenance.parameters.zMaxMm).toBe(58);
+  await expect(page.locator("#zMinMm")).toHaveValue("14");
+  await expect(page.locator("#zMaxMm")).toHaveValue("58");
 });

@@ -61,6 +61,13 @@ export function renderRiskReport(container, run, inputName) {
     `Mandibular canal proximity: ${canal.proximityTier} · Centerline ${canal.centerlineDistanceMm.toFixed(2)} mm (radius ${canal.canalRadiusMm.toFixed(1)} mm)` +
     ` · Rood & Shehab signs: ${roodShehab.positiveCount}/${roodShehab.totalCount} marked.`;
 
+  const warningBanners = (analysis.warnings || []).map((msg) => {
+    const p = doc.createElement("p");
+    p.className = "nd-message warning";
+    p.textContent = msg;
+    return p;
+  });
+
   const metricRows = analysis.measures.map((m) => ({
     cells: [
       m.label,
@@ -79,14 +86,14 @@ export function renderRiskReport(container, run, inputName) {
 
   const metricsTable = makeTable(
     doc,
-    `Third molar CBCT risk metrics (${inputName} · FDI #${analysis.toothFdi})`,
+    `Third molar anatomical proximity & impaction metrics (${inputName} · FDI #${analysis.toothFdi})`,
     ["Measure", "Domain", "Value", "Unit", "Classification / Status", "Reference"],
     metricRows,
     { numeric: [2] },
   );
 
   const roodRows = roodShehab.signs.map((s) => ({
-    cells: [s.label, s.category, s.present ? "Present" : "Absent"],
+    cells: [s.label, s.category, s.status || (s.present ? "Present" : "Not marked")],
     flag: s.present ? "outlier" : undefined,
   }));
 
@@ -136,6 +143,15 @@ export function renderRiskReport(container, run, inputName) {
   notes.textContent =
     "References: Winter GB (1926); Pell GJ & Gregory GT (1933) Dent Dig 39:330–338; Ganss C et al. (1993) Oral Surg Oral Med Oral Pathol 76(6):688–693; Rood JP & Shehab BAA (1990) Br J Oral Maxillofac Surg 28(1):20–25; Tantanapornkul W et al. (2007) Oral Surg Oral Med Oral Pathol Oral Radiol Endod 103(2):253–259. Research and educational tool only; not a medical device or clinical diagnosis.";
 
-  stack.append(warning, lead, proximityBanner, metricsTable, roodTable, landmarksTable, notes);
+  stack.append(
+    warning,
+    lead,
+    proximityBanner,
+    ...warningBanners,
+    metricsTable,
+    roodTable,
+    landmarksTable,
+    notes,
+  );
   container.replaceChildren(stack);
 }

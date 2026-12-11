@@ -122,7 +122,7 @@ export function renderTmjReport(container, analysis, inputName) {
         "AJS (mm)",
         "PJS (mm)",
         "Linear Ratio ((PJS−AJS)/(PJS+AJS))",
-        "Log Ratio ln(PJS/AJS)",
+        "Exploratory symmetric log ratio (ln(PJS/AJS))",
         "Pullinger & Hollender (1986) Reference Band",
       ],
       pullingerRows,
@@ -147,7 +147,13 @@ export function renderTmjReport(container, analysis, inputName) {
           `${sp.normMeanMm.toFixed(1)} ± ${sp.normSdMm.toFixed(1)}`,
           zStr,
           formatNormStatus(sp.status),
-          sp.source === "manual" ? "Manual pair" : "Ray cast",
+          sp.source === "manual"
+            ? "Manual pair"
+            : sp.source === "zenith-tangent"
+              ? "SF tangent"
+              : sp.source === "zenith-vertical"
+                ? "SF vertical"
+                : "Ray cast",
           sp.citation,
         ],
         flag:
@@ -164,7 +170,7 @@ export function renderTmjReport(container, analysis, inputName) {
         "—",
         "Measured",
         "Ray cast",
-        "Ikeda & Kawamura (2011)",
+        "Ikeda, Kawamura & Ikeda (2011)",
       ],
     });
 
@@ -184,7 +190,7 @@ export function renderTmjReport(container, analysis, inputName) {
     stack.append(
       makeTable(
         doc,
-        `${label} — Ikeda & Kawamura Joint Spaces & Condylar Dimensions (center [${sideRes.centerMm.map((v) => v.toFixed(1)).join(", ")}] mm, angle ${sideRes.horizontalAngleDeg.toFixed(1)}°)`,
+        `${label} — Ikeda & Kawamura (2009) / Ikeda, Kawamura & Ikeda (2011) Joint Spaces & Condylar Dimensions (center [${sideRes.centerMm.map((v) => v.toFixed(1)).join(", ")}] mm, angle ${sideRes.horizontalAngleDeg.toFixed(1)}°)`,
         [
           "Measurement",
           "Plane",
@@ -248,7 +254,7 @@ export function renderTmjReport(container, analysis, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Literature reference values (Ikeda & Kawamura 2009, Am J Orthod Dentofacial Orthop 135:495–501; Ikeda, Kawamura & Ikeda 2011, J Prosthodont 20:432–438) represent adolescent/young-adult CBCT optimal-position reference samples and are not diagnostic cutoffs. Pullinger & Hollender (1986, J Prosthet Dent 56:490–497) concentricity bands (−12% to +12% concentric, > +12% anterior, < −12% posterior) are reference bands only. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Automated condyle-center refinement and superior-fossa-zenith (SF) ray/tangent measurements are a CBCT approximation of the Ikeda & Kawamura (2009, Am J Orthod Dentofacial Orthop 135:495–501) and Ikeda, Kawamura & Ikeda (2011, J Prosthodont 20:432–438) manual tangent methodology; literature means represent adolescent/young-adult CBCT optimal-position reference samples and are not diagnostic cutoffs. Pullinger & Hollender (1986, Oral Surg Oral Med Oral Pathol 1986;62(6):719–727) concentricity bands (−12% to +12% concentric, > +12% anterior, < −12% posterior) are reference bands only (note that Ikeda's optimal-position means AJS 1.3 / PJS 2.1 mm correspond to Pullinger +23.5%, outside Pullinger's ±12% band because the two frameworks use different reference cohorts and definitions); ln(PJS/AJS) is an exploratory symmetric log ratio. Research and educational tool only; not a medical device or clinical diagnosis.";
   stack.append(notes);
 
   container.replaceChildren(stack);

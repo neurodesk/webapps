@@ -13,6 +13,7 @@ import {
   buildPanoramaMetricsCsv,
   buildPanoramaProvenanceJson,
   computePanoramaDisplayWindow,
+  derivePanoramaEndLabels,
   renderCrossSectionMontagePngBytes,
   renderPanoramaPngBytes,
 } from "./core/panorama.js";
@@ -73,11 +74,13 @@ function buildAnnotatedPanoramaPngBrowser(reconstruction, { windowWidth, windowL
     ctx.stroke();
   }
 
+  const panoLabels = derivePanoramaEndLabels(panorama.samples);
   ctx.fillStyle = palette.muted;
   ctx.font = "600 11px Inter, system-ui, sans-serif";
-  ctx.fillText("R", 10, h - 10);
+  ctx.textAlign = "left";
+  ctx.fillText(panoLabels.left, 10, h - 10);
   ctx.textAlign = "right";
-  ctx.fillText("L", w - 10, h - 10);
+  ctx.fillText(panoLabels.right, w - 10, h - 10);
 
   return canvasToPngBytes(offscreen);
 }

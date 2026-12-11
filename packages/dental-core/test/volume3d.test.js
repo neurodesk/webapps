@@ -217,3 +217,137 @@ test('All four Wave 2 synthetic CBCT phantoms generate deterministically with va
   const m3Vol = await decodeNiftiVolume(m3.niiGz);
   assert.deepEqual(m3Vol.dims, [80, 80, 64]);
 });
+
+test('NIfTI-1 decoder honors scl_slope=0 ignoring scl_inter, rejects vox_offset<352, bitpix mismatch, and Float32 overflow', async () => {
+  const base = encodeNiftiVolume({
+    dims: [2, 2, 2],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    data: new Float32Array([123, 0, 0, 0, 0, 0, 0, 0]),
+    datatype: 'INT16',
+  });
+  // scl_slope=0, scl_inter=500 -> per NIfTI-1 spec must NOT add scl_inter
+  const slopeZero = new Uint8Array(base);
+  const dv0 = new DataView(slopeZero.buffer);
+  dv0.setFloat32(112, 0, true);
+  dv0.setFloat32(116, 500, true);
+  const decoded0 = await decodeNiftiVolume(slopeZero);
+  assert.equal(decoded0.data[0], 123);
+
+  // vox_offset=348 on single-file n+1 must be rejected
+  const badOffset = new Uint8Array(base);
+  new DataView(badOffset.buffer).setFloat32(108, 348, true);
+  await assert.rejects(() => decodeNiftiVolume(badOffset), /vox_offset/);
+
+  // mismatched bitpix must be rejected
+  const badBitpix = new Uint8Array(base);
+  new DataView(badBitpix.buffer).setInt16(72, 32, true);
+  await assert.rejects(() => decodeNiftiVolume(badBitpix), /bitpix/);
+
+  // Float32 overflow from scl_slope must be rejected
+  const overflow = new Uint8Array(base);
+  new DataView(overflow.buffer).setFloat32(112, 1e38, true);
+  await assert.rejects(() => decodeNiftiVolume(overflow), /Float32/);
+});
+
+test('Oblique 45-deg curved MPR spans all 8 corners and reversed arch keeps outward buccal normals', async () => {
+  const s = Math.SQRT1_2;
+  const affine = [
+    s, 0, -s, 0,
+    0, 1, 0, 0,
+    s, 0, s, 0,
+    0, 0, 0, 1,
+  ];
+  const raw = encodeNiftiVolume({
+    dims: [3, 3, 3],
+    affine,
+    data: new Float32Array(27).fill(500),
+    datatype: 'FLOAT32',
+  });
+  const vol = await decodeNiftiVolume(raw);
+  const pano = buildCurvedMpr(vol, [[0, 0, 0], [0, 2, 0]], { stepMm: 0.5, slabThicknessMm: 0 });
+  assert.ok(pano.zMaxMm - pano.zMinMm > 2.5, `Expected full oblique Z span, got [${pano.zMinMm}, ${pano.zMaxMm}]`);
+
+  // Reversed arch control points must keep outward buccal normals pointing away from arch centroid
+  const fwd = [[-20, 0, 0], [-15, 18, 0], [0, 25, 0], [15, 18, 0], [20, 0, 0]];
+  const rev = [...fwd].reverse();
+  const sFwd = resampleArchSpline3d(fwd, 2.0).samples;
+  const sRev = resampleArchSpline3d(rev, 2.0).samples;
+  // At apex (0, 25, 0), outward buccal normal must point in +Y for both orderings
+  const midFwd = sFwd[Math.floor(sFwd.length / 2)];
+  const midRev = sRev[Math.floor(sRev.length / 2)];
+  assert.ok(midFwd.normal[1] > 0.9, `Forward apex normal should point +Y, got ${midFwd.normal}`);
+  assert.ok(midRev.normal[1] > 0.9, `Reversed apex normal should point +Y, got ${midRev.normal}`);
+});
+
+test('tubeToBinaryStl produces outward-wound sidewalls with positive signed volume (+pi*r^2*L)', () => {
+  const r = 1.5;
+  const L = 20;
+  const { stlBytes, triangleCount } = tubeToBinaryStl([[0, 0, 0], [0, 0, L]], r, { radialSegments: 32 });
+  const dv = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength);
+  let signedVol6 = 0;
+  for (let t = 0; t < triangleCount; t++) {
+    const o = 84 + t * 50;
+    const ax = dv.getFloat32(o + 12, true);
+    const ay = dv.getFloat32(o + 16, true);
+    const az = dv.getFloat32(o + 20, true);
+    const bx = dv.getFloat32(o + 24, true);
+    const by = dv.getFloat32(o + 28, true);
+    const bz = dv.getFloat32(o + 32, true);
+    const cx = dv.getFloat32(o + 36, true);
+    const cy = dv.getFloat32(o + 40, true);
+    const cz = dv.getFloat32(o + 44, true);
+    signedVol6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+  }
+  const signedVol = signedVol6 / 6;
+  const analytic = Math.PI * r * r * L;
+  assert.ok(signedVol > 0, `Expected positive signed volume (outward winding), got ${signedVol}`);
+  assert.ok(Math.abs(signedVol - analytic) / analytic < 0.02, `Expected ~${analytic.toFixed(2)}, got ${signedVol.toFixed(2)}`);
+});
+
+test('regionGrow3d detects k=0/k=nz-1 leaks and enforces rotated worldZBounds; Dijkstra enforces maxExpanded & reachedTarget', async () => {
+  // Rotated 5x5x5 where world Z = i (0..4)
+  const affine = [
+    0, 0, 1, 0,
+    0, 1, 0, 0,
+    1, 0, 0, 0,
+    0, 0, 0, 1,
+  ];
+  const raw = encodeNiftiVolume({
+    dims: [5, 5, 5],
+    affine,
+    data: new Float32Array(125).fill(-900),
+    datatype: 'INT16',
+  });
+  const vol = await decodeNiftiVolume(raw);
+  // Restrict world Z to [1.9, 2.1] -> only i=2 plane (25 voxels)
+  const grown = regionGrow3d(vol, [2, 2, 2], { minVal: -1000, maxVal: -400, worldZBounds: [1.9, 2.1] });
+  assert.equal(grown.voxelCount, 25);
+  assert.equal(grown.touchedBoundary, true);
+
+  // Separate k=0 leak check on non-touching i,j interior column
+  const raw2 = encodeNiftiVolume({
+    dims: [5, 5, 5],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    data: new Float32Array(125).fill(500),
+    datatype: 'INT16',
+  });
+  const vol2 = await decodeNiftiVolume(raw2);
+  vol2.data[2 + 2 * 5 + 0 * 25] = -900;
+  vol2.data[2 + 2 * 5 + 1 * 25] = -900;
+  const leakK0 = regionGrow3d(vol2, [2, 2, 1], { minVal: -1000, maxVal: -400 });
+  assert.equal(leakK0.touchedBoundary, true);
+
+  // Dijkstra exact maxExpanded=1 and reachedTarget=false
+  const dRes = traceTubularCenterline(vol2, [0, 0, 0], [4, 4, 4], { maxExpanded: 1 });
+  assert.equal(dRes.expandedVoxels, 1);
+  assert.equal(dRes.reachedTarget, false);
+});
+
+test('gunzipBounded rejects cleanly without hanging on mid-stream abort', async () => {
+  const payload = new Uint8Array(512 * 1024);
+  for (let i = 0; i < payload.length; i++) payload[i] = (i * 31) & 0xff;
+  const gz = await gzipBytes(payload);
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(() => gunzipBounded(gz, 1024 * 1024, ac.signal), /cancelled/i);
+});

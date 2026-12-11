@@ -4074,8 +4074,8 @@ apps:
 
   ceph-tracer:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive cephalogram display, landmark dragging, and loupe rendering }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cephalogram display, landmark dragging, and loupe rendering" }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
       - group: Cephalometric analysis
@@ -4105,7 +4105,7 @@ apps:
 
   mandible-indices:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: mandibular cortical profile sampling, asymmetry geometry, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "mandibular cortical profile sampling, asymmetry geometry, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive panoramic radiograph viewer and landmark overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4132,7 +4132,7 @@ apps:
 
   bone-level:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive periapical/panoramic viewer and landmark dragging }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4147,7 +4147,7 @@ apps:
 
   canal-curvature:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spline interpolation, circle fitting, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spline interpolation, circle fitting, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive endodontic radiograph viewer and curvature overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4166,7 +4166,7 @@ apps:
 
   bitewing-overlap:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: interval overlap geometry, tooth notation, calibration, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "interval overlap geometry, tooth notation, calibration, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive bitewing radiograph viewer and contact span overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4177,7 +4177,7 @@ apps:
 
   dental-film-ruler:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: spatial calibration provenance, 2D distance/angle geometry, and radiograph IO }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spatial calibration provenance, 2D distance/angle geometry, and radiograph IO" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive dental radiograph viewer and caliper overlay }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
     citations:
@@ -4188,9 +4188,10 @@ apps:
 
   cbct-panorama:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: NIfTI-1 CBCT volume reader, curved MPR and oblique cross-section engine }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive axial, curved panoramic and cross-sectional display }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated panoramic and montage PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "NIfTI-1 CBCT volume reader, curved MPR and oblique cross-section engine" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial, curved panoramic and cross-sectional display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated panoramic and montage PNG export" }
     citations:
       - group: Curved panoramic CBCT reconstruction
         title: CBCT panoramic and cross-sectional mandibular canal assessment
@@ -4203,9 +4204,10 @@ apps:
 
   canal-tracer:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: 3D minimal-path Dijkstra tubular tracer, radial diameter estimator and STL/NIfTI exporter }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive multiplanar CBCT viewer and canal overlay }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated multiplanar PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "3D minimal-path Dijkstra tubular tracer, radial diameter estimator and STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar CBCT viewer and canal overlay" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated multiplanar PNG export" }
     citations:
       - group: Mandibular canal and mental foramen anatomy
         title: Mental foramen and inferior alveolar nerve anatomical factors
@@ -4215,12 +4217,17 @@ apps:
         title: CBCT mandibular canal identification
         reference: "Angelopoulos C, Thomas S, Hechler S, Parissis N, Hlavacek M. Comparison between digital panoramic radiography and cone-beam computed tomography for the identification of the mandibular canal as part of presurgical dental implant assessment. Journal of Oral and Maxillofacial Surgery. 2008;66(10):2130–2135."
         doi: 10.1016/j.joms.2008.06.021
+      - group: Minimal-path centerline tracing
+        title: Shortest-path graph search (Dijkstra algorithm)
+        reference: "Dijkstra EW. A note on two problems in connexion with graphs. Numerische Mathematik. 1959;1(1):269–271."
+        doi: 10.1007/bf01386390
 
   implant-planner:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: oblique ridge reslicing, 3D clearance geometry and virtual implant STL export }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive cross-sectional and multiplanar implant workspace }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated planning PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique ridge reslicing, 3D clearance geometry and virtual implant STL export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cross-sectional and multiplanar implant workspace" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated planning PNG export" }
     citations:
       - group: CBCT presurgical implant planning
         title: AAOMR position statement on CBCT for dental implants
@@ -4234,12 +4241,17 @@ apps:
         title: Inferior alveolar nerve safety margin factors
         reference: "Greenstein G, Tarnow D. The mental foramen and nerve: clinical and anatomical factors related to dental implant placement: a literature review. Journal of Periodontology. 2006;77(12):1933–1943."
         doi: 10.1902/jop.2006.060197
+      - group: Facial bone wall thickness
+        title: Influence of facial cortical bone thickness on marginal bone response
+        reference: "Spray JR, Black CG, Morris HF, Ochi S. The influence of bone thickness on facial marginal bone response: stage 1 placement through stage 2 uncovering. Annals of Periodontology. 2000;5(1):119–128."
+        doi: 10.1902/annals.2000.5.1.119
 
   dental-airway:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: leak-guarded 3D region growing, axial MCA profiler and binary STL/NIfTI exporter }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive multiplanar mask and area-profile display }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated airway/sinus PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "leak-guarded 3D region growing, axial MCA profiler and binary STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar mask and area-profile display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated airway and sinus PNG export" }
     citations:
       - group: Upper pharyngeal airway CBCT volumetry
         title: Systematic review of CBCT upper airway imaging and analysis
@@ -4257,12 +4269,17 @@ apps:
         title: Maxillary and frontal sinus CT dimensional measurements
         reference: "Sahlstrand-Johnson P, Jannert M, Strömbeck A, Abul-Kasim K. Computed tomography measurements of different dimensions of maxillary and frontal sinuses. BMC Medical Imaging. 2011;11:8."
         doi: 10.1186/1471-2342-11-8
+      - group: Maxillary sinus floor elevation graft volumetry
+        title: Maxillary sinus size and graft volume estimation
+        reference: "Uchida Y, Goto M, Katsuki T, Akiyoshi T. A cadaveric study of maxillary sinus size as an aid in bone grafting of the maxillary sinus floor. Journal of Oral and Maxillofacial Surgery. 1998;56(10):1158–1163."
+        doi: 10.1016/s0278-2391(98)90761-3
 
   tmj-space:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: corrected oblique condylar MPR reslicing and joint-space morphometry }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive axial condylar axis and oblique sagittal/coronal TMJ viewer }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated TMJ joint-space PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "corrected oblique condylar MPR reslicing and joint-space morphometry" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial condylar axis and oblique sagittal/coronal TMJ viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated TMJ joint-space PNG export" }
     citations:
       - group: CBCT TMJ joint space morphometry
         title: Optimal condylar position in sagittal CBCT
@@ -4279,9 +4296,10 @@ apps:
 
   third-molar:
     packages:
-      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: oblique third-molar reslicing, impaction geometry and 3D canal clearance }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive sagittal and cross-sectional M3/IAN viewer }
-      - { name: fast-png, url: https://github.com/image-js/fast-png, role: annotated surgical risk PNG export }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique third-molar reslicing, impaction geometry and 3D canal clearance" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive sagittal and cross-sectional M3/IAN viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated third-molar proximity PNG export" }
     citations:
       - group: Inferior alveolar nerve risk prediction
         title: Radiological prediction of inferior alveolar nerve injury (Rood and Shehab signs)
@@ -4301,5 +4319,5 @@ apps:
         url: https://search.worldcat.org/title/14729269
       - group: Third molar impaction classification and eruption space
         title: Pell and Gregory impaction depth and ramus space classification
-        reference: "Pell GJ, Gregory BT. Impacted mandibular third molars: classification and modified technique for removal. Dental Digest. 1933;39:330–338."
+        reference: "Pell GJ, Gregory GT. Impacted mandibular third molars: classification and modified technique for removal. Dental Digest. 1933;39:330–338."
         url: https://scholar.google.com/scholar?q=Pell+Gregory+1933+Impacted+mandibular+third+molars+Dental+Digest

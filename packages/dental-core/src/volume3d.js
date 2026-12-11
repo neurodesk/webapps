@@ -67,19 +67,35 @@ export async function gunzipBounded(bytes, maxBytes = MAX_NIFTI_INFLATED_BYTES, 
   const writer = ds.writable.getWriter();
   const reader = ds.readable.getReader();
 
+  let aborted = false;
+  const onAbort = () => {
+    aborted = true;
+    reader.cancel(new Error('Operation cancelled')).catch(() => {});
+    writer.abort(new Error('Operation cancelled')).catch(() => {});
+  };
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+      checkAbort(signal);
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+
   const writePromise = (async () => {
     try {
       const chunkSize = 256 * 1024;
       for (let off = 0; off < bytes.byteLength; off += chunkSize) {
-        if (signal && signal.aborted) {
-          await writer.abort(new Error('Operation cancelled'));
+        if (aborted || (signal && signal.aborted)) {
+          await writer.abort(new Error('Operation cancelled')).catch(() => {});
           return;
         }
         await writer.write(bytes.subarray(off, Math.min(off + chunkSize, bytes.byteLength)));
       }
-      await writer.close();
+      if (!aborted) {
+        await writer.close();
+      }
     } catch {
-      // Reader will surface cancellation or budget/stream failure.
+      // Reader surfaces cancellation or budget/stream failure.
     }
   })();
 
@@ -92,14 +108,28 @@ export async function gunzipBounded(bytes, maxBytes = MAX_NIFTI_INFLATED_BYTES, 
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+        aborted = true;
+        await Promise.allSettled([
+          reader.cancel(new Error('Inflation budget exceeded')),
+          writer.abort(new Error('Inflation budget exceeded')),
+        ]);
         throw new Error(
           `Decompressed NIfTI stream exceeds the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB safety budget.`,
         );
       }
       chunks.push(value);
     }
+    checkAbort(signal);
   } finally {
+    if (signal) {
+      signal.removeEventListener('abort', onAbort);
+    }
+    if (aborted) {
+      await Promise.allSettled([
+        reader.cancel(),
+        writer.abort(),
+      ]);
+    }
     reader.releaseLock();
     await writePromise.catch(() => {});
   }
@@ -326,6 +356,12 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   if (!dtInfo) {
     throw new Error(`Unsupported NIfTI datatype code ${datatype}.`);
   }
+  const bitpix = dv.getInt16(72, littleEndian);
+  if (bitpix !== dtInfo.bytes * 8) {
+    throw new Error(
+      `Invalid NIfTI header: bitpix (${bitpix}) does not match datatype ${dtInfo.name} (${dtInfo.bytes * 8} bits).`,
+    );
+  }
 
   const pixdim0 = dv.getFloat32(76, littleEndian);
   const px = dv.getFloat32(80, littleEndian);
@@ -345,7 +381,12 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   }
 
   const voxOffsetRaw = dv.getFloat32(108, littleEndian);
-  const voxOffset = Number.isFinite(voxOffsetRaw) && voxOffsetRaw >= NIFTI_HEADER_SIZE
+  if (Number.isFinite(voxOffsetRaw) && voxOffsetRaw > 0 && voxOffsetRaw < 352) {
+    throw new Error(
+      `Invalid single-file NIfTI-1 vox_offset (${voxOffsetRaw}); n+1 files require vox_offset >= 352 bytes.`,
+    );
+  }
+  const voxOffset = Number.isFinite(voxOffsetRaw) && voxOffsetRaw >= 352
     ? Math.floor(voxOffsetRaw)
     : 352;
   const requiredEnd = voxOffset + voxelCount * dtInfo.bytes;
@@ -353,12 +394,14 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
     throw new Error(`Truncated NIfTI voxel payload: expected ${requiredEnd} bytes, got ${bytes.byteLength}.`);
   }
 
+  // Per NIfTI-1 spec (nifti1.h): if scl_slope == 0 (or non-finite), BOTH scl_slope
+  // and scl_inter are ignored (no linear intensity scaling is applied).
   let sclSlope = dv.getFloat32(112, littleEndian);
   let sclInter = dv.getFloat32(116, littleEndian);
   if (!Number.isFinite(sclSlope) || sclSlope === 0) {
     sclSlope = 1;
-  }
-  if (!Number.isFinite(sclInter)) {
+    sclInter = 0;
+  } else if (!Number.isFinite(sclInter)) {
     sclInter = 0;
   }
 
@@ -433,11 +476,14 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   for (let idx = 0; idx < voxelCount; idx++) {
     if ((idx & 0x3ffff) === 0) checkAbort(signal);
     const rawVal = readFn(dv, voxOffset + idx * stride, littleEndian);
-    const v = rawVal * sclSlope + sclInter;
-    const finiteVal = Number.isFinite(v) ? v : 0;
-    data[idx] = finiteVal;
-    if (finiteVal < minVal) minVal = finiteVal;
-    if (finiteVal > maxVal) maxVal = finiteVal;
+    const scaled = rawVal * sclSlope + sclInter;
+    const f32 = Math.fround(scaled);
+    if (!Number.isFinite(f32)) {
+      throw new Error(`NIfTI voxel value overflows finite Float32 range at index ${idx}.`);
+    }
+    data[idx] = f32;
+    if (f32 < minVal) minVal = f32;
+    if (f32 > maxVal) maxVal = f32;
   }
 
   const spacing = spacingFromAffine(affine);
@@ -478,6 +524,7 @@ export function encodeNiftiVolume({
   data,
   datatype = 'INT16',
   descrip = 'Neurodesk Dental CBCT',
+  sformCode = 1,
 }) {
   const [nx, ny, nz] = dims;
   const voxelCount = nx * ny * nz;
@@ -520,7 +567,7 @@ export function encodeNiftiVolume({
   }
 
   dv.setInt16(252, 0, true); // qform_code
-  dv.setInt16(254, 1, true); // sform_code (scanner anat)
+  dv.setInt16(254, sformCode, true); // sform_code (1 = scanner anat, 0 = unknown/non-scanner)
   for (let r = 0; r < 3; r++) {
     const base = 280 + r * 16;
     dv.setFloat32(base, affine[r * 4], true);
@@ -554,21 +601,32 @@ export async function encodeNiftiGz(spec) {
   return gzipBytes(nii);
 }
 
-/** Trilinear sampling in voxel coordinates (returns fillValue outside volume bounds). */
+/** Trilinear sampling in voxel coordinates (returns fillValue outside volume bounds, with boundary epsilon). */
 export function sampleVolumeTrilinear(vol, fi, fj, fk, fillValue = -1000) {
   const [nx, ny, nz] = vol.dims;
-  if (fi < 0 || fj < 0 || fk < 0 || fi > nx - 1 || fj > ny - 1 || fk > nz - 1) {
+  const eps = 1e-5;
+  if (
+    fi < -eps
+    || fj < -eps
+    || fk < -eps
+    || fi > nx - 1 + eps
+    || fj > ny - 1 + eps
+    || fk > nz - 1 + eps
+  ) {
     return fillValue;
   }
-  const i0 = Math.floor(fi);
-  const j0 = Math.floor(fj);
-  const k0 = Math.floor(fk);
+  const ci = Math.max(0, Math.min(nx - 1, fi));
+  const cj = Math.max(0, Math.min(ny - 1, fj));
+  const ck = Math.max(0, Math.min(nz - 1, fk));
+  const i0 = Math.floor(ci);
+  const j0 = Math.floor(cj);
+  const k0 = Math.floor(ck);
   const i1 = Math.min(i0 + 1, nx - 1);
   const j1 = Math.min(j0 + 1, ny - 1);
   const k1 = Math.min(k0 + 1, nz - 1);
-  const dx = fi - i0;
-  const dy = fj - j0;
-  const dz = fk - k0;
+  const dx = ci - i0;
+  const dy = cj - j0;
+  const dz = ck - k0;
 
   const xy = nx * ny;
   const d = vol.data;
@@ -706,7 +764,7 @@ export function extractObliqueSlice(vol, {
  * Sample a 2D/3D Catmull-Rom polyline at uniform arc-length intervals (mm).
  * Returns array of { point: [x,y,z], tangent: [x,y,z], normal: [x,y,z], arcMm }.
  */
-export function resampleArchSpline3d(controlPointsMm, stepMm = 0.5) {
+export function resampleArchSpline3d(controlPointsMm, stepMm = 0.5, { maxLengthMm = 600, maxSamples = 2000 } = {}) {
   if (!Array.isArray(controlPointsMm) || controlPointsMm.length < 2) {
     throw new Error('At least 2 control points are required for arch spline resampling.');
   }
@@ -745,7 +803,13 @@ export function resampleArchSpline3d(controlPointsMm, stepMm = 0.5) {
   if (totalLen < 1e-6) {
     throw new Error('Arch control points are collapsed to zero length.');
   }
+  if (totalLen > maxLengthMm) {
+    throw new Error(`Arch length (${totalLen.toFixed(1)} mm) exceeds the ${maxLengthMm} mm safety limit.`);
+  }
   const count = Math.max(2, Math.round(totalLen / Math.max(0.1, stepMm)) + 1);
+  if (count > maxSamples) {
+    throw new Error(`Arch sample count (${count}) exceeds the ${maxSamples} sample safety limit.`);
+  }
   const samples = [];
   let cursor = 0;
   for (let k = 0; k < count; k++) {
@@ -766,14 +830,34 @@ export function resampleArchSpline3d(controlPointsMm, stepMm = 0.5) {
       arcMm: target,
     });
   }
-  // Compute horizontal tangents & outward normals (cross(tangent, [0,0,1]))
+  // Compute XY centroid of the arch so horizontal normals point consistently outward (buccal)
+  // regardless of clockwise vs counter-clockwise control-point ordering.
+  let cx = 0;
+  let cy = 0;
+  for (let k = 0; k < samples.length; k++) {
+    cx += samples[k].point[0];
+    cy += samples[k].point[1];
+  }
+  cx /= samples.length;
+  cy /= samples.length;
+
+  let outwardScore = 0;
+  const rawNormals = [];
   for (let k = 0; k < samples.length; k++) {
     const prev = samples[Math.max(0, k - 1)].point;
     const next = samples[Math.min(samples.length - 1, k + 1)].point;
     const tangent = norm3(sub3(next, prev));
-    const normal = norm3([tangent[1], -tangent[0], 0]);
+    const baseNormal = norm3([tangent[1], -tangent[0], 0]);
+    const normal = baseNormal[0] === 0 && baseNormal[1] === 0 ? [0, 1, 0] : baseNormal;
     samples[k].tangent = tangent;
-    samples[k].normal = normal[0] === 0 && normal[1] === 0 ? [0, 1, 0] : normal;
+    rawNormals.push(normal);
+    const rx = samples[k].point[0] - cx;
+    const ry = samples[k].point[1] - cy;
+    outwardScore += normal[0] * rx + normal[1] * ry;
+  }
+  const sign = outwardScore < -1e-6 ? -1 : 1;
+  for (let k = 0; k < samples.length; k++) {
+    samples[k].normal = [rawNormals[k][0] * sign, rawNormals[k][1] * sign, 0];
   }
   return { samples, totalLengthMm: totalLen };
 }
@@ -792,10 +876,21 @@ export function buildCurvedMpr(vol, controlPointsMm, {
 } = {}) {
   checkAbort(signal);
   const { samples, totalLengthMm } = resampleArchSpline3d(controlPointsMm, stepMm);
-  const corner0 = voxelToWorld(vol.affine, 0, 0, 0);
-  const corner1 = voxelToWorld(vol.affine, vol.dims[0] - 1, vol.dims[1] - 1, vol.dims[2] - 1);
-  const volZMin = Math.min(corner0[2], corner1[2]);
-  const volZMax = Math.max(corner0[2], corner1[2]);
+  // Compute world Z bounds across ALL 8 volume corners (required for oblique/tilted affines)
+  let volZMin = Infinity;
+  let volZMax = -Infinity;
+  const xs = [0, vol.dims[0] - 1];
+  const ys = [0, vol.dims[1] - 1];
+  const zs = [0, vol.dims[2] - 1];
+  for (const ci of xs) {
+    for (const cj of ys) {
+      for (const ck of zs) {
+        const zCorner = voxelToWorld(vol.affine, ci, cj, ck)[2];
+        if (zCorner < volZMin) volZMin = zCorner;
+        if (zCorner > volZMax) volZMax = zCorner;
+      }
+    }
+  }
   const zLo = zMinMm !== null ? Math.max(volZMin, zMinMm) : volZMin;
   const zHi = zMaxMm !== null ? Math.min(volZMax, zMaxMm) : volZMax;
   const heightPx = Math.max(2, Math.round((zHi - zLo) / stepMm) + 1);
@@ -909,28 +1004,37 @@ class MinHeap {
 export function traceTubularCenterline(vol, startVox, endVox, {
   targetIntensity = -200,
   intensitySigma = 350,
-  marginVoxels = 14,
+  marginMm = null,
+  marginVoxels = null,
   maxExpanded = 400_000,
   signal = null,
 } = {}) {
   checkAbort(signal);
   const [nx, ny, nz] = vol.dims;
+  const [sx, sy, sz] = vol.spacing;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
   const s = [clamp(startVox[0], 0, nx - 1), clamp(startVox[1], 0, ny - 1), clamp(startVox[2], 0, nz - 1)];
   const e = [clamp(endVox[0], 0, nx - 1), clamp(endVox[1], 0, ny - 1), clamp(endVox[2], 0, nz - 1)];
 
-  const x0 = Math.max(0, Math.min(s[0], e[0]) - marginVoxels);
-  const x1 = Math.min(nx - 1, Math.max(s[0], e[0]) + marginVoxels);
-  const y0 = Math.max(0, Math.min(s[1], e[1]) - marginVoxels);
-  const y1 = Math.min(ny - 1, Math.max(s[1], e[1]) + marginVoxels);
-  const z0 = Math.max(0, Math.min(s[2], e[2]) - marginVoxels);
-  const z1 = Math.min(nz - 1, Math.max(s[2], e[2]) + marginVoxels);
+  // Default to a physical 12 mm search margin so high-resolution CBCT volumes (e.g. 0.15 mm)
+  // are never cropped to a few millimetres around the chord.
+  const useMm = marginMm !== null ? marginMm : (marginVoxels === null ? 12.0 : null);
+  const mx = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sx))) : Math.max(1, Math.round(marginVoxels));
+  const my = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sy))) : Math.max(1, Math.round(marginVoxels));
+  const mz = useMm !== null ? Math.max(2, Math.ceil(useMm / Math.max(0.05, sz))) : Math.max(1, Math.round(marginVoxels));
+
+  const x0 = Math.max(0, Math.min(s[0], e[0]) - mx);
+  const x1 = Math.min(nx - 1, Math.max(s[0], e[0]) + mx);
+  const y0 = Math.max(0, Math.min(s[1], e[1]) - my);
+  const y1 = Math.min(ny - 1, Math.max(s[1], e[1]) + my);
+  const z0 = Math.max(0, Math.min(s[2], e[2]) - mz);
+  const z1 = Math.min(nz - 1, Math.max(s[2], e[2]) + mz);
 
   const bx = x1 - x0 + 1;
   const by = y1 - y0 + 1;
   const bz = z1 - z0 + 1;
   const bSize = bx * by * bz;
-  if (bSize > 4_000_000) {
+  if (bSize > 12_000_000) {
     throw new Error('Mandibular canal search ROI exceeds safety voxel budget.');
   }
 
@@ -948,7 +1052,6 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const heap = new MinHeap();
   heap.push(0, startId);
 
-  const [sx, sy, sz] = vol.spacing;
   const neighbors = [];
   for (let dz = -1; dz <= 1; dz++) {
     for (let dy = -1; dy <= 1; dy++) {
@@ -963,15 +1066,19 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const xy = nx * ny;
   const vData = vol.data;
   let expanded = 0;
+  let reachedTarget = startId === endId;
 
   while (heap.size > 0) {
     if ((expanded & 4095) === 0) checkAbort(signal);
+    if (expanded >= maxExpanded) break;
     const { key: curDist, val: cur } = heap.pop();
     if (visited[cur]) continue;
     visited[cur] = 1;
     expanded++;
-    if (cur === endId) break;
-    if (expanded > maxExpanded) break;
+    if (cur === endId) {
+      reachedTarget = true;
+      break;
+    }
 
     const czLocal = Math.floor(cur / (bx * by));
     const rem = cur - czLocal * bx * by;
@@ -992,7 +1099,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       const intensity = vData[ux + uy * nx + uz * xy];
       const delta = (intensity - targetIntensity) * invSigma;
       // Dark lumen (near targetIntensity) has cost ~1.0; bright cortical bone has high penalty
-      const penalty = 1 + 12 * delta * delta + (intensity > 450 ? 40 : 0);
+      const penalty = 1 + 12 * delta * delta + (intensity > targetIntensity + 650 ? 40 : 0);
       const cand = curDist + stepMm * penalty;
       if (cand < distArr[nid]) {
         distArr[nid] = cand;
@@ -1002,9 +1109,8 @@ export function traceTubularCenterline(vol, startVox, endVox, {
     }
   }
 
-  // Reconstruct voxel path (fallback to linear if not reached)
   const rawVox = [];
-  if (prevArr[endId] !== -1 || startId === endId) {
+  if (reachedTarget) {
     let cur = endId;
     while (cur !== -1) {
       const czLocal = Math.floor(cur / (bx * by));
@@ -1033,16 +1139,18 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       ptsMm[i] = [...smoothed[i]];
     }
   }
-  return { pointsMm: smoothed, expandedVoxels: expanded };
+  return { pointsMm: smoothed, expandedVoxels: expanded, reachedTarget };
 }
 
 /**
- * Bounded 6-connected 3D region growing with exterior-face leak detection.
+ * Bounded 6-connected 3D region growing with 6-face exterior leak detection
+ * and optional patient-space world-Z bounds (for oblique/rotated CBCT volumes).
  */
 export function regionGrow3d(vol, seedVox, {
   minVal = -1000,
   maxVal = -300,
   boundsVox = null,
+  worldZBounds = null,
   maxVoxels = 2_000_000,
   signal = null,
 } = {}) {
@@ -1060,10 +1168,26 @@ export function regionGrow3d(vol, seedVox, {
   const sy = Math.max(y0, Math.min(y1, Math.round(seedVox[1])));
   const sz = Math.max(z0, Math.min(z1, Math.round(seedVox[2])));
 
+  const hasWorldZ = Array.isArray(worldZBounds)
+    && worldZBounds.length === 2
+    && Number.isFinite(worldZBounds[0])
+    && Number.isFinite(worldZBounds[1]);
+  const wzLo = hasWorldZ ? Math.min(worldZBounds[0], worldZBounds[1]) : -Infinity;
+  const wzHi = hasWorldZ ? Math.max(worldZBounds[0], worldZBounds[1]) : Infinity;
+  const a8 = vol.affine[8];
+  const a9 = vol.affine[9];
+  const a10 = vol.affine[10];
+  const a11 = vol.affine[11];
+
   const mask = new Uint8Array(nx * ny * nz);
   const seedIdx = sx + sy * nx + sz * xy;
   const seedIntensity = vol.data[seedIdx];
-  if (seedIntensity < minVal || seedIntensity > maxVal) {
+  const seedWz = a8 * sx + a9 * sy + a10 * sz + a11;
+  if (
+    seedIntensity < minVal
+    || seedIntensity > maxVal
+    || (hasWorldZ && (seedWz < wzLo - 1e-6 || seedWz > wzHi + 1e-6))
+  ) {
     return {
       mask,
       voxelCount: 0,
@@ -1092,7 +1216,7 @@ export function regionGrow3d(vol, seedVox, {
     const j = Math.floor(rem / nx);
     const i = rem - j * nx;
 
-    if (i === 0 || i === nx - 1 || j === 0 || j === ny - 1) {
+    if (i === 0 || i === nx - 1 || j === 0 || j === ny - 1 || k === 0 || k === nz - 1) {
       touchedBoundary = true;
     }
 
@@ -1100,6 +1224,10 @@ export function regionGrow3d(vol, seedVox, {
       if (ni < x0 || ni > x1 || nj < y0 || nj > y1 || nk < z0 || nk > z1) return;
       const nIdx = ni + nj * nx + nk * xy;
       if (mask[nIdx]) return;
+      if (hasWorldZ) {
+        const wz = a8 * ni + a9 * nj + a10 * nk + a11;
+        if (wz < wzLo - 1e-6 || wz > wzHi + 1e-6) return;
+      }
       const v = data[nIdx];
       if (v < minVal || v > maxVal) return;
       if (count >= maxVoxels) {
@@ -1242,12 +1370,16 @@ export function maskToBinaryStl(mask, vol, { headerText = 'Neurodesk Dental Mask
  * Generate a closed, capped tubular Binary STL mesh along a 3D centerline in patient-space mm.
  * Useful for mandibular canal exports and cylindrical/tapered virtual implants.
  */
-export function tubeToBinaryStl(pointsMm, radiiMm, { radialSegments = 16, headerText = 'Neurodesk Dental Tube STL' } = {}) {
+export function tubeToBinaryStl(pointsMm, radiiMm, { radialSegments = 16, headerText = 'Neurodesk Dental Tube STL (RAS mm)' } = {}) {
   if (!Array.isArray(pointsMm) || pointsMm.length < 2) {
     throw new Error('At least 2 centerline points are required to build a tube STL.');
   }
   const n = pointsMm.length;
   const segs = Math.max(6, Math.round(radialSegments));
+  const expectedTriangles = (n - 1) * segs * 2 + segs * 2;
+  if (expectedTriangles > MAX_STL_TRIANGLES) {
+    throw new Error(`Tube STL triangle count (${expectedTriangles}) exceeds limit (${MAX_STL_TRIANGLES}).`);
+  }
   const rings = [];
 
   let prevU = null;
@@ -1291,8 +1423,9 @@ export function tubeToBinaryStl(pointsMm, radiiMm, { radialSegments = 16, header
     const r1 = rings[i + 1];
     for (let s = 0; s < segs; s++) {
       const sNext = (s + 1) % segs;
-      triangles.push([r0[s], r1[s], r1[sNext]]);
-      triangles.push([r0[s], r1[sNext], r0[sNext]]);
+      // Right-handed outward winding: (u, v, t) with v = cross(t, u), so (r1[sNext] - r0[s]) x (r1[s] - r0[s]) points outward (+radial)
+      triangles.push([r0[s], r1[sNext], r1[s]]);
+      triangles.push([r0[s], r0[sNext], r1[sNext]]);
     }
   }
   // End caps (outward facing)

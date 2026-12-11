@@ -13,7 +13,8 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {
   assertNiftiFileSize,
   voxelToWorld,
@@ -23,7 +24,8 @@ import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
-  DEFAULT_BONE_THRESHOLD,
+  DEFAULT_LEFT_ANGLE_DEG,
+  DEFAULT_RIGHT_ANGLE_DEG,
   PINNED_EXAMPLE,
   SettingsError,
   formatCenterMmJson,
@@ -83,20 +85,26 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 // ---------------------------------------------------------------------------------------------
 // Application state
 
-let input = null; // { file, volume, isPinnedExample, sha256 }
+let input = null; // { file, sourceFiles, volume, isPinnedExample, sha256 }
 let axialIndex = 0;
 let sideMode = "bilateral";
 let activeSide = "right";
 let rightCenterMm = null;
-let rightAngleDeg = -20;
+let rightAngleDeg = DEFAULT_RIGHT_ANGLE_DEG;
 let leftCenterMm = null;
-let leftAngleDeg = 20;
+let leftAngleDeg = DEFAULT_LEFT_ANGLE_DEG;
 let landmarkOverrides = { right: {}, left: {} };
 let run = null;
 let loading = null;
 let running = null;
 let activeView = "mpr";
 let workerMessageId = 0;
+let loadSeq = 0;
+let editRevision = 0;
+
+function markEdited() {
+  editRevision += 1;
+}
 
 function status(message, error = false, channel = "analysis") {
   $("statusText").textContent = message;
@@ -120,7 +128,7 @@ function syncCommittedFiles(cancelPending = false) {
     new CustomEvent("nd-files", {
       bubbles: true,
       detail: {
-        files: input ? [input.file] : [],
+        files: input ? input.sourceFiles : [],
         ...(cancelPending ? { cancelPending: true } : {}),
       },
     }),
@@ -203,6 +211,7 @@ const canvas = $("canvas");
 const viewer = createTmjViewer(canvas, {
   isBusy: () => Boolean(loading || running),
   onPlaceCenter: (side, worldMm) => {
+    markEdited();
     const snapped = worldMm.map((v) => Number(v.toFixed(2)));
     if (side === "right") {
       rightCenterMm = snapped;
@@ -219,6 +228,7 @@ const viewer = createTmjViewer(canvas, {
       `${side === "right" ? "Right" : "Left"} condyle center: [${snapped.map((v) => v.toFixed(1)).join(", ")}] mm`;
   },
   onMoveLandmark: (side, key, endpoint, worldMm) => {
+    markEdited();
     const baseSpace = run?.analysis?.[side]?.spaces?.[key];
     const existing = landmarkOverrides[side][key] || (
       baseSpace?.condylePointMm && baseSpace?.fossaPointMm
@@ -327,6 +337,7 @@ function applySettingsToUi(settings) {
 function updateControls() {
   const busy = Boolean(loading || running);
   const hasInput = Boolean(input);
+  viewer.setBusy(busy);
   results.inert = busy;
 
   for (const id of [
@@ -420,45 +431,76 @@ function runWorkerTask(message, { transfer = [], signal, onProgress } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CBCT NIfTI-1 loading
+// CBCT NIfTI-1 / DICOM series loading (supersedes in-flight loads via monotonic loadSeq)
 
 async function loadFiles(
   filesSource,
   signal,
   { message = "Reading CBCT volume…", restoreOnError = true } = {},
 ) {
-  let operation;
-  try {
-    operation = beginOperation(message, signal);
-  } catch (error) {
+  if (running) {
     if (restoreOnError) {
       await Promise.resolve();
       syncCommittedFiles(true);
     }
-    throw error;
+    throw new Error("Wait for the current operation to finish, or cancel it.");
   }
-  loading = operation.controller;
+  signal?.throwIfAborted();
+
+  const seq = ++loadSeq;
+  const prevLoading = loading;
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  const operation = {
+    controller,
+    release: () => signal?.removeEventListener("abort", abort),
+  };
+
+  loading = controller;
+  viewer.setBusy(true);
+  prevLoading?.abort(new DOMException("Superseded by newer load", "AbortError"));
+  progress.begin(message);
+  status(message, false, "technical");
   updateControls();
   progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = controller.signal;
+
   try {
-    const files =
+    const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     current.throwIfAborted();
-    if (files.length !== 1) {
-      throw new Error(`Choose one 3D CBCT NIfTI file; this selection has ${files.length} files.`);
+    if (seq !== loadSeq) return;
+    if (!rawFiles || rawFiles.length === 0) {
+      throw new Error("Choose a 3D CBCT NIfTI file or DICOM series.");
     }
-    const [file] = files;
+
+    const isDirectNiftiOnly = rawFiles.every((f) => /\.nii(\.gz)?$/i.test(f.name));
+    if (!isDirectNiftiOnly) {
+      progress.setProgress(0.1, "Converting DICOM series to NIfTI…");
+      status("Converting DICOM series to NIfTI…", false, "technical");
+    }
+    const converted = await readImageFiles(rawFiles, { signal: current });
+    current.throwIfAborted();
+    if (seq !== loadSeq) return;
+    if (converted.length !== 1) {
+      throw new Error(
+        `Choose one 3D CBCT NIfTI file or a single DICOM series; found ${converted.length} volumes.`,
+      );
+    }
+    const [file] = converted;
 
     // Enforce bounded file size BEFORE calling file.arrayBuffer().
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
     current.throwIfAborted();
+    if (seq !== loadSeq) return;
     const bytes = new Uint8Array(buffer);
     assertNiftiFileSize(bytes.byteLength);
 
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
+    if (seq !== loadSeq) return;
 
     const volume = await runWorkerTask(
       { action: "decode", bytes },
@@ -466,16 +508,25 @@ async function loadFiles(
         transfer: [bytes.buffer],
         signal: current,
         onProgress: (value, msg) => {
+          if (seq !== loadSeq) return;
           progress.setProgress(value * 0.9, msg);
           log.log(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
+    if (seq !== loadSeq) return;
 
-    // Auto-apply reference condyle centers ONLY when filename AND SHA-256 match the pinned example.
-    const isPinnedExample = matchesPinnedExample(file.name, digest);
-    input = { file, volume, isPinnedExample, sha256: digest };
+    // Auto-apply reference condyle centers ONLY when exact filename AND SHA-256 match the pinned example.
+    const isPinnedExample = rawFiles.length === 1 && matchesPinnedExample(file.name, digest);
+    input = {
+      file,
+      sourceFiles: [...rawFiles],
+      volume,
+      isPinnedExample,
+      sha256: digest,
+    };
+    markEdited();
 
     landmarkOverrides = { right: {}, left: {} };
     if (isPinnedExample) {
@@ -487,8 +538,8 @@ async function loadFiles(
     } else {
       rightCenterMm = null;
       leftCenterMm = null;
-      rightAngleDeg = -20;
-      leftAngleDeg = 20;
+      rightAngleDeg = DEFAULT_RIGHT_ANGLE_DEG;
+      leftAngleDeg = DEFAULT_LEFT_ANGLE_DEG;
       axialIndex = Math.floor(volume.dims[2] * 0.5);
     }
 
@@ -511,20 +562,27 @@ async function loadFiles(
       : `${file.name} loaded · place condyle center on Axial slice to measure`;
     status(readyMsg);
     log.log(
-      `Loaded ${file.name} (${dimsStr}, ${spStr}, ${volume.datatype}, ${volume.affineSource})`,
+      `Loaded ${file.name} (${dimsStr}, ${spStr}, ${volume.datatype}, ${volume.affineSource}${isPinnedExample ? ", synthetic phantom angles -20°/+20°" : ""})`,
       "info",
       "technical",
     );
   } catch (error) {
+    if (seq !== loadSeq) {
+      if (signal?.aborted) throw error;
+      return;
+    }
     progress.stopTimer(true);
     progress.setProgress(0);
     if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    if (loading === operation.controller) {
+    operation.release();
+    if (seq === loadSeq && loading === controller) {
       loading = null;
+      progress.stopTimer();
+      progress.setCancellable(false);
+      updateControls();
     }
-    finishOperation(operation);
   }
 }
 
@@ -533,12 +591,14 @@ async function loadFiles(
 
 async function measureJointSpaces(signal, rawSettings = formValues()) {
   if (!input) {
-    throw new Error("Load a 3D CBCT NIfTI volume before measuring joint spaces.");
+    throw new Error("Load a 3D CBCT NIfTI or DICOM volume before measuring joint spaces.");
   }
   const settings = readSettings(rawSettings);
+  const runEditRevision = editRevision;
 
   const operation = beginOperation(`Measuring TMJ joint spaces (${settings.side})…`, signal);
   running = operation.controller;
+  viewer.setBusy(true);
   updateControls();
   progress.setCancellable(true);
   const current = operation.controller.signal;
@@ -572,6 +632,10 @@ async function measureJointSpaces(signal, rawSettings = formValues()) {
       },
     );
     current.throwIfAborted();
+    if (editRevision !== runEditRevision) {
+      log.log("Discarded stale measurement after landmark or center edit.", "info", "technical");
+      throw new DOMException("Stale measurement discarded after edit", "AbortError");
+    }
 
     const annotatedPngBytes = renderSnapshotPngBytes(input.volume, analysis, {
       inputName: input.file.name,
@@ -584,6 +648,11 @@ async function measureJointSpaces(signal, rawSettings = formValues()) {
       settings,
       annotatedPngBytes,
     });
+
+    if (editRevision !== runEditRevision) {
+      log.log("Discarded stale measurement after landmark or center edit.", "info", "technical");
+      throw new DOMException("Stale measurement discarded after edit", "AbortError");
+    }
 
     run = { analysis, settings, record, files, csvText };
 
@@ -645,7 +714,7 @@ async function measureJointSpaces(signal, rawSettings = formValues()) {
 // UI events, pinned examples, and WebMCP automation
 
 function importFiles(files) {
-  if (!loading && !running) {
+  if (!running) {
     exampleControl.cancel();
   }
   return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
@@ -664,6 +733,7 @@ $("imageInput").addEventListener("change", (event) => {
 });
 
 $("side").addEventListener("change", () => {
+  markEdited();
   sideMode = $("side").value;
   if (sideMode === "right") activeSide = "right";
   else if (sideMode === "left") activeSide = "left";
@@ -688,6 +758,7 @@ $("axialSlice").addEventListener("input", () => {
 });
 
 $("horizontalAngleDeg").addEventListener("input", () => {
+  markEdited();
   const angle = Number($("horizontalAngleDeg").value);
   if (activeSide === "right") {
     rightAngleDeg = angle;
@@ -703,11 +774,13 @@ $("horizontalAngleDeg").addEventListener("input", () => {
 });
 
 $("boneThreshold").addEventListener("input", () => {
+  markEdited();
   $("boneThresholdValue").textContent = `${$("boneThreshold").value} HU`;
   clearStaleRun();
 });
 
 function handleCenterTextInput(side, elementId) {
+  markEdited();
   const raw = $(elementId).value.trim();
   clearStaleRun();
   if (!raw) {
@@ -752,6 +825,7 @@ $("zoomOutBtn").addEventListener("click", () => viewer.zoomOut());
 $("resetViewBtn").addEventListener("click", () => viewer.resetView());
 
 $("clearOverridesBtn").addEventListener("click", () => {
+  markEdited();
   landmarkOverrides = { right: {}, left: {} };
   clearStaleRun();
   syncViewer();
@@ -805,18 +879,44 @@ $("runButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
-    analyze: async ({ inputs, parameters, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
+    analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+      const incomingFiles = imageFiles(inputs, inputDetails);
+      const sameLoadedInput =
+        Boolean(input) &&
+        incomingFiles.length > 0 &&
+        incomingFiles.length === input.sourceFiles.length &&
+        incomingFiles.every((f, idx) => f === input.sourceFiles[idx]);
+      if (!sameLoadedInput) {
+        await loadFiles(Promise.resolve(incomingFiles), signal);
+      }
+
+      const currentUi = formValues();
+      const hasRightCenterParam =
+        parameters?.rightCenterMmJson !== undefined && parameters.rightCenterMmJson !== "";
+      const hasLeftCenterParam =
+        parameters?.leftCenterMmJson !== undefined && parameters.leftCenterMmJson !== "";
+
       const merged = readSettings({
-        side: parameters?.side ?? "bilateral",
-        boneThreshold: parameters?.boneThreshold ?? DEFAULT_BONE_THRESHOLD,
-        rightCenterMm: parameters?.rightCenterMmJson ? undefined : rightCenterMm,
-        rightCenterMmJson: parameters?.rightCenterMmJson,
-        rightAngleDeg: parameters?.rightAngleDeg ?? rightAngleDeg,
-        leftCenterMm: parameters?.leftCenterMmJson ? undefined : leftCenterMm,
-        leftCenterMmJson: parameters?.leftCenterMmJson,
-        leftAngleDeg: parameters?.leftAngleDeg ?? leftAngleDeg,
+        side: parameters?.side !== undefined ? parameters.side : currentUi.side,
+        boneThreshold:
+          parameters?.boneThreshold !== undefined
+            ? parameters.boneThreshold
+            : currentUi.boneThreshold,
+        rightCenterMm: hasRightCenterParam ? undefined : currentUi.rightCenterMm,
+        rightCenterMmJson: hasRightCenterParam ? parameters.rightCenterMmJson : undefined,
+        rightAngleDeg:
+          parameters?.rightAngleDeg !== undefined
+            ? parameters.rightAngleDeg
+            : currentUi.rightAngleDeg,
+        leftCenterMm: hasLeftCenterParam ? undefined : currentUi.leftCenterMm,
+        leftCenterMmJson: hasLeftCenterParam ? parameters.leftCenterMmJson : undefined,
+        leftAngleDeg:
+          parameters?.leftAngleDeg !== undefined
+            ? parameters.leftAngleDeg
+            : currentUi.leftAngleDeg,
+        landmarkOverrides: currentUi.landmarkOverrides,
       });
       applySettingsToUi(merged);
       return measureJointSpaces(signal, merged);

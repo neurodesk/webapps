@@ -20,11 +20,12 @@ import { APP, DEFAULTS } from "../config.js";
 
 const MIN_DIAMETER_MM = 0.8;
 const MAX_DIAMETER_MM = 8.0;
-const FALLBACK_DIAMETER_MM = 3.0;
+const NOMINAL_DISPLAY_RADIUS_MM = 1.5;
+const DEFAULT_SEARCH_MARGIN_MM = 14.0;
 const RADIAL_RAYS = 16;
 const RADIAL_MAX_MM = 4.5;
 const RADIAL_STEP_MM = 0.2;
-const WALL_CONTRAST_MIN_HU = 200;
+const WALL_CONTRAST_MIN_GREY = 200;
 
 function checkAbort(signal) {
   if (signal && signal.aborted) {
@@ -146,7 +147,7 @@ export function estimateRadialDiameter(vol, ptMm, u, v, targetIntensity = DEFAUL
     }
 
     const contrast = peakVal - lumenVal;
-    if (contrast >= WALL_CONTRAST_MIN_HU && peakIdx > 0) {
+    if (contrast >= WALL_CONTRAST_MIN_GREY && peakIdx > 0) {
       strongWalls++;
       const halfMax = lumenVal + 0.5 * contrast;
       let crossR = peakIdx * RADIAL_STEP_MM;
@@ -164,13 +165,12 @@ export function estimateRadialDiameter(vol, ptMm, u, v, targetIntensity = DEFAUL
   }
 
   if (radii.length < 4) {
-    const fallback = Math.max(MIN_DIAMETER_MM, Math.min(MAX_DIAMETER_MM, FALLBACK_DIAMETER_MM));
     return {
-      diameterMm: fallback,
-      radiusMm: fallback * 0.5,
+      diameterMm: null,
+      radiusMm: null,
       quality: "weak-wall-contrast",
       wallRays: strongWalls,
-      lumenHu: centerVal,
+      lumenGreyValue: centerVal,
     };
   }
 
@@ -179,15 +179,61 @@ export function estimateRadialDiameter(vol, ptMm, u, v, targetIntensity = DEFAUL
   const medianRadius =
     radii.length % 2 === 1 ? radii[mid] : 0.5 * (radii[mid - 1] + radii[mid]);
   const diameterMm = Math.max(MIN_DIAMETER_MM, Math.min(MAX_DIAMETER_MM, medianRadius * 2));
-  const quality = strongWalls >= Math.ceil(RADIAL_RAYS * 0.5) ? "good" : "weak-wall-contrast";
+  const quality = strongWalls >= Math.ceil(RADIAL_RAYS * 0.5) ? "good" : "partial-wall-contrast";
 
   return {
     diameterMm,
     radiusMm: diameterMm * 0.5,
     quality,
     wallRays: strongWalls,
-    lumenHu: centerVal,
+    lumenGreyValue: centerVal,
   };
+}
+
+/**
+ * Resolve per-station display/mesh radii without fabricating measured diameter statistics:
+ * - If at least one station is measured, interpolate unmeasured stations strictly from measured neighbors.
+ * - If zero stations have measurable walls, use a clearly flagged nominal 1.5 mm display radius ONLY for visualization.
+ */
+export function resolveDisplayRadii(profile) {
+  const measuredIndices = [];
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i].radiusMm !== null && Number.isFinite(profile[i].radiusMm)) {
+      measuredIndices.push(i);
+    }
+  }
+  if (measuredIndices.length === 0) {
+    return {
+      radiiMm: profile.map(() => NOMINAL_DISPLAY_RADIUS_MM),
+      usedNominalDisplayRadius: true,
+    };
+  }
+
+  const radiiMm = new Array(profile.length);
+  let ptr = 0;
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i].radiusMm !== null && Number.isFinite(profile[i].radiusMm)) {
+      radiiMm[i] = profile[i].radiusMm;
+      continue;
+    }
+    while (ptr < measuredIndices.length && measuredIndices[ptr] < i) {
+      ptr++;
+    }
+    const prevIdx = ptr > 0 ? measuredIndices[ptr - 1] : null;
+    const nextIdx = ptr < measuredIndices.length ? measuredIndices[ptr] : null;
+    if (prevIdx !== null && nextIdx !== null) {
+      const a = profile[prevIdx];
+      const b = profile[nextIdx];
+      const span = b.arcMm - a.arcMm;
+      const frac = span > 1e-9 ? (profile[i].arcMm - a.arcMm) / span : (i - prevIdx) / (nextIdx - prevIdx);
+      radiiMm[i] = a.radiusMm + (b.radiusMm - a.radiusMm) * Math.max(0, Math.min(1, frac));
+    } else if (prevIdx !== null) {
+      radiiMm[i] = profile[prevIdx].radiusMm;
+    } else {
+      radiiMm[i] = profile[nextIdx].radiusMm;
+    }
+  }
+  return { radiiMm, usedNominalDisplayRadius: false };
 }
 
 function pointToSegment3(p, a, b) {
@@ -209,6 +255,8 @@ function pointToSegment3(p, a, b) {
 
 /**
  * Compute exact 3D Euclidean clearance from a user-placed root apex landmark to the traced canal.
+ * Wall clearance is computed strictly when local cortical wall radius was measured; otherwise
+ * wall-clearance claims are withheld (`null`) and only centerline-to-apex distance is reported.
  */
 export function computeRootApexClearance(profile, rootApexMm) {
   if (!isPoint3(rootApexMm) || !Array.isArray(profile) || profile.length < 2) {
@@ -217,7 +265,7 @@ export function computeRootApexClearance(profile, rootApexMm) {
   let bestDist = Infinity;
   let bestClosest = profile[0].pointMm;
   let bestArcMm = profile[0].arcMm;
-  let bestRadiusMm = profile[0].radiusMm;
+  let bestRadiusMm = null;
 
   for (let i = 0; i < profile.length - 1; i++) {
     const a = profile[i];
@@ -227,8 +275,30 @@ export function computeRootApexClearance(profile, rootApexMm) {
       bestDist = hit.dist;
       bestClosest = hit.closest;
       bestArcMm = a.arcMm + (b.arcMm - a.arcMm) * hit.t;
-      bestRadiusMm = a.radiusMm + (b.radiusMm - a.radiusMm) * hit.t;
+      const aHasRadius = a.radiusMm !== null && Number.isFinite(a.radiusMm);
+      const bHasRadius = b.radiusMm !== null && Number.isFinite(b.radiusMm);
+      if (aHasRadius && bHasRadius) {
+        bestRadiusMm = a.radiusMm + (b.radiusMm - a.radiusMm) * hit.t;
+      } else if (hit.t <= 1e-6 && aHasRadius) {
+        bestRadiusMm = a.radiusMm;
+      } else if (hit.t >= 1 - 1e-6 && bHasRadius) {
+        bestRadiusMm = b.radiusMm;
+      } else {
+        bestRadiusMm = null;
+      }
     }
+  }
+
+  if (bestRadiusMm === null) {
+    return {
+      rootApexMm: roundPoint3(rootApexMm),
+      closestCenterlineMm: roundPoint3(bestClosest),
+      closestArcMm: round3(bestArcMm),
+      centerlineDistanceMm: round3(bestDist),
+      wallClearanceMm: null,
+      localDiameterMm: null,
+      proximityFlag: "wall-unmeasured",
+    };
   }
 
   const wallClearanceMm = Math.max(0, bestDist - bestRadiusMm);
@@ -253,7 +323,7 @@ export function computeRootApexClearance(profile, rootApexMm) {
 /**
  * Rasterize a 3D binary canal label mask in the volume's exact voxel grid using patient-space mm radii.
  */
-export function rasterizeCanalMask(vol, profile, signal = null) {
+export function rasterizeCanalMask(vol, profile, signal = null, radiiMm = null) {
   checkAbort(signal);
   const [nx, ny, nz] = vol.dims;
   const xy = nx * ny;
@@ -265,7 +335,9 @@ export function rasterizeCanalMask(vol, profile, signal = null) {
     if ((s & 7) === 0) checkAbort(signal);
     const a = profile[s];
     const b = profile[s + 1];
-    const pad = Math.max(a.radiusMm, b.radiusMm) + maxSpacing;
+    const rA = radiiMm ? radiiMm[s] : (a.radiusMm ?? NOMINAL_DISPLAY_RADIUS_MM);
+    const rB = radiiMm ? radiiMm[s + 1] : (b.radiusMm ?? NOMINAL_DISPLAY_RADIUS_MM);
+    const pad = Math.max(rA, rB) + maxSpacing;
 
     const minX = Math.min(a.pointMm[0], b.pointMm[0]) - pad;
     const maxX = Math.max(a.pointMm[0], b.pointMm[0]) + pad;
@@ -309,7 +381,7 @@ export function rasterizeCanalMask(vol, profile, signal = null) {
           if (mask[idx]) continue;
           const worldPt = voxelToWorld(vol.affine, i, j, k);
           const hit = pointToSegment3(worldPt, a.pointMm, b.pointMm);
-          const localRadius = a.radiusMm + (b.radiusMm - a.radiusMm) * hit.t;
+          const localRadius = rA + (rB - rA) * hit.t;
           if (hit.dist <= localRadius) {
             mask[idx] = 1;
             voxelCount++;
@@ -365,6 +437,8 @@ export async function traceMandibularCanal(
     rootApexMm = null,
     targetIntensity = DEFAULTS.targetIntensity,
     stepMm = DEFAULTS.stepMm,
+    marginMm = DEFAULT_SEARCH_MARGIN_MM,
+    maxExpanded = undefined,
     signal = null,
     onProgress = null,
   } = {},
@@ -393,11 +467,22 @@ export async function traceMandibularCanal(
   }
 
   onProgress?.(0.15, "Tracing minimal-path tubular centerline…");
-  const traced = traceTubularCenterline(vol, startVox, endVox, {
+  const traceOptions = {
     targetIntensity,
+    marginMm,
     signal,
-  });
+  };
+  if (Number.isFinite(maxExpanded)) {
+    traceOptions.maxExpanded = maxExpanded;
+  }
+  const traced = traceTubularCenterline(vol, startVox, endVox, traceOptions);
   checkAbort(signal);
+
+  if (!traced.reachedTarget) {
+    throw new Error(
+      "Could not trace a continuous canal path between the placed seeds within the search budget; verify both foramen seeds and target CBCT grey value.",
+    );
+  }
 
   const rawPts = traced.pointsMm.map((p) => [...p]);
   if (rawPts.length >= 2) {
@@ -436,10 +521,12 @@ export async function traceMandibularCanal(
   let minDiameterMm = Infinity;
   let maxDiameterMm = -Infinity;
   let sumDiameterMm = 0;
+  let measuredStationCount = 0;
+  let unmeasuredStationCount = 0;
+  let goodQualitySamples = 0;
   let lowestZMm = Infinity;
   let lowestZPointMm = samples[0].point;
   let lowestZArcMm = 0;
-  let weakWallSamples = 0;
 
   for (let i = 0; i < samples.length; i++) {
     if ((i & 7) === 0) checkAbort(signal);
@@ -447,10 +534,15 @@ export async function traceMandibularCanal(
     const { u, v } = buildOrthoFrame(s.tangent, profilePrevU);
     profilePrevU = u;
     const est = estimateRadialDiameter(vol, s.point, u, v, targetIntensity);
-    if (est.diameterMm < minDiameterMm) minDiameterMm = est.diameterMm;
-    if (est.diameterMm > maxDiameterMm) maxDiameterMm = est.diameterMm;
-    sumDiameterMm += est.diameterMm;
-    if (est.quality !== "good") weakWallSamples++;
+    if (est.diameterMm !== null && Number.isFinite(est.diameterMm)) {
+      measuredStationCount++;
+      if (est.diameterMm < minDiameterMm) minDiameterMm = est.diameterMm;
+      if (est.diameterMm > maxDiameterMm) maxDiameterMm = est.diameterMm;
+      sumDiameterMm += est.diameterMm;
+    } else {
+      unmeasuredStationCount++;
+    }
+    if (est.quality === "good") goodQualitySamples++;
     if (s.point[2] < lowestZMm) {
       lowestZMm = s.point[2];
       lowestZPointMm = s.point;
@@ -460,27 +552,33 @@ export async function traceMandibularCanal(
       index: i,
       arcMm: round3(s.arcMm),
       pointMm: roundPoint3(s.point),
-      diameterMm: round3(est.diameterMm),
-      radiusMm: round3(est.radiusMm),
-      lumenHu: Math.round(est.lumenHu),
+      diameterMm: est.diameterMm !== null ? round3(est.diameterMm) : null,
+      radiusMm: est.radiusMm !== null ? round3(est.radiusMm) : null,
+      lumenGreyValue: Math.round(est.lumenGreyValue),
       wallRays: est.wallRays,
       quality: est.quality,
     });
   }
 
-  const meanDiameterMm = sumDiameterMm / Math.max(1, profile.length);
+  const hasMeasuredDiameter = measuredStationCount > 0;
+  const meanDiameterMm = hasMeasuredDiameter ? sumDiameterMm / measuredStationCount : null;
+  const { radiiMm: displayRadiiMm, usedNominalDisplayRadius } = resolveDisplayRadii(profile);
   const rootApex = rootApexMm ? computeRootApexClearance(profile, rootApexMm) : null;
 
   onProgress?.(0.74, "Rasterizing 3D binary canal mask…");
-  const { mask, voxelCount, volumeMm3 } = rasterizeCanalMask(vol, profile, signal);
+  const { mask, voxelCount, volumeMm3 } = rasterizeCanalMask(
+    vol,
+    profile,
+    signal,
+    displayRadiiMm,
+  );
   checkAbort(signal);
 
   onProgress?.(0.84, "Generating watertight binary STL mesh…");
   const pointsForMesh = profile.map((p) => p.pointMm);
-  const radiiForMesh = profile.map((p) => p.radiusMm);
-  const { stlBytes, triangleCount } = tubeToBinaryStl(pointsForMesh, radiiForMesh, {
+  const { stlBytes, triangleCount } = tubeToBinaryStl(pointsForMesh, displayRadiiMm, {
     radialSegments: 16,
-    headerText: `Neurodesk Mandibular Canal (${side})`,
+    headerText: `Neurodesk Mandibular Canal (${side}, RAS mm)`,
   });
   checkAbort(signal);
 
@@ -495,14 +593,13 @@ export async function traceMandibularCanal(
   checkAbort(signal);
 
   const warnings = [...(vol.warnings || [])];
-  if (weakWallSamples > 0) {
+  if (measuredStationCount === 0) {
     warnings.push(
-      `${weakWallSamples} of ${profile.length} centerline stations had weak cortical wall contrast (<${WALL_CONTRAST_MIN_HU} HU) and were clamped for stability.`,
+      `Cortical wall contrast was insufficient (<${WALL_CONTRAST_MIN_GREY} CBCT grey-value delta) at all ${profile.length} stations; canal diameter statistics and wall-clearance claims are withheld, and a nominal ${NOMINAL_DISPLAY_RADIUS_MM.toFixed(1)} mm display tube radius is used for visualization only.`,
     );
-  }
-  if (traced.pointsMm.length <= 2 && chordLengthMm > 5.0) {
+  } else if (unmeasuredStationCount > 0) {
     warnings.push(
-      "Minimal-path search fell back to a direct segment between seeds; verify seed placement inside the dark canal lumen and target HU.",
+      `${unmeasuredStationCount} of ${profile.length} centerline stations had insufficient cortical wall contrast (<${WALL_CONTRAST_MIN_GREY} CBCT grey-value delta) and were excluded from diameter statistics (display tube radius interpolated from measured neighbors).`,
     );
   }
 
@@ -511,19 +608,24 @@ export async function traceMandibularCanal(
     lengthMm: round3(totalLengthMm),
     chordLengthMm: round3(chordLengthMm),
     tortuosity: round3(totalLengthMm / Math.max(1e-6, chordLengthMm)),
-    minDiameterMm: round3(minDiameterMm),
-    meanDiameterMm: round3(meanDiameterMm),
-    maxDiameterMm: round3(maxDiameterMm),
+    minDiameterMm: hasMeasuredDiameter ? round3(minDiameterMm) : null,
+    meanDiameterMm: hasMeasuredDiameter ? round3(meanDiameterMm) : null,
+    maxDiameterMm: hasMeasuredDiameter ? round3(maxDiameterMm) : null,
     lowestZMm: round3(lowestZMm),
     lowestZPointMm: roundPoint3(lowestZPointMm),
     lowestZArcMm: round3(lowestZArcMm),
     sampleCount: profile.length,
-    goodQualitySamples: profile.length - weakWallSamples,
-    weakWallSamples,
+    measuredStationCount,
+    unmeasuredStationCount,
+    goodQualitySamples,
+    weakWallSamples: unmeasuredStationCount,
+    nominalDisplayRadiusMm: usedNominalDisplayRadius ? NOMINAL_DISPLAY_RADIUS_MM : null,
     expandedVoxels: traced.expandedVoxels,
     maskVoxelCount: voxelCount,
     maskVolumeMm3: volumeMm3,
     stlTriangleCount: triangleCount,
+    coordinateSystem: "scanner-RAS-mm",
+    intensityScale: "relative-cbct-grey-value",
     rootApex,
   };
 

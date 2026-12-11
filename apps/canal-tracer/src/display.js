@@ -52,14 +52,19 @@ export function renderCanalReport(container, run, inputName) {
 
   const sideLabel = summary.side === "left" ? "Left mandible" : "Right mandible";
   const apexHeadline = summary.rootApex
-    ? ` · Root-apex wall clearance ${summary.rootApex.wallClearanceMm.toFixed(2)} mm`
+    ? summary.rootApex.wallClearanceMm !== null
+      ? ` · Root-apex wall clearance ${summary.rootApex.wallClearanceMm.toFixed(2)} mm`
+      : ` · Root-apex centerline ${summary.rootApex.centerlineDistanceMm.toFixed(2)} mm (wall clearance withheld)`
     : "";
+  const diameterHeadline =
+    summary.meanDiameterMm !== null
+      ? `Mean diameter ${summary.meanDiameterMm.toFixed(2)} mm (${summary.minDiameterMm.toFixed(2)}–${summary.maxDiameterMm.toFixed(2)} mm)`
+      : "Diameter unmeasured (insufficient cortical wall contrast)";
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
   lead.textContent =
     `${sideLabel} · Length ${summary.lengthMm.toFixed(2)} mm · ` +
-    `Mean diameter ${summary.meanDiameterMm.toFixed(2)} mm ` +
-    `(${summary.minDiameterMm.toFixed(2)}–${summary.maxDiameterMm.toFixed(2)} mm) · ` +
+    `${diameterHeadline} · ` +
     `Lowest Z ${summary.lowestZMm.toFixed(2)} mm${apexHeadline}`;
 
   const summaryRows = [
@@ -67,9 +72,34 @@ export function renderCanalReport(container, run, inputName) {
     { cells: ["3D canal arc length", summary.lengthMm.toFixed(2), "mm"] },
     { cells: ["Chord length (foramen-to-foramen)", summary.chordLengthMm.toFixed(2), "mm"] },
     { cells: ["Tortuosity ratio (arc / chord)", summary.tortuosity.toFixed(3), "ratio"] },
-    { cells: ["Mean canal lumen diameter", summary.meanDiameterMm.toFixed(2), "mm"] },
-    { cells: ["Minimum canal lumen diameter", summary.minDiameterMm.toFixed(2), "mm"] },
-    { cells: ["Maximum canal lumen diameter", summary.maxDiameterMm.toFixed(2), "mm"] },
+    {
+      cells: [
+        "Mean canal lumen diameter",
+        summary.meanDiameterMm !== null ? summary.meanDiameterMm.toFixed(2) : "Unmeasured",
+        summary.meanDiameterMm !== null ? "mm" : "—",
+      ],
+    },
+    {
+      cells: [
+        "Minimum canal lumen diameter",
+        summary.minDiameterMm !== null ? summary.minDiameterMm.toFixed(2) : "Unmeasured",
+        summary.minDiameterMm !== null ? "mm" : "—",
+      ],
+    },
+    {
+      cells: [
+        "Maximum canal lumen diameter",
+        summary.maxDiameterMm !== null ? summary.maxDiameterMm.toFixed(2) : "Unmeasured",
+        summary.maxDiameterMm !== null ? "mm" : "—",
+      ],
+    },
+    {
+      cells: [
+        "Measured diameter stations",
+        `${summary.measuredStationCount}/${summary.sampleCount} measured (${summary.unmeasuredStationCount} unmeasured)`,
+        "stations",
+      ],
+    },
     { cells: ["Lowest canal Z position", summary.lowestZMm.toFixed(2), "mm"] },
     { cells: ["Lowest Z coordinate (X, Y, Z)", fmtPt(summary.lowestZPointMm), "mm"] },
     { cells: ["Mandibular foramen seed (start)", fmtPt(seeds.startMm), "mm"] },
@@ -83,6 +113,7 @@ export function renderCanalReport(container, run, inputName) {
     },
     { cells: ["3D canal mask volume", `${summary.maskVolumeMm3.toFixed(1)} (${summary.maskVoxelCount} vox)`, "mm³"] },
     { cells: ["Exported binary STL triangles", String(summary.stlTriangleCount), "triangles"] },
+    { cells: ["STL coordinate frame", "Scanner RAS (note for LPS CAD)", "mm"] },
   ];
 
   if (summary.rootApex) {
@@ -98,10 +129,15 @@ export function renderCanalReport(container, run, inputName) {
       {
         cells: [
           "Root apex to canal wall clearance (3D)",
-          summary.rootApex.wallClearanceMm.toFixed(2),
-          "mm",
+          summary.rootApex.wallClearanceMm !== null
+            ? summary.rootApex.wallClearanceMm.toFixed(2)
+            : "Withheld (wall unmeasured)",
+          summary.rootApex.wallClearanceMm !== null ? "mm" : "—",
         ],
-        flag: summary.rootApex.wallClearanceMm < 2.0 ? "outlier" : undefined,
+        flag:
+          summary.rootApex.wallClearanceMm !== null && summary.rootApex.wallClearanceMm < 2.0
+            ? "outlier"
+            : undefined,
       },
       {
         cells: [
@@ -121,6 +157,12 @@ export function renderCanalReport(container, run, inputName) {
     { numeric: [1] },
   );
 
+  const qualityLabel = (q) => {
+    if (q === "good") return "Good";
+    if (q === "partial-wall-contrast") return "Partial wall";
+    return "Weak wall (unmeasured)";
+  };
+
   const profileRows = profile.map((st) => ({
     cells: [
       String(st.index),
@@ -128,9 +170,9 @@ export function renderCanalReport(container, run, inputName) {
       st.pointMm[0].toFixed(2),
       st.pointMm[1].toFixed(2),
       st.pointMm[2].toFixed(2),
-      st.diameterMm.toFixed(2),
-      String(st.lumenHu),
-      st.quality === "good" ? "Good" : "Weak wall",
+      st.diameterMm !== null ? st.diameterMm.toFixed(2) : "—",
+      String(st.lumenGreyValue),
+      qualityLabel(st.quality),
     ],
     flag: st.quality !== "good" ? "outlier" : undefined,
   }));
@@ -138,7 +180,7 @@ export function renderCanalReport(container, run, inputName) {
   const profileTable = makeTable(
     doc,
     `Centerline & orthogonal diameter profile (${profile.length} stations at ${analysis.stepMm.toFixed(1)} mm step)`,
-    ["#", "Arc (mm)", "X (mm)", "Y (mm)", "Z (mm)", "Diameter (mm)", "Lumen (HU)", "Quality"],
+    ["#", "Arc (mm)", "X (mm)", "Y (mm)", "Z (mm)", "Diameter (mm)", "Lumen (CBCT GV)", "Quality"],
     profileRows,
     { numeric: [0, 1, 2, 3, 4, 5, 6] },
   );
@@ -154,7 +196,7 @@ export function renderCanalReport(container, run, inputName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Centerline tracing uses 3D minimal-path Dijkstra search between user-placed foramen seeds with orthogonal dark-lumen recentering and half-maximum radial cortical wall profiling. Citations: Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943; Angelopoulos C et al. (2008) J Oral Maxillofac Surg 66(10):2130–2135. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Centerline tracing uses 3D minimal-path Dijkstra search between user-placed foramen seeds with orthogonal dark-lumen recentering and half-maximum radial cortical wall profiling. CBCT grey values are relative voxel intensities, not calibrated Hounsfield Units (HU). Exported binary STL coordinates are in scanner RAS millimetres (LPS-based dental CAD software may require X/Y axis inversion). Citations: Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943; Angelopoulos C et al. (2008) J Oral Maxillofac Surg 66(10):2130–2135. Research and educational tool only; not a medical device or clinical diagnosis.";
 
   nodes.push(summaryTable, profileTable, notes);
   stack.append(...nodes);

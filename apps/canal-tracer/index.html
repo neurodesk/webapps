@@ -12,9 +12,9 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 3D CBCT NIfTI volume" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 3D CBCT NIfTI volume or DICOM series" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop a 3D CBCT NIfTI volume (.nii / .nii.gz)</span>
+            <span>Drop a 3D CBCT NIfTI (.nii / .nii.gz) or DICOM series</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
@@ -56,10 +56,10 @@
             <summary class="nd-section-title">Advanced &amp; display</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="targetIntensity">Target lumen <small>HU</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About target lumen intensity">i<span class="nd-info-tooltip">Expected radiodensity (Hounsfield Units) of the dark mandibular canal lumen used to weight the 3D minimal-path tracer against surrounding cortical bone.</span></span>
+                <label for="targetIntensity">Target lumen <small>CBCT grey value</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About target lumen grey value">i<span class="nd-info-tooltip">Expected relative CBCT grey value of the dark mandibular canal lumen used to weight the 3D minimal-path tracer against surrounding cortical bone. CBCT grey values are relative intensities, not calibrated Hounsfield Units (HU). Range: −1500 to 4000.</span></span>
                 </label>
-                <input id="targetIntensity" type="number" min="-1000" max="600" step="10" value="-200" inputmode="numeric" />
+                <input id="targetIntensity" type="number" min="-1500" max="4000" step="10" value="-200" inputmode="numeric" />
               </div>
 
               <div class="nd-row">
@@ -69,7 +69,7 @@
                 </div>
                 <div class="nd-field">
                   <label for="windowCenter">Level L</label>
-                  <input id="windowCenter" type="number" min="-1000" max="2000" step="50" value="350" inputmode="numeric" />
+                  <input id="windowCenter" type="number" min="-1500" max="4000" step="50" value="350" inputmode="numeric" />
                 </div>
               </div>
 
@@ -105,7 +105,7 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="mprCanvas" class="canal-canvas" tabindex="0" aria-label="Three-panel CBCT multiplanar viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI volume anywhere, or choose an example.</p>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI volume or DICOM series anywhere, or choose an example.</p>
         <section id="report" class="nd-viewer-report" aria-label="Mandibular canal morphometry report" hidden></section>
       </div>
       <div class="nd-viewer-info canal-mpr-bar" id="mprControls">
@@ -127,14 +127,14 @@
     </footer>
 
     <template id="aboutContent">
-      <p>Mandibular Canal Tracer traces the 3D inferior alveolar nerve canal in CBCT NIfTI-1 volumes inside a browser Web Worker. Starting from user-placed mandibular foramen and mental foramen seeds, it solves a bounded 3D minimal-path tubular centerline, recenters interior stations inside the dark canal lumen, and resamples the path at 1.0 mm arc-length intervals.</p>
-      <p><strong>Diameter profiling &amp; clearance.</strong> At each 1.0 mm station, orthogonal radial intensity profiles detect the lumen-to-cortical-wall half-maximum transition to report min, mean, and max canal diameter (clamping and flagging stations with weak cortical wall contrast), total 3D arc length, lowest Z position, and optional 3D Euclidean clearance to a user-placed root apex landmark.</p>
-      <p><strong>Exports &amp; verification.</strong> Every run freezes its snapshot before generating a watertight capped binary STL mesh, a 3D binary NIfTI-1 label mask, an annotated three-panel multiplanar PNG, a centerline profile CSV, and a JSON morphometry report. Reference foramen seeds are auto-applied strictly for the pinned synthetic mandible CBCT phantom (verified by filename and SHA-256); arbitrary CBCT uploads always require explicit seed placement.</p>
+      <p>Mandibular Canal Tracer traces the 3D inferior alveolar nerve canal in CBCT NIfTI-1 volumes or single-series DICOM CBCT sets (converted locally with dcm2niix) inside a browser Web Worker. Starting from user-placed mandibular foramen and mental foramen seeds, it solves a bounded 3D minimal-path tubular centerline with a 14 mm physical search margin, recenters interior stations inside the dark canal lumen, and resamples the path at 1.0 mm arc-length intervals.</p>
+      <p><strong>Diameter profiling &amp; clearance.</strong> At each 1.0 mm station, orthogonal radial intensity profiles detect the lumen-to-cortical-wall half-maximum transition to report min, mean, and max canal diameter across measured stations only, total 3D arc length, lowest Z position, and optional 3D Euclidean clearance to a user-placed root apex landmark. Stations with weak cortical wall contrast are recorded as unmeasured rather than substituted with a fabricated diameter; if no station has measurable cortical walls, diameter statistics and wall-clearance claims are withheld and a flagged 1.5 mm nominal radius is used for visualization only. CBCT voxel intensities are relative CBCT grey values, not calibrated Hounsfield Units (HU).</p>
+      <p><strong>Exports &amp; verification.</strong> Every run freezes its snapshot before generating an outward-wound watertight capped binary STL mesh in scanner RAS millimetres (note for LPS-based dental CAD software, which may require inverting X and Y), a 3D binary NIfTI-1 label mask, an annotated three-panel multiplanar PNG, a centerline profile CSV, and a JSON morphometry report. Reference foramen seeds are auto-applied strictly for the pinned synthetic mandible CBCT phantom (verified by filename and SHA-256); arbitrary CBCT uploads always require explicit seed placement.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 
     <template id="privacyContent">
-      <p>CBCT NIfTI volumes are decoded, traced, and exported locally in your browser inside a Web Worker and are never uploaded to any server. Only the optional pinned synthetic mandible CBCT phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>CBCT NIfTI volumes and DICOM series are converted, decoded, traced, and exported locally in your browser inside Web Workers and are never uploaded to any server. Only the optional pinned synthetic mandible CBCT phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

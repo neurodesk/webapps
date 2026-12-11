@@ -21,14 +21,34 @@ import {
 
 export const SAFETY_MARGIN_ADEQUATE_MM = 2.0;
 export const SAFETY_MARGIN_CAUTION_MM = 1.0;
-export const MIN_BUCCAL_WALL_MM = 1.5;
+export const MIN_BUCCAL_WALL_MM = 2.0;
 export const MIN_LINGUAL_WALL_MM = 1.0;
+export const RIDGE_WIDTH_MARGIN_MM = MIN_BUCCAL_WALL_MM + MIN_LINGUAL_WALL_MM;
+export const MIN_DARK_LUMEN_GAP_MM = 1.5;
+const AIR_GAP_THRESHOLD = -500;
 
 export const CBCT_GREY_VALUE_NOTE =
   "CBCT grey values are relative, scanner-dependent intensity units and are not calibrated Hounsfield Units (Tyndall et al. 2012; Benavides et al. 2012).";
 
 export const CLINICAL_CLEARANCE_NOTE =
-  "Geometric CBCT clearance only (AAOMR / Greenstein & Tarnow ≥ 2.0 mm reference margin); not a surgical guide or clinical diagnosis.";
+  "Geometric CBCT distance to the marked superior canal wall / sinus floor point only (Greenstein & Tarnow 2006 >= 2.0 mm reference margin); not a surgical guide or clinical diagnosis.";
+
+export const COORDINATE_FRAME_NOTE =
+  "Vertical reference axis aligns with scanner ±Z (not an anatomical occlusal plane); exported binary STL coordinates are in scanner RAS mm.";
+
+export function formatClearanceStatusLabel(status) {
+  switch (status) {
+    case "adequate":
+      return ">= 2.0 mm wall clearance";
+    case "caution":
+      return "1.0–2.0 mm wall clearance";
+    case "violation":
+      return "< 1.0 mm wall clearance / contact";
+    case "not-marked":
+    default:
+      return "Wall point not marked";
+  }
+}
 
 const HISTOGRAM_EDGES = Object.freeze([-250, 0, 250, 500, 750, 1000, 1250, 1500, 1750]);
 
@@ -314,7 +334,7 @@ export function pointToFrustumDistance(pointMm, platformMm, apexMm, coronalRadiu
 }
 
 /**
- * Classify 3D hazard clearance against AAOMR / Greenstein & Tarnow safety margin thresholds.
+ * Classify 3D wall clearance against Greenstein & Tarnow (2006) >= 2.0 mm reference margin.
  */
 export function classifySafetyMargin(clearanceMm) {
   if (!Number.isFinite(clearanceMm)) return "not-marked";
@@ -324,15 +344,19 @@ export function classifySafetyMargin(clearanceMm) {
 }
 
 /**
- * Measure the alveolar bone span along `dirMm` centered at `centerMm` (sub-step interpolated).
+ * Measure the alveolar bone span along `dirMm` centered at `centerMm` (sub-step interpolated)
+ * using the outermost buccal and lingual cortical borders within a +/-12 mm search band.
+ * Spans enclosed low-density cancellous marrow (or interior canal lumen) between the buccal
+ * and lingual cortices without bridging exterior air spaces (< -500).
  * Returns signed lingualEdgeMm (negative in -dirMm) and buccalEdgeMm (positive in +dirMm).
  */
-export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold, maxScanMm = 18) {
+export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold, maxScanMm = 12) {
   const step = 0.2;
   const count = Math.floor((2 * maxScanMm) / step) + 1;
   const ts = new Float32Array(count);
   const vals = new Float32Array(count);
   const isBone = new Uint8Array(count);
+  const airCutoff = Math.min(AIR_GAP_THRESHOLD, boneThreshold - 300);
 
   for (let idx = 0; idx < count; idx++) {
     const t = -maxScanMm + idx * step;
@@ -343,7 +367,7 @@ export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold,
     isBone[idx] = v >= boneThreshold ? 1 : 0;
   }
 
-  // Extract raw contiguous bone intervals
+  // Extract raw contiguous cortical/bone intervals
   const rawIntervals = [];
   let startIdx = -1;
   for (let idx = 0; idx < count; idx++) {
@@ -361,13 +385,20 @@ export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold,
     return { valid: false, lingualEdgeMm: 0, buccalEdgeMm: 0, widthMm: 0 };
   }
 
-  // Merge internal marrow or canal lumen gaps <= 3.6 mm bounded by cortical walls
+  // Span enclosed cancellous marrow (or internal lumen) between buccal and lingual cortices,
+  // while refusing to bridge across exterior air spaces (vals < airCutoff).
   const merged = [rawIntervals[0]];
   for (let i = 1; i < rawIntervals.length; i++) {
     const prev = merged[merged.length - 1];
     const curr = rawIntervals[i];
-    const gapMm = (curr[0] - prev[1] - 1) * step;
-    if (gapMm <= 3.6) {
+    let hasExteriorAir = false;
+    for (let k = prev[1] + 1; k < curr[0]; k++) {
+      if (vals[k] < airCutoff) {
+        hasExteriorAir = true;
+        break;
+      }
+    }
+    if (!hasExteriorAir) {
       prev[1] = curr[1];
     } else {
       merged.push(curr);
@@ -395,7 +426,7 @@ export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold,
     return { valid: false, lingualEdgeMm: 0, buccalEdgeMm: 0, widthMm: 0 };
   }
 
-  // Sub-step linear interpolation at outer lingual and buccal boundaries
+  // Sub-step linear interpolation at outer lingual and buccal cortical borders
   let lingualEdgeMm = ts[chosen[0]];
   if (chosen[0] > 0) {
     const vOut = vals[chosen[0] - 1];
@@ -428,7 +459,10 @@ export function measureBoneSpanAlongLine(volume, centerMm, dirMm, boneThreshold,
 
 /**
  * Measure alveolar ridge widths at 1 mm, 3 mm, and 5 mm apical to crest,
- * and total ridge height along the implant axis.
+ * and available ridge height along the implant axis.
+ * Stops available ridge height at the first interior dark lumen (>= 1.5 mm dark gap,
+ * such as the mandibular canal or maxillary sinus) or at the inferior cortical border,
+ * while spanning enclosed low-density cancellous marrow between crest and basal cortices.
  */
 export function measureRidgeDimensions(volume, crestMm, frame, implantAxis, boneThreshold = 250) {
   const levels = [1, 3, 5];
@@ -446,7 +480,7 @@ export function measureRidgeDimensions(volume, crestMm, frame, implantAxis, bone
     });
   }
 
-  // Total ridge height along implantAxis (bridging internal neurovascular canal lumen <= 5.0 mm)
+  // Available ridge height along implantAxis without bridging >= 1.5 mm dark lumens
   const step = 0.25;
   const sMin = -2.0;
   const sMax = 35.0;
@@ -454,6 +488,8 @@ export function measureRidgeDimensions(volume, crestMm, frame, implantAxis, bone
   const sVals = new Float32Array(nSteps);
   const intensities = new Float32Array(nSteps);
   const inBone = new Uint8Array(nSteps);
+  const darkThreshold = Math.min(50, boneThreshold - 150);
+
   for (let i = 0; i < nSteps; i++) {
     const s = sMin + i * step;
     sVals[i] = s;
@@ -463,67 +499,101 @@ export function measureRidgeDimensions(volume, crestMm, frame, implantAxis, bone
     inBone[i] = v >= boneThreshold ? 1 : 0;
   }
 
-  const runs = [];
-  let start = -1;
-  for (let i = 0; i < nSteps; i++) {
-    if (inBone[i] && start === -1) start = i;
-    else if (!inBone[i] && start !== -1) {
-      runs.push([start, i - 1]);
-      start = -1;
-    }
-  }
-  if (start !== -1) runs.push([start, nSteps - 1]);
-
-  let ridgeHeightMm = 0;
-  if (runs.length) {
-    const merged = [runs[0]];
-    for (let i = 1; i < runs.length; i++) {
-      const prev = merged[merged.length - 1];
-      const curr = runs[i];
-      const gapMm = (curr[0] - prev[1] - 1) * step;
-      if (gapMm <= 5.0) {
-        prev[1] = curr[1];
-      } else {
-        merged.push(curr);
-      }
-    }
-    let chosen = merged[0];
-    let bestD = Infinity;
-    for (const seg of merged) {
-      const lo = sVals[seg[0]];
-      const hi = sVals[seg[1]];
-      if (lo <= 1.0 && hi >= 0) {
-        chosen = seg;
-        bestD = 0;
+  // Locate crest bone entry run near s = 0 (starting <= 4 mm and ending >= 0 mm)
+  let crestRunStart = -1;
+  let i = 0;
+  while (i < nSteps) {
+    if (inBone[i]) {
+      const rStart = i;
+      while (i + 1 < nSteps && inBone[i + 1]) i++;
+      const rEnd = i;
+      if (sVals[rEnd] >= 0 && sVals[rStart] <= 4.0) {
+        crestRunStart = rStart;
         break;
       }
-      const d = Math.min(Math.abs(lo), Math.abs(hi));
-      if (d < bestD) {
-        bestD = d;
-        chosen = seg;
+    }
+    i++;
+  }
+
+  let ridgeHeightMm = 0;
+  let stoppedAtInteriorLumen = false;
+
+  if (crestRunStart !== -1) {
+    let sStart = Math.max(0, sVals[crestRunStart]);
+    if (crestRunStart > 0 && sVals[crestRunStart] > 0) {
+      const vOut = intensities[crestRunStart - 1];
+      const vIn = intensities[crestRunStart];
+      if (Math.abs(vIn - vOut) > 1e-6) {
+        const frac = Math.max(0, Math.min(1, (boneThreshold - vOut) / (vIn - vOut)));
+        sStart = Math.max(0, sVals[crestRunStart - 1] + frac * step);
       }
     }
-    if (bestD <= 4.0) {
-      let sStart = Math.max(0, sVals[chosen[0]]);
-      if (chosen[0] > 0 && sVals[chosen[0]] > 0) {
-        const vOut = intensities[chosen[0] - 1];
-        const vIn = intensities[chosen[0]];
-        if (Math.abs(vIn - vOut) > 1e-6) {
-          const frac = Math.max(0, Math.min(1, (boneThreshold - vOut) / (vIn - vOut)));
-          sStart = Math.max(0, sVals[chosen[0] - 1] + frac * step);
+
+    const zeroIdx = Math.max(0, Math.round((0 - sMin) / step));
+    const scanStart = Math.max(crestRunStart, zeroIdx);
+    let lastBoneIdx = scanStart;
+    let darkRunStart = -1;
+    let stopIdx = nSteps;
+    let stoppedAtDark = false;
+
+    for (let idx = scanStart; idx < nSteps; idx++) {
+      if (inBone[idx]) {
+        lastBoneIdx = idx;
+        darkRunStart = -1;
+      } else if (intensities[idx] < darkThreshold) {
+        if (darkRunStart === -1) darkRunStart = idx;
+        if ((idx - darkRunStart) * step >= MIN_DARK_LUMEN_GAP_MM) {
+          stopIdx = darkRunStart;
+          stoppedAtDark = true;
+          break;
         }
+      } else {
+        // Intermediate intensity (possible low-density cancellous marrow)
+        darkRunStart = -1;
       }
-      let sEnd = sVals[chosen[1]];
-      if (chosen[1] < nSteps - 1) {
-        const vIn = intensities[chosen[1]];
-        const vOut = intensities[chosen[1] + 1];
-        if (Math.abs(vIn - vOut) > 1e-6) {
-          const frac = Math.max(0, Math.min(1, (vIn - boneThreshold) / (vIn - vOut)));
-          sEnd = sVals[chosen[1]] + frac * step;
-        }
-      }
-      ridgeHeightMm = Math.max(0, sEnd - sStart);
     }
+
+    // Check whether bone resumes further apically past the dark run (indicating an interior lumen)
+    if (stoppedAtDark) {
+      for (let j = stopIdx + 1; j < nSteps; j++) {
+        if (inBone[j]) {
+          stoppedAtInteriorLumen = true;
+          break;
+        }
+      }
+    }
+
+    // Compute end of available bone before stopIdx
+    const boneProximitySteps = Math.round(1.0 / step);
+    let sEnd = sVals[lastBoneIdx];
+    const hasTrailingMarrow = stoppedAtDark && stopIdx - lastBoneIdx > boneProximitySteps && stopIdx > 0;
+    let marrowEnclosed = false;
+    if (hasTrailingMarrow) {
+      const probeS = sVals[stopIdx - 1];
+      const probePt = add3(crestMm, scale3(implantAxis, probeS));
+      const probeSpan = measureBoneSpanAlongLine(volume, probePt, frame.buccalDir, boneThreshold);
+      marrowEnclosed = probeSpan.valid && probeSpan.lingualEdgeMm < 0 && probeSpan.buccalEdgeMm > 0;
+    }
+
+    if (hasTrailingMarrow && marrowEnclosed) {
+      // Enclosed cancellous marrow reached an interior dark lumen without a thick superior roof
+      sEnd = sVals[stopIdx];
+      const vIn = intensities[stopIdx - 1];
+      const vOut = intensities[stopIdx];
+      if (Math.abs(vIn - vOut) > 1e-6) {
+        const frac = Math.max(0, Math.min(1, (vIn - darkThreshold) / (vIn - vOut)));
+        sEnd = sVals[stopIdx - 1] + frac * step;
+      }
+    } else if (lastBoneIdx < nSteps - 1) {
+      const vIn = intensities[lastBoneIdx];
+      const vOut = intensities[lastBoneIdx + 1];
+      if (Math.abs(vIn - vOut) > 1e-6) {
+        const frac = Math.max(0, Math.min(1, (vIn - boneThreshold) / (vIn - vOut)));
+        sEnd = sVals[lastBoneIdx] + frac * step;
+      }
+    }
+
+    ridgeHeightMm = Math.max(0, sEnd - sStart);
   }
 
   return {
@@ -531,12 +601,14 @@ export function measureRidgeDimensions(volume, crestMm, frame, implantAxis, bone
     width3Mm: widthProfiles[1].widthMm,
     width5Mm: widthProfiles[2].widthMm,
     ridgeHeightMm,
+    stoppedAtInteriorLumen,
     profiles: widthProfiles,
   };
 }
 
 /**
- * Compute minimum buccal and lingual residual bone wall thickness around the virtual implant.
+ * Compute minimum buccal and lingual residual bone wall thickness around the virtual implant,
+ * measured from the implant outer surface to the outermost buccal and lingual cortical borders.
  */
 export function measureResidualBoneWalls(volume, pose, boneThreshold = 250) {
   const stationCount = Math.max(8, Math.round(pose.lengthMm / 0.5) + 1);
@@ -581,9 +653,7 @@ export function measureResidualBoneWalls(volume, pose, boneThreshold = 250) {
   const lingualStatus =
     minLingualWallMm < MIN_LINGUAL_WALL_MM
       ? "violation"
-      : minLingualWallMm < MIN_BUCCAL_WALL_MM
-        ? "caution"
-        : "adequate";
+      : "adequate";
 
   return {
     minBuccalWallMm,
@@ -689,7 +759,8 @@ export function samplePeriImplantGreyValues(volume, pose) {
 }
 
 /**
- * Build a closed, capped binary STL mesh of the tapered/cylindrical virtual implant in patient-space mm.
+ * Build a closed, capped, outward-wound binary STL mesh of the tapered/cylindrical
+ * virtual implant in scanner RAS millimetres (mm).
  */
 export function buildImplantMeshStl(pose, { toothFdi = "46", radialSegments = 24 } = {}) {
   const ringCount = 12;
@@ -700,7 +771,7 @@ export function buildImplantMeshStl(pose, { toothFdi = "46", radialSegments = 24
     pointsMm.push(add3(pose.platformMm, scale3(pose.implantAxis, frac * pose.lengthMm)));
     radiiMm.push(pose.coronalRadiusMm + (pose.apicalRadiusMm - pose.coronalRadiusMm) * frac);
   }
-  const headerText = `Neurodesk Virtual Implant FDI ${toothFdi} ${pose.diameterMm.toFixed(1)}x${pose.lengthMm.toFixed(1)}mm`;
+  const headerText = `Neurodesk Virtual Implant FDI ${toothFdi} ${pose.diameterMm.toFixed(1)}x${pose.lengthMm.toFixed(1)}mm (RAS mm)`;
   return tubeToBinaryStl(pointsMm, radiiMm, { radialSegments, headerText });
 }
 
@@ -751,6 +822,9 @@ function buildMeasuresList({
   greyValues,
 }) {
   const fdiCode = String(toothInfo.fdi);
+  const minWidthRefMm = pose.diameterMm + RIDGE_WIDTH_MARGIN_MM;
+  const requiredDepthMm = pose.lengthMm + pose.subcrestalDepthMm;
+  const widthCitation = `App-defined width margin (diameter + ${RIDGE_WIDTH_MARGIN_MM.toFixed(1)} mm: >= 2.0 mm buccal + >= 1.0 mm lingual)`;
   const measures = [
     {
       id: "implant_diameter",
@@ -759,7 +833,7 @@ function buildMeasuresList({
       value: pose.diameterMm,
       unit: "mm",
       status: "planned",
-      citation: "Tyndall et al. (2012) AAOMR",
+      citation: "",
     },
     {
       id: "implant_length",
@@ -768,7 +842,7 @@ function buildMeasuresList({
       value: pose.lengthMm,
       unit: "mm",
       status: "planned",
-      citation: "Tyndall et al. (2012) AAOMR",
+      citation: "",
     },
     {
       id: "apical_taper_ratio",
@@ -781,7 +855,7 @@ function buildMeasuresList({
     },
     {
       id: "buccolingual_tilt",
-      label: "Buccolingual Angulation",
+      label: "Buccolingual Angulation (relative to scanner ±Z)",
       group: "Implant Geometry",
       value: pose.buccolingualTiltDeg,
       unit: "deg",
@@ -790,7 +864,7 @@ function buildMeasuresList({
     },
     {
       id: "mesiodistal_tilt",
-      label: "Mesiodistal Angulation",
+      label: "Mesiodistal Angulation (relative to scanner ±Z)",
       group: "Implant Geometry",
       value: pose.mesiodistalTiltDeg,
       unit: "deg",
@@ -812,8 +886,9 @@ function buildMeasuresList({
       group: "Alveolar Ridge",
       value: ridge.width1Mm,
       unit: "mm",
-      status: ridge.width1Mm >= pose.diameterMm + 2.0 ? "adequate" : "narrow",
-      citation: "Benavides et al. (2012) ICOI",
+      norm: minWidthRefMm,
+      status: ridge.width1Mm >= minWidthRefMm ? "adequate" : "narrow",
+      citation: widthCitation,
     },
     {
       id: "ridge_width_3mm",
@@ -821,8 +896,9 @@ function buildMeasuresList({
       group: "Alveolar Ridge",
       value: ridge.width3Mm,
       unit: "mm",
-      status: ridge.width3Mm >= pose.diameterMm + 2.0 ? "adequate" : "narrow",
-      citation: "Benavides et al. (2012) ICOI",
+      norm: minWidthRefMm,
+      status: ridge.width3Mm >= minWidthRefMm ? "adequate" : "narrow",
+      citation: widthCitation,
     },
     {
       id: "ridge_width_5mm",
@@ -830,17 +906,28 @@ function buildMeasuresList({
       group: "Alveolar Ridge",
       value: ridge.width5Mm,
       unit: "mm",
-      status: ridge.width5Mm >= pose.diameterMm + 2.0 ? "adequate" : "narrow",
-      citation: "Benavides et al. (2012) ICOI",
+      norm: minWidthRefMm,
+      status: ridge.width5Mm >= minWidthRefMm ? "adequate" : "narrow",
+      citation: widthCitation,
     },
     {
       id: "ridge_height",
-      label: "Alveolar Ridge Height (along implant axis)",
+      label: "Available Alveolar Bone Height (along implant axis)",
       group: "Alveolar Ridge",
       value: ridge.ridgeHeightMm,
       unit: "mm",
-      status: ridge.ridgeHeightMm >= pose.lengthMm + pose.subcrestalDepthMm ? "adequate" : "insufficient",
-      citation: "Tyndall et al. (2012) AAOMR",
+      norm: requiredDepthMm,
+      status: ridge.ridgeHeightMm >= requiredDepthMm ? "adequate" : "insufficient",
+      citation: "App-defined geometric check (available height >= length + subcrestal depth; stops at dark lumen >= 1.5 mm)",
+    },
+    {
+      id: "height_to_hazard",
+      label: "Crest to Superior Canal Wall / Sinus Floor Axial Height",
+      group: "Alveolar Ridge",
+      value: clearance ? clearance.heightToHazardMm : null,
+      unit: "mm",
+      status: clearance ? clearance.statusLabel : "Wall point not marked",
+      citation: "Greenstein & Tarnow (2006)",
     },
     {
       id: "min_buccal_wall",
@@ -850,7 +937,7 @@ function buildMeasuresList({
       unit: "mm",
       norm: MIN_BUCCAL_WALL_MM,
       status: walls.buccalStatus,
-      citation: "Benavides et al. (2012) ICOI",
+      citation: "Spray et al. (2000) Ann Periodontol 5(1):119-128 (doi:10.1902/annals.2000.5.1.119)",
     },
     {
       id: "min_lingual_wall",
@@ -860,25 +947,25 @@ function buildMeasuresList({
       unit: "mm",
       norm: MIN_LINGUAL_WALL_MM,
       status: walls.lingualStatus,
-      citation: "Benavides et al. (2012) ICOI",
+      citation: "App-defined geometric reference (>= 1.0 mm lingual wall)",
     },
     {
       id: "hazard_clearance_3d",
-      label: "3D Clearance to Mandibular Canal / Sinus Hazard",
-      group: "Anatomical Safety Margin",
+      label: "3D Clearance to Superior Canal Wall / Sinus Floor",
+      group: "Wall Clearance (Geometric CBCT Distance)",
       value: clearance ? clearance.clearanceMm : null,
       unit: "mm",
       norm: SAFETY_MARGIN_ADEQUATE_MM,
-      status: clearance ? clearance.status : "not-marked",
-      citation: "Greenstein & Tarnow (2006); Tyndall et al. (2012)",
+      status: clearance ? clearance.statusLabel : "Wall point not marked",
+      citation: "Greenstein & Tarnow (2006)",
     },
     {
       id: "apex_to_hazard_3d",
-      label: "Implant Apex Center to Hazard Landmark Distance",
-      group: "Anatomical Safety Margin",
-      value: clearance ? clearance.apexToHazardMm : null,
+      label: "Implant Apex Center to Superior Canal Wall / Sinus Floor",
+      group: "Wall Clearance (Geometric CBCT Distance)",
+      value: clearance ? clearance.apexToWallMm : null,
       unit: "mm",
-      status: clearance ? clearance.status : "not-marked",
+      status: clearance ? clearance.statusLabel : "Wall point not marked",
       citation: "Greenstein & Tarnow (2006)",
     },
     {
@@ -906,7 +993,7 @@ function buildMeasuresList({
       value: greyValues.p10,
       unit: "GV (non-calibrated)",
       status: "relative-non-hu",
-      citation: "Benavides et al. (2012)",
+      citation: "Tyndall et al. (2012); Benavides et al. (2012)",
     },
     {
       id: "cbct_grey_p50",
@@ -915,7 +1002,7 @@ function buildMeasuresList({
       value: greyValues.p50,
       unit: "GV (non-calibrated)",
       status: "relative-non-hu",
-      citation: "Benavides et al. (2012)",
+      citation: "Tyndall et al. (2012); Benavides et al. (2012)",
     },
     {
       id: "cbct_grey_p90",
@@ -924,7 +1011,7 @@ function buildMeasuresList({
       value: greyValues.p90,
       unit: "GV (non-calibrated)",
       status: "relative-non-hu",
-      citation: "Benavides et al. (2012)",
+      citation: "Tyndall et al. (2012); Benavides et al. (2012)",
     },
   ];
   return measures;
@@ -935,7 +1022,7 @@ function buildMeasuresList({
  */
 export function evaluateImplantPlan(volume, options = {}) {
   if (!volume || !volume.data || !volume.dims || !volume.affine || !volume.invAffine) {
-    throw new Error("A decoded 3D CBCT NIfTI volume is required for implant planning.");
+    throw new Error("A decoded 3D CBCT volume is required for implant planning.");
   }
   const crestMm = options.crestMm;
   if (!isFinitePoint3(crestMm)) {
@@ -948,12 +1035,14 @@ export function evaluateImplantPlan(volume, options = {}) {
   const toothFdi = String(options.toothFdi ?? "46");
   const toothInfo = describeTooth(Number.parseInt(toothFdi, 10));
   const diameterMm = Number(options.diameterMm ?? 4.1);
-  const lengthMm = Number(options.lengthMm ?? 10.0);
+  const lengthMm = Number(options.lengthMm ?? 8.0);
   const taperRatio = Number(options.taperRatio ?? 0.85);
   const buccolingualTiltDeg = Number(options.buccolingualTiltDeg ?? 0);
   const mesiodistalTiltDeg = Number(options.mesiodistalTiltDeg ?? 0);
   const subcrestalDepthMm = Number(options.subcrestalDepthMm ?? 0.5);
   const boneThreshold = Number(options.boneThreshold ?? 250);
+  const hazardRadiusRaw = Number(options.hazardRadiusMm ?? 0);
+  const hazardRadiusMm = Number.isFinite(hazardRadiusRaw) && hazardRadiusRaw > 0 ? hazardRadiusRaw : 0;
 
   const frame = estimateLocalRidgeFrame(volume, crestMm, toothInfo, boneThreshold);
   const pose = computeImplantPose({
@@ -970,6 +1059,8 @@ export function evaluateImplantPlan(volume, options = {}) {
   const ridge = measureRidgeDimensions(volume, crestMm, frame, pose.implantAxis, boneThreshold);
   const walls = measureResidualBoneWalls(volume, pose, boneThreshold);
   const greyValues = samplePeriImplantGreyValues(volume, pose);
+  const requiredDepthMm = pose.lengthMm + pose.subcrestalDepthMm;
+  const heightInsufficient = ridge.ridgeHeightMm < requiredDepthMm;
 
   let clearance = null;
   if (hazardMm) {
@@ -980,47 +1071,71 @@ export function evaluateImplantPlan(volume, options = {}) {
       pose.coronalRadiusMm,
       pose.apicalRadiusMm,
     );
-    const status = classifySafetyMargin(geom.clearanceMm);
+    const signedClearanceMm = geom.signedClearanceMm - hazardRadiusMm;
+    const intersects = geom.intersects || signedClearanceMm <= 0;
+    const clearanceMm = intersects ? 0 : signedClearanceMm;
+    const status = classifySafetyMargin(clearanceMm);
+    const statusLabel = formatClearanceStatusLabel(status);
     const crestToHazardAxialMm = dot3(sub3(hazardMm, crestMm), pose.implantAxis);
+    const heightToHazardMm = crestToHazardAxialMm - hazardRadiusMm;
+    const apexToWallMm = Math.max(0, geom.apexToHazardMm - hazardRadiusMm);
     clearance = {
       hazardMm,
-      clearanceMm: geom.clearanceMm,
-      signedClearanceMm: geom.signedClearanceMm,
-      intersects: geom.intersects,
-      closestRegion: geom.closestRegion,
+      hazardRadiusMm,
+      centerlineMode: hazardRadiusMm > 0,
+      rawPointClearanceMm: geom.clearanceMm,
+      clearanceMm,
+      signedClearanceMm,
+      intersects,
+      closestRegion: geom.intersects ? "interior" : intersects ? "wall-contact" : geom.closestRegion,
       closestImplantPointMm: geom.closestImplantPointMm,
       apexToHazardMm: geom.apexToHazardMm,
+      apexToWallMm,
       crestToHazardAxialMm,
+      heightToHazardMm,
       status,
-      safetyMarginMet: geom.clearanceMm >= SAFETY_MARGIN_ADEQUATE_MM,
+      statusLabel,
+      safetyMarginMet: clearanceMm >= SAFETY_MARGIN_ADEQUATE_MM,
       note: CLINICAL_CLEARANCE_NOTE,
     };
   }
 
+  ridge.heightToHazardMm = clearance ? clearance.heightToHazardMm : null;
+  ridge.requiredDepthMm = requiredDepthMm;
+  ridge.heightInsufficient = heightInsufficient;
+
   const warnings = [...(volume.warnings || [])];
+  if (heightInsufficient) {
+    warnings.push(
+      `Available bone height along implant axis (${ridge.ridgeHeightMm.toFixed(2)} mm) is less than implant length + subcrestal depth (${requiredDepthMm.toFixed(2)} mm).`,
+    );
+  }
   if (clearance) {
+    const modeTag = clearance.centerlineMode
+      ? ` (canal centerline mode: −${clearance.hazardRadiusMm.toFixed(1)} mm radius)`
+      : "";
     if (clearance.status === "violation") {
       warnings.push(
-        `Safety margin violation (< ${SAFETY_MARGIN_CAUTION_MM.toFixed(1)} mm): 3D clearance to marked hazard is ${clearance.clearanceMm.toFixed(2)} mm (${CLINICAL_CLEARANCE_NOTE})`,
+        `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeTag} is ${clearance.clearanceMm.toFixed(2)} mm (${CLINICAL_CLEARANCE_NOTE})`,
       );
     } else if (clearance.status === "caution") {
       warnings.push(
-        `Safety margin caution (1.0–2.0 mm): 3D clearance to marked hazard is ${clearance.clearanceMm.toFixed(2)} mm (< ${SAFETY_MARGIN_ADEQUATE_MM.toFixed(1)} mm AAOMR/Greenstein-Tarnow reference).`,
+        `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeTag} is ${clearance.clearanceMm.toFixed(2)} mm (< ${SAFETY_MARGIN_ADEQUATE_MM.toFixed(1)} mm Greenstein & Tarnow 2006 reference).`,
       );
     }
   } else {
     warnings.push(
-      "No mandibular canal or maxillary sinus hazard landmark placed; 3D clearance safety margin not evaluated.",
+      "No superior canal wall / sinus floor point marked; 3D wall clearance not evaluated.",
     );
   }
   if (walls.minBuccalWallMm < MIN_BUCCAL_WALL_MM) {
     warnings.push(
-      `Thin buccal residual bone wall (${walls.minBuccalWallMm.toFixed(2)} mm < ${MIN_BUCCAL_WALL_MM.toFixed(1)} mm recommended minimum).`,
+      `Thin buccal residual bone wall (${walls.minBuccalWallMm.toFixed(2)} mm < ${MIN_BUCCAL_WALL_MM.toFixed(1)} mm Spray et al. 2000 reference).`,
     );
   }
   if (walls.minLingualWallMm < MIN_LINGUAL_WALL_MM) {
     warnings.push(
-      `Thin lingual residual bone wall (${walls.minLingualWallMm.toFixed(2)} mm < ${MIN_LINGUAL_WALL_MM.toFixed(1)} mm minimum).`,
+      `Thin lingual residual bone wall (${walls.minLingualWallMm.toFixed(2)} mm < ${MIN_LINGUAL_WALL_MM.toFixed(1)} mm app-defined reference).`,
     );
   }
 
@@ -1032,6 +1147,7 @@ export function evaluateImplantPlan(volume, options = {}) {
 
   return {
     disclaimer: DENTAL_DISCLAIMER,
+    coordinateFrameNote: COORDINATE_FRAME_NOTE,
     tooth: {
       fdi: toothFdi,
       universal: formatTooth(toothInfo.fdi, "universal"),
@@ -1069,12 +1185,17 @@ export function evaluateImplantPlan(volume, options = {}) {
       width3Mm: roundVal(ridge.width3Mm, 2),
       width5Mm: roundVal(ridge.width5Mm, 2),
       ridgeHeightMm: roundVal(ridge.ridgeHeightMm, 2),
+      heightToHazardMm: clearance ? roundVal(clearance.heightToHazardMm, 2) : null,
+      heightInsufficient,
       minBuccalWallMm: roundVal(walls.minBuccalWallMm, 2),
       minLingualWallMm: roundVal(walls.minLingualWallMm, 2),
       buccalStatus: walls.buccalStatus,
       lingualStatus: walls.lingualStatus,
       clearanceMm: clearance ? roundVal(clearance.clearanceMm, 2) : null,
+      signedClearanceMm: clearance ? roundVal(clearance.signedClearanceMm, 2) : null,
+      hazardRadiusMm: roundVal(hazardRadiusMm, 2),
       clearanceStatus: clearance ? clearance.status : "not-marked",
+      clearanceLabel: clearance ? clearance.statusLabel : formatClearanceStatusLabel("not-marked"),
       safetyMarginMet: clearance ? clearance.safetyMarginMet : null,
       greyMean: roundVal(greyValues.mean, 1),
       greySd: roundVal(greyValues.sd, 1),

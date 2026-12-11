@@ -48,6 +48,8 @@ test("shared app bar owns About, Privacy, and theme toggle", async ({ page }) =>
   ).toBeVisible();
   await expect(dialog).toContainText("AAOMR");
   await expect(dialog).toContainText("Greenstein");
+  await expect(dialog).toContainText("Spray");
+  await expect(dialog).toContainText("scanner RAS mm");
   await expect(dialog).toContainText("not calibrated Hounsfield Units");
   await expect(dialog).toContainText(
     "Research and educational tool only; not a medical device or clinical diagnosis.",
@@ -223,4 +225,22 @@ test("editing implant parameters clears stale output and collapses outputSection
   await page.locator("#lengthMm").fill("12");
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+});
+
+test("changing toothFdi away from #46 clears #46 preset landmarks and prevents inheriting #46 coordinates", async ({ page }) => {
+  const buf = await getPhantomBuffer();
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: "synthetic-cbct-mandible.nii.gz",
+    mimeType: "application/gzip",
+    buffer: buf,
+  });
+  await expect(page.locator("#fileInfo")).toContainText("Reference #46 landmarks loaded");
+
+  await page.locator("#toothFdi").selectOption("36");
+  await expect(page.locator("#statusText")).toContainText("cleared #46 reference landmarks");
+
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#statusText")).toContainText("crest entry landmark is required");
 });

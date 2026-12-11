@@ -83,7 +83,7 @@ export function validateLandmarks(landmarks) {
 /**
  * Build an orthonormal patient-space tooth frame:
  *   uSup    : superior direction along M2 long axis (apex -> occlusal)
- *   uMes    : mesial (anterior) direction orthogonal to uSup (ramus -> M2 distal)
+ *   uMes    : mesial (anterior) occlusal axis orthogonal to uSup (M2 distal -> M2 occlusal)
  *   uBuccal : buccal (outward) direction (right-handed for FDI #48, mirrored for FDI #38)
  */
 export function computeToothFrame(landmarks, toothFdi = DEFAULTS.toothFdi) {
@@ -99,9 +99,13 @@ export function computeToothFrame(landmarks, toothFdi = DEFAULTS.toothFdi) {
     return len > 1e-4 ? scale3(proj, 1 / len) : null;
   };
 
+  // Derive the mesial-distal occlusal axis from M2/M3 tooth landmarks rather than the
+  // ascending ramus point so vertical or buccal shifts of ramusAnteriorMm never tilt uMes.
   const uMes =
-    tryMesial(sub3(landmarks.m2DistalMm, landmarks.ramusAnteriorMm)) ||
+    tryMesial(sub3(landmarks.m2OcclusalMm, landmarks.m2DistalMm)) ||
+    tryMesial(sub3(landmarks.m2OcclusalMm, landmarks.m3CrownCenterMm)) ||
     tryMesial(sub3(landmarks.m2OcclusalMm, landmarks.m3ApexMm)) ||
+    tryMesial(sub3(landmarks.m2DistalMm, landmarks.ramusAnteriorMm)) ||
     tryMesial([0, 1, 0]) ||
     [1, 0, 0];
 
@@ -192,29 +196,54 @@ export function classifyPellGregoryLevel(landmarks, uSup) {
 
 /**
  * Pell & Gregory (1933) ramus relationship class (I, II, III) and Ganss et al. (1993)
- * retromolar eruption space ratio (retromolarSpaceMm / m3CrownWidthMm).
+ * retromolar eruption space ratio (projected retromolarSpaceMm / m3CrownWidthMm).
+ *
+ * Retromolar space is projected onto the mesial-distal occlusal axis (`uMes`), so vertical
+ * or buccal shifts of `ramusAnteriorMm` do not inflate retromolar space or Ganss ratio.
+ *
+ * Pell & Gregory (1933) anatomical definitions:
+ *   - Class I  : ratio >= 1.0 (full M3 crown fits anterior to the ascending ramus)
+ *   - Class II : 0 < ratio < 1.0 (partial overlap of the M3 crown by the ascending ramus)
+ *   - Class III: ratio <= 0 or M3 crown lies entirely within the ascending ramus
+ *
+ * Ganss et al. (1993) eruption space threshold:
+ *   - ratio >= 1.0 : Favorable eruption space
+ *   - ratio <  1.0 : Reduced eruption space
  */
-export function classifyPellGregoryClassAndGanss(landmarks) {
-  const retromolarSpaceMm = dist3(landmarks.m2DistalMm, landmarks.ramusAnteriorMm);
+export function classifyPellGregoryClassAndGanss(landmarks, uMes = null) {
+  const mesAxis = uMes || computeToothFrame(landmarks).uMes;
+  const retromolarSpaceMm = dot3(sub3(landmarks.m2DistalMm, landmarks.ramusAnteriorMm), mesAxis);
   const m3CrownWidthMm = dist3(landmarks.m3CrownMesialMm, landmarks.m3CrownDistalMm);
   const ganssRatio = retromolarSpaceMm / m3CrownWidthMm;
 
+  const ramusMes = dot3(landmarks.ramusAnteriorMm, mesAxis);
+  const m3MostMesial = Math.max(
+    dot3(landmarks.m3CrownMesialMm, mesAxis),
+    dot3(landmarks.m3CrownDistalMm, mesAxis),
+    dot3(landmarks.m3CrownCenterMm, mesAxis),
+  );
+  const crownEntirelyWithinRamus = m3MostMesial <= ramusMes + 1e-6;
+
   let ramusClass;
-  let ganssPrognosis;
   let description;
-  if (ganssRatio >= 1.0 - 1e-9) {
-    ramusClass = "I";
-    ganssPrognosis = "Favorable (Ganss ≥ 1.0)";
-    description = "Retromolar space equals or exceeds M3 crown width";
-  } else if (ganssRatio >= 0.5 - 1e-9) {
-    ramusClass = "II";
-    ganssPrognosis = "Borderline (0.5 ≤ Ganss < 1.0)";
-    description = "Retromolar space is between 50% and 100% of M3 crown width";
-  } else {
+  if (ganssRatio <= 1e-9 || crownEntirelyWithinRamus) {
     ramusClass = "III";
-    ganssPrognosis = "Unfavorable (Ganss < 0.5)";
-    description = "Retromolar space is less than 50% of M3 crown width";
+    description =
+      "Class III (Pell & Gregory 1933): no retromolar space anterior to ramus (ratio ≤ 0) or M3 crown entirely within ramus";
+  } else if (ganssRatio >= 1.0 - 1e-9) {
+    ramusClass = "I";
+    description =
+      "Class I (Pell & Gregory 1933): retromolar space equals or exceeds M3 crown width (ratio ≥ 1.0; full crown anterior to ramus)";
+  } else {
+    ramusClass = "II";
+    description =
+      "Class II (Pell & Gregory 1933): retromolar space less than M3 crown width with partial ramus overlap (0 < ratio < 1.0)";
   }
+
+  const ganssPrognosis =
+    ganssRatio >= 1.0 - 1e-9
+      ? "Favorable eruption space (Ganss ≥ 1.0)"
+      : "Reduced eruption space (Ganss < 1.0)";
 
   return {
     ramusClass,
@@ -247,31 +276,25 @@ export function computeCanalClearance(m3ApexMm, canalPointsMm, canalRadiusMm, fr
   const superiorOffsetMm = dot3(delta, frame.uSup);
   const mesialOffsetMm = dot3(delta, frame.uMes);
 
+  const blAxis = buccalOffsetMm > 0.5 ? "buccal" : buccalOffsetMm < -0.5 ? "lingual" : null;
+  const siAxis = superiorOffsetMm > 0.5 ? "superior" : superiorOffsetMm < -0.5 ? "inferior" : "level";
+
   let canalPosition;
   let tantanapornkulClass;
   if (wallClearanceMm <= 0.2) {
-    canalPosition = "interradicular/contact";
-    tantanapornkulClass = "interradicular/contact";
-  } else if (buccalOffsetMm < -0.5 && superiorOffsetMm < -0.5) {
-    canalPosition = "lingual-inferior";
-    tantanapornkulClass = "lingual";
-  } else if (buccalOffsetMm > 0.5 && superiorOffsetMm < -0.5) {
-    canalPosition = "buccal-inferior";
-    tantanapornkulClass = "buccal";
-  } else if (buccalOffsetMm < -0.5) {
-    canalPosition = "lingual";
-    tantanapornkulClass = "lingual";
-  } else if (buccalOffsetMm > 0.5) {
-    canalPosition = "buccal";
-    tantanapornkulClass = "buccal";
+    canalPosition = "contact / intimate proximity";
+    tantanapornkulClass = "contact / intimate proximity";
+  } else if (blAxis) {
+    canalPosition = `${blAxis}-${siAxis}`;
+    tantanapornkulClass = blAxis;
   } else {
-    canalPosition = "inferior";
-    tantanapornkulClass = "inferior";
+    canalPosition = siAxis;
+    tantanapornkulClass = siAxis;
   }
 
   let proximityTier;
   if (wallClearanceMm <= 0.2) {
-    proximityTier = "Contact / cortical loss (≤ 0.2 mm)";
+    proximityTier = "Contact / intimate proximity (≤ 0.2 mm)";
   } else if (wallClearanceMm < 2.0) {
     proximityTier = "Close proximity (< 2.0 mm)";
   } else {
@@ -297,12 +320,16 @@ export function computeCanalClearance(m3ApexMm, canalPointsMm, canalRadiusMm, fr
  */
 export function evaluateRoodShehabChecklist(selectedIds = []) {
   const selected = new Set(Array.isArray(selectedIds) ? selectedIds : []);
-  const signs = ROOD_SHEHAB_SIGNS.map((sign) => ({
-    id: sign.id,
-    label: sign.label,
-    category: sign.category,
-    present: selected.has(sign.id),
-  }));
+  const signs = ROOD_SHEHAB_SIGNS.map((sign) => {
+    const present = selected.has(sign.id);
+    return {
+      id: sign.id,
+      label: sign.label,
+      category: sign.category,
+      present,
+      status: present ? "Present" : "Not marked",
+    };
+  });
   const positiveIds = signs.filter((s) => s.present).map((s) => s.id);
   return {
     signs,
@@ -313,7 +340,28 @@ export function evaluateRoodShehabChecklist(selectedIds = []) {
 }
 
 /**
- * Compute full 3D third molar risk analysis from validated landmarks & settings.
+ * Check landmark X-coordinate consistency against chosen tooth FDI (#48 lower right vs #38 lower left).
+ * Emits a warning if landmarks sit on the opposite side of patient midline (x < -5 mm for #48 or x > +5 mm for #38).
+ */
+export function checkToothSideConsistency(landmarks, toothFdi) {
+  const fdi = String(toothFdi || DEFAULTS.toothFdi);
+  const xs = POINT_LANDMARK_IDS.map((id) => landmarks[id][0]);
+  const meanX = xs.reduce((sum, x) => sum + x, 0) / xs.length;
+  const warnings = [];
+  if (fdi === "48" && meanX < -5) {
+    warnings.push(
+      `Tooth-side mismatch: FDI #48 (mandibular right) is selected, but landmarks average X = ${meanX.toFixed(1)} mm (< −5 mm, left of patient midline). Buccal/lingual orientation may be inverted — verify tooth FDI selection (38 vs 48).`,
+    );
+  } else if (fdi === "38" && meanX > 5) {
+    warnings.push(
+      `Tooth-side mismatch: FDI #38 (mandibular left) is selected, but landmarks average X = ${meanX.toFixed(1)} mm (> +5 mm, right of patient midline). Buccal/lingual orientation may be inverted — verify tooth FDI selection (38 vs 48).`,
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Compute full 3D third molar anatomical proximity and impaction assessment from validated landmarks & settings.
  */
 export function computeThirdMolarAnalysis({
   landmarks,
@@ -335,7 +383,7 @@ export function computeThirdMolarAnalysis({
 
   const winter = classifyWinterAngulation(winterAngleDeg);
   const pellGregoryLevel = classifyPellGregoryLevel(cleanLandmarks, frame.uSup);
-  const pellGregoryClass = classifyPellGregoryClassAndGanss(cleanLandmarks);
+  const pellGregoryClass = classifyPellGregoryClassAndGanss(cleanLandmarks, frame.uMes);
   const canal = computeCanalClearance(
     cleanLandmarks.m3ApexMm,
     cleanLandmarks.canalPointsMm,
@@ -343,6 +391,7 @@ export function computeThirdMolarAnalysis({
     frame,
   );
   const roodShehab = evaluateRoodShehabChecklist(roodSignIds);
+  const warnings = checkToothSideConsistency(cleanLandmarks, toothFdi);
 
   const measures = [
     {
@@ -467,6 +516,7 @@ export function computeThirdMolarAnalysis({
     roodShehab,
     landmarks: cleanLandmarks,
     measures,
+    warnings,
     disclaimer: APP.disclaimer,
   };
 }
@@ -490,7 +540,7 @@ function projectLandmarksToSlice(landmarks, closestCanalPointMm, slice) {
 }
 
 /**
- * Extract the 3 oblique surgical planning planes via extractObliqueSlice:
+ * Extract the 3 oblique anatomical assessment planes via extractObliqueSlice:
  *  1. Sagittal M2/M3 tooth plane: u = +uMes (distal->mesial), v = -uSup (superior->inferior)
  *  2. Cross-Sectional M3/IAN plane: u = +uBuccal (lingual->buccal), v = -uSup (superior->inferior)
  *  3. Axial M3/canal plane: u = +uBuccal, v = -uMes (mesial at top)

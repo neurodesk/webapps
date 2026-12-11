@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import {
   decodeNiftiVolume,
   encodeNiftiGz,
+  invertAffine4x4,
   maskToBinaryStl,
+  spacingFromAffine,
+  voxelToWorld,
 } from "@neurodesk/dental-core/volume3d";
 import { generateAirwaySinusCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 import { segmentAirwayOrSinus } from "../src/core/airwaySinus.js";
@@ -172,5 +175,224 @@ test("missing seed is rejected on non-example CBCT volumes", async () => {
         seedMm: [999, 999, 999],
       }),
     /outside the CBCT volume bounds/i,
+  );
+});
+
+function makeSyntheticVolume(dims, affine, fillFn) {
+  const [nx, ny, nz] = dims;
+  const invAffine = invertAffine4x4(affine);
+  assert.ok(invAffine, "Synthetic volume affine must be invertible");
+  const spacing = spacingFromAffine(affine);
+  const det = Math.abs(
+    affine[0] * (affine[5] * affine[10] - affine[6] * affine[9]) -
+      affine[1] * (affine[4] * affine[10] - affine[6] * affine[8]) +
+      affine[2] * (affine[4] * affine[9] - affine[5] * affine[8]),
+  );
+  const data = new Float32Array(nx * ny * nz);
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const w = voxelToWorld(affine, i, j, k);
+        const v = fillFn(i, j, k, w);
+        data[i + j * nx + k * xy] = v;
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+    }
+  }
+  return {
+    dims,
+    spacing,
+    voxelVolumeMm3: det,
+    affine,
+    invAffine,
+    affineSource: "sform",
+    datatype: "FLOAT32",
+    minVal,
+    maxVal,
+    warnings: [],
+    data,
+  };
+}
+
+test("rotated 5x5x5 volume where world Z varies with i selects exactly 25 voxels in 0.2 mm world-Z interval", () => {
+  // 90-deg rotation around Y (det = +1): worldX = -k, worldY = j, worldZ = i
+  const affine = [
+    0, 0, -1, 0,
+    0, 1, 0, 0,
+    1, 0, 0, 0,
+    0, 0, 0, 1,
+  ];
+  const vol = makeSyntheticVolume([5, 5, 5], affine, () => -900);
+  const seedMm = voxelToWorld(affine, 2, 2, 2); // [-2, 2, 2]
+
+  const { analysis } = segmentAirwayOrSinus(vol, {
+    mode: "airway",
+    maxIntensity: -450,
+    zMinMm: 1.9,
+    zMaxMm: 2.1,
+    seedMm,
+  });
+
+  assert.equal(analysis.metrics.voxelCount, 25);
+  assert.equal(analysis.metrics.volumeMm3, 25);
+});
+
+test("cavity touching only k=0 exterior face triggers touchedBoundary and leak warning", () => {
+  const affine = [
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ];
+  const vol = makeSyntheticVolume([9, 9, 9], affine, (i, j, k) =>
+    i >= 3 && i <= 5 && j >= 3 && j <= 5 && k >= 0 && k <= 3 ? -900 : 500,
+  );
+
+  const { analysis } = segmentAirwayOrSinus(vol, {
+    mode: "airway",
+    maxIntensity: -450,
+    seedMm: [4, 4, 2],
+  });
+
+  assert.equal(analysis.metrics.voxelCount, 36);
+  assert.equal(analysis.leakGuard.touchedBoundary, true);
+  assert.equal(analysis.leakGuard.passed, false);
+  assert.ok(
+    analysis.warnings.some((w) => /touched volume exterior face/i.test(w)),
+    `Expected exterior-face leak warning, got: ${JSON.stringify(analysis.warnings)}`,
+  );
+});
+
+test("analytic ellipsoid sinus cap graft volume at 1.0 mm and 0.5 mm spacing (4 mm lift) matches analytic cap within 10%", () => {
+  const rx = 11;
+  const ry = 14;
+  const rz = 12;
+  const liftMm = 4;
+  const analyticCapMm3 =
+    (Math.PI * rx * ry * liftMm * liftMm * (3 * rz - liftMm)) / (3 * rz * rz);
+
+  for (const sp of [1.0, 0.5]) {
+    const nx = Math.ceil((2 * rx + 8) / sp);
+    const ny = Math.ceil((2 * ry + 8) / sp);
+    const nz = Math.ceil((2 * rz + 8) / sp);
+    const cx = 22;
+    const cy = 12;
+    const cz = 44;
+    // Voxel-centered grid so voxel bottom face aligns with ellipsoid floor (cz - rz = 32 mm).
+    const ox = cx - (nx * 0.5 - 0.5) * sp;
+    const oy = cy - (ny * 0.5 - 0.5) * sp;
+    const oz = cz - (nz * 0.5 - 0.5) * sp;
+    const affine = [
+      sp, 0, 0, ox,
+      0, sp, 0, oy,
+      0, 0, sp, oz,
+      0, 0, 0, 1,
+    ];
+    const vol = makeSyntheticVolume([nx, ny, nz], affine, (_i, _j, _k, [x, y, z]) => {
+      const r2 = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2;
+      return r2 <= 1 ? -950 : 600;
+    });
+
+    const { analysis } = segmentAirwayOrSinus(vol, {
+      mode: "sinus",
+      maxIntensity: -450,
+      graftLiftMm: liftMm,
+      seedMm: [cx, cy, cz],
+    });
+
+    assert.equal(analysis.leakGuard.passed, true);
+    const sinus = analysis.metrics.sinus;
+    assert.ok(sinus, "Sinus metrics must be present");
+    assert.ok(
+      Math.abs(sinus.floorZMm - (cz - rz)) <= sp * 0.5 + 1e-3,
+      `Expected physical floorZ near ${cz - rz} mm at ${sp} mm spacing, got ${sinus.floorZMm}`,
+    );
+    const relErr = Math.abs(sinus.graftVolumeMm3 - analyticCapMm3) / analyticCapMm3;
+    assert.ok(
+      relErr <= 0.1,
+      `Expected ${sp} mm spacing 4 mm graft (${sinus.graftVolumeMm3} mm³) within 10% of analytic cap (${analyticCapMm3.toFixed(1)} mm³), got ${(relErr * 100).toFixed(2)}%`,
+    );
+  }
+});
+
+test("axial MCA AP and lateral diameters reflect patient-space affine orientation (not raw i/j indices)", () => {
+  // 90-deg in-plane rotation (det = +1): worldX = j, worldY = -i, worldZ = k
+  const affine = [
+    0, 1, 0, 0,
+    -1, 0, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ];
+  // 3 voxels along i (-> world Y = AP = 3 mm), 9 voxels along j (-> world X = lateral = 9 mm)
+  const vol = makeSyntheticVolume([15, 15, 7], affine, (i, j, k) =>
+    i >= 4 && i <= 6 && j >= 2 && j <= 10 && k >= 2 && k <= 4 ? -900 : 500,
+  );
+  const seedMm = voxelToWorld(affine, 5, 6, 3);
+
+  const { analysis } = segmentAirwayOrSinus(vol, {
+    mode: "airway",
+    maxIntensity: -450,
+    seedMm,
+  });
+
+  assert.equal(analysis.metrics.mca.plane, "axial");
+  assert.equal(analysis.metrics.mca.apMm, 3);
+  assert.equal(analysis.metrics.mca.lateralMm, 9);
+  assert.equal(analysis.metrics.extentsMm.ap, 3);
+  assert.equal(analysis.metrics.extentsMm.ml, 9);
+});
+
+test("sinus mode flags ostium / nasal-cavity leak on midline crossing or volume > 35 cm³", () => {
+  // Case 1: enclosed cavity crossing patient midline (x = -10 to +10 mm)
+  const midlineAffine = [
+    1, 0, 0, -14,
+    0, 1, 0, -10,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ];
+  const midlineVol = makeSyntheticVolume([29, 21, 13], midlineAffine, (_i, _j, _k, [x, y, z]) =>
+    x >= -10 && x <= 10 && y >= -4 && y <= 4 && z >= 3 && z <= 9 ? -900 : 600,
+  );
+  const midlineRes = segmentAirwayOrSinus(midlineVol, {
+    mode: "sinus",
+    maxIntensity: -450,
+    graftLiftMm: 4,
+    seedMm: [8, 0, 6],
+  });
+  assert.equal(midlineRes.analysis.leakGuard.touchedBoundary, false);
+  assert.equal(midlineRes.analysis.leakGuard.ostiumLeakSuspected, true);
+  assert.equal(midlineRes.analysis.leakGuard.passed, false);
+  assert.ok(
+    midlineRes.analysis.warnings.some((w) => /ostium|nasal-cavity/i.test(w) && /midline/i.test(w)),
+    `Expected midline ostium leak warning, got: ${JSON.stringify(midlineRes.analysis.warnings)}`,
+  );
+
+  // Case 2: unilateral cavity exceeding 35 cm³ (40 x 34 x 30 mm = 40.8 cm³ at 2 mm voxels)
+  const bigAffine = [
+    2, 0, 0, 6,
+    0, 2, 0, 0,
+    0, 0, 2, 0,
+    0, 0, 0, 1,
+  ];
+  const bigVol = makeSyntheticVolume([24, 21, 19], bigAffine, (i, j, k) =>
+    i >= 2 && i <= 21 && j >= 2 && j <= 18 && k >= 2 && k <= 16 ? -900 : 600,
+  );
+  const bigRes = segmentAirwayOrSinus(bigVol, {
+    mode: "sinus",
+    maxIntensity: -450,
+    graftLiftMm: 6,
+    seedMm: voxelToWorld(bigAffine, 10, 10, 9),
+  });
+  assert.equal(bigRes.analysis.leakGuard.touchedBoundary, false);
+  assert.ok(bigRes.analysis.metrics.volumeCm3 > 35);
+  assert.equal(bigRes.analysis.leakGuard.ostiumLeakSuspected, true);
+  assert.equal(bigRes.analysis.leakGuard.passed, false);
+  assert.ok(
+    bigRes.analysis.warnings.some((w) => /ostium|nasal-cavity/i.test(w) && /35 cm³/i.test(w)),
+    `Expected >35 cm³ ostium leak warning, got: ${JSON.stringify(bigRes.analysis.warnings)}`,
   );
 });

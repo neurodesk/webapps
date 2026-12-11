@@ -1,9 +1,11 @@
 // Core scientific engine for CBCT TMJ Joint Space analysis:
 // - Corrected oblique sagittal (perpendicular to condylar long axis) and
 //   oblique coronal (parallel to condylar long axis) reslicing
-// - Ikeda & Kawamura (2009, 2011) directional joint-space ray casting (AJS, SJS, PJS, MJS, CJS, LJS)
+// - Automatic condylar head geometric center refinement within ±3 mm of user seed
+// - Superior fossa zenith (SF) tangent/vertical joint-space construction approximating
+//   Ikeda & Kawamura (2009) and Ikeda, Kawamura & Ikeda (2011) (AJS, SJS, PJS, MJS, CJS, LJS)
 // - Condylar mediolateral width and anteroposterior depth measurement
-// - Pullinger & Hollender (1986) condylar concentricity (linear % and natural log ratio)
+// - Pullinger & Hollender (1986) condylar concentricity (linear % and exploratory ln(PJS/AJS))
 // - Bilateral right-left joint-space asymmetry
 
 import {
@@ -30,6 +32,7 @@ const OBLIQUE_SLICE_SIZE_PX = 104;
 const OBLIQUE_STEP_MM = 0.35;
 const RAY_STEP_MM = 0.12;
 const RAY_MAX_DIST_MM = 22.0;
+const MAX_CENTER_REFINE_MM = 3.0;
 
 /**
  * Compute patient-space bounding box [minMm, maxMm] across all 8 volume corners.
@@ -66,13 +69,15 @@ export function computeVolumeBoundsMm(volume) {
 }
 
 /**
- * Build the orthonormal local condylar coordinate frame in patient-space mm:
+ * Build the orthonormal local condylar coordinate frame in patient-space RAS mm:
  * - mediolateralAxis (eU): along condylar horizontal long axis at horizontalAngleDeg
  * - anteroposteriorAxis (eV): perpendicular to eU in axial plane (+eV = anterior)
  * - superiorAxis (eZ): [0, 0, 1] (+eZ = superior)
- * - medialAxis / lateralAxis: signed ±eU pointing toward/away from volume midline
+ * - medialAxis / lateralAxis: signed ±eU determined strictly from selected anatomical side in RAS
+ *   (right condyle -> medial is -X [-1, 0, 0]; left condyle -> medial is +X [+1, 0, 0]),
+ *   never toward the volume bounding-box x-center (which flips on limited-FOV single-joint crops).
  */
-export function computeCondylarFrame(centerMm, horizontalAngleDeg, side, volumeMidXMm = 0) {
+export function computeCondylarFrame(centerMm, horizontalAngleDeg, side) {
   const rad = (horizontalAngleDeg * Math.PI) / 180;
   const ca = Math.cos(rad);
   const sa = Math.sin(rad);
@@ -80,13 +85,8 @@ export function computeCondylarFrame(centerMm, horizontalAngleDeg, side, volumeM
   const anteroposteriorAxis = [-sa, ca, 0];
   const superiorAxis = [0, 0, 1];
 
-  let medialSign;
-  if (Math.abs(centerMm[0] - volumeMidXMm) > 2.0) {
-    const toMidline = [volumeMidXMm - centerMm[0], 0, 0];
-    medialSign = dot3(mediolateralAxis, toMidline) >= 0 ? 1 : -1;
-  } else {
-    medialSign = side === "right" ? -1 : 1;
-  }
+  const rasMedial = side === "right" ? [-1, 0, 0] : [1, 0, 0];
+  const medialSign = dot3(mediolateralAxis, rasMedial) >= 0 ? 1 : -1;
 
   const medialAxis = scale3(mediolateralAxis, medialSign);
   const lateralAxis = scale3(mediolateralAxis, -medialSign);
@@ -118,8 +118,7 @@ export function extractTmjObliqueSlices(
     stepMm = OBLIQUE_STEP_MM,
   },
 ) {
-  const bounds = computeVolumeBoundsMm(volume);
-  const frame = computeCondylarFrame(centerMm, horizontalAngleDeg, side, bounds.midMm[0]);
+  const frame = computeCondylarFrame(centerMm, horizontalAngleDeg, side);
   const inferiorAxis = [0, 0, -1];
 
   const sagittal = extractObliqueSlice(volume, {
@@ -486,9 +485,433 @@ function isPointInsideBounds(pointMm, bounds, marginMm = 2.0) {
   );
 }
 
+function localToWorld(originMm, eU, eV, eZ, du, dv, dz) {
+  return add3(
+    originMm,
+    add3(scale3(eU, du), add3(scale3(eV, dv), scale3(eZ, dz))),
+  );
+}
+
+function computeCondylePlaneCentroid(chords) {
+  if (chords.length < 4) return null;
+
+  // Locate the widest bulbous level of the condylar head in d in [2.0, 9.5] mm below superior pole.
+  let peakIdx = -1;
+  let peakWidth = -Infinity;
+  for (let i = 0; i < chords.length; i++) {
+    const c = chords[i];
+    if (c.d >= 2.0 && c.d <= 9.5 && c.width > peakWidth) {
+      peakWidth = c.width;
+      peakIdx = i;
+    }
+  }
+  if (peakIdx < 0) return null;
+
+  let dEq = chords[peakIdx].d;
+  if (peakIdx > 0 && peakIdx < chords.length - 1) {
+    const w0 = chords[peakIdx - 1].width;
+    const w1 = chords[peakIdx].width;
+    const w2 = chords[peakIdx + 1].width;
+    const denom = w0 - 2 * w1 + w2;
+    if (denom < -1e-6) {
+      const step = chords[peakIdx + 1].d - chords[peakIdx].d;
+      const offset = Math.max(-0.5, Math.min(0.5, (0.5 * (w0 - w2)) / denom));
+      dEq = chords[peakIdx].d + offset * step;
+    }
+  }
+
+  // Integrate the segmented condylar head cross-section from superior pole down to symmetric
+  // head bottom (stopping early if width flares inferiorly into the ramus).
+  const dMax = Math.min(12.5, Math.max(dEq + 2.5, 2 * dEq - 0.5));
+  let sumW = 0;
+  let sumMid = 0;
+  let sumZ = 0;
+  let minWidthBelowEq = peakWidth;
+  let used = 0;
+
+  for (const c of chords) {
+    if (c.d > dMax) break;
+    if (c.d > dEq + 1.5) {
+      if (c.width > minWidthBelowEq * 1.15) break;
+      if (c.width < minWidthBelowEq) minWidthBelowEq = c.width;
+    }
+    sumW += c.width;
+    sumMid += c.width * c.mid;
+    sumZ += c.width * c.z;
+    used++;
+  }
+
+  if (used < 4 || sumW <= 1e-6) return null;
+  return {
+    midCentroid: sumMid / sumW,
+    zCentroid: sumZ / sumW,
+    dEq,
+  };
+}
+
 /**
- * Measure a single TMJ side (right or left): oblique slices, 6 Ikeda-Kawamura joint spaces,
- * condylar dimensions, and Pullinger-Hollender concentricity.
+ * Refine the user-clicked condylar head seed to the geometric centroid of the
+ * thresholded/segmented condyle cross-section in the oblique sagittal and coronal planes
+ * (clamped within ±3 mm of the clicked seed; falls back to seed if bone contour cannot be localized).
+ */
+export function refineCondylarHeadCenter(
+  volume,
+  seedCenterMm,
+  frame,
+  boneThreshold,
+  bounds = computeVolumeBoundsMm(volume),
+) {
+  const eU = frame.mediolateralAxis;
+  const eV = frame.anteroposteriorAxis;
+  const eZ = frame.superiorAxis;
+
+  // Preliminary horizontal recentering at seedZ so upward probe stays inside the condylar head.
+  const tAnt0 = findCondyleSurfaceT(volume, seedCenterMm, eV, boneThreshold, 12.0);
+  const tPost0 = findCondyleSurfaceT(volume, seedCenterMm, scale3(eV, -1), boneThreshold, 12.0);
+  const v0 =
+    Number.isFinite(tAnt0) && Number.isFinite(tPost0)
+      ? Math.max(-4.0, Math.min(4.0, 0.5 * (tAnt0 - tPost0)))
+      : 0;
+
+  const baseMidV = localToWorld(seedCenterMm, eU, eV, eZ, 0, v0, 0);
+  const tPosU0 = findCondyleSurfaceT(volume, baseMidV, eU, boneThreshold, 16.0);
+  const tNegU0 = findCondyleSurfaceT(volume, baseMidV, scale3(eU, -1), boneThreshold, 16.0);
+  const u0 =
+    Number.isFinite(tPosU0) && Number.isFinite(tNegU0)
+      ? Math.max(-4.0, Math.min(4.0, 0.5 * (tPosU0 - tNegU0)))
+      : 0;
+
+  // Locate the condyle's superior cortical pole (anchored to anatomy, not seedZ).
+  // Start probes 2.5 mm below seedZ so rays always start inside the condylar head even for high clicks.
+  const probeDropMm = 2.5;
+  const probeOffsets = [
+    [0, 0],
+    [0, -1.5],
+    [0, 1.5],
+    [-2.0, 0],
+    [2.0, 0],
+  ];
+  let zSup = -Infinity;
+  for (const [du, dv] of probeOffsets) {
+    const startPt = localToWorld(seedCenterMm, eU, eV, eZ, u0 + du, v0 + dv, -probeDropMm);
+    const tSup = findCondyleSurfaceT(volume, startPt, eZ, boneThreshold, 14.0);
+    if (!Number.isFinite(tSup)) continue;
+    const zHit = startPt[2] + tSup;
+    if (zHit > seedCenterMm[2] - 1.0 && zHit < seedCenterMm[2] + 12.0 && zHit > zSup) {
+      zSup = zHit;
+    }
+  }
+
+  if (!Number.isFinite(zSup)) {
+    return { centerMm: [...seedCenterMm], refined: false, shiftMm: 0 };
+  }
+
+  const extractChordsAt = (uBase, vBase, axis, maxDistMm, minWidthMm, maxWidthMm) => {
+    const chords = [];
+    const negAxis = scale3(axis, -1);
+    for (let d = 0.5; d <= 13.0 + 1e-6; d += 0.5) {
+      const z = zSup - d;
+      const origin = localToWorld(
+        seedCenterMm,
+        eU,
+        eV,
+        eZ,
+        uBase,
+        vBase,
+        z - seedCenterMm[2],
+      );
+      const tPos = findCondyleSurfaceT(volume, origin, axis, boneThreshold, maxDistMm);
+      const tNeg = findCondyleSurfaceT(volume, origin, negAxis, boneThreshold, maxDistMm);
+      if (!Number.isFinite(tPos) || !Number.isFinite(tNeg)) continue;
+      const width = tPos + tNeg;
+      if (width < minWidthMm || width > maxWidthMm) continue;
+      chords.push({ d, z, width, mid: 0.5 * (tPos - tNeg) });
+    }
+    return chords;
+  };
+
+  // Re-anchor horizontal center near the mid-condyle level (fixed relative to zSup,
+  // independent of seedZ) and re-verify zSup so vertical click shifts converge identically.
+  const midProbeOrigin = localToWorld(
+    seedCenterMm,
+    eU,
+    eV,
+    eZ,
+    u0,
+    v0,
+    zSup - 5.5 - seedCenterMm[2],
+  );
+  const tAnt1 = findCondyleSurfaceT(volume, midProbeOrigin, eV, boneThreshold, 12.0);
+  const tPost1 = findCondyleSurfaceT(volume, midProbeOrigin, scale3(eV, -1), boneThreshold, 12.0);
+  const v1 =
+    Number.isFinite(tAnt1) && Number.isFinite(tPost1)
+      ? Math.max(-4.0, Math.min(4.0, v0 + 0.5 * (tAnt1 - tPost1)))
+      : v0;
+  const midProbeV = localToWorld(
+    seedCenterMm,
+    eU,
+    eV,
+    eZ,
+    u0,
+    v1,
+    zSup - 5.5 - seedCenterMm[2],
+  );
+  const tPosU1 = findCondyleSurfaceT(volume, midProbeV, eU, boneThreshold, 16.0);
+  const tNegU1 = findCondyleSurfaceT(volume, midProbeV, scale3(eU, -1), boneThreshold, 16.0);
+  const u1 =
+    Number.isFinite(tPosU1) && Number.isFinite(tNegU1)
+      ? Math.max(-4.0, Math.min(4.0, u0 + 0.5 * (tPosU1 - tNegU1)))
+      : u0;
+
+  let zSupRefined = -Infinity;
+  for (const [du, dv] of probeOffsets) {
+    const startPt = localToWorld(
+      seedCenterMm,
+      eU,
+      eV,
+      eZ,
+      u1 + du,
+      v1 + dv,
+      zSup - 5.5 - seedCenterMm[2],
+    );
+    const tSup = findCondyleSurfaceT(volume, startPt, eZ, boneThreshold, 14.0);
+    if (!Number.isFinite(tSup)) continue;
+    const zHit = startPt[2] + tSup;
+    if (zHit > seedCenterMm[2] - 1.0 && zHit < seedCenterMm[2] + 12.0 && zHit > zSupRefined) {
+      zSupRefined = zHit;
+    }
+  }
+  if (Number.isFinite(zSupRefined)) {
+    zSup = zSupRefined;
+  }
+
+  const sagChords = extractChordsAt(u1, v1, eV, 12.0, 2.0, 20.0);
+  const corChords = extractChordsAt(u1, v1, eU, 16.0, 3.0, 30.0);
+  const sagCentroid = computeCondylePlaneCentroid(sagChords);
+  const corCentroid = computeCondylePlaneCentroid(corChords);
+
+  if (!sagCentroid && !corCentroid) {
+    return { centerMm: [...seedCenterMm], refined: false, shiftMm: 0 };
+  }
+
+  const duRef = corCentroid ? u1 + corCentroid.midCentroid : u1;
+  const dvRef = sagCentroid ? v1 + sagCentroid.midCentroid : v1;
+  const zRef =
+    sagCentroid && corCentroid
+      ? 0.5 * (sagCentroid.zCentroid + corCentroid.zCentroid)
+      : sagCentroid
+        ? sagCentroid.zCentroid
+        : corCentroid.zCentroid;
+
+  const candidateMm = localToWorld(
+    seedCenterMm,
+    eU,
+    eV,
+    eZ,
+    duRef,
+    dvRef,
+    zRef - seedCenterMm[2],
+  );
+
+  let delta = sub3(candidateMm, seedCenterMm);
+  let shiftMm = Math.hypot(delta[0], delta[1], delta[2]);
+  if (shiftMm > MAX_CENTER_REFINE_MM) {
+    delta = scale3(delta, MAX_CENTER_REFINE_MM / shiftMm);
+    shiftMm = MAX_CENTER_REFINE_MM;
+  }
+  const refinedMm = add3(seedCenterMm, delta);
+  if (!isPointInsideBounds(refinedMm, bounds)) {
+    return { centerMm: [...seedCenterMm], refined: false, shiftMm: 0 };
+  }
+
+  return { centerMm: refinedMm, refined: true, shiftMm };
+}
+
+/**
+ * Measure Ikeda & Kawamura (2009) / Ikeda, Kawamura & Ikeda (2011) joint spaces in an oblique plane:
+ * - Locate the superior glenoid fossa zenith (SF) along vertical (+Z) rays above the refined condyle.
+ * - Measure central superior joint space (SJS / CJS) vertically (90°) at SF.
+ * - Trace the upper condylar cortical contour, construct tangent lines from SF to the positive
+ *   (anterior / medial) and negative (posterior / lateral) condyle slopes, and cast outward
+ *   perpendicular rays to the glenoid fossa roof (falling back to 45° rays from refined center).
+ */
+function measurePlaneJointSpacesIkeda(volume, frame, horizAxis, boneThreshold, fallbackDirs) {
+  const center = frame.centerMm;
+  const upAxis = frame.superiorAxis;
+
+  // 1. Scan vertical rays across [-4, +4] mm to locate the superior fossa zenith (SF).
+  const stations = [];
+  for (let h = -4.0; h <= 4.0 + 1e-6; h += 0.25) {
+    const origin = add3(center, scale3(horizAxis, h));
+    const ray = castJointSpaceRay(volume, origin, upAxis, boneThreshold);
+    if (!ray.fossaPointMm || !ray.condylePointMm || !Number.isFinite(ray.distanceMm)) continue;
+    stations.push({
+      h,
+      ray,
+      zFossa: dot3(sub3(ray.fossaPointMm, center), upAxis),
+    });
+  }
+
+  let sfStation = null;
+  if (stations.length >= 3) {
+    const smoothScores = stations.map((s, i) => {
+      const prev = i > 0 && s.h - stations[i - 1].h <= 0.51 ? stations[i - 1] : s;
+      const next =
+        i < stations.length - 1 && stations[i + 1].h - s.h <= 0.51 ? stations[i + 1] : s;
+      return 0.25 * prev.zFossa + 0.5 * s.zFossa + 0.25 * next.zFossa;
+    });
+    let bestIdx = 0;
+    for (let i = 1; i < smoothScores.length; i++) {
+      if (smoothScores[i] > smoothScores[bestIdx]) bestIdx = i;
+    }
+    sfStation = stations[bestIdx];
+
+    // Sub-step parabolic refinement of SF horizontal position to avoid bin-snapping jitter.
+    if (
+      bestIdx > 0 &&
+      bestIdx < stations.length - 1 &&
+      stations[bestIdx].h - stations[bestIdx - 1].h <= 0.51 &&
+      stations[bestIdx + 1].h - stations[bestIdx].h <= 0.51
+    ) {
+      const y0 = smoothScores[bestIdx - 1];
+      const y1 = smoothScores[bestIdx];
+      const y2 = smoothScores[bestIdx + 1];
+      const denom = y0 - 2 * y1 + y2;
+      if (denom < -1e-6) {
+        const step = stations[bestIdx + 1].h - stations[bestIdx].h;
+        const frac = Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom));
+        const refinedH = stations[bestIdx].h + frac * step;
+        const refinedOrigin = add3(center, scale3(horizAxis, refinedH));
+        const refinedRay = castJointSpaceRay(volume, refinedOrigin, upAxis, boneThreshold);
+        if (
+          refinedRay.fossaPointMm &&
+          refinedRay.condylePointMm &&
+          Number.isFinite(refinedRay.distanceMm)
+        ) {
+          sfStation = {
+            h: refinedH,
+            ray: refinedRay,
+            zFossa: dot3(sub3(refinedRay.fossaPointMm, center), upAxis),
+          };
+        }
+      }
+    }
+  } else if (stations.length > 0) {
+    sfStation = stations.reduce((best, s) => (s.zFossa > best.zFossa ? s : best), stations[0]);
+  }
+
+  const centerMeasurement = sfStation
+    ? { ...sfStation.ray, source: "zenith-vertical" }
+    : castJointSpaceRay(volume, center, fallbackDirs.center, boneThreshold);
+
+  // 2. Trace the upper condylar cortical contour and find tangent lines from SF.
+  let posMeasurement = null;
+  let negMeasurement = null;
+
+  if (sfStation) {
+    const sfH = sfStation.h;
+    const sfZ = sfStation.zFossa;
+
+    const rawRadii = [];
+    const anglesRad = [];
+    for (let deg = 5; deg <= 175; deg += 1.5) {
+      const rad = (deg * Math.PI) / 180;
+      const dir = add3(scale3(horizAxis, Math.cos(rad)), scale3(upAxis, Math.sin(rad)));
+      anglesRad.push(rad);
+      rawRadii.push(findCondyleSurfaceT(volume, center, dir, boneThreshold, 15.0));
+    }
+
+    const contour = [];
+    for (let i = 0; i < rawRadii.length; i++) {
+      const r = rawRadii[i];
+      if (!Number.isFinite(r)) continue;
+      let sum = 0;
+      let wSum = 0;
+      const weights = [1, 4, 6, 4, 1];
+      for (let k = -2; k <= 2; k++) {
+        const idx = i + k;
+        if (idx >= 0 && idx < rawRadii.length && Number.isFinite(rawRadii[idx])) {
+          const w = weights[k + 2];
+          sum += rawRadii[idx] * w;
+          wSum += w;
+        }
+      }
+      const rSmooth = wSum > 0 ? sum / wSum : r;
+      contour.push({
+        h: rSmooth * Math.cos(anglesRad[i]),
+        z: rSmooth * Math.sin(anglesRad[i]),
+      });
+    }
+
+    const measureTangent = (sign) => {
+      const candidates = [];
+      for (const pt of contour) {
+        const dhAbs = sign * (pt.h - sfH);
+        const dz = pt.z - sfZ;
+        if (dhAbs <= 0.75 || pt.z <= 0 || dz >= -0.4) continue;
+        candidates.push({ pt, elev: Math.atan2(dz, dhAbs) });
+      }
+      if (candidates.length === 0) return null;
+
+      let bestIdx = 0;
+      for (let i = 1; i < candidates.length; i++) {
+        if (candidates[i].elev > candidates[bestIdx].elev) bestIdx = i;
+      }
+
+      // Smoothly interpolate tangent point around discrete angle peak.
+      let hT = candidates[bestIdx].pt.h;
+      let zT = candidates[bestIdx].pt.z;
+      if (bestIdx > 0 && bestIdx < candidates.length - 1) {
+        const e0 = candidates[bestIdx - 1].elev;
+        const e1 = candidates[bestIdx].elev;
+        const e2 = candidates[bestIdx + 1].elev;
+        const denom = e0 - 2 * e1 + e2;
+        if (denom < -1e-7) {
+          const frac = Math.max(-0.5, Math.min(0.5, (0.5 * (e0 - e2)) / denom));
+          const neighbor = frac >= 0 ? candidates[bestIdx + 1].pt : candidates[bestIdx - 1].pt;
+          const a = Math.abs(frac);
+          hT = hT * (1 - a) + neighbor.h * a;
+          zT = zT * (1 - a) + neighbor.z * a;
+        }
+      }
+
+      const dhAbs = sign * (hT - sfH);
+      const dz = zT - sfZ; // negative
+      const len = Math.hypot(dhAbs, dz);
+      if (len < 1e-6) return null;
+
+      // Outward unit normal to tangent vector (SF -> tangent point), pointing supero-outward.
+      const nHoriz = sign * (-dz / len);
+      const nUp = dhAbs / len;
+      const perpDir = add3(scale3(horizAxis, nHoriz), scale3(upAxis, nUp));
+      const tangentWorldMm = add3(
+        center,
+        add3(scale3(horizAxis, hT), scale3(upAxis, zT)),
+      );
+      const rayStartMm = add3(tangentWorldMm, scale3(perpDir, -2.0));
+      const ray = castJointSpaceRay(volume, rayStartMm, perpDir, boneThreshold, {
+        minCondyleExitMm: 0.6,
+        maxCondyleExitMm: 4.5,
+        maxFossaEntryMm: 14.0,
+      });
+      return ray.distanceMm !== null ? { ...ray, source: "zenith-tangent" } : null;
+    };
+
+    posMeasurement = measureTangent(1);
+    negMeasurement = measureTangent(-1);
+  }
+
+  return {
+    sfPointMm: sfStation ? sfStation.ray.fossaPointMm : null,
+    center: centerMeasurement,
+    pos: posMeasurement ?? castJointSpaceRay(volume, center, fallbackDirs.pos, boneThreshold),
+    neg: negMeasurement ?? castJointSpaceRay(volume, center, fallbackDirs.neg, boneThreshold),
+  };
+}
+
+/**
+ * Measure a single TMJ side (right or left): refined condylar center, oblique slices,
+ * 6 Ikeda-Kawamura joint spaces, condylar dimensions, and Pullinger-Hollender concentricity.
  */
 export function measureSingleTmj(
   volume,
@@ -510,51 +933,63 @@ export function measureSingleTmj(
     );
   }
 
+  const seedCenterMm = [centerMm[0], centerMm[1], centerMm[2]];
+  const initialFrame = computeCondylarFrame(seedCenterMm, horizontalAngleDeg, side);
+  const refined = refineCondylarHeadCenter(
+    volume,
+    seedCenterMm,
+    initialFrame,
+    boneThreshold,
+    bounds,
+  );
+
   const { frame, sagittal, coronal } = extractTmjObliqueSlices(volume, {
-    centerMm,
+    centerMm: refined.centerMm,
     horizontalAngleDeg,
     side,
   });
 
-  // Directional unit vectors per Ikeda & Kawamura (2009, 2011)
-  const raySpecs = {
-    ajs: {
-      plane: "sagittal",
-      slice: sagittal,
-      dir: add3(scale3(frame.anteroposteriorAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
-    },
-    sjs: {
-      plane: "sagittal",
-      slice: sagittal,
-      dir: frame.superiorAxis,
-    },
-    pjs: {
-      plane: "sagittal",
-      slice: sagittal,
-      dir: add3(scale3(frame.anteroposteriorAxis, -SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
-    },
-    mjs: {
-      plane: "coronal",
-      slice: coronal,
-      dir: add3(scale3(frame.medialAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
-    },
-    cjs: {
-      plane: "coronal",
-      slice: coronal,
-      dir: frame.superiorAxis,
-    },
-    ljs: {
-      plane: "coronal",
-      slice: coronal,
-      dir: add3(scale3(frame.lateralAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
-    },
+  // Fallback directional unit vectors (45° / 90°) from refined condylar center
+  const sagFallbackDirs = {
+    pos: add3(scale3(frame.anteroposteriorAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
+    center: frame.superiorAxis,
+    neg: add3(scale3(frame.anteroposteriorAxis, -SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
+  };
+  const corFallbackDirs = {
+    pos: add3(scale3(frame.medialAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
+    center: frame.superiorAxis,
+    neg: add3(scale3(frame.lateralAxis, SQRT1_2), scale3(frame.superiorAxis, SQRT1_2)),
+  };
+
+  const sagAuto = measurePlaneJointSpacesIkeda(
+    volume,
+    frame,
+    frame.anteroposteriorAxis,
+    boneThreshold,
+    sagFallbackDirs,
+  );
+  const corAuto = measurePlaneJointSpacesIkeda(
+    volume,
+    frame,
+    frame.medialAxis,
+    boneThreshold,
+    corFallbackDirs,
+  );
+
+  const autoSpecs = {
+    ajs: { plane: "sagittal", slice: sagittal, auto: sagAuto.pos },
+    sjs: { plane: "sagittal", slice: sagittal, auto: sagAuto.center },
+    pjs: { plane: "sagittal", slice: sagittal, auto: sagAuto.neg },
+    mjs: { plane: "coronal", slice: coronal, auto: corAuto.pos },
+    cjs: { plane: "coronal", slice: coronal, auto: corAuto.center },
+    ljs: { plane: "coronal", slice: coronal, auto: corAuto.neg },
   };
 
   const spaces = {};
   const warnings = [];
 
   for (const key of JOINT_SPACE_KEYS) {
-    const spec = raySpecs[key];
+    const spec = autoSpecs[key];
     const norm = IKEDA_NORMS[key];
     const override = landmarkOverrides?.[key];
     let measurement;
@@ -577,7 +1012,7 @@ export function measureSingleTmj(
         warning: null,
       };
     } else {
-      measurement = castJointSpaceRay(volume, frame.centerMm, spec.dir, boneThreshold);
+      measurement = spec.auto;
       if (measurement.warning) {
         warnings.push(`${side.toUpperCase()} ${norm.shortLabel}: ${measurement.warning}`);
       }
@@ -621,6 +1056,9 @@ export function measureSingleTmj(
   return {
     side,
     centerMm: frame.centerMm,
+    seedCenterMm,
+    centerRefined: refined.refined,
+    centerShiftMm: refined.shiftMm,
     horizontalAngleDeg,
     frame,
     spaces,

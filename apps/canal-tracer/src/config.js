@@ -31,6 +31,9 @@ export const VERIFIED_PHANTOM = Object.freeze({
   }),
 });
 
+export const TARGET_INTENSITY_MIN = -1500;
+export const TARGET_INTENSITY_MAX = 4000;
+
 export const DEFAULTS = Object.freeze({
   side: "right",
   targetIntensity: -200,
@@ -60,6 +63,53 @@ export function referenceSeedsForSide(side) {
   return {
     startMm: [...pair.startMm],
     endMm: [...pair.endMm],
+  };
+}
+
+/**
+ * Resolve seeds when applying a target mandibular side and optional coordinate overrides.
+ * Switching sides always clears opposite-side seeds first:
+ * - For the verified synthetic mandible phantom, the target side's reference seeds are loaded
+ *   before any explicit overrides are applied.
+ * - For arbitrary CBCT scans, switching sides clears all prior seeds before applying overrides,
+ *   so partial overrides can never mix right and left endpoints.
+ */
+export function resolveSeedsForSide({
+  currentSeeds,
+  previousSide,
+  nextSide,
+  isVerifiedPhantom,
+  startMm = null,
+  endMm = null,
+  rootApexMm = null,
+}) {
+  const sideChanged = previousSide !== nextSide;
+  let base;
+  if (sideChanged) {
+    if (isVerifiedPhantom) {
+      const ref = referenceSeedsForSide(nextSide);
+      base = { startMm: ref.startMm, endMm: ref.endMm, rootApexMm: null };
+    } else {
+      base = { startMm: null, endMm: null, rootApexMm: null };
+    }
+  } else if (isVerifiedPhantom && (!currentSeeds?.startMm || !currentSeeds?.endMm)) {
+    const ref = referenceSeedsForSide(nextSide);
+    base = {
+      startMm: currentSeeds?.startMm ? [...currentSeeds.startMm] : ref.startMm,
+      endMm: currentSeeds?.endMm ? [...currentSeeds.endMm] : ref.endMm,
+      rootApexMm: currentSeeds?.rootApexMm ? [...currentSeeds.rootApexMm] : null,
+    };
+  } else {
+    base = {
+      startMm: currentSeeds?.startMm ? [...currentSeeds.startMm] : null,
+      endMm: currentSeeds?.endMm ? [...currentSeeds.endMm] : null,
+      rootApexMm: currentSeeds?.rootApexMm ? [...currentSeeds.rootApexMm] : null,
+    };
+  }
+  return {
+    startMm: startMm ? [...startMm] : base.startMm,
+    endMm: endMm ? [...endMm] : base.endMm,
+    rootApexMm: rootApexMm ? [...rootApexMm] : base.rootApexMm,
   };
 }
 
@@ -99,10 +149,14 @@ export function readSettings(raw = {}) {
     raw.targetIntensity === "" || raw.targetIntensity === undefined || raw.targetIntensity === null
       ? DEFAULTS.targetIntensity
       : Number(raw.targetIntensity);
-  if (!Number.isFinite(intensityRaw) || intensityRaw < -1000 || intensityRaw > 600) {
+  if (
+    !Number.isFinite(intensityRaw) ||
+    intensityRaw < TARGET_INTENSITY_MIN ||
+    intensityRaw > TARGET_INTENSITY_MAX
+  ) {
     throw new SettingsError(
       "targetIntensity",
-      "Target lumen intensity must be between -1000 and 600 HU.",
+      `Target lumen CBCT grey value must be between ${TARGET_INTENSITY_MIN} and ${TARGET_INTENSITY_MAX}.`,
     );
   }
 

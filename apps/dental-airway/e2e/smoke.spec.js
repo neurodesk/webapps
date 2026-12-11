@@ -252,3 +252,44 @@ test("changing mode or threshold clears stale output", async ({ page }) => {
   await expect(page.locator("#outputSection")).not.toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });
+
+test("a newer file load supersedes an in-flight decode instead of failing as busy", async ({ page }) => {
+  const sample = await syntheticAirwaySinusNiiGz();
+  await page.goto("./");
+
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    window.decodePostCount = 0;
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (message?.task === "decode") {
+        window.decodePostCount += 1;
+        if (window.decodePostCount === 1) {
+          // Hold the first decode indefinitely so the second load must supersede it
+          this.onmessage = () => {};
+          return;
+        }
+      }
+      return post.call(this, message, transfer);
+    };
+  });
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "first-slow.nii.gz",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+  await page.waitForFunction(() => window.decodePostCount === 1);
+
+  // Immediately supersede with a second file (e.g. Undo replay) while first decode is in flight
+  await page.locator("#imageInput").setInputFiles({
+    name: "restored-volume.nii.gz",
+    mimeType: sample.mimeType,
+    buffer: sample.buffer,
+  });
+
+  await expect(page.locator("#fileInfo")).toContainText("restored-volume.nii.gz", {
+    timeout: 60000,
+  });
+  await expect(page.locator("#statusText")).not.toHaveClass(/error/);
+  await expect(page.locator("#runButton")).toBeEnabled();
+});

@@ -17,8 +17,10 @@ export const EXAMPLE_REFERENCE = Object.freeze({
   sha256: "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
   bytes: 605873,
   toothFdi: "46",
+  canalRadiusMm: 1.6,
   crestMm: Object.freeze([20.7, 10.95, 11.0]),
-  hazardMm: Object.freeze([20.70447104487299, 10.936301866685593, -1.6725917707412954]),
+  // Superior mandibular canal wall directly beneath #46: canalCurve(1, 0.52)[2] + 1.6 mm radius.
+  hazardMm: Object.freeze([20.70447104487299, 10.936301866685593, -0.0725917707412953]),
 });
 
 export const PERMANENT_FDI_OPTIONS = Object.freeze(
@@ -39,12 +41,13 @@ export const PERMANENT_FDI_OPTIONS = Object.freeze(
 export const DEFAULTS = Object.freeze({
   toothFdi: "46",
   diameterMm: 4.1,
-  lengthMm: 10.0,
+  lengthMm: 8.0,
   taperRatio: 0.85,
   buccolingualTiltDeg: 0,
   mesiodistalTiltDeg: 0,
   subcrestalDepthMm: 0.5,
   boneThreshold: 250,
+  hazardRadiusMm: 0,
   windowWidth: 2200,
   windowCenter: 400,
 });
@@ -144,9 +147,25 @@ export function readSettings(raw = {}) {
     2000,
     DEFAULTS.boneThreshold,
   );
+  const defaultHazardRadius =
+    raw.canalCenterlineMode === true || raw.canalCenterlineMode === "true"
+      ? EXAMPLE_REFERENCE.canalRadiusMm
+      : DEFAULTS.hazardRadiusMm;
+  const hazardRadiusMm = readBoundedNumber(
+    raw.hazardRadiusMm,
+    "hazardRadiusMm",
+    "Canal centerline radius",
+    0,
+    4.0,
+    defaultHazardRadius,
+  );
 
   const crestOverrideMm = parsePoint3Json(raw.crestMmJson, "crestMmJson", "Crest entry coordinates");
-  const hazardOverrideMm = parsePoint3Json(raw.hazardMmJson, "hazardMmJson", "Hazard landmark coordinates");
+  const hazardOverrideMm = parsePoint3Json(
+    raw.hazardMmJson,
+    "hazardMmJson",
+    "Superior canal wall / sinus floor coordinates",
+  );
 
   return {
     toothFdi: String(fdiNum),
@@ -157,7 +176,57 @@ export function readSettings(raw = {}) {
     mesiodistalTiltDeg,
     subcrestalDepthMm,
     boneThreshold,
+    hazardRadiusMm,
     crestOverrideMm,
     hazardOverrideMm,
   };
+}
+
+/**
+ * Clear pinned #46 example crest/hazard landmarks whenever toothFdi changes away from #46,
+ * so another tooth position never inherits #46's anatomical coordinates.
+ */
+export function resolveLandmarksForToothChange({
+  toothFdi,
+  crestMm,
+  hazardMm,
+  crestIsExamplePreset = false,
+  hazardIsExamplePreset = false,
+}) {
+  if (String(toothFdi) === EXAMPLE_REFERENCE.toothFdi) {
+    return {
+      crestMm,
+      hazardMm,
+      crestIsExamplePreset,
+      hazardIsExamplePreset,
+      cleared: false,
+    };
+  }
+  const cleared = Boolean(
+    (crestIsExamplePreset && crestMm !== null) ||
+      (hazardIsExamplePreset && hazardMm !== null),
+  );
+  return {
+    crestMm: crestIsExamplePreset ? null : crestMm,
+    hazardMm: hazardIsExamplePreset ? null : hazardMm,
+    crestIsExamplePreset: false,
+    hazardIsExamplePreset: false,
+    cleared,
+  };
+}
+
+/**
+ * Merge optional WebMCP parameters over current UI form values without overwriting
+ * loaded UI settings when optional fields are omitted, null, or empty strings.
+ */
+export function mergeAutomationParameters(currentFormValues, parameters = {}) {
+  const merged = { ...currentFormValues };
+  if (parameters && typeof parameters === "object") {
+    for (const [key, value] of Object.entries(parameters)) {
+      if (value !== undefined && value !== null && value !== "") {
+        merged[key] = value;
+      }
+    }
+  }
+  return merged;
 }

@@ -14,11 +14,11 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
-          "minimum": 1,
-          "maximum": 1
+          "description": "One 3D CBCT volume as NIfTI-1 (.nii or .nii.gz) or a single DICOM series.",
+          "minimum": 1
         }
       },
       "parameters": {
@@ -29,37 +29,33 @@
             "right",
             "left"
           ],
-          "default": "bilateral",
-          "description": "TMJ side selection to measure: bilateral (computes right-left asymmetry), right only, or left only."
+          "description": "Optional TMJ side selection to measure: bilateral (computes right-left asymmetry), right only, or left only (omits to keep current UI setting, default bilateral)."
         },
         "boneThreshold": {
           "type": "number",
           "minimum": 100,
           "maximum": 1200,
-          "default": 450,
-          "description": "Cortical bone intensity threshold (HU / CBCT grey value) used to locate the condylar head and glenoid fossa surfaces along measurement rays."
+          "description": "Optional cortical bone intensity threshold (HU / CBCT grey value) used to locate the condylar head and glenoid fossa surfaces along measurement rays (omits to keep current UI setting, default 450 HU)."
         },
         "rightCenterMmJson": {
           "type": "string",
-          "description": "JSON 3-element array [x, y, z] in patient-space millimetres specifying the right condyle head center."
+          "description": "Optional JSON 3-element array [x, y, z] in patient-space millimetres specifying the right condyle head center (omits to keep current UI setting)."
         },
         "rightAngleDeg": {
           "type": "number",
           "minimum": -60,
           "maximum": 60,
-          "default": -20,
-          "description": "Horizontal axial condylar long-axis angle in degrees for the right condyle."
+          "description": "Optional horizontal axial condylar long-axis angle in degrees for the right condyle (omits to keep current UI setting; ordinary scans default to +20° anatomical posteromedial convergence in RAS, verified synthetic phantom uses -20°)."
         },
         "leftCenterMmJson": {
           "type": "string",
-          "description": "JSON 3-element array [x, y, z] in patient-space millimetres specifying the left condyle head center."
+          "description": "Optional JSON 3-element array [x, y, z] in patient-space millimetres specifying the left condyle head center (omits to keep current UI setting)."
         },
         "leftAngleDeg": {
           "type": "number",
           "minimum": -60,
           "maximum": 60,
-          "default": 20,
-          "description": "Horizontal axial condylar long-axis angle in degrees for the left condyle."
+          "description": "Optional horizontal axial condylar long-axis angle in degrees for the left condyle (omits to keep current UI setting; ordinary scans default to -20° anatomical posteromedial convergence in RAS, verified synthetic phantom uses +20°)."
         }
       },
       "artifacts": {

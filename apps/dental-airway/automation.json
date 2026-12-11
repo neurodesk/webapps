@@ -2,23 +2,23 @@
   "schemaVersion": 2,
   "app": "dental-airway",
   "title": "Airway & Sinus Volumetry",
-  "description": "Browser-local 3D CBCT pharyngeal airway minimum cross-sectional area (MCA) profiling and maxillary sinus volumetry with virtual sinus-floor elevation graft fill estimation.",
+  "description": "Browser-local 3D CBCT pharyngeal airway axial-plane minimum cross-sectional area (axial MCA) profiling and maxillary sinus volumetry with full-sinus-width planar horizontal sinus-floor graft fill estimation.",
   "defaultOperation": "segment",
   "operations": {
     "segment": {
       "title": "Segment & Measure",
-      "description": "Run leak-guarded 3D region growing in a CBCT NIfTI-1 volume to measure pharyngeal airway volume and MCA or maxillary sinus volume and virtual sinus-floor graft fill, exporting NIfTI mask, watertight STL, annotated PNG, profile CSV, and summary JSON.",
+      "description": "Run leak-guarded 3D region growing in a CBCT NIfTI-1 volume or DICOM series to measure pharyngeal airway volume and axial MCA or maxillary sinus volume and virtual sinus-floor graft fill, exporting NIfTI mask, watertight RAS mm STL, annotated PNG, profile CSV, and summary JSON.",
       "mode": "batch",
       "inputs": {
         "image": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "One 3D CBCT NIfTI-1 volume (.nii or .nii.gz).",
-          "minimum": 1,
-          "maximum": 1
+          "description": "One 3D CBCT volume, as NIfTI-1 (.nii or .nii.gz) or a DICOM series.",
+          "minimum": 1
         }
       },
       "parameters": {
@@ -29,14 +29,14 @@
             "sinus"
           ],
           "default": "airway",
-          "description": "Anatomical volumetry mode: pharyngeal airway (MCA & area profile) or maxillary sinus (+ virtual sinus-floor graft fill)."
+          "description": "Anatomical volumetry mode: pharyngeal airway (axial MCA & area profile) or maxillary sinus (+ virtual sinus-floor graft fill)."
         },
         "maxIntensity": {
           "type": "number",
-          "minimum": -900,
-          "maximum": -100,
+          "minimum": -1500,
+          "maximum": 4000,
           "default": -450,
-          "description": "Upper intensity threshold (HU / CBCT grey value) defining air lumen voxels."
+          "description": "Upper CBCT grey-value threshold (-1500 to 4000) defining air lumen voxels. CBCT grey values are relative scanner intensities, not calibrated Hounsfield Units."
         },
         "zMinMm": {
           "type": "number",

@@ -212,17 +212,20 @@ const REQUIRED_METHODS = {
   'canal-tracer': [
     '10.1902/jop.2006.060197',
     '10.1016/j.joms.2008.06.021',
+    '10.1007/bf01386390',
   ],
   'implant-planner': [
     '10.1016/j.oooo.2012.03.005',
     '10.1097/id.0b013e31824885b5',
     '10.1902/jop.2006.060197',
+    '10.1902/annals.2000.5.1.119',
   ],
   'dental-airway': [
     '10.1016/j.ijom.2011.06.017',
     '10.1016/j.ajodo.2012.07.015',
     '10.1259/dmfr.23.3.7835518',
     '10.1186/1471-2342-11-8',
+    '10.1016/s0278-2391(98)90761-3',
   ],
   'tmj-space': [
     '10.1016/j.ajodo.2007.05.021',
@@ -241,6 +244,13 @@ test('every registered app has app information with packages and cited methods',
     const info = information.apps[app.id];
     assert.ok(info, `${app.id} has an app-information entry`);
     assert.ok(info.packages.length >= 1, `${app.id} lists what runs under the hood`);
+    if (app.catalog === 'dental') {
+      for (const pkg of info.packages) {
+        for (const [key, val] of Object.entries(pkg)) {
+          assert.notEqual(val, null, `${app.id} package entry has stray null key "${key}" (quote flow-mapping values with commas)`);
+        }
+      }
+    }
     assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
