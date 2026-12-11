@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildModel } from "../src/models.js";
-import { emptyInputs, missingInputs, sameScientificInputs } from "../src/inputs.js";
+import { classifyFile, emptyInputs, missingInputs, sameScientificInputs } from "../src/inputs.js";
+import { isOutputMapName } from "../src/results.js";
 import {
   describeSeedSource,
   describeVertexHrf,
@@ -248,7 +249,7 @@ test("reconcileSeedMapping seeds divisive normalisation from Gaussian and DoG wi
   const afterTr = reconcileSeedMapping({ ...dn, TR: 2 }, gaussPrior, explicit, new Map());
   assert.deepEqual(afterTr.NormConst, { mode: "constant", value: 50 });
 
-  // Seeding DN from a DoG prior starts DoG-equivalent (NormConst = 1000) and keeps Delta.
+  // Seeding DN from a DoG prior starts with a high-NormConst (1000) heuristic and keeps Delta.
   const dogPrior = {
     ...gaussPrior,
     label: "lh_pRF_DoG",
@@ -267,4 +268,10 @@ test("reconcileSeedMapping seeds divisive normalisation from Gaussian and DoG wi
   assert.deepEqual(fromDog.Surround, { mode: "source", source: "Surround", scale: 1 });
   assert.deepEqual(fromDog.Delta, { mode: "source", source: "Delta", scale: 1 });
   assert.deepEqual(fromDog.NormConst, { mode: "constant", value: 1000 });
+
+  // Exported DN NormConst maps classify as results (not runs or ROI) on drop.
+  assert.equal(isOutputMapName("lh_pRF_DivNorm_normconst.gii"), true);
+  assert.equal(isOutputMapName("vol_pRF_DivNorm_normconst.nii.gz"), true);
+  assert.equal(classifyFile("lh_pRF_DivNorm_normconst.gii").slot, "results");
+  assert.equal(classifyFile("vol_pRF_DivNorm_normconst.nii.gz").slot, "results");
 });

@@ -511,6 +511,9 @@ export function parseModel(text, analysis) {
       if (scaledVals[n - 2] !== 0 || scaledVals[n - 1] !== 0) {
         throw new Error("The last two parameters of a Divisive_Normalisation model must not be scaled (Scaled_Param = 0).");
       }
+      if (Math.sign(posVals[n - 2]) === -1) {
+        throw new Error("The second-to-last parameter of a Divisive_Normalisation model (Delta) must have Only_Positive = 0 or 1 (sign folding -1 changes the DN response).");
+      }
       if (Math.sign(posVals[n - 1]) !== 1) {
         throw new Error("The last parameter of a Divisive_Normalisation model (NormConst) must have Only_Positive = 1.");
       }

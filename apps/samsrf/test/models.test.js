@@ -387,6 +387,7 @@ test("divisive normalisation preset, parseModel refusals, and MATLAB settings no
   assert.throws(() => parseModel(JSON.stringify({ ...dn, Param_Names: ["Delta", "NormConst"], Scaled_Param: [0, 0], Only_Positive: [0, 1] }), "prf"), /at least 3/);
   assert.throws(() => parseModel(JSON.stringify({ ...dn, Scaled_Param: [1, 1, 1, 1, 1, 0] }), "prf"), /Scaled_Param/);
   assert.throws(() => parseModel(JSON.stringify({ ...dn, Scaled_Param: [1, 1, 1, 1, 0, 1] }), "prf"), /Scaled_Param/);
+  assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, -1, 1] }), "prf"), /Delta.*Only_Positive/);
   assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, 0, 0] }), "prf"), /Only_Positive/);
   assert.throws(() => parseModel(JSON.stringify({ ...dn, Only_Positive: [0, 0, 1, 1, 0, -1] }), "prf"), /Only_Positive/);
 

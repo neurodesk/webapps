@@ -281,14 +281,18 @@ What each analysis implements, and the SamSrf options the job refuses with
   beyond SamSrf 10.4 implementing Aqil, Knapen & Dumoulin 2021, PNAS
   `10.1073/pnas.2108713118`: a 2-column `Prf_Function` such as
   `prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)` with the last two base
-  parameters `(Delta, NormConst)` unscaled and `Only_Positive` = 1 on
-  `NormConst`, combined before HRF convolution as
+  parameters `(Delta, NormConst)` unscaled, `Only_Positive` = 0 or 1 on `Delta`,
+  and `Only_Positive` = 1 on `NormConst`, combined before HRF convolution as
   `(E - Delta * N) / (N + NormConst)`, algebraically identical to
-  `(a * E + b) / (c * N + d) - b / d` up to overall GLM `Beta` with
-  `Delta = b * c / (a * d)` and `NormConst = d / c` in % pRF overlap; cannot be
-  combined with `Compressive_Nonlinearity` or `Aperture_Mean_Response`, and
-  works with all four fine-fit optimizers, `Seed_Fine_Fit`, `Hrf = Inf`,
-  `Coarse_Fit_Only`, and `Data_Precision: "single"`), `Fine_Fit_Threshold`, the bad-fit filter with
+  `(a * E + b) / (c * N + d) - b / d` up to overall GLM `Beta` for `Delta >= 0`
+  (`b >= 0`) with `Delta = b * c / (a * d)` and `NormConst = d / c` in % pRF
+  overlap; the preset defaults `Only_Positive` = 0 on `Delta`, extending Aqil
+  et al.'s `b >= 0` constraint to allow unconstrained/facilitatory `Delta < 0`
+  so compression-dominated vertices near `Delta = 0` are not discarded by
+  SamSrf's post-fit bad-fit filter. Cannot be combined with
+  `Compressive_Nonlinearity` or `Aperture_Mean_Response`, and works with all
+  four fine-fit optimizers, `Seed_Fine_Fit`, `Hrf = Inf`, `Coarse_Fit_Only`,
+  and `Data_Precision: "single"`), `Fine_Fit_Threshold`, the bad-fit filter with
   `Only_Positive` 1 and -1, `Replace_Bad_Fits`, `Aperture_Mean_Response`,
   `Noise_Ceiling_Threshold`, `Seed_Fine_Fit` (as maps), vertex-wise HRF maps
   (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, with legacy `R/U` alias), the

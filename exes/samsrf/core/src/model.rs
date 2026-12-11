@@ -486,6 +486,9 @@ impl Fields {
             if scaled_param[n - 2] != 0.0 || scaled_param[n - 1] != 0.0 {
                 return Err(Error::Model("The last two parameters of a `Divisive_Normalisation` model must not be scaled (`Scaled_Param` = 0).".into()));
             }
+            if only_positive[n - 2] == -1 {
+                return Err(Error::Model("The second-to-last parameter of a `Divisive_Normalisation` model (`Delta`) must have `Only_Positive` = 0 or 1 (sign folding `-1` changes the DN response).".into()));
+            }
             if only_positive[n - 1] != 1 {
                 return Err(Error::Model("The last parameter of a `Divisive_Normalisation` model (`NormConst`) must have `Only_Positive` = 1.".into()));
             }
@@ -1231,7 +1234,9 @@ mod tests {
             assert!(err.contains("Scaled_Param"), "{err}");
         }
 
-        // 5. Refuses NormConst Only_Positive != 1 (0 or -1)
+        // 5. Refuses Delta Only_Positive == -1 and NormConst Only_Positive != 1 (0 or -1)
+        let err = model_error(&with(base.clone(), "Only_Positive", serde_json::json!([0, 0, 1, 1, -1, 1])), AnalysisKind::Prf);
+        assert!(err.contains("Delta") && err.contains("Only_Positive"), "{err}");
         for pos in [[0, 0, 1, 1, 0, 0], [0, 0, 1, 1, 0, -1]] {
             let err = model_error(&with(base.clone(), "Only_Positive", serde_json::json!(pos)), AnalysisKind::Prf);
             assert!(err.contains("Only_Positive"), "{err}");

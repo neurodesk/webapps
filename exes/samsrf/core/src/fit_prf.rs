@@ -259,18 +259,6 @@ impl Prepared {
         }
         let xy_value = xy_value(&xy_points);
         let parameters = model.param_names.len();
-        if model.divisive_normalisation {
-            let probe_params: Vec<f64> = (0..parameters)
-                .map(|idx| model.params.get(idx).and_then(|g| g.first()).copied().unwrap_or(1.0))
-                .collect();
-            let probe = model.prf_function.evaluate(&[Value::column(probe_params), xy_value.clone()])?;
-            if probe.cols != 2 {
-                return Err(Error::Model(format!(
-                    "`Divisive_Normalisation` requires `Prf_Function` to return a 2-column [activation, normalisation] profile, got {} x {}.",
-                    probe.rows, probe.cols
-                )));
-            }
-        }
         let (search, normalised) = if seeded {
             (None, Vec::new())
         } else {
@@ -606,6 +594,7 @@ impl Prepared {
         // samsrf_fit_prf's filter, parameter by parameter in order (a -1 flag sets the
         // flag back to true, as the MATLAB loop does). MATLAB's `>` compares real parts.
         let mut good = fr.re > 0.0;
+        let mut folded = false;
         if good {
             for ((value, scaled), only_positive) in fp.iter_mut().zip(&self.fine_scaled).zip(&self.fine_only_positive) {
                 if *scaled && value.abs() > 2.0 * model.scaling_factor {
@@ -616,10 +605,29 @@ impl Prepared {
                         good = false;
                     } else {
                         *value = value.abs();
+                        folded = true;
                         good = true;
                     }
                 }
             }
+        }
+        if good && model.divisive_normalisation && folded {
+            let folded_err = prf::errfun_with_nonlinearity(
+                &model.prf_function,
+                &self.apertures,
+                &self.xy_points,
+                &errfun_hrf,
+                &fp,
+                y,
+                model.downsample_predictions,
+                nonlinearity,
+                model.data_precision,
+                model.css_convention,
+                model.arithmetic_reference,
+            )?;
+            let precision = model.data_precision;
+            fr = Complex64::new(precision.round(1.0 - folded_err.re), precision.round(0.0 - folded_err.im));
+            good = fr.re > 0.0;
         }
         let mut prediction = None;
         let mut legacy_exponent = None;

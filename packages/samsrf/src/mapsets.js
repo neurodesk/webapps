@@ -19,7 +19,7 @@ export const DEFAULT_HRF_SEEDS = Object.freeze([6, 16, 1, 1, 6]);
 
 const KNOWN_SUFFIXES = [
   'noise_ceiling', 'noise ceiling',
-  'suppression', 'eccentricity', 'exponent', 'baseline', 'surround',
+  'suppression', 'eccentricity', 'normconst', 'exponent', 'baseline', 'surround',
   'centre', 'amprat', 'sigma1', 'sigma2', 'sigma', 'rdisp', 'udisp',
   'theta', 'kappa', 'delta', 'rlat', 'ulat', 'fwhm', 'beta',
   'nr^2', 'nr²', 'nr2', 'r^2', 'r²', 'r2',
@@ -62,6 +62,7 @@ const SUFFIX_TO_ROW = Object.freeze({
   kappa: 'Kappa',
   mu: 'Mu',
   delta: 'Delta',
+  normconst: 'NormConst',
 });
 
 const EXCLUDED_AUTO_SEED_ROWS = new Set([
@@ -682,7 +683,7 @@ function isMatlabFlagEnabled(value) {
  * - exact case-insensitive matches for base params (excluding R^2, Beta, Baseline, Polar, Eccentricity, etc.),
  * - well-defined cross-model Gaussian->DoG/DN/elliptical fallbacks:
  *   - Gaussian -> standard `prf_dog_rf` DoG (`Sigma` -> `Centre * sqrt(2)`, `Surround * 2`, and `Delta = 0.5` when both `Centre` and `Surround` fall back from `Sigma` and `Prf_Function` passes `Centre`, `Surround`, and `Delta` directly to `prf_dog_rf`, matching SamSrf's `FitDoG.m` zero-DC balanced DoG triple),
- *   - Divisive normalisation (`Divisive_Normalisation: true`): `Centre = Sigma`, `Surround = Sigma * 2`, second-to-last parameter (`Delta`) = `0.25` when absent from source, and last parameter (`NormConst`) = `1000` when the source already supplies the second-to-last parameter (e.g. DoG `Delta`, starting DoG-equivalent) or `100` otherwise,
+ *   - Divisive normalisation (`Divisive_Normalisation: true`): `Centre = Sigma`, `Surround = Sigma * 2`, second-to-last parameter (`Delta`) = `0.25` when absent from source, and last parameter (`NormConst`) = `1000` (a high-`NormConst` heuristic starting point when the source already supplies the second-to-last parameter such as DoG `Delta`; DoG weights unnormalised Gaussians while DN normalises `E` and `N` independently by `mean(|G|)`, so copying DoG `Delta` is a heuristic seed rather than an exact DoG conversion) or `100` otherwise,
  *   - Gaussian -> elliptical (`Sigma` -> `Sigma1 * 1`, `Sigma2 * 1`),
  * - leaves genuinely new parameters (`Theta`, `Kappa`, `Mu`, or `Delta` outside standard Gaussian->DoG / DN fallback) as `{ mode: 'unset' }` so the caller supplies them explicitly,
  * - matches optional Exponent/HRF rows when present in the source, otherwise `{ mode: 'default' }`.

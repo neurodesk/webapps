@@ -94,6 +94,7 @@ describe('Divisive normalisation (Aqil et al. 2021)', () => {
       { Param_Names: ['Delta', 'NormConst'], Scaled_Param: [0, 0], Only_Positive: [0, 1], Param1: [0], Param2: [10] },
       { Scaled_Param: [1, 1, 1, 1, 1, 0] },
       { Scaled_Param: [1, 1, 1, 1, 0, 1] },
+      { Only_Positive: [0, 0, 1, 1, -1, 1] },
       { Only_Positive: [0, 0, 1, 1, 0, 0] },
       { Only_Positive: [0, 0, 1, 1, 0, -1] },
     ];
@@ -228,7 +229,7 @@ describe('Divisive normalisation (Aqil et al. 2021)', () => {
     }
   });
 
-  it('autoSeedMapping and buildSeedMatrix seed DN from both Gaussian and DoG priors', () => {
+  it('autoSeedMapping and buildSeedMatrix seed DN from both Gaussian and DoG priors', async () => {
     const model = dnModel();
     const fromGaussian = samsrf.autoSeedMapping(model, ['R^2', 'x0', 'y0', 'Sigma', 'Beta']);
     assert.deepEqual(fromGaussian.x0, { mode: 'source', source: 'x0', scale: 1 });
@@ -258,5 +259,20 @@ describe('Divisive normalisation (Aqil et al. 2021)', () => {
     assert.deepEqual(matrix.values, ['R^2', 'x0', 'y0', 'Centre', 'Surround', 'Delta', 'NormConst']);
     assert.equal(matrix.data[5 * 2], 0.25);
     assert.equal(matrix.data[6 * 2], 100);
+
+    // Loose exported DN GIfTI maps preserve NormConst row naming for DN->DN seeding.
+    const looseFiles = [
+      { name: 'lh_pRF_DivNorm_r^2.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(0.9, 0.85)) },
+      { name: 'lh_pRF_DivNorm_x0.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(2.0, -2.0)) },
+      { name: 'lh_pRF_DivNorm_y0.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(-1.5, 1.5)) },
+      { name: 'lh_pRF_DivNorm_centre.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(1.2, 1.4)) },
+      { name: 'lh_pRF_DivNorm_surround.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(3.0, 3.6)) },
+      { name: 'lh_pRF_DivNorm_delta.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(0.4, 0.2)) },
+      { name: 'lh_pRF_DivNorm_normconst.gii', bytes: samsrf.writeGiftiMap(Float64Array.of(42.0, 75.0)) },
+    ];
+    const looseMapSet = await samsrf.readMapSet(looseFiles);
+    assert.ok(looseMapSet.values.includes('NormConst'), `expected NormConst in ${looseMapSet.values}`);
+    const dnToDn = samsrf.autoSeedMapping(model, looseMapSet.values);
+    assert.deepEqual(dnToDn.NormConst, { mode: 'source', source: 'NormConst', scale: 1 });
   });
 });

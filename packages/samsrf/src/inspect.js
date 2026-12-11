@@ -1265,6 +1265,10 @@ export function createInspector(initialSpec, merged, meta = {}) {
               note: `Linear-regime 2D DN profile (±${extent}°; NormConst = ${ncText} overlap).`,
             };
           }
+          return {
+            kind: 'unavailable',
+            note: 'Divisive normalisation 2D profile requires a 2-column [activation, normalisation] profile.',
+          };
         } else {
           return {
             kind: '2d-prf',

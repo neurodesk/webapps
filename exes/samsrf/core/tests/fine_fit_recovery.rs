@@ -674,10 +674,79 @@ fn divisive_normalisation_recovery_across_regimes_optimizers_seeding_and_hrf() {
         assert!(row[0].re >= 0.96, "[DN single {opt}] R2={:.6}", row[0].re);
     }
 
-    // 5. Prepared::new refuses a 1-column Prf_Function when Divisive_Normalisation is enabled.
+    // 5. Coarse preparation and seeded vertex fitting both refuse a 1-column Prf_Function under DN,
+    //    while custom 10-param / polar search spaces (e.g. reading Param7 or polar-converted P(1)) succeed.
     let mut bad = divnorm_base(json!({}));
     bad.as_object_mut().unwrap().insert("Prf_Function".into(), json!("@(P,ApWidth) prf_gaussian_rf(P(1),P(2),P(3),ApWidth)"));
     let bad_model = parse_prf(bad);
-    let err = fit_prf::Prepared::new(&bad_model, aps, &resolved_fixed, 160, true, &mut |_, _| {}).unwrap_err();
-    assert!(err.to_string().contains("2-column"), "{err}");
+    let err_coarse = fit_prf::Prepared::new(&bad_model, aps.clone(), &resolved_fixed, 160, false, &mut |_, _| {}).unwrap_err();
+    assert!(err_coarse.to_string().contains("2-column"), "{err_coarse}");
+    let prep_bad_seeded = fit_prf::Prepared::new(&bad_model, aps.clone(), &resolved_fixed, 160, true, &mut |_, _| {}).unwrap();
+    let y_dummy = vec![1.0; 160];
+    let err_seeded = prep_bad_seeded.fit_vertex(&y_dummy, &[1.0, 1.0, 1.0, 2.0, 0.2, 50.0], 0.5, None).unwrap_err();
+    assert!(err_seeded.to_string().contains("2-column"), "{err_seeded}");
+
+    // Custom coarse-only DN reading fixed Param7 and polar-converted P(P(1)) succeed without false probe failure.
+    let mut custom_p7 = divnorm_base(json!({
+        "Prf_Function": "@(P,ApWidth) prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(7),ApWidth)",
+        "Coarse_Fit_Only": true,
+        "Polar_Search_Space": false,
+        "Param1": [1.0],
+        "Param2": [1.0],
+        "Param3": [1.2],
+        "Param4": [3.0],
+        "Param5": [0.2],
+        "Param6": [50.0],
+        "Param7": [3.5],
+    }));
+    let p7_model = parse_prf(custom_p7.take());
+    fit_prf::Prepared::new(&p7_model, aps.clone(), &resolved_fixed, 160, false, &mut |_, _| {}).unwrap();
+
+    let polar_dyn = parse_prf(divnorm_base(json!({
+        "Prf_Function": "@(P,ApWidth) prf_gaussian_rf_2sigma(P(1),P(2),P(P(1)),P(4),ApWidth)",
+        "Coarse_Fit_Only": true,
+        "Polar_Search_Space": true,
+        "Param1": [0.0],
+        "Param2": [3.0],
+        "Param3": [1.2],
+        "Param4": [3.0],
+        "Param5": [0.2],
+        "Param6": [50.0],
+    })));
+    fit_prf::Prepared::new(&polar_dyn, aps.clone(), &resolved_fixed, 160, false, &mut |_, _| {}).unwrap();
+
+    // 6. Folding a non-even spatial parameter (Only_Positive: -1 on x0) recomputes fr so saved R^2 matches the folded fit.
+    let fold_model = parse_prf(divnorm_base(json!({
+        "Hrf": 1,
+        "Only_Positive": [-1, 0, 1, 1, 0, 1],
+    })));
+    let resolved_none = hrf::resolve(&fold_model.hrf, fold_model.tr).unwrap();
+    let fold_prep = fit_prf::Prepared::new(&fold_model, aps.clone(), &resolved_none, aps.volumes(), true, &mut |_, _| {}).unwrap();
+    let fold_truth = [-2.5, 1.5, 1.4, 3.6, 0.4, 40.0];
+    let mut rng_fold = XorShift64(905);
+    let y_fold = simulate_course(&fold_model, &aps, &fold_truth, 1.0, 0.0, &mut rng_fold);
+    let fold_row = fold_prep.fit_vertex(&y_fold, &fold_truth, 0.99, None).unwrap();
+    let saved_r2 = fold_row[0].re;
+    let saved_params: Vec<f64> = fold_row[1..7].iter().map(|c| c.re).collect();
+    if saved_r2 > 0.0 {
+        assert!(saved_params[0] >= 0.0, "x0 should have been folded positive: {:?}", saved_params);
+        let xy_pts = aps.scaled_xy(fold_model.scaling_factor);
+        let replayed_loss = prf::errfun_with_nonlinearity(
+            &fold_model.prf_function,
+            &aps,
+            &xy_pts,
+            &hrf::ErrfunHrf::Kernel(vec![1.0]),
+            &saved_params,
+            &y_fold,
+            1,
+            prf::Nonlinearity::DivisiveNormalisation,
+            samsrf_core::precision::Precision::Double,
+            samsrf_core::css::Convention::Nonnegative,
+            samsrf_core::arithmetic::ArithmeticReference::Current,
+        )
+        .unwrap()
+        .re;
+        let replayed_r2 = 1.0 - replayed_loss;
+        assert!((saved_r2 - replayed_r2).abs() < 1e-10, "saved R^2 {saved_r2} != replayed {replayed_r2}");
+    }
 }
