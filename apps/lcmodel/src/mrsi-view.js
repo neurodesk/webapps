@@ -141,6 +141,7 @@ export function createMrsiViewer(host, {
     previewSpectrum: null,
     // Spectral-point / ppm-band map ("From spectra")
     spectralMap: null, // { kind, values, min, max, descrip, bandPpm?, pointPpm? }
+    spectralMapRequest: null, // { kind, bandPpm?, pointPpm? } retained across rapid coil/rep changes
     spectralBaseline: false,
     spectralLog: false,
     // ROI mask state
@@ -336,6 +337,7 @@ export function createMrsiViewer(host, {
     onPointSelected: (ppmVal) => void buildSpectralMap("point", { pointPpm: ppmVal }),
     onCoilChange: (coil) => {
       state.selectedCoil = coil;
+      handleSelectionChangeForSpectralMap();
       void fetchCurrentVoxelSpectrum();
       if (state.roiMembers.length > 0) {
         state.roiMeanSpectrum = null;
@@ -345,8 +347,10 @@ export function createMrsiViewer(host, {
       }
     },
     onComplexChange: () => {
-      if (state.spectralMap) {
-        void buildSpectralMap(state.spectralMap.kind, state.spectralMap);
+      if (state.spectralMapRequest) {
+        state.spectralMap = null;
+        spectralActions.hidden = true;
+        void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
       }
     },
   });
@@ -660,8 +664,21 @@ export function createMrsiViewer(host, {
       let labelB;
       if (targetKey === "prev" && state.previousResults.length) {
         const prevRes = state.previousResults[state.previousResults.length - 1];
-        volB = getVolumeForMapKey(prevRes, state.metabolite, state.metric, { applyQc: true });
-        labelB = `${state.metabolite} (${prevRes.method.toUpperCase()})`;
+        if (state.metabolite === "__spectral__") {
+          const total = dims[0] * dims[1] * dims[2];
+          volB = {
+            values: new Float32Array(total).fill(NaN),
+            mask: new Uint8Array(total),
+            unitLabel: "",
+            label: "Previous fit (not available for spectral map)",
+            kept: 0,
+            evaluated: 0,
+          };
+          labelB = volB.label;
+        } else {
+          volB = getVolumeForMapKey(prevRes, state.metabolite, state.metric, { applyQc: true });
+          labelB = `${state.metabolite} (${prevRes.method.toUpperCase()})`;
+        }
       } else {
         volB = getVolumeForMapKey(state.result, targetKey, state.metric, { applyQc: true });
         labelB = volB.label;
@@ -774,12 +791,19 @@ export function createMrsiViewer(host, {
           let baseBytes;
           const affineKey = JSON.stringify(geom?.affine ?? null);
           if (state.nvAlignMrsi && geom?.affine) {
-            if (reslicedAnatCache && reslicedAnatCache.anatRef === anat && reslicedAnatCache.mrsiAffineKey === affineKey) {
+            const anatKey = JSON.stringify([anat.name ?? null, anat.dims ?? null, anat.affine ?? null]);
+            const anatBuf = anat.buffer ?? anat.data;
+            if (
+              reslicedAnatCache
+              && reslicedAnatCache.anatBuf === anatBuf
+              && reslicedAnatCache.anatKey === anatKey
+              && reslicedAnatCache.mrsiAffineKey === affineKey
+            ) {
               baseBytes = reslicedAnatCache.niftiBytes;
             } else {
               const aligned = resliceVolumeToMrsiFrame(anat, { dims, affine: geom.affine }, { maxDim: 192 });
               baseBytes = writeNifti1Float32(aligned.data, aligned.dims, { affine: aligned.affine, sformCode: 1, qformCode: 1 });
-              reslicedAnatCache = { anatRef: anat, mrsiAffineKey: affineKey, niftiBytes: baseBytes };
+              reslicedAnatCache = { anatBuf, anatKey, mrsiAffineKey: affineKey, niftiBytes: baseBytes };
             }
             volumes.push({ url: new File([baseBytes], "t1_mrsi_frame.nii"), name: "t1_mrsi_frame.nii", isColorbarVisible: false });
           } else {
@@ -1082,10 +1106,26 @@ export function createMrsiViewer(host, {
   // Spectral-point & ppm-band integral map computation ("From spectra")
   // -------------------------------------------------------------------------
 
-  async function buildSpectralMap(kind, params) {
+  function handleSelectionChangeForSpectralMap() {
+    bandAbort?.abort();
+    bandAbort = null;
+    const activeSpectral = state.metabolite === "__spectral__";
+    const req = state.spectralMapRequest;
+    state.spectralMap = null;
+    spectralActions.hidden = true;
+    if (activeSpectral && req) {
+      void buildSpectralMap(req.kind, req, { selectOnFinish: false });
+    } else if (req) {
+      state.spectralMapRequest = null;
+      populateMapChoices();
+    }
+  }
+
+  async function buildSpectralMap(kind, params, { selectOnFinish = true } = {}) {
     bandAbort?.abort();
     const ctrl = new AbortController();
     bandAbort = ctrl;
+    state.spectralMapRequest = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
     const myStudy = studyToken;
     const activeCube = state.lazyCube;
     const activeResult = state.result;
@@ -1143,14 +1183,29 @@ export function createMrsiViewer(host, {
       if (ctrl.signal.aborted || myStudy !== studyToken) return;
       state.spectralMap = { ...res, kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
       spectralActions.hidden = false;
-      state.metabolite = "__spectral__";
+      const keepActive = selectOnFinish || state.metabolite === "__spectral__";
+      const prevSelection = state.metabolite;
+      if (keepActive) {
+        state.metabolite = "__spectral__";
+      }
       populateMapChoices();
-      mapField.sel.value = "__spectral__";
-      state.metabolite = "__spectral__";
-      drawMap();
+      if (keepActive) {
+        mapField.sel.value = "__spectral__";
+        state.metabolite = "__spectral__";
+        drawMap();
+      } else {
+        mapField.sel.value = prevSelection;
+        state.metabolite = prevSelection;
+      }
       onStatus(`Spectral map ready: ${res.descrip}`);
     } catch (err) {
-      if (err.name !== "AbortError" && myStudy === studyToken) onStatus(`Spectral map failed: ${err.message}`, true);
+      if (err.name !== "AbortError" && myStudy === studyToken) {
+        if (bandAbort === ctrl) {
+          populateMapChoices();
+          drawMap();
+        }
+        onStatus(`Spectral map failed: ${err.message}`, true);
+      }
     }
   }
 
@@ -1363,6 +1418,7 @@ export function createMrsiViewer(host, {
     state.selectedRep = Number(repInput.value);
     const total = state.lazyCube?.repetitions?.length ?? 1;
     repVal.textContent = `${state.selectedRep + 1}/${total}`;
+    handleSelectionChangeForSpectralMap();
     void fetchCurrentVoxelSpectrum();
     if (state.roiMembers.length > 0) {
       state.roiMeanSpectrum = null;
@@ -1388,11 +1444,19 @@ export function createMrsiViewer(host, {
   // Spectral map actions
   specBaseCb.addEventListener("change", () => {
     state.spectralBaseline = specBaseCb.checked;
-    if (state.spectralMap) void buildSpectralMap(state.spectralMap.kind, state.spectralMap);
+    if (state.spectralMapRequest) {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
+      void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
+    }
   });
   specLogCb.addEventListener("change", () => {
     state.spectralLog = specLogCb.checked;
-    if (state.spectralMap) void buildSpectralMap(state.spectralMap.kind, state.spectralMap);
+    if (state.spectralMapRequest) {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
+      void buildSpectralMap(state.spectralMapRequest.kind, state.spectralMapRequest, { selectOnFinish: false });
+    }
   });
   exportSpectralBtn.addEventListener("click", () => {
     if (!state.spectralMap) return;
@@ -1401,7 +1465,10 @@ export function createMrsiViewer(host, {
     downloadFile(new File([nii], `${slug || "spectral_map"}.nii`));
   });
   clearSpectralBtn.addEventListener("click", () => {
+    bandAbort?.abort();
+    bandAbort = null;
     state.spectralMap = null;
+    state.spectralMapRequest = null;
     spectralActions.hidden = true;
     inspector.setBand(null);
     populateMapChoices();
@@ -1561,6 +1628,7 @@ export function createMrsiViewer(host, {
       state.previousResults = [];
       state.previewSpectrum = null;
       state.spectralMap = null;
+      state.spectralMapRequest = null;
       state.dmiTimeCourse = null;
       state.selectedCoil = "combined";
       state.selectedRep = 0;

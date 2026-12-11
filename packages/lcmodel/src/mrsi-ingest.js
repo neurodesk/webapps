@@ -52,7 +52,10 @@ export function loadNiftiScalarVolume(bytes, name = "volume.nii") {
   const count = header.nx * header.ny * header.nz;
   const data = new Float32Array(count);
   for (let i = 0; i < count; i += 1) data[i] = typed[i];
-  const affine = header.affine.map((row) => Array.from(row));
+  // Convert NIfTI-1 spatial units (xyzt_units bits 0..2) to mm so masks/B0 maps
+  // stored in meters or micrometers align with mm-scaled MRSI affines.
+  const { xyzScale } = xyztScales(raw.byteLength > 123 ? (raw[123] & 0x07) : 0);
+  const affine = scaleAffineXyz(header.affine.map((row) => Array.from(row)), xyzScale);
   return {
     name,
     dims: [header.nx, header.ny, header.nz],
@@ -254,11 +257,13 @@ export async function computeLazyMrsiMask(cube, { snrThreshold = null, excludeLi
         return;
       }
     }
-    const sp = spec ?? fidToSpectrum(fidRe, fidIm, {
-      spectralWidthHz: cube.header?.spectralWidthHz ?? 2000,
-      frequencyMhz: cube.header?.hzpppm ?? 123.25,
-      refPpm: cube.header?.refPpm ?? defaultRefPpm(cube.nucleus),
-    });
+    const sp = spec ?? (cube.isFrequencyDomain
+      ? { real: fidRe, imag: fidIm }
+      : fidToSpectrum(fidRe, fidIm, {
+          spectralWidthHz: cube.header?.spectralWidthHz ?? 2000,
+          frequencyMhz: cube.header?.hzpppm ?? 123.25,
+          refPpm: cube.header?.refPpm ?? defaultRefPpm(cube.nucleus),
+        }));
     const { real, imag } = sp;
     if (!real?.length) {
       isZero[idx] = 1;
@@ -466,17 +471,26 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
     extStart = 544;
   }
 
-  const { xyzScale, tScale } = xyztScales(xyztUnits);
-  sform = scaleAffineXyz(sform, xyzScale);
-  qform = scaleAffineXyz(qform, xyzScale);
-
   if (datatype !== 32 && datatype !== 1792) return null;
   const nd = Math.min(7, Math.max(1, dims[0] || 4));
   const nx = Math.max(1, dims[1] || 1);
   const ny = Math.max(1, dims[2] || 1);
   const nz = Math.max(1, dims[3] || 1);
   const nt = Math.max(1, dims[4] || 1);
-  if (nx * ny * nz <= 1 || nt < 16) return null;
+  if (
+    !Number.isSafeInteger(nx) || !Number.isSafeInteger(ny)
+    || !Number.isSafeInteger(nz) || !Number.isSafeInteger(nt)
+    || nx * ny * nz <= 1 || nt < 16
+  ) return null;
+
+  const MAX_LAZY_VOXELS = 2_000_000;
+  const nVoxCheck = nx * ny * nz;
+  if (!Number.isSafeInteger(nVoxCheck) || nVoxCheck > MAX_LAZY_VOXELS) {
+    throw new Error(`${name}: NIfTI-MRS spatial grid (${nx}×${ny}×${nz}) exceeds supported voxel limit (${MAX_LAZY_VOXELS}).`);
+  }
+  if (!Number.isSafeInteger(voxOffset) || voxOffset < (version === 1 ? 352 : 544) || voxOffset > totalBytes) {
+    throw new Error(`${name}: NIfTI-MRS has invalid vox_offset (${voxOffset}) for file size ${totalBytes}.`);
+  }
 
   const fullHead = voxOffset <= probe.byteLength ? probe : await readSlice(source, 0, Math.min(totalBytes, voxOffset));
   const hdv = new DataView(fullHead.buffer, fullHead.byteOffset, fullHead.byteLength);
@@ -499,6 +513,10 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
     }
   }
   if (!meta) return null;
+
+  const { xyzScale, tScale } = xyztScales(xyztUnits);
+  sform = scaleAffineXyz(sform, xyzScale);
+  qform = scaleAffineXyz(qform, xyzScale);
   const isKSpace = meta.kSpace === true || (Array.isArray(meta.kSpace) && meta.kSpace.some(Boolean));
   if (isKSpace) {
     throw new Error(`${name}: k-space NIfTI-MRS is not supported; reconstruct to spatial image space first.`);
@@ -565,6 +583,11 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
 
   const bpe = datatype === 1792 ? 16 : 8;
   const nVox = nx * ny * nz;
+  const totalSamples = nVox * nt * extraDims[0] * extraDims[1] * extraDims[2];
+  const requiredBytes = totalSamples * bpe;
+  if (!Number.isSafeInteger(requiredBytes) || voxOffset + requiredBytes > totalBytes) {
+    throw new Error(`${name}: truncated NIfTI-MRS payload (need ${voxOffset + requiredBytes} bytes, file has ${totalBytes}).`);
+  }
   const strides = [nVox * nt, nVox * nt * extraDims[0], nVox * nt * extraDims[0] * extraDims[1]];
   let residentBytes = null;
   let combinedSlabCache = null;
@@ -986,6 +1009,9 @@ const IMPLICIT_VR_MAP = Object.freeze({
   "0028,0030": "DS",
   "0028,9001": "UL",
   "0028,9002": "UL",
+  "0028,9003": "CS",
+  "0028,9108": "CS",
+  "0028,9235": "CS",
   "0028,9110": "SQ",
   "0029,1010": "OB",
   "0029,1020": "OB",
@@ -998,11 +1024,13 @@ function readDicomHeaderTags(bytes) {
   if (TEXT_DEC.decode(bytes.subarray(128, 132)) !== "DICM") return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tags = new Map();
+  const ippList = [];
   let off = 132;
   let explicit = true;
   let dataLittle = true;
   let specDataOffset = -1;
   let specDataLength = 0;
+  let specDataExplicitLength = false;
   let specTagKey = null;
 
   function readString(start, len) {
@@ -1058,7 +1086,8 @@ function readDicomHeaderTags(bytes) {
 
       if (key === "5600,0020" || key === "7fe1,1010") {
         specDataOffset = off;
-        specDataLength = len === 0xffffffff ? Math.max(0, bytes.byteLength - off) : len;
+        specDataExplicitLength = len !== 0xffffffff;
+        specDataLength = specDataExplicitLength ? len : Math.max(0, bytes.byteLength - off);
         specTagKey = key;
         return;
       }
@@ -1077,6 +1106,10 @@ function readDicomHeaderTags(bytes) {
       }
       if (off + len > endOff) break;
 
+      if (key === "0020,0032" && ASCII_VRS.has(vr)) {
+        const s = readString(off, len);
+        if (s) ippList.push(s);
+      }
       if (!tags.has(key)) {
         if (key === "0002,0010") {
           const ts = readString(off, len);
@@ -1106,7 +1139,7 @@ function readDicomHeaderTags(bytes) {
   }
 
   walk(bytes.byteLength, 0);
-  return { tags, specDataOffset, specDataLength, specTagKey, dataLittle };
+  return { tags, ippList, specDataOffset, specDataLength, specDataExplicitLength, specTagKey, dataLittle };
 }
 
 /** Extract Siemens Phoenix ASCCONV protocol block from CSA series header or raw header bytes. */
@@ -1220,9 +1253,28 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
   // Without (0018,9200), a 1x1xN multi-frame XA file is likely multi-average SVS, not MRSI.
   if (isXa && !acqType && nx === 1 && ny === 1) return null;
 
-  const payloadBytes = parsed.specDataLength || Math.max(0, totalBytes - specDataOffset);
-  const nPts = Number(tags.get("0028,9002") ?? csaVal("DataPointColumns") ?? Math.floor(payloadBytes / (8 * nx * ny * nz))) || 0;
-  if (nPts < 16 || specDataOffset + nx * ny * nz * nPts * 8 > totalBytes) return null;
+  const declaredBytes = parsed.specDataExplicitLength
+    ? parsed.specDataLength
+    : Math.max(0, totalBytes - specDataOffset);
+  const nPts = Number(tags.get("0028,9002") ?? csaVal("DataPointColumns") ?? Math.floor(declaredBytes / (8 * nx * ny * nz))) || 0;
+  const requiredDataBytes = nx * ny * nz * nPts * 8;
+  if (
+    nPts < 16
+    || !Number.isSafeInteger(requiredDataBytes)
+    || requiredDataBytes > declaredBytes
+    || specDataOffset + requiredDataBytes > totalBytes
+  ) return null;
+
+  // Validate DICOM Spectroscopy Data Representation (0028,9108) and Signal Domain Columns/Rows (0028,9003)/(0028,9235) per PS3.3 C.8.14.4.
+  const dataRep = String(tags.get("0028,9108") ?? "").toUpperCase();
+  if (dataRep && dataRep !== "COMPLEX") {
+    throw new Error(`${name}: unsupported DICOM spectroscopy DataRepresentation '${dataRep}' (expected COMPLEX).`);
+  }
+  const signalDomain = String(tags.get("0028,9003") ?? tags.get("0028,9235") ?? "").toUpperCase();
+  if (signalDomain && signalDomain !== "TIME" && signalDomain !== "FREQUENCY") {
+    throw new Error(`${name}: unsupported DICOM spectroscopy SignalDomain '${signalDomain}' (expected TIME or FREQUENCY).`);
+  }
+  const isFrequencyDomain = signalDomain === "FREQUENCY";
 
   const nucleus = parseNucleus(tags.get("0018,9100") ?? csaVal("ImagedNucleus") ?? "1H");
   const phoenixFreqHz = parsePhoenixNumber(phoenix, "lFrequency");
@@ -1270,10 +1322,45 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
       rx[2] * cy[0] - rx[0] * cy[2],
       rx[0] * cy[1] - rx[1] * cy[0],
     ];
+    let xStep = [-rx[0] * dx, -rx[1] * dx, rx[2] * dx];
+    let yStep = [-cy[0] * dy, -cy[1] * dy, cy[2] * dy];
+    let zStep = [-sn[0] * sliceThick, -sn[1] * sliceThick, sn[2] * sliceThick];
+    // For multi-slice Enhanced DICOM with distinct per-slice IPPs, derive slice step from first/last unique IPP.
+    const seenIpp = new Set();
+    const uniqueIpps = [];
+    for (const rawIpp of parsed.ippList ?? []) {
+      const p = parseNums(rawIpp);
+      if (p.length !== 3) continue;
+      const key = `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
+      if (!seenIpp.has(key)) {
+        seenIpp.add(key);
+        uniqueIpps.push(p);
+      }
+    }
+    if (nz > 1 && uniqueIpps.length === nz) {
+      const pFirst = uniqueIpps[0];
+      const pLast = uniqueIpps[uniqueIpps.length - 1];
+      const dzLps = [
+        (pLast[0] - pFirst[0]) / (nz - 1),
+        (pLast[1] - pFirst[1]) / (nz - 1),
+        (pLast[2] - pFirst[2]) / (nz - 1),
+      ];
+      if (Math.hypot(dzLps[0], dzLps[1], dzLps[2]) > 1e-4) {
+        zStep = [-dzLps[0], -dzLps[1], dzLps[2]];
+      }
+    }
+    // Classic Siemens VE (7fe1,1010) stores the FOV corner edge rather than voxel (0,0,0) center
+    // (matching exes/fida/src/mrsi/rda.rs and MRSI-VoxelSpectrum-Viewer dicomGeometry.ts).
+    const halfShift = isXa ? 0 : 0.5;
+    const origin = [
+      -ipp[0] + halfShift * (xStep[0] + yStep[0]),
+      -ipp[1] + halfShift * (xStep[1] + yStep[1]),
+      ipp[2] + halfShift * (xStep[2] + yStep[2]),
+    ];
     affine = [
-      [-rx[0] * dx, -cy[0] * dy, -sn[0] * sliceThick, -ipp[0]],
-      [-rx[1] * dx, -cy[1] * dy, -sn[1] * sliceThick, -ipp[1]],
-      [rx[2] * dx, cy[2] * dy, sn[2] * sliceThick, ipp[2]],
+      [xStep[0], yStep[0], zStep[0], origin[0]],
+      [xStep[1], yStep[1], zStep[1], origin[1]],
+      [xStep[2], yStep[2], zStep[2], origin[2]],
       [0, 0, 0, 1],
     ];
   } else {
@@ -1322,6 +1409,7 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     nCoils: 1,
     nDyn: 1,
     nucleus,
+    isFrequencyDomain,
     totalBytes,
     geometry,
     studyUid: tags.get("0020,000d") ?? null,
@@ -1392,10 +1480,15 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     },
     async readVoxelSpectrum(x, y, z) {
       const { real, imag } = await this.readVoxelFid(x, y, z);
-      const spec = fidToSpectrum(real, imag, { spectralWidthHz, frequencyMhz, refPpm });
+      const spec = isFrequencyDomain
+        ? { ppm: buildPpmAxis(nPts, spectralWidthHz, frequencyMhz, refPpm), real, imag }
+        : fidToSpectrum(real, imag, { spectralWidthHz, frequencyMhz, refPpm });
       return { ...spec, coilCount: 1, nucleus, dwellS, frequencyMhz };
     },
     async packVoxelRaw(x, y, z) {
+      if (isFrequencyDomain) {
+        throw new Error(`${name}: frequency-domain DICOM spectroscopy cannot be packed as time-domain LCModel .RAW.`);
+      }
       const { real, imag } = await this.readVoxelFid(x, y, z);
       const raw = formatLcmodelRaw(real, imag, {
         id: `${name}_${x}_${y}_${z}`,
@@ -1454,6 +1547,7 @@ export function areCompatibleDicomCoils(cubes) {
     }
     if (b.dims.join(",") !== a.dims.join(",") || b.nPts !== a.nPts) return false;
     if (b.nucleus !== a.nucleus) return false;
+    if (Boolean(b.isFrequencyDomain) !== Boolean(a.isFrequencyDomain)) return false;
     if (Math.abs((b.header.hzpppm ?? 0) - (a.header.hzpppm ?? 0)) > 1e-3) return false;
     if (Math.abs((b.header.spectralWidthHz ?? 0) - (a.header.spectralWidthHz ?? 0)) > 1e-2) return false;
     if (!affinesMatch(b.geometry?.affine, a.geometry?.affine)) return false;
@@ -1469,6 +1563,9 @@ export function combineDicomCoilCubes(cubes) {
   if (!cubes?.length) return null;
   if (cubes.length === 1) return cubes[0];
   const base = cubes[0];
+  if (cubes.some((c) => Boolean(c.isFrequencyDomain) !== Boolean(base.isFrequencyDomain))) {
+    throw new Error("Cannot combine mixed time-domain and frequency-domain DICOM coil cubes.");
+  }
   const nCoils = cubes.length;
   return {
     ...base,
@@ -1490,12 +1587,28 @@ export function combineDicomCoilCubes(cubes) {
       const nt = base.nPts;
       const combRe = new Float32Array(nt);
       const combIm = new Float32Array(nt);
+      let refBin = 0;
+      if (base.isFrequencyDomain) {
+        let bestPower = -1;
+        for (let t = 0; t < nt; t += 1) {
+          let p = 0;
+          for (let c = 0; c < nCoils; c += 1) {
+            const r = parts[c].real[t];
+            const im = parts[c].imag[t];
+            p += r * r + im * im;
+          }
+          if (p > bestPower) {
+            bestPower = p;
+            refBin = t;
+          }
+        }
+      }
       let wNorm = 0;
       const wRe = new Float64Array(nCoils);
       const wIm = new Float64Array(nCoils);
       for (let c = 0; c < nCoils; c += 1) {
-        wRe[c] = parts[c].real[0];
-        wIm[c] = -parts[c].imag[0];
+        wRe[c] = parts[c].real[refBin];
+        wIm[c] = -parts[c].imag[refBin];
         wNorm += wRe[c] * wRe[c] + wIm[c] * wIm[c];
       }
       const denom = Math.sqrt(wNorm);
@@ -1513,14 +1626,19 @@ export function combineDicomCoilCubes(cubes) {
     },
     async readVoxelSpectrum(x, y, z, { coil = "combined" } = {}) {
       const { real, imag } = await this.readVoxelFid(x, y, z, { coil });
-      const spec = fidToSpectrum(real, imag, {
-        spectralWidthHz: base.header.spectralWidthHz,
-        frequencyMhz: base.header.hzpppm,
-        refPpm: base.header.refPpm,
-      });
+      const spec = base.isFrequencyDomain
+        ? { ppm: buildPpmAxis(base.nPts, base.header.spectralWidthHz, base.header.hzpppm, base.header.refPpm), real, imag }
+        : fidToSpectrum(real, imag, {
+            spectralWidthHz: base.header.spectralWidthHz,
+            frequencyMhz: base.header.hzpppm,
+            refPpm: base.header.refPpm,
+          });
       return { ...spec, coilCount: nCoils, nucleus: base.nucleus, dwellS: base.header.dwellS, frequencyMhz: base.header.hzpppm };
     },
     async packVoxelRaw(x, y, z) {
+      if (base.isFrequencyDomain) {
+        throw new Error(`${base.name}: frequency-domain DICOM spectroscopy cannot be packed as time-domain LCModel .RAW.`);
+      }
       const { real, imag } = await this.readVoxelFid(x, y, z);
       const raw = formatLcmodelRaw(real, imag, {
         id: `${base.name}_${x}_${y}_${z}`,
@@ -1761,19 +1879,21 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
     const isTimeDomain = meta.isTimeDomain !== false;
     const imagSign = meta.imagSign === -1 ? -1 : 1;
 
-    // Respect sform, then qform (scaled by xyzt_units), before falling back to centered isotropic FOV.
+    // Always prefer valid sform, then qform (scaled by xyzt_units); only synthesize
+    // centered isotropic FOV when the NIfTI header provides no valid geometry.
     const { xyzScale } = xyztScales(raw[123] & 0x07);
     const qformCode = dv.getInt16(252, little);
     const sformCode = dv.getInt16(254, little);
     let affine = null;
-    if (sformCode > 0 && !meta.fovMm) {
+    let synthetic = false;
+    if (sformCode > 0) {
       affine = scaleAffineXyz([
         [dv.getFloat32(280, little), dv.getFloat32(284, little), dv.getFloat32(288, little), dv.getFloat32(292, little)],
         [dv.getFloat32(296, little), dv.getFloat32(300, little), dv.getFloat32(304, little), dv.getFloat32(308, little)],
         [dv.getFloat32(312, little), dv.getFloat32(316, little), dv.getFloat32(320, little), dv.getFloat32(324, little)],
         [0, 0, 0, 1],
       ], xyzScale);
-    } else if (qformCode > 0 && !meta.fovMm) {
+    } else if (qformCode > 0) {
       const qfac = dv.getFloat32(76, little) < 0 ? -1 : 1;
       const pix = [Math.abs(dv.getFloat32(80, little)) || 1, Math.abs(dv.getFloat32(84, little)) || 1, Math.abs(dv.getFloat32(88, little)) || 1];
       affine = scaleAffineXyz(qformAffine(
@@ -1785,6 +1905,7 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
         [dv.getFloat32(268, little), dv.getFloat32(272, little), dv.getFloat32(276, little)],
       ), xyzScale);
     } else {
+      synthetic = true;
       const fov = Number(meta.fovMm) || 240;
       const step = fov / Math.max(nx, ny, nz);
       affine = [
@@ -1854,7 +1975,8 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
         qformCode: 1,
         voxelSizeMm: colNorms(affine),
         sourceNiftiVersion: 1,
-        source: "2H DMI NIfTI + JSON sidecar",
+        source: synthetic ? `${nucleus} DMI NIfTI (synthesized FOV)` : `${nucleus} DMI NIfTI + JSON sidecar`,
+        synthetic,
       },
     };
   });
@@ -1876,13 +1998,16 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
 
   const [nx, ny, nz] = first.dims;
   const total = nx * ny * nz;
-  const snrMax = Math.max(...first.totalSignal, 1e-12);
+  let snrMax = 1e-12;
+  for (let i = 0; i < first.totalSignal.length; i += 1) {
+    if (first.totalSignal[i] > snrMax) snrMax = first.totalSignal[i];
+  }
   const selected = Array.from(first.totalSignal, (v) => v >= snrMax * 0.1);
 
   return {
     kind: "lazy-mrsi",
     dmi: true,
-    format: `2H DMI MRSI (${cubes.length} rep${cubes.length > 1 ? "s" : ""})`,
+    format: `${first.nucleus} DMI MRSI (${cubes.length} rep${cubes.length > 1 ? "s" : ""})`,
     name,
     dims: first.dims,
     nPts: first.nPts,

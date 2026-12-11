@@ -175,6 +175,11 @@ function makeSyntheticDicomMrsi({
   bigEndian = false,
   withUndefinedSq = false,
   acqType = "CSI",
+  dataRep = null,
+  signalDomain = null,
+  classicVe = false,
+  shortSpecLen = false,
+  perFrameIpps = null,
 } = {}) {
   const chunks = [];
   const pushU16 = (v, le = !bigEndian) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, le); chunks.push(b); };
@@ -230,6 +235,13 @@ function makeSyntheticDicomMrsi({
   addTag(0x0028, 0x0011, "US", u16Bytes(cols));
   addTag(0x0028, 0x0030, "DS", "10\\10");
   addTag(0x0028, 0x9002, "UL", u32Bytes(nPts)); // DataPointColumns
+  if (dataRep) addTag(0x0028, 0x9108, "CS", dataRep); // Data Representation (PS3.3 C.8.14.4)
+  if (signalDomain) addTag(0x0028, 0x9003, "CS", signalDomain); // Signal Domain Columns
+  if (Array.isArray(perFrameIpps) && perFrameIpps.length) {
+    for (const ippStr of perFrameIpps) {
+      addTag(0x0020, 0x0032, "DS", ippStr);
+    }
+  }
 
   if (withUndefinedSq) {
     // Undefined-length SharedFunctionalGroupsSequence (5200,9229) with an empty undefined-length item
@@ -251,7 +263,15 @@ function makeSyntheticDicomMrsi({
       sdv.setFloat32(off + 4, 0, leData);
     }
   }
-  addTag(0x5600, 0x0020, "OF", specBytes);
+  if (classicVe) {
+    addTag(0x7fe1, 0x1010, "OB", shortSpecLen ? specBytes.subarray(0, 16) : specBytes);
+  } else {
+    addTag(0x5600, 0x0020, "OF", shortSpecLen ? specBytes.subarray(0, 16) : specBytes);
+  }
+  if (shortSpecLen) {
+    // Trailing padding element after a short spectroscopy element must NOT satisfy required byte length.
+    addTag(0x7fe0, 0x0010, "OB", new Uint8Array(specBytes.byteLength));
+  }
 
   const totalLen = chunks.reduce((s, c) => s + c.byteLength, 0);
   const out = new Uint8Array(totalLen);
@@ -790,4 +810,154 @@ test("publication SVG, standalone matplotlib Python export, and 1D profile SVG",
   assert.match(profSvg, /^<svg /);
   assert.match(profSvg, /NAA along x/);
   assert.ok(formatLcmodelRaw(new Float32Array([1, 2]), new Float32Array([0, 0])).includes("$SEQPAR"));
+});
+
+test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI ppm resampling, scalar NIfTI units, DMI sform, lazy bounds, DICOM domain/shift, Python stem", async () => {
+  // 1. Explicit unsupported nucleus is preserved instead of silently becoming 1H.
+  assert.equal(parseNucleus("13C"), "13C");
+  assert.deepEqual(peakMarkersFor("13C"), []);
+  assert.equal(fieldStrengthT(75.4, "13C"), null);
+
+  // 2. Pearson r is invariant to small magnitude scales.
+  const tinyDelta = computeMapDelta(new Float32Array([1e-10, 2e-10, 3e-10]), new Float32Array([1e-10, 2e-10, 3e-10]));
+  assert.ok(Math.abs(tinyDelta.pearsonR - 1) < 1e-6);
+
+  // 3. ROI mean spectrum aligns different ppm axes by resampling instead of array index.
+  const ppmA = new Float32Array([4.0, 3.0, 2.0, 1.0]);
+  const ppmB = new Float32Array([5.0, 4.0, 3.0, 2.0]);
+  const specA = { ppm: ppmA, real: new Float32Array([0, 10, 0, 0]) };
+  const specB = { ppm: ppmB, real: new Float32Array([0, 0, 10, 0]) };
+  const meanSpec = computeRoiMeanSpectrum([specA, specB]);
+  assert.equal(meanSpec.count, 2);
+  // At 3.0 ppm (index 1 on ref axis), both spectra peak at 10 -> mean = 10, not 5.
+  assert.ok(Math.abs(meanSpec.real[1] - 10) < 1e-4, `expected peak 10 at 3 ppm, got ${meanSpec.real[1]}`);
+  assert.ok(Math.abs(meanSpec.real[0]) < 1e-4);
+
+  // 4. Scalar NIfTI volume converts meter spatial units (xyzt_units=1) to mm.
+  const mVol = writeNifti1Float32(new Float32Array([1, 1, 1, 1]), [2, 2, 1], {
+    affine: [
+      [0.01, 0, 0, 0.05],
+      [0, 0.01, 0, 0.06],
+      [0, 0, 0.01, 0.07],
+      [0, 0, 0, 1],
+    ],
+    sformCode: 1,
+    qformCode: 1,
+  });
+  mVol[123] = 1; // NIFTI_UNITS_METER
+  const loadedScalar = loadNiftiScalarVolume(mVol, "meters.nii");
+  assert.ok(Math.abs(loadedScalar.affine[0][0] - 10) < 1e-3);
+  assert.ok(Math.abs(loadedScalar.affine[0][3] - 50) < 1e-2);
+  assert.ok(Math.abs(loadedScalar.affine[2][3] - 70) < 1e-2);
+
+  // 5. DMI preserves valid sform geometry even when meta.fovMm is present.
+  const dmiBytes = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
+  const ddv = new DataView(dmiBytes.buffer, dmiBytes.byteOffset, dmiBytes.byteLength);
+  ddv.setInt16(254, 1, true); // sform_code = 1
+  ddv.setFloat32(280, 10, true); ddv.setFloat32(292, 50, true);
+  ddv.setFloat32(300, 10, true); ddv.setFloat32(308, 60, true);
+  ddv.setFloat32(320, 10, true); ddv.setFloat32(324, 70, true);
+  const dmiWithFov = loadDmiStudy([
+    { name: "rep1.nii", bytes: dmiBytes, meta: { spectralWidthHz: 1000, spectrometerFrequencyMhz: 46, fovMm: 240 } },
+  ]);
+  assert.equal(dmiWithFov.geometry.synthetic, false);
+  assert.ok(Math.abs(dmiWithFov.geometry.affine[0][3] - 50) < 1e-3);
+  assert.ok(Math.abs(dmiWithFov.geometry.affine[1][3] - 60) < 1e-3);
+  assert.ok(Math.abs(dmiWithFov.geometry.affine[2][3] - 70) < 1e-3);
+
+  // 6. Lazy NIfTI-MRS rejects truncated payload and ignores non-MRS files (scalar OR complex) with odd unit codes.
+  const nonMrsOddUnit = writeNifti1Float32(new Float32Array(64), [4, 4, 4], {
+    affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    sformCode: 1,
+    qformCode: 1,
+  });
+  nonMrsOddUnit[123] = 7; // invalid spatial unit code on non-complex scalar NIfTI
+  assert.equal(await openLazyNiftiMrs(makeSliceable(nonMrsOddUnit, "scalar_odd_unit.nii"), "scalar_odd_unit.nii"), null);
+
+  const complexNoExtOddUnit = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
+  complexNoExtOddUnit[348] = 0; // remove NIfTI-MRS JSON extension flag
+  complexNoExtOddUnit[123] = 7; // invalid unit code
+  assert.equal(await openLazyNiftiMrs(makeSliceable(complexNoExtOddUnit, "complex_no_mrs.nii"), "complex_no_mrs.nii"), null);
+
+  const truncMrs = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
+  const truncated = truncMrs.subarray(0, truncMrs.byteLength - 16);
+  await assert.rejects(
+    () => openLazyNiftiMrs(makeSliceable(truncated, "trunc.nii"), "trunc.nii"),
+    /truncated NIfTI-MRS payload/i,
+  );
+
+  // 7. DICOM validates standard (0028,9108) DataRepresentation, (0028,9003) SignalDomain, declared length, multi-slice IPP step, and VE half-voxel shift.
+  const validTimeDcm = makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "TIME" });
+  const validTimeCube = await openLazyDicomMrsi(makeSliceable(validTimeDcm, "valid_time.dcm"), "valid_time.dcm");
+  assert.ok(validTimeCube && validTimeCube.isFrequencyDomain === false);
+
+  const realRepDcm = makeSyntheticDicomMrsi({ dataRep: "REAL", signalDomain: "TIME" });
+  await assert.rejects(
+    () => openLazyDicomMrsi(makeSliceable(realRepDcm, "real_rep.dcm"), "real_rep.dcm"),
+    /unsupported DICOM spectroscopy DataRepresentation/i,
+  );
+  const freqDcm = makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY" });
+  const freqCube = await openLazyDicomMrsi(makeSliceable(freqDcm, "freq.dcm"), "freq.dcm");
+  assert.equal(freqCube.isFrequencyDomain, true);
+  const freqSpec = await freqCube.readVoxelSpectrum(0, 0, 0);
+  // First point of synthetic data is 1.0; if an inverse FFT had been applied it would be smeared.
+  assert.ok(Math.abs(freqSpec.real[0] - 1.0) < 1e-5, `expected raw frequency value 1.0, got ${freqSpec.real[0]}`);
+  await assert.rejects(() => freqCube.packVoxelRaw(0, 0, 0), /frequency-domain DICOM/i);
+
+  const shortElemDcm = makeSyntheticDicomMrsi({ shortSpecLen: true });
+  assert.equal(await openLazyDicomMrsi(makeSliceable(shortElemDcm, "short_elem.dcm"), "short_elem.dcm"), null);
+
+  // Multi-slice DICOM with reversed slice order (z: 5 -> -25 -> -55, step -30 mm in LPS/RAS Z).
+  const msDcm = makeSyntheticDicomMrsi({
+    frames: 3,
+    dataRep: "COMPLEX",
+    signalDomain: "TIME",
+    perFrameIpps: ["-20\\-10\\-25", "-20\\-10\\-55"], // tag 0020,0032 already emits -20\-10\5 first -> 3 unique IPPs
+  });
+  const msCube = await openLazyDicomMrsi(makeSliceable(msDcm, "multislice.dcm"), "multislice.dcm");
+  assert.ok(Math.abs(msCube.geometry.affine[2][2] - (-30)) < 1e-5, `expected zStep -30, got ${msCube.geometry.affine[2][2]}`);
+
+  const veDcm = makeSyntheticDicomMrsi({ classicVe: true });
+  const veCube = await openLazyDicomMrsi(makeSliceable(veDcm, "ve.dcm"), "ve.dcm");
+  // LPS IPP=(-20,-10,5) -> RAS (20,10,5); dx=10, dy=10, xStep=(-10,0,0), yStep=(0,-10,0) -> half-voxel shift (-5,-5,0) => (15,5,5).
+  assert.ok(Math.abs(veCube.geometry.affine[0][3] - 15) < 1e-5);
+  assert.ok(Math.abs(veCube.geometry.affine[1][3] - 5) < 1e-5);
+  assert.ok(Math.abs(veCube.geometry.affine[2][3] - 5) < 1e-5);
+
+  // Mixed time/frequency DICOM coils are rejected, and frequency-domain coils with zero edge bin combine using peak bin.
+  const fdCoil1 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY", coilId: "C1", sopInstanceUid: "1.9.10" }), "fd1.dcm"), "fd1.dcm");
+  const fdCoil2 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "FREQUENCY", coilId: "C2", sopInstanceUid: "1.9.11" }), "fd2.dcm"), "fd2.dcm");
+  const tdCoil = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ dataRep: "COMPLEX", signalDomain: "TIME", coilId: "C2", sopInstanceUid: "1.9.12" }), "td2.dcm"), "td2.dcm");
+  assert.equal(areCompatibleDicomCoils([fdCoil1, tdCoil]), false);
+  assert.throws(() => combineDicomCoilCubes([fdCoil1, tdCoil]), /mixed time-domain and frequency-domain/i);
+  assert.equal(areCompatibleDicomCoils([fdCoil1, fdCoil2]), true);
+  // Zero edge bin (bin 0) on both frequency-domain coils with peak at bin 8: combined peak must stay nonzero!
+  const zeroEdgeCoil = (base, peak) => ({
+    ...base,
+    async readVoxelFid() {
+      const real = new Float32Array(base.nPts);
+      const imag = new Float32Array(base.nPts);
+      real[8] = peak;
+      return { real, imag };
+    },
+  });
+  const combinedFd = combineDicomCoilCubes([zeroEdgeCoil(fdCoil1, 3), zeroEdgeCoil(fdCoil2, 4)]);
+  const combinedFdSpec = await combinedFd.readVoxelSpectrum(0, 0, 0);
+  assert.ok(Math.abs(combinedFdSpec.real[8] - 5) < 1e-4, `expected combined peak 5 at bin 8, got ${combinedFdSpec.real[8]}`);
+
+  // 8. Python export strips newlines from caller-supplied filename and handles large ppm arrays without stack overflow.
+  const longPpm = new Float32Array(150_000);
+  const longVals = new Float32Array(150_000);
+  for (let i = 0; i < longPpm.length; i += 1) {
+    longPpm[i] = 4.0 - (i / longPpm.length) * 3.0;
+    longVals[i] = 1.0;
+  }
+  const pyLong = renderSpectrumPython({
+    ppm: longPpm,
+    series: [{ label: "Data", kind: "data", values: longVals }],
+    filename: "evil\nimport os; os.system('id')\n.py",
+  });
+  const firstLines = pyLong.split("\n").slice(0, 3);
+  assert.ok(!firstLines[1].includes("\n"));
+  assert.equal(firstLines[2], "import matplotlib.pyplot as plt");
 });
