@@ -3,65 +3,118 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>bitewing-overlap — NeuroDesk</title>
+    <title>Bitewing Contact Overlap — NeuroDesk</title>
   </head>
   <body>
-    <!--
-      Every Neurodesk webapp is built from the shared workspace vocabulary in
-      @neurodesk/webapp-components/styles/imaging-workspace.css. Keep the
-      structure below; change the labels, fields and scientific logic only.
-      Do not add app CSS for anything shown here. See docs/architecture/design-system.md.
-
-      Rules test/design-system.test.mjs and pnpm audit:interfaces enforce:
-      - The workspace is the first screen. No start page, hero or welcome modal;
-        introductions belong in the About template below.
-      - Status, progress, elapsed time and cancel live only in footer#status.
-      - The technical log is createConsole(), below the viewer, collapsed.
-      - Visible help is at most 90 characters. Longer help goes in an
-        .nd-info-icon tooltip beside its label, or in About.
-      - One .nd-btn-primary in the sidebar; every other action is secondary.
-    -->
     <header id="controls">
-      <!-- 1. Input: open, one compact scan picker, working example. -->
       <details class="nd-sidebar-section" id="inputSection" open>
-        <summary class="nd-section-title">Input image</summary>
+        <summary class="nd-section-title">Input radiograph</summary>
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose bitewing radiograph" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop NIfTI or DICOM files or folder</span>
+            <span>Drop a bitewing radiograph (DICOM, PNG, or JPEG)</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
       </details>
 
-      <!-- 2. The task: its fields, advanced settings collapsed, one primary action. -->
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Processing</summary>
+        <summary class="nd-section-title">Contact overlap</summary>
         <div class="nd-section-content">
           <div class="nd-field">
-            <label for="method">Method</label>
-            <select id="method"><option value="default">Default</option></select>
+            <label for="activeContact">Contact pair
+              <span class="nd-info-icon" tabindex="0" aria-label="About contact pairs">i<span class="nd-info-tooltip">Select one of the three interproximal contact pairs to edit its FDI tooth numbers or place its four proximal crown endpoints on the radiograph. Drag any endpoint directly on the canvas or nudge with arrow keys.</span></span>
+            </label>
+            <select id="activeContact">
+              <option value="c1" selected>Contact 1 (46–45)</option>
+              <option value="c2">Contact 2 (45–44)</option>
+              <option value="c3">Contact 3 (16–15)</option>
+            </select>
           </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="toothAFdi">Tooth A</label>
+              <select id="toothAFdi" aria-label="Tooth A"></select>
+            </div>
+            <div class="nd-field">
+              <label for="toothBFdi">Tooth B</label>
+              <select id="toothBFdi" aria-label="Tooth B"></select>
+            </div>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeLandmark">Active handle
+              <span class="nd-info-icon" tabindex="0" aria-label="About active handle">i<span class="nd-info-tooltip">Click on the radiograph to place the active handle (or drag any existing handle). Arrow keys nudge the active handle by 1 px (5 px with Shift).</span></span>
+            </label>
+            <select id="activeLandmark">
+              <option value="aLeft" selected>Tooth A left (A_LEFT)</option>
+              <option value="aRight">Tooth A right (A_RIGHT)</option>
+              <option value="bLeft">Tooth B left (B_LEFT)</option>
+              <option value="bRight">Tooth B right (B_RIGHT)</option>
+              <option value="ruler:p1">Calibration bar start (CAL 1)</option>
+              <option value="ruler:p2">Calibration bar end (CAL 2)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="pixelsPerMm">Scale <small>px/mm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About spatial scale">i<span class="nd-info-tooltip">Spatial calibration in pixels per millimetre. Leave 0 to use DICOM PixelSpacing / ImagerPixelSpacing automatically when present, or switch to Two-point calibration bar in Advanced settings.</span></span>
+            </label>
+            <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+          </div>
+
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="threshold">Threshold <small>0–1</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">Longer explanations live in a tooltip like this one, not in a paragraph under the field.</span></span>
+                <label for="notation">Tooth notation
+                  <span class="nd-info-icon" tabindex="0" aria-label="About tooth notation">i<span class="nd-info-tooltip">Teeth are always stored internally in ISO 3950 FDI notation and converted on display to Universal or Palmer.</span></span>
                 </label>
-                <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.5" />
-                <p class="nd-hint">Short help sits beside the field it explains.</p>
+                <select id="notation">
+                  <option value="fdi" selected>FDI (ISO 3950)</option>
+                  <option value="universal">Universal (1–32)</option>
+                  <option value="palmer">Palmer (UR/UL/LL/LR)</option>
+                </select>
               </div>
-              <label class="nd-check"><input id="option" type="checkbox" checked /> Example option</label>
+              <div class="nd-field">
+                <label for="axisMode">Projection axis
+                  <span class="nd-info-icon" tabindex="0" aria-label="About projection axis">i<span class="nd-info-tooltip">Local occlusal axis projects proximal crown endpoints along the line joining Tooth A and Tooth B midpoints; Horizontal uses the image x-axis.</span></span>
+                </label>
+                <select id="axisMode">
+                  <option value="local" selected>Local occlusal axis</option>
+                  <option value="horizontal">Horizontal image axis</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="calibrationMode">Calibration source</label>
+                <select id="calibrationMode">
+                  <option value="auto" selected>Auto (manual px/mm or DICOM)</option>
+                  <option value="ruler">Two-point calibration bar</option>
+                  <option value="none">Uncalibrated (pixels only)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="knownMm">Calibration bar <small>mm</small></label>
+                <input id="knownMm" type="number" min="0.1" max="500" step="any" value="10" inputmode="decimal" />
+              </div>
+              <div class="nd-field">
+                <label for="bandHalfPx">Intensity band <small>±px</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About intensity band">i<span class="nd-info-tooltip">Transverse half-height sampled around the contact axis to compare mean overlap radiopacity against adjacent single-crown enamel/dentin intensity.</span></span>
+                </label>
+                <input id="bandHalfPx" type="number" min="2" max="48" step="1" value="12" inputmode="numeric" />
+              </div>
+              <button id="resetContactsButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset contact endpoints</button>
             </div>
           </details>
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Prepare input copy</button>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Quantify overlap</button>
+          <p class="nd-hint">Research and educational tool only — not clinical diagnosis.</p>
         </div>
       </details>
 
-      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
@@ -69,20 +122,20 @@
         </div>
       </details>
 
-      <!-- About and Privacy content is app-owned; the shared app bar shows the buttons and
-           appends the packages, builder and ecosystem block. Cite is rendered entirely from
-           registry/app-information.yml. -->
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
 
     <main id="viewer">
-      <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
+        <canvas id="canvas" class="bitewing-canvas" tabindex="0" aria-label="Bitewing radiograph contact overlap viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a bitewing radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Bitewing contact overlap report" hidden></section>
       </div>
-      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+        <span id="calibrationBadge" class="nd-viewer-info-label"></span>
+      </div>
     </main>
 
     <footer id="status">
@@ -93,8 +146,14 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
-    <template id="aboutContent"><p>Describe the method, its reference implementation and its limits.</p></template>
-    <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
+    <template id="aboutContent">
+      <p>Bitewing Contact Overlap quantifies projected horizontal interproximal overlap (projection-geometry artifact QC) and adjacent crown spans on 2D bitewing radiographs in a browser Web Worker. Excessive horizontal X-ray beam angulation error causes adjacent proximal enamel surfaces to superimpose, obscuring interproximal caries assessment (Whaites &amp; Drage; White &amp; Pharoah).</p>
+      <p><strong>Interactive contact spans &amp; overlap math.</strong> Mark up to three configurable tooth-pair contacts with explicit FDI-stored tooth labels (convertible to Universal or Palmer display notation). Each pair defines Tooth A proximal limits (<code>A_LEFT</code>, <code>A_RIGHT</code>) and Tooth B proximal limits (<code>B_LEFT</code>, <code>B_RIGHT</code>) projected along either the local interproximal occlusal axis or the horizontal image axis. The worker computes crown spans, overlap, gap, percentage overlap relative to the narrower and mean crown spans, and assigns radiographic overlap QC grades: <em>open</em> (0), <em>minimal</em> (&lt;5% or &lt;0.5 mm), <em>moderate</em> (5–15%), and <em>severe</em> (&gt;15%, proximal surface obscured — angulation review/retake note). When overlap is positive, bilinear intensity sampling compares mean radiopacity in the overlap band against the adjacent single-crown bands to compute an objective radiopacity boost ratio.</p>
+      <p><strong>Spatial calibration &amp; provenance.</strong> Accepts uncompressed single-frame DICOM (automatically applying MONOCHROME1 inversion and PixelSpacing / ImagerPixelSpacing when present), PNG, and JPEG radiographs. Spatial scale can also be supplied via manual px/mm or a draggable two-point calibration bar (<code>knownMm</code>). Exports structured CSV metrics, full-resolution annotated PNG, and JSON provenance. Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Bitewing radiographs are decoded and analyzed locally in your browser inside a Web Worker and are never uploaded. Only the optional synthetic bitewing phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

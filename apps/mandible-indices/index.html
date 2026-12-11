@@ -3,65 +3,108 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mandible-indices — NeuroDesk</title>
+    <title>Mandible Indices — NeuroDesk</title>
   </head>
   <body>
-    <!--
-      Every Neurodesk webapp is built from the shared workspace vocabulary in
-      @neurodesk/webapp-components/styles/imaging-workspace.css. Keep the
-      structure below; change the labels, fields and scientific logic only.
-      Do not add app CSS for anything shown here. See docs/architecture/design-system.md.
-
-      Rules test/design-system.test.mjs and pnpm audit:interfaces enforce:
-      - The workspace is the first screen. No start page, hero or welcome modal;
-        introductions belong in the About template below.
-      - Status, progress, elapsed time and cancel live only in footer#status.
-      - The technical log is createConsole(), below the viewer, collapsed.
-      - Visible help is at most 90 characters. Longer help goes in an
-        .nd-info-icon tooltip beside its label, or in About.
-      - One .nd-btn-primary in the sidebar; every other action is secondary.
-    -->
     <header id="controls">
-      <!-- 1. Input: open, one compact scan picker, working example. -->
       <details class="nd-sidebar-section" id="inputSection" open>
-        <summary class="nd-section-title">Input image</summary>
+        <summary class="nd-section-title">Input radiograph</summary>
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose panoramic radiograph" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop NIfTI or DICOM files or folder</span>
+            <span>Drop a panoramic radiograph (DICOM, PNG, JPEG)</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
       </details>
 
-      <!-- 2. The task: its fields, advanced settings collapsed, one primary action. -->
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Processing</summary>
+        <summary class="nd-section-title">Mandible indices</summary>
         <div class="nd-section-content">
           <div class="nd-field">
-            <label for="method">Method</label>
-            <select id="method"><option value="default">Default</option></select>
+            <label for="activeLandmark">Active landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About bilateral landmarks">i<span class="nd-info-tooltip">Radiological convention: Patient Right is on Image Left (x &lt; width/2) and Patient Left is on Image Right (x &gt; width/2). Click the canvas to place the selected landmark, drag any marker to adjust with magnification loupe, or use arrow keys when the canvas is focused.</span></span>
+            </label>
+            <select id="activeLandmark">
+              <optgroup label="Patient Right (Image Left)">
+                <option value="R_CO">R_CO — Right condyle superior pole</option>
+                <option value="R_GO">R_GO — Right gonion</option>
+                <option value="R_MF">R_MF — Right mental foramen</option>
+                <option value="R_MC_IN">R_MC_IN — Right inner cortex</option>
+                <option value="R_MC_OUT">R_MC_OUT — Right outer cortex</option>
+              </optgroup>
+              <optgroup label="Patient Left (Image Right)">
+                <option value="L_CO">L_CO — Left condyle superior pole</option>
+                <option value="L_GO">L_GO — Left gonion</option>
+                <option value="L_MF">L_MF — Left mental foramen</option>
+                <option value="L_MC_IN">L_MC_IN — Left inner cortex</option>
+                <option value="L_MC_OUT">L_MC_OUT — Left outer cortex</option>
+              </optgroup>
+            </select>
           </div>
-          <details class="nd-sidebar-section" id="advancedSettings">
-            <summary class="nd-section-title">Advanced settings</summary>
+          <div class="nd-row">
+            <button id="defaultLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Place defaults</button>
+            <button id="clearLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear points</button>
+          </div>
+          <label class="nd-check">
+            <input id="autoRefineCortex" type="checkbox" />
+            Auto-refine cortex edges (gradient)
+          </label>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="mciRight">Right MCI <small>Img L</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About Klemetti MCI">i<span class="nd-info-tooltip">Klemetti Mandibular Cortical Index (1994) for Patient Right (Image Left): C1 even/sharp endosteal margin, C2 semilunar defects or 1–3 cortical residues, C3 heavy endosteal cortical residues and porous cortex.</span></span>
+              </label>
+              <select id="mciRight">
+                <option value="unscored" selected>Unscored</option>
+                <option value="C1">C1 — Normal</option>
+                <option value="C2">C2 — Semilunar</option>
+                <option value="C3">C3 — Porous</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="mciLeft">Left MCI <small>Img R</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About Klemetti MCI left">i<span class="nd-info-tooltip">Klemetti Mandibular Cortical Index (1994) for Patient Left (Image Right): C1 even/sharp endosteal margin, C2 semilunar defects or 1–3 cortical residues, C3 heavy endosteal cortical residues and porous cortex.</span></span>
+              </label>
+              <select id="mciLeft">
+                <option value="unscored" selected>Unscored</option>
+                <option value="C1">C1 — Normal</option>
+                <option value="C2">C2 — Semilunar</option>
+                <option value="C3">C3 — Porous</option>
+              </select>
+            </div>
+          </div>
+          <details class="nd-sidebar-section" id="calibrationSection">
+            <summary class="nd-section-title">Calibration &amp; display</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="threshold">Threshold <small>0–1</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">Longer explanations live in a tooltip like this one, not in a paragraph under the field.</span></span>
+                <label for="pixelsPerMm">Scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About vertical scale calibration">i<span class="nd-info-tooltip">Optional in-image vertical scale in pixels per millimetre (0 keeps linear widths in pixels). Panoramic magnification varies horizontally; dimensionless PMI and Habets % are preferred when uncalibrated.</span></span>
                 </label>
-                <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.5" />
-                <p class="nd-hint">Short help sits beside the field it explains.</p>
+                <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
-              <label class="nd-check"><input id="option" type="checkbox" checked /> Example option</label>
+              <div class="nd-field">
+                <label for="windowCenter">Brightness <small>level</small></label>
+                <input id="windowCenter" type="range" min="0" max="1" step="0.02" value="0.5" />
+              </div>
+              <div class="nd-field">
+                <label for="windowWidth">Contrast <small>window</small></label>
+                <input id="windowWidth" type="range" min="0.1" max="2" step="0.05" value="1" />
+              </div>
+              <label class="nd-check">
+                <input id="invertGray" type="checkbox" />
+                Invert grayscale
+              </label>
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset view</button>
             </div>
           </details>
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Prepare input copy</button>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute indices</button>
+          <p class="nd-hint">Patient Right = Image Left. Research &amp; educational use only.</p>
         </div>
       </details>
 
-      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
@@ -69,18 +112,15 @@
         </div>
       </details>
 
-      <!-- About and Privacy content is app-owned; the shared app bar shows the buttons and
-           appends the packages, builder and ecosystem block. Cite is rendered entirely from
-           registry/app-information.yml. -->
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
 
     <main id="viewer">
-      <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
+        <canvas id="canvas" class="mandible-canvas" tabindex="0" aria-label="Panoramic radiograph viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a panoramic radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Mandible indices report" hidden></section>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
     </main>
@@ -93,8 +133,14 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
-    <template id="aboutContent"><p>Describe the method, its reference implementation and its limits.</p></template>
-    <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
+    <template id="aboutContent">
+      <p>Mandible Indices quantifies bilateral mandibular cortical radiomorphometry and condylar/ramus vertical symmetry on panoramic radiographs (OPG) locally in a browser Web Worker. Standard radiological laterality is used throughout: Patient Right corresponds to Image Left (x &lt; width/2), and Patient Left corresponds to Image Right (x &gt; width/2).</p>
+      <p><strong>Indices &amp; methods.</strong> From 10 bilateral landmarks (condyle superior pole, gonion, mental foramen inferior border, and inner/outer inferior mandibular cortex), the app computes the Mental Index / Mandibular Cortical Width (MI = |MC_OUT − MC_IN|, Ledgerton et al. 1999; Klemetti/Taguchi research reference threshold ~3.0 mm when calibrated), the calibration-independent Panoramic Mandibular Index (PMI = |MC_OUT − MC_IN| / |MC_OUT − MF|, Benson et al. 1991), user-selected Klemetti Mandibular Cortical Index classes (C1/C2/C3, Klemetti et al. 1994), and the Habets Condylar/Ramus Asymmetry Index (100 · (R − L) / (R + L) %, reporting both signed % and |%| with the 3% symmetry reference threshold, Habets et al. 1988). Optional automatic gradient edge refinement samples a perpendicular 1D intensity profile downward from R_MF and L_MF and locates the rising/falling gradient extrema of the radiopaque inferior cortex while preserving manual landmark overrides when unchecked.</p>
+      <p><strong>Panoramic magnification caveat.</strong> Panoramic magnification varies horizontally across the focal trough; dimensionless ratios (PMI, Habets %) are preferred unless an in-image vertical calibration scale is supplied. Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Panoramic radiographs are decoded and analyzed locally in your browser inside a Web Worker and are never uploaded. Only the optional synthetic OPG phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

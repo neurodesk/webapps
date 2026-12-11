@@ -1,0 +1,4 @@
+/* Pointer crosshair over the interactive panoramic radiograph viewer. */
+.mandible-canvas {
+  cursor: crosshair;
+}

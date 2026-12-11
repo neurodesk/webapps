@@ -196,12 +196,6 @@ site:
     - id: orthodontics
       title: Cephalometrics & Orthodontics
       description: Trace cephalograms, score occlusion and assess craniofacial growth and maturation.
-    - id: treatment-planning
-      title: Surgical & Implant Planning
-      description: Plan implant sites, trace canals and measure surgical clearances on dental scans.
-    - id: radiation-physics
-      title: Dose & Physics
-      description: Estimate radiation dose and calibrate radiographic density and radiopacity.
     - id: classification
       title: Classification
       description: Classify lesions and inspect model predictions.

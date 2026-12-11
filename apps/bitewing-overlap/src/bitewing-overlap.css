@@ -1,0 +1,5 @@
+/* Interactive pointer cursor and touch gesture isolation on the bitewing canvas. */
+.bitewing-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

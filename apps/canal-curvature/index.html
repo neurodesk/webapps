@@ -3,65 +3,79 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>canal-curvature — NeuroDesk</title>
+    <title>Canal Curvature — NeuroDesk</title>
   </head>
   <body>
-    <!--
-      Every Neurodesk webapp is built from the shared workspace vocabulary in
-      @neurodesk/webapp-components/styles/imaging-workspace.css. Keep the
-      structure below; change the labels, fields and scientific logic only.
-      Do not add app CSS for anything shown here. See docs/architecture/design-system.md.
-
-      Rules test/design-system.test.mjs and pnpm audit:interfaces enforce:
-      - The workspace is the first screen. No start page, hero or welcome modal;
-        introductions belong in the About template below.
-      - Status, progress, elapsed time and cancel live only in footer#status.
-      - The technical log is createConsole(), below the viewer, collapsed.
-      - Visible help is at most 90 characters. Longer help goes in an
-        .nd-info-icon tooltip beside its label, or in About.
-      - One .nd-btn-primary in the sidebar; every other action is secondary.
-    -->
     <header id="controls">
-      <!-- 1. Input: open, one compact scan picker, working example. -->
       <details class="nd-sidebar-section" id="inputSection" open>
-        <summary class="nd-section-title">Input image</summary>
+        <summary class="nd-section-title">Input radiograph</summary>
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose periapical radiograph" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop NIfTI or DICOM files or folder</span>
+            <span>Drop a radiograph (PNG, JPEG, or DICOM)</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
       </details>
 
-      <!-- 2. The task: its fields, advanced settings collapsed, one primary action. -->
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Processing</summary>
+        <summary class="nd-section-title">Canal landmarks</summary>
         <div class="nd-section-content">
           <div class="nd-field">
-            <label for="method">Method</label>
-            <select id="method"><option value="default">Default</option></select>
+            <label for="activeLandmark">Active landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About canal landmarks">i<span class="nd-info-tooltip">Drag any point on the radiograph or click the image to move the selected landmark. Use arrow keys on the focused canvas to nudge by 1 px (Shift + arrow for 5 px). Place F1 and F2 along a known-length endodontic file for working-length calibration.</span></span>
+            </label>
+            <select id="activeLandmark">
+              <option value="orifice">A · Canal orifice</option>
+              <option value="curveStart">B · Curve start</option>
+              <option value="midCurve" selected>M · Mid-curve</option>
+              <option value="apex">C · Root apex</option>
+              <option value="fileStart">F1 · File tip (calibration)</option>
+              <option value="fileEnd">F2 · File stop (calibration)</option>
+            </select>
+          </div>
+          <div class="nd-row">
+            <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset points</button>
+            <button id="clearFileRefBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear file ref</button>
+          </div>
+          <div class="nd-field">
+            <label for="knownFileLengthMm">Reference file <small>mm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About reference file length">i<span class="nd-info-tooltip">Known length in millimetres of the reference endodontic file marked by F1 and F2 (typical lengths: 21, 25, or 31 mm).</span></span>
+            </label>
+            <input id="knownFileLengthMm" type="number" min="5" max="40" step="0.5" value="21" inputmode="decimal" />
           </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="threshold">Threshold <small>0–1</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">Longer explanations live in a tooltip like this one, not in a paragraph under the field.</span></span>
+                <label for="pixelsPerMm">Manual scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About manual scale">i<span class="nd-info-tooltip">Optional manual spatial scale in pixels per millimetre. Leave at 0 to calibrate from the F1–F2 endodontic file or DICOM pixel spacing.</span></span>
                 </label>
-                <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.5" />
-                <p class="nd-hint">Short help sits beside the field it explains.</p>
+                <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
-              <label class="nd-check"><input id="option" type="checkbox" checked /> Example option</label>
+              <div class="nd-field">
+                <label for="notation">Tooth notation</label>
+                <select id="notation">
+                  <option value="fdi" selected>FDI (ISO 3950)</option>
+                  <option value="universal">Universal (ADA)</option>
+                  <option value="palmer">Palmer</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="toothId">Tooth <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About tooth identifier">i<span class="nd-info-tooltip">Optional tooth identifier in the chosen notation (e.g. 46 in FDI, 30 in Universal, LR6 in Palmer). Stored canonically as FDI in provenance.</span></span>
+                </label>
+                <input id="toothId" type="text" placeholder="e.g. 46" autocomplete="off" />
+              </div>
             </div>
           </details>
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Prepare input copy</button>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Measure curvature</button>
+          <p class="nd-hint">Research and educational tool only — not a medical device.</p>
         </div>
       </details>
 
-      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
@@ -69,18 +83,15 @@
         </div>
       </details>
 
-      <!-- About and Privacy content is app-owned; the shared app bar shows the buttons and
-           appends the packages, builder and ecosystem block. Cite is rendered entirely from
-           registry/app-information.yml. -->
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
 
     <main id="viewer">
-      <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
+        <canvas id="canvas" class="canal-curvature-canvas" tabindex="0" aria-label="Periapical radiograph canal curvature viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Canal curvature measurement report" hidden></section>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
     </main>
@@ -93,8 +104,14 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
-    <template id="aboutContent"><p>Describe the method, its reference implementation and its limits.</p></template>
-    <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
+    <template id="aboutContent">
+      <p>Canal Curvature quantifies root canal curvature, radius of curvature, and curved working length on 2D periapical radiographs entirely in your browser inside a Web Worker.</p>
+      <p><strong>Methods &amp; calibration.</strong> Place four landmarks along the canal centerline — <strong>A</strong> (coronal orifice), <strong>B</strong> (start of deviation), <strong>M</strong> (mid-curvature point), and <strong>C</strong> (root apex) — plus an optional reference endodontic file pair (<strong>F1</strong>, <strong>F2</strong>) of known length (mm). The app computes the <strong>Schneider angle</strong> (Schneider 1971: exterior deviation between straight coronal axis A→B and chord B→C, grouped into ≤ 5° straight, 5–20° moderate, and &gt; 20° severe reference bands), the <strong>Weine angle</strong> (Weine 1982: angle between A→B and apical segment M→C), the <strong>Pruett radius of curvature</strong> (Pruett et al. 1997: 3-point circumcircle through B, M, C alongside a least-squares circle fit over Catmull-Rom resampled points, marking collinear canals as infinite radius), and <strong>Catmull-Rom curved working length</strong>, straight chord length, and tortuosity ratio.</p>
+      <p><strong>Spatial scale &amp; limitations.</strong> Physical millimetre outputs are reported only when calibrated via a placed F1–F2 reference file, manual px/mm scale, or DICOM pixel spacing; uncalibrated PNG/JPEG radiographs remain in pixels. Two-dimensional periapical projections are subject to buccolingual foreshortening and geometric distortion. Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Periapical radiographs are decoded and analyzed locally in your browser inside a Web Worker and are never uploaded. Only the optional synthetic phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

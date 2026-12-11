@@ -2,30 +2,97 @@
   "schemaVersion": 2,
   "app": "bitewing-overlap",
   "title": "Bitewing Contact Overlap",
-  "description": "Pass-through demonstration. No scientific processing is applied.",
-  "defaultOperation": "copy-input",
+  "description": "Quantify projected horizontal interproximal contact overlap, adjacent crown spans, radiographic overlap QC grade, and radiopacity boost confirmation on bitewing radiographs.",
+  "defaultOperation": "analyze",
   "operations": {
-    "copy-input": {
-      "title": "Copy input",
-      "description": "Return the unchanged input image for testing the app integration.",
+    "analyze": {
+      "title": "Quantify interproximal contact overlap",
+      "description": "Project adjacent tooth proximal crown spans along the local occlusal or horizontal axis, compute overlap/gap in pixels and calibrated millimetres, classify radiographic overlap QC grade, sample overlap radiopacity boost, and export CSV metrics, annotated PNG, and provenance JSON.",
       "mode": "batch",
       "inputs": {
         "image": {
           "source": "files",
-          "type": "neuro:volume",
+          "type": "neuro:raster-image",
           "formats": [
-            "nifti"
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
           ],
-          "description": "One NIfTI image.",
+          "description": "One 2D bitewing dental radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
           "minimum": 1,
           "maximum": 1
         }
       },
-      "parameters": {},
+      "parameters": {
+        "notation": {
+          "type": "string",
+          "enum": [
+            "fdi",
+            "universal",
+            "palmer"
+          ],
+          "default": "fdi",
+          "description": "Display dental notation converted from internally stored FDI (ISO 3950) tooth numbers."
+        },
+        "axisMode": {
+          "type": "string",
+          "enum": [
+            "local",
+            "horizontal"
+          ],
+          "default": "local",
+          "description": "Projection axis for proximal spans: local interproximal occlusal axis or image horizontal axis."
+        },
+        "calibrationMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ruler",
+            "none"
+          ],
+          "default": "auto",
+          "description": "Spatial calibration source: auto (manual px/mm or DICOM spacing), two-point calibration bar, or none (pixels only)."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Manual spatial calibration in pixels per millimetre (0 defers to DICOM metadata or leaves measurements in pixels)."
+        },
+        "knownMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 500,
+          "default": 10,
+          "description": "Known physical length in millimetres of the two-point calibration bar when calibrationMode is ruler."
+        },
+        "bandHalfPx": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 48,
+          "default": 12,
+          "description": "Half-height in pixels of the transverse band sampled for overlap vs. single-crown radiopacity confirmation."
+        }
+      },
       "artifacts": {
-        "output": {
-          "type": "neuro:volume",
-          "mediaType": "application/octet-stream",
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
           "minimum": 1,
           "maximum": 1
         }

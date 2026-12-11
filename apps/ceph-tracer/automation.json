@@ -2,30 +2,104 @@
   "schemaVersion": 2,
   "app": "ceph-tracer",
   "title": "Ceph Tracer",
-  "description": "Pass-through demonstration. No scientific processing is applied.",
-  "defaultOperation": "copy-input",
+  "description": "Interactive lateral cephalometric landmark tracing and multi-school orthodontic analysis (Steiner, Downs, Tweed, McNamara, Jarabak, and Jacobson Wits) with calibrated spatial provenance.",
+  "defaultOperation": "analyze",
   "operations": {
-    "copy-input": {
-      "title": "Copy input",
-      "description": "Return the unchanged input image for testing the app integration.",
+    "analyze": {
+      "title": "Compute cephalometric analysis",
+      "description": "Compute lateral cephalometric angular, linear, and ratio measurements across Steiner, Downs, Tweed, McNamara, Jarabak, and Jacobson Wits analyses from 19 anatomical landmarks and optional calibration.",
       "mode": "batch",
       "inputs": {
         "image": {
           "source": "files",
-          "type": "neuro:volume",
+          "type": "neuro:raster-image",
           "formats": [
-            "nifti"
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
           ],
-          "description": "One NIfTI image.",
+          "description": "One 2D lateral cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
           "minimum": 1,
           "maximum": 1
         }
       },
-      "parameters": {},
+      "parameters": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            "all",
+            "steiner",
+            "tweed",
+            "downs",
+            "mcnamara",
+            "jarabak"
+          ],
+          "default": "all",
+          "description": "Orthodontic analysis preset to evaluate and display."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Manual spatial calibration in pixels per millimetre (0 leaves uncalibrated PNG/JPEG linear measures in pixels, or preserves DICOM pixel spacing)."
+        },
+        "knownMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "default": 0,
+          "description": "Optional known physical length in millimetres between rulerP1 and rulerP2."
+        },
+        "rulerP1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler start point."
+        },
+        "rulerP2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value (x or y)."
+          },
+          "minimum": 2,
+          "maximum": 2,
+          "description": "Optional [x, y] pixel coordinates of calibration ruler end point."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object overriding landmark coordinates by ID (S, N, Po, Or, Ba, ANS, PNS, A, B, Pg, Gn, Me, Go, U1E, U1A, L1E, L1A, OP1, OP2)."
+        }
+      },
       "artifacts": {
-        "output": {
-          "type": "neuro:volume",
-          "mediaType": "application/octet-stream",
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "landmarks": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
           "minimum": 1,
           "maximum": 1
         }

@@ -1,14 +1,16 @@
 [
   {
-    "id": "t1",
-    "label": "T1-weighted head MRI",
-    "description": "A T1-weighted head MRI for the scaffold’s pass-through demonstration.",
-    "expectedResult": "Prepare and download an unchanged copy; replace this demonstration with the app’s scientific method.",
+    "id": "synthetic-curved-canal",
+    "label": "Synthetic curved root canal phantom (30° Schneider, 8 mm radius, 21 mm file)",
+    "description": "Synthetic periapical radiograph phantom with a 30.0° Schneider curvature, 8.0 mm Pruett radius, and 21.0 mm reference endodontic file (10 px/mm). Synthetic demonstration data only; does not establish clinical measurement accuracy.",
+    "expectedResult": "Pre-places A, B, M, C canal landmarks and 21.0 mm file calibration; computes Schneider angle (30.0°), Weine angle (45.0°), Pruett radius (8.0 mm), curved working length, and downloadable CSV, annotated PNG, and JSON provenance.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
+        "name": "synthetic-periapical-curved-canal.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-periapical-curved-canal.png",
+        "sha256": "fe18958f10f3fe1c72768cfedc8941bf6f85ea9a3134af282895c0a9bb12a844",
+        "bytes": 216555
       }
     ]
   }

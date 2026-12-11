@@ -1,5 +1,10 @@
-// DOM-independent app config. Kept pure so it can be unit-tested under Node
-// without a browser (see test/config.test.js).
+// DOM-independent configuration and parameter validation for Canal Curvature.
+import {
+  SUPPORTED_NOTATIONS,
+  formatTooth,
+  parseTooth,
+} from "@neurodesk/dental-core/notation";
+import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 import automation from "../automation.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 
@@ -7,4 +12,185 @@ export const APP = Object.freeze({
   id: "canal-curvature",
   title: automation.title,
   version: packageJson.version,
+  disclaimer: DENTAL_DISCLAIMER,
 });
+
+export const DEFAULTS = Object.freeze({
+  knownFileLengthMm: 21.0,
+  pixelsPerMm: 0,
+  notation: "fdi",
+  toothId: "",
+});
+
+export const LANDMARK_DEFS = Object.freeze([
+  Object.freeze({
+    id: "orifice",
+    shortLabel: "A",
+    label: "A · Canal orifice",
+    role: "canal",
+    required: true,
+    color: "#22c55e",
+  }),
+  Object.freeze({
+    id: "curveStart",
+    shortLabel: "B",
+    label: "B · Curve start",
+    role: "canal",
+    required: true,
+    color: "#38bdf8",
+  }),
+  Object.freeze({
+    id: "midCurve",
+    shortLabel: "M",
+    label: "M · Mid-curve",
+    role: "canal",
+    required: true,
+    color: "#f59e0b",
+  }),
+  Object.freeze({
+    id: "apex",
+    shortLabel: "C",
+    label: "C · Root apex",
+    role: "canal",
+    required: true,
+    color: "#ef4444",
+  }),
+  Object.freeze({
+    id: "fileStart",
+    shortLabel: "F1",
+    label: "F1 · File tip (calibration)",
+    role: "calibration",
+    required: false,
+    color: "#a855f7",
+  }),
+  Object.freeze({
+    id: "fileEnd",
+    shortLabel: "F2",
+    label: "F2 · File stop (calibration)",
+    role: "calibration",
+    required: false,
+    color: "#a855f7",
+  }),
+]);
+
+export const LANDMARK_IDS = Object.freeze(LANDMARK_DEFS.map((d) => d.id));
+
+export const SCHNEIDER_BANDS = Object.freeze([
+  Object.freeze({
+    id: "straight",
+    maxDeg: 5,
+    label: "Straight (≤ 5°, Schneider 1971)",
+  }),
+  Object.freeze({
+    id: "moderate",
+    maxDeg: 20,
+    label: "Moderate (5–20°, Schneider 1971)",
+  }),
+  Object.freeze({
+    id: "severe",
+    maxDeg: Infinity,
+    label: "Severe (> 20°, Schneider 1971)",
+  }),
+]);
+
+export class SettingsError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "SettingsError";
+    this.field = field;
+  }
+}
+
+export function parsePointInput(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  if (Array.isArray(value)) {
+    if (value.length !== 2) {
+      throw new SettingsError(fieldName, `${fieldName} must be an [x, y] coordinate pair.`);
+    }
+    const x = Number(value[0]);
+    const y = Number(value[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new SettingsError(fieldName, `${fieldName} coordinates must be finite numbers.`);
+    }
+    return { x, y };
+  }
+  if (typeof value === "object") {
+    const x = Number(value.x);
+    const y = Number(value.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new SettingsError(fieldName, `${fieldName} coordinates must be finite numbers.`);
+    }
+    return { x, y };
+  }
+  throw new SettingsError(fieldName, `${fieldName} must be an [x, y] coordinate pair.`);
+}
+
+export function readSettings(raw = {}) {
+  const knownFileRaw = raw.knownFileLengthMm ?? DEFAULTS.knownFileLengthMm;
+  const knownFileLengthMm = Number(knownFileRaw);
+  if (!Number.isFinite(knownFileLengthMm) || knownFileLengthMm < 5 || knownFileLengthMm > 40) {
+    throw new SettingsError(
+      "knownFileLengthMm",
+      "Reference file length must be between 5 and 40 mm.",
+    );
+  }
+
+  const pxRaw = raw.pixelsPerMm === "" || raw.pixelsPerMm === undefined || raw.pixelsPerMm === null
+    ? DEFAULTS.pixelsPerMm
+    : Number(raw.pixelsPerMm);
+  if (!Number.isFinite(pxRaw) || pxRaw < 0 || pxRaw > 1000) {
+    throw new SettingsError(
+      "pixelsPerMm",
+      "Manual scale must be between 0 and 1000 px/mm (0 disables manual override).",
+    );
+  }
+
+  const notation = String(raw.notation ?? DEFAULTS.notation).trim().toLowerCase();
+  if (!SUPPORTED_NOTATIONS.includes(notation)) {
+    throw new SettingsError(
+      "notation",
+      `Unsupported tooth notation "${notation}". Expected one of: ${SUPPORTED_NOTATIONS.join(", ")}.`,
+    );
+  }
+
+  const toothRaw = String(raw.toothId ?? DEFAULTS.toothId).trim();
+  let toothFdi = null;
+  let toothDisplay = "";
+  if (toothRaw) {
+    try {
+      toothFdi = parseTooth(toothRaw, notation);
+      toothDisplay = formatTooth(toothFdi, notation);
+    } catch (error) {
+      throw new SettingsError("toothId", error.message);
+    }
+  }
+
+  const landmarkOverrides = {};
+  for (const id of LANDMARK_IDS) {
+    if (raw[id] !== undefined && raw[id] !== null) {
+      landmarkOverrides[id] = parsePointInput(raw[id], id);
+    }
+  }
+
+  return Object.freeze({
+    knownFileLengthMm,
+    pixelsPerMm: pxRaw,
+    notation,
+    toothId: toothDisplay,
+    toothFdi,
+    landmarkOverrides,
+  });
+}
+
+export function defaultLandmarksForImage(width, height) {
+  const w = Math.max(16, Number(width) || 512);
+  const h = Math.max(16, Number(height) || 512);
+  return {
+    orifice: { x: Math.round(w * 0.44), y: Math.round(h * 0.27) },
+    curveStart: { x: Math.round(w * 0.44), y: Math.round(h * 0.51) },
+    midCurve: { x: Math.round(w * 0.48), y: Math.round(h * 0.62) },
+    apex: { x: Math.round(w * 0.56), y: Math.round(h * 0.72) },
+    fileStart: null,
+    fileEnd: null,
+  };
+}

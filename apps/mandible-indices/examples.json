@@ -1,14 +1,16 @@
 [
   {
-    "id": "t1",
-    "label": "T1-weighted head MRI",
-    "description": "A T1-weighted head MRI for the scaffold’s pass-through demonstration.",
-    "expectedResult": "Prepare and download an unchanged copy; replace this demonstration with the app’s scientific method.",
+    "id": "synthetic-opg",
+    "label": "Synthetic panoramic OPG phantom (asymmetric rami & cortex)",
+    "description": "Synthetic 768×384 panoramic radiograph phantom (3.0 px/mm) with known bilateral mandibular cortical thickness (Right 4.0 mm, Left 3.0 mm) and asymmetric rami. Synthetic software demonstration only; does not establish clinical accuracy.",
+    "expectedResult": "Pre-places the 10 bilateral landmarks at 3.0 px/mm and computes Right MI = 4.00 mm, Left MI = 3.00 mm, dimensionless PMI, Habets ramus asymmetry, and cortical intensity profiles.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
+        "name": "synthetic-opg.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-opg.png",
+        "sha256": "905284549795aafdec2fcd7e9263b371e8e9ae3e99bd111f48027ad53c7302f8",
+        "bytes": 264151
       }
     ]
   }

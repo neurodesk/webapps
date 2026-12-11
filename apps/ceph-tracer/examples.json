@@ -1,15 +1,23 @@
 [
   {
-    "id": "t1",
-    "label": "T1-weighted head MRI",
-    "description": "A T1-weighted head MRI for the scaffold’s pass-through demonstration.",
-    "expectedResult": "Prepare and download an unchanged copy; replace this demonstration with the app’s scientific method.",
+    "id": "synthetic-lateral-ceph",
+    "label": "Synthetic lateral cephalogram phantom (50 mm ruler)",
+    "description": "Synthetic lateral cephalogram phantom (512×512 px, 2.0 px/mm) with a 50 mm calibration bar and known analytic ground-truth landmarks. Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, projection magnification variation, or anatomical variability.",
+    "expectedResult": "Loads the synthetic lateral cephalogram with pre-placed ground-truth landmarks and 2.0 px/mm scale, then computes Steiner, Downs, Tweed, McNamara, Jarabak, and Jacobson Wits measurements with norm deviations and downloadable CSV, landmarks JSON, annotated PNG, and provenance JSON.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
+        "name": "synthetic-lateral-ceph-t1.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-lateral-ceph-t1.png",
+        "sha256": "79d6db09e4875e0a54865a174203b379ac453abc75268bd94f9acae92b972400",
+        "bytes": 234344
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "preset": "all",
+        "pixelsPerMm": 2
+      }
+    }
   }
 ]

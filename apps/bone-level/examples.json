@@ -1,14 +1,16 @@
 [
   {
-    "id": "t1",
-    "label": "T1-weighted head MRI",
-    "description": "A T1-weighted head MRI for the scaffold’s pass-through demonstration.",
-    "expectedResult": "Prepare and download an unchanged copy; replace this demonstration with the app’s scientific method.",
+    "id": "synthetic-periapical-molar",
+    "label": "Synthetic periapical molar phantom (25% mesial, 40% distal RBL)",
+    "description": "Synthetic periapical molar radiograph phantom (FDI 46, 10 px/mm) with known mesial (25.0%, 3.5 mm) and distal (40.0%, 5.6 mm) radiographic bone loss; synthetic phantom, not a clinical radiograph.",
+    "expectedResult": "Pre-places mesial and distal CEJ, crest, and apex landmarks on FDI 46 and reports 25.0% (3.5 mm) mesial and 40.0% (5.6 mm) distal radiographic bone loss.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
+        "name": "synthetic-periapical-molar.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-periapical-molar.png",
+        "sha256": "863210f1cadbe334137b4cb8eaaf8f8cf421b36ca3ccf04fa9e17ddb3d0f27af",
+        "bytes": 242623
       }
     ]
   }

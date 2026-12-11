@@ -3,65 +3,91 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>dental-film-ruler — NeuroDesk</title>
+    <title>Dental Film Ruler — NeuroDesk</title>
   </head>
   <body>
-    <!--
-      Every Neurodesk webapp is built from the shared workspace vocabulary in
-      @neurodesk/webapp-components/styles/imaging-workspace.css. Keep the
-      structure below; change the labels, fields and scientific logic only.
-      Do not add app CSS for anything shown here. See docs/architecture/design-system.md.
-
-      Rules test/design-system.test.mjs and pnpm audit:interfaces enforce:
-      - The workspace is the first screen. No start page, hero or welcome modal;
-        introductions belong in the About template below.
-      - Status, progress, elapsed time and cancel live only in footer#status.
-      - The technical log is createConsole(), below the viewer, collapsed.
-      - Visible help is at most 90 characters. Longer help goes in an
-        .nd-info-icon tooltip beside its label, or in About.
-      - One .nd-btn-primary in the sidebar; every other action is secondary.
-    -->
     <header id="controls">
-      <!-- 1. Input: open, one compact scan picker, working example. -->
       <details class="nd-sidebar-section" id="inputSection" open>
-        <summary class="nd-section-title">Input image</summary>
+        <summary class="nd-section-title">Input radiograph</summary>
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose NIfTI or DICOM files" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose dental radiograph" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop NIfTI or DICOM files or folder</span>
+            <span>Drop a dental radiograph (PNG, JPEG, or DICOM)</span>
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
       </details>
 
-      <!-- 2. The task: its fields, advanced settings collapsed, one primary action. -->
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Processing</summary>
+        <summary class="nd-section-title">Calibration &amp; measurement</summary>
         <div class="nd-section-content">
           <div class="nd-field">
-            <label for="method">Method</label>
-            <select id="method"><option value="default">Default</option></select>
+            <label for="calibrationMode">Calibration source
+              <span class="nd-info-icon" tabindex="0" aria-label="About calibration sources">i<span class="nd-info-tooltip">Choose how image pixels map to millimetres: known-diameter ball bearing or bar (REF_1–REF_2), DICOM pixel spacing tags, manual px/mm, or uncalibrated pixel-only mode.</span></span>
+            </label>
+            <select id="calibrationMode">
+              <option value="ruler" selected>Reference bar / sphere</option>
+              <option value="dicom">DICOM pixel spacing</option>
+              <option value="manual">Manual scale (px/mm)</option>
+              <option value="none">Uncalibrated (px only)</option>
+            </select>
           </div>
+
+          <div class="nd-field">
+            <label for="referenceMm">Reference length <small>mm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About reference length">i<span class="nd-info-tooltip">Known physical diameter or length between REF_1 and REF_2 (for example, a 5 mm or 10 mm radiopaque implant marker sphere or calibration bar).</span></span>
+            </label>
+            <input id="referenceMm" type="number" min="0.1" max="500" step="0.5" value="10" inputmode="decimal" />
+          </div>
+
+          <div class="nd-field">
+            <label for="activePoint">Active point
+              <span class="nd-info-icon" tabindex="0" aria-label="About point placement">i<span class="nd-info-tooltip">Drag any marker directly on the radiograph, or select a marker here to click-place or nudge with arrow keys (hold Shift for 5 px steps).</span></span>
+            </label>
+            <select id="activePoint">
+              <option value="" selected>Drag markers / pan view</option>
+              <option value="REF_1">REF_1 (calibration start)</option>
+              <option value="REF_2">REF_2 (calibration end)</option>
+              <option value="P1">P1 (measurement vertex 1)</option>
+              <option value="P2">P2 (angle vertex 2)</option>
+              <option value="P3">P3 (measurement vertex 3)</option>
+            </select>
+          </div>
+
+          <div class="nd-row">
+            <button id="addPointButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Add point</button>
+            <button id="resetPointsButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset points</button>
+          </div>
+
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="threshold">Threshold <small>0–1</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the threshold">i<span class="nd-info-tooltip">Longer explanations live in a tooltip like this one, not in a paragraph under the field.</span></span>
+                <label for="manualPixelsPerMm">Manual scale <small>px/mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About manual scale">i<span class="nd-info-tooltip">Positive spatial scale in pixels per millimetre used when Calibration source is set to Manual scale.</span></span>
                 </label>
-                <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.5" />
-                <p class="nd-hint">Short help sits beside the field it explains.</p>
+                <input id="manualPixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>
-              <label class="nd-check"><input id="option" type="checkbox" checked /> Example option</label>
+              <div class="nd-field">
+                <label for="magnificationFactor">Magnification factor <small>0.5–2.0</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About magnification factor">i<span class="nd-info-tooltip">Radiographic projection magnification factor (effective px/mm = raw px/mm × factor). Default 1.0 applies no extra scaling; always recorded in provenance.</span></span>
+                </label>
+                <input id="magnificationFactor" type="number" min="0.5" max="2.0" step="0.05" value="1" inputmode="decimal" />
+              </div>
+              <label class="nd-check">
+                <input id="invertGray" type="checkbox" />
+                Invert radiograph grayscale
+              </label>
             </div>
           </details>
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Prepare input copy</button>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute &amp; export</button>
+          <p class="nd-hint">Research and education only — not for clinical diagnosis.</p>
         </div>
       </details>
 
-      <!-- 3. Output: collapsed until results exist; View/Download per result. -->
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
@@ -69,20 +95,20 @@
         </div>
       </details>
 
-      <!-- About and Privacy content is app-owned; the shared app bar shows the buttons and
-           appends the packages, builder and ecosystem block. Cite is rendered entirely from
-           registry/app-information.yml. -->
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
     </header>
 
     <main id="viewer">
-      <!-- createViewerToolbar() is prepended here; createConsole() is appended. -->
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop an image anywhere, or choose an example.</p>
+        <canvas id="canvas" class="dental-film-ruler-canvas" tabindex="0" aria-label="Dental radiograph measurement viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Dental film ruler measurement report" hidden></section>
       </div>
-      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+        <span id="calibrationBadge" class="nd-viewer-info-label"></span>
+      </div>
     </main>
 
     <footer id="status">
@@ -93,8 +119,14 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
-    <template id="aboutContent"><p>Describe the method, its reference implementation and its limits.</p></template>
-    <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
+    <template id="aboutContent">
+      <p>Dental Film Ruler provides calibrated linear distance, polyline perimeter, and 3-point interior angle measurements on 2D dental radiographs (periapical, bitewing, panoramic, and implant planning marker films) with explicit spatial calibration provenance.</p>
+      <p><strong>Spatial calibration &amp; provenance.</strong> Calibrate radiographs using a known-diameter radiopaque ball bearing or reference bar (<code>REF_1</code>–<code>REF_2</code>), DICOM <code>PixelSpacing</code> / <code>ImagerPixelSpacing</code> metadata, a manual pixels-per-millimetre scale, or pixel-only uncalibrated mode. Zero-length reference segments are rejected, and an optional radiographic magnification factor (0.5–2.0) is recorded explicitly in the exported metrics CSV and JSON provenance report.</p>
+      <p><strong>Interactive geometry.</strong> Drag markers directly on the radiograph with the touch-friendly magnification loupe, click to place the active point, or nudge with arrow keys. Image coordinates are preserved across zoom, pan, viewport resize, and recalibration. Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Dental radiographs are decoded, calibrated, and measured locally in your browser and are never uploaded. Only the optional pinned synthetic calibration phantom example is fetched from the Neurodesk dataset on Hugging Face.</p>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

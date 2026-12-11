@@ -27,10 +27,10 @@
   "phantomkit": "browser-native MRI and PET phantom QA workspace (ANTs 2.6.2 WASM rigid registration, vial atlas overlay verification, and Pyodide SciPy relaxometry and calibration); command-line and full MRtrix3/FSL DWI batch processing is provided upstream by Australian-Imaging-Service/phantomkit (pip/Docker)",
   "limbstack": "multi-engine interactive browser pipeline (PyHySCO, Shoreline, Greedy, MuscleMap ONNX); core library is exposed via @neurodesk/limbstack",
   "tractstudio": "interactive browser-native tractography visualization, manual streamline editing (picking, spherical brush, screen-space lasso, ROI dissection), geometric QC, and along-tract quantification workspace; batch tractogram conversion and filtering are handled upstream by MRtrix3, DIPY, and Scilpy",
-  "ceph-tracer": "template pass-through demonstration; implement and package the scientific method before providing a command line",
-  "mandible-indices": "template pass-through demonstration; implement and package the scientific method before providing a command line",
-  "bone-level": "template pass-through demonstration; implement and package the scientific method before providing a command line",
-  "canal-curvature": "template pass-through demonstration; implement and package the scientific method before providing a command line",
-  "bitewing-overlap": "template pass-through demonstration; implement and package the scientific method before providing a command line",
-  "dental-film-ruler": "template pass-through demonstration; implement and package the scientific method before providing a command line"
+  "ceph-tracer": "interactive 2D lateral cephalogram landmark tracing and orthodontic analysis workspace; shared geometry and measure primitives live in @neurodesk/dental-core without a separate batch CLI",
+  "mandible-indices": "interactive panoramic radiograph cortical-border and ramus asymmetry workspace requiring visual landmark placement and Klemetti grading; shared primitives live in @neurodesk/dental-core",
+  "bone-level": "interactive periapical and panoramic alveolar bone-level morphometry workspace requiring visual CEJ, crest, and apex placement; shared primitives live in @neurodesk/dental-core",
+  "canal-curvature": "interactive endodontic root-canal curvature and working-length tracing workspace requiring visual orifice, curve, and apex placement; shared primitives live in @neurodesk/dental-core",
+  "bitewing-overlap": "interactive bitewing interproximal contact-overlap QC workspace requiring visual crown-span placement; shared primitives live in @neurodesk/dental-core",
+  "dental-film-ruler": "interactive calibrated dental radiograph ruler and caliper workspace requiring visual reference and measurement placement; shared primitives live in @neurodesk/dental-core"
 }

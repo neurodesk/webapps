@@ -1,10 +1,11 @@
-// Canonical Neurodesk webapp entry. The interface is assembled entirely from
-// the shared workspace vocabulary; only the scientific logic is app-owned.
+// Bone Level: interactive mesial & distal alveolar bone-level morphometry
+// (Schei projection ratio, calibrated CEJ-to-crest mm, angular defect angle,
+// and 2018 World Workshop RBL reference categories) in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import "./bone-level.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
-  bindFileDrop,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
@@ -14,145 +15,697 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { APP } from "./config.js";
+import {
+  calibrationFromPixelsPerMm,
+  isCalibrated,
+  uncalibrated,
+} from "@neurodesk/dental-core/calibration";
+import { describeTooth, formatTooth, listPermanentFdi } from "@neurodesk/dental-core/notation";
+import { generatePeriapicalBonePhantom } from "@neurodesk/dental-core/phantoms";
+import { decodeRadiographBytes, encodeRgbaToPng } from "@neurodesk/dental-core/raster";
+import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import workerUrl from "./worker.js?worker&url";
+import {
+  APP,
+  DEFAULTS,
+  LANDMARK_SPECS,
+  SettingsError,
+  buildDefaultLandmarks,
+  readSettings,
+} from "./config.js";
+import { extractPhantomPreset, resolveCalibration } from "./core/boneLevel.js";
+import {
+  buildViewerLandmarks,
+  buildViewerOverlays,
+  renderBoneLevelReport,
+} from "./display.js";
+import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const ADVANCED_FIELDS = new Set(["physiologicAllowanceMm", "patientAgeYears"]);
+const PERMANENT_FDI = listPermanentFdi();
+const CORE_LANDMARK_IDS = LANDMARK_SPECS.filter((s) => s.required).map((s) => s.id);
+let cachedPhantomTruth = null;
 
-// 1. Shell: shared app bar, sidebar, viewer and status regions.
+function getPhantomTruth() {
+  if (!cachedPhantomTruth) {
+    cachedPhantomTruth = generatePeriapicalBonePhantom().truth;
+  }
+  return cachedPhantomTruth;
+}
+
 const workspace = mountImagingWorkspace({
   controls: "#controls",
   viewer: "#viewer",
   status: "#status",
   title: APP.title,
-  subtitle: "Browser-native Neurodesk webapp",
+  subtitle: "Alveolar bone level & Schei % radiographic bone loss",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-// 2. Viewer chrome: layout tabs above the canvas, technical log below it.
-// Pass `contrast: viewer` (or `contrast: true`, then `toolbar.contrast.attach(viewer)`) once a viewer is added.
-const toolbar = createViewerToolbar({ contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false });
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "radiograph", label: "Radiograph", active: true },
+    { id: "original", label: "Original" },
+    { id: "report", label: "Report" },
+  ],
+  viewsLabel: "Bone level view",
+  contrast: false,
+  window: false,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
 $("viewer").prepend(toolbar);
-const log = createConsole({ id: "technicalLog", resizable: true });
+
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [
+    { id: "analysis", label: "Analysis" },
+    { id: "technical", label: "Technical" },
+  ],
+});
 $("viewer").append(log);
-// Status footer: message, progress, elapsed time and the × that shows only while cancellable.
+
 const progress = new ProgressManager();
 bindInfoTooltips(document);
 
-// 3. Information dialog: About and Privacy open from the shared app bar; Cite comes from the registry.
 const info = createInfoDialog();
 $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-// 4. Workflow: input → run → results. Replace the bodies with the science.
-const results = createResultList({
-  element: $("resultList"),
-  onView: (_stage, result) => status(`${result.file.name} · unchanged input copy`),
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-let source = null;
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
-
-let loading = null;
-async function loadFiles(filesPromise, signal) {
-  if (loading) throw new Error("An image is still loading. Wait or cancel, then retry.");
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.throwIfAborted();
-  signal?.addEventListener("abort", abort, { once: true });
-  loading = controller;
-  $("imageInput").disabled = true;
-  exampleControl.setDisabled(true);
-  $("runButton").disabled = true;
-  progress.begin("Loading image…");
-  status("Loading image…");
-  try {
-    const files = await filesPromise;
-    controller.signal.throwIfAborted();
-    if (files.length !== 1 || !files[0].size) throw new Error("Choose one nonempty image for the pass-through demonstration.");
-    await files[0].arrayBuffer();
-    controller.signal.throwIfAborted();
-    source = files[0];
-    results.render();
-    $("outputSection").open = false;
-    progress.setProgress(0);
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = source.name;
-    $("dropZone").classList.add("has-files");
-    $("emptyState").hidden = true;
-    status(`${source.name} loaded`);
-  } finally {
-    signal?.removeEventListener("abort", abort);
-    loading = null;
-    $("imageInput").disabled = false;
-    exampleControl.setDisabled(false);
-    $("runButton").disabled = !source;
-    progress.stopTimer();
-    progress.setCancellable(false);
+// Populate tooth & landmark selectors.
+function populateToothSelect(notation, selectedFdi = DEFAULTS.toothFdi) {
+  const select = $("toothFdi");
+  const current = Number(selectedFdi || select.value || DEFAULTS.toothFdi);
+  select.replaceChildren();
+  for (const fdi of PERMANENT_FDI) {
+    const opt = document.createElement("option");
+    opt.value = String(fdi);
+    const label = formatTooth(fdi, notation);
+    const infoTooth = describeTooth(fdi);
+    opt.textContent = notation === "fdi"
+      ? `${label} — ${infoTooth.name}`
+      : `${label} (FDI ${fdi}) — ${infoTooth.name}`;
+    if (fdi === current) opt.selected = true;
+    select.append(opt);
   }
 }
+
+function populateLandmarkSelect() {
+  const select = $("activeLandmark");
+  select.replaceChildren();
+  for (const spec of LANDMARK_SPECS) {
+    const opt = document.createElement("option");
+    opt.value = spec.id;
+    opt.textContent = spec.label;
+    select.append(opt);
+  }
+  select.value = "M_CREST";
+}
+
+populateToothSelect(DEFAULTS.notation, DEFAULTS.toothFdi);
+populateLandmarkSelect();
+
+// Application state
+let input = null;
+let run = null;
+let loading = null;
+let running = null;
+let activeView = "radiograph";
+let activeLandmarkId = $("activeLandmark").value;
+let landmarks = {};
+let baseCalibration = uncalibrated();
+let exportingAnnotated = false;
+let workerMessageId = 0;
+
+function status(message, error = false, channel = "analysis") {
+  $("statusText").textContent = message;
+  $("statusText").classList.toggle("error", error);
+  log.log(message, error ? "error" : "info", channel);
+}
+
+function reportError(error) {
+  if (error instanceof SettingsError) {
+    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
+    $(error.field)?.focus();
+  }
+  status(
+    error.name === "AbortError" ? "Cancelled" : error.message,
+    error.name !== "AbortError",
+  );
+}
+
+function syncCommittedFiles(cancelPending = false) {
+  $("imageInput").dispatchEvent(
+    new CustomEvent("nd-files", {
+      bubbles: true,
+      detail: {
+        files: input ? [input.file] : [],
+        ...(cancelPending ? { cancelPending: true } : {}),
+      },
+    }),
+  );
+}
+
+function currentCalibration() {
+  const rawPxMm = Number($("pixelsPerMm").value);
+  return resolveCalibration(Number.isFinite(rawPxMm) ? rawPxMm : 0, baseCalibration);
+}
+
+function updateLandmarkSummary() {
+  if (!input) {
+    $("landmarkSummary").textContent = "";
+    return;
+  }
+  const coreCount = CORE_LANDMARK_IDS.filter((id) => landmarks[id]).length;
+  const defectCount = ["M_DEFECT", "D_DEFECT"].filter((id) => landmarks[id]).length;
+  const cal = currentCalibration();
+  const calStr = isCalibrated(cal) ? `${cal.pixelsPerMm.toFixed(1)} px/mm` : "uncalibrated (px)";
+  const toothStr = formatTooth(Number($("toothFdi").value), $("notation").value);
+  $("landmarkSummary").textContent =
+    `Tooth ${toothStr} · ${coreCount}/6 core${defectCount ? ` + ${defectCount} defect` : ""} · ${calStr}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Interactive 2D radiograph viewer
+
+const canvas = $("canvas");
+const viewer = createRadiographViewer(canvas, {
+  getLandmarks: () =>
+    exportingAnnotated || activeView === "radiograph"
+      ? buildViewerLandmarks(landmarks, exportingAnnotated ? null : activeLandmarkId)
+      : [],
+  getOverlays: () =>
+    exportingAnnotated || activeView === "radiograph"
+      ? buildViewerOverlays(landmarks, run?.analysis ?? null, currentCalibration())
+      : [],
+  getActiveLandmarkId: () => (activeView === "radiograph" ? activeLandmarkId : null),
+  onSelectLandmark: (id) => {
+    activeLandmarkId = id;
+    $("activeLandmark").value = id;
+  },
+  onMoveLandmark: (id, pt) => {
+    landmarks = { ...landmarks, [id]: { x: pt.x, y: pt.y } };
+    if (run) clearRun(false);
+    updateLandmarkSummary();
+  },
+  onPlacePoint: (id, pt) => {
+    landmarks = { ...landmarks, [id]: { x: pt.x, y: pt.y } };
+    if (run) clearRun(false);
+    const idx = CORE_LANDMARK_IDS.indexOf(id);
+    if (idx >= 0 && idx < CORE_LANDMARK_IDS.length - 1 && !landmarks[CORE_LANDMARK_IDS[idx + 1]]) {
+      activeLandmarkId = CORE_LANDMARK_IDS[idx + 1];
+      $("activeLandmark").value = activeLandmarkId;
+    }
+    updateLandmarkSummary();
+  },
+  onHover: ({ x, y, intensity }) => {
+    const cal = currentCalibration();
+    const coord = isCalibrated(cal)
+      ? `x ${x.toFixed(1)} px (${(x / cal.pixelsPerMm).toFixed(2)} mm) · y ${y.toFixed(1)} px (${(y / cal.pixelsPerMm).toFixed(2)} mm)`
+      : `x ${x.toFixed(1)} px · y ${y.toFixed(1)} px`;
+    $("location").textContent = Number.isFinite(intensity)
+      ? `${coord} · I ${Math.round(intensity)}`
+      : coord;
+  },
+});
+
+function setView(viewId) {
+  activeView = viewId;
+  toolbar.setActive(viewId);
+  const showReport = viewId === "report" && Boolean(run);
+  $("report").hidden = !showReport;
+  canvas.hidden = showReport;
+  if (!showReport) viewer.render();
+}
+
+toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  if (detail.value === "report" && !run) {
+    status("Run bone level measurement to view the report");
+    toolbar.setActive(activeView);
+    return;
+  }
+  setView(detail.value);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Controls and results
+
+const results = createResultList({
+  element: $("resultList"),
+  onView: (stage) => {
+    if (!run) return;
+    if (stage === "annotated") setView("radiograph");
+    else setView("report");
+  },
+  onDownload: (_stage, result) => downloadFile(result.file),
+});
+
+function formValues() {
+  return {
+    toothFdi: Number($("toothFdi").value),
+    notation: $("notation").value,
+    pixelsPerMm: $("pixelsPerMm").value,
+    physiologicAllowanceMm: $("physiologicAllowanceMm").value,
+    patientAgeYears: $("patientAgeYears").value,
+    landmarksJson: "",
+  };
+}
+
+function applyFormSettings(settings) {
+  $("notation").value = settings.notation;
+  populateToothSelect(settings.notation, settings.toothFdi);
+  $("toothFdi").value = String(settings.toothFdi);
+  $("pixelsPerMm").value = String(settings.pixelsPerMm);
+  $("physiologicAllowanceMm").value = String(settings.physiologicAllowanceMm);
+  $("patientAgeYears").value = String(settings.patientAgeYears);
+  updateLandmarkSummary();
+}
+
+function updateControls() {
+  const busy = Boolean(loading || running);
+  results.inert = busy;
+  for (const id of [
+    "imageInput",
+    "notation",
+    "toothFdi",
+    "activeLandmark",
+    "pixelsPerMm",
+    "physiologicAllowanceMm",
+    "patientAgeYears",
+    "invertDisplay",
+  ]) {
+    $(id).disabled = busy;
+  }
+  $("resetLandmarksBtn").disabled = busy || !input;
+  $("clearDefectsBtn").disabled = busy || !input;
+  $("resetViewBtn").disabled = busy || !input;
+  exampleControl?.setDisabled(busy);
+  $("runButton").disabled = busy || !input;
+}
+
+function clearRun(switchView = true) {
+  run = null;
+  results.render();
+  $("outputSection").open = false;
+  $("report").replaceChildren();
+  if (switchView) setView("radiograph");
+}
+
+function beginOperation(message, signal) {
+  if (loading || running) {
+    throw new Error("Wait for the current operation to finish, or cancel it.");
+  }
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  progress.begin(message);
+  status(message, false, "technical");
+  return { controller, release: () => signal?.removeEventListener("abort", abort) };
+}
+
+function finishOperation(operation) {
+  operation.release();
+  progress.stopTimer();
+  progress.setCancellable(false);
+  updateControls();
+}
+
+function resetLandmarksForCurrentInput() {
+  if (!input) return;
+  if (input.isSyntheticPhantom) {
+    const preset = extractPhantomPreset(getPhantomTruth());
+    landmarks = preset.landmarks;
+    $("toothFdi").value = String(preset.toothFdi);
+    $("pixelsPerMm").value = String(preset.pixelsPerMm);
+    baseCalibration = calibrationFromPixelsPerMm(preset.pixelsPerMm, {
+      plane: "object plane",
+      note: "Synthetic periapical molar phantom scale (10.0 px/mm)",
+    });
+  } else {
+    landmarks = buildDefaultLandmarks(input.width, input.height);
+  }
+  if (run) clearRun(false);
+  updateLandmarkSummary();
+  viewer.render();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Radiograph loading
+
+async function loadFiles(
+  filesSource,
+  signal,
+  { message = "Reading radiograph…", restoreOnError = false } = {},
+) {
+  const operation = beginOperation(message, signal);
+  loading = operation.controller;
+  updateControls();
+  progress.setCancellable(true);
+  const current = operation.controller.signal;
+  try {
+    const files =
+      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    current.throwIfAborted();
+    if (files.length !== 1) {
+      throw new Error(`Choose one dental radiograph; this selection has ${files.length} files.`);
+    }
+    const [file] = files;
+    if (!file.size) throw new Error(`${file.name} is empty.`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    current.throwIfAborted();
+
+    const decoded = await decodeRadiographBytes(bytes, file.name);
+    current.throwIfAborted();
+
+    const isSyntheticPhantom =
+      file.name === "synthetic-periapical-molar.png" &&
+      decoded.width === 512 &&
+      decoded.height === 512;
+
+    input = {
+      file,
+      ...decoded,
+      isSyntheticPhantom,
+    };
+
+    $("invertDisplay").checked = false;
+
+    if (isSyntheticPhantom) {
+      const preset = extractPhantomPreset(getPhantomTruth());
+      landmarks = preset.landmarks;
+      baseCalibration = calibrationFromPixelsPerMm(preset.pixelsPerMm, {
+        plane: "object plane",
+        note: "Synthetic periapical molar phantom scale (10.0 px/mm)",
+      });
+      populateToothSelect($("notation").value, preset.toothFdi);
+      $("pixelsPerMm").value = String(preset.pixelsPerMm);
+    } else {
+      landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
+      baseCalibration = decoded.calibration;
+      $("pixelsPerMm").value = isCalibrated(decoded.calibration)
+        ? String(Number(decoded.calibration.pixelsPerMm.toFixed(4)))
+        : "0";
+    }
+
+    clearRun();
+    viewer.setImage({
+      width: decoded.width,
+      height: decoded.height,
+      gray: decoded.gray,
+      rgba: decoded.rgba,
+      min: decoded.min,
+      max: decoded.max,
+    });
+    $("emptyState").hidden = true;
+    updateLandmarkSummary();
+    viewer.render();
+    syncCommittedFiles(false);
+
+    const calText = isCalibrated(currentCalibration())
+      ? `${currentCalibration().pixelsPerMm.toFixed(2)} px/mm`
+      : "uncalibrated";
+    $("fileInfo").hidden = false;
+    $("fileInfo").textContent =
+      `${file.name} · ${decoded.width} × ${decoded.height} · ${decoded.meta.format.toUpperCase()} · ${calText}`;
+    $("dropZone").classList.add("has-files");
+    progress.setProgress(0);
+    status(
+      isSyntheticPhantom
+        ? `${file.name} loaded · phantom markers placed (FDI 46, 10 px/mm)`
+        : `${file.name} loaded · adjust markers and measure`,
+    );
+    log.log(
+      `Loaded ${file.name} (${decoded.width} × ${decoded.height}, ${decoded.meta.format}, ${calText})`,
+      "info",
+      "technical",
+    );
+  } catch (error) {
+    progress.stopTimer(true);
+    progress.setProgress(0);
+    if (restoreOnError) syncCommittedFiles(true);
+    throw error;
+  } finally {
+    loading = null;
+    finishOperation(operation);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Worker execution
+
+function runInWorker(payload, { signal, onProgress } = {}) {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(workerUrl, { type: "module" });
+    const id = ++workerMessageId;
+    const stop = () => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+    };
+    const onAbort = () => {
+      stop();
+      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    worker.onerror = (event) => {
+      stop();
+      reject(new Error(event.message || "The bone-level worker failed."));
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.id !== id) return;
+      if (data.type === "progress") {
+        onProgress?.(data.value, data.message);
+        return;
+      }
+      stop();
+      if (data.type === "error") reject(new Error(data.message));
+      else resolve(data.result);
+    };
+    worker.postMessage({
+      id,
+      landmarks: payload.landmarks,
+      calibration: payload.calibration,
+      settings: payload.settings,
+      imageWidth: payload.imageWidth,
+      imageHeight: payload.imageHeight,
+    });
+  });
+}
+
+function renderAnnotatedPngBytes() {
+  exportingAnnotated = true;
+  let annotatedCanvas = null;
+  try {
+    annotatedCanvas = viewer.exportAnnotatedCanvas();
+  } finally {
+    exportingAnnotated = false;
+  }
+  if (!annotatedCanvas) {
+    throw new Error("Unable to export annotated radiograph image.");
+  }
+  const ctx = annotatedCanvas.getContext("2d");
+  const imgData = ctx.getImageData(0, 0, annotatedCanvas.width, annotatedCanvas.height);
+  return encodeRgbaToPng(imgData.data, annotatedCanvas.width, annotatedCanvas.height);
+}
+
+async function measureBoneLevel(signal, rawSettings = formValues()) {
+  if (!input) throw new Error("Load a dental radiograph before measuring bone level.");
+  const settings = readSettings(rawSettings);
+  if (settings.landmarksOverride) {
+    landmarks = { ...landmarks, ...settings.landmarksOverride };
+    updateLandmarkSummary();
+    viewer.render();
+  }
+  const operation = beginOperation(`Measuring ${input.file.name}…`, signal);
+  running = operation.controller;
+  updateControls();
+  progress.setCancellable(true);
+  const current = operation.controller.signal;
+  clearRun(false);
+  try {
+    const started = performance.now();
+    const analysis = await runInWorker(
+      {
+        landmarks,
+        calibration: baseCalibration,
+        settings,
+        imageWidth: input.width,
+        imageHeight: input.height,
+      },
+      {
+        signal: current,
+        onProgress: (value, message) => {
+          progress.setProgress(value * 0.85, message);
+          log.log(message, "info", "technical");
+        },
+      },
+    );
+    current.throwIfAborted();
+
+    run = { analysis, record: null, files: null };
+    const annotatedPngBytes = renderAnnotatedPngBytes();
+    const { record, files } = buildOutputFiles(
+      analysis,
+      {
+        name: input.file.name,
+        size: input.file.size,
+        format: input.meta.format,
+      },
+      annotatedPngBytes,
+    );
+    run = { analysis, record, files };
+
+    renderBoneLevelReport($("report"), analysis, input.file.name);
+    results.render(run.files);
+    $("outputSection").open = true;
+    setView("radiograph");
+
+    const seconds = (performance.now() - started) / 1000;
+    const m = analysis.sites.mesial;
+    const d = analysis.sites.distal;
+    const mPart = m ? `M ${m.scheiPercent.toFixed(1)}%` : "M —";
+    const dPart = d ? `D ${d.scheiPercent.toFixed(1)}%` : "D —";
+    const done = `Measurement complete · Tooth ${analysis.tooth.active} · ${mPart} · ${dPart}`;
+    log.log(
+      `${done} (${analysis.summary.rblBand.band}, ${isCalibrated(analysis.calibration) ? `${analysis.calibration.pixelsPerMm.toFixed(2)} px/mm` : "uncalibrated"})`,
+      "info",
+      "analysis",
+    );
+    log.log(`Completed bone-level worker analysis in ${seconds.toFixed(2)} s`, "info", "technical");
+    progress.end(done);
+    status(done);
+
+    return {
+      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
+      provenance: run.record,
+    };
+  } catch (error) {
+    run = null;
+    results.render();
+    $("outputSection").open = false;
+    progress.reset(input ? "Ready" : "Drag and drop files");
+    throw error;
+  } finally {
+    running = null;
+    finishOperation(operation);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// User events, examples, and automation
+
 function importFiles(files) {
   exampleControl.cancel();
-  return loadFiles(files).catch(error => status(
-    error.name === "AbortError" ? "Loading cancelled" : error.message,
-    error.name !== "AbortError",
-  ));
+  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
 }
+
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   loading?.abort();
+  running?.abort();
 };
+
 $("imageInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files);
   event.target.value = "";
   if (files.length) void importFiles(Promise.resolve(files));
 });
-bindFileDrop($("dropZone"), importFiles);
+
+$("notation").addEventListener("change", () => {
+  const currentFdi = Number($("toothFdi").value || DEFAULTS.toothFdi);
+  populateToothSelect($("notation").value, currentFdi);
+  updateLandmarkSummary();
+});
+
+$("toothFdi").addEventListener("change", () => {
+  updateLandmarkSummary();
+});
+
+$("activeLandmark").addEventListener("change", () => {
+  activeLandmarkId = $("activeLandmark").value;
+  viewer.render();
+});
+
+$("pixelsPerMm").addEventListener("input", () => {
+  updateLandmarkSummary();
+  viewer.render();
+});
+
+$("resetLandmarksBtn").addEventListener("click", () => {
+  resetLandmarksForCurrentInput();
+  status("Markers reset");
+});
+
+$("clearDefectsBtn").addEventListener("click", () => {
+  const next = { ...landmarks };
+  delete next.M_DEFECT;
+  delete next.D_DEFECT;
+  landmarks = next;
+  if (run) clearRun(false);
+  updateLandmarkSummary();
+  viewer.render();
+  status("Optional defect markers cleared");
+});
+
+$("invertDisplay").addEventListener("change", () => {
+  viewer.setWindowLevel({ inverted: $("invertDisplay").checked });
+});
+
+$("resetViewBtn").addEventListener("click", () => {
+  viewer.resetView();
+});
+
 const exampleControl = createExampleSelector({
   examples,
-  onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
+  onStatus: (message, error) => status(message, error, "technical"),
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
+      },
+      signal,
+      { message: `Loading ${example.label}…`, restoreOnError: true },
+    );
     assertCurrent();
   },
 });
 $("exampleControl").append(exampleControl);
 
-function copyInput(signal) {
-  signal?.throwIfAborted();
-  if (!source || loading) throw new Error("Load an image before copying it.");
-  // Replace this explicit pass-through demonstration with the app's method.
-  results.render({ output: { description: "Unchanged input copy", file: source } });
-  $("outputSection").open = true;
-  progress.end("Input copy ready");
-  status("Input copy ready · no scientific processing applied");
-  return {
-    artifacts: [{ role: "output", file: source }],
-    provenance: { method: "unchanged-input-copy", scientificProcessing: false },
-  };
-}
 $("runButton").addEventListener("click", () => {
-  if (source && !loading) copyInput();
+  void measureBoneLevel(undefined, formValues()).catch(reportError);
 });
+
 registerAppAutomation({
   app: APP.id,
   operations: {
-    "copy-input": async ({ inputs, signal }) => {
+    measure: async ({ inputs, parameters, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal);
-      return copyInput(signal);
+      const definedParams = Object.fromEntries(
+        Object.entries(parameters ?? {}).filter(([, value]) => value !== undefined),
+      );
+      const merged = readSettings({ ...formValues(), ...definedParams });
+      applyFormSettings(merged);
+      return measureBoneLevel(signal, merged);
     },
   },
 });
+
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
+  viewer.destroy();
   loading?.abort();
+  running?.abort();
 });
 
-export default Object.freeze({ workspace, toolbar, log, info, results });
+updateControls();
+
+export default Object.freeze({ workspace, toolbar, log, info, results, viewer });

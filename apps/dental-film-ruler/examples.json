@@ -1,14 +1,16 @@
 [
   {
-    "id": "t1",
-    "label": "T1-weighted head MRI",
-    "description": "A T1-weighted head MRI for the scaffold’s pass-through demonstration.",
-    "expectedResult": "Prepare and download an unchanged copy; replace this demonstration with the app’s scientific method.",
+    "id": "synthetic-calibration-film",
+    "label": "Synthetic calibrated dental film phantom (10 mm sphere, 30-40-50 mm triangle)",
+    "description": "Synthetic 512×512 dental radiograph phantom (5.0 px/mm) with a 10.0 mm radiopaque calibration ball bearing (50 px diameter) and a 3-4-5 right-triangle fiducial set (30, 40, 50 mm; 90°). Synthetic demonstration only; does not establish clinical accuracy.",
+    "expectedResult": "Pre-places REF_1/REF_2 across the 10 mm sphere (5.0 px/mm) and P1–P3 on the triangle fiducials to measure 30.0, 40.0, and 50.0 mm with a 90.0° right angle, then exports metrics CSV, annotated PNG, and provenance JSON.",
     "files": [
       {
         "role": "image",
-        "name": "T1_head.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz"
+        "name": "synthetic-calibration-film.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-calibration-film.png",
+        "sha256": "91dee92dd0ed7d515ade4c596bdeceeee1a1fba5a67c53a1de92ecd25ad0d498",
+        "bytes": 205557
       }
     ]
   }

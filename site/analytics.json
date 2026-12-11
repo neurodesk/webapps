@@ -44,6 +44,13 @@
         "pageViews": 0
       },
       "countries": []
+    },
+    "dental": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
     }
   },
   "apps": [
@@ -265,8 +272,8 @@
     },
     {
       "id": "lcmodel",
-      "path": "lcmodel",
-      "title": "LCModel",
+      "path": "mr-spectroscopy",
+      "title": "MR-spectroscopy",
       "users": 0,
       "pageViews": 0,
       "countries": []
@@ -592,6 +599,14 @@
       "countries": []
     },
     {
+      "id": "brainchomp",
+      "path": "brainchomp",
+      "title": "Brainchomp",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
       "id": "dermoscope",
       "path": "dermoscope",
       "title": "Dermoscope ABCD",
@@ -627,6 +642,166 @@
       "id": "dermvit",
       "path": "dermvit",
       "title": "DermViT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "vesselcharter",
+      "path": "vesselcharter",
+      "title": "VesselCharter",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "laynii",
+      "path": "laynii",
+      "title": "LayNii",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "aurora",
+      "path": "aurora",
+      "title": "AURORA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "openads",
+      "path": "openads",
+      "title": "OpenADS",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "instanseg",
+      "path": "instanseg",
+      "title": "InstanSeg",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "blastct",
+      "path": "blastct",
+      "title": "BLAST-CT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "brkraw",
+      "path": "brkraw",
+      "title": "BrkRaw",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "simcortex",
+      "path": "simcortex",
+      "title": "SimCortex",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "petpvc",
+      "path": "petpvc",
+      "title": "PETPVC",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "aria-report",
+      "path": "aria-report",
+      "title": "ARIA Report",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "hippunfold",
+      "path": "hippunfold",
+      "title": "HippUnfold",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "limbstack",
+      "path": "limbstack",
+      "title": "LimbStack MRI",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "phantomkit",
+      "path": "phantomkit",
+      "title": "PhantomKit",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tractstudio",
+      "path": "tractstudio",
+      "title": "TractStudio",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-tracer",
+      "path": "ceph-tracer",
+      "title": "Ceph Tracer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "mandible-indices",
+      "path": "mandible-indices",
+      "title": "Mandible Indices",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "bone-level",
+      "path": "bone-level",
+      "title": "Bone Level",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "canal-curvature",
+      "path": "canal-curvature",
+      "title": "Canal Curvature",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "bitewing-overlap",
+      "path": "bitewing-overlap",
+      "title": "Bitewing Contact Overlap",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-film-ruler",
+      "path": "dental-film-ruler",
+      "title": "Dental Film Ruler",
       "users": 0,
       "pageViews": 0,
       "countries": []
