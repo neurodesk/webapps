@@ -187,6 +187,7 @@ export function createTissuePanel(hooks) {
     hooks.log.log(`T1 loaded: ${$("t1Info").textContent}; ${t1HeaderFacts(header)}`);
     refresh();
     hooks.onChange();
+    hooks.onAnatomyChange?.();
     hooks.onViewRequested();
     await show();
   }
@@ -320,6 +321,7 @@ export function createTissuePanel(hooks) {
     mapSelect.value = "gm";
     refresh();
     hooks.onChange();
+    hooks.onAnatomyChange?.();
     hooks.onViewRequested();
     await show();
     return f;
@@ -519,11 +521,27 @@ export function createTissuePanel(hooks) {
       $("t1Input").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], restoreWithUndo: true } }));
     }
     refresh();
+    hooks.onAnatomyChange?.();
+  }
+
+  function getAnatomy() {
+    if (!t1) return null;
+    if (!t1._decodedData) {
+      try { t1._decodedData = readNiftiImageData(t1.buffer).data; } catch { return null; }
+    }
+    return { name: t1.name, buffer: t1.buffer, dims: t1.dims, affine: t1.affine, data: t1._decodedData };
+  }
+
+  function getTissueMasks() {
+    if (!t1 || !maps) return null;
+    return { dims: t1.dims, affine: t1.affine, gm: maps.gm, wm: maps.wm, csf: maps.csf };
   }
 
   return {
     outputControls,
     viewControls,
+    getAnatomy,
+    getTissueMasks,
     setDataset,
     reset,
     loadT1,
