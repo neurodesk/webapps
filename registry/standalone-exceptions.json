@@ -26,5 +26,11 @@
   "hippunfold": "browser-local HippUnfold v2.4.1 unfolding workspace with full offline desktop bundle (all 15 ONNX folds, CITI168/UPenn templates, and multihist7sgi atlas); upstream BIDS batch processing runs via khanlab/hippunfold:v2.4.1 and packages/hippunfold/test/reference/parity.test.js validates the browser ONNX/WASM/Rust pipeline against upstream v2.4.1; no separate portable CLI archive is packaged",
   "phantomkit": "browser-native MRI and PET phantom QA workspace (ANTs 2.6.2 WASM rigid registration, vial atlas overlay verification, and Pyodide SciPy relaxometry and calibration); command-line and full MRtrix3/FSL DWI batch processing is provided upstream by Australian-Imaging-Service/phantomkit (pip/Docker)",
   "limbstack": "multi-engine interactive browser pipeline (PyHySCO, Shoreline, Greedy, MuscleMap ONNX); core library is exposed via @neurodesk/limbstack",
-  "tractstudio": "interactive browser-native tractography visualization, manual streamline editing (picking, spherical brush, screen-space lasso, ROI dissection), geometric QC, and along-tract quantification workspace; batch tractogram conversion and filtering are handled upstream by MRtrix3, DIPY, and Scilpy"
+  "tractstudio": "interactive browser-native tractography visualization, manual streamline editing (picking, spherical brush, screen-space lasso, ROI dissection), geometric QC, and along-tract quantification workspace; batch tractogram conversion and filtering are handled upstream by MRtrix3, DIPY, and Scilpy",
+  "ceph-tracer": "template pass-through demonstration; implement and package the scientific method before providing a command line",
+  "mandible-indices": "template pass-through demonstration; implement and package the scientific method before providing a command line",
+  "bone-level": "template pass-through demonstration; implement and package the scientific method before providing a command line",
+  "canal-curvature": "template pass-through demonstration; implement and package the scientific method before providing a command line",
+  "bitewing-overlap": "template pass-through demonstration; implement and package the scientific method before providing a command line",
+  "dental-film-ruler": "template pass-through demonstration; implement and package the scientific method before providing a command line"
 }

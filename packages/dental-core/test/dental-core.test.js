@@ -1,0 +1,265 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  describeTooth,
+  formatTooth,
+  isPrimaryFdi,
+  isValidFdi,
+  listPermanentFdi,
+  listPrimaryFdi,
+  parseTooth,
+} from '../src/notation.js';
+import {
+  calibrationFromDicomMeta,
+  calibrationFromPixelsPerMm,
+  calibrationFromRuler,
+  formatLength,
+  isCalibrated,
+  mmToPx,
+  pxToMm,
+  uncalibrated,
+} from '../src/calibration.js';
+import {
+  acuteLineAngleDeg,
+  angle3PointsDeg,
+  asymmetryIndexPercent,
+  circumcircle3Points,
+  dist2d,
+  fitCircleLeastSquares,
+  intervalOverlap,
+  lineIntersection,
+  polylineLength,
+  projectPointOnLine,
+  sampleCatmullRom,
+} from '../src/geometry2d.js';
+import { evaluateMeasureSet } from '../src/analysis.js';
+import {
+  decodeRadiographBytes,
+  encodeGrayToPng,
+  parseSimpleDicom,
+  sampleLineProfile,
+} from '../src/raster.js';
+import { baseStem, buildCsv, buildMetricsCsv, buildProvenanceReport } from '../src/report.js';
+import { generateWave1Phantoms } from '../src/phantoms.js';
+
+function buildMinimalDicom({ rows = 4, cols = 4, photometric = 'MONOCHROME2', pixels = null, pixelSpacing = '0.2\\0.2' } = {}) {
+  const chunks = [];
+  const pushBytes = (arr) => chunks.push(new Uint8Array(arr));
+  const pushTag = (group, elem, vr, dataBytes) => {
+    const pad = dataBytes.length % 2 === 1 ? 1 : 0;
+    const len = dataBytes.length + pad;
+    const isLong = ['OB', 'OW', 'UN', 'SQ'].includes(vr);
+    const header = new ArrayBuffer(isLong ? 12 : 8);
+    const view = new DataView(header);
+    view.setUint16(0, group, true);
+    view.setUint16(2, elem, true);
+    const hb = new Uint8Array(header);
+    hb[4] = vr.charCodeAt(0);
+    hb[5] = vr.charCodeAt(1);
+    if (isLong) {
+      view.setUint16(6, 0, true);
+      view.setUint32(8, len, true);
+    } else {
+      view.setUint16(6, len, true);
+    }
+    pushBytes(hb);
+    pushBytes(dataBytes);
+    if (pad) pushBytes([vr === 'OB' || vr === 'OW' ? 0 : 0x20]);
+  };
+  const ascii = (str) => Uint8Array.from([...str].map((c) => c.charCodeAt(0)));
+  const u16 = (v) => {
+    const b = new ArrayBuffer(2);
+    new DataView(b).setUint16(0, v, true);
+    return new Uint8Array(b);
+  };
+
+  const preamble = new Uint8Array(132);
+  preamble[128] = 0x44;
+  preamble[129] = 0x49;
+  preamble[130] = 0x43;
+  preamble[131] = 0x4d;
+  pushBytes(preamble);
+
+  pushTag(0x0002, 0x0010, 'UI', ascii('1.2.840.10008.1.2.1'));
+  pushTag(0x0008, 0x0060, 'CS', ascii('IO'));
+  pushTag(0x0028, 0x0002, 'US', u16(1));
+  pushTag(0x0028, 0x0004, 'CS', ascii(photometric));
+  pushTag(0x0028, 0x0010, 'US', u16(rows));
+  pushTag(0x0028, 0x0011, 'US', u16(cols));
+  if (pixelSpacing) pushTag(0x0028, 0x0030, 'DS', ascii(pixelSpacing));
+  pushTag(0x0028, 0x0100, 'US', u16(8));
+  pushTag(0x0028, 0x0101, 'US', u16(8));
+  pushTag(0x0028, 0x0103, 'US', u16(0));
+
+  const px = pixels || Uint8Array.from({ length: rows * cols }, (_, i) => i * 10);
+  pushTag(0x7fe0, 0x0010, 'OB', px);
+
+  const total = chunks.reduce((s, c) => s + c.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
+test('dental notation round-trips FDI, Universal, and Palmer cleanly', () => {
+  assert.equal(listPermanentFdi().length, 32);
+  assert.equal(listPrimaryFdi().length, 20);
+  assert.equal(formatTooth(11, 'universal'), '8');
+  assert.equal(formatTooth(36, 'universal'), '19');
+  assert.equal(formatTooth(46, 'palmer'), 'LR6');
+  assert.equal(formatTooth(55, 'universal'), 'A');
+  assert.equal(formatTooth(85, 'palmer'), 'LRE');
+  assert.equal(parseTooth('8', 'universal'), 11);
+  assert.equal(parseTooth('19', 'universal'), 36);
+  assert.equal(parseTooth('LR6', 'palmer'), 46);
+  assert.equal(parseTooth('A', 'universal'), 55);
+  assert.equal(isValidFdi(19), false);
+  assert.equal(isPrimaryFdi(61), true);
+  assert.equal(describeTooth(36).side, 'left');
+  assert.equal(describeTooth(36).arch, 'lower');
+  assert.throws(() => parseTooth('11'), /Explicit notation/);
+});
+
+test('calibration refuses millimetres when uncalibrated and converts accurately when calibrated', () => {
+  const none = uncalibrated();
+  assert.equal(isCalibrated(none), false);
+  assert.equal(pxToMm(100, none), null);
+  assert.equal(formatLength(100, none), '100.0 px');
+
+  const ruler = calibrationFromRuler({ x: 0, y: 0 }, { x: 100, y: 0 }, 20);
+  assert.equal(isCalibrated(ruler), true);
+  assert.equal(ruler.pixelsPerMm, 5);
+  assert.equal(pxToMm(50, ruler), 10);
+  assert.equal(mmToPx(12, ruler), 60);
+  assert.equal(formatLength(50, ruler, 1), '10.0 mm');
+
+  assert.throws(() => calibrationFromRuler({ x: 5, y: 5 }, { x: 5, y: 5 }, 10), /distinct/);
+  assert.equal(isCalibrated(calibrationFromPixelsPerMm(0)), false);
+
+  const dicomImager = calibrationFromDicomMeta({
+    imagerPixelSpacing: [0.1, 0.1],
+    magnificationFactor: 1.1,
+  });
+  assert.equal(dicomImager.kind, 'dicom-imager-spacing');
+  assert.ok(Math.abs(dicomImager.pixelsPerMm - 11) < 1e-6);
+});
+
+test('geometry2d matches analytic 3-4-5 triangle, circle fit, overlaps, and asymmetry', () => {
+  const A = { x: 0, y: 0 };
+  const B = { x: 30, y: 0 };
+  const C = { x: 30, y: 40 };
+  assert.equal(dist2d(A, C), 50);
+  assert.ok(Math.abs(angle3PointsDeg(A, B, C) - 90) < 1e-9);
+  assert.ok(Math.abs(acuteLineAngleDeg(A, B, B, C) - 90) < 1e-9);
+
+  const proj = projectPointOnLine({ x: 15, y: 12 }, A, B);
+  assert.equal(proj.t, 0.5);
+  assert.equal(proj.distance, 12);
+
+  const inter = lineIntersection({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 });
+  assert.deepEqual(inter, { x: 5, y: 5 });
+
+  // Circle of radius 80 centered at (300, 260)
+  const pts = [0, 0.3, 0.6, 0.9, 1.2].map((a) => ({
+    x: 300 + 80 * Math.cos(a),
+    y: 260 + 80 * Math.sin(a),
+  }));
+  const fitted = fitCircleLeastSquares(pts);
+  assert.ok(Math.abs(fitted.cx - 300) < 1e-6);
+  assert.ok(Math.abs(fitted.cy - 260) < 1e-6);
+  assert.ok(Math.abs(fitted.radius - 80) < 1e-6);
+
+  const cc = circumcircle3Points(pts[0], pts[2], pts[4]);
+  assert.ok(Math.abs(cc.radius - 80) < 1e-6);
+
+  const spline = sampleCatmullRom([A, B, C], 10);
+  assert.ok(polylineLength(spline) >= 70);
+
+  const disjoint = intervalOverlap(0, 10, 14, 24);
+  assert.equal(disjoint.overlap, 0);
+  assert.equal(disjoint.gap, 4);
+  const overlapping = intervalOverlap(0, 20, 15, 35);
+  assert.equal(overlapping.overlap, 5);
+  assert.equal(overlapping.normalizedByMin, 0.25);
+
+  assert.equal(asymmetryIndexPercent(40, 40), 0);
+  assert.ok(Math.abs(asymmetryIndexPercent(38, 42) - -5) < 1e-9);
+});
+
+test('analysis evaluates calibrated measures and z-scores', () => {
+  const cal = calibrationFromPixelsPerMm(2);
+  const landmarks = {
+    S: { x: 0, y: 0 },
+    N: { x: 100, y: 0 },
+    A: { x: 100, y: 100 },
+  };
+  const res = evaluateMeasureSet(
+    [
+      { id: 'SNA', label: 'SNA', kind: 'angle3', points: ['S', 'N', 'A'], norm: 82, sd: 2 },
+      { id: 'SN', label: 'S-N', kind: 'distance', points: ['S', 'N'], norm: 70, sd: 5, requiresCalibrationForNorm: true },
+    ],
+    landmarks,
+    cal,
+  );
+  assert.ok(Math.abs(res[0].value - 90) < 1e-6);
+  assert.equal(res[0].zScore, 4);
+  assert.equal(res[1].value, 50);
+  assert.equal(res[1].unit, 'mm');
+});
+
+test('raster decodes PNG and uncompressed DICOM (including MONOCHROME1 inversion)', async () => {
+  const gray = Float32Array.from({ length: 64 }, (_, i) => i * 4);
+  const png = encodeGrayToPng(gray, 8, 8, 0, 255);
+  const dec = await decodeRadiographBytes(png, 'test.png');
+  assert.equal(dec.width, 8);
+  assert.equal(dec.height, 8);
+  assert.equal(dec.calibration.kind, 'none');
+
+  const dcm2 = buildMinimalDicom({ photometric: 'MONOCHROME2', pixels: Uint8Array.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]) });
+  const parsed2 = parseSimpleDicom(dcm2);
+  assert.equal(parsed2.gray[0], 10);
+  assert.equal(parsed2.gray[15], 160);
+  assert.equal(parsed2.calibration.kind, 'dicom-pixel-spacing');
+  assert.equal(parsed2.calibration.pixelsPerMm, 5);
+
+  const dcm1 = buildMinimalDicom({ photometric: 'MONOCHROME1', pixels: Uint8Array.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]) });
+  const parsed1 = parseSimpleDicom(dcm1);
+  assert.equal(parsed1.meta.invertedFromMonochrome1, true);
+  assert.equal(parsed1.gray[0], 160);
+  assert.equal(parsed1.gray[15], 10);
+
+  const prof = sampleLineProfile(parsed2.gray, 4, 4, { x: 0, y: 0 }, { x: 1, y: 0 }, 0, 3, 1);
+  assert.equal(prof.length, 4);
+  assert.equal(prof[3].value, 40);
+});
+
+test('report escapes CSV cells and structures provenance', () => {
+  const csv = buildCsv(['name', 'note'], [['a,b', 'quoted "text"']]);
+  assert.equal(csv, 'name,note\n"a,b","quoted ""text"""\n');
+  const mCsv = buildMetricsCsv([{ id: 'SNA', label: 'SNA', value: 82.1234, unit: 'deg', norm: 82, sd: 2, zScore: 0.06, status: 'within-1sd' }]);
+  assert.match(mCsv, /SNA,SNA,,82\.123,deg,,82,2,0\.06,within-1sd,/);
+  const prov = buildProvenanceReport({ app: 'ceph-tracer', version: '0.1.20261211', imageWidth: 512, imageHeight: 512 });
+  assert.equal(prov.schema, 'neurodesk-dental-report-v1');
+  assert.equal(baseStem('/tmp/my scan.nii.gz'), 'my_scan');
+});
+
+test('Wave 1 synthetic phantoms decode cleanly and preserve analytic ground truth', async () => {
+  const phantoms = generateWave1Phantoms();
+  assert.equal(phantoms.length, 6);
+  for (const ph of phantoms) {
+    const img = await decodeRadiographBytes(ph.png, ph.name);
+    assert.equal(img.width, ph.width);
+    assert.equal(img.height, ph.height);
+    assert.ok(img.max > img.min + 50, `${ph.name} should have strong radiographic contrast`);
+  }
+  const canal = phantoms.find((p) => p.name.includes('curved-canal'));
+  const { orifice, curveStart, midCurve, apex } = canal.truth.points;
+  const schneider = angle3PointsDeg(orifice, curveStart, apex);
+  assert.ok(Math.abs(180 - schneider - 30.0) < 1e-6);
+  const circle = circumcircle3Points(curveStart, midCurve, apex);
+  assert.ok(Math.abs(circle.radius / canal.truth.pixelsPerMm - 8.0) < 1e-6);
+});
