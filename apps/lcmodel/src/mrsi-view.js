@@ -1199,7 +1199,13 @@ export function createMrsiViewer(host, {
       }
       onStatus(`Spectral map ready: ${res.descrip}`);
     } catch (err) {
-      if (err.name !== "AbortError" && myStudy === studyToken) onStatus(`Spectral map failed: ${err.message}`, true);
+      if (err.name !== "AbortError" && myStudy === studyToken) {
+        if (bandAbort === ctrl) {
+          populateMapChoices();
+          drawMap();
+        }
+        onStatus(`Spectral map failed: ${err.message}`, true);
+      }
     }
   }
 
