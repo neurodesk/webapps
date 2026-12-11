@@ -454,6 +454,23 @@ pub fn predict_timecourse(rfp: &[f64], apertures: &Apertures) -> Vec<f64> {
     prf::predict_timecourse(rfp, &apertures.inner)
 }
 
+/// Evaluates `source(params, xy)` and returns the unconvolved predicted time course
+/// (applying divisive normalisation when `divisive_normalisation` is true, where the last
+/// two entries of `params` are `(Delta, NormConst)`). Returns `undefined` in JS if divisive
+/// normalisation hits a domain guard (`NormConst <= 0`, non-finite constants, or `N + NormConst <= 0`).
+#[wasm_bindgen(js_name = predictResponse)]
+pub fn predict_response(
+    source: &str,
+    params: &[f64],
+    xy: &[f64],
+    apertures: &Apertures,
+    divisive_normalisation: bool,
+) -> Result<Option<Vec<f64>>> {
+    let function = AnonymousFunction::parse(source).map_err(fail)?;
+    let xy = xy_value(xy)?;
+    prf::predict_response(&function, &apertures.inner, &xy, params, params.len(), divisive_normalisation).map_err(fail)
+}
+
 #[wasm_bindgen]
 pub fn pearson(x: &[f64], y: &[f64]) -> f64 {
     prf::pearson(x, y)
@@ -472,6 +489,7 @@ pub fn errfun(
     observed: &[f64],
     downsampling: usize,
     css_nonlinearity: bool,
+    divisive_normalisation: Option<bool>,
 ) -> Result<f64> {
     let function = AnonymousFunction::parse(source).map_err(fail)?;
     let hrf = match (kernel, fit_tr) {
@@ -482,8 +500,23 @@ pub fn errfun(
     if downsampling == 0 {
         return Err(shape("downsampling must be a positive integer".into()));
     }
+    let nonlinearity = prf::Nonlinearity::from_flags(css_nonlinearity, divisive_normalisation.unwrap_or(false)).map_err(fail)?;
     let xy = points(xy)?;
-    prf::errfun(&function, &apertures.inner, &xy, &hrf, params, observed, downsampling, css_nonlinearity).map_err(fail)
+    prf::errfun_with_nonlinearity(
+        &function,
+        &apertures.inner,
+        &xy,
+        &hrf,
+        params,
+        observed,
+        downsampling,
+        nonlinearity,
+        Precision::Double,
+        samsrf_core::css::Convention::Nonnegative,
+        samsrf_core::arithmetic::ArithmeticReference::Current,
+    )
+    .map(|value| value.re)
+    .map_err(fail)
 }
 
 // HRF

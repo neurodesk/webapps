@@ -96,6 +96,7 @@ pub struct PrfModel {
     pub coarse_fit_percentile: f64,
     pub aperture_mean_response: bool,
     pub compressive_nonlinearity: bool,
+    pub divisive_normalisation: bool,
     pub fine_fit: FineFit,
 }
 
@@ -451,6 +452,7 @@ impl Fields {
         let coarse_fit_percentile = self.number_or("Coarse_Fit_Percentile", 100.0)?;
         let aperture_mean_response = self.flag_or("Aperture_Mean_Response", false)?;
         let compressive_nonlinearity = self.flag_or("Compressive_Nonlinearity", false)?;
+        let divisive_normalisation = self.flag_or("Divisive_Normalisation", false)?;
         let arithmetic_reference = self.arithmetic_reference()?;
         let css_convention = match self.string_or("Css_Convention", "nonnegative")?.as_str() {
             "nonnegative" => crate::css::Convention::Nonnegative,
@@ -469,6 +471,24 @@ impl Fields {
         }
         if param_names.len() != only_positive.len() {
             return Err(Error::Model("Mismatch between number of parameter names & only-positive flags!".into()));
+        }
+        if divisive_normalisation {
+            if compressive_nonlinearity {
+                return Err(Error::Model("`Divisive_Normalisation` cannot be combined with `Compressive_Nonlinearity`.".into()));
+            }
+            if aperture_mean_response {
+                return Err(Error::Model("`Divisive_Normalisation` cannot be combined with `Aperture_Mean_Response`.".into()));
+            }
+            if param_names.len() < 3 {
+                return Err(Error::Model("`Divisive_Normalisation` requires at least 3 parameters (spatial parameters followed by Delta and NormConst).".into()));
+            }
+            let n = param_names.len();
+            if scaled_param[n - 2] != 0.0 || scaled_param[n - 1] != 0.0 {
+                return Err(Error::Model("The last two parameters of a `Divisive_Normalisation` model must not be scaled (`Scaled_Param` = 0).".into()));
+            }
+            if only_positive[n - 1] != 1 {
+                return Err(Error::Model("The last parameter of a `Divisive_Normalisation` model (`NormConst`) must have `Only_Positive` = 1.".into()));
+            }
         }
         let fine_fit = self.fine_fit()?;
         match &fine_fit {
@@ -538,6 +558,7 @@ impl Fields {
             coarse_fit_percentile,
             aperture_mean_response,
             compressive_nonlinearity,
+            divisive_normalisation,
             fine_fit,
         })
     }
@@ -788,6 +809,7 @@ mod tests {
             coarse_fit_percentile: 100.0,
             aperture_mean_response: false,
             compressive_nonlinearity: false,
+            divisive_normalisation: false,
             fine_fit: FineFit::NelderMead { tolerance: None },
         };
         assert_eq!(model, expected);
@@ -1155,5 +1177,64 @@ mod tests {
         }
         let old = revcor_prf(&with(base, "Hrf", serde_json::json!("HRF_sub01"))).unwrap();
         assert_eq!(old.hrf, HrfSpec::OldSchoolFile("HRF_sub01".to_string()));
+    }
+
+    #[test]
+    fn divisive_normalisation_model_parses_and_enforces_invariants() {
+        let base = serde_json::json!({
+            "Name": "pRF_DivNorm",
+            "Prf_Function": "@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)",
+            "Divisive_Normalisation": true,
+            "Param_Names": ["x0", "y0", "Centre", "Surround", "Delta", "NormConst"],
+            "Scaled_Param": [1, 1, 1, 1, 0, 0],
+            "Only_Positive": [0, 0, 1, 1, 0, 1],
+            "Scaling_Factor": 9.5,
+            "TR": 1,
+            "Hrf": 0,
+            "Aperture_File": "aps_Bars",
+            "Polar_Search_Space": true,
+            "Param1": [0, 90],
+            "Param2": [1.0, 3.0],
+            "Param3": [1.0],
+            "Param4": [3.0],
+            "Param5": [0.0, 0.5],
+            "Param6": [10.0, 100.0]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+
+        let parsed = prf(&Value::Object(base.clone()).to_string()).unwrap();
+        assert!(parsed.divisive_normalisation);
+        assert!(!parsed.compressive_nonlinearity);
+        assert!(!parsed.aperture_mean_response);
+
+        // 1. Refuses combining with Compressive_Nonlinearity
+        let err = model_error(&with(base.clone(), "Compressive_Nonlinearity", serde_json::json!(true)), AnalysisKind::Prf);
+        assert!(err.contains("Compressive_Nonlinearity"), "{err}");
+
+        // 2. Refuses combining with Aperture_Mean_Response
+        let err = model_error(&with(base.clone(), "Aperture_Mean_Response", serde_json::json!(true)), AnalysisKind::Prf);
+        assert!(err.contains("Aperture_Mean_Response"), "{err}");
+
+        // 3. Refuses fewer than 3 parameters
+        let mut too_few = base.clone();
+        too_few.insert("Param_Names".into(), serde_json::json!(["Delta", "NormConst"]));
+        too_few.insert("Scaled_Param".into(), serde_json::json!([0, 0]));
+        too_few.insert("Only_Positive".into(), serde_json::json!([0, 1]));
+        let err = model_error(&Value::Object(too_few).to_string(), AnalysisKind::Prf);
+        assert!(err.contains("at least 3 parameters"), "{err}");
+
+        // 4. Refuses scaled Delta or scaled NormConst
+        for scaled in [[1, 1, 1, 1, 1, 0], [1, 1, 1, 1, 0, 1]] {
+            let err = model_error(&with(base.clone(), "Scaled_Param", serde_json::json!(scaled)), AnalysisKind::Prf);
+            assert!(err.contains("Scaled_Param"), "{err}");
+        }
+
+        // 5. Refuses NormConst Only_Positive != 1 (0 or -1)
+        for pos in [[0, 0, 1, 1, 0, 0], [0, 0, 1, 1, 0, -1]] {
+            let err = model_error(&with(base.clone(), "Only_Positive", serde_json::json!(pos)), AnalysisKind::Prf);
+            assert!(err.contains("Only_Positive"), "{err}");
+        }
     }
 }

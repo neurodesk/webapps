@@ -109,6 +109,7 @@
             "oriented",
             "radial",
             "sumnorm",
+            "divnorm",
             "tuning-circular",
             "tuning-horizontal",
             "tuning-vertical"
@@ -271,6 +272,7 @@
             "oriented",
             "radial",
             "sumnorm",
+            "divnorm",
             "tuning-circular",
             "tuning-horizontal",
             "tuning-vertical"

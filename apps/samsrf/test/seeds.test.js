@@ -212,3 +212,59 @@ test("engine pool runs seeded fine fit and vertex-wise HRF and persists lossless
   assert.ok(result.seedFineFit);
   assert.ok(result.vertexHrf);
 });
+
+test("reconcileSeedMapping seeds divisive normalisation from Gaussian and DoG without leaking auto constants", () => {
+  const dn = buildModel("divnorm");
+  const gaussPrior = {
+    label: "lh_pRF_Gaussian",
+    space: "surface",
+    hemisphere: "lh",
+    nvertLh: null,
+    vertices: 2,
+    values: ["R^2", "x0", "y0", "Sigma"],
+    data: new Float64Array(8),
+    maps: new Map([
+      ["R^2", Float64Array.of(0.8, 0.9)],
+      ["x0", Float64Array.of(1, 2)],
+      ["y0", Float64Array.of(-1, 0)],
+      ["Sigma", Float64Array.of(1.5, 2.0)],
+    ]),
+  };
+  const fromGauss = reconcileSeedMapping(dn, gaussPrior, {}, new Map());
+  assert.deepEqual(fromGauss.Centre, { mode: "source", source: "Sigma", scale: 1 });
+  assert.deepEqual(fromGauss.Surround, { mode: "source", source: "Sigma", scale: 2 });
+  assert.deepEqual(fromGauss.Delta, { mode: "constant", value: 0.25 });
+  assert.deepEqual(fromGauss.NormConst, { mode: "constant", value: 100 });
+  assert.deepEqual(seedMappingProblems(dn, gaussPrior, fromGauss), []);
+
+  // Switching from DN to a custom non-DN model with Delta/NormConst must NOT leak automatic constants.
+  const custom = { ...dn, Divisive_Normalisation: false, Name: "Custom" };
+  const switched = reconcileSeedMapping(custom, gaussPrior, fromGauss, new Map());
+  assert.deepEqual(switched.Delta, { mode: "unset" });
+  assert.deepEqual(switched.NormConst, { mode: "unset" });
+
+  // Explicit user override survives a TR edit on DN.
+  const explicit = { ...fromGauss, NormConst: { mode: "constant", value: 50 } };
+  const afterTr = reconcileSeedMapping({ ...dn, TR: 2 }, gaussPrior, explicit, new Map());
+  assert.deepEqual(afterTr.NormConst, { mode: "constant", value: 50 });
+
+  // Seeding DN from a DoG prior starts DoG-equivalent (NormConst = 1000) and keeps Delta.
+  const dogPrior = {
+    ...gaussPrior,
+    label: "lh_pRF_DoG",
+    values: ["R^2", "x0", "y0", "Centre", "Surround", "Delta"],
+    maps: new Map([
+      ["R^2", Float64Array.of(0.85, 0.92)],
+      ["x0", Float64Array.of(1, 2)],
+      ["y0", Float64Array.of(-1, 0)],
+      ["Centre", Float64Array.of(1.2, 1.5)],
+      ["Surround", Float64Array.of(3.0, 3.6)],
+      ["Delta", Float64Array.of(0.4, 0.6)],
+    ]),
+  };
+  const fromDog = reconcileSeedMapping(dn, dogPrior, {}, new Map());
+  assert.deepEqual(fromDog.Centre, { mode: "source", source: "Centre", scale: 1 });
+  assert.deepEqual(fromDog.Surround, { mode: "source", source: "Surround", scale: 1 });
+  assert.deepEqual(fromDog.Delta, { mode: "source", source: "Delta", scale: 1 });
+  assert.deepEqual(fromDog.NormConst, { mode: "constant", value: 1000 });
+});

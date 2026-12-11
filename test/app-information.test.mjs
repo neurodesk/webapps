@@ -63,7 +63,7 @@ const REQUIRED_METHODS = {
   simcortex: ['arxiv.org/abs/2610.07378', '10.1109/TMI.2010.2046908', '10.1016/j.neuroimage.2010.09.025', '10.1098/rstb.2001.0915', '10.1145/37401.37422', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   topofit: ['arxiv.org/abs/2505.14017', 'proceedings.mlr.press/v172/hoopes22a.html', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue', '10.1016/j.neuroimage.2012.11.065', '10.52294/001c.94384', '10.1093/cercor/bhu277', '10.1167/18.13.23', '10.1016/j.neuroimage.2006.01.021'],
   surfannotate: ['10.1016/j.neuroimage.2012.01.021', 'github.com/niivue/niivue'],
-  samsrf: ['10.1016/j.neuroimage.2007.09.034', 'github.com/samsrf/samsrf', '10.1152/jn.00105.2013', 'damtp.cam.ac.uk/user/na/NA_papers/NA2009_06.pdf', '10.1137/0710036', '10.1090/qam/10666', '10.1137/0111030', '10.1016/j.neuroimage.2012.10.037', '10.1002/hbm.26446', 'github.com/niivue/niivue'],
+  samsrf: ['10.1016/j.neuroimage.2007.09.034', 'github.com/samsrf/samsrf', '10.1152/jn.00105.2013', '10.1073/pnas.2108713118', 'damtp.cam.ac.uk/user/na/NA_papers/NA2009_06.pdf', '10.1137/0710036', '10.1090/qam/10666', '10.1137/0111030', '10.1016/j.neuroimage.2012.10.037', '10.1002/hbm.26446', 'github.com/niivue/niivue'],
   zarro: ['10.1038/s41592-021-01326-w', 'zarr.dev', 'dandiarchive.org', '10.1038/s41586-025-09708-2', '10.18112/openneuro.ds007677.v1.0.0', '10.5522/04/24243835.v1'],
   synthseg: ['10.1016/j.media.2023.102789', '10.52294/001c.94384', 'brain-development.org/ixi-dataset', '10.1016/j.neuroimage.2020.117200', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   synthsr: ['10.1016/j.neuroimage.2021.118206', 'github.com/neurolabusc/py_synthsr'],

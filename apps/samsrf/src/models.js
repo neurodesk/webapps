@@ -55,7 +55,7 @@ function round(value) {
   return Number(value.toPrecision(12));
 }
 
-function forward({ name, prf, params, scaled, positive, polar = true, grid, hookeJeeves, hrf = 0, fixedScalingFactor }) {
+function forward({ name, prf, params, scaled, positive, polar = true, grid, hookeJeeves, hrf = 0, fixedScalingFactor, extra = null }) {
   return {
     analysis: "prf",
     hookeJeeves,
@@ -65,6 +65,7 @@ function forward({ name, prf, params, scaled, positive, polar = true, grid, hook
       const model = {
         Name: name,
         Prf_Function: prf,
+        ...(extra ? structuredClone(extra) : {}),
         Param_Names: params,
         Scaled_Param: scaled,
         Only_Positive: positive,
@@ -135,6 +136,23 @@ const PRESET_LIST = [
     positive: [0, 0, 1, 0],
     hrf: "Inf",
     grid: (sf) => [colon(0, 15, 345), powers(-5, 0.5, 1, sf), powers(-5.5, 0.5, 1, sf), colon(-10, 1, 10)],
+  })],
+  ["divnorm", "Divisive normalisation", forward({
+    name: "pRF_DivNorm",
+    prf: "@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)",
+    extra: { Divisive_Normalisation: true },
+    params: ["x0", "y0", "Centre", "Surround", "Delta", "NormConst"],
+    scaled: [1, 1, 1, 1, 0, 0],
+    positive: [0, 0, 1, 1, 0, 1],
+    hookeJeeves: [0.01, 0.01, 0.01, 0.01, 0.02, 10],
+    grid: (sf) => [
+      colon(0, 15, 345),
+      powers(-5, 0.6, 0.4, sf),
+      powers(-4, 1, 0, sf),
+      powers(-2, 1, 1, sf),
+      [0, 0.5],
+      [10, 100, 1000],
+    ],
   })],
   ["tuning-circular", "Circular tuning curve", forward({
     fixedScalingFactor: 1,
@@ -418,6 +436,9 @@ export function applyMatlabFitSettings(model, analysis, { volumetric = false } =
   if (analysis === "prf" && fineFit(next) === "hooke-jeeves" && (hasCss || isFitHrf(next.Hrf))) {
     notes.push("Hooke-Jeeves with CSS/fitted HRF is a web extension");
   }
+  if (analysis === "prf" && isFlagEnabled(next.Divisive_Normalisation)) {
+    notes.push("divisive normalisation has no MATLAB reference");
+  }
   return { model: changed ? next : model, changed, notes, error: null };
 }
 
@@ -459,6 +480,40 @@ export function parseModel(text, analysis) {
     });
     if (Object.hasOwn(model, "Compressive_Nonlinearity") && parseMatlabFlag(model.Compressive_Nonlinearity) === null) {
       throw new Error("Compressive_Nonlinearity must be a boolean or number.");
+    }
+    if (Object.hasOwn(model, "Divisive_Normalisation") && parseMatlabFlag(model.Divisive_Normalisation) === null) {
+      throw new Error("Divisive_Normalisation must be a boolean or number.");
+    }
+    if (Object.hasOwn(model, "Aperture_Mean_Response") && parseMatlabFlag(model.Aperture_Mean_Response) === null) {
+      throw new Error("Aperture_Mean_Response must be a boolean or number.");
+    }
+    if (isFlagEnabled(model.Divisive_Normalisation)) {
+      if (isFlagEnabled(model.Compressive_Nonlinearity)) {
+        throw new Error("Divisive_Normalisation cannot be combined with Compressive_Nonlinearity.");
+      }
+      if (isFlagEnabled(model.Aperture_Mean_Response)) {
+        throw new Error("Divisive_Normalisation cannot be combined with Aperture_Mean_Response.");
+      }
+      const n = model.Param_Names.length;
+      if (n < 3) {
+        throw new Error("Divisive_Normalisation requires at least 3 parameters (spatial parameters followed by Delta and NormConst).");
+      }
+      const rawScaled = Array.isArray(model.Scaled_Param) ? model.Scaled_Param : [model.Scaled_Param];
+      const rawPos = Array.isArray(model.Only_Positive) ? model.Only_Positive : [model.Only_Positive];
+      const scaledVals = rawScaled.map(parseMatlabNumber);
+      const posVals = rawPos.map(parseMatlabNumber);
+      if (scaledVals.length !== n || !scaledVals.every((v) => v !== null)) {
+        throw new Error("Mismatch between number of parameter names & scaled-parameter flags!");
+      }
+      if (posVals.length !== n || !posVals.every((v) => v !== null)) {
+        throw new Error("Mismatch between number of parameter names & only-positive flags!");
+      }
+      if (scaledVals[n - 2] !== 0 || scaledVals[n - 1] !== 0) {
+        throw new Error("The last two parameters of a Divisive_Normalisation model must not be scaled (Scaled_Param = 0).");
+      }
+      if (Math.sign(posVals[n - 1]) !== 1) {
+        throw new Error("The last parameter of a Divisive_Normalisation model (NormConst) must have Only_Positive = 1.");
+      }
     }
     const hasHj = Object.hasOwn(model, "Hooke_Jeeves_Steps");
     const hasNmTol = Object.hasOwn(model, "Nelder_Mead_Tolerance");

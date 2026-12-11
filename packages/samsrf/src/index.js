@@ -166,15 +166,19 @@ export function predictTimecourse(rfp, apertures) {
   return core.predictTimecourse(rfp, apertures);
 }
 
+export function predictResponse(source, params, xy, apertures, divisiveNormalisation = false) {
+  return core.predictResponse(source, Float64Array.from(params), xy, apertures, Boolean(divisiveNormalisation)) ?? null;
+}
+
 export function pearson(x, y) {
   return core.pearson(Float64Array.from(x), Float64Array.from(y));
 }
 
-export function errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false }) {
+export function errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false, divisiveNormalisation = false }) {
   const source = typeof prfFunction === 'string' ? prfFunction : prfFunction?.source;
   const fit = hrf != null && !ArrayBuffer.isView(hrf) && !Array.isArray(hrf);
   const kernel = fit ? undefined : Float64Array.from(hrf);
-  return core.errfun(source, apertures, xy, kernel, fit ? hrf.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity);
+  return core.errfun(source, apertures, xy, kernel, fit ? hrf.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity, Boolean(divisiveNormalisation));
 }
 
 export const hrf = {

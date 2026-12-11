@@ -2393,6 +2393,12 @@ apps:
         reference: "Kay KN, Winawer J, Mezer A, Wandell BA. Compressive spatial summation in human
           visual cortex. Journal of Neurophysiology. 2013;110(2):481–494."
         doi: 10.1152/jn.00105.2013
+      - group: Population receptive fields
+        title: Divisive normalisation pRF model
+        reference: "Aqil M, Knapen T, Dumoulin SO. Divisive normalization unifies disparate
+          response signatures throughout the human visual hierarchy. Proceedings of the National
+          Academy of Sciences. 2021;118(46):e2108713118."
+        doi: 10.1073/pnas.2108713118
       - group: Optimization
         title: BOBYQA (bounded derivative-free fine fit)
         reference: "Powell MJD. The BOBYQA algorithm for bound constrained optimization without

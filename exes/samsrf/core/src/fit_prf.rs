@@ -16,7 +16,7 @@ use crate::hrf::{self, ErrfunHrf, ResolvedHrf, VertexHrf};
 use crate::model::{FineFit, PrfModel};
 use crate::optim::{self, BobyqaOptions, BoundedLmOptions, FminsearchOptions};
 use crate::precision::{self, Precision};
-use crate::prf::{self, predict_timecourse};
+use crate::prf::{self, Nonlinearity};
 use crate::searchspace::{self, SearchSpace};
 
 /// The HRF seeds `samsrf_fit_prf` appends when the HRF is fitted (SPM's canonical).
@@ -133,8 +133,8 @@ pub fn resolve_hooke_jeeves_steps(
         .zip(fine_scaled)
         .map(|(&step, &is_scaled)| if is_scaled { step * model.scaling_factor } else { step })
         .collect();
-    // Preserve exact MATLAB (15, 3) budget for standard base-only models; expand for CSS/HRF.
-    let (max_iterations, max_shrinks) = if extra == 0 {
+    // Preserve exact MATLAB (15, 3) budget for standard base-only models; expand for CSS/HRF/DN.
+    let (max_iterations, max_shrinks) = if extra == 0 && !model.divisive_normalisation {
         (15, 3)
     } else {
         (8 * full_len, 6)
@@ -259,12 +259,31 @@ impl Prepared {
         }
         let xy_value = xy_value(&xy_points);
         let parameters = model.param_names.len();
+        if model.divisive_normalisation {
+            let probe_params: Vec<f64> = (0..parameters)
+                .map(|idx| model.params.get(idx).and_then(|g| g.first()).copied().unwrap_or(1.0))
+                .collect();
+            let probe = model.prf_function.evaluate(&[Value::column(probe_params), xy_value.clone()])?;
+            if probe.cols != 2 {
+                return Err(Error::Model(format!(
+                    "`Divisive_Normalisation` requires `Prf_Function` to return a 2-column [activation, normalisation] profile, got {} x {}.",
+                    probe.rows, probe.cols
+                )));
+            }
+        }
         let (search, normalised) = if seeded {
             (None, Vec::new())
         } else {
-            let mut space = searchspace::generate(&model.prf_function, &apertures, &xy_value, &model.params, model.polar_search_space, parameters, |done, total| {
-                progress(done, total)
-            })?;
+            let mut space = searchspace::generate_with_divisive_normalisation(
+                &model.prf_function,
+                &apertures,
+                &xy_value,
+                &model.params,
+                model.polar_search_space,
+                parameters,
+                model.divisive_normalisation,
+                progress,
+            )?;
             let mut convolved = Vec::with_capacity(space.grid_points * volumes);
             for p in 0..space.grid_points {
                 let prediction = hrf::convolve(space.prediction(p), &coarse_hrf, model.downsample_predictions);
@@ -409,7 +428,9 @@ impl Prepared {
         if model.coarse_fit_percentile == 100.0 {
             return Ok((params, max_r2, Some(search.prediction(selected[0]).to_vec())));
         }
-        let prediction = self.predict(&params)?;
+        let Some(prediction) = self.predict(&params)? else {
+            return Ok((vec![f64::NAN; parameters], 0.0, None));
+        };
         let prediction = hrf::convolve(&prediction, &self.coarse_hrf, model.downsample_predictions);
         let correlation = match model.data_precision {
             Precision::Double => prf::pearson(y, &prediction),
@@ -418,13 +439,26 @@ impl Prepared {
         Ok((params, model.data_precision.round(correlation * correlation), Some(prediction)))
     }
 
-    /// The unconvolved predicted time course of a parameter set.
-    fn predict(&self, params: &[f64]) -> Result<Vec<f64>> {
-        let profile = self.model.prf_function.evaluate(&[Value::column(params.to_vec()), self.xy_value.clone()])?;
-        if profile.cols != 1 {
-            return Err(Error::NotImplemented("multi-condition predictions"));
+    fn nonlinearity(&self) -> Nonlinearity {
+        if self.model.divisive_normalisation {
+            Nonlinearity::DivisiveNormalisation
+        } else if self.model.compressive_nonlinearity {
+            Nonlinearity::Compressive
+        } else {
+            Nonlinearity::None
         }
-        Ok(predict_timecourse(&profile.data, &self.apertures))
+    }
+
+    /// The unconvolved predicted time course of a parameter set (`None` on DN guard failure).
+    fn predict(&self, params: &[f64]) -> Result<Option<Vec<f64>>> {
+        prf::predict_response(
+            &self.model.prf_function,
+            &self.apertures,
+            &self.xy_value,
+            params,
+            self.model.param_names.len(),
+            self.model.divisive_normalisation,
+        )
     }
 
     /// Fits one vertex from its coarse fit (or seed) `pimg` and `rimg`; returns the output
@@ -470,9 +504,10 @@ impl Prepared {
         } else {
             ErrfunHrf::Kernel(self.coarse_hrf.clone())
         };
+        let nonlinearity = self.nonlinearity();
         let (mut fp, mut fr) = if rimg >= model.fine_fit_threshold {
             let mut failure: Option<Error> = None;
-            let mut errfun = |p: &[f64]| match prf::errfun_with_reference(&model.prf_function, &self.apertures, &self.xy_points, &errfun_hrf, p, y, model.downsample_predictions, model.compressive_nonlinearity, model.data_precision, model.css_convention, model.arithmetic_reference) {
+            let mut errfun = |p: &[f64]| match prf::errfun_with_nonlinearity(&model.prf_function, &self.apertures, &self.xy_points, &errfun_hrf, p, y, model.downsample_predictions, nonlinearity, model.data_precision, model.css_convention, model.arithmetic_reference) {
                 Ok(value) => value,
                 Err(error) => {
                     failure.get_or_insert(error);
@@ -484,11 +519,11 @@ impl Prepared {
                 FineFitPlan::CoarseOnly => unreachable!("coarse_fit_only returned earlier"),
                 FineFitPlan::HookeJeeves { steps, max_iterations, max_shrinks } => {
                     let only_positive: Vec<bool> = self.fine_only_positive.iter().map(|flag| *flag != 0).collect();
-                    // On the extended CSS/HRF path (`E > 0`), fold `Only_Positive == -1` seeds before searching
+                    // On the extended CSS/HRF/DN path, fold `Only_Positive == -1` seeds before searching
                     // so negative seeds exceeding the initial step are not rejected on every Hooke-Jeeves trial.
-                    // Keep `E == 0` untouched to preserve exact legacy MATLAB Hooke-Jeeves trajectories.
+                    // Keep standard non-DN `E == 0` untouched to preserve exact legacy MATLAB Hooke-Jeeves trajectories.
                     let mut hj_seeds = seeds.clone();
-                    if self.fine_names.len() > model.param_names.len() {
+                    if self.fine_names.len() > model.param_names.len() || model.divisive_normalisation {
                         for (val, &flag) in hj_seeds.iter_mut().zip(&self.fine_only_positive) {
                             if flag == -1 && val.is_finite() {
                                 *val = val.abs();
@@ -532,7 +567,7 @@ impl Prepared {
                     }
                     let scales = parameter_scales(model, &self.fine_scaled, self.fitting_hrf, &start);
                     if let Some(y_unit) = prf::centre_unit(y) {
-                        let eval = |p: &[f64]| match prf::errfun_and_residual_with_reference(
+                        let eval = |p: &[f64]| match prf::errfun_and_residual_with_nonlinearity(
                             &model.prf_function,
                             &self.apertures,
                             &self.xy_points,
@@ -541,7 +576,7 @@ impl Prepared {
                             y,
                             &y_unit,
                             model.downsample_predictions,
-                            model.compressive_nonlinearity,
+                            nonlinearity,
                             model.data_precision,
                             model.arithmetic_reference,
                         ) {
@@ -589,26 +624,37 @@ impl Prepared {
         let mut prediction = None;
         let mut legacy_exponent = None;
         if good {
-            let mut fx = self.predict(&fp)?;
-            if model.compressive_nonlinearity {
-                if model.css_convention == css::Convention::Samsrf {
-                    // Pinned samsrf_fit_prf uses the final parameter here. With a
-                    // fitted HRF this is AmpRat, unlike the optimizer's exponent.
-                    legacy_exponent = fp.last().copied();
-                } else if model.arithmetic_reference == crate::arithmetic::ArithmeticReference::Current {
-                    prf::compress(&mut fx, fp[model.param_names.len()]);
-                } else {
-                    prf::compress_matlab(&mut fx, fp[model.param_names.len()]);
+            if let Some(mut fx) = self.predict(&fp)? {
+                if model.compressive_nonlinearity {
+                    if model.css_convention == css::Convention::Samsrf {
+                        // Pinned samsrf_fit_prf uses the final parameter here. With a
+                        // fitted HRF this is AmpRat, unlike the optimizer's exponent.
+                        legacy_exponent = fp.last().copied();
+                    } else if model.arithmetic_reference == crate::arithmetic::ArithmeticReference::Current {
+                        prf::compress(&mut fx, fp[model.param_names.len()]);
+                    } else {
+                        prf::compress_matlab(&mut fx, fp[model.param_names.len()]);
+                    }
                 }
+                prediction = Some(fx);
+            } else {
+                good = false;
             }
-            prediction = Some(fx);
-        } else if model.replace_bad_fits {
-            prediction = Some(self.predict(&seeds)?);
-            fp = seeds.clone();
-            fr = Complex64::new(rimg, 0.0);
-        } else {
-            fr = Complex64::new(0.0, 0.0);
-            fp = vec![0.0; fp.len()];
+        }
+        if !good {
+            if model.replace_bad_fits {
+                if let Some(fx) = self.predict(&seeds)? {
+                    prediction = Some(fx);
+                    fp = seeds.clone();
+                    fr = Complex64::new(rimg, 0.0);
+                } else {
+                    fr = Complex64::new(0.0, 0.0);
+                    fp = vec![0.0; fp.len()];
+                }
+            } else {
+                fr = Complex64::new(0.0, 0.0);
+                fp = vec![0.0; fp.len()];
+            }
         }
         let real = |(beta, baseline): (f64, f64)| (Complex64::new(beta, 0.0), Complex64::new(baseline, 0.0));
         let (beta, baseline) = match prediction {

@@ -137,6 +137,28 @@ fn dog_base(extra: Value) -> Value {
     base
 }
 
+fn divnorm_base(extra: Value) -> Value {
+    let mut base = json!({
+        "Prf_Function": "@(P,ApWidth) prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)",
+        "Divisive_Normalisation": true,
+        "Param_Names": ["x0", "y0", "Centre", "Surround", "Delta", "NormConst"],
+        "Scaled_Param": [1, 1, 1, 1, 0, 0],
+        "Only_Positive": [0, 0, 1, 1, 0, 1],
+        "Hrf": 0,
+        "Polar_Search_Space": true,
+        "Param1": [0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0, 210.0, 240.0, 270.0, 300.0, 330.0],
+        "Param2": [1.5, 3.0, 5.0],
+        "Param3": [0.8, 1.6, 3.2],
+        "Param4": [2.0, 4.0, 8.0],
+        "Param5": [0.0, 0.5],
+        "Param6": [10.0, 100.0, 1000.0],
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        base.as_object_mut().unwrap().insert(k.clone(), v.clone());
+    }
+    base
+}
+
 /// Independently simulates a noiseless or noisy synthetic time course from ground-truth parameters.
 fn simulate_course(
     model: &PrfModel,
@@ -151,8 +173,16 @@ fn simulate_course(
     coords.extend(xy.iter().map(|p| p[0]));
     coords.extend(xy.iter().map(|p| p[1]));
     let xy_val = samsrf_core::expr::Value { rows: xy.len(), cols: 2, data: coords };
-    let rfp = model.prf_function.evaluate(&[samsrf_core::expr::Value::column(truth.to_vec()), xy_val]).unwrap();
-    let mut yp = prf::predict_timecourse(&rfp.data, apertures);
+    let mut yp = prf::predict_response(
+        &model.prf_function,
+        apertures,
+        &xy_val,
+        truth,
+        model.param_names.len(),
+        model.divisive_normalisation,
+    )
+    .unwrap()
+    .unwrap();
     let fitting_hrf = matches!(model.hrf, samsrf_core::model::HrfSpec::Fit);
     if model.compressive_nonlinearity {
         let exp_idx = model.param_names.len();
@@ -543,4 +573,111 @@ fn synthetic_ground_truth_recovery_benchmark() {
     assert!(hard_bad["hooke-jeeves"] <= hard_bad["nelder-mead"]);
     assert_eq!(hard_bad["bobyqa"], 0);
     assert_eq!(hard_bad["bounded-lm"], 0);
+}
+
+#[test]
+fn divisive_normalisation_recovery_across_regimes_optimizers_seeding_and_hrf() {
+    let aps = synthetic_bar_apertures();
+    let optimizers = ["nelder-mead", "hooke-jeeves", "bobyqa", "bounded-lm"];
+
+    let dn_opt_extra = |opt: &str| -> Value {
+        match opt {
+            "nelder-mead" => json!({}),
+            "hooke-jeeves" => json!({ "Hooke_Jeeves_Steps": [0.01, 0.01, 0.01, 0.01, 0.02, 10.0] }),
+            other => json!({ "Fine_Fit_Optimizer": other }),
+        }
+    };
+
+    // Four regimes from Aqil et al. (2021): compression, suppression, mixed, and plain Gaussian linear limit.
+    let regimes: &[(&str, [f64; 6], bool)] = &[
+        ("compression", [2.0, -1.6, 1.3, 3.0, 0.0, 20.0], true),
+        ("suppression", [-1.8, 2.2, 1.2, 3.2, 0.8, 2000.0], true),
+        ("mixed", [1.5, 2.1, 1.4, 3.6, 0.5, 80.0], true),
+        ("linear-gauss", [-2.2, -1.5, 1.5, 3.0, 0.0, 1e6], false),
+    ];
+
+    // 1. Coarse + fine fit across all 4 optimizers and all 4 regimes (fixed HRF = 0).
+    let coarse_ref_model = parse_prf(divnorm_base(json!({})));
+    let resolved_fixed = hrf::resolve(&coarse_ref_model.hrf, coarse_ref_model.tr).unwrap();
+    let coarse_prep = fit_prf::Prepared::new(&coarse_ref_model, aps.clone(), &resolved_fixed, aps.volumes(), false, &mut |_, _| {}).unwrap();
+
+    for &(label, truth, check_shape) in regimes {
+        let mut rng = XorShift64(901);
+        let y = simulate_course(&coarse_ref_model, &aps, &truth, 1.0, 0.0, &mut rng);
+        let (pimg, rimg, coarse_pred) = coarse_prep.coarse_fit(&y).unwrap();
+        eprintln!("[DN coarse       {label:12}] R2={rimg:.6} pimg={pimg:?}");
+        assert!(rimg > 0.75, "[DN coarse {label}] R2 too low: {rimg}");
+
+        for opt in optimizers {
+            let model = parse_prf(divnorm_base(dn_opt_extra(opt)));
+            let prep = prepare_seeded(&model, &aps);
+            let row = prep.fit_vertex(&y, &pimg, rimg, coarse_pred.as_deref()).unwrap();
+            let r2 = row[0].re;
+            let pos_err = ((row[1].re - truth[0]).powi(2) + (row[2].re - truth[1]).powi(2)).sqrt();
+            eprintln!(
+                "[DN coarse->fine {label:12}] {opt:12} R2={r2:.6} pos_err={pos_err:.3} C={:.3} S={:.3} Delta={:.3} NC={:.2}",
+                row[3].re, row[4].re, row[5].re, row[6].re
+            );
+            assert!(r2 >= 0.96, "[DN {label} {opt}] R2={r2:.6} < 0.96");
+            assert!(pos_err < 0.4, "[DN {label} {opt}] pos_err={pos_err:.3}");
+            if check_shape && (opt == "bobyqa" || opt == "bounded-lm") {
+                assert!(r2 >= 0.99, "[DN {label} {opt}] R2={r2:.6} < 0.99");
+                assert!((row[5].re - truth[4]).abs() < 0.12, "[DN {label} {opt}] Delta={} vs {}", row[5].re, truth[4]);
+            }
+        }
+    }
+
+    // 2. Gaussian auto-seed (x0, y0, Centre=Sigma, Surround=2*Sigma, Delta=0.25, NormConst=100)
+    //    and DoG auto-seed (x0, y0, Centre, Surround, Delta, NormConst=1000) -> DN fine fit.
+    for &(seed_kind, seed) in &[
+        ("gauss-seed", [1.6, 2.0, 1.5, 3.0, 0.25, 100.0]),
+        ("dog-seed", [1.5, 2.1, 1.4, 3.6, 0.5, 1000.0]),
+    ] {
+        let truth = [1.5, 2.1, 1.4, 3.6, 0.5, 80.0];
+        let mut rng = XorShift64(902);
+        let y = simulate_course(&coarse_ref_model, &aps, &truth, 1.0, 0.0, &mut rng);
+        for opt in optimizers {
+            let model = parse_prf(divnorm_base(dn_opt_extra(opt)));
+            let prep = prepare_seeded(&model, &aps);
+            let row = prep.fit_vertex(&y, &seed, 0.5, None).unwrap();
+            eprintln!("[DN {seed_kind:10}]          {opt:12} R2={:.6} Delta={:.3} NC={:.2}", row[0].re, row[5].re, row[6].re);
+            assert!(row[0].re >= 0.96, "[DN {seed_kind} {opt}] R2={:.6}", row[0].re);
+        }
+    }
+
+    // 3. DN + concurrent HRF fitting (11 parameters total) across all 4 optimizers.
+    for opt in optimizers {
+        let mut extra = dn_opt_extra(opt);
+        extra.as_object_mut().unwrap().insert("Hrf".into(), json!("Inf"));
+        let model = parse_prf(divnorm_base(extra));
+        let prep = prepare_seeded(&model, &aps);
+        let truth = [1.5, 2.1, 1.4, 3.6, 0.5, 80.0, 5.2, 15.0, 0.95, 1.1, 5.5];
+        let mut rng = XorShift64(903);
+        let y = simulate_course(&model, &aps, &truth, 1.0, 0.0, &mut rng);
+        let seed = [1.6, 2.0, 1.5, 3.0, 0.25, 100.0];
+        let row = prep.fit_vertex(&y, &seed, 0.5, None).unwrap();
+        eprintln!("[DN+HRF 11D]                 {opt:12} R2={:.6} Delta={:.3} NC={:.2} RLat={:.3}", row[0].re, row[5].re, row[6].re, row[7].re);
+        assert!(row[0].re >= 0.92, "[DN+HRF 11D {opt}] R2={:.6}", row[0].re);
+    }
+
+    // 4. Single precision DN works cleanly with BOBYQA and Nelder-Mead.
+    for opt in ["nelder-mead", "bobyqa"] {
+        let mut extra = dn_opt_extra(opt);
+        extra.as_object_mut().unwrap().insert("Data_Precision".into(), json!("single"));
+        let model = parse_prf(divnorm_base(extra));
+        let prep = prepare_seeded(&model, &aps);
+        let truth = [1.5, 2.1, 1.4, 3.6, 0.5, 80.0];
+        let mut rng = XorShift64(904);
+        let y = simulate_course(&model, &aps, &truth, 1.0, 0.0, &mut rng);
+        let row = prep.fit_vertex(&y, &[1.6, 2.0, 1.5, 3.0, 0.25, 100.0], 0.5, None).unwrap();
+        eprintln!("[DN single]                  {opt:12} R2={:.6}", row[0].re);
+        assert!(row[0].re >= 0.96, "[DN single {opt}] R2={:.6}", row[0].re);
+    }
+
+    // 5. Prepared::new refuses a 1-column Prf_Function when Divisive_Normalisation is enabled.
+    let mut bad = divnorm_base(json!({}));
+    bad.as_object_mut().unwrap().insert("Prf_Function".into(), json!("@(P,ApWidth) prf_gaussian_rf(P(1),P(2),P(3),ApWidth)"));
+    let bad_model = parse_prf(bad);
+    let err = fit_prf::Prepared::new(&bad_model, aps, &resolved_fixed, 160, true, &mut |_, _| {}).unwrap_err();
+    assert!(err.to_string().contains("2-column"), "{err}");
 }
