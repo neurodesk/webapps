@@ -99,12 +99,12 @@ export function parseBed(text, { maxIntervals = MAX_DEFAULT_INTERVALS, name = 't
     if (!raw || raw.startsWith('#') || raw.startsWith('track ') || raw.startsWith('track\t') || raw.startsWith('browser ')) {
       continue;
     }
-    const cols = raw.split(/\t+/);
+    const cols = raw.includes('\t') ? raw.split('\t') : raw.split(/\s+/);
     if (cols.length < 3) {
       skipped += 1;
       continue;
     }
-    const chrom = cols[0];
+    const chrom = cols[0].trim();
     const start = Number.parseInt(cols[1], 10);
     const end = Number.parseInt(cols[2], 10);
     if (!chrom || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) {
@@ -457,14 +457,22 @@ export function mergeIntervals(intervals, { mergeDistance = 0, strandSpecific = 
 
 /**
  * Sweep-line interval intersection (`bedtools intersect` default piece output).
+ * Enforces `maxOutput` so combinatorial overlaps on dense tracks cannot exhaust browser memory.
  */
-export function intersectIntervals(trackA, trackB, { strandSpecific = false, minOverlapBp = 1 } = {}) {
+export function intersectIntervals(trackA, trackB, {
+  strandSpecific = false,
+  minOverlapBp = 1,
+  maxOutput = MAX_DEFAULT_INTERVALS,
+  onTruncate = null,
+} = {}) {
   const minBp = Math.max(1, Number.isFinite(minOverlapBp) ? Math.floor(minOverlapBp) : 1);
+  const cap = Math.max(1, Number.isFinite(maxOutput) ? Math.floor(maxOutput) : MAX_DEFAULT_INTERVALS);
   const groupsA = groupByKey(trackA, strandSpecific);
   const groupsB = groupByKey(trackB, strandSpecific);
   const out = [];
+  let truncated = false;
 
-  for (const [key, listA] of groupsA.entries()) {
+  outer: for (const [key, listA] of groupsA.entries()) {
     const listB = groupsB.get(key);
     if (!listB || !listB.length) continue;
     let jStart = 0;
@@ -475,18 +483,23 @@ export function intersectIntervals(trackA, trackB, { strandSpecific = false, min
         const s = Math.max(a.start, b.start);
         const e = Math.min(a.end, b.end);
         if (e - s >= minBp) {
+          if (out.length >= cap) {
+            truncated = true;
+            break outer;
+          }
           out.push({
             chrom: a.chrom,
             start: s,
             end: e,
             name: a.name || `${a.chrom}:${s + 1}-${e}`,
-            strand: strandSpecific ? (a.strand || '.') : (a.strand || '.'),
+            strand: a.strand || '.',
             overlapBp: e - s,
           });
         }
       }
     }
   }
+  if (truncated) onTruncate?.(cap);
 
   out.sort((a, b) => compareChroms(a.chrom, b.chrom) || a.start - b.start || a.end - b.end);
   return out;
@@ -598,41 +611,82 @@ export function computeJaccard(trackA, trackB, { strandSpecific = false } = {}) 
 }
 
 /**
- * Summarize Track A, optional Track B, and result intervals per chromosome.
+ * Parse a 2-column `.genome` or 5-column `.fai` chromosome sizes file into `{ chrom: size }`.
  */
-export function summarizeIntervalsByChrom(trackA, trackB, resultIntervals) {
-  const chroms = new Set();
-  for (const list of [trackA || [], trackB || [], resultIntervals || []]) {
-    for (const iv of list) chroms.add(iv.chrom);
+export function parseGenomeBounds(text) {
+  const bounds = {};
+  const lines = String(text ?? '').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cols = line.split(/\t+/);
+    if (cols.length < 2) continue;
+    const chrom = cols[0].trim();
+    const len = Number.parseInt(cols[1], 10);
+    if (chrom && Number.isInteger(len) && len > 0) {
+      bounds[chrom] = len;
+    }
   }
+  return bounds;
+}
+
+/**
+ * Summarize Track A, optional Track B, and result intervals per chromosome in O(N) grouping,
+ * honoring `strandSpecific` so per-chromosome Jaccard and coverage agree with global results.
+ */
+export function summarizeIntervalsByChrom(trackA, trackB, resultIntervals, { strandSpecific = false } = {}) {
+  const byA = new Map();
+  const byB = new Map();
+  const byR = new Map();
+  const chroms = new Set();
+
+  const bucket = (list, target) => {
+    for (const iv of list || []) {
+      chroms.add(iv.chrom);
+      let arr = target.get(iv.chrom);
+      if (!arr) {
+        arr = [];
+        target.set(iv.chrom, arr);
+      }
+      arr.push(iv);
+    }
+  };
+  bucket(trackA, byA);
+  bucket(trackB, byB);
+  bucket(resultIntervals, byR);
+
   const sorted = [...chroms].sort(compareChroms);
+  const hasB = Boolean(trackB && trackB.length);
   return sorted.map((chrom) => {
-    const a = (trackA || []).filter((iv) => iv.chrom === chrom);
-    const b = (trackB || []).filter((iv) => iv.chrom === chrom);
-    const r = (resultIntervals || []).filter((iv) => iv.chrom === chrom);
-    const jac = trackB && trackB.length ? computeJaccard(a, b) : null;
+    const a = byA.get(chrom) || [];
+    const b = byB.get(chrom) || [];
+    const r = byR.get(chrom) || [];
+    const jac = hasB ? computeJaccard(a, b, { strandSpecific }) : null;
     return {
       chrom,
       countA: a.length,
-      bpA: sumBp(mergeIntervals(a)),
+      bpA: sumBp(mergeIntervals(a, { strandSpecific })),
       countB: b.length,
-      bpB: sumBp(mergeIntervals(b)),
+      bpB: sumBp(mergeIntervals(b, { strandSpecific })),
       countResult: r.length,
-      bpResult: sumBp(mergeIntervals(r)),
+      bpResult: sumBp(mergeIntervals(r, { strandSpecific })),
       jaccard: jac ? jac.jaccard : null,
     };
   });
 }
 
-/** Serialize intervals to clean BED6 text. */
-export function serializeBed(intervals) {
+/** Serialize intervals to clean BED6 text. When `includeEmptyHeader` is true, empty sets emit a valid comment header. */
+export function serializeBed(intervals, { includeEmptyHeader = false } = {}) {
   const lines = intervals.map((iv) => {
     const name = iv.name || `${iv.chrom}:${iv.start + 1}-${iv.end}`;
     const score = iv.score !== null && iv.score !== undefined ? iv.score : (iv.count ?? 0);
     const strand = iv.strand || '.';
     return `${iv.chrom}\t${iv.start}\t${iv.end}\t${name}\t${score}\t${strand}`;
   });
-  return lines.length ? `${lines.join('\n')}\n` : '';
+  if (!lines.length) {
+    return includeEmptyHeader ? '# chrom\tstart\tend\tname\tscore\tstrand\n' : '';
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 /** Greedy non-overlapping row packer for displaying BED/GFF features cleanly in genome tracks. */

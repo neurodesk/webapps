@@ -51,6 +51,20 @@
           "default": 0.2,
           "description": "Total dNTP concentration (mM, chelated from Mg2+)."
         },
+        "primerNm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 10000,
+          "default": 250,
+          "description": "Total primer concentration (nM)."
+        },
+        "maxAmpliconBp": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 50000,
+          "default": 5000,
+          "description": "Maximum predicted in-silico PCR amplicon length (bp)."
+        },
         "maxMismatches": {
           "type": "integer",
           "minimum": 0,

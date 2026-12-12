@@ -88,19 +88,24 @@ function normalizeParams(raw = {}) {
   const mg = raw.mgMm !== undefined ? Number(raw.mgMm) : Number($("mgMm").value);
   const dntp = raw.dntpMm !== undefined ? Number(raw.dntpMm) : Number($("dntpMm").value);
   const mm = raw.maxMismatches !== undefined ? Number(raw.maxMismatches) : Number($("maxMismatch").value);
+  const pNm = raw.primerNm !== undefined ? Number(raw.primerNm) : 250;
+  const maxAmp = raw.maxAmpliconBp !== undefined ? Number(raw.maxAmpliconBp) : 5000;
   return {
     forwardPrimer: String(raw.forwardPrimer ?? $("fwdPrimer").value).trim(),
     reversePrimer: String(raw.reversePrimer ?? $("revPrimer").value).trim(),
     naMm: Number.isFinite(na) ? Math.max(1, Math.min(1000, na)) : 50,
     mgMm: Number.isFinite(mg) ? Math.max(0, Math.min(20, mg)) : 1.5,
     dntpMm: Number.isFinite(dntp) ? Math.max(0, Math.min(10, dntp)) : 0.2,
-    primerNm: 250,
-    maxAmpliconBp: 5000,
+    primerNm: Number.isFinite(pNm) ? Math.max(10, Math.min(10000, pNm)) : 250,
+    maxAmpliconBp: Number.isFinite(maxAmp) ? Math.max(50, Math.min(50000, Math.round(maxAmp))) : 5000,
     maxMismatches: Number.isFinite(mm) ? Math.max(0, Math.min(5, Math.round(mm))) : 2,
   };
 }
 
 function renderReportHtml(result) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
   const flagsHtml = result.flags?.length
     ? result.flags.map((f) => `<p class="nd-hint"><strong>${escapeHtml(f.severity.toUpperCase())}:</strong> ${escapeHtml(f.message)}</p>`).join("")
     : '<p class="nd-hint"><strong>PASS:</strong> No thermodynamic or specificity warnings raised.</p>';
@@ -149,7 +154,7 @@ function renderReportHtml(result) {
     ]),
     { numericColumns: new Set([1, 2, 3, 5, 6]) },
   );
-  return `${flagsHtml}${cards}<h3>Primer Thermodynamics</h3>${primerTable}<h3>Predicted Amplicons (${result.amplicons.length})</h3>${ampTable}<p class="nd-hint">For research use only; SantaLucia (1998) + Owczarzy (2008) salt correction.</p>`;
+  return `${warningsHtml}${flagsHtml}${cards}<h3>Primer Thermodynamics</h3>${primerTable}<h3>Predicted Amplicons (${result.amplicons.length})</h3>${ampTable}<p class="nd-hint">For research use only; SantaLucia (1998) + Owczarzy (2008) salt correction.</p>`;
 }
 
 function renderActiveView() {

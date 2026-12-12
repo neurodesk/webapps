@@ -67,6 +67,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 let currentFile = null;
 let currentMetaFile = null;
+let metaFromExample = false;
 let currentRun = null;
 let activeView = "heatmap";
 
@@ -194,17 +195,28 @@ function updateInputUi() {
   $("runButton").disabled = !currentFile;
 }
 
-function setInputs(file, metaFile, { announce = true } = {}) {
+function announceMeta(file) {
+  const el = $("metadataInput");
+  if (!el || typeof CustomEvent !== "function") return;
+  el.dispatchEvent(new CustomEvent("nd-files", {
+    detail: { files: file ? [file] : [] },
+    bubbles: true,
+  }));
+}
+
+function setInputs(file, metaFile, { announcePrimary = true, announceSecondary = false, fromExample = false } = {}) {
   runner.supersedeActive();
   currentFile = file ?? null;
   currentMetaFile = metaFile ?? null;
+  metaFromExample = Boolean(fromExample && currentMetaFile);
   currentRun = null;
   results.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
+  if (announcePrimary) runner.announceFiles(currentFile ? [currentFile] : []);
+  if (announceSecondary) announceMeta(currentMetaFile);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
@@ -314,21 +326,29 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  setInputs(files[0], currentMetaFile);
+  const keepMeta = metaFromExample ? null : currentMetaFile;
+  setInputs(files[0], keepMeta, { announcePrimary: true, announceSecondary: metaFromExample });
   status(`Loaded ${files[0].name}`, false, "technical");
 });
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
-  setInputs(null, null, { announce: false });
+  const keepMeta = metaFromExample ? null : currentMetaFile;
+  setInputs(null, keepMeta, { announcePrimary: false, announceSecondary: metaFromExample });
 });
 
 $("metadataInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files ?? []);
   event.target.value = "";
   if (!files.length) return;
-  setInputs(currentFile, files[0], { announce: false });
+  exampleControl.cancel();
+  setInputs(currentFile, files[0], { announcePrimary: false, announceSecondary: true, fromExample: false });
   status(`Attached metadata ${files[0].name}`, false, "technical");
+});
+
+$("metadataInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setInputs(currentFile, null, { announcePrimary: false, announceSecondary: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -339,7 +359,7 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
-    setInputs(files[0], files[1] ?? null);
+    setInputs(files[0], files[1] ?? null, { announcePrimary: true, announceSecondary: true, fromExample: true });
     status(`Ready · ${files[0].name}`, false, "technical");
   },
 });

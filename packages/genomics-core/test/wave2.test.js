@@ -9,15 +9,18 @@ import {
   parseBed,
   parseBedGraph,
   parseFastaTracks,
+  parseGenomeBounds,
   parseGff3,
   parseRegionString,
   serializeBed,
   subtractIntervals,
+  summarizeIntervalsByChrom,
 } from '../src/intervals.js';
 import { analyzeExpressionMap, hierarchicalCluster, symmetricEigen } from '../src/expression.js';
 import { analyzeTree, parseNewick, rerootMidpoint, rerootOutgroup, serializeNewick } from '../src/newick.js';
 import { analyzePrimers, calculatePrimerTm, reverseComplementDna, screenDimer, screenHairpin } from '../src/primers.js';
 import { analyzeMsaText } from '../src/msa.js';
+import { drawMsaAlignment } from '../src/plots-wave2.js';
 import {
   generateSyntheticExpressionMatrix,
   generateSyntheticGenomeTracks,
@@ -220,4 +223,154 @@ test('MSA parser handles aligned FASTA and Clustal, computes conservation and id
   assert.ok(Math.abs(cres.identityMatrix.values[0][1] - (11 / 12) * 100) < 1e-9);
 
   assert.throws(() => analyzeMsaText('>a\nACGT\n>b\nACG\n'), /Unequal aligned sequence lengths/);
+});
+
+test('Wave 2 review regressions: R headers, skipped NA negative rows, and scale-invariant Jacobi PCA', async () => {
+  // R write.table(..., row.names=TRUE) omits the gene column header
+  const rTable = 'S1\tS2\tS3\nG1\t10\t200\t300\nG2\t300\t20\t10\nG_BAD\t-5\tNA\t10\n';
+  const res = await analyzeExpressionMap(rTable, { normalization: 'log2cpm' });
+  assert.deepEqual(res.sampleNames, ['S1', 'S2', 'S3']);
+  assert.equal(res.totalGenes, 2);
+  assert.equal(res.skippedRows, 1);
+  // Rejected row G_BAD (-5, NA) must NOT trigger negative fallback to raw values
+  assert.equal(res.normalization, 'log2cpm');
+
+  // Scale-invariant Jacobi PCA on 1e-8 scaled rank-1 matrix
+  const tiny = 'gene\tS1\tS2\tS3\nG1\t1e-8\t2e-8\t3e-8\nG2\t2e-8\t4e-8\t6e-8\n';
+  const tinyRes = await analyzeExpressionMap(tiny, { normalization: 'none', scaleRows: 'none' });
+  assert.ok(tinyRes.pca.varianceExplained[0] > 99.9, `expected ~100% PC1 on rank-1 tiny matrix, got ${tinyRes.pca.varianceExplained[0]}`);
+});
+
+test('Wave 2 review regressions: strand-specific chrom summary, genome bounds complement, empty BED, and output cap', () => {
+  const a = parseBed('chr1\t100\t200\tA1\t0\t+\n').intervals;
+  const b = parseBed('chr1\t100\t200\tB1\t0\t-\n').intervals;
+  const globalJac = computeJaccard(a, b, { strandSpecific: true });
+  const chromSum = summarizeIntervalsByChrom(a, b, [], { strandSpecific: true });
+  assert.equal(globalJac.jaccard, 0);
+  assert.equal(chromSum[0].jaccard, 0);
+
+  // Full chromosome bounds via .genome/.fai
+  const bounds = parseGenomeBounds('chr1\t500\nchr2\t300\n');
+  const comp = complementIntervals(a, { chromBounds: bounds });
+  assert.deepEqual(comp.map((x) => [x.chrom, x.start, x.end]), [
+    ['chr1', 0, 100],
+    ['chr1', 200, 500],
+    ['chr2', 0, 300],
+  ]);
+
+  // Valid non-empty empty-BED header round-trips to 0 intervals
+  const emptyBed = serializeBed([], { includeEmptyHeader: true });
+  assert.ok(emptyBed.length > 0);
+  assert.equal(parseBed(emptyBed).intervals.length, 0);
+
+  // Dense overlap cap
+  const denseA = Array.from({ length: 100 }, (_, i) => ({ chrom: 'chr1', start: 0, end: 1000, name: `a${i}`, strand: '.' }));
+  const denseB = Array.from({ length: 100 }, (_, i) => ({ chrom: 'chr1', start: 0, end: 1000, name: `b${i}`, strand: '.' }));
+  let cappedAt = null;
+  const capped = intersectIntervals(denseA, denseB, { maxOutput: 50, onTruncate: (n) => { cappedAt = n; } });
+  assert.equal(capped.length, 50);
+  assert.equal(cappedAt, 50);
+});
+
+test('Wave 2 review regressions: Newick support preservation, 6000-tip ladder tree, lossless quoting, and cladogram export', async () => {
+  // Rerooting must NEVER duplicate or invent bootstrap support values
+  const collectSupports = (node, out = []) => {
+    const stack = [node];
+    while (stack.length) {
+      const n = stack.pop();
+      if (n.support !== null) out.push(n.support);
+      for (const ch of n.children) stack.push(ch);
+    }
+    return out.sort((a, b) => a - b);
+  };
+  const t1 = parseNewick('((A:1,B:1)90:2,C:1,D:1);');
+  assert.deepEqual(collectSupports(rerootOutgroup(t1, 'A')), [90]);
+  const t2 = parseNewick('((A:1,B:1)90:1,((C:1,D:1):1,E:1)80:1);');
+  // In t2, both 90 and 80 sit on the single unrooted split {A,B}|{C,D,E} incident to the binary root.
+  // Collapsing the binary root retains one support on that split and never invents/duplicates it elsewhere.
+  assert.deepEqual(collectSupports(rerootOutgroup(t2, 'C')), [90]);
+  const t3 = parseNewick('(((A:1,B:1)90:1,C:1):1,(D:1,E:1)80:1);');
+  assert.deepEqual(collectSupports(rerootOutgroup(t3, 'C')), [80, 90]);
+
+  // Quoted semicolon, literal underscore, and tiny branch length 3e-7 must round-trip losslessly
+  const special = parseNewick("('A;B':3e-7,Homo_sapiens:0.0000005);");
+  assert.deepEqual(special.tips, ['A;B', 'Homo_sapiens']);
+  const ser = serializeNewick(special.root);
+  assert.ok(!ser.includes(':0,') && !ser.includes(':0)'), `tiny branch length rounded to 0: ${ser}`);
+  const reparsed = parseNewick(ser);
+  assert.deepEqual(reparsed.tips, ['A;B', 'Homo_sapiens']);
+
+  // Cladogram display mode must NOT alter exported true root-to-tip distances
+  const clad = await analyzeTree('(A:0.1,B:0.2);', { showBranchLengths: false });
+  assert.equal(clad.useBranchLengths, false);
+  assert.ok(Math.abs(clad.tips[0].rootToTipDistance - 0.1) < 1e-9);
+  assert.ok(Math.abs(clad.tips[1].rootToTipDistance - 0.2) < 1e-9);
+
+  // 6,000-tip deep ladder tree must parse, layout, and serialize iteratively without stack overflow
+  const nLadder = 6000;
+  let ladder = 'T0:0.01';
+  for (let i = 1; i < nLadder; i++) ladder = `(${ladder},T${i}:0.01):0.01`;
+  const deep = parseNewick(`${ladder};`);
+  assert.equal(deep.tipCount, nLadder);
+  const deepSer = serializeNewick(deep.root);
+  assert.ok(deepSer.endsWith(';\n'));
+});
+
+test('Wave 2 review regressions: Primer IUPAC rejection, exact Tm pin, circular GenBank PCR, repeat cap, and invalid template', async () => {
+  // Degenerate IUPAC R and RNA U must be rejected, never silently deleted
+  assert.throws(() => calculatePrimerTm('ACGTTGCARGCTTGACCTGAGG'), /non-ACGT/);
+  assert.throws(() => calculatePrimerTm('ACGTTGCUAGCUUGACCUGAGG'), /non-ACGT/);
+
+  // Pin exact SantaLucia 1998 + Owczarzy 2008 Eq. 18-20 reference Tm (50 mM Na+, 1.5 mM Mg2+, 0.2 mM dNTP, 250 nM):
+  // dH = -156.30 kcal/mol, dS = -422.00 cal/(mol*K), Tm(1M) = 70.394 C, Owczarzy mixed regime => 61.198 C.
+  const refTm = calculatePrimerTm('GCTAGCATGCTAGCATGCAT', { naMm: 50, mgMm: 1.5, dntpMm: 0.2, primerNm: 250 });
+  assert.ok(Math.abs(refTm.dH - (-156.3)) < 1e-6, `expected dH -156.3, got ${refTm.dH}`);
+  assert.ok(Math.abs(refTm.dS - (-422.0)) < 1e-6, `expected dS -422.0, got ${refTm.dS}`);
+  assert.ok(Math.abs(refTm.tmC - 61.198) < 0.05, `expected ~61.198 C, got ${refTm.tmC.toFixed(3)} C`);
+
+  // Circular GenBank template origin-spanning amplicon
+  const fwd = 'GCTAGCATGCTAGCATGCAT';
+  const rev = 'CGTACGATCGATCGATGCTA';
+  const revBind = reverseComplementDna(rev);
+  const seq = `${'A'.repeat(40)}${revBind}${'T'.repeat(200)}${fwd}${'C'.repeat(40)}`;
+  const gb = `LOCUS       pCIRC      ${seq.length} bp    DNA     circular SYN 12-DEC-2026\nORIGIN\n        1 ${seq.toLowerCase()}\n//\n`;
+  const circRes = await analyzePrimers(gb, { forwardPrimer: fwd, reversePrimer: rev });
+  assert.equal(circRes.templates[0].isCircular, true);
+  assert.equal(circRes.amplicons.length, 1);
+  // Origin-spanning amplicon: 20 (fwd) + 40 (C) + 40 (A) + 20 (revBind) = 120 bp
+  assert.equal(circRes.amplicons[0].length, 120);
+
+  // Repetitive template must stay bounded and fast without OOM
+  const repeat = `>REP\n${'ACGT'.repeat(500)}\n`;
+  const repRes = await analyzePrimers(repeat, { forwardPrimer: 'ACGTACGTACGTAC', reversePrimer: 'ACGTACGTACGTAC', maxMismatches: 0 });
+  assert.ok(repRes.amplicons.length <= 500);
+  assert.ok(repRes.warnings.some((w) => /capped output/i.test(w)));
+
+  // Empty/invalid template must throw instead of silently passing
+  await assert.rejects(() => analyzePrimers('not a fasta file\n', { forwardPrimer: fwd, reversePrimer: rev }), /No valid FASTA/);
+});
+
+test('Wave 2 review regressions: drawMsaAlignment handles short 5-col alignments and near-end windows without crashing', () => {
+  const mockCanvas = {
+    width: 600,
+    height: 300,
+    getContext: () => ({
+      setTransform() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      save() {},
+      restore() {},
+    }),
+  };
+  const shortMsa = analyzeMsaText('>s1\nACGTA\n>s2\nACGTT\n');
+  drawMsaAlignment(mockCanvas, shortMsa, { windowStart: 1, windowWidth: 60 });
+
+  const fx = generateSyntheticMsa();
+  const fullMsa = analyzeMsaText(fx.alignment.text);
+  drawMsaAlignment(mockCanvas, fullMsa, { windowStart: 59, windowWidth: 60 });
 });

@@ -30,11 +30,17 @@ const HAIRPIN_LOOP_DG37 = {
   3: 3.5, 4: 3.5, 5: 3.3, 6: 4.0, 7: 4.2, 8: 4.3, 9: 4.5, 10: 4.6,
 };
 
+const MAX_IN_SILICO_AMPLICONS = 500;
+const DUPLEX_INIT_DG37 = 1.96; // SantaLucia & Hicks (2004) Table 1 duplex initiation at 37 C (kcal/mol)
+
 const COMPLEMENT = { A: 'T', T: 'A', C: 'G', G: 'C', N: 'N' };
 
+/**
+ * Trim whitespace and uppercase a primer sequence WITHOUT silently deleting degenerate/RNA letters.
+ * Callers validate unambiguously against A/C/G/T.
+ */
 export function cleanPrimerSequence(raw) {
-  const cleaned = String(raw ?? '').toUpperCase().replace(/[^ACGTN]/g, '');
-  return cleaned;
+  return String(raw ?? '').toUpperCase().replace(/\s+/g, '');
 }
 
 export function reverseComplementDna(seq) {
@@ -63,8 +69,9 @@ export function calculatePrimerTm(rawSeq, {
   if (seq.length < 6) {
     throw new Error(`Primer "${rawSeq}" is too short (${seq.length} nt; minimum 6 nt).`);
   }
-  if (/[^ACGT]/.test(seq)) {
-    throw new Error(`Primer "${rawSeq}" contains ambiguous bases; Tm calculation requires A/C/G/T.`);
+  const badChars = [...new Set(seq.replace(/[ACGT]/g, '').split(''))];
+  if (badChars.length > 0) {
+    throw new Error(`Primer "${rawSeq}" contains non-ACGT character(s) (${badChars.join(', ')}); Tm and PCR require unambiguous DNA bases A, C, G, T.`);
   }
 
   let dH = 0; // kcal/mol
@@ -187,7 +194,8 @@ function stemDeltaG37(stem5to3) {
 
 function hairpinLoopPenalty(loopLen) {
   if (HAIRPIN_LOOP_DG37[loopLen] !== undefined) return HAIRPIN_LOOP_DG37[loopLen];
-  return 4.6 + 1.08 * Math.log(loopLen / 10);
+  // SantaLucia & Hicks (2004) Eq. 3: dG37(n) = dG37(10) + 2.44 * R * T * ln(n / 10)
+  return 4.6 + (2.44 * R_CAL * T_37C / 1000) * Math.log(loopLen / 10);
 }
 
 /**
@@ -199,9 +207,10 @@ export function screenHairpin(rawSeq, { minStem = 3, minLoop = 3 } = {}) {
   let best = null;
 
   for (let i = 0; i < n; i++) {
-    for (let j = i + minLoop + 1; j < n; j++) {
+    for (let j = i + minLoop + 2 * minStem - 1; j < n; j++) {
       let stemLen = 0;
-      while (i + stemLen < j - stemLen - minLoop + 1 && COMPLEMENT[seq[i + stemLen]] === seq[j - stemLen]) {
+      // Preserve at least `minLoop` unpaired bases between the inner ends of the stem.
+      while (j - i - 2 * stemLen - 1 >= minLoop && COMPLEMENT[seq[i + stemLen]] === seq[j - stemLen]) {
         stemLen += 1;
       }
       if (stemLen < minStem) continue;
@@ -274,7 +283,7 @@ export function screenDimer(rawA, rawB, { minRun = 3 } = {}) {
       } else if (runStart !== -1) {
         const len = ia - runStart;
         if (len >= minRun) {
-          const dG = stemDeltaG37(a.slice(runStart, ia)) + (INIT_GC[0] - (T_37C * INIT_GC[1]) / 1000);
+          const dG = stemDeltaG37(a.slice(runStart, ia)) + DUPLEX_INIT_DG37;
           if (dG < totalBestRunDG) {
             totalBestRunDG = dG;
             maxRunLen = len;
@@ -289,7 +298,7 @@ export function screenDimer(rawA, rawB, { minRun = 3 } = {}) {
     if (runStart !== -1) {
       const len = endA - runStart;
       if (len >= minRun) {
-        const dG = stemDeltaG37(a.slice(runStart, endA)) + (INIT_GC[0] - (T_37C * INIT_GC[1]) / 1000);
+        const dG = stemDeltaG37(a.slice(runStart, endA)) + DUPLEX_INIT_DG37;
         if (dG < totalBestRunDG) {
           totalBestRunDG = dG;
           maxRunLen = len;
@@ -371,16 +380,21 @@ function findBindingSites(templateSeq, primer5to3, { maxMismatches = 2, require3
 }
 
 /**
- * Perform in-silico PCR on one or more template contigs using forward & reverse primers.
+ * Perform bounded in-silico PCR on one or more template contigs using forward & reverse primers.
+ * Caps retained amplicons (`maxAmplicons`) so repetitive templates cannot exhaust browser memory.
  */
 export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
   maxAmpliconBp = 5000,
   maxMismatches = 2,
+  maxAmplicons = MAX_IN_SILICO_AMPLICONS,
 } = {}) {
   const fwd = cleanPrimerSequence(forwardPrimer);
   const rev = cleanPrimerSequence(reversePrimer);
-  const amplicons = [];
+  const cap = Math.max(1, Number.isFinite(maxAmplicons) ? Math.floor(maxAmplicons) : MAX_IN_SILICO_AMPLICONS);
+  const candidates = [];
   const bindingSummary = [];
+  let truncatedAmplicons = false;
+  let totalCandidates = 0;
 
   for (const tpl of templates) {
     const seq = tpl.sequence.toUpperCase();
@@ -406,31 +420,51 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
 
     for (const p of allPlus) {
       for (const m of allMinus) {
+        const mLen = m.primer === 'F' ? fwd.length : rev.length;
         const ampLen = m.start >= p.start
-          ? (m.start + (m.primer === 'F' ? fwd.length : rev.length)) - p.start
-          : (tpl.isCircular ? (tLen - p.start) + m.start + (m.primer === 'F' ? fwd.length : rev.length) : -1);
+          ? (m.start + mLen) - p.start
+          : (tpl.isCircular ? (tLen - p.start) + m.start + mLen : -1);
         if (ampLen <= 0 || ampLen > maxAmpliconBp) continue;
         if (ampLen < Math.max(fwd.length, rev.length)) continue;
-        const rawAmp = m.start >= p.start
-          ? seq.slice(p.start, p.start + ampLen)
-          : (seq.slice(p.start) + seq.slice(0, ampLen - (tLen - p.start)));
-        const gc = ((rawAmp.match(/[GC]/g) || []).length / rawAmp.length) * 100;
-        amplicons.push({
+        totalCandidates += 1;
+        if (candidates.length >= cap) {
+          truncatedAmplicons = true;
+          continue;
+        }
+        candidates.push({
+          tpl,
           chrom: tpl.chrom,
           start: p.start,
           end: (p.start + ampLen) % tLen || tLen,
           length: ampLen,
           pairType: `${p.primer}(+)-${m.primer}(-)`,
           mismatches: p.mismatches + m.mismatches,
-          gcPercent: gc,
-          sequence: rawAmp,
         });
       }
     }
   }
 
-  amplicons.sort((a, b) => a.mismatches - b.mismatches || a.length - b.length);
-  return { amplicons, bindingSummary };
+  candidates.sort((a, b) => a.mismatches - b.mismatches || a.length - b.length);
+  const amplicons = candidates.map((c) => {
+    const seq = c.tpl.sequence.toUpperCase();
+    const tLen = seq.length;
+    const rawAmp = c.start + c.length <= tLen
+      ? seq.slice(c.start, c.start + c.length)
+      : (seq.slice(c.start) + seq.slice(0, c.length - (tLen - c.start)));
+    const gc = ((rawAmp.match(/[GC]/g) || []).length / rawAmp.length) * 100;
+    return {
+      chrom: c.chrom,
+      start: c.start,
+      end: c.end,
+      length: c.length,
+      pairType: c.pairType,
+      mismatches: c.mismatches,
+      gcPercent: gc,
+      sequence: rawAmp,
+    };
+  });
+
+  return { amplicons, bindingSummary, truncatedAmplicons, totalCandidates };
 }
 
 /**
@@ -492,17 +526,29 @@ export async function analyzePrimers(templateFile, {
     const name = typeof templateFile === 'string' ? 'template.fasta' : (templateFile?.name || 'template.fasta');
     if (/^LOCUS\s+/m.test(text)) {
       const gb = parseSequenceRecord(text);
-      templates = [{ chrom: gb.name || name, length: gb.sequence.length, isCircular: Boolean(gb.circular), sequence: gb.sequence }];
+      templates = [{
+        chrom: gb.name || name,
+        length: gb.sequence.length,
+        isCircular: gb.topology === 'circular',
+        sequence: gb.sequence,
+      }];
     } else {
       const fa = parseFastaTracks(text, { name });
-      templates = fa.records.map((r) => ({ ...r, isCircular: false }));
+      templates = fa.records.filter((r) => r.length > 0).map((r) => ({ ...r, isCircular: false }));
       warnings.push(...fa.warnings);
+    }
+    if (!templates.length) {
+      throw new Error(`No valid FASTA or GenBank DNA sequence was found in "${name}".`);
     }
   }
 
   const pcr = templates.length
     ? runInSilicoPcr(templates, fwdStats.sequence, revStats.sequence, { maxAmpliconBp, maxMismatches })
-    : { amplicons: [], bindingSummary: [] };
+    : { amplicons: [], bindingSummary: [], truncatedAmplicons: false, totalCandidates: 0 };
+
+  if (pcr.truncatedAmplicons) {
+    warnings.push(`In-silico PCR found ${pcr.totalCandidates.toLocaleString()} candidate amplicons; capped output at ${pcr.amplicons.length}.`);
+  }
 
   if (templates.length && pcr.amplicons.length === 0) {
     flags.push({ severity: 'fail', message: 'No in-silico PCR amplicon predicted on the loaded template.' });

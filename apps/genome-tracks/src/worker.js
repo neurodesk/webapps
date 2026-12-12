@@ -1,8 +1,14 @@
 import { parseRegionString, parseTrackFile } from '@neurodesk/genomics-core/intervals';
 
+const MAX_TRACK_FILES = 12;
+
 self.onmessage = async (event) => {
   const { id, files, options } = event.data;
   try {
+    if (!files?.length) throw new Error('Load at least one track file.');
+    if (files.length > MAX_TRACK_FILES) {
+      throw new Error(`Too many track files (${files.length}); maximum is ${MAX_TRACK_FILES}.`);
+    }
     const tracks = [];
     const warnings = [];
     const chromBounds = new Map();
@@ -26,16 +32,21 @@ self.onmessage = async (event) => {
     let region = null;
     if (options?.region) {
       const parsedReg = parseRegionString(options.region);
-      const chrom = chromBounds.has(parsedReg.chrom) ? parsedReg.chrom : chroms[0];
-      const maxEnd = chromBounds.get(chrom) || 1000;
-      if (parsedReg.chrom !== chrom) {
-        warnings.push(`Contig "${parsedReg.chrom}" was not found; showing "${chrom}" instead.`);
+      if (!chromBounds.has(parsedReg.chrom)) {
+        const fallback = chroms[0];
+        const maxEnd = chromBounds.get(fallback) || 1000;
+        warnings.push(`Contig "${parsedReg.chrom}" was not found; showing full "${fallback}" (1-${maxEnd.toLocaleString()}).`);
+        region = { chrom: fallback, start: 0, end: maxEnd };
+      } else {
+        const chrom = parsedReg.chrom;
+        const maxEnd = chromBounds.get(chrom) || 1000;
+        const start = parsedReg.start !== null ? parsedReg.start : 0;
+        const end = parsedReg.end !== null ? parsedReg.end : maxEnd;
+        if (start >= maxEnd) {
+          warnings.push(`Requested region ${chrom}:${(start + 1).toLocaleString()}-${end.toLocaleString()} lies beyond observed contig end (${maxEnd.toLocaleString()} bp).`);
+        }
+        region = { chrom, start, end };
       }
-      region = {
-        chrom,
-        start: parsedReg.start !== null ? Math.min(parsedReg.start, Math.max(0, maxEnd - 1)) : 0,
-        end: parsedReg.end !== null ? Math.min(Math.max(parsedReg.end, (parsedReg.start ?? 0) + 1), maxEnd) : maxEnd,
-      };
     } else {
       const chrom = chroms[0];
       region = { chrom, start: 0, end: chromBounds.get(chrom) || 1000 };

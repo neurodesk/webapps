@@ -21,5 +21,6 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Region features (BED)" }).getByRole("button", { name: "Download", exact: true }).click();
   const dl = await pending;
   const bed = readFileSync(await dl.path(), "utf8");
-  expect(bed).toContain("Promoter_SYN1");
+  expect(bed).toContain("SYN1_ex2");
+  expect(bed).not.toContain("Promoter_SYN1");
 });

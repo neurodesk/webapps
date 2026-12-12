@@ -45,12 +45,18 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     throw new Error('Expression matrix must have a header row and at least 2 gene rows.');
   }
   const delimiter = detectDelimiter(lines[0]);
-  const headers = splitRow(lines[0], delimiter);
+  let headers = splitRow(lines[0], delimiter);
+  const firstDataCols = splitRow(lines[1], delimiter);
+  const warnings = [];
+  // R's default write.table(..., row.names=TRUE) omits the header for the row-name column.
+  if (firstDataCols.length === headers.length + 1 && headers.length >= 2) {
+    headers = ['gene', ...headers];
+    warnings.push('Detected R-style header without row-name column; shifted sample headers by 1.');
+  }
   if (headers.length < 3) {
     throw new Error('Expression matrix must have a gene ID column and at least 2 sample columns.');
   }
   const sampleNames = headers.slice(1, 1 + maxSamples);
-  const warnings = [];
   if (headers.length - 1 > maxSamples) {
     warnings.push(`Matrix has ${headers.length - 1} samples; capped at ${maxSamples} samples.`);
   }
@@ -76,6 +82,7 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     }
     const row = new Float64Array(sampleNames.length);
     let valid = true;
+    let rowHasNegative = false;
     for (let c = 0; c < sampleNames.length; c++) {
       const token = cols[c + 1];
       if (token === '' || /^(?:na|nan|null|\.?)$/i.test(token)) {
@@ -87,7 +94,7 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
         valid = false;
         break;
       }
-      if (val < 0) hasNegative = true;
+      if (val < 0) rowHasNegative = true;
       row[c] = val;
     }
     if (!valid) {
@@ -98,6 +105,7 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
       truncated = true;
       break;
     }
+    if (rowHasNegative) hasNegative = true;
     let uniqueGene = gene;
     if (seenGenes.has(uniqueGene)) {
       duplicateGenes += 1;
@@ -140,19 +148,19 @@ export function parseSampleMetadata(text, sampleNames) {
   const idIdx = Math.max(0, headers.findIndex((h) => /^(?:sample|sample_id|id|name|taxon|tip)$/i.test(h)));
   const otherCols = headers.filter((_, i) => i !== idIdx);
   const sampleSet = new Set(sampleNames);
-  const bySample = {};
+  const bySample = Object.create(null);
   let matchedCount = 0;
 
   for (let r = 1; r < lines.length; r++) {
     const cols = splitRow(lines[r], delimiter);
     const id = cols[idIdx];
     if (!id || !sampleSet.has(id)) continue;
-    const entry = {};
+    const entry = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
       if (c === idIdx) continue;
       entry[headers[c]] = cols[c] ?? '';
     }
-    if (!bySample[id]) matchedCount += 1;
+    if (!Object.hasOwn(bySample, id)) matchedCount += 1;
     bySample[id] = entry;
   }
 
@@ -310,6 +318,16 @@ export function symmetricEigen(matrixFlat, m, maxSweeps = 100) {
   const V = new Float64Array(m * m);
   for (let i = 0; i < m; i++) V[i * m + i] = 1;
 
+  // Scale convergence thresholds relative to matrix magnitude so tiny-scale inputs
+  // (e.g. 1e-8) converge identically to unit-scale inputs.
+  let scale = 0;
+  for (let i = 0; i < A.length; i++) {
+    const a = Math.abs(A[i]);
+    if (a > scale) scale = a;
+  }
+  const stopTol = scale > 0 ? scale * 1e-12 : 0;
+  const pivotTol = scale > 0 ? scale * 1e-15 : 0;
+
   for (let sweep = 0; sweep < maxSweeps; sweep++) {
     let maxOff = 0;
     for (let p = 0; p < m; p++) {
@@ -318,12 +336,12 @@ export function symmetricEigen(matrixFlat, m, maxSweeps = 100) {
         if (val > maxOff) maxOff = val;
       }
     }
-    if (maxOff < 1e-12) break;
+    if (maxOff <= stopTol) break;
 
     for (let p = 0; p < m; p++) {
       for (let q = p + 1; q < m; q++) {
         const apq = A[p * m + q];
-        if (Math.abs(apq) < 1e-15) continue;
+        if (Math.abs(apq) <= pivotTol) continue;
         const app = A[p * m + p];
         const aqq = A[q * m + q];
         const tau = (aqq - app) / (2 * apq);

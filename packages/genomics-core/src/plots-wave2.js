@@ -207,6 +207,11 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.font = '11px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText('No features in this window.', pad.left + 8, top + bodyH / 2 + 4);
+      } else if (packed.overflow > 0) {
+        ctx.fillStyle = palette.textDim;
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`+${packed.overflow} more`, pad.left + plotW - 6, top + bodyH - 4);
       }
     }
     ctx.restore();
@@ -582,8 +587,8 @@ export function drawPhylogeneticTree(canvas, result, {
       }
     }
 
-    // Branch length scale bar
-    if (result.hasBranchLengths && result.maxDepth > 0) {
+    // Branch length scale bar (only when scaled by branch lengths, never in cladogram display)
+    if (result.hasBranchLengths && result.useBranchLengths !== false && result.maxDepth > 0) {
       const barLen = Number((result.maxDepth * 0.2).toPrecision(1));
       const barPx = (barLen / result.maxDepth) * plotW;
       const yBar = h - 16;
@@ -629,26 +634,39 @@ export function drawIntervalSummary(canvas, result, { mode = 'chroms', palette =
   ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
   if (mode === 'lengths') {
+    const hist = result?.lengthHistogram;
     const intervals = result?.intervals || [];
+    const totalCount = result?.resultCount ?? intervals.length;
     ctx.fillStyle = palette.text;
     ctx.font = '600 12px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`Output Interval Length Distribution (${intervals.length.toLocaleString()} intervals)`, pad.left, 20);
-    if (!intervals.length) return;
-    const lengths = intervals.map((iv) => Math.max(1, iv.end - iv.start));
-    let minL = Infinity;
-    let maxL = 0;
-    for (const l of lengths) {
-      if (l < minL) minL = l;
-      if (l > maxL) maxL = l;
+    ctx.fillText(`Output Interval Length Distribution (${totalCount.toLocaleString()} intervals)`, pad.left, 20);
+    if (!totalCount) return;
+
+    let minL;
+    let maxL;
+    let counts;
+    if (hist?.counts?.length) {
+      minL = hist.minLen;
+      maxL = hist.maxLen;
+      counts = hist.counts;
+    } else {
+      const lengths = intervals.map((iv) => Math.max(1, iv.end - iv.start));
+      minL = Infinity;
+      maxL = 0;
+      for (const l of lengths) {
+        if (l < minL) minL = l;
+        if (l > maxL) maxL = l;
+      }
+      const bins = 16;
+      const span = Math.max(1, maxL - minL + 1);
+      counts = new Array(bins).fill(0);
+      for (const l of lengths) {
+        const b = Math.min(bins - 1, Math.floor(((l - minL) / span) * bins));
+        counts[b] += 1;
+      }
     }
-    const bins = 16;
-    const span = Math.max(1, maxL - minL + 1);
-    const counts = new Array(bins).fill(0);
-    for (const l of lengths) {
-      const b = Math.min(bins - 1, Math.floor(((l - minL) / span) * bins));
-      counts[b] += 1;
-    }
+    const bins = counts.length;
     const maxC = Math.max(1, ...counts);
     const barW = plotW / bins;
     for (let i = 0; i < bins; i++) {
@@ -886,7 +904,7 @@ export function drawMsaAlignment(canvas, result, {
   if (!result?.sequences?.length) return;
 
   const startCol = Math.max(0, Math.min(result.columnCount - 1, Math.floor(windowStart) - 1));
-  const visCols = Math.max(10, Math.min(result.columnCount - startCol, Math.floor(windowWidth) || 60));
+  const visCols = Math.max(1, Math.min(result.columnCount - startCol, Math.floor(windowWidth) || 60));
   const pad = { left: 112, right: 16, top: 40, bottom: 52 };
   const plotW = Math.max(100, w - pad.left - pad.right);
   const plotH = Math.max(60, h - pad.top - pad.bottom);

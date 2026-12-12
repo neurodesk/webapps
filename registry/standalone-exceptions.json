@@ -64,7 +64,7 @@
   "genome-tracks": "interactive multi-track BED, bedGraph, GFF3, and FASTA genome browser with zoom and pan; shared track parsers live in @neurodesk/genomics-core",
   "expression-map": "interactive hierarchical clustering heatmap and sample PCA explorer for count matrices; shared clustering and PCA primitives live in @neurodesk/genomics-core",
   "tree-view": "interactive Newick phylogenetic tree viewer with midpoint/outgroup rerooting and clade metadata coloring; shared tree primitives live in @neurodesk/genomics-core",
-  "interval-tools": "interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace; shared interval algebra lives in @neurodesk/genomics-core (upstream batch CLI uses bedtools)",
+  "interval-tools": "interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace with visual coverage summaries; shared interval algebra lives in @neurodesk/genomics-core",
   "primer-check": "interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamic primitives live in @neurodesk/genomics-core",
   "seq-align": "interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity explorer; shared MSA primitives live in @neurodesk/genomics-core"
 }

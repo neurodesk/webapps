@@ -23,3 +23,15 @@ test("pinned synthetic expression matrix clusters samples, shows PCA, and downlo
   expect(csv).toContain("CTRL_1,Control");
   expect(csv).toContain("TREAT_1,Treated");
 });
+
+test("dropping a .tsv count matrix on the page routes to the primary dataset input", async ({ page }) => {
+  await page.goto("./");
+  const matrix = "gene\tS1\tS2\tS3\nG1\t10\t200\t300\nG2\t300\t15\t25\n";
+  await page.evaluate((text) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], "counts.tsv", { type: "text/tab-separated-values" }));
+    window.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, matrix);
+  await expect(page.locator("#fileInfo")).toContainText("counts.tsv");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});

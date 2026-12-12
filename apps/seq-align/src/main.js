@@ -86,9 +86,13 @@ const runner = createGenomicsRunController({
 function normalizeParams(raw = {}) {
   const alphabet = raw.alphabet ?? $("alphabetSelect").value;
   const thresh = raw.consensusThreshold !== undefined ? Number(raw.consensusThreshold) : Number($("consensusThreshold").value);
+  const scheme = raw.colorScheme ?? $("schemeSelect").value;
+  const winStart = raw.windowStart !== undefined ? Number(raw.windowStart) : Number($("windowStart").value);
   return {
     alphabet: ["auto", "dna", "protein"].includes(alphabet) ? alphabet : "auto",
     consensusThreshold: Number.isFinite(thresh) ? Math.max(0.1, Math.min(1, thresh)) : 0.5,
+    colorScheme: ["chemistry", "conservation", "mismatch"].includes(scheme) ? scheme : "chemistry",
+    windowStart: Number.isFinite(winStart) ? Math.max(1, Math.min(50000, Math.round(winStart))) : 1,
   };
 }
 
@@ -341,6 +345,8 @@ registerAppAutomation({
       const params = normalizeParams(parameters);
       $("alphabetSelect").value = params.alphabet;
       $("consensusThreshold").value = String(params.consensusThreshold);
+      $("schemeSelect").value = params.colorScheme;
+      $("windowStart").value = String(params.windowStart);
       return runAnalysis(signal, params);
     },
   },

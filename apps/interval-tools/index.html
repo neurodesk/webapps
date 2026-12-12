@@ -18,9 +18,9 @@
           </label>
           <p id="fileInfo" class="nd-file-info" hidden></p>
           <label class="nd-file" id="trackBDropZone">
-            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".bed,.gff,.gff3,.gtf,.gz" aria-label="Optional Track B BED or GFF3 file" />
+            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".bed,.gff,.gff3,.gtf,.genome,.fai,.sizes,.txt,.gz" aria-label="Optional Track B BED, GFF3, or genome sizes file" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Track B for intersect / subtract / Jaccard</span>
+            <span>Track B (.bed/.gff3) or .genome/.fai for complement</span>
           </label>
           <p id="trackBInfo" class="nd-file-info" hidden></p>
         </div>
@@ -92,7 +92,7 @@
 
     <template id="aboutContent">
       <p>Interval Tools performs browser-local genomic interval arithmetic on BED and GFF3/GTF tracks: sweep-line intersect, merge with configurable gap distance, subtract, genomic complement, and exact Jaccard overlap statistics.</p>
-      <p><strong>Methods.</strong> All operations use 0-based half-open coordinates matching bedtools (Quinlan &amp; Hall 2010) and bedtools jaccard (Favorov et al. 2012), with optional strand specificity and per-chromosome coverage summaries.</p>
+      <p><strong>Methods.</strong> All operations use 0-based half-open coordinates matching bedtools (Quinlan &amp; Hall 2010) and bedtools jaccard (Favorov et al. 2012), with optional strand specificity and per-chromosome coverage summaries. Complement uses full chromosome lengths when a 2-column .genome or .fai file is supplied in the secondary input, or falls back to the observed span (0 to each contig's maximum feature end) with a notice.</p>
       <p>For research use only; not validated for clinical reporting.</p>
     </template>
     <template id="privacyContent">

@@ -32,6 +32,19 @@
           "maximum": 1.0,
           "default": 0.5,
           "description": "Minimum modal residue frequency for uppercase consensus calls."
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": ["chemistry", "conservation", "mismatch"],
+          "default": "chemistry",
+          "description": "Residue coloring scheme for the alignment PNG."
+        },
+        "windowStart": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50000,
+          "default": 1,
+          "description": "1-based starting alignment column for the alignment PNG."
         }
       },
       "artifacts": {

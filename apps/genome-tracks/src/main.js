@@ -68,6 +68,7 @@ let currentFiles = [];
 let currentRun = null;
 let activeView = "tracks";
 let activeRegion = null;
+let exportVersion = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -198,9 +199,36 @@ function setFiles(files, { announce = true } = {}) {
   if (announce) runner.announceFiles(currentFiles);
 }
 
+function buildRegionExportArtifacts(result, region, inputName, plotFile) {
+  const feats = regionFeatures(result, region);
+  const bedText = serializeBed(feats, { includeEmptyHeader: true });
+  const regionLabel = `${region.chrom}:${region.start + 1}-${region.end}`;
+  const bedFile = new File([bedText], `${region.chrom}_region_features.bed`, { type: "text/tab-separated-values" });
+  const provenance = buildProvenanceReport({
+    app: APP_ID,
+    version: pkg.version,
+    inputName,
+    parameters: { region: regionLabel },
+    summary: {
+      trackCount: result.tracks.length,
+      formats: result.tracks.map((t) => t.format),
+      chroms: result.chroms,
+      region,
+      featuresInRegion: feats.length,
+      warnings: result.warnings,
+    },
+  });
+  const summaryFile = new File([JSON.stringify(provenance, null, 2)], "genome_tracks_summary.json", { type: "application/json" });
+  return { feats, bedFile, summaryFile, provenance, files: {
+    regionBed: { description: "Region features (BED)", viewable: true, view: "report", file: bedFile },
+    plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile },
+    summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
+  } };
+}
+
 function adjustRegion(factor, shiftFraction = 0) {
   if (!currentRun || !activeRegion) return;
-  const maxEnd = currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end;
+  const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
   const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
   const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;
   const nextSpan = Math.max(20, Math.min(maxEnd, Math.round(curSpan * factor)));
@@ -208,6 +236,22 @@ function adjustRegion(factor, shiftFraction = 0) {
   activeRegion = { chrom: activeRegion.chrom, start, end: Math.min(maxEnd, start + nextSpan) };
   $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
   renderActiveView();
+
+  // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window.
+  const myVersion = ++exportVersion;
+  const runRef = currentRun;
+  const regSnap = { ...activeRegion };
+  const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, runRef.files.plot.file);
+  runRef.files = updated.files;
+  results.render(runRef.files);
+  if (activeView === "tracks") {
+    void canvasToPngBlob($("canvas")).then((blob) => {
+      if (myVersion !== exportVersion || currentRun !== runRef) return;
+      const plotFile = new File([blob], `${regSnap.chrom}_tracks.png`, { type: "image/png" });
+      runRef.files.plot = { ...runRef.files.plot, file: plotFile };
+      results.render(runRef.files);
+    }).catch(() => {});
+  }
 }
 
 $("zoomInBtn").addEventListener("click", () => adjustRegion(0.5, 0));
@@ -232,26 +276,9 @@ async function runAnalysis(externalSignal, overrideParams) {
 
     activeRegion = result.region;
     $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
-    const feats = regionFeatures(result, activeRegion);
-    const bedText = serializeBed(feats);
-    const bedFile = new File([bedText], `${activeRegion.chrom}_region_features.bed`, { type: "text/tab-separated-values" });
-    const provenance = buildProvenanceReport({
-      app: APP_ID,
-      version: pkg.version,
-      inputName: runFiles.map((f) => f.name).join(", "),
-      parameters: { region: `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}` },
-      summary: {
-        trackCount: result.tracks.length,
-        formats: result.tracks.map((t) => t.format),
-        chroms: result.chroms,
-        region: activeRegion,
-        featuresInRegion: feats.length,
-        warnings: result.warnings,
-      },
-    });
-    const summaryFile = new File([JSON.stringify(provenance, null, 2)], "genome_tracks_summary.json", { type: "application/json" });
+    const inputName = runFiles.map((f) => f.name).join(", ");
 
-    currentRun = { result, files: {} };
+    currentRun = { result, inputName, files: {} };
     activeView = "tracks";
     toolbar.setActive("tracks");
     renderActiveView();
@@ -259,14 +286,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${activeRegion.chrom}_tracks.png`, { type: "image/png" });
 
-    currentRun = {
-      result,
-      files: {
-        regionBed: { description: "Region features (BED)", viewable: true, view: "report", file: bedFile },
-        plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile },
-        summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
-      },
-    };
+    const built = buildRegionExportArtifacts(result, activeRegion, inputName, plotFile);
+    const { feats, bedFile, summaryFile, provenance } = built;
+    currentRun = { result, inputName, files: built.files };
     results.render(currentRun.files);
     $("outputSection").open = true;
 

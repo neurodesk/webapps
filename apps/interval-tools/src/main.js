@@ -67,6 +67,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 let currentFileA = null;
 let currentFileB = null;
+let trackBFromExample = false;
 let currentRun = null;
 let activeView = "chroms";
 
@@ -191,17 +192,28 @@ function updateInputUi() {
   $("runButton").disabled = !currentFileA;
 }
 
-function setInputs(fileA, fileB, { announce = true } = {}) {
+function announceTrackB(file) {
+  const el = $("maskInput");
+  if (!el || typeof CustomEvent !== "function") return;
+  el.dispatchEvent(new CustomEvent("nd-files", {
+    detail: { files: file ? [file] : [] },
+    bubbles: true,
+  }));
+}
+
+function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = false, fromExample = false } = {}) {
   runner.supersedeActive();
   currentFileA = fileA ?? null;
   currentFileB = fileB ?? null;
+  trackBFromExample = Boolean(fromExample && currentFileB);
   currentRun = null;
   results.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFileA ? "Ready" : "Drag and drop files");
   renderActiveView();
-  if (announce) runner.announceFiles(currentFileA ? [currentFileA] : []);
+  if (announcePrimary) runner.announceFiles(currentFileA ? [currentFileA] : []);
+  if (announceSecondary) announceTrackB(currentFileB);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
@@ -308,21 +320,29 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  setInputs(files[0], currentFileB);
+  const keepB = trackBFromExample ? null : currentFileB;
+  setInputs(files[0], keepB, { announcePrimary: true, announceSecondary: trackBFromExample });
   status(`Loaded Track A: ${files[0].name}`, false, "technical");
 });
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
-  setInputs(null, null, { announce: false });
+  const keepB = trackBFromExample ? null : currentFileB;
+  setInputs(null, keepB, { announcePrimary: false, announceSecondary: trackBFromExample });
 });
 
 $("maskInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files ?? []);
   event.target.value = "";
   if (!files.length) return;
-  setInputs(currentFileA, files[0], { announce: false });
+  exampleControl.cancel();
+  setInputs(currentFileA, files[0], { announcePrimary: false, announceSecondary: true, fromExample: false });
   status(`Loaded Track B: ${files[0].name}`, false, "technical");
+});
+
+$("maskInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setInputs(currentFileA, null, { announcePrimary: false, announceSecondary: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -333,7 +353,7 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
-    setInputs(files[0], files[1] ?? null);
+    setInputs(files[0], files[1] ?? null, { announcePrimary: true, announceSecondary: true, fromExample: true });
     status(`Ready · ${files[0].name}`, false, "technical");
   },
 });
