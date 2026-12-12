@@ -91,7 +91,7 @@
     {
       "id": "hmc-registration-wasm",
       "version": "0.3.2",
-      "target": "hmc-registration/0.3.2",
+      "target": "hmc-registration/0.3.2-3ea52c23",
       "deduplicate": true,
       "reason": "Share the checksum-verified ANTs binary used by BISON and HMC while keeping each worker and pthread module inside its app service-worker scope.",
       "files": [
@@ -99,7 +99,7 @@
           "name": "hmc-registration.wasm",
           "source_app": "bison",
           "source": "bison-runtime/hmc-registration/wasm/hmc-registration.wasm",
-          "sha256": "d45192154b599244d96c0ad54e44f6aaca785db1792238680707e87fe8de19d1"
+          "sha256": "3ea52c23522fb295df8ed075175a3f9f9599b02a76747bd40e8d9a5416bfb6ee"
         }
       ]
     },
@@ -121,7 +121,7 @@
     {
       "id": "n4-wasm",
       "version": "0.6.20261031",
-      "target": "n4/0.6.20261031",
+      "target": "n4/0.6.20261031-5d3f4922",
       "deduplicate": true,
       "reason": "Share the N4 binary used by N4 and SDC's SyN-SDC while keeping each app's pthread module inside its service-worker scope; the module finds the binary through its static new URL(\"n4-bias.wasm\").",
       "files": [
@@ -129,14 +129,14 @@
           "name": "n4-bias.wasm",
           "source_app": "n4",
           "source": "n4/n4-bias.wasm",
-          "sha256": "3d15f90b995c5996977863d59b2d68f186136a26d68775a880f97a583e38e638"
+          "sha256": "5d3f49229ca209abc0632ecc6fbf987bc2f876bccb316637badeecab7b99c2d6"
         }
       ]
     },
     {
       "id": "syncro-registration-wasm",
       "version": "0.1.2",
-      "target": "syncro-registration/0.1.2",
+      "target": "syncro-registration/0.1.2-59dc1d93",
       "deduplicate": true,
       "consumers": ["ants", "openads", "phantomkit", "syncro"],
       "reason": "Share the ANTs SyN registration binary of packages/registration used by ANTs, OpenADS, PhantomKit and SYNcro while each app keeps the pthread module inside its service-worker scope; the module finds the binary through its static new URL(\"syncro-registration.wasm\").",
@@ -145,7 +145,7 @@
           "name": "syncro-registration.wasm",
           "source_app": "syncro",
           "source": "registration/syncro-registration.wasm",
-          "sha256": "0583607d257eb0913bc7b7bef5c4846f99e802a4766c2c3558b6373909e78c72"
+          "sha256": "59dc1d93aa6095753889cce8b7ed2dd4a496134051890d41becd1d841508a223"
         }
       ]
     },

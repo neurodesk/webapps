@@ -146,13 +146,30 @@ function removeTree(FS, path) {
   FS.rmdir(path);
 }
 
-export async function createHmcRegistration({ createModule, wasmBinary, onLog = () => {} }) {
+const MAX_THREADS = 128;
+
+function checkThreads(threads) {
+  if (!Number.isSafeInteger(threads) || threads < 1 || threads > MAX_THREADS) {
+    throw new RangeError(`Registration threads must be an integer from 1 to ${MAX_THREADS}.`);
+  }
+  return threads;
+}
+
+export async function createHmcRegistration({ createModule, wasmBinary, onLog = () => {}, threads = 1 }) {
+  const threadCount = checkThreads(threads);
   let lines = null;
   const log = (line) => {
     lines?.push(line);
     onLog(line);
   };
-  const module = await createModule({ noInitialRun: true, wasmBinary });
+  const module = await createModule({
+    noInitialRun: true,
+    wasmBinary,
+    pthreadPoolSize: threadCount > 1 ? threadCount : 0,
+    preRun: [(mod) => {
+      if (mod.ENV) mod.ENV.ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS = String(threadCount);
+    }],
+  });
   // Emscripten's callMain puts argv on the kernel's 64 KiB stack and never takes it off, as it
   // expects one call. Without stackRestore, each run left about 0.5 KiB (2 KiB for NiFreeze's
   // command lines) there, and a run aborted once the stack was full (#537).
@@ -202,6 +219,14 @@ export async function createHmcRegistration({ createModule, wasmBinary, onLog = 
   }
   let next = 0;
   let stopped = null;
+  let terminated = false;
+  function terminateThreads() {
+    try {
+      module.PThread?.terminateAllThreads?.();
+    } catch {
+      // Ignore teardown errors after an abort.
+    }
+  }
   return {
     /**
      * Runs an ANTs program with `argv` inside a new directory that holds `inputs`, so argv names
@@ -217,6 +242,7 @@ export async function createHmcRegistration({ createModule, wasmBinary, onLog = 
     run(argv, inputs = {}) {
       checkArguments(argv);
       const program = programOf(argv);
+      if (terminated) throw failure("The registration kernel has been terminated; load a new one.", [], { aborted: true });
       if (stopped) throw failure(`The registration kernel stopped (${stopped}); load a new one.`, [], { aborted: true });
       for (const name of Object.keys(inputs)) checkName(name);
       checkInputsPresent(program, argv, inputs);
@@ -235,6 +261,7 @@ export async function createHmcRegistration({ createModule, wasmBinary, onLog = 
           // The kernel trapped (for example on an input file that is not there). Its state is
           // lost, so this instance refuses later runs; the log holds the cause.
           stopped = error?.message ?? String(error);
+          terminateThreads();
           throw failure(`${program} aborted (${stopped}): ${runLog.slice(-5).join(" ")}`, runLog, { aborted: true, cause: error });
         }
         if (code !== 0) throw failure(`${program} failed (exit ${code}): ${runLog.slice(-5).join(" ")}`, runLog);
@@ -254,6 +281,12 @@ export async function createHmcRegistration({ createModule, wasmBinary, onLog = 
           // An aborted kernel can leave the file system unusable; the run's own error is kept.
         }
       }
+    },
+    /** Terminates any pooled Emscripten pthread workers owned by this instance. */
+    terminate() {
+      if (terminated) return;
+      terminated = true;
+      terminateThreads();
     },
     memoryBytes: () => module.HEAPU8?.byteLength ?? null,
     /** The kernel's stack pointer between runs: every run leaves it where it was. */

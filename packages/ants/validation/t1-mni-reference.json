@@ -4,7 +4,7 @@
     "t1_brain.nii.gz": "553e242f330381aa7a5bdac5db27e971d9ee8001e63375d3b01fb00ec0e31bff",
     "MNI152_T1_1mm_brain.nii.gz": "32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212"
   },
-  "registrationWasmSha256": "0583607d257eb0913bc7b7bef5c4846f99e802a4766c2c3558b6373909e78c72",
+  "registrationWasmSha256": "59dc1d93aa6095753889cce8b7ed2dd4a496134051890d41becd1d841508a223",
   "browser": {
     "path": "apps/ants/e2e/reference.spec.js: the app's register automation, registration worker, built assets",
     "app": "ants 0.5.20261024",
