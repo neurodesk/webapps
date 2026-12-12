@@ -4108,6 +4108,10 @@ apps:
         title: Jarabak and Fizzell facial height and saddle-angle norms
         reference: "Jarabak JR, Fizzell JA. Technique and Treatment with Light-Wire Edgewise Appliances. 2nd ed. St. Louis: C.V. Mosby; 1972."
         url: https://search.worldcat.org/title/599155
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   mandible-indices:
     packages:
@@ -4207,6 +4211,10 @@ apps:
         title: Cone-beam computed tomography principles and multiplanar reformation
         reference: "Scarfe WC, Farman AG. Cone-Beam Computed Tomography. In: White SC, Pharoah MJ, eds. Oral Radiology: Principles and Interpretation. 7th ed. Mosby; 2014:185–198."
         doi: 10.1016/b978-0-323-09633-1.00011-0
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   canal-tracer:
     packages:
@@ -4251,6 +4259,10 @@ apps:
         title: Influence of facial cortical bone thickness on marginal bone response
         reference: "Spray JR, Black CG, Morris HF, Ochi S. The influence of bone thickness on facial marginal bone response: stage 1 placement through stage 2 uncovering. Annals of Periodontology. 2000;5(1):119–128."
         doi: 10.1902/annals.2000.5.1.119
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   dental-airway:
     packages:
@@ -4392,6 +4404,10 @@ apps:
         title: Cervical vertebral bone age regression in females
         reference: "Mito T, Sato K, Mitani H. Cervical vertebral bone age in girls. American Journal of Orthodontics and Dentofacial Orthopedics. 2002;122(4):380–385."
         doi: 10.1067/mod.2002.126896
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   soft-profile:
     packages:
@@ -4415,6 +4431,10 @@ apps:
         title: Merrifield profile line and Z-angle
         reference: "Merrifield LL. The profile line as an aid in critically evaluating facial esthetics. American Journal of Orthodontics. 1966;52(11):804–822."
         doi: 10.1016/0002-9416(66)90250-8
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   dental-age:
     packages:
@@ -4438,6 +4458,10 @@ apps:
         title: A.B.F.O. third molar mineralization study (Mincer)
         reference: "Mincer HH, Harris EF, Berryman HE. The A.B.F.O. study of third molar development and its use as an estimator of chronological age. Journal of Forensic Sciences. 1993;38(2):379–390."
         doi: 10.1520/jfs13418j
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   arch-analysis:
     packages:

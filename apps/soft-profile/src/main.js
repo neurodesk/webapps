@@ -47,7 +47,18 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const CLINICAL_AARIZ_FILE = examples.find((e) => e.id.startsWith("aariz-clinical-"))?.files?.[0] ?? null;
+const CLINICAL_AARIZ_PX_PER_MM = 10;
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "knownMm"]);
+
+function isVerifiedAarizClinical(file, digest) {
+  return Boolean(
+    CLINICAL_AARIZ_FILE
+      && file?.name === CLINICAL_AARIZ_FILE.name
+      && digest
+      && digest === CLINICAL_AARIZ_FILE.sha256,
+  );
+}
 const OVERLAY_CHECKBOX_IDS = [
   "showContour",
   "showELine",
@@ -441,7 +452,7 @@ function isVerifiedPhantom(file, digest) {
   );
 }
 
-function initializeLandmarksForInput(isPhantom) {
+function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
   if (!input) return;
   rulerP1 = null;
   rulerP2 = null;
@@ -458,7 +469,7 @@ function initializeLandmarksForInput(isPhantom) {
     landmarks = defaultLandmarksForSize(input.width, input.height, {
       includeSkeletal: !omitSkeletal,
     });
-    $("pixelsPerMm").value = "0";
+    $("pixelsPerMm").value = isAarizClinical ? String(CLINICAL_AARIZ_PX_PER_MM) : "0";
   }
   activeLandmarkId = "Pn";
   activeLandmarkSelect.value = "Pn";
@@ -545,16 +556,18 @@ async function loadFiles(
     current.throwIfAborted();
 
     const isPhantom = isVerifiedPhantom(file, digest);
+    const isAarizClinical = !isPhantom && isVerifiedAarizClinical(file, digest);
     input = {
       file,
       ...decoded,
       sha256: digest,
       isPhantom,
+      isAarizClinical,
       format: decoded.meta?.format || "image",
     };
 
     $("omitSkeletal").checked = false;
-    initializeLandmarksForInput(isPhantom);
+    initializeLandmarksForInput(isPhantom, isAarizClinical);
     $("invertRadiograph").checked = false;
     clearRun();
     viewer.setImage({
@@ -570,9 +583,11 @@ async function loadFiles(
 
     const calBadge = isPhantom
       ? `${PHANTOM_PX_PER_MM.toFixed(1)} px/mm (synthetic phantom)`
-      : isCalibrated(input.calibration)
-        ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-        : "uncalibrated (px)";
+      : isAarizClinical
+        ? "10.0 px/mm (Aariz clinical)"
+        : isCalibrated(input.calibration)
+          ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
+          : "uncalibrated (px)";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${input.width} × ${input.height} · ${input.format.toUpperCase()} · ${calBadge}`;
     $("dropZone").classList.add("has-files");
@@ -848,7 +863,7 @@ for (const id of OVERLAY_CHECKBOX_IDS) {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  initializeLandmarksForInput(input.isPhantom);
+  initializeLandmarksForInput(input.isPhantom, input.isAarizClinical);
   clearStaleRun();
   viewer.render();
   updateControls();
