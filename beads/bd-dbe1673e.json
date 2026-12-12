@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-dbe1673e",
-  "revision": 3,
-  "stateRevision": 2,
+  "revision": 4,
+  "stateRevision": 3,
   "title": "Unused dependency `@niivue/niimath` in bison",
   "summary": "`@niivue/niimath` is declared in apps/bison/package.json but no app source, script or test references it. The only other mention is the optimizeDeps.exclude entry in vite.config.js, which is moot without an import. Remove the dependency and that exclude entry.",
   "kind": "maintenance",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -21,19 +21,17 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 1077,
     "branch": "chore/bison-remove-unused-niimath",
     "evidence": [
       "apps/bison/package.json",
       "apps/bison/vite.config.js"
     ]
   },
-  "lease": {
-    "owner": "antigravity",
-    "branch": "chore/bison-remove-unused-niimath",
-    "claimedAt": "2026-12-12T17:18:15.296Z",
-    "expiresAt": "2026-12-13T17:18:15.296Z"
-  },
-  "releasedLeases": [],
+  "lease": null,
+  "releasedLeases": [
+    "v2:2026-12-12T17:18:15.296Z|2026-12-13T17:18:15.296Z|52dc30ae9947"
+  ],
   "leaseFloorAt": null,
   "journal": [
     {
@@ -50,13 +48,18 @@
       "at": "2026-12-12T17:29:14.082Z",
       "actor": "antigravity",
       "note": "Opened Draft PR #1077 (https://github.com/neurodesk/webapps/pull/1077) documenting transitive @niivue/niimath dependency in knip.config.mjs and apps/bison/vite.config.js instead of removing it (required for license-staging.mjs and Vite dev wasm lookup)."
+    },
+    {
+      "at": "2026-12-12T18:19:12.778Z",
+      "actor": "antigravity",
+      "note": "Closed: Merged PR #1077 documenting @niivue/niimath in knip.config.mjs and apps/bison/vite.config.js; keeping the dependency is required for license staging and Vite dev WASM lookup (dual-approved by Opus 5.5 and Sol 6.1, 37/37 CI checks passed)."
     }
   ],
   "createdAt": "2026-12-01T04:04:33.453Z",
-  "updatedAt": "2026-12-12T17:29:14.082Z",
-  "stateUpdatedAt": "2026-12-12T17:18:15.296Z",
+  "updatedAt": "2026-12-12T18:19:12.778Z",
+  "stateUpdatedAt": "2026-12-12T18:19:12.778Z",
   "lastSeenAt": "2026-12-01T04:04:33.453Z",
-  "closedAt": null,
+  "closedAt": "2026-12-12T18:19:12.778Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Merged PR #1077 documenting @niivue/niimath in knip.config.mjs and apps/bison/vite.config.js; keeping the dependency is required for license staging and Vite dev WASM lookup (dual-approved by Opus 5.5 and Sol 6.1, 37/37 CI checks passed)."
 }
