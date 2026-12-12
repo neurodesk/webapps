@@ -21,5 +21,29 @@
         "detectorMmPerPx": 0.8
       }
     }
+  },
+  {
+    "id": "sts3d-clinical-cbct",
+    "label": "Clinical dental jaw CBCT (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
+    "description": "De-identified clinical 3D dental jaw CBCT volume (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS) from STS-3D-Tooth (Zenodo 10597292, Scientific Data, CC-BY-4.0).",
+    "expectedResult": "Loads the real clinical 3D CBCT, synthesizes a lateral perspective Siddon ray-sum cephalogram DRR at 0.5 mm/px, and exports calibrated radiograph PNG and JSON provenance.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sts3d-clinical-cbct-0p5mm.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+        "bytes": 3570108
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "view": "lateral-right",
+        "geometry": "perspective",
+        "mode": "ray-sum",
+        "detectorMmPerPx": 0.5
+      }
+    }
   }
 ]

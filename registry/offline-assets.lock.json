@@ -8360,6 +8360,10 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/dental-segmentator-v100.onnx": {
       "sha256": "1314cf1d5cc3b208450fb2280a814c5ef93fc3f691fa31fa7abfcc025fcef29b",
       "bytes": 61642833
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png": {
+      "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+      "bytes": 97180
     }
   },
   "apps": {
@@ -10166,11 +10170,13 @@
     ],
     "ceph-tracer": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-lateral-ceph-t1.png"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-lateral-ceph-t1.png",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png"
     ],
     "mandible-indices": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-opg.png"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-opg.png",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png"
     ],
     "bone-level": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
@@ -10189,13 +10195,16 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-calibration-film.png"
     ],
     "cbct-panorama": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz"
     ],
     "canal-tracer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz"
     ],
     "implant-planner": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz"
     ],
     "dental-airway": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-airway-sinus.nii.gz"
@@ -10207,7 +10216,8 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-third-molar.nii.gz"
     ],
     "cbct-ceph": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cbct-skull.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cbct-skull.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz"
     ],
     "pa-ceph": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pa-ceph.png"
@@ -10217,10 +10227,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t2.png"
     ],
     "cvm-staging": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cvm-ceph.png"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cvm-ceph.png",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png"
     ],
     "soft-profile": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-soft-profile.png"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-soft-profile.png",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png"
     ],
     "dental-age": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png"

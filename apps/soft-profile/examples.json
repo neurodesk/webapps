@@ -18,5 +18,26 @@
         "pixelsPerMm": 3
       }
     }
+  },
+  {
+    "id": "aariz-clinical-soft-profile",
+    "label": "Clinical lateral cephalogram profile (Aariz, 0.1 mm/px, CC-BY-4.0)",
+    "description": "De-identified clinical lateral cephalogram showing full nasal, labial, and chin soft-tissue profile (1972×2201 px, 10 px/mm) from the Aariz Benchmark Dataset (Khalid et al., Scientific Data 2025, CC-BY-4.0).",
+    "expectedResult": "Loads the real clinical lateral profile radiograph at 10 px/mm, places draggable Holdaway, Ricketts E-line, Steiner S-line, and Merrifield Z-angle landmarks, and exports annotated PNG, JSON, and CSV.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "aariz-clinical-lateral-ceph.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "pixelsPerMm": 10
+      }
+    }
   }
 ]
