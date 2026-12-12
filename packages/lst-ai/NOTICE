@@ -1,0 +1,18 @@
+@neurodesk/lst-ai
+
+This package ports the inference, preprocessing, and McDonald criteria lesion
+annotation pipeline of CompImg/LST-AI (MIT License):
+  https://github.com/CompImg/LST-AI
+
+Please cite:
+  Wiltgen T, McGinnis J, Schlaeger S, Kofler F, Voon C, Berthele A, Bischl D,
+  Grundl L, Will N, Metz M, Schinz D, Sepp D, Prucker P, Schmitz-Koep B,
+  Zimmer C, Menze B, Rueckert D, Hemmer B, Kirschke J, Mühlau M, Wiestler B.
+  LST-AI: A Deep Learning Ensemble for Accurate MS Lesion Segmentation.
+  NeuroImage: Clinical. 2024;42:103611.
+  https://doi.org/10.1016/j.nicl.2024.103611
+
+Registration uses @neurodesk/greedy (Rust/WebAssembly port of PICSL Greedy),
+brain extraction uses @neurodesk/synthstrip (FreeSurfer SynthStrip, Hoopes et al. 2022),
+and optional subject-specific anatomical parcellation uses @neurodesk/synthseg
+(FreeSurfer SynthSeg 2.0, Billot et al. 2023).

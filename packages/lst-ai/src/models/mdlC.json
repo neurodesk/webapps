@@ -1,0 +1,2920 @@
+{
+  "sha256": "65e17795b680c9bbeca10f68de7b8e4fe481b4b9e331dca07b448f3cc07dc5b1",
+  "bytes": 35015670,
+  "opset": 17,
+  "input": "input",
+  "output": "out_seg",
+  "tensors": {
+    "bottleneck_conv.block.4.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 41779,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.1.block.4.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 33039,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "enc_conv.1.block.4.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 32620,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "enc_down.1.block.1.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 27739,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_conv.3.block.3.weight_f16": {
+      "dims": [
+        64,
+        64,
+        3,
+        3,
+        3
+      ],
+      "offset": 34628410,
+      "bytes": 221184,
+      "dtype": "float16"
+    },
+    "enc_conv.0.block.4.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 31196,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "dec_up.0.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 43129,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_conv.4.block.1.weight": {
+      "dims": [
+        32
+      ],
+      "offset": 54392,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_conv.1.block.4.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 50995,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "enc_conv.1.block.1.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 32199,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "enc_conv.0.block.4.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 31487,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "dec_up.3.block.0.weight_f16": {
+      "dims": [
+        96,
+        64,
+        4,
+        4,
+        4
+      ],
+      "offset": 24842597,
+      "bytes": 786432,
+      "dtype": "float16"
+    },
+    "dec_conv.4.block.0.weight_f16": {
+      "dims": [
+        32,
+        64,
+        3,
+        3,
+        3
+      ],
+      "offset": 34849645,
+      "bytes": 110592,
+      "dtype": "float16"
+    },
+    "dec_conv.3.block.0.weight_f16": {
+      "dims": [
+        64,
+        128,
+        3,
+        3,
+        3
+      ],
+      "offset": 34185991,
+      "bytes": 442368,
+      "dtype": "float16"
+    },
+    "dec_conv.2.block.1.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 51963,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "stem.block.1.weight": {
+      "dims": [
+        32
+      ],
+      "offset": 26098,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_conv.0.block.4.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 48671,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_down.0.block.1.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 26736,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_conv.0.block.1.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 30903,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "dec_conv.4.block.4.bias": {
+      "dims": [
+        32
+      ],
+      "offset": 54883,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_up.1.block.1.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 44351,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "enc_conv.3.block.4.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 37011,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.0.block.3.weight_f16": {
+      "dims": [
+        64,
+        64,
+        3,
+        3,
+        3
+      ],
+      "offset": 5578414,
+      "bytes": 221184,
+      "dtype": "float16"
+    },
+    "bottleneck_down.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 39051,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_conv.4.block.4.weight": {
+      "dims": [
+        32
+      ],
+      "offset": 54720,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_up.4.block.1.weight": {
+      "dims": [
+        32
+      ],
+      "offset": 46314,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_conv.3.block.4.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 53808,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_conv.3.block.3.weight_f16": {
+      "dims": [
+        160,
+        160,
+        3,
+        3,
+        3
+      ],
+      "offset": 9947112,
+      "bytes": 1382400,
+      "dtype": "float16"
+    },
+    "dec_conv.4.block.1.bias": {
+      "dims": [
+        32
+      ],
+      "offset": 54555,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "stem.block.3.weight_f16": {
+      "dims": [
+        32,
+        32,
+        3,
+        3,
+        3
+      ],
+      "offset": 58743,
+      "bytes": 55296,
+      "dtype": "float16"
+    },
+    "dec_up.4.block.0.weight_f16": {
+      "dims": [
+        64,
+        32,
+        4,
+        4,
+        4
+      ],
+      "offset": 25629078,
+      "bytes": 262144,
+      "dtype": "float16"
+    },
+    "bottleneck_conv.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 39734,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.1.block.0.weight_f16": {
+      "dims": [
+        96,
+        96,
+        3,
+        3,
+        3
+      ],
+      "offset": 5799649,
+      "bytes": 497664,
+      "dtype": "float16"
+    },
+    "dec_up.4.block.1.bias": {
+      "dims": [
+        32
+      ],
+      "offset": 46475,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_up.1.block.1.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 43805,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_conv.1.block.1.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 49897,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_conv.0.block.0.weight_f16": {
+      "dims": [
+        160,
+        320,
+        3,
+        3,
+        3
+      ],
+      "offset": 25891277,
+      "bytes": 2764800,
+      "dtype": "float16"
+    },
+    "dec_conv.0.block.3.weight_f16": {
+      "dims": [
+        160,
+        160,
+        3,
+        3,
+        3
+      ],
+      "offset": 28656130,
+      "bytes": 1382400,
+      "dtype": "float16"
+    },
+    "enc_down.2.block.1.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 28709,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_conv.1.block.1.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 49349,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_up.3.block.1.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 45734,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.3.weight_f16": {
+      "dims": [
+        128,
+        128,
+        3,
+        3,
+        3
+      ],
+      "offset": 7679870,
+      "bytes": 884736,
+      "dtype": "float16"
+    },
+    "bottleneck_conv.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 40415,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_conv.0.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 46641,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.4.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 34559,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "enc_conv.3.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 35657,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "bottleneck_down.block.0.weight_f16": {
+      "dims": [
+        160,
+        160,
+        4,
+        4,
+        4
+      ],
+      "offset": 11329572,
+      "bytes": 3276800,
+      "dtype": "float16"
+    },
+    "enc_down.2.block.0.weight_f16": {
+      "dims": [
+        128,
+        96,
+        4,
+        4,
+        4
+      ],
+      "offset": 1162769,
+      "bytes": 1572864,
+      "dtype": "float16"
+    },
+    "bottleneck_conv.block.0.weight_f16": {
+      "dims": [
+        160,
+        160,
+        3,
+        3,
+        3
+      ],
+      "offset": 14606430,
+      "bytes": 1382400,
+      "dtype": "float16"
+    },
+    "dec_conv.3.block.4.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 54099,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_down.3.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 29259,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.0.block.1.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 30612,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "dec_up.3.block.1.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 46023,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_down.3.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 29935,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_up.2.block.1.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 44898,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_conv.0.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 47317,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_conv.1.block.0.weight_f16": {
+      "dims": [
+        128,
+        256,
+        3,
+        3,
+        3
+      ],
+      "offset": 30038583,
+      "bytes": 1769472,
+      "dtype": "float16"
+    },
+    "bottleneck_conv.block.4.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 41098,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_down.0.block.0.weight_f16": {
+      "dims": [
+        64,
+        32,
+        4,
+        4,
+        4
+      ],
+      "offset": 114090,
+      "bytes": 262144,
+      "dtype": "float16"
+    },
+    "bottleneck_conv.block.3.weight_f16": {
+      "dims": [
+        160,
+        160,
+        3,
+        3,
+        3
+      ],
+      "offset": 15988888,
+      "bytes": 1382400,
+      "dtype": "float16"
+    },
+    "bottleneck_down.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 38370,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.1.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 34009,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.0.weight_f16": {
+      "dims": [
+        128,
+        128,
+        3,
+        3,
+        3
+      ],
+      "offset": 6795081,
+      "bytes": 884736,
+      "dtype": "float16"
+    },
+    "dec_conv.2.block.1.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 51544,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_conv.2.block.0.weight_f16": {
+      "dims": [
+        96,
+        192,
+        3,
+        3,
+        3
+      ],
+      "offset": 32692896,
+      "bytes": 995328,
+      "dtype": "float16"
+    },
+    "out_seg.bias": {
+      "dims": [
+        1
+      ],
+      "offset": 55195,
+      "bytes": 4,
+      "dtype": "float32"
+    },
+    "dec_conv.1.block.4.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 50447,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_up.0.block.1.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 42455,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.1.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 33461,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_up.2.block.0.weight_f16": {
+      "dims": [
+        128,
+        96,
+        4,
+        4,
+        4
+      ],
+      "offset": 23269684,
+      "bytes": 1572864,
+      "dtype": "float16"
+    },
+    "dec_conv.1.block.3.weight_f16": {
+      "dims": [
+        128,
+        128,
+        3,
+        3,
+        3
+      ],
+      "offset": 31808108,
+      "bytes": 884736,
+      "dtype": "float16"
+    },
+    "out_seg.weight": {
+      "dims": [
+        1,
+        32,
+        1,
+        1,
+        1
+      ],
+      "offset": 55045,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "stem.block.4.weight": {
+      "dims": [
+        32
+      ],
+      "offset": 26414,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "enc_conv.3.block.0.weight_f16": {
+      "dims": [
+        160,
+        160,
+        3,
+        3,
+        3
+      ],
+      "offset": 8564659,
+      "bytes": 1382400,
+      "dtype": "float16"
+    },
+    "enc_conv.1.block.3.weight_f16": {
+      "dims": [
+        96,
+        96,
+        3,
+        3,
+        3
+      ],
+      "offset": 6297364,
+      "bytes": 497664,
+      "dtype": "float16"
+    },
+    "stem.block.0.weight_f16": {
+      "dims": [
+        32,
+        2,
+        3,
+        3,
+        3
+      ],
+      "offset": 55242,
+      "bytes": 3456,
+      "dtype": "float16"
+    },
+    "stem.block.4.bias": {
+      "dims": [
+        32
+      ],
+      "offset": 26571,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "dec_conv.3.block.1.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 53515,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_down.1.block.0.weight_f16": {
+      "dims": [
+        96,
+        64,
+        4,
+        4,
+        4
+      ],
+      "offset": 376285,
+      "bytes": 786432,
+      "dtype": "float16"
+    },
+    "stem.block.1.bias": {
+      "dims": [
+        32
+      ],
+      "offset": 26255,
+      "bytes": 128,
+      "dtype": "float32"
+    },
+    "enc_conv.0.block.0.weight_f16": {
+      "dims": [
+        64,
+        64,
+        3,
+        3,
+        3
+      ],
+      "offset": 5357179,
+      "bytes": 221184,
+      "dtype": "float16"
+    },
+    "enc_down.2.block.1.weight": {
+      "dims": [
+        128
+      ],
+      "offset": 28161,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "dec_up.2.block.1.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 45315,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_conv.0.block.4.weight": {
+      "dims": [
+        160
+      ],
+      "offset": 47995,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_conv.2.block.4.bias": {
+      "dims": [
+        96
+      ],
+      "offset": 52803,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_up.0.block.0.weight_f16": {
+      "dims": [
+        160,
+        160,
+        4,
+        4,
+        4
+      ],
+      "offset": 17371341,
+      "bytes": 3276800,
+      "dtype": "float16"
+    },
+    "dec_conv.2.block.3.weight_f16": {
+      "dims": [
+        96,
+        96,
+        3,
+        3,
+        3
+      ],
+      "offset": 33688275,
+      "bytes": 497664,
+      "dtype": "float16"
+    },
+    "enc_conv.3.block.4.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 37687,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "dec_up.1.block.0.weight_f16": {
+      "dims": [
+        160,
+        128,
+        4,
+        4,
+        4
+      ],
+      "offset": 20648194,
+      "bytes": 2621440,
+      "dtype": "float16"
+    },
+    "dec_conv.2.block.4.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 52384,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "dec_conv.3.block.1.weight": {
+      "dims": [
+        64
+      ],
+      "offset": 53224,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "enc_conv.2.block.4.bias": {
+      "dims": [
+        128
+      ],
+      "offset": 35107,
+      "bytes": 512,
+      "dtype": "float32"
+    },
+    "enc_down.1.block.1.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 27320,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "enc_down.3.block.0.weight_f16": {
+      "dims": [
+        160,
+        128,
+        4,
+        4,
+        4
+      ],
+      "offset": 2735688,
+      "bytes": 2621440,
+      "dtype": "float16"
+    },
+    "enc_conv.1.block.1.weight": {
+      "dims": [
+        96
+      ],
+      "offset": 31780,
+      "bytes": 384,
+      "dtype": "float32"
+    },
+    "enc_conv.3.block.1.bias": {
+      "dims": [
+        160
+      ],
+      "offset": 36333,
+      "bytes": 640,
+      "dtype": "float32"
+    },
+    "enc_down.0.block.1.bias": {
+      "dims": [
+        64
+      ],
+      "offset": 27027,
+      "bytes": 256,
+      "dtype": "float32"
+    },
+    "dec_conv.4.block.3.weight_f16": {
+      "dims": [
+        32,
+        32,
+        3,
+        3,
+        3
+      ],
+      "offset": 34960288,
+      "bytes": 55296,
+      "dtype": "float16"
+    }
+  },
+  "nodes": [
+    {
+      "name": "/stem/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "input",
+        "stem.block.0.weight_f16"
+      ],
+      "output": "/stem/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/stem/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/stem/block/block.0/Conv_output_0",
+        "stem.block.1.weight",
+        "stem.block.1.bias"
+      ],
+      "output": "/stem/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/stem/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/stem/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/stem/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/stem/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/stem/block/block.2/LeakyRelu_output_0",
+        "stem.block.3.weight_f16"
+      ],
+      "output": "/stem/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/stem/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/stem/block/block.3/Conv_output_0",
+        "stem.block.4.weight",
+        "stem.block.4.bias"
+      ],
+      "output": "/stem/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/stem/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/stem/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/stem/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_down.0/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/stem/block/block.5/LeakyRelu_output_0",
+        "enc_down.0.block.0.weight_f16"
+      ],
+      "output": "/enc_down.0/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/enc_down.0/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_down.0/block/block.0/Conv_output_0",
+        "enc_down.0.block.1.weight",
+        "enc_down.0.block.1.bias"
+      ],
+      "output": "/enc_down.0/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_down.0/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_down.0/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_down.0/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_down.0/block/block.2/LeakyRelu_output_0",
+        "enc_conv.0.block.0.weight_f16"
+      ],
+      "output": "/enc_conv.0/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.0/block/block.0/Conv_output_0",
+        "enc_conv.0.block.1.weight",
+        "enc_conv.0.block.1.bias"
+      ],
+      "output": "/enc_conv.0/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.0/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.0/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.0/block/block.2/LeakyRelu_output_0",
+        "enc_conv.0.block.3.weight_f16"
+      ],
+      "output": "/enc_conv.0/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.0/block/block.3/Conv_output_0",
+        "enc_conv.0.block.4.weight",
+        "enc_conv.0.block.4.bias"
+      ],
+      "output": "/enc_conv.0/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.0/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.0/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.0/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_down.1/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.0/block/block.5/LeakyRelu_output_0",
+        "enc_down.1.block.0.weight_f16"
+      ],
+      "output": "/enc_down.1/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/enc_down.1/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_down.1/block/block.0/Conv_output_0",
+        "enc_down.1.block.1.weight",
+        "enc_down.1.block.1.bias"
+      ],
+      "output": "/enc_down.1/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_down.1/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_down.1/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_down.1/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_down.1/block/block.2/LeakyRelu_output_0",
+        "enc_conv.1.block.0.weight_f16"
+      ],
+      "output": "/enc_conv.1/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.1/block/block.0/Conv_output_0",
+        "enc_conv.1.block.1.weight",
+        "enc_conv.1.block.1.bias"
+      ],
+      "output": "/enc_conv.1/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.1/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.1/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.1/block/block.2/LeakyRelu_output_0",
+        "enc_conv.1.block.3.weight_f16"
+      ],
+      "output": "/enc_conv.1/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.1/block/block.3/Conv_output_0",
+        "enc_conv.1.block.4.weight",
+        "enc_conv.1.block.4.bias"
+      ],
+      "output": "/enc_conv.1/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.1/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.1/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.1/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_down.2/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.1/block/block.5/LeakyRelu_output_0",
+        "enc_down.2.block.0.weight_f16"
+      ],
+      "output": "/enc_down.2/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/enc_down.2/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_down.2/block/block.0/Conv_output_0",
+        "enc_down.2.block.1.weight",
+        "enc_down.2.block.1.bias"
+      ],
+      "output": "/enc_down.2/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_down.2/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_down.2/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_down.2/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_down.2/block/block.2/LeakyRelu_output_0",
+        "enc_conv.2.block.0.weight_f16"
+      ],
+      "output": "/enc_conv.2/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.2/block/block.0/Conv_output_0",
+        "enc_conv.2.block.1.weight",
+        "enc_conv.2.block.1.bias"
+      ],
+      "output": "/enc_conv.2/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.2/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.2/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.2/block/block.2/LeakyRelu_output_0",
+        "enc_conv.2.block.3.weight_f16"
+      ],
+      "output": "/enc_conv.2/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.2/block/block.3/Conv_output_0",
+        "enc_conv.2.block.4.weight",
+        "enc_conv.2.block.4.bias"
+      ],
+      "output": "/enc_conv.2/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.2/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.2/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.2/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_down.3/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.2/block/block.5/LeakyRelu_output_0",
+        "enc_down.3.block.0.weight_f16"
+      ],
+      "output": "/enc_down.3/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/enc_down.3/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_down.3/block/block.0/Conv_output_0",
+        "enc_down.3.block.1.weight",
+        "enc_down.3.block.1.bias"
+      ],
+      "output": "/enc_down.3/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_down.3/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_down.3/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_down.3/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_down.3/block/block.2/LeakyRelu_output_0",
+        "enc_conv.3.block.0.weight_f16"
+      ],
+      "output": "/enc_conv.3/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.3/block/block.0/Conv_output_0",
+        "enc_conv.3.block.1.weight",
+        "enc_conv.3.block.1.bias"
+      ],
+      "output": "/enc_conv.3/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.3/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.3/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.3/block/block.2/LeakyRelu_output_0",
+        "enc_conv.3.block.3.weight_f16"
+      ],
+      "output": "/enc_conv.3/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/enc_conv.3/block/block.3/Conv_output_0",
+        "enc_conv.3.block.4.weight",
+        "enc_conv.3.block.4.bias"
+      ],
+      "output": "/enc_conv.3/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/enc_conv.3/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/enc_conv.3/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/enc_conv.3/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/bottleneck_down/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/enc_conv.3/block/block.5/LeakyRelu_output_0",
+        "bottleneck_down.block.0.weight_f16"
+      ],
+      "output": "/bottleneck_down/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/bottleneck_down/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/bottleneck_down/block/block.0/Conv_output_0",
+        "bottleneck_down.block.1.weight",
+        "bottleneck_down.block.1.bias"
+      ],
+      "output": "/bottleneck_down/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/bottleneck_down/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/bottleneck_down/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/bottleneck_down/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/bottleneck_down/block/block.2/LeakyRelu_output_0",
+        "bottleneck_conv.block.0.weight_f16"
+      ],
+      "output": "/bottleneck_conv/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/bottleneck_conv/block/block.0/Conv_output_0",
+        "bottleneck_conv.block.1.weight",
+        "bottleneck_conv.block.1.bias"
+      ],
+      "output": "/bottleneck_conv/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/bottleneck_conv/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/bottleneck_conv/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/bottleneck_conv/block/block.2/LeakyRelu_output_0",
+        "bottleneck_conv.block.3.weight_f16"
+      ],
+      "output": "/bottleneck_conv/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/bottleneck_conv/block/block.3/Conv_output_0",
+        "bottleneck_conv.block.4.weight",
+        "bottleneck_conv.block.4.bias"
+      ],
+      "output": "/bottleneck_conv/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/bottleneck_conv/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/bottleneck_conv/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/bottleneck_conv/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_up.0/block/block.0/ConvTranspose",
+      "op": "ConvTranspose",
+      "inputs": [
+        "/bottleneck_conv/block/block.5/LeakyRelu_output_0",
+        "dec_up.0.block.0.weight_f16"
+      ],
+      "output": "/dec_up.0/block/block.0/ConvTranspose_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/dec_up.0/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_up.0/block/block.0/ConvTranspose_output_0",
+        "dec_up.0.block.1.weight",
+        "dec_up.0.block.1.bias"
+      ],
+      "output": "/dec_up.0/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_up.0/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_up.0/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_up.0/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/Concat",
+      "op": "Concat",
+      "inputs": [
+        "/enc_conv.3/block/block.5/LeakyRelu_output_0",
+        "/dec_up.0/block/block.2/LeakyRelu_output_0"
+      ],
+      "output": "/Concat_output_0",
+      "attrs": {
+        "axis": 1
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/Concat_output_0",
+        "dec_conv.0.block.0.weight_f16"
+      ],
+      "output": "/dec_conv.0/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.0/block/block.0/Conv_output_0",
+        "dec_conv.0.block.1.weight",
+        "dec_conv.0.block.1.bias"
+      ],
+      "output": "/dec_conv.0/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.0/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.0/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.0/block/block.2/LeakyRelu_output_0",
+        "dec_conv.0.block.3.weight_f16"
+      ],
+      "output": "/dec_conv.0/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.0/block/block.3/Conv_output_0",
+        "dec_conv.0.block.4.weight",
+        "dec_conv.0.block.4.bias"
+      ],
+      "output": "/dec_conv.0/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.0/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.0/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.0/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_up.1/block/block.0/ConvTranspose",
+      "op": "ConvTranspose",
+      "inputs": [
+        "/dec_conv.0/block/block.5/LeakyRelu_output_0",
+        "dec_up.1.block.0.weight_f16"
+      ],
+      "output": "/dec_up.1/block/block.0/ConvTranspose_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/dec_up.1/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_up.1/block/block.0/ConvTranspose_output_0",
+        "dec_up.1.block.1.weight",
+        "dec_up.1.block.1.bias"
+      ],
+      "output": "/dec_up.1/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_up.1/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_up.1/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_up.1/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/Concat_1",
+      "op": "Concat",
+      "inputs": [
+        "/enc_conv.2/block/block.5/LeakyRelu_output_0",
+        "/dec_up.1/block/block.2/LeakyRelu_output_0"
+      ],
+      "output": "/Concat_1_output_0",
+      "attrs": {
+        "axis": 1
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/Concat_1_output_0",
+        "dec_conv.1.block.0.weight_f16"
+      ],
+      "output": "/dec_conv.1/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.1/block/block.0/Conv_output_0",
+        "dec_conv.1.block.1.weight",
+        "dec_conv.1.block.1.bias"
+      ],
+      "output": "/dec_conv.1/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.1/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.1/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.1/block/block.2/LeakyRelu_output_0",
+        "dec_conv.1.block.3.weight_f16"
+      ],
+      "output": "/dec_conv.1/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.1/block/block.3/Conv_output_0",
+        "dec_conv.1.block.4.weight",
+        "dec_conv.1.block.4.bias"
+      ],
+      "output": "/dec_conv.1/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.1/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.1/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.1/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_up.2/block/block.0/ConvTranspose",
+      "op": "ConvTranspose",
+      "inputs": [
+        "/dec_conv.1/block/block.5/LeakyRelu_output_0",
+        "dec_up.2.block.0.weight_f16"
+      ],
+      "output": "/dec_up.2/block/block.0/ConvTranspose_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/dec_up.2/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_up.2/block/block.0/ConvTranspose_output_0",
+        "dec_up.2.block.1.weight",
+        "dec_up.2.block.1.bias"
+      ],
+      "output": "/dec_up.2/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_up.2/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_up.2/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_up.2/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/Concat_2",
+      "op": "Concat",
+      "inputs": [
+        "/enc_conv.1/block/block.5/LeakyRelu_output_0",
+        "/dec_up.2/block/block.2/LeakyRelu_output_0"
+      ],
+      "output": "/Concat_2_output_0",
+      "attrs": {
+        "axis": 1
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/Concat_2_output_0",
+        "dec_conv.2.block.0.weight_f16"
+      ],
+      "output": "/dec_conv.2/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.2/block/block.0/Conv_output_0",
+        "dec_conv.2.block.1.weight",
+        "dec_conv.2.block.1.bias"
+      ],
+      "output": "/dec_conv.2/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.2/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.2/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.2/block/block.2/LeakyRelu_output_0",
+        "dec_conv.2.block.3.weight_f16"
+      ],
+      "output": "/dec_conv.2/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.2/block/block.3/Conv_output_0",
+        "dec_conv.2.block.4.weight",
+        "dec_conv.2.block.4.bias"
+      ],
+      "output": "/dec_conv.2/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.2/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.2/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.2/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_up.3/block/block.0/ConvTranspose",
+      "op": "ConvTranspose",
+      "inputs": [
+        "/dec_conv.2/block/block.5/LeakyRelu_output_0",
+        "dec_up.3.block.0.weight_f16"
+      ],
+      "output": "/dec_up.3/block/block.0/ConvTranspose_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/dec_up.3/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_up.3/block/block.0/ConvTranspose_output_0",
+        "dec_up.3.block.1.weight",
+        "dec_up.3.block.1.bias"
+      ],
+      "output": "/dec_up.3/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_up.3/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_up.3/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_up.3/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/Concat_3",
+      "op": "Concat",
+      "inputs": [
+        "/enc_conv.0/block/block.5/LeakyRelu_output_0",
+        "/dec_up.3/block/block.2/LeakyRelu_output_0"
+      ],
+      "output": "/Concat_3_output_0",
+      "attrs": {
+        "axis": 1
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/Concat_3_output_0",
+        "dec_conv.3.block.0.weight_f16"
+      ],
+      "output": "/dec_conv.3/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.3/block/block.0/Conv_output_0",
+        "dec_conv.3.block.1.weight",
+        "dec_conv.3.block.1.bias"
+      ],
+      "output": "/dec_conv.3/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.3/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.3/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.3/block/block.2/LeakyRelu_output_0",
+        "dec_conv.3.block.3.weight_f16"
+      ],
+      "output": "/dec_conv.3/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.3/block/block.3/Conv_output_0",
+        "dec_conv.3.block.4.weight",
+        "dec_conv.3.block.4.bias"
+      ],
+      "output": "/dec_conv.3/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.3/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.3/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.3/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_up.4/block/block.0/ConvTranspose",
+      "op": "ConvTranspose",
+      "inputs": [
+        "/dec_conv.3/block/block.5/LeakyRelu_output_0",
+        "dec_up.4.block.0.weight_f16"
+      ],
+      "output": "/dec_up.4/block/block.0/ConvTranspose_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          4,
+          4,
+          4
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          2,
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "name": "/dec_up.4/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_up.4/block/block.0/ConvTranspose_output_0",
+        "dec_up.4.block.1.weight",
+        "dec_up.4.block.1.bias"
+      ],
+      "output": "/dec_up.4/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_up.4/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_up.4/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_up.4/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/Concat_4",
+      "op": "Concat",
+      "inputs": [
+        "/stem/block/block.5/LeakyRelu_output_0",
+        "/dec_up.4/block/block.2/LeakyRelu_output_0"
+      ],
+      "output": "/Concat_4_output_0",
+      "attrs": {
+        "axis": 1
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.0/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/Concat_4_output_0",
+        "dec_conv.4.block.0.weight_f16"
+      ],
+      "output": "/dec_conv.4/block/block.0/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.1/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.4/block/block.0/Conv_output_0",
+        "dec_conv.4.block.1.weight",
+        "dec_conv.4.block.1.bias"
+      ],
+      "output": "/dec_conv.4/block/block.1/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.2/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.4/block/block.1/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.4/block/block.2/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.3/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.4/block/block.2/LeakyRelu_output_0",
+        "dec_conv.4.block.3.weight_f16"
+      ],
+      "output": "/dec_conv.4/block/block.3/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          3,
+          3,
+          3
+        ],
+        "pads": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.4/InstanceNormalization",
+      "op": "InstanceNormalization",
+      "inputs": [
+        "/dec_conv.4/block/block.3/Conv_output_0",
+        "dec_conv.4.block.4.weight",
+        "dec_conv.4.block.4.bias"
+      ],
+      "output": "/dec_conv.4/block/block.4/InstanceNormalization_output_0",
+      "attrs": {
+        "epsilon": 0.0010000000474974513
+      }
+    },
+    {
+      "name": "/dec_conv.4/block/block.5/LeakyRelu",
+      "op": "LeakyRelu",
+      "inputs": [
+        "/dec_conv.4/block/block.4/InstanceNormalization_output_0"
+      ],
+      "output": "/dec_conv.4/block/block.5/LeakyRelu_output_0",
+      "attrs": {
+        "alpha": 0.30000001192092896
+      }
+    },
+    {
+      "name": "/out_seg/Conv",
+      "op": "Conv",
+      "inputs": [
+        "/dec_conv.4/block/block.5/LeakyRelu_output_0",
+        "out_seg.weight",
+        "out_seg.bias"
+      ],
+      "output": "/out_seg/Conv_output_0",
+      "attrs": {
+        "dilations": [
+          1,
+          1,
+          1
+        ],
+        "group": 1,
+        "kernel_shape": [
+          1,
+          1,
+          1
+        ],
+        "pads": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "strides": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "/Sigmoid",
+      "op": "Sigmoid",
+      "inputs": [
+        "/out_seg/Conv_output_0"
+      ],
+      "output": "out_seg",
+      "attrs": {}
+    }
+  ]
+}
