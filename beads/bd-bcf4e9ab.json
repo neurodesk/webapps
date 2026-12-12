@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bd-bcf4e9ab",
-  "revision": 2,
+  "revision": 3,
   "stateRevision": 2,
   "title": "Deferred SynthSeg 2026-09-10 audit cleanups",
   "summary": "Share CLI shell/NIfTI decode/volume math with exes/synthsr, drop metal-f16 and unused scripts/{compare_seg,check_onnx}.py, and move per-run is_finite off hot path.",
@@ -39,10 +39,15 @@
       "at": "2026-12-12T18:19:18.577Z",
       "actor": "antigravity",
       "note": "Claimed until 2026-12-13T18:19:18.577Z"
+    },
+    {
+      "at": "2026-12-12T18:41:24.949Z",
+      "actor": "antigravity",
+      "note": "Opened Draft PR #1078 (https://github.com/neurodesk/webapps/pull/1078) implementing shared exes/synth-common + exes/nifti helpers, dropping metal-f16 and scripts/{compare_seg,check_onnx}.py, and folding posterior is_finite validation into post::blur."
     }
   ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-12-12T18:19:18.577Z",
+  "updatedAt": "2026-12-12T18:41:24.949Z",
   "stateUpdatedAt": "2026-12-12T18:19:18.577Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
   "closedAt": null,
