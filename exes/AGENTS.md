@@ -48,14 +48,9 @@ built `src/synthseg.wasm` is committed: after changing those Rust files run
 `make wasm` and `make test` in `packages/synthseg`. `apps/synthseg` is WebGPU-only
 (no WASM inference fallback); its e2e parity gate mirrors `tests/parity.rs`.
 
-Deferred SynthSeg cleanups (audit 2026-09-10):
-share the CLI shell/NIfTI decode/volume math with `exes/synthsr` in one crate; drop the
-`metal-f16` feature and unused `scripts/{compare_seg,check_onnx}.py`; the per-run
-`is_finite` scan in `main.rs` is on the hot path.
+`exes/synth-common` (`neurodesk-synth-common`) holds the CLI shell, gzip framing and generic 3D volume math (`gaussian`, `resample`, `ras_orientation`, `flip_x`) shared by `exes/synthseg`, `exes/synthsr` and `packages/synthseg/wasm` (with pure NIfTI-1 header/affine helpers in `exes/nifti`). Keep `default-features = false` wasm32-clean (`cli` gates `serde_json`-backed CLI helpers). In `exes/synthseg`, posterior finiteness validation runs inside `post::blur`'s parallel first axis pass rather than as a separate single-threaded scan in `main.rs`.
 
-`exes/synthsr/src/nifti.rs` and `src/volume.rs` are line-for-line ports of
-`packages/synthsr/src/volume.js` and must stay bit-identical (f64 math, f32
-storage): change the JS and the Rust together. `exes/synthsr/src/metal.rs`
+`exes/synthsr/src/nifti.rs` and `src/volume.rs` delegate to the shared f64-math / f32-storage helpers in `exes/nifti` and `exes/synth-common` and must stay bit-identical to `packages/synthsr/src/volume.js`: change the JS and the Rust together. `exes/synthsr/src/metal.rs`
 mirrors the shared WebGPU executor in
 `packages/runtime-support/src/gpu-unet/` the same way;
 `exes/synthseg/src/metal.rs` mirrors that same executor including its `Concat`

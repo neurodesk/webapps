@@ -12,10 +12,6 @@ const POSITIONS: usize = 2; // spatial positions accumulated per thread
 const CHUNK: usize = 16; // reduction elements staged per barrier
 const ROWS: usize = 64; // thread rows per threadgroup
 const CLASSES: usize = crate::post::N;
-// Feature metal-f16: intermediate activations stored as half (fp32 accumulation); the graph input
-// and the softmax output stay float so no CPU-side conversion is needed.
-const HALF: bool = cfg!(feature = "metal-f16");
-const ELEMENT: usize = if HALF { 2 } else { 4 };
 
 struct Node {
     name: String,
@@ -33,9 +29,6 @@ struct Node {
     other_channels: usize,
     slot: usize,
     input_slots: Vec<usize>,
-    /// MSL scalar type of the first input / the output buffer.
-    t_in: &'static str,
-    t_out: &'static str,
 }
 
 struct Step {
@@ -60,7 +53,7 @@ fn pad4(c: usize) -> usize {
     c.div_ceil(4) * 4
 }
 
-// ponytail: the graph is checksum-tied to the embedded model and validated by scripts/check_onnx.py,
+// ponytail: the graph is checksum-tied to the embedded model and validated by tests/parity.rs,
 // so only what selects a kernel is inspected here.
 fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize), String> {
     if dims.iter().any(|&d| d < 32 || !d.is_multiple_of(32)) {
@@ -123,16 +116,6 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
             }
         }
         shapes.insert(output.clone(), (out_dims, channels));
-        let t_in = if !HALF || inputs[0] == graph["input"].as_str().unwrap() {
-            "float"
-        } else {
-            "half"
-        };
-        let t_out = if !HALF || op == "Softmax" {
-            "float"
-        } else {
-            "half"
-        };
         nodes.push(Node {
             name: src["name"].as_str().unwrap().to_string(),
             output,
@@ -148,8 +131,6 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
             other_channels,
             slot: 0,
             input_slots: vec![],
-            t_in,
-            t_out,
         });
         i += 1;
     }
@@ -170,7 +151,7 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
         HashMap::from([(graph["input"].as_str().unwrap().to_string(), 0)]);
     let mut free: Vec<usize> = Vec::new();
     for n in nodes.iter_mut() {
-        let bytes = product(&n.dims) * n.channels * if n.t_out == "float" { 4 } else { ELEMENT };
+        let bytes = product(&n.dims) * n.channels * 4;
         // Match the shared WebGPU planner: smallest fitting free slot, otherwise
         // grow the largest free slot. Allocate only while every slot is live.
         free.sort_by_key(|&s| std::cmp::Reverse(slots[s]));
@@ -238,17 +219,17 @@ fn conv3d_shader(n: &Node) -> (String, MTLSize, MTLSize) {
     let mut s = String::from(PRELUDE);
     let _ = write!(
         s,
-        "static inline float gather(device const {t_in}* input, uint position, uint k) {{
+        "static inline float gather(device const float* input, uint position, uint k) {{
   if (position >= {spatial}u || k >= {reduction}u) {{ return 0.0f; }}
   uint tap = k / {ci}u;
   int z = int(position % {w}u) + int(tap % {k}u) - {p};
   int y = int(position / {w}u % {h}u) + int(tap / {k}u % {k}u) - {p};
   int x = int(position / {wh}u) + int(tap / {kk}u) - {p};
   if (x < 0 || y < 0 || z < 0 || x >= {d} || y >= {h} || z >= {w}) {{ return 0.0f; }}
-  return float(input[((uint(x)*{h}u+uint(y))*{w}u+uint(z))*{ci}u+k%{ci}u]);
+  return input[((uint(x)*{h}u+uint(y))*{w}u+uint(z))*{ci}u+k%{ci}u];
 }}
-kernel void main0(device const {t_in}* input [[buffer(0)]], device const float4* weights [[buffer(1)]],
-  device const float4* biases [[buffer(2)]], device {t_out}4* result [[buffer(3)]],
+kernel void main0(device const float* input [[buffer(0)]], device const float4* weights [[buffer(1)]],
+  device const float4* biases [[buffer(2)]], device float4* result [[buffer(3)]],
   uint3 group [[threadgroup_position_in_grid]], uint3 local_id [[thread_position_in_threadgroup]]) {{
   threadgroup float a[{a_len}];
   threadgroup float4 b[{b_len}];
@@ -256,8 +237,6 @@ kernel void main0(device const {t_in}* input [[buffer(0)]], device const float4*
   uint channel = group.z*{tile}u + local_id.x*{channels}u;
   uint tid = local_id.y*{columns}u+local_id.x;
 ",
-        t_in = n.t_in,
-        t_out = n.t_out,
         p = k / 2,
         wh = w * h,
         kk = k * k,
@@ -318,7 +297,7 @@ kernel void main0(device const {t_in}* input [[buffer(0)]], device const float4*
             } else {
                 ""
             };
-            let _ = writeln!(s, "    {{ float4 value = sum{p}_{j} + biases[channel / 4u + {j}u]; {elu} result[position{p} * {out_vectors}u + channel / 4u + {j}u] = {t_out}4(value); }}", t_out = n.t_out);
+            let _ = writeln!(s, "    {{ float4 value = sum{p}_{j} + biases[channel / 4u + {j}u]; {elu} result[position{p} * {out_vectors}u + channel / 4u + {j}u] = value; }}");
         }
         s.push_str("  }\n");
     }
@@ -338,10 +317,10 @@ fn element_shader(n: &Node) -> (String, MTLSize, MTLSize) {
     let ci = n.in_channels;
     let mut size = d * h * w * c;
     let body = match n.op.as_str() {
-        "Elu" => "float x=float(input[i]);result[i]=T(select(exp(x)-1.0f,x,x>=0.0f));".to_string(),
+        "Elu" => "float x=input[i];result[i]=select(exp(x)-1.0f,x,x>=0.0f);".to_string(),
         "BatchNormalization" => format!(
             "uint channel=i%{c}u;
-    result[i]=T((float(input[i])-params[{c2}u+channel])/sqrt(params[{c3}u+channel]+{eps:?}f)*params[channel]+params[{c}u+channel]);",
+    result[i]=(input[i]-params[{c2}u+channel])/sqrt(params[{c3}u+channel]+{eps:?}f)*params[channel]+params[{c}u+channel];",
             c2 = 2 * c,
             c3 = 3 * c,
             eps = n.attrs["epsilon"].as_f64().unwrap() as f32
@@ -349,7 +328,7 @@ fn element_shader(n: &Node) -> (String, MTLSize, MTLSize) {
         "Resize" => format!(
             "uint channel=i%{c}u;uint p=i/{c}u;
     uint z=p%{w}u/2u;uint y=p/{w}u%{h}u/2u;uint x=p/{wh}u/2u;
-    result[i]=T(input[((x*{ih}u+y)*{iw}u+z)*{c}u+channel]);",
+    result[i]=input[((x*{ih}u+y)*{iw}u+z)*{c}u+channel];",
             wh = w * h
         ),
         "MaxPool" => format!(
@@ -357,21 +336,21 @@ fn element_shader(n: &Node) -> (String, MTLSize, MTLSize) {
     uint z=(p%{w}u)*2u;uint y=(p/{w}u%{h}u)*2u;uint x=(p/{wh}u)*2u;
     float value=-3.402823466e38f;
     for(uint dx=0u;dx<2u;dx++){{for(uint dy=0u;dy<2u;dy++){{for(uint dz=0u;dz<2u;dz++){{
-      value=max(value,float(input[(((x+dx)*{ih}u+y+dy)*{iw}u+z+dz)*{c}u+channel]));
-    }}}}}}result[i]=T(value);",
+      value=max(value,input[(((x+dx)*{ih}u+y+dy)*{iw}u+z+dz)*{c}u+channel]);
+    }}}}}}result[i]=value;",
             wh = w * h
         ),
         "Concat" => format!(
             "uint channel=i%{c}u;uint p=i/{c}u;
-    result[i]=T(channel<{ci}u?float(input[p*{ci}u+channel]):float(other[p*{co}u+channel-{ci}u]));",
+    result[i]=channel<{ci}u?input[p*{ci}u+channel]:other[p*{co}u+channel-{ci}u];",
             co = n.other_channels
         ),
         // One thread per voxel over the padded classifier channels; only the first CLASSES count.
         "Softmax" => {
             size = d * h * w;
             format!(
-                "float m=float(input[i*{ci}u]);for(uint k=1u;k<{c}u;k++){{m=max(m,float(input[i*{ci}u+k]));}}
-    float s=0.0f;for(uint k=0u;k<{c}u;k++){{float e=exp(float(input[i*{ci}u+k])-m);result[i*{c}u+k]=e;s+=e;}}
+                "float m=input[i*{ci}u];for(uint k=1u;k<{c}u;k++){{m=max(m,input[i*{ci}u+k]);}}
+    float s=0.0f;for(uint k=0u;k<{c}u;k++){{float e=exp(input[i*{ci}u+k]-m);result[i*{c}u+k]=e;s+=e;}}
     for(uint k=0u;k<{c}u;k++){{result[i*{c}u+k]/=s;}}"
             )
         }
@@ -380,15 +359,11 @@ fn element_shader(n: &Node) -> (String, MTLSize, MTLSize) {
     let groups = size.div_ceil(256);
     let x = groups.min(65535);
     let code = format!(
-        "{PRELUDE}#define T {t_out}
-kernel void main0(device const {t_in}* input [[buffer(0)]], device const {t_other}* other [[buffer(1)]],
-  device const float* params [[buffer(2)]], device {t_out}* result [[buffer(3)]],
+        "{PRELUDE}kernel void main0(device const float* input [[buffer(0)]], device const float* other [[buffer(1)]],
+  device const float* params [[buffer(2)]], device float* result [[buffer(3)]],
   uint3 group [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {{
   uint i=(group.x+group.y*{x}u)*256u+tid;if(i>={size}u){{return;}} {body}}}
-",
-        t_in = n.t_in,
-        t_out = n.t_out,
-        t_other = if HALF { "half" } else { "float" }
+"
     );
     (
         code,
@@ -609,8 +584,6 @@ mod planner_tests {
         assert_eq!(live.len(), 1);
         assert_eq!(live[&output], output_slot);
         assert_eq!(slots.len(), 6);
-        if !HALF {
-            assert_eq!(slots.iter().sum::<usize>(), 4180377600);
-        }
+        assert_eq!(slots.iter().sum::<usize>(), 4180377600);
     }
 }

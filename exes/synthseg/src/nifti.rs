@@ -1,12 +1,13 @@
 // ponytail: loops mirror the Python index for index; clamp differs from max/min only for NaN, which is rejected earlier.
 #![allow(clippy::needless_range_loop, clippy::manual_clamp)]
-// Minimal NIfTI-1 scalar volume I/O (from exes/synthsr). Reads to f64 like nibabel get_fdata,
-// averages 4D channels like SynthSeg's preprocess(), writes int32 label maps and float32 probability maps.
-use neurodesk_nifti::affine::inverse3;
-use neurodesk_nifti::Nifti1Header;
-use std::io::Read;
-
-pub type Affine = [[f64; 4]; 3];
+// Minimal NIfTI-1 scalar volume I/O (shared helpers in exes/synth-common). Reads to f64 like
+// nibabel get_fdata, averages 4D channels like SynthSeg's preprocess(), writes int32 label maps
+// and float32 probability maps.
+use neurodesk_synth_common::nifti::{
+    decode_header, decompress, init_header, put16, put32, qform_affine, sform_affine,
+    validate_affine,
+};
+pub use neurodesk_synth_common::nifti::{product, Affine};
 
 pub struct Volume<T> {
     pub data: Vec<T>,
@@ -19,32 +20,11 @@ pub struct Volume<T> {
     pub units: u8,
 }
 
-// Saturating so the voxel caps below still trip on wasm32, where usize is 32-bit.
-pub fn product(d: &[usize; 3]) -> usize {
-    d[0].saturating_mul(d[1]).saturating_mul(d[2])
-}
-
 pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
-    let owned;
-    let buf = if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut v = Vec::new();
-        // Cap the decompressed size before any header is trusted (a gzip of zeros expands ~1000x).
-        const CAP: u64 = 2 << 30;
-        std::io::Read::take(flate2::read::MultiGzDecoder::new(bytes), CAP + 1)
-            .read_to_end(&mut v)
-            .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
-        if v.len() as u64 > CAP {
-            return Err("The decompressed NIfTI exceeds 2 GB.".into());
-        }
-        owned = v;
-        &owned[..]
-    } else {
-        bytes
-    };
-    if buf.len() < 352 || &buf[344..347] != b"n+1" {
-        return Err("Choose a NIfTI image (.nii or .nii.gz).".into());
-    }
-    let header = Nifti1Header::decode(buf[..348].try_into().unwrap());
+    // Cap the decompressed size before any header is trusted (a gzip of zeros expands ~1000x).
+    const CAP: u64 = 2 << 30;
+    let buf = decompress(bytes, Some(CAP), "The decompressed NIfTI exceeds 2 GB.")?;
+    let header = decode_header(&buf)?;
     let ndim = header.dim[0] as usize;
     let dim = header.dim;
     if ndim < 3 || (5..=ndim.min(7)).any(|a| dim[a] > 1) {
@@ -84,15 +64,15 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
         data[i % n] += v / channels as f64;
     }
     // nibabel: sform when sform_code > 0, else qform when qform_code > 0, else pixdim.
-    let pixdim: Vec<f64> = header.pixdim[..4].iter().map(|&v| v as f64).collect();
+    let pixdim0 = header.pixdim[0] as f64;
+    let spatial_pixdim = [
+        header.pixdim[1] as f64,
+        header.pixdim[2] as f64,
+        header.pixdim[3] as f64,
+    ];
     let (qcode, scode) = (header.qform_code, header.sform_code);
-    let mut affine = [[0.0f64; 4]; 3];
-    if scode > 0 {
-        for r in 0..3 {
-            for k in 0..4 {
-                affine[r][k] = header.srow[r][k] as f64;
-            }
-        }
+    let affine = if scode > 0 {
+        sform_affine(&header.srow)
     } else if qcode > 0 {
         let (b, c, d) = (
             header.quaternion[0] as f64,
@@ -100,46 +80,32 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
             header.quaternion[2] as f64,
         );
         let a = (1.0 - (b * b + c * c + d * d)).max(0.0).sqrt();
-        let qfac = if pixdim[0] < 0.0 { -1.0 } else { 1.0 };
-        let rot = [
-            [
-                a * a + b * b - c * c - d * d,
-                2.0 * b * c - 2.0 * a * d,
-                2.0 * b * d + 2.0 * a * c,
-            ],
-            [
-                2.0 * b * c + 2.0 * a * d,
-                a * a + c * c - b * b - d * d,
-                2.0 * c * d - 2.0 * a * b,
-            ],
-            [
-                2.0 * b * d - 2.0 * a * c,
-                2.0 * c * d + 2.0 * a * b,
-                a * a + d * d - c * c - b * b,
-            ],
+        let qfac = if pixdim0 < 0.0 { -1.0 } else { 1.0 };
+        let qoffset = [
+            header.qoffset[0] as f64,
+            header.qoffset[1] as f64,
+            header.qoffset[2] as f64,
         ];
-        for r in 0..3 {
-            for k in 0..3 {
-                affine[r][k] = rot[r][k] * pixdim[k + 1] * if k == 2 { qfac } else { 1.0 };
-            }
-            affine[r][3] = header.qoffset[r] as f64;
-        }
+        qform_affine(a, b, c, d, &spatial_pixdim, qfac, qoffset)
     } else {
         // nibabel fallback: shape_zoom_affine with x flipped, origin at the volume centre.
+        let mut aff = [[0.0f64; 4]; 3];
         for r in 0..3 {
-            let z = pixdim[r + 1] * if r == 0 { -1.0 } else { 1.0 };
-            affine[r][r] = z;
-            affine[r][3] = -z * (dims[r] - 1) as f64 / 2.0;
+            let z = spatial_pixdim[r] * if r == 0 { -1.0 } else { 1.0 };
+            aff[r][r] = z;
+            aff[r][3] = -z * (dims[r] - 1) as f64 / 2.0;
         }
-    }
-    if affine.iter().flatten().any(|v| !v.is_finite()) {
-        return Err("Invalid NIfTI affine.".into());
-    }
-    inverse3(&affine)?;
+        aff
+    };
+    validate_affine(&affine)?;
     Ok(Volume {
         data,
         dims,
-        pixdim: [pixdim[1].abs(), pixdim[2].abs(), pixdim[3].abs()],
+        pixdim: [
+            spatial_pixdim[0].abs(),
+            spatial_pixdim[1].abs(),
+            spatial_pixdim[2].abs(),
+        ],
         affine,
         codes: [qcode, scode],
         units: if header.xyzt_units == 0 {
@@ -239,37 +205,18 @@ impl Sample for f32 {
 }
 
 pub fn write<T: Sample>(v: &Volume<T>) -> Vec<u8> {
-    let mut b = vec![0u8; 352 + v.data.len() * 4];
-    let put16 = |b: &mut [u8], o: usize, x: i16| b[o..o + 2].copy_from_slice(&x.to_le_bytes());
-    let put32 = |b: &mut [u8], o: usize, x: f32| b[o..o + 4].copy_from_slice(&x.to_le_bytes());
-    b[0..4].copy_from_slice(&348i32.to_le_bytes());
-    put16(&mut b, 40, 3);
-    for a in 0..7 {
-        put16(&mut b, 42 + a * 2, if a < 3 { v.dims[a] as i16 } else { 1 });
+    let (mut b, pixdim) = init_header(
+        &v.dims,
+        T::DATATYPE,
+        32,
+        T::DESCRIP,
+        &v.affine,
+        v.data.len() * 4,
+    );
+    for a in 4..8 {
+        put32(&mut b, 76 + a * 4, 1.0);
     }
-    put16(&mut b, 70, T::DATATYPE);
-    put16(&mut b, 72, 32);
-    let pixdim: [f64; 3] = std::array::from_fn(|a| {
-        (0..3)
-            .map(|r| v.affine[r][a] * v.affine[r][a])
-            .sum::<f64>()
-            .sqrt()
-    });
-    for a in 0..8 {
-        put32(
-            &mut b,
-            76 + a * 4,
-            if (1..4).contains(&a) {
-                pixdim[a - 1] as f32
-            } else {
-                1.0
-            },
-        );
-    }
-    put32(&mut b, 108, 352.0);
-    put32(&mut b, 112, 1.0);
     b[123] = v.units;
-    b[148..148 + T::DESCRIP.len()].copy_from_slice(T::DESCRIP);
     // nibabel stores the quaternion even when qform_code is 0.
     if let Some((qfac, q)) = quaternion(&v.affine, &pixdim) {
         put32(&mut b, 76, qfac as f32);
@@ -280,12 +227,6 @@ pub fn write<T: Sample>(v: &Volume<T>) -> Vec<u8> {
         }
     }
     put16(&mut b, 254, v.codes[1].max(1));
-    for r in 0..3 {
-        for c in 0..4 {
-            put32(&mut b, 280 + 16 * r + 4 * c, v.affine[r][c] as f32);
-        }
-    }
-    b[344..348].copy_from_slice(b"n+1\0");
     for (i, x) in v.data.iter().enumerate() {
         b[352 + 4 * i..356 + 4 * i].copy_from_slice(&x.le_bytes());
     }

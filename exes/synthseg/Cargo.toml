@@ -8,12 +8,10 @@ description = "SynthSeg 2.0 brain segmentation with ONNX Runtime and native Meta
 [dependencies]
 neurodesk-native-publish = { path = "../native-publish" }
 neurodesk-nifti = { path = "../nifti" }
+neurodesk-synth-common = { path = "../synth-common", features = ["cli"] }
 ort = "=2.0.0-rc.13"
 flate2 = "1"
 serde_json = "1"
-
-[features]
-metal-f16 = []
 
 [build-dependencies]
 serde_json = "1"

@@ -94,6 +94,68 @@ impl Nifti1Header {
     }
 }
 
+/// Saturating voxel count so size caps still trip on wasm32 (32-bit `usize`).
+pub fn product(d: &[usize; 3]) -> usize {
+    d[0].saturating_mul(d[1]).saturating_mul(d[2])
+}
+
+/// Validates minimum NIfTI-1 file length and magic (`n+1`), then decodes the raw 348-byte header.
+pub fn decode_nifti1(buf: &[u8]) -> Result<Nifti1Header, String> {
+    if buf.len() < 352 || &buf[344..347] != b"n+1" {
+        return Err("Choose a NIfTI image (.nii or .nii.gz).".into());
+    }
+    Ok(Nifti1Header::decode(buf[..348].try_into().unwrap()))
+}
+
+#[inline]
+pub fn put16(b: &mut [u8], o: usize, x: i16) {
+    b[o..o + 2].copy_from_slice(&x.to_le_bytes());
+}
+
+#[inline]
+pub fn put32(b: &mut [u8], o: usize, x: f32) {
+    b[o..o + 4].copy_from_slice(&x.to_le_bytes());
+}
+
+/// Allocates a 352-byte NIfTI-1 header plus `payload_len` zeroed bytes and populates common fields
+/// (`sizeof_hdr`, `dim`, `datatype`, `bitpix`, `pixdim[0..4]`, `vox_offset`, `scl_slope`,
+/// `descrip`, `srow`, `magic`). Returns the buffer and computed `pixdim`.
+pub fn init_nifti1_header(
+    dims: &[usize; 3],
+    datatype: i16,
+    bitpix: i16,
+    descrip: &[u8],
+    affine: &affine::Affine,
+    payload_len: usize,
+) -> (Vec<u8>, [f64; 3]) {
+    let mut b = vec![0u8; 352 + payload_len];
+    b[0..4].copy_from_slice(&348i32.to_le_bytes());
+    put16(&mut b, 40, 3);
+    for (a, &d) in dims.iter().enumerate() {
+        put16(&mut b, 42 + a * 2, d as i16);
+    }
+    for a in 3..7 {
+        put16(&mut b, 42 + a * 2, 1);
+    }
+    put16(&mut b, 70, datatype);
+    put16(&mut b, 72, bitpix);
+    let pixdim = affine::column_spacing(affine);
+    put32(&mut b, 76, 1.0);
+    for (a, &p) in pixdim.iter().enumerate() {
+        put32(&mut b, 80 + a * 4, p as f32);
+    }
+    put32(&mut b, 108, 352.0);
+    put32(&mut b, 112, 1.0);
+    b[148..148 + descrip.len()].copy_from_slice(descrip);
+    for (r, row) in affine.iter().enumerate() {
+        for (c, &v) in row.iter().enumerate() {
+            put32(&mut b, 280 + 16 * r + 4 * c, v as f32);
+        }
+    }
+    b[344..348].copy_from_slice(b"n+1\0");
+    (b, pixdim)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Nifti1Header;
