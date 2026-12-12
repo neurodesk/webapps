@@ -36,17 +36,24 @@
         },
         "trimFraction": {
           "type": "number",
-          "minimum": 0.35,
+          "minimum": 0.25,
           "maximum": 1.0,
           "default": 0.75,
           "description": "Fraction of closest correspondences retained per ICP iteration to reject localized wear."
         },
         "wearThresholdMm": {
           "type": "number",
-          "minimum": 0.02,
+          "minimum": 0.0,
           "maximum": 2.0,
           "default": 0.15,
           "description": "Minimum negative signed deviation (mm) counted as tissue loss."
+        },
+        "displayRangeMm": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 5.0,
+          "default": 1.0,
+          "description": "Symmetric colorbar +/- range in mm for deviation heatmap."
         }
       },
       "artifacts": {

@@ -28,19 +28,25 @@
         }
       },
       "parameters": {
+        "arch": {
+          "type": "string",
+          "enum": ["mandibular", "maxillary"],
+          "default": "mandibular",
+          "description": "Arch orientation in RAS coordinates (+Z occlusal for mandibular, -Z occlusal for maxillary)."
+        },
         "pathTiltXDeg": {
           "type": "number",
-          "minimum": -35,
-          "maximum": 35,
+          "minimum": -20,
+          "maximum": 20,
           "default": 0,
-          "description": "Path-of-insertion tilt about X axis in degrees."
+          "description": "Path-of-insertion rotation about X axis in degrees."
         },
         "pathTiltYDeg": {
           "type": "number",
-          "minimum": -35,
-          "maximum": 35,
+          "minimum": -20,
+          "maximum": 20,
           "default": 0,
-          "description": "Path-of-insertion tilt about Y axis in degrees."
+          "description": "Path-of-insertion rotation about Y axis in degrees."
         },
         "minClearanceMm": {
           "type": "number",
@@ -48,6 +54,12 @@
           "maximum": 4.0,
           "default": 1.5,
           "description": "Target minimum occlusal reduction clearance in mm."
+        },
+        "toothSide": {
+          "type": "string",
+          "enum": ["left", "right"],
+          "default": "left",
+          "description": "Tooth-local mesial axis orientation (+X mesial for left, -X mesial for right)."
         }
       },
       "artifacts": {

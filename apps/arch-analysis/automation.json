@@ -31,6 +31,10 @@
         "toothWidthsJson": {
           "type": "string",
           "description": "Optional JSON object mapping FDI tooth codes (16–26, 46–36) to mesiodistal widths in mm."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object with { upper, lower } anatomical cusp/mesial/distal 3D landmarks keyed by FDI tooth code."
         }
       },
       "artifacts": {

@@ -54,6 +54,12 @@
           "maximum": 6.0,
           "default": 2.0,
           "description": "Upper limit of clearance heatmap colorbar in mm."
+        },
+        "xAxisConvention": {
+          "type": "string",
+          "enum": ["right-positive", "left-positive"],
+          "default": "right-positive",
+          "description": "Anatomical side corresponding to +X (right-positive = RAS, left-positive = LPS)."
         }
       },
       "artifacts": {
