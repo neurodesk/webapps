@@ -18,6 +18,18 @@
   --nd-color-error-bg: rgba(239, 68, 68, 0.1);
   --nd-color-accent: #8b5cf6;
   --nd-color-on-primary: #ffffff;
+  --nd-color-base-a: #4ade80;
+  --nd-color-base-c: #60a5fa;
+  --nd-color-base-g: #fbbf24;
+  --nd-color-base-t: #f87171;
+  --nd-color-sig-up: #f87171;
+  --nd-color-sig-down: #60a5fa;
+  --nd-color-sig-ns: #9ca3af;
+  --nd-color-quality-high: #4ade80;
+  --nd-color-quality-mid: #fbbf24;
+  --nd-color-quality-low: #f87171;
+  --nd-color-strand-fwd: #38bdf8;
+  --nd-color-strand-rev: #c084fc;
   --nd-space-xs: 0.25rem;
   --nd-space-sm: 0.5rem;
   --nd-space-md: 1rem;

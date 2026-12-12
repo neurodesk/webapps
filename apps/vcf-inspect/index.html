@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VCF Inspector — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input variants</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".vcf,.vcf.gz,.gz" aria-label="Choose VCF file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a VCF or .vcf.gz file</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Variant filters</summary>
+        <div class="nd-section-content">
+          <label class="nd-check">
+            <input id="passOnly" type="checkbox" checked />
+            PASS variants only
+          </label>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="minQual">Min QUAL</label>
+              <input id="minQual" type="number" min="0" max="100000" step="1" value="0" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="minDepth">Min DP</label>
+              <input id="minDepth" type="number" min="0" max="100000" step="1" value="0" inputmode="numeric" />
+            </div>
+          </div>
+          <div class="nd-field">
+            <label for="chromFilter">Chromosome <small>optional</small></label>
+            <input id="chromFilter" type="text" placeholder="e.g. chr20" />
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Inspect VCF</button>
+          <p class="nd-hint">Research use only; not for clinical variant interpretation.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="VCF distribution chart"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a VCF file anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="VCF variant table and summary" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>VCF Inspector streams plain and BGZF/gzipped Variant Call Format (VCF 4.2–4.4) files locally in a Web Worker, computes bcftools-stats-style variant type counts, Ts/Tv ratio, QUAL/DP histograms, and per-sample genotype summaries, and exports filtered VCF and TSV tables.</p>
+      <p><strong>Methods &amp; limits.</strong> Variant classification, transition/transversion ratio, and genotype summaries follow the VCF specification and bcftools stats (Danecek et al. 2021). Compressed files are scanned sequentially in bounded memory without requiring a tabix index; preview rows are capped at 5,000 variants while full summary statistics cover up to 500,000 records. Automated ACMG clinical classification is explicitly out of scope.</p>
+      <p>For research use only; not validated for clinical diagnosis or variant interpretation.</p>
+    </template>
+    <template id="privacyContent">
+      <p>VCF files are parsed and filtered locally inside your browser Web Worker and are never uploaded. Only the optional synthetic BGZF VCF example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

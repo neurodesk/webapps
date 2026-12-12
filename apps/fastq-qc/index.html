@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FASTQ QC — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input reads</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".fastq,.fq,.fastq.gz,.fq.gz,.gz" aria-label="Choose FASTQ file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a FASTQ or .fastq.gz file</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Quality control</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="maxReads">Max reads
+                <span class="nd-info-icon" tabindex="0" aria-label="About read cap">i<span class="nd-info-tooltip">Maximum reads scanned in a single streaming pass so large sequencing runs stay bounded in browser memory.</span></span>
+              </label>
+              <input id="maxReads" type="number" min="100" max="2000000" step="1000" value="250000" inputmode="numeric" />
+            </div>
+            <div class="nd-field">
+              <label for="phredOffset">Encoding</label>
+              <select id="phredOffset">
+                <option value="auto" selected>Auto</option>
+                <option value="33">Phred+33</option>
+                <option value="64">Phred+64</option>
+              </select>
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run FASTQ QC</button>
+          <p class="nd-hint">Research use only. Sequences stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="FASTQ quality plot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a FASTQ file anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="FASTQ quality report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>FASTQ QC streams plain, gzip, concatenated multi-member gzip, and BGZF FASTQ files inside a local Web Worker to compute per-base Phred quality distributions, A/C/G/T composition, read GC content, read length and N50, sequence duplication, and common adapter hits.</p>
+      <p><strong>Methods &amp; limits.</strong> Quality modules follow FastQC (Andrews 2010), adapter screening uses exact k-mer matching (Chen et al. 2018), and read-length N50 supports both short-read and long-read runs (De Coster et al. 2018). Streaming keeps working memory bounded; set Max reads to cap runtime on multi-gigabyte FASTQ files. The bundled example is a deterministic synthetic multi-member gzipped FASTQ fixture.</p>
+      <p>For research use only; not validated for clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>FASTQ files are streamed and analyzed locally in your browser inside a Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

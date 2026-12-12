@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "app": "fastq-qc",
+  "title": "FASTQ QC",
+  "description": "Stream FASTQ and gzipped/BGZF FASTQ files locally to compute per-base Phred quality, base composition, GC distribution, read length N50, sequence duplication, and adapter content.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run FASTQ quality control",
+      "description": "Analyze one FASTQ or .fastq.gz sequencing file locally and emit summary metrics, per-base TSV table, quality plot PNG, and JSON report.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:fastq",
+          "formats": ["fastq", "fq", "gz"],
+          "description": "One FASTQ file (plain, single-member gzip, concatenated gzip, or BGZF).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "maxReads": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 2000000,
+          "default": 250000,
+          "description": "Maximum number of reads to inspect in one streaming pass."
+        },
+        "phredOffset": {
+          "type": "string",
+          "enum": ["auto", "33", "64"],
+          "default": "auto",
+          "description": "Phred quality ASCII offset (auto, 33, or 64)."
+        }
+      },
+      "artifacts": {
+        "qcReport": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "perBase": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

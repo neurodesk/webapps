@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-fastq-reads",
+    "label": "Synthetic Illumina reads (200 × 100 bp, multi-member .fastq.gz)",
+    "description": "Synthetic 200-read 100 bp multi-member gzipped FASTQ with known quality decay, 10 exact duplicates, and 10 Illumina TruSeq adapter hits; synthetic fixture, not real sequencing data.",
+    "expectedResult": "Reports 200 reads, 20,000 bp, N50 100 bp, Phred+33 encoding, 10 TruSeq adapter hits (5.0%), and 10 duplicate reads (5.0%) with downloadable JSON, TSV, and PNG outputs.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-reads.fastq.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a2bec0ee96b8c63a4ca3b3ed634e5762252c0868/genomics/wave-1/synthetic-reads.fastq.gz",
+        "sha256": "4a303a660deb8df75ddb6aca2a94fb759206f823befc32060b0e523573e47cfe",
+        "bytes": 7884
+      }
+    ]
+  }
+]

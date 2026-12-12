@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { loadStandalone } from '../lib/standalone.mjs';
 import { catalogApps, loadAppsRegistry } from '../lib/apps-registry.mjs';
-import { suitePlatforms } from './suite.mjs';
+import { suiteHasModels, suitePlatforms } from './suite.mjs';
 
 // Holds every published catalogue suite to the current desktop and app versions. A catalogue
 // whose suite has not been published yet is skipped: its landing page shows no download.
 const registry = await loadAppsRegistry();
 const standalone = await loadStandalone(registry);
+const sources = JSON.parse(await readFile('registry/offline-assets.sources.json', 'utf8'));
 const desktopVersion = JSON.parse(await readFile('packages/desktop/package.json')).version;
 for (const catalog of registry.site.catalogs) {
   const suite = standalone.suites?.[catalog.id];
@@ -25,8 +26,9 @@ for (const catalog of registry.site.catalogs) {
     if (!download) throw new Error(`${catalog.id}: missing ${platform} release`);
     return download;
   });
-  if (suite.models?.kind !== 'models') throw new Error(`${catalog.id}: publish the platform-independent model pack before deploying`);
-  for (const download of [...downloads, suite.models]) {
+  const hasModels = suiteHasModels(registry, catalog, sources);
+  if (hasModels && suite.models?.kind !== 'models') throw new Error(`${catalog.id}: publish the platform-independent model pack before deploying`);
+  for (const download of [...downloads, ...(suite.models ? [suite.models] : [])]) {
     for (const file of download.parts || [download]) {
       const response = await fetch(file.url, { method: 'HEAD' });
       if (!response.ok) throw new Error(`Published binary is unavailable: ${file.url} (${response.status})`);

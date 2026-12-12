@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 2,
+  "app": "gwas-view",
+  "title": "GWAS View",
+  "description": "Explore genome-wide association summary statistics locally with pixel-binned Manhattan plots, QQ plots, genomic inflation factor (lambda_GC), and lead-hit exports.",
+  "defaultOperation": "plot",
+  "operations": {
+    "plot": {
+      "title": "Plot GWAS Manhattan and QQ",
+      "description": "Analyze one GWAS summary-statistics TSV/CSV file locally and export top hits CSV, Manhattan PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "One GWAS summary statistics file with SNP, chromosome, position, and p-value columns.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "genomeWideP": {
+          "type": "number",
+          "minimum": 1e-30,
+          "maximum": 0.05,
+          "default": 5e-8,
+          "description": "Genome-wide significance p-value threshold."
+        },
+        "suggestiveP": {
+          "type": "number",
+          "minimum": 1e-20,
+          "maximum": 0.1,
+          "default": 1e-5,
+          "description": "Suggestive significance p-value threshold."
+        }
+      },
+      "artifacts": {
+        "hits": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

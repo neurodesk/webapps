@@ -4578,3 +4578,85 @@ apps:
         title: A method for measuring the presampled MTF of digital radiographic systems using an edge test device
         reference: "Samei E, Flynn MJ, Reimann DA. A method for measuring the presampled MTF of digital radiographic systems using an edge test device. Med Phys. 1998;25(1):102-113."
         doi: 10.1118/1.598165
+
+  fastq-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming multi-member gzip/BGZF decoding, FASTQ QC metrics, and canvas plots" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive quality, base-composition, and GC distribution rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Sequencing quality control
+        title: FastQC quality control modules
+        reference: "Andrews S. FastQC: a quality control tool for high throughput sequence data [Computer software]. Babraham Bioinformatics; 2010."
+        url: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+      - group: Adapter screening
+        title: fastp ultra-fast FASTQ preprocessor
+        reference: "Chen S, Zhou Y, Chen Y, Gu J. fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics. 2018;34(17):i884–i890."
+        doi: 10.1093/bioinformatics/bty560
+      - group: Long-read metrics
+        title: NanoPack read-length and N50 summary
+        reference: "De Coster W, D'Hert S, Schultz DT, Cruts M, Van Broeckhoven C. NanoPack: visualizing and processing long-read sequencing data. Bioinformatics. 2018;34(15):2666–2669."
+        doi: 10.1093/bioinformatics/bty149
+
+  vcf-inspect:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming BGZF/VCF parser, Ts/Tv and genotype summaries, and filtered VCF export" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "QUAL, read-depth, and chromosome distribution charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Variant Call Format and statistics
+        title: SAMtools and BCFtools twelve years on
+        reference: "Danecek P, Bonfield JK, Liddle J, Marshall J, Ohan V, Pollard MO, Whitwham A, Keane T, McCarthy SA, Davies RM, Li H. Twelve years of SAMtools and BCFtools. GigaScience. 2021;10(2):giab008."
+        doi: 10.1093/gigascience/giab008
+
+  sanger-trace:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "ABIF binary parser, Mott quality trimming, secondary peak calling, Gotoh alignment, and trace renderer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "four-channel Sanger chromatogram and Phred quality visualization" }
+    citations:
+      - group: Sanger secondary peak calling
+        title: sangerseqR tools for Sanger sequencing heterozygotes
+        reference: "Hill JT, Demarest BL, Bisgrove BW, Su YC, Smith M, Yost HJ. Poly peak parser: method and software for identification of unknown indels using Sanger sequencing of polymerase chain reaction products. Developmental Dynamics. 2014;243(12):1632–1636."
+        doi: 10.1002/dvdy.24183
+      - group: Sequence alignment
+        title: Affine-gap optimal sequence alignment
+        reference: "Gotoh O. An improved algorithm for matching biological sequences. Journal of Molecular Biology. 1982;162(3):705–708."
+        doi: 10.1016/0022-2836(82)90398-9
+
+  plasmid-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "GenBank/FASTA parsing, ORF finding, restriction digest simulation, and plasmid map rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "circular and linear annotated plasmid map rendering" }
+    citations:
+      - group: Restriction enzymes
+        title: REBASE restriction enzyme database
+        reference: "Roberts RJ, Vincze T, Posfai J, Macelis D. REBASE: a database for DNA restriction and modification: enzymes, genes and genomes. Nucleic Acids Research. 2023;51(D1):D629–D630."
+        doi: 10.1093/nar/gkac975
+
+  volcano:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "delimited table parsing, differential expression classification, and Volcano/MA canvas rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive Volcano and MA scatter plotting" }
+    citations:
+      - group: Differential expression visualization
+        title: Volcano plot statistical framework
+        reference: "Cui X, Churchill GA. Statistical tests for differential expression in cDNA microarray experiments. Genome Biology. 2003;4(4):210."
+        doi: 10.1186/gb-2003-4-4-210
+      - group: RNA-seq differential expression
+        title: DESeq2 moderated estimation of fold change and dispersion
+        reference: "Love MI, Huber W, Anders S. Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology. 2014;15(12):550."
+        doi: 10.1186/s13059-014-0550-8
+
+  gwas-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "pixel-binned Manhattan and QQ canvas plotting and genomic inflation calculation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "pixel-binned Manhattan and Quantile-Quantile scatter rendering" }
+    citations:
+      - group: Association visualization
+        title: qqman R package for visualizing GWAS results
+        reference: "Turner SD. qqman: an R package for visualizing GWAS results using Q-Q and manhattan plots. Journal of Open Source Software. 2018;3(25):731."
+        doi: 10.21105/joss.00731
+      - group: Genomic control
+        title: Genomic control for association studies
+        reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
+        doi: 10.1111/j.0006-341x.1999.00997.x

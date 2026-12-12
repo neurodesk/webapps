@@ -170,6 +170,15 @@ export function renderLandingPage(registry, standalone, catalog = primaryCatalog
         <h3 id="elsewhere-title">On other catalogues</h3>
         <div id="elsewhere-results" class="app-grid"></div>
       </section>` : '';
+  const formatExamples = [...new Set(registry.apps.flatMap((app) => app.inputs))]
+    .slice(0, 2)
+    .map((id) => INPUT_FORMATS.get(id))
+    .filter(Boolean);
+  const formatHint = formatExamples.length >= 2
+    ? ` such as ${formatExamples[0]} or ${formatExamples[1]}`
+    : formatExamples.length === 1
+      ? ` such as ${formatExamples[0]}`
+      : '';
   const surfLink = primary ? `
         <a href="./surf/">Go surfing</a>` : '';
 
@@ -240,7 +249,7 @@ ${desktopLink(catalog, standalone)}
     <section id="no-results" class="no-results" hidden>
       <div aria-hidden="true">⌕</div>
       <h2>No apps match these filters</h2>
-      <p>Try a broader term, another category, or search for a file format such as DICOM or NIfTI.</p>
+      <p>Try a broader term, another category, or search for a file format${escape(formatHint)}.</p>
       <button id="reset-filters" type="button">Show all apps</button>${elsewhereData}
     </section>
 
@@ -249,7 +258,7 @@ ${analyticsSection}
 
   <footer class="site-footer">
     <div class="site-footer__inner">
-      <p><strong>${escape(catalog.title)}</strong><span>Open, local-first imaging tools that run in your browser.</span></p>
+      <p><strong>${escape(catalog.title)}</strong><span>Open, local-first scientific tools that run in your browser.</span></p>
       <nav aria-label="Footer navigation">
         <a href="${escape(brand.home)}">About ${escape(brand.name)}</a>${surfLink}
         <a href="https://${escape(registry.site.hub.host)}/">All catalogues</a>

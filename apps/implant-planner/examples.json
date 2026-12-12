@@ -17,7 +17,7 @@
       "parameters": {
         "toothFdi": "46",
         "diameterMm": 4.1,
-        "lengthMm": 8.0,
+        "lengthMm": 8,
         "buccolingualTiltDeg": 0,
         "mesiodistalTiltDeg": 0
       }

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { stageDicompareRoutes } from './lib/dicompare-routes.mjs';
-import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
@@ -11,6 +10,7 @@ import {
   hostedThemeOptions,
   projectCatalogSite,
   projectHubSite,
+  useSharedSiteAssets,
   workerConfig,
   workerSites,
 } from './lib/catalog-sites.mjs';
@@ -31,9 +31,10 @@ const siteDist = join(repoRoot, 'dist');
 const sitesDir = join(repoRoot, SITES_DIR);
 const notFoundTemplate = await loadNotFoundTemplate(repoRoot);
 
-// Standalone builds bake these files into app dist. Turbo can restore an app
-// build created before a shared file changed, so composite assembly refreshes
-// every baked copy from its source.
+// Standalone builds bake these shell assets into each app's dist/. The
+// composite site serves one shared copy at the site root, points every hosted
+// app page at it (`useSharedSiteAssets`), and drops the per-app copies so
+// small catalogues do not blow their duplicate-content budget.
 const sharedSiteAssets = [
   ['app-theme.css', join(repoRoot, 'site', 'app-theme.css')],
   ['theme.js', join(repoRoot, 'site', 'theme.js')],
@@ -53,19 +54,17 @@ for (const app of registry.apps) {
   const destination = join(siteDist, app.path);
   await cp(source, destination, { recursive: true });
 
-  for (const [name, sharedSource] of sharedSiteAssets) {
-    const baked = join(destination, name);
-    if (existsSync(baked)) await cp(sharedSource, baked, { recursive: true });
-  }
-
   const indexPath = join(destination, 'index.html');
   const indexHtml = await readFile(indexPath, 'utf8');
   const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
-  await writeFile(indexPath, injectCompositeTheme(indexHtml, hostedThemeOptions({
+  await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(indexHtml, hostedThemeOptions({
     registry, information, app, version: appPackage.version,
-  })));
+  }))));
+  for (const [name] of sharedSiteAssets) {
+    await rm(join(destination, name), { recursive: true, force: true });
+  }
   await rm(join(destination, 'standalone.json'), { force: true });
-  await rm(join(destination, 'shell-adapters/components'), { recursive: true, force: true });
+  await rm(join(destination, '_headers'), { force: true });
   await stageAppLicenses({ repoRoot, app, distDir: destination });
 }
 

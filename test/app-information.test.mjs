@@ -305,6 +305,29 @@ const REQUIRED_METHODS = {
     '10.1120/jacmp.v12i4.3478',
     '10.1118/1.598165',
   ],
+  'fastq-qc': [
+    'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
+    '10.1093/bioinformatics/bty560',
+    '10.1093/bioinformatics/bty149',
+  ],
+  'vcf-inspect': [
+    '10.1093/gigascience/giab008',
+  ],
+  'sanger-trace': [
+    '10.1002/dvdy.24183',
+    '10.1016/0022-2836(82)90398-9',
+  ],
+  'plasmid-map': [
+    '10.1093/nar/gkac975',
+  ],
+  volcano: [
+    '10.1186/gb-2003-4-4-210',
+    '10.1186/s13059-014-0550-8',
+  ],
+  'gwas-view': [
+    '10.21105/joss.00731',
+    '10.1111/j.0006-341x.1999.00997.x',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

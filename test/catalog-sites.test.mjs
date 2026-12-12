@@ -153,6 +153,8 @@ test('every app page of the assembly and of each site runs the theme controller,
   assert.ok(pages.length >= registry.apps.length, `found ${pages.length} app pages`);
   const late = pages.filter(([, html]) => !/\bdata-neurodesk-theme-controller\b/.test(firstPageScript(html) ?? '')).map(([file, html]) => `${file}: ${firstPageScript(html)}`);
   assert.deepEqual(late, []);
+  const unshared = pages.filter(([, html]) => /"\.\/(?:app-theme\.css|theme\.js|app-shell\.js|analytics\.js)"/.test(html)).map(([file]) => file);
+  assert.deepEqual(unshared, [], 'hosted app pages must load shared shell assets from the site root');
 });
 
 test('the all-app assembly still holds every app the suites are projected from', async () => {

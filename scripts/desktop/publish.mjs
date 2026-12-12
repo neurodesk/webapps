@@ -13,7 +13,7 @@ import { fileHash } from '../../packages/desktop/src/bundle.js';
 import { catalogApps, loadAppsRegistry } from '../lib/apps-registry.mjs';
 import { loadStandalone } from '../lib/standalone.mjs';
 import { recordUrls, reusePlan } from '../lib/release-reuse.mjs';
-import { suiteCatalog, suitePlatforms, suiteTag } from './suite.mjs';
+import { suiteCatalog, suiteHasModels, suitePlatforms, suiteTag } from './suite.mjs';
 import { parseArgs } from 'node:util';
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { catalog: { type: 'string' }, 'prepare-only': { type: 'boolean' } } });
@@ -22,6 +22,8 @@ const registry = await loadAppsRegistry();
 const catalog = suiteCatalog(registry, options.catalog);
 const { desktop } = catalog;
 const apps = catalogApps(registry, catalog);
+const sources = JSON.parse(await readFile('registry/offline-assets.sources.json', 'utf8'));
+const hasModels = suiteHasModels(registry, catalog, sources);
 const standalone = await loadStandalone(registry);
 const version = JSON.parse(await readFile('packages/desktop/package.json')).version;
 const tag = suiteTag(catalog, version);
@@ -86,8 +88,10 @@ const available = async urls => {
 };
 const entries = [];
 for (const platform of platforms) entries.push(await releaseRecord(platform));
-entries.push(await releaseRecord('any'));
-if (entries.at(-1).metadata.kind !== 'models') throw new Error('The platform-independent model pack is missing');
+if (hasModels) {
+  entries.push(await releaseRecord('any'));
+  if (entries.at(-1).metadata.kind !== 'models') throw new Error('The platform-independent model pack is missing');
+}
 const published = [];
 for (const [index, { record, candidate }] of reusePlan(standalone.suites?.[catalog.id], entries.map(entry => entry.metadata)).entries()) {
   if (candidate && await available(recordUrls(candidate))) {
@@ -100,7 +104,7 @@ for (const [index, { record, candidate }] of reusePlan(standalone.suites?.[catal
   published.push(record);
 }
 const downloads = published.slice(0, platforms.length);
-const models = published.at(-1);
+const models = hasModels ? published.at(-1) : undefined;
 const expectedApps = apps.map(app => app.id).sort();
 async function checkReport(artifact, report, { complete }) {
   const matching = files.filter(path => path.includes(`${artifact}/`) && path.endsWith(`/${report}/startup.json`));
@@ -112,20 +116,28 @@ async function checkReport(artifact, report, { complete }) {
 }
 for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest']) await checkReport(`desktop-${catalog.id}-${os}`, 'packaged-desktop-reports', { complete: true });
 if (container && !files.some(path => path.includes(`desktop-${catalog.id}-ubuntu-22.04/`) && path.endsWith('/container-reports/batch.json'))) throw new Error('Missing HPC batch tests');
-// The pack replaces the model-inclusive edition, so a networkless run against
-// an extracted pack is the evidence that offline installations still work.
-const offline = await checkReport(`desktop-${catalog.id}-models-offline`, 'desktop-workflow-reports', { complete: false });
-if (!offline.some(result => result.workflow)) throw new Error('The offline model pack test ran no workflow');
-if (offline.some(result => result.downloaded !== 0)) throw new Error('The offline model pack test downloaded a model instead of reading the pack');
+if (hasModels) {
+  // The pack replaces the model-inclusive edition, so a networkless run against
+  // an extracted pack is the evidence that offline installations still work.
+  const offline = await checkReport(`desktop-${catalog.id}-models-offline`, 'desktop-workflow-reports', { complete: false });
+  if (!offline.some(result => result.workflow)) throw new Error('The offline model pack test ran no workflow');
+  if (offline.some(result => result.downloaded !== 0)) throw new Error('The offline model pack test downloaded a model instead of reading the pack');
+}
 const suiteApps = await Promise.all(apps.map(async app => ({ id: app.id, version: JSON.parse(await readFile(`apps/${app.id}/package.json`)).version })));
-standalone.suites = { ...standalone.suites, [catalog.id]: { version, revision, apps: suiteApps, downloads, models } };
+standalone.suites = { ...standalone.suites, [catalog.id]: { version, revision, apps: suiteApps, downloads, ...(models ? { models } : {}) } };
 const metadataPath = join(directory, 'standalone-catalog.json');
 await writeFile(metadataPath, `${JSON.stringify(standalone, null, 2)}\n`);
 uploads.add(metadataPath);
 const notesPath = join(directory, 'release-notes.md');
 const apptainer = container ? ' The Apptainer SIF supports HPC GUI sessions and JSON batch jobs.' : '';
 const batch = container ? ', and a Docker batch job with networking disabled' : '';
-await writeFile(notesPath, `# ${desktop.product_name} ${version}\n\nAll ${apps.length} applications of ${catalog.title} (${catalog.host}) ship in one archive per platform. It downloads and caches a model the first time that model is needed. The separate model pack holds every model of these applications for every platform. Install the pack when the machine has no internet access, or share one extracted copy across an HPC cluster.\n\nDownload every archive part for your platform and its installation instructions. macOS targets Apple silicon; Linux and Windows target x86-64.${apptainer} WebGPU methods require compatible GPU hardware.\n\nEvery installed application was launched with a fresh profile on macOS, Linux and Windows. CI also tested offline computations and exports against an extracted model pack with networking denied${batch}. Model accuracy and hardware-specific GPU coverage are documented in the repository test reports.\n\nSource: ${revision}\n\n${renderInstallationNotes(downloads, models, desktop)}`);
+const modelIntro = hasModels
+  ? ' It downloads and caches a model the first time that model is needed. The separate model pack holds every model of these applications for every platform. Install the pack when the machine has no internet access, or share one extracted copy across an HPC cluster.'
+  : ' Every bundled example and offline asset ships inside the archive, so no separate model pack is needed.';
+const offlineProof = hasModels
+  ? `CI also tested offline computations and exports against an extracted model pack with networking denied${batch}. Model accuracy and hardware-specific GPU coverage are documented in the repository test reports.`
+  : `CI also tested offline computations and exports with networking denied${batch}.`;
+await writeFile(notesPath, `# ${desktop.product_name} ${version}\n\nAll ${apps.length} applications of ${catalog.title} (${catalog.host}) ship in one archive per platform.${modelIntro}\n\nDownload every archive part for your platform and its installation instructions. macOS targets Apple silicon; Linux and Windows target x86-64.${apptainer} WebGPU methods require compatible GPU hardware.\n\nEvery installed application was launched with a fresh profile on macOS, Linux and Windows. ${offlineProof}\n\nSource: ${revision}\n\n${renderInstallationNotes(downloads, models, desktop)}`);
 if (options['prepare-only']) {
   console.log(metadataPath);
 } else {
