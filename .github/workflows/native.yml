@@ -23,6 +23,7 @@ on:
       - 'package.json'
       - 'packages/components/**'
       - 'packages/components/package.json'
+      - 'packages/components/src/automation/**'
       - 'packages/components/src/fft/**'
       - 'packages/components/src/file-io/**'
       - 'packages/components/src/volume/**'
@@ -92,6 +93,7 @@ jobs:
         hmc-registration
         lcmodel-native
         lightsheet-atlas-native
+        lst-ai-native
         microscope-qc-native
         mri2vid-native
         musclemap-native
@@ -101,7 +103,6 @@ jobs:
         noddi-native
         node-drivers
         omezarr-convert-native
-        sdc-native
       sweeps: >-
         ants-native
         bison-native
@@ -133,6 +134,7 @@ jobs:
         hmc-registration
         lcmodel-native
         lightsheet-atlas-native
+        lst-ai-native
         microscope-qc-native
         mri2vid-native
         musclemap-native
@@ -142,7 +144,6 @@ jobs:
         noddi-native
         node-drivers
         omezarr-convert-native
-        sdc-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -483,6 +484,17 @@ jobs:
       pull-requests: read
     secrets: inherit
 
+  lst-ai-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lst-ai-native"')) }}
+    uses: ./.github/workflows/lst-ai-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
   microscope-qc-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"microscope-qc-native"')) }}
@@ -573,17 +585,6 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"omezarr-convert-native"')) }}
     uses: ./.github/workflows/omezarr-convert-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-    secrets: inherit
-
-  sdc-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"sdc-native"')) }}
-    uses: ./.github/workflows/sdc-native.yml
     permissions:
       actions: read
       contents: write

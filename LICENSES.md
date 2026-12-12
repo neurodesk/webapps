@@ -221,6 +221,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/lcmodel` | `BSD-3-Clause` | `packages/lcmodel/LICENSE`, `packages/lcmodel/NOTICE` |
 | `apps/lightsheet-atlas` | `Apache-2.0 AND BSD-3-Clause` | `packages/lightsheet-atlas/LICENSE`, `apps/lightsheet-atlas/NOTICE` |
 | `apps/limbstack` | `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT` | `packages/limbstack/LICENSE` |
+| `apps/lst-ai` | `Apache-2.0` | `packages/lst-ai/LICENSE`, `packages/lst-ai/NOTICE` |
 | `apps/me-ica` | `LGPL-2.1-only` | `apps/me-ica/LICENSE`, `apps/me-ica/NOTICE` |
 | `apps/medsam2` | `Apache-2.0` | `apps/medsam2/LICENSE`, `apps/medsam2/NOTICE` |
 | `apps/mri2vid` | `BSD-3-Clause` | `apps/mri2vid/LICENSE`, `apps/mri2vid/NOTICE` |
@@ -280,6 +281,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/laynii` | `BSD-3-Clause` | `packages/laynii/LICENSE`, `packages/laynii/NOTICE` |
 | `packages/lcmodel` | `BSD-3-Clause` | `packages/lcmodel/LICENSE`, `packages/lcmodel/NOTICE` |
 | `packages/lightsheet-atlas` | `Apache-2.0` | `packages/lightsheet-atlas/LICENSE`, `packages/lightsheet-atlas/NOTICE` |
+| `packages/lst-ai` | `Apache-2.0` | `packages/lst-ai/LICENSE`, `packages/lst-ai/NOTICE` |
 | `packages/mri2vid` | `BSD-3-Clause` | `packages/mri2vid/LICENSE`, `packages/mri2vid/NOTICE` |
 | `packages/n4` | `Apache-2.0 AND MPL-2.0` | `packages/n4/LICENSE`, `packages/n4/NOTICE` |
 | `packages/neuromorph` | `Apache-2.0` | `packages/neuromorph/LICENSE`, `packages/neuromorph/NOTICE` |

@@ -328,6 +328,15 @@ const REQUIRED_METHODS = {
     '10.21105/joss.00731',
     '10.1111/j.0006-341x.1999.00997.x',
   ],
+  'lst-ai': [
+    '10.1016/j.nicl.2024.103611',
+    'sites.google.com/view/greedyreg/about',
+    '10.1016/j.neuroimage.2022.119474',
+    '10.1016/j.media.2023.102789',
+    '10.1038/s41597-025-05250-y',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

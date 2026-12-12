@@ -1877,6 +1877,43 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/lst-ai:
+    dependencies:
+      '@neurodesk/lst-ai':
+        specifier: workspace:*
+        version: link:../../packages/lst-ai
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/synthseg':
+        specifier: workspace:*
+        version: link:../../packages/synthseg
+      '@neurodesk/synthsr':
+        specifier: workspace:*
+        version: link:../../packages/synthsr
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../../packages/synthstrip
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.33
+        version: 1.0.0-rc.33
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/mandible-indices:
     dependencies:
       '@neurodesk/dental-core':
@@ -3769,6 +3806,34 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+
+  packages/lst-ai:
+    dependencies:
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../runtime-support
+      '@neurodesk/synthseg':
+        specifier: workspace:*
+        version: link:../synthseg
+      '@neurodesk/synthsr':
+        specifier: workspace:*
+        version: link:../synthsr
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../synthstrip
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
 
   packages/microscope-qc:
     dependencies:

@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `lst-ai` | Paired T1+FLAIR MS lesion segmentation and McDonald classification | Packaged in `packages/lst-ai` (`lst-ai` CLI, `release.json`, `.github/workflows/lst-ai-native.yml`). |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |

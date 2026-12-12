@@ -1,39 +1,72 @@
-import { conv3dShader, conv3dDispatch, packConvWeights } from './conv3d.js';
+import {
+  conv3dShader, conv3dDispatch, packConvWeights,
+  convTranspose3dShader, convTranspose3dDispatch, packConvTransposeWeights,
+} from './conv3d.js';
 
 const product = (dims) => dims.reduce((a,b)=>a*b,1);
 const same = (a,b) => a.join() === b.join();
 const pad4 = (channels) => Math.ceil(channels/4)*4;
 
-// Shared 3D U-Net executor: SynthSR (1 output channel) and SynthSeg (Concat skips
-// plus a padded 33-class Softmax head). It deliberately accepts only a
-// checksum-pinned graph. Keeping all intermediates NDHWC avoids per-layer layout
-// conversions. No image patches or reduced-precision arithmetic are introduced here.
-export function planGpuGraph(dims, graph, { outputChannels = 1, label = 'U-Net' } = {}) {
+export function decodeFloat16(raw, offset, byteLength) {
+  const view = new DataView(raw.buffer, raw.byteOffset + offset, byteLength);
+  const count = byteLength / 2;
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const h = view.getUint16(i * 2, true);
+    const s = (h & 0x8000) >> 15;
+    const e = (h & 0x7c00) >> 10;
+    const f = h & 0x03ff;
+    if (e === 0) out[i] = (s ? -1 : 1) * 2 ** -14 * (f / 1024);
+    else if (e === 31) out[i] = f ? NaN : (s ? -Infinity : Infinity);
+    else out[i] = (s ? -1 : 1) * 2 ** (e - 15) * (1 + f / 1024);
+  }
+  return out;
+}
+
+// Shared 3D U-Net executor: SynthSR (1 output channel), SynthSeg (Concat skips
+// plus a padded 33-class Softmax head), and LST-AI (2-channel input, strided
+// 4x4x4 Conv/ConvTranspose, InstanceNormalization + LeakyRelu, Sigmoid head).
+// It deliberately accepts only a checksum-pinned graph. Keeping all intermediates
+// NDHWC avoids per-layer layout conversions.
+export function planGpuGraph(dims, graph, { inputChannels = 1, outputChannels = 1, label = 'U-Net' } = {}) {
   if (dims.length !== 3 || dims.some(d=>!Number.isSafeInteger(d) || d<32 || d%32)) {
     throw new Error(`${label} GPU dimensions must be positive multiples of 32.`);
   }
   const uses = new Map([[graph.output,1]]);
   for (const node of graph.nodes) for (const input of node.inputs) uses.set(input,(uses.get(input)||0)+1);
-  const tensors = new Map([[graph.input,{dims:[...dims],channels:1}]]), nodes=[];
+  const tensors = new Map([[graph.input,{dims:[...dims],channels:inputChannels}]]), nodes=[];
   const aliases = new Map();
   const resolve = (name) => aliases.get(name) || name;
   for (let i=0;i<graph.nodes.length;i++) {
-    const source=graph.nodes[i], node={...source,inputs:source.inputs.map(resolve),elu:false};
+    const source=graph.nodes[i], node={...source,inputs:source.inputs.map(resolve),elu:false,leakyAlpha:null};
     const input=tensors.get(node.inputs[0]);
     if (!input) throw new Error(`Missing GPU graph input: ${node.inputs[0]}`);
     if (node.op==='Identity') { aliases.set(node.output,resolve(node.inputs[0]));continue; }
     let shape={dims:[...input.dims],channels:input.channels};
     if (node.op==='Conv') {
       const weight=graph.tensors[node.inputs[1]], [co,ci,...kernel]=weight.dims;
-      if (ci!==input.channels || !same(kernel,[kernel[0],kernel[0],kernel[0]]) || ![1,3].includes(kernel[0]) ||
+      const stride = node.attrs.strides?.[0] ?? 1;
+      const validStride1 = [1,3].includes(kernel[0]) && same(node.attrs.strides,[1,1,1]) && same(node.attrs.pads,Array(6).fill(Math.floor(kernel[0]/2)));
+      const validDown = kernel[0]===4 && same(node.attrs.strides,[2,2,2]) && same(node.attrs.pads,[1,1,1,1,1,1]) && co!==1 && input.dims.every(d=>d%2===0);
+      if (ci!==input.channels || !same(kernel,[kernel[0],kernel[0],kernel[0]]) ||
+          (!validStride1 && !validDown) ||
           (co===1 && kernel[0]!==1) ||
           (node.attrs.group??1)!==1 || !same(node.attrs.dilations??[1,1,1],[1,1,1]) ||
-          (node.attrs.auto_pad??'NOTSET')!=='NOTSET' ||
-          !same(node.attrs.strides,[1,1,1]) || !same(node.attrs.pads,Array(6).fill(Math.floor(kernel[0]/2)))) {
+          (node.attrs.auto_pad??'NOTSET')!=='NOTSET') {
         throw new Error(`Unsupported ${label} convolution: ${node.name}`);
       }
       // Blocked kernels address four output channels per vec4; pad and zero-fill.
-      shape.channels=co===1?1:pad4(co);node.kernel=kernel[0];
+      shape.channels=co===1?1:pad4(co);node.kernel=kernel[0];node.stride=stride;node.pad=node.attrs.pads[0];
+      if (stride===2) shape.dims=shape.dims.map(d=>d/2);
+    } else if (node.op==='ConvTranspose') {
+      const weight=graph.tensors[node.inputs[1]], [ci,co,...kernel]=weight.dims;
+      if (ci!==input.channels || !same(kernel,[4,4,4]) ||
+          !same(node.attrs.strides,[2,2,2]) || !same(node.attrs.pads,[1,1,1,1,1,1]) ||
+          (node.attrs.group??1)!==1 || !same(node.attrs.dilations??[1,1,1],[1,1,1]) ||
+          (node.attrs.auto_pad??'NOTSET')!=='NOTSET') {
+        throw new Error(`Unsupported ${label} transposed convolution: ${node.name}`);
+      }
+      shape.dims=shape.dims.map(d=>d*2);shape.channels=pad4(co);node.kernel=4;node.stride=2;node.pad=1;
     } else if (node.op==='MaxPool') {
       if (!same(node.attrs.kernel_shape,[2,2,2]) || !same(node.attrs.strides,[2,2,2]) ||
           node.attrs.auto_pad!=='SAME_UPPER' || (node.attrs.ceil_mode??0)!==0 ||
@@ -54,9 +87,16 @@ export function planGpuGraph(dims, graph, { outputChannels = 1, label = 'U-Net' 
       shape.channels=outputChannels;
     } else if (node.op==='Elu') {
       if(node.attrs.alpha!==1)throw new Error('Unsupported GPU ELU.');
+    } else if (node.op==='LeakyRelu') {
+      if(!Number.isFinite(node.attrs.alpha??0.01))throw new Error('Unsupported GPU LeakyReLU.');
+    } else if (node.op==='Sigmoid') {
+      // Elementwise sigmoid over all elements.
     } else if (node.op==='BatchNormalization') {
       if((node.attrs.training_mode??0)!==0 || node.inputs.length!==5 ||
           node.inputs.slice(1).some(name=>!same(graph.tensors[name].dims,[input.channels]))) throw new Error('Unsupported GPU batch normalization.');
+    } else if (node.op==='InstanceNormalization') {
+      if(node.inputs.length!==3 ||
+          node.inputs.slice(1).some(name=>!same(graph.tensors[name].dims,[input.channels]))) throw new Error('Unsupported GPU instance normalization.');
     } else {
       throw new Error(`Unsupported GPU operator: ${node.op}`);
     }
@@ -64,6 +104,8 @@ export function planGpuGraph(dims, graph, { outputChannels = 1, label = 'U-Net' 
     const next=graph.nodes[i+1];
     if (['Conv','Add'].includes(node.op) && next?.op==='Elu' && next.inputs[0]===node.output && uses.get(node.output)===1 && next.attrs.alpha===1) {
       node.output=next.output;node.elu=true;i++;
+    } else if (node.op==='InstanceNormalization' && next?.op==='LeakyRelu' && next.inputs[0]===node.output && uses.get(node.output)===1) {
+      node.output=next.output;node.leakyAlpha=next.attrs.alpha??0.01;i++;
     }
     node.inputShape=input;node.shape=shape;
     tensors.set(node.output,shape);nodes.push(node);
@@ -82,7 +124,7 @@ export function planGpuGraph(dims, graph, { outputChannels = 1, label = 'U-Net' 
   // drops from 5.16 GiB to 3.89 GiB, which a 7 GB Apple runner must share with the page.
   const remaining=new Map([[output,1]]);
   for(const node of nodes) for(const name of node.inputs) if(tensors.has(name)) remaining.set(name,(remaining.get(name)||0)+1);
-  const slots=[{bytes:product(dims)*4}], assigned=new Map([[graph.input,0]]), free=new Set();
+  const slots=[{bytes:product(dims)*inputChannels*4}], assigned=new Map([[graph.input,0]]), free=new Set();
   for(const node of nodes) {
     const bytes=product(node.shape.dims)*node.shape.channels*4;
     const idle=[...free].sort((a,b)=>slots[b].bytes-slots[a].bytes);
@@ -106,6 +148,8 @@ export function elementShader(node) {
   const bindings=['input','other','params','result'].map((name,i)=>`@group(0) @binding(${i}) var<storage,${i===3?'read_write':'read'}> ${name}: array<f32>;`).join('\n');
   let body;
   if(op==='Elu')body='let x=input[i];result[i]=select(exp(x)-1.0,x,x>=0.0);';
+  if(op==='LeakyRelu')body=`let x=input[i];result[i]=select(x*${node.attrs.alpha??0.01},x,x>=0.0);`;
+  if(op==='Sigmoid')body='result[i]=1.0/(1.0+exp(-input[i]));';
   if(op==='Add')body=`let x=input[i]+other[i];result[i]=${node.elu?'select(exp(x)-1.0,x,x>=0.0)':'x'};`;
   if(op==='BatchNormalization')body=`let channel=i%${c}u;
     result[i]=(input[i]-params[${2*c}u+channel])/sqrt(params[${3*c}u+channel]+${node.attrs.epsilon})*params[channel]+params[${c}u+channel];`;
@@ -142,6 +186,98 @@ export function elementShader(node) {
   const x=Math.min(65535,Math.ceil(size/256));
   return {code:`${bindings}\n@compute @workgroup_size(256) fn main(@builtin(workgroup_id) group:vec3<u32>,@builtin(local_invocation_index) tid:u32){
     let i=(group.x+group.y*${x}u)*256u+tid;if(i>=${size}u){return;} ${body}}`,dispatch:[x,Math.ceil(Math.ceil(size/256)/x),1]};
+}
+
+// Three-pass Chan parallel Welford InstanceNormalization (matches float64/PyTorch
+// to ~6+ digits even at 192^3 where naive float32 ReduceSum loses ~1% variance).
+export function instanceNormShaders(node) {
+  const [d, h, w] = node.shape.dims, c = node.shape.channels, voxels = d * h * w;
+  const groups = Math.min(256, Math.ceil(voxels / 256));
+  const eps = node.attrs.epsilon ?? 1e-5;
+  const leaky = node.leakyAlpha !== null && node.leakyAlpha !== undefined ? `y = select(y * ${node.leakyAlpha}, y, y >= 0.0);` : '';
+  const bindings = ['input', 'other', 'params', 'result'].map((name, i) => `@group(0) @binding(${i}) var<storage,${i === 3 ? 'read_write' : 'read'}> ${name}: array<f32>;`).join('\n');
+  const chanReduce = `
+  for (var s = 128u; s > 0u; s >>= 1u) {
+    workgroupBarrier();
+    if (tid < s) {
+      let nb = sn[tid + s];
+      if (nb > 0.0) {
+        let na = sn[tid];
+        let tot = na + nb;
+        let delta = sm[tid + s] - sm[tid];
+        sm[tid] = sm[tid] + delta * (nb / tot);
+        s2[tid] = s2[tid] + s2[tid + s] + delta * delta * (na * nb / tot);
+        sn[tid] = tot;
+      }
+    }
+  }`;
+  const reduceCode = `${bindings}
+var<workgroup> sn: array<f32, 256>;
+var<workgroup> sm: array<f32, 256>;
+var<workgroup> s2: array<f32, 256>;
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
+  let ch = group.y;
+  var n = 0.0; var mean = 0.0; var m2 = 0.0;
+  let stride = ${groups * 256}u;
+  var p = group.x * 256u + tid;
+  while (p < ${voxels}u) {
+    let x = input[p * ${c}u + ch];
+    n += 1.0;
+    let delta = x - mean;
+    mean += delta / n;
+    m2 += delta * (x - mean);
+    p += stride;
+  }
+  sn[tid] = n; sm[tid] = mean; s2[tid] = m2;${chanReduce}
+  if (tid == 0u) {
+    let outIdx = (ch * ${groups}u + group.x) * 3u;
+    result[outIdx] = sn[0];
+    result[outIdx + 1u] = sm[0];
+    result[outIdx + 2u] = s2[0];
+  }
+}`;
+  const finalizeCode = `${bindings}
+var<workgroup> sn: array<f32, 256>;
+var<workgroup> sm: array<f32, 256>;
+var<workgroup> s2: array<f32, 256>;
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
+  let ch = group.x;
+  if (tid < ${groups}u) {
+    let idx = (ch * ${groups}u + tid) * 3u;
+    sn[tid] = input[idx]; sm[tid] = input[idx + 1u]; s2[tid] = input[idx + 2u];
+  } else {
+    sn[tid] = 0.0; sm[tid] = 0.0; s2[tid] = 0.0;
+  }${chanReduce}
+  if (tid == 0u) {
+    let variance = s2[0] / max(sn[0], 1.0);
+    let scale = params[ch] / sqrt(variance + ${eps});
+    let shift = params[${c}u + ch] - sm[0] * scale;
+    result[ch * 2u] = scale;
+    result[ch * 2u + 1u] = shift;
+  }
+}`;
+  const size = voxels * c;
+  const x = Math.min(65535, Math.ceil(size / 256));
+  const applyCode = `${bindings}
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
+  let i = (group.x + group.y * ${x}u) * 256u + tid;
+  if (i >= ${size}u) { return; }
+  let ch = i % ${c}u;
+  var y = input[i] * params[ch * 2u] + params[ch * 2u + 1u];
+  ${leaky}
+  result[i] = y;
+}`;
+  return {
+    groups,
+    partialBytes: groups * c * 3 * 4,
+    affineBytes: c * 2 * 4,
+    reduce: { code: reduceCode, dispatch: [groups, c, 1] },
+    finalize: { code: finalizeCode, dispatch: [c, 1, 1] },
+    apply: { code: applyCode, dispatch: [x, Math.ceil(Math.ceil(size / 256) / x), 1] },
+  };
 }
 
 export function assertGpuBufferSupported(largest, limits, {
@@ -184,6 +320,7 @@ async function drainGpuErrorScopes(device) {
  */
 export async function createGpuSession(bytes, dims, {
   graph,
+  inputChannels = 1,
   outputChannels = 1,
   label = 'U-Net',
   gpu = globalThis.navigator?.gpu,
@@ -195,9 +332,21 @@ export async function createGpuSession(bytes, dims, {
   bytes = null;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),v=>v.toString(16).padStart(2,'0')).join('');
   if(raw.byteLength!==graph.bytes || hash!==graph.sha256)throw new Error(`GPU executor requires the validated ${label} model.`);
-  const plan=planGpuGraph(dims,graph,{outputChannels,label}), adapter=await gpu?.requestAdapter({powerPreference:'high-performance'});
+  const plan=planGpuGraph(dims,graph,{inputChannels,outputChannels,label}), adapter=await gpu?.requestAdapter({powerPreference:'high-performance'});
   if(!adapter)throw new Error('WebGPU is unavailable in this browser.');
-  const largest=Math.max(...plan.slots.map(s=>s.bytes));
+  const planUsesEarly = new Map([[plan.outputName, 1]]);
+  for (const node of plan.nodes) for (const name of node.inputs) if (name) planUsesEarly.set(name, (planUsesEarly.get(name) || 0) + 1);
+  const earlyFused = new Set();
+  for (let i = 0; i < plan.nodes.length; i++) {
+    const node = plan.nodes[i];
+    if (node.op !== 'Concat' || planUsesEarly.get(node.output) !== 1) continue;
+    const consumer = plan.nodes.slice(i + 1).find((next) => next.inputs.includes(node.output));
+    if (consumer?.op === 'Conv' && consumer.inputs[0] === node.output && consumer.shape.channels !== 1) earlyFused.add(node.output);
+  }
+  const largest = Math.max(
+    product(dims) * inputChannels * 4,
+    ...plan.nodes.filter((node) => !earlyFused.has(node.output)).map((node) => product(node.shape.dims) * node.shape.channels * 4),
+  );
   assertGpuBufferSupported(largest, adapter.limits, { label, maxValidatedBufferSize, bufferLimitHelp });
   const timestamps=profile && adapter.features.has('timestamp-query');
   const device=await adapter.requestDevice({requiredFeatures:timestamps?['timestamp-query']:[],requiredLimits:{
@@ -226,11 +375,16 @@ export async function createGpuSession(bytes, dims, {
   try {
     device.pushErrorScope('out-of-memory');device.pushErrorScope('validation');
     setupScopesOpen = true;
-    const values=(name)=>{const t=graph.tensors[name];return new Float32Array(raw.slice(t.offset,t.offset+t.bytes).buffer);};
+    const values=(name)=>{const t=graph.tensors[name];return t.dtype==='float16'?decodeFloat16(raw,t.offset,t.bytes):new Float32Array(raw.slice(t.offset,t.offset+t.bytes).buffer);};
     const dummy=upload(new Float32Array(4),'unused'), constants=new Map();
-    const constant=(name,padded=0)=>{
-      if(!constants.has(name))constants.set(name,upload(padded?packConvWeights(values(name),graph.tensors[name].dims,padded):values(name),name));
-      return constants.get(name);
+    const constant=(name,padded=0,transpose=false)=>{
+      const key = `${name}:${padded}:${transpose ? 1 : 0}`;
+      if(!constants.has(key))constants.set(key,upload(
+        transpose ? packConvTransposeWeights(values(name),graph.tensors[name].dims,padded)
+          : (padded ? packConvWeights(values(name),graph.tensors[name].dims,padded) : values(name)),
+        name,
+      ));
+      return constants.get(key);
     };
     const resize=(data,length)=>{if(data.length===length)return data;const out=new Float32Array(length);out.set(data);return out;};
     const planUses = new Map([[plan.outputName, 1]]);
@@ -250,17 +404,62 @@ export async function createGpuSession(bytes, dims, {
         fusedConcats.set(node.output, node);
       }
     }
+    const compilePipeline = async (name, code, bindings) => {
+      const layout = device.createBindGroupLayout({entries:bindings.map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===3?'storage':'read-only-storage'}}))});
+      const module = device.createShaderModule({label:name,code});
+      const pipeline = await device.createComputePipelineAsync({label:name,layout:device.createPipelineLayout({bindGroupLayouts:[layout]}),compute:{module,entryPoint:'main'}});
+      return { layout, pipeline };
+    };
     const steps=[];
+    let maxPartialBytes = 0, maxAffineBytes = 0;
     for(const node of plan.nodes) {
       if (fusedConcats.has(node.output)) continue;
+      if (node.op === 'InstanceNormalization') {
+        const spec = instanceNormShaders(node);
+        maxPartialBytes = Math.max(maxPartialBytes, spec.partialBytes);
+        maxAffineBytes = Math.max(maxAffineBytes, spec.affineBytes);
+        const data = new Float32Array(node.shape.channels * 2);
+        data.set(values(node.inputs[1]), 0);
+        data.set(values(node.inputs[2]), node.shape.channels);
+        const normParams = upload(data, node.name);
+        const [reduce, finalize, apply] = await Promise.all([
+          compilePipeline(`${node.name}_reduce`, spec.reduce.code, [0, 1, 2, 3]),
+          compilePipeline(`${node.name}_finalize`, spec.finalize.code, [0, 1, 2, 3]),
+          compilePipeline(`${node.name}_apply`, spec.apply.code, [0, 1, 2, 3]),
+        ]);
+        steps.push({
+          name: node.name,
+          op: node.op,
+          output: node.output,
+          bytes: product(node.shape.dims) * node.shape.channels * 4,
+          input: node.inputs[0],
+          otherInput: null,
+          concatInput: null,
+          other: dummy,
+          params: normParams,
+          instanceNorm: {
+            reduce: { ...reduce, dispatch: spec.reduce.dispatch },
+            finalize: { ...finalize, dispatch: spec.finalize.dispatch },
+            apply: { ...apply, dispatch: spec.apply.dispatch },
+          },
+        });
+        continue;
+      }
       let shader,other=dummy,params=dummy;
       const fusedConcat = node.op === 'Conv' ? (fusedConcats.get(node.inputs[0]) ?? null) : null;
       if(node.op==='Conv') {
         other=constant(node.inputs[1],node.shape.channels===1?0:node.shape.channels);
         if(node.inputs[2])params=upload(resize(values(node.inputs[2]),node.shape.channels),node.inputs[2]);
         shader=node.shape.channels===1?elementShader(node):{
-          code:conv3dShader({dims:node.shape.dims,inputChannels:node.inputShape.channels,outputChannels:node.shape.channels,kernel:node.kernel,bias:!!node.inputs[2],elu:node.elu,concatInputChannels:fusedConcat?fusedConcat.inputShape.channels:0}),
+          code:conv3dShader({dims:node.shape.dims,inputDims:node.inputShape.dims,inputChannels:node.inputShape.channels,outputChannels:node.shape.channels,kernel:node.kernel,stride:node.stride,pad:node.pad,bias:!!node.inputs[2],elu:node.elu,concatInputChannels:fusedConcat?fusedConcat.inputShape.channels:0}),
           dispatch:conv3dDispatch(node.shape.dims,node.shape.channels),
+        };
+      } else if(node.op==='ConvTranspose') {
+        other=constant(node.inputs[1],node.shape.channels,true);
+        if(node.inputs[2])params=upload(resize(values(node.inputs[2]),node.shape.channels),node.inputs[2]);
+        shader={
+          code:convTranspose3dShader({inputDims:node.inputShape.dims,inputChannels:node.inputShape.channels,outputChannels:node.shape.channels,bias:!!node.inputs[2]}),
+          dispatch:convTranspose3dDispatch(node.inputShape.dims,node.shape.channels),
         };
       } else {
         // ONNX Resize takes optional roi/scales inputs; the scales tensor is the named constant.
@@ -274,9 +473,7 @@ export async function createGpuSession(bytes, dims, {
       }
       // Explicit binding layout keeps unused placeholders legal after shader optimization.
       const bindings = fusedConcat ? [0,1,2,3,4] : [0,1,2,3];
-      const layout=device.createBindGroupLayout({entries:bindings.map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===3?'storage':'read-only-storage'}}))});
-      const module=device.createShaderModule({label:node.name,code:shader.code});
-      const pipeline=await device.createComputePipelineAsync({label:node.name,layout:device.createPipelineLayout({bindGroupLayouts:[layout]}),compute:{module,entryPoint:'main'}});
+      const { layout, pipeline } = await compilePipeline(node.name, shader.code, bindings);
       steps.push({
         name:node.name,
         op:node.op,
@@ -292,6 +489,8 @@ export async function createGpuSession(bytes, dims, {
         dispatch:shader.dispatch,
       });
     }
+    const scratchPartials = maxPartialBytes ? createBuffer(maxPartialBytes, GPUBufferUsage.STORAGE, `${label} instancenorm partials`) : null;
+    const scratchAffine = maxAffineBytes ? createBuffer(maxAffineBytes, GPUBufferUsage.STORAGE, `${label} instancenorm affine`) : null;
     raw = null;
     const activationNames = new Set([graph.input, ...steps.map((step) => step.output)]);
     const consumerCounts = new Map([[plan.outputName, 1]]);
@@ -318,7 +517,7 @@ export async function createGpuSession(bytes, dims, {
       async run(feeds) {
         if(released || running || failure)throw failure||new Error(`${label} GPU session is released or busy.`);
         const tensor=feeds[graph.input];
-        if(!tensor || tensor.type!=='float32' || !same(tensor.dims,[1,1,...dims]))throw new Error('GPU input does not match the session shape.');
+        if(!tensor || tensor.type!=='float32' || !same(tensor.dims,[1,inputChannels,...dims]))throw new Error('GPU input does not match the session shape.');
         running=true;
         // The previous output is handed out over the mapped readback; a caller that
         // never disposed it loses its view here rather than failing the next run.
@@ -335,13 +534,34 @@ export async function createGpuSession(bytes, dims, {
         };
         try {
           const data=await tensor.getData();
-          if(data.length!==product(dims))throw new Error('GPU input size mismatch.');
+          const voxels = product(dims);
+          if(data.length!==voxels*inputChannels)throw new Error('GPU input size mismatch.');
           inputRead = true;
+          let uploadData = data;
+          if (inputChannels > 1) {
+            uploadData = new Float32Array(voxels * inputChannels);
+            for (let c = 0; c < inputChannels; c++) {
+              const base = c * voxels;
+              for (let v = 0; v < voxels; v++) uploadData[v * inputChannels + c] = data[base + v];
+            }
+          }
           const remaining = new Map(consumerCounts);
           const activationUsage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
-          const inputBuffer = createBuffer(product(dims) * 4, activationUsage, `${label} activation ${graph.input}`);
+          const inputBuffer = createBuffer(voxels * inputChannels * 4, activationUsage, `${label} activation ${graph.input}`);
           live.set(graph.input, inputBuffer);
-          device.queue.writeBuffer(inputBuffer,0,data);
+          device.queue.writeBuffer(inputBuffer,0,uploadData);
+          const submitPass = async (passName, layout, pipeline, dispatch, bindBuffers, passQuery) => {
+            const bind = device.createBindGroup({
+              layout,
+              entries: bindBuffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
+            });
+            const encoder=device.createCommandEncoder();
+            const pass=encoder.beginComputePass({label:passName,...passQuery});
+            pass.setPipeline(pipeline);pass.setBindGroup(0,bind);pass.dispatchWorkgroups(...dispatch);pass.end();
+            device.queue.submit([encoder.finish()]);
+            await device.queue.onSubmittedWorkDone();
+            if(failure)throw failure;
+          };
           // A full-volume U-Net can occupy a Metal command buffer for tens of seconds.
           // Complete each layer separately, preserving all shaders, bindings and graph order.
           // Allocate each activation at its exact size and destroy it once its last consumer
@@ -350,23 +570,22 @@ export async function createGpuSession(bytes, dims, {
             const step=steps[i];
             const outputBuffer = createBuffer(step.bytes, activationUsage, `${label} activation ${step.name}`);
             live.set(step.output, outputBuffer);
-            const bindBuffers = [
-              live.get(step.input),
-              step.otherInput ? live.get(step.otherInput) : step.other,
-              step.params,
-              outputBuffer,
-              ...(step.concatInput ? [live.get(step.concatInput)] : []),
-            ];
-            const bind = device.createBindGroup({
-              layout: step.layout,
-              entries: bindBuffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
-            });
-            const encoder=device.createCommandEncoder();
-            const pass=encoder.beginComputePass({label:step.name,...query?{timestampWrites:{querySet:query,beginningOfPassWriteIndex:i*2,endOfPassWriteIndex:i*2+1}}:{}});
-            pass.setPipeline(step.pipeline);pass.setBindGroup(0,bind);pass.dispatchWorkgroups(...step.dispatch);pass.end();
-            device.queue.submit([encoder.finish()]);
-            await device.queue.onSubmittedWorkDone();
-            if(failure)throw failure;
+            const passQuery = query ? { timestampWrites: { querySet: query, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } } : {};
+            if (step.instanceNorm) {
+              const { reduce, finalize, apply } = step.instanceNorm;
+              await submitPass(`${step.name}_reduce`, reduce.layout, reduce.pipeline, reduce.dispatch, [live.get(step.input), dummy, dummy, scratchPartials], {});
+              await submitPass(`${step.name}_finalize`, finalize.layout, finalize.pipeline, finalize.dispatch, [scratchPartials, dummy, step.params, scratchAffine], {});
+              await submitPass(step.name, apply.layout, apply.pipeline, apply.dispatch, [live.get(step.input), dummy, scratchAffine, outputBuffer], passQuery);
+            } else {
+              const bindBuffers = [
+                live.get(step.input),
+                step.otherInput ? live.get(step.otherInput) : step.other,
+                step.params,
+                outputBuffer,
+                ...(step.concatInput ? [live.get(step.concatInput)] : []),
+              ];
+              await submitPass(step.name, step.layout, step.pipeline, step.dispatch, bindBuffers, passQuery);
+            }
             for (const name of [step.input, step.otherInput, step.concatInput]) {
               if (!name || !remaining.has(name)) continue;
               const left = remaining.get(name) - 1;

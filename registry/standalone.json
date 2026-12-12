@@ -3768,6 +3768,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "lst-ai": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

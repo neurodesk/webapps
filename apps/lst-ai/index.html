@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LST-AI — NeuroDesk</title>
+  </head>
+  <body data-neurodesk-handoff-receiver>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input images</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose a FLAIR image or DICOM series" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a FLAIR image or DICOM series</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field" id="t1Field">
+            <label for="t1Input">T1-weighted image
+              <span class="nd-info-icon" tabindex="0" aria-label="About the T1 image">i<span class="nd-info-tooltip">LST-AI requires a paired T1-weighted and FLAIR MRI of the same session. Both are rigidly registered to MNI152 before segmentation.</span></span>
+            </label>
+            <p id="t1Info" class="nd-file-info" hidden></p>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Lesion segmentation</summary>
+        <div class="nd-section-content">
+          <p id="modeHint" class="nd-hint">Load both a FLAIR and a T1-weighted image.</p>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="modelMode">Model
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the LST-AI ensemble">i<span class="nd-info-tooltip">The full ensemble averages all three LST-AI 3D U-Nets (85 MB). Fast mode runs one model (mdlB, 21 MB) in a third of the time.</span></span>
+                </label>
+                <select id="modelMode">
+                  <option value="ensemble">LST-AI ensemble (3 models)</option>
+                  <option value="fast">Fast single model (mdlB)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="annotateMode">McDonald regions
+                  <span class="nd-info-icon" tabindex="0" aria-label="About McDonald lesion annotation">i<span class="nd-info-tooltip">Classifies each lesion as Periventricular, Juxtacortical, Subcortical, or Infratentorial using the MNI anatomical mask (instant) or SynthSeg subject anatomy.</span></span>
+                </label>
+                <select id="annotateMode">
+                  <option value="atlas">MNI anatomical mask (fast)</option>
+                  <option value="synthseg">SynthSeg subject anatomy</option>
+                  <option value="none">Segment only (skip regions)</option>
+                </select>
+              </div>
+              <label class="nd-check"><input id="skullStripped" type="checkbox" /> Images are already skull-stripped
+                <span class="nd-info-icon" tabindex="0" aria-label="About skull-stripped inputs">i<span class="nd-info-tooltip">By default SynthStrip extracts the brain from MNI-registered T1. Tick this when your T1 and FLAIR are already brain-only.</span></span>
+              </label>
+              <div class="nd-field">
+                <label for="thresholdInput">Probability threshold</label>
+                <input id="thresholdInput" type="number" min="0.05" max="0.95" step="0.05" value="0.5" />
+              </div>
+              <div class="nd-field">
+                <label for="lesionMinInput">Minimum lesion size (mm³)</label>
+                <input id="lesionMinInput" type="number" min="0" max="1000" step="1" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="backend">Processing</label>
+                <select id="backend">
+                  <option value="auto">Automatic</option>
+                  <option value="wasm">CPU</option>
+                </select>
+                <p class="nd-hint">Automatic uses WebGPU when available and falls back to CPU.</p>
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Segment lesions</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="regionLegend" aria-label="McDonald lesion regions and volumes" hidden></div>
+          <table id="lesionStats" class="nd-data-table" aria-label="Lesion statistics" hidden><tbody></tbody></table>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Load a FLAIR and T1 image, or choose an example.</p>
+        <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Images are processed locally in this browser and are never uploaded. The LST-AI models, MNI152 atlases, SynthStrip, and optional SynthSeg weights are downloaded once from Hugging Face, verified against pinned SHA-256 checksums, and cached locally.</p>
+      <p>LST-AI can open a FLAIR image sent from DICOM View for 2 minutes and deletes it from browser storage once opened. Outputs are research estimates, not a clinical diagnosis.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

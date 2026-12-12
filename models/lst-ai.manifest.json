@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "app": "lst-ai",
+  "license": "MIT",
+  "preprocessing_contract": {
+    "source": "packages/lst-ai/src/pipeline.js",
+    "spacing_mm": [
+      1,
+      1,
+      1
+    ],
+    "layout": "NCDHW, 2 channels [FLAIR, T1], center-cropped to 192x192x192 in MNI152 space",
+    "shape": [
+      192,
+      192,
+      192
+    ],
+    "normalization": "brain-masked percentile clipping [0.5, 99.5] scaled to [0, 1]"
+  },
+  "assets": [
+    {
+      "filename": "models/lst-ai-mdlA.onnx",
+      "bytes": 28754799,
+      "sha256": "037056bf22dc41dc45799f711ecb50c23e689d4bb3340fc1371b1819638f8546",
+      "checkpoint_sha256": "54d8d2be48f8d6f94dab003835a110e55f23b2c8fd2a17d8d30c303a45d1f2b6",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    },
+    {
+      "filename": "models/lst-ai-mdlB.onnx",
+      "bytes": 21137261,
+      "sha256": "5bce4a1e821c41278997b5c7aea25aed61ac4590d2bff33ddd87b5ab65fa1a0e",
+      "checkpoint_sha256": "b0cd640160450ecc775b4b8e20a2e29d41996d4e27913897cc4545834db71a30",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    },
+    {
+      "filename": "models/lst-ai-mdlC.onnx",
+      "bytes": 35015670,
+      "sha256": "65e17795b680c9bbeca10f68de7b8e4fe481b4b9e331dca07b448f3cc07dc5b1",
+      "checkpoint_sha256": "54b3c7978ca3949e25d12c9549e1c64fc7feca47d5a790d3cddc7ac0c1db10d4",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    },
+    {
+      "filename": "atlas/sub-mni152_space-mni_t1.nii.gz",
+      "bytes": 15490751,
+      "sha256": "d4104bbda56ad46c898135c805b394856993aea239b942f3a705136cd2b4476b",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    },
+    {
+      "filename": "atlas/sub-mni152_space-mni_t1bet.nii.gz",
+      "bytes": 4885537,
+      "sha256": "4a390c2b325aad35a0b8a34c7419993f223e367411d80c581537a75d9d985657",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    },
+    {
+      "filename": "atlas/sub-mni152_space-mni_msmask.nii.gz",
+      "bytes": 277729,
+      "sha256": "2ad50b1433a040a4d5b58ac064f984211b466f83081fc5d344ff13eff56cdd0f",
+      "source_url": "https://github.com/CompImg/LST-AI/releases/download/v2.0.0-data/lst_data.zip"
+    }
+  ],
+  "source_commit": "CompImg/LST-AI v2.0.0-data (lst_data.zip sha256 9ded65c3d09725772321f14a2913616b263061001a37cfe45ba975e770b81dd1)",
+  "graph_optimization": "Stripped training-only deep supervision heads, exported native InstanceNormalization (eps=1e-3), and stored convolution weights as float16 cast to float32 in the graph so arithmetic stays float32. Built by apps/lst-ai/scripts/export_model.py",
+  "repository": "neurodeskorg/webapps",
+  "revision": "54c14abbd35ca30834914f1eca83aa7f839a7025",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/"
+}
