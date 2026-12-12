@@ -363,9 +363,12 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
   runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+  if (!event.persisted) {
+    exampleControl.destroy();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });

@@ -86,10 +86,13 @@ export function parseMatrixMarket(text, {
   if (dimParts.length < 3) {
     throw new GenomicsFormatError('Invalid MatrixMarket dimension line (expected "rows cols nnz").');
   }
-  const nRows = Number.parseInt(dimParts[0], 10);
-  const nCols = Number.parseInt(dimParts[1], 10);
-  const declaredNnz = Number.parseInt(dimParts[2], 10);
-  if (!Number.isInteger(nRows) || !Number.isInteger(nCols) || !Number.isInteger(declaredNnz) || nRows <= 0 || nCols <= 0 || declaredNnz < 0) {
+  if (!/^\d+$/.test(dimParts[0]) || !/^\d+$/.test(dimParts[1]) || !/^\d+$/.test(dimParts[2])) {
+    throw new GenomicsFormatError('MatrixMarket dimensions must be non-negative integers.');
+  }
+  const nRows = Number(dimParts[0]);
+  const nCols = Number(dimParts[1]);
+  const declaredNnz = Number(dimParts[2]);
+  if (!Number.isSafeInteger(nRows) || !Number.isSafeInteger(nCols) || !Number.isSafeInteger(declaredNnz) || nRows <= 0 || nCols <= 0 || declaredNnz < 0) {
     throw new GenomicsFormatError('MatrixMarket dimensions must be positive integers.');
   }
   if (nRows > maxRows) {
@@ -115,10 +118,13 @@ export function parseMatrixMarket(text, {
     if (!t || t.startsWith('%')) continue;
     const parts = t.split(/\s+/);
     if (parts.length < 2) continue;
-    const r = Number.parseInt(parts[0], 10) - 1;
-    const c = Number.parseInt(parts[1], 10) - 1;
+    if (!/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) continue;
+    const r = Number(parts[0]) - 1;
+    const c = Number(parts[1]) - 1;
+    if (!Number.isSafeInteger(r) || !Number.isSafeInteger(c) || r < 0 || r >= nRows || c < 0 || c >= nCols) continue;
+    if (fieldType !== 'pattern' && (parts.length < 3 || parts[2] === '')) continue;
     const v = fieldType === 'pattern' ? 1 : Number(parts[2]);
-    if (r < 0 || r >= nRows || c < 0 || c >= nCols || !Number.isFinite(v)) continue;
+    if (!Number.isFinite(v)) continue;
     if (rawCount >= declaredNnz) {
       extraLines += 1;
       continue;
@@ -852,37 +858,52 @@ export function buildSymmetricKnnGraph(xs, ys, { k = 6 } = {}) {
 /**
  * Compute global Moran's I spatial autocorrelation and exact Cliff-Ord (1981) randomization
  * expectation, variance, and z-score over an undirected symmetric binary k-NN graph.
+ * Scale-invariant across arbitrary expression magnitudes; returns `zScore: null` when `n < 4`
+ * or variance is undefined (e.g., constant gene).
  */
 export function computeMoransI(xs, ys, values, { k = 6, graph = null } = {}) {
   const n = values.length;
-  if (n < 4) return { moransI: 0, expectedI: 0, zScore: 0, kUsed: 0 };
+  if (n < 2) return { moransI: null, expectedI: null, zScore: null, kUsed: 0 };
 
   let mean = 0;
   for (let i = 0; i < n; i++) mean += values[i];
   mean /= n;
 
   const dev = new Float64Array(n);
-  let denom = 0;
-  let sum4 = 0;
+  let maxAbsDev = 0;
   for (let i = 0; i < n; i++) {
     const d = values[i] - mean;
     dev[i] = d;
-    const d2 = d * d;
-    denom += d2;
-    sum4 += d2 * d2;
+    const a = Math.abs(d);
+    if (a > maxAbsDev) maxAbsDev = a;
   }
   const g = graph || buildSymmetricKnnGraph(xs, ys, { k });
   const expectedI = -1 / (n - 1);
-  if (denom <= 1e-12 || g.s0 <= 0) {
-    return { moransI: 0, expectedI, zScore: 0, kUsed: g.kUsed };
+  if (maxAbsDev === 0 || !Number.isFinite(maxAbsDev) || g.s0 <= 0) {
+    return { moransI: 0, expectedI, zScore: null, kUsed: g.kUsed };
+  }
+
+  // Normalize deviations by maxAbsDev for exact scale invariance without underflow/overflow
+  const invScale = 1 / maxAbsDev;
+  let denom = 0;
+  let sum4 = 0;
+  for (let i = 0; i < n; i++) {
+    const u = dev[i] * invScale;
+    dev[i] = u;
+    const u2 = u * u;
+    denom += u2;
+    sum4 += u2 * u2;
+  }
+  if (denom <= 0 || !Number.isFinite(denom)) {
+    return { moransI: 0, expectedI, zScore: null, kUsed: g.kUsed };
   }
 
   let numer = 0;
   for (let i = 0; i < n; i++) {
     const nb = g.adj[i];
-    const di = dev[i];
+    const ui = dev[i];
     for (let t = 0; t < nb.length; t++) {
-      numer += di * dev[nb[t]];
+      numer += ui * dev[nb[t]];
     }
   }
 
@@ -891,15 +912,20 @@ export function computeMoransI(xs, ys, values, { k = 6, graph = null } = {}) {
   const s2 = g.s2;
   const moransI = (n / s0) * (numer / denom);
 
-  // Exact Cliff-Ord randomization variance matching PySAL esda.Moran
-  const b2 = (n * sum4) / (denom * denom);
-  const s0Sq = s0 * s0;
-  const num1 = n * ((n * n - 3 * n + 3) * s1 - n * s2 + 3 * s0Sq);
-  const num2 = b2 * ((n * n - n) * s1 - 2 * n * s2 + 6 * s0Sq);
-  const den = (n - 1) * (n - 2) * (n - 3) * s0Sq;
-  const eI2 = den > 0 ? (num1 - num2) / den : expectedI * expectedI;
-  const varI = eI2 - expectedI * expectedI;
-  const zScore = varI > 1e-15 ? (moransI - expectedI) / Math.sqrt(varI) : 0;
+  // Exact Cliff-Ord randomization variance requires n >= 4 (denominator has (n-1)(n-2)(n-3))
+  let zScore = null;
+  if (n >= 4) {
+    const b2 = (n * sum4) / (denom * denom);
+    const s0Sq = s0 * s0;
+    const num1 = n * ((n * n - 3 * n + 3) * s1 - n * s2 + 3 * s0Sq);
+    const num2 = b2 * ((n * n - n) * s1 - 2 * n * s2 + 6 * s0Sq);
+    const den = (n - 1) * (n - 2) * (n - 3) * s0Sq;
+    const eI2 = den > 0 ? (num1 - num2) / den : expectedI * expectedI;
+    const varI = eI2 - expectedI * expectedI;
+    if (varI > 1e-15) {
+      zScore = (moransI - expectedI) / Math.sqrt(varI);
+    }
+  }
 
   return { moransI, expectedI, zScore, kUsed: g.kUsed };
 }

@@ -99,33 +99,30 @@ function parseInfoField(infoStr) {
 }
 
 /**
- * Resolve an annotation's allele string (VCF raw ALT or VEP minimal trimmed allele) to its 0-based
- * index in `alts`. Returns -1 if unmatched or ambiguous on a multi-allelic record.
+ * Resolve an annotation's allele to its 0-based index in `alts`.
+ * Honors authoritative VEP `ALLELE_NUM` (1-based) first, then checks the union of exact VCF ALT
+ * matches and VEP minimal trimmed-allele matches — returning -1 on any collision/ambiguity.
  */
-function resolveAltIndex(ref, alts, annAllele) {
+function resolveAltIndex(ref, alts, annAllele, alleleNum = null) {
   if (!alts.length) return -1;
+  if (Number.isInteger(alleleNum) && alleleNum >= 1 && alleleNum <= alts.length) {
+    return alleleNum - 1;
+  }
   const raw = String(annAllele ?? '').trim();
   if (!raw) return alts.length === 1 ? 0 : -1;
   const target = raw.toUpperCase();
   const refUp = String(ref ?? '').toUpperCase();
 
-  // 1. Exact VCF ALT allele match
-  const exactMatches = [];
-  for (let i = 0; i < alts.length; i++) {
-    if (alts[i].toUpperCase() === target) exactMatches.push(i);
-  }
-  if (exactMatches.length === 1) return exactMatches[0];
-
-  // 2. VEP minimal allele match (strips shared leading anchor base; deletions become '-')
-  const vepMatches = [];
+  const candidates = new Set();
   for (let i = 0; i < alts.length; i++) {
     const altUp = alts[i].toUpperCase();
+    if (altUp === target) candidates.add(i);
     if (refUp.length > 0 && altUp.length > 0 && refUp[0] === altUp[0] && (refUp.length > 1 || altUp.length > 1)) {
       const trimmed = altUp.slice(1) || '-';
-      if (trimmed === target) vepMatches.push(i);
+      if (trimmed === target) candidates.add(i);
     }
   }
-  if (vepMatches.length === 1) return vepMatches[0];
+  if (candidates.size === 1) return [...candidates][0];
   return -1;
 }
 
@@ -160,6 +157,7 @@ function extractAnnotations(infoMap, csqFields, annFields) {
     const idxHgvsc = fields.findIndex((f) => /^hgvsc$/i.test(f));
     const idxHgvsp = fields.findIndex((f) => /^hgvsp$/i.test(f));
     const idxAllele = fields.findIndex((f) => /^allele$/i.test(f));
+    const idxAlleleNum = fields.findIndex((f) => /^allele_num$/i.test(f));
     const idxAf = fields.findIndex((f) => /^(?:max_af|gnomad_?af|af)$/i.test(f));
 
     for (const entry of rawCsq.split(',')) {
@@ -171,9 +169,12 @@ function extractAnnotations(infoMap, csqFields, annFields) {
       const conseq = (idxConseq >= 0 ? cols[idxConseq] : '') || 'unknown';
       const afStr = idxAf >= 0 ? cols[idxAf] : '';
       const afVal = afStr && afStr !== '.' && Number.isFinite(Number(afStr)) ? Number(afStr) : null;
+      const alleleNumStr = idxAlleleNum >= 0 ? (cols[idxAlleleNum] || '').trim() : '';
+      const alleleNum = /^\d+$/.test(alleleNumStr) ? Number(alleleNumStr) : null;
       out.push({
         source: 'VEP',
         allele: idxAllele >= 0 ? cols[idxAllele] || '' : '',
+        alleleNum,
         consequence: primaryConsequence(conseq),
         rawConsequence: conseq,
         impact,
@@ -328,7 +329,7 @@ export async function analyzeVariantEffects(vcfSource, {
     for (const ann of selected) {
       let resolvedAf = ann.af;
       if (resolvedAf === null && infoAfList) {
-        const altIdx = resolveAltIndex(ref, alts, ann.allele);
+        const altIdx = resolveAltIndex(ref, alts, ann.allele, ann.alleleNum ?? null);
         if (altIdx >= 0 && altIdx < infoAfList.length) {
           resolvedAf = infoAfList[altIdx];
         }

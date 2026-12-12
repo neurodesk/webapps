@@ -98,13 +98,19 @@ function renderReportHtml(result) {
   const warningsHtml = result.warnings?.length
     ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
     : "";
+  const isTargeted = result.qcScope === "targets";
   const cards = renderStatCards([
     { label: "Mean depth", value: `${result.meanDepth.toFixed(1)}×` },
     { label: "Median depth", value: `${result.medianDepth}×` },
     { label: "Breadth ≥1×", value: `${result.breadth1x.toFixed(1)}%` },
     { label: "Breadth ≥20×", value: `${result.breadth20x.toFixed(1)}%` },
-    { label: "Mapped reads", value: `${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()}` },
-    { label: "Mean MAPQ", value: result.meanMapq.toFixed(1) },
+    {
+      label: isTargeted ? "Target reads" : "Mapped reads",
+      value: isTargeted
+        ? result.mappedReads.toLocaleString()
+        : `${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()}`,
+    },
+    { label: isTargeted ? "Target mean MAPQ" : "Mean MAPQ", value: result.meanMapq.toFixed(1) },
   ]);
   const rows = result.hasTargets ? result.perTarget : result.perContig;
   const tableTitle = result.hasTargets ? "Per-Target BED Coverage" : "Per-Contig Coverage";
@@ -154,7 +160,9 @@ function renderActiveView() {
   }
 
   $("viewerPrimary").textContent = `Mean ${result.meanDepth.toFixed(1)}× · Median ${result.medianDepth}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
-  $("viewerSecondary").textContent = `${result.mappedReads.toLocaleString()} mapped · ${result.duplicateReads.toLocaleString()} dup · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`;
+  const readScopeLabel = result.qcScope === "targets" ? "target reads" : "mapped";
+  const dupScopeLabel = result.qcScope === "targets" ? "target dup" : "dup";
+  $("viewerSecondary").textContent = `${result.mappedReads.toLocaleString()} ${readScopeLabel} · ${result.duplicateReads.toLocaleString()} ${dupScopeLabel} · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`;
 }
 
 const results = createResultList({
@@ -405,9 +413,12 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
   runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+  if (!event.persisted) {
+    exampleControl.destroy();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });

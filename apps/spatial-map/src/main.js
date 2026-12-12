@@ -103,8 +103,8 @@ function renderReportHtml(result) {
     { label: "Genes", value: result.nGenes.toLocaleString() },
     { label: "Domains", value: String(result.domains.length) },
     { label: "Selected gene", value: result.selectedGene },
-    { label: "Moran's I", value: result.moransI.toFixed(4) },
-    { label: "Moran z-score", value: result.moranZ.toFixed(2) },
+    { label: "Moran's I", value: Number.isFinite(result.moransI) ? result.moransI.toFixed(4) : "—" },
+    { label: "Moran z-score", value: Number.isFinite(result.moranZ) ? result.moranZ.toFixed(2) : "—" },
   ]);
   const domainTable = renderDataTable(
     ["Domain", "Spots", "Mean expr", "Median expr", "% positive"],
@@ -121,8 +121,8 @@ function renderReportHtml(result) {
     ["Gene", "Moran's I", "z-score", "Mean expr", "% positive"],
     result.spatialGenes.map((g) => [
       g.gene,
-      g.moransI.toFixed(4),
-      g.zScore.toFixed(2),
+      Number.isFinite(g.moransI) ? g.moransI.toFixed(4) : "—",
+      Number.isFinite(g.zScore) ? g.zScore.toFixed(2) : "—",
       g.meanExpr.toFixed(3),
       `${g.pctPositive.toFixed(1)}%`,
     ]),
@@ -162,7 +162,7 @@ function renderActiveView() {
     });
   }
 
-  $("viewerPrimary").textContent = `${result.nSpots.toLocaleString()} spots · ${result.selectedGene} · Moran's I ${result.moransI.toFixed(3)}`;
+  $("viewerPrimary").textContent = `${result.nSpots.toLocaleString()} spots · ${result.selectedGene} · Moran's I ${Number.isFinite(result.moransI) ? result.moransI.toFixed(3) : "—"}`;
   $("viewerSecondary").textContent = `${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
 }
 
@@ -241,7 +241,13 @@ async function runAnalysis(externalSignal, overrideParams) {
     );
     const genesCsvText = serializeDelimited(
       ["gene", "moransI", "zScore", "meanExpr", "pctPositive"],
-      result.spatialGenes.map((g) => [g.gene, g.moransI.toFixed(5), g.zScore.toFixed(3), g.meanExpr.toFixed(4), g.pctPositive.toFixed(2)]),
+      result.spatialGenes.map((g) => [
+        g.gene,
+        Number.isFinite(g.moransI) ? g.moransI.toFixed(5) : "",
+        Number.isFinite(g.zScore) ? g.zScore.toFixed(3) : "",
+        g.meanExpr.toFixed(4),
+        g.pctPositive.toFixed(2),
+      ]),
       ",",
     );
     const domainsCsv = new File([domainsCsvText], `${stem}_domains.csv`, { type: "text/csv" });
@@ -255,8 +261,8 @@ async function runAnalysis(externalSignal, overrideParams) {
         nSpots: result.nSpots,
         nGenes: result.nGenes,
         selectedGene: result.selectedGene,
-        moransI: Number(result.moransI.toFixed(5)),
-        moranZ: Number(result.moranZ.toFixed(3)),
+        moransI: Number.isFinite(result.moransI) ? Number(result.moransI.toFixed(5)) : null,
+        moranZ: Number.isFinite(result.moranZ) ? Number(result.moranZ.toFixed(3)) : null,
         domainCount: result.domains.length,
         warnings: result.warnings,
       },
@@ -284,7 +290,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Spatial ready · ${result.nSpots} spots · ${result.selectedGene} · Moran's I ${result.moransI.toFixed(3)}`;
+    const doneMsg = `Spatial ready · ${result.nSpots} spots · ${result.selectedGene} · Moran's I ${Number.isFinite(result.moransI) ? result.moransI.toFixed(3) : "—"}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -408,9 +414,12 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
   runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+  if (!event.persisted) {
+    exampleControl.destroy();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });

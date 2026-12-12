@@ -100,19 +100,34 @@ test('BAM + BAI binary reader computes exact random-access query and target cove
   const q = await queryBamRegion(fx.bam.bytes, bai, { chrom: 'chr2', start: 500, end: 700 });
   assert.equal(q.reads.length, 50);
 
-  // Full coverage QC with BED targets
+  // Full coverage QC with BED targets — verify BOTH targeted BAI scan and whole-BAM scan
   const bedFile = new File([fx.bed.text], fx.bed.filename, { type: 'text/plain' });
   const cov = await analyzeBamCoverage(fx.bam.bytes, { baiSource: fx.bai.bytes, bedSource: bedFile, targetDepth: 20 });
-  assert.equal(cov.totalReads, fx.truth.totalReads);
+  assert.equal(cov.qcScope, 'targets');
+  assert.equal(cov.profileScope, 'targets');
+  assert.equal(cov.profileLength, 1600);
+  assert.equal(cov.perContig.length, 0);
   assert.equal(cov.mappedReads, fx.truth.mappedReads);
-  assert.equal(cov.unmappedReads, fx.truth.unmappedReads);
   assert.equal(cov.duplicateReads, fx.truth.duplicateReads);
+  assert.equal(cov.indexStats.totalReads, fx.truth.totalReads);
+  assert.equal(cov.indexStats.mappedReads, fx.truth.mappedReads);
+  assert.equal(cov.indexStats.unmappedReads, fx.truth.unmappedReads);
   assert.ok(Math.abs(cov.meanDepth - fx.truth.targetMeanDepth) < 1e-6);
   assert.ok(Math.abs(cov.breadth20x - fx.truth.targetBreadth20x) < 1e-6);
   assert.equal(cov.perTarget.length, 3);
   assert.equal(cov.perTarget[0].meanDepth, 30);
   assert.equal(cov.perTarget[1].meanDepth, 15);
   assert.equal(cov.perTarget[2].meanDepth, 25);
+
+  // Whole-BAM scan + BED (without BAI) reports exact whole-BAM read totals + per-contig coverage
+  const covFull = await analyzeBamCoverage(fx.bam.bytes, { bedSource: bedFile, targetDepth: 20 });
+  assert.equal(covFull.qcScope, 'whole-bam');
+  assert.equal(covFull.totalReads, fx.truth.totalReads);
+  assert.equal(covFull.mappedReads, fx.truth.mappedReads);
+  assert.equal(covFull.unmappedReads, fx.truth.unmappedReads);
+  assert.equal(covFull.duplicateReads, fx.truth.duplicateReads);
+  assert.equal(covFull.perContig.length, 2);
+  assert.ok(Math.abs(covFull.meanDepth - fx.truth.targetMeanDepth) < 1e-6);
 
   const canvas = createMockCanvas();
   drawCoveragePlot(canvas, cov, { mode: 'profile' });
@@ -450,4 +465,100 @@ test('Wave 3 Round 1 regressions: Variant Effects multi-allelic AF, filter-befor
   assert.equal(pafRes.validLines, 1);
   assert.equal(pafRes.keptBlocks, 1);
   assert.ok(pafRes.warnings.some((w) => w.includes('Skipped 2')));
+});
+
+test('Wave 3 Round 2 regressions: indexed truncation, BAI mismatch, streaming caps, VEP ALLELE_NUM collision, scale-invariant Moran I, and MatrixMarket NaN', async () => {
+  // 1. Truncated multi-block BAM in indexed mode MUST throw GenomicsFormatError (never silent 0x)
+  const fx = generateSyntheticBamCoverage();
+  const truncBam = fx.bam.bytes.subarray(0, Math.floor(fx.bam.bytes.byteLength * 0.55));
+  await assert.rejects(
+    () => analyzeBamCoverage(truncBam, { baiSource: fx.bai.bytes, bedSource: new File([fx.bed.text], 't.bed') }),
+    (err) => err instanceof GenomicsFormatError,
+  );
+  await assert.rejects(
+    () => queryBamRegion(truncBam, fx.bai.bytes, { chrom: 'chr1', start: 400, end: 1200 }),
+    (err) => err instanceof GenomicsFormatError,
+  );
+
+  // 2. Mismatched BAI reference count MUST throw GenomicsFormatError
+  const { baiBytes: oneRefBai } = buildBamAndBaiBytes(
+    [{ name: 'chr1', length: 4000 }],
+    [{ name: 'r', refId: 0, pos: 400, mapq: 60, flag: 0, cigar: [[0, 100]] }],
+  );
+  await assert.rejects(
+    () => analyzeBamCoverage(fx.bam.bytes, { baiSource: oneRefBai, bedSource: new File([fx.bed.text], 't.bed') }),
+    (err) => err instanceof GenomicsFormatError,
+  );
+
+  // 3. Targeted BAI scan on 2-contig BAM with BED on chr1 only does not fabricate chr2 0x or mix scopes
+  const chr1OnlyBed = new File(['chr1\t400\t1200\tEX1\n'], 'chr1.bed');
+  const tCov = await analyzeBamCoverage(fx.bam.bytes, { baiSource: fx.bai.bytes, bedSource: chr1OnlyBed });
+  assert.equal(tCov.qcScope, 'targets');
+  assert.equal(tCov.perContig.length, 0);
+  assert.equal(tCov.profileScope, 'targets');
+  assert.equal(tCov.profileLength, 800);
+  assert.ok(tCov.profile.every((b) => Math.abs(b.meanDepth - 30) < 1e-9));
+  assert.equal(tCov.mappedReads, 242); // 240 primary + 2 duplicates overlapping EX1 (no chr2 reads mixed in)
+  assert.equal(tCov.indexStats.mappedReads, 512);
+
+  // 4. Streaming cap early exit stops on first matching BGZF block (reads far fewer bytes than full file)
+  const manyReads = [];
+  for (let i = 0; i < 600; i++) {
+    manyReads.push({ name: `read_${i}_${'X'.repeat(80)}`, refId: 0, pos: 100 + i * 2, mapq: 60, flag: 0, cigar: [[0, 100]] });
+  }
+  const { bamBytes: multiBam, baiBytes: multiBai } = buildBamAndBaiBytes([{ name: 'chr1', length: 10_000 }], manyReads, { blockBytes: 2048 });
+  const qOneRead = await queryBamRegion(multiBam, multiBai, { chrom: 'chr1', start: 100, end: 5000, maxReads: 1 });
+  assert.equal(qOneRead.reads.length, 1);
+  assert.equal(qOneRead.truncated, true);
+  assert.ok(qOneRead.bytesRead < multiBam.byteLength / 2, `expected early streaming stop, read ${qOneRead.bytesRead} of ${multiBam.byteLength}`);
+
+  const manyVcfLines = ['##fileformat=VCFv4.2', '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  for (let i = 0; i < 400; i++) {
+    manyVcfLines.push(`chr1\t${100 + i * 5}\trs${i}\tA\tG\t99\tPASS\tDP=50;PAD=${'Y'.repeat(120)}`);
+  }
+  const { vcfGzBytes: multiVcf, tbiBytes: multiTbi } = buildTabixVcfAndIndex(manyVcfLines.join('\n'), { blockBytes: 2048 });
+  const qOneVcf = await queryTabixVcf(multiVcf, multiTbi, { chrom: 'chr1', start: 0, end: 5000, maxRecords: 1 });
+  assert.equal(qOneVcf.variants.length, 1);
+  assert.equal(qOneVcf.truncated, true);
+  assert.ok(qOneVcf.bytesRead < multiVcf.byteLength / 2, `expected early VCF streaming stop, read ${qOneVcf.bytesRead} of ${multiVcf.byteLength}`);
+
+  // 5. VEP ALLELE_NUM and exact-vs-minimal allele collision (REF=A, ALT=C,AC, AF=0.1,0.9)
+  const vepWithNum = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Allele|Consequence|IMPACT|SYMBOL|ALLELE_NUM">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chr1\t100\trs1\tA\tC,AC\t99\tPASS\tAF=0.1,0.9;CSQ=C|frameshift_variant|HIGH|GENEX|2',
+  ].join('\n');
+  const resWithNum = await analyzeVariantEffects(new TextEncoder().encode(vepWithNum));
+  assert.equal(resWithNum.records[0].af, 0.9);
+
+  const vepNoNum = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Allele|Consequence|IMPACT|SYMBOL">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chr1\t100\trs1\tA\tC,AC\t99\tPASS\tAF=0.1,0.9;CSQ=C|frameshift_variant|HIGH|GENEX',
+  ].join('\n');
+  const resNoNum = await analyzeVariantEffects(new TextEncoder().encode(vepNoNum));
+  assert.equal(resNoNum.records[0].af, null);
+
+  // 6. Scale-invariant & small-n Moran's I
+  const m3 = computeMoransI([0, 1, 2], [0, 0, 0], [0, 1, 2], { k: 2 });
+  assert.ok(Math.abs(m3.moransI - (-0.5)) < 1e-12, `expected -0.5 for n=3, got ${m3.moransI}`);
+  assert.ok(Math.abs(m3.expectedI - (-0.5)) < 1e-12);
+  assert.equal(m3.zScore, null);
+
+  const mTiny = computeMoransI([0, 1, 3, 7, 12], [0, 0, 0, 0, 0], [0, 0, 0, 1e-7, 1e-7], { k: 2 });
+  assert.ok(Math.abs(mTiny.moransI - 0.25) < 1e-12, `expected 0.25 at 1e-7 scale, got ${mTiny.moransI}`);
+  assert.ok(Number.isFinite(mTiny.zScore) && mTiny.zScore > 0);
+
+  // 7. Malformed MatrixMarket coordinate (NaN) must NOT corrupt (1, 1)
+  const nanMtx = [
+    '%%MatrixMarket matrix coordinate integer general',
+    '2 2 2',
+    '1 1 5',
+    '1 NaN 8',
+  ].join('\n');
+  const parsedNan = parseMatrixMarket(nanMtx);
+  assert.equal(parsedNan.nnz, 1);
+  assert.equal(parsedNan.values[0], 5);
 });

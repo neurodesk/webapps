@@ -119,9 +119,12 @@ export function drawCoveragePlot(canvas, result, { mode = 'profile', palette = r
     return;
   }
 
-  // Coverage depth profile along primary contig
+  // Coverage depth profile along primary contig (or concatenated BED targets in targeted .bai mode)
   const contigLabel = result.profileContig || 'contig';
-  ctx.fillText(`Depth Profile · ${contigLabel} (${(result.profileLength || 0).toLocaleString()} bp)`, pad.left, 20);
+  const profileTitle = result.profileScope === 'targets'
+    ? `Target Depth Profile · ${contigLabel} (${(result.profileLength || 0).toLocaleString()} target bp)`
+    : `Depth Profile · ${contigLabel} (${(result.profileLength || 0).toLocaleString()} bp)`;
+  ctx.fillText(profileTitle, pad.left, 20);
   const profile = result.profile || [];
   if (!profile.length) return;
   const maxD = Math.max(result.targetDepth || 20, ...profile.map((b) => b.maxDepth), 1);
@@ -655,7 +658,7 @@ export function drawSpatialPlot(canvas, result, {
   ctx.textAlign = 'left';
   const title = colorBy === 'domain'
     ? `Spatial Tissue Domains (${result.nSpots.toLocaleString()} spots)`
-    : `Spatial Expression · ${result.selectedGene} (Moran's I = ${result.moransI.toFixed(3)})`;
+    : `Spatial Expression · ${result.selectedGene} (Moran's I = ${Number.isFinite(result.moransI) ? result.moransI.toFixed(3) : '—'})`;
   ctx.fillText(title, pad.left, 22);
 
   const colors = seriesPalette(palette);
