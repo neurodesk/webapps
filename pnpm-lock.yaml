@@ -153,6 +153,25 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/arch-analysis:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
   apps/aria-report:
     dependencies:
       '@neurodesk/aria-report':
@@ -1620,6 +1639,25 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/ios-superimpose:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
   apps/laynii:
     dependencies:
       '@neurodesk/laynii':
@@ -1987,6 +2025,25 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/occlusion-map:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
   apps/omezarr-convert:
     dependencies:
       '@neurodesk/omezarr-convert':
@@ -2127,6 +2184,25 @@ importers:
       '@neurodesk/desktop':
         specifier: workspace:*
         version: link:../../packages/desktop
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/prep-checker:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+    devDependencies:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0

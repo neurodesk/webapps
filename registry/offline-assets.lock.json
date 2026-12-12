@@ -8148,6 +8148,48 @@
       "contentType": "image/png",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t1.stl": {
+      "sha256": "e2c405298450241f1f9badb93c7665ce80e046e5e81b64fe43f35ab90c06dbae",
+      "bytes": 80484,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl": {
+      "sha256": "1f5757f7bfbf062035401fb3092f913e7e16157b107aff747f597e5dae19d93d",
+      "bytes": 80484,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t2.stl": {
+      "sha256": "62b5523cce1a2f0a22a19b334e42df07b6a41bdddf8c2cb56e9fc762bd588463",
+      "bytes": 80484,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-upper-arch.stl": {
+      "sha256": "144a5e73d8e0642601f52ff8de293681d43e798eb5a9d93f5a072e3e65c7488e",
+      "bytes": 80484,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-opposing-tooth.stl": {
+      "sha256": "5002cebf5d333b3cce579b3e4b2d9d4cec43fcb44d23bfdcc49bd0dd7461f562",
+      "bytes": 19684,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-crown-prep.stl": {
+      "sha256": "d003cc301496ee150f805785dd7267a91db8c6b3132b8993813f5eb91dd4a9f9",
+      "bytes": 100884,
+      "contentType": "model/stl",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -10012,6 +10054,26 @@
     ],
     "dental-age": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png"
+    ],
+    "arch-analysis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-upper-arch.stl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl"
+    ],
+    "occlusion-map": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-upper-arch.stl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl"
+    ],
+    "ios-superimpose": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t1.stl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t2.stl"
+    ],
+    "prep-checker": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-crown-prep.stl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-opposing-tooth.stl"
     ]
   }
 }

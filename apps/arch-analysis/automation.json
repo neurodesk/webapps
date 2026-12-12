@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 2,
+  "app": "arch-analysis",
+  "title": "Arch Analysis",
+  "description": "3D digital study model orthodontic analysis computing Bolton (1958) anterior and overall tooth-size ratios, Little's (1975) Irregularity Index, transverse arch widths, arch-length discrepancy, and Curve of Spee.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute 3D arch analysis",
+      "description": "Decode upper and lower 3D intraoral scan meshes (STL, PLY, or OBJ), compute Bolton anterior/overall ratios, Little's Irregularity Index, intercanine/intermolar widths, arch-length discrepancy, and Curve of Spee, and export view PNG, JSON report, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "upper": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Maxillary (upper) 3D dental arch mesh in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "lower": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Mandibular (lower) 3D dental arch mesh in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "toothWidthsJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping FDI tooth codes (16–26, 46–36) to mesiodistal widths in mm."
+        }
+      },
+      "artifacts": {
+        "snapshot": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

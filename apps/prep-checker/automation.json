@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "app": "prep-checker",
+  "title": "Prep Checker",
+  "description": "3D crown preparation total occlusal convergence (TOC), negative-draft undercut detection, and opposing occlusal reduction clearance analyzer for STL, PLY, and OBJ scans.",
+  "defaultOperation": "check",
+  "operations": {
+    "check": {
+      "title": "Analyze crown preparation geometry",
+      "description": "Evaluate axial wall taper, Total Occlusal Convergence (Goodacre et al. 2001), negative-draft undercuts, and optional occlusal clearance against an opposing antagonist mesh, exporting taper map PNG, color-coded PLY, JSON report, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "preparation": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Prepared tooth abutment 3D mesh in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "opposing": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Optional articulated opposing antagonist 3D mesh in STL, PLY, or OBJ format.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "pathTiltXDeg": {
+          "type": "number",
+          "minimum": -35,
+          "maximum": 35,
+          "default": 0,
+          "description": "Path-of-insertion tilt about X axis in degrees."
+        },
+        "pathTiltYDeg": {
+          "type": "number",
+          "minimum": -35,
+          "maximum": 35,
+          "default": 0,
+          "description": "Path-of-insertion tilt about Y axis in degrees."
+        },
+        "minClearanceMm": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 4.0,
+          "default": 1.5,
+          "description": "Target minimum occlusal reduction clearance in mm."
+        }
+      },
+      "artifacts": {
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "mesh": { "type": "neuro:surface", "mediaType": "application/octet-stream", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

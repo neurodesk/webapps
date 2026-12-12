@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-wear-pair",
+    "label": "Synthetic T1/T2 arch pair (6° pose shift + 0.80 mm wear)",
+    "description": "Synthetic serial T1 and T2 lower dental arch STL pair with a known rigid 3D pose shift (yaw 6°, pitch −4°, roll 3°, translation [+3.5, −2.0, +1.5] mm) and a localized 0.80 mm occlusal wear pit on tooth 36. Synthetic demonstration data only — not a patient scan.",
+    "expectedResult": "Loads T1 and T2 STL arches, recovers the rigid pose via trimmed 3D ICP (trimmed RMS < 0.08 mm), isolates the ~0.80 mm wear depression, and exports deviation heatmap PNG, aligned T2 STL, colored PLY, JSON report, and CSV metrics.",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "synthetic-arch-t1.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t1.stl",
+        "sha256": "e2c405298450241f1f9badb93c7665ce80e046e5e81b64fe43f35ab90c06dbae",
+        "bytes": 80484
+      },
+      {
+        "role": "followup",
+        "name": "synthetic-arch-t2.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-arch-t2.stl",
+        "sha256": "62b5523cce1a2f0a22a19b334e42df07b6a41bdddf8c2cb56e9fc762bd588463",
+        "bytes": 80484
+      }
+    ]
+  }
+]

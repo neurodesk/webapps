@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-dental-arch-pair",
+    "label": "Synthetic upper & lower 3D dental arches (Bolton 77.2% / 91.3%)",
+    "description": "Synthetic articulated 3D maxillary and mandibular parabolic dental arch meshes (binary STL) with known textbook tooth widths (Bolton anterior 77.2%, overall 91.3%) and 2.0 mm Curve of Spee. Synthetic software demonstration data only — not a clinical patient intraoral scan.",
+    "expectedResult": "Loads both upper and lower STL arches, displays the 3D occlusal view with tooth landmarks, computes Bolton anterior/overall ratios, Little's Irregularity Index, transverse arch widths, and Curve of Spee, and exports PNG, JSON, and CSV artifacts.",
+    "files": [
+      {
+        "role": "upper",
+        "name": "synthetic-upper-arch.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-upper-arch.stl",
+        "sha256": "144a5e73d8e0642601f52ff8de293681d43e798eb5a9d93f5a072e3e65c7488e",
+        "bytes": 80484
+      },
+      {
+        "role": "lower",
+        "name": "synthetic-lower-arch.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl",
+        "sha256": "1f5757f7bfbf062035401fb3092f913e7e16157b107aff747f597e5dae19d93d",
+        "bytes": 80484
+      }
+    ]
+  }
+]

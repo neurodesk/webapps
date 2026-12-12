@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "app": "occlusion-map",
+  "title": "Occlusion Map",
+  "description": "3D occlusal contact, interpenetration, and interocclusal clearance heatmap with bilateral balance and color-coded PLY export for articulated upper and lower intraoral scans.",
+  "defaultOperation": "map",
+  "operations": {
+    "map": {
+      "title": "Compute 3D occlusal clearance map",
+      "description": "Compute exact BVH closest-point signed interocclusal distances between upper and lower 3D arch meshes, quantify contact area and bilateral left-right balance, and export heatmap PNG, colorized PLY, JSON report, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "upper": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Articulated maxillary (upper) 3D arch scan in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "lower": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Articulated mandibular (lower) 3D arch scan in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "targetArch": {
+          "type": "string",
+          "enum": ["lower", "upper"],
+          "default": "lower",
+          "description": "Arch onto which the occlusal clearance heatmap is projected."
+        },
+        "contactThresholdMm": {
+          "type": "number",
+          "minimum": 0.02,
+          "maximum": 2.0,
+          "default": 0.25,
+          "description": "Maximum signed surface distance (mm) counted as occlusal contact."
+        },
+        "nearThresholdMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 4.0,
+          "default": 0.5,
+          "description": "Maximum signed surface distance (mm) counted as near-contact."
+        },
+        "displayMaxMm": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 6.0,
+          "default": 2.0,
+          "description": "Upper limit of clearance heatmap colorbar in mm."
+        }
+      },
+      "artifacts": {
+        "heatmap": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "mesh": { "type": "neuro:surface", "mediaType": "application/octet-stream", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}
