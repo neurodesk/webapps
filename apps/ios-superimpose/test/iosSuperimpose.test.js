@@ -45,7 +45,7 @@ test("Default trimmed 3D ICP converges on wear phantom, recovers exact pose & 0.
   assert.ok(res.registration.trimmedRmsMm < 0.01, `trimmed RMS too high: ${res.registration.trimmedRmsMm}`);
   assert.ok(res.wear.maxLossMm > 0.72 && res.wear.maxLossMm < 0.88, `unexpected maxLoss: ${res.wear.maxLossMm}`);
   assert.equal(res.wear.volumeGainMm3, 0, `expected zero false gain on wear-only phantom, got ${res.wear.volumeGainMm3}`);
-  assert.ok(res.wear.volumeLossMm3 > 1 && res.wear.volumeLossMm3 < 40, `unexpected wear volume: ${res.wear.volumeLossMm3}`);
+  assert.ok(res.wear.volumeLossMm3 > 12 && res.wear.volumeLossMm3 < 26, `unexpected wear volume: ${res.wear.volumeLossMm3}`);
 
   const stl = parseStl(res.alignedStlBytes);
   assert.equal(stl.triangleCount, pair.t2Mesh.triangleCount);
@@ -109,19 +109,19 @@ test("Baseline-projected wear volume matches exact analytic square-pyramid depre
   assert.ok(Math.abs(res.wear.maxLossMm - 1.5) < 0.02);
 });
 
-test("Unconverged ICP withholds quantitative wear metrics with warning", () => {
+test("Unconverged ICP unconditionally withholds quantitative wear metrics with warning", () => {
   const pair = generateWearPairPhantom();
-  // Huge unaligned offset with 1 iteration cannot converge
-  const farMesh = transformMeshRigid(pair.t2Mesh, buildEulerRotation3(45, 30, -20), [0, 0, 0]);
+  // Distinct non-rigidly scaled mesh with 1 iteration cannot converge within wear tolerance
+  const stretchedVerts = Float32Array.from(pair.t1Mesh.vertices, (v, i) => (i % 3 === 0 ? v * 1.15 : v));
+  const stretchedMesh = buildMeshObject(stretchedVerts, new Uint32Array(pair.t1Mesh.indices), { format: "stretched" });
   const res = computeIosSuperimposition({
     t1Mesh: pair.t1Mesh,
-    t2Mesh: farMesh,
+    t2Mesh: stretchedMesh,
     settings: { maxIterations: 1 },
   });
-  if (!res.registration.reliable) {
-    assert.equal(res.wear.quantificationValid, false);
-    assert.equal(res.wear.volumeLossMm3, null);
-    assert.equal(res.wear.maxLossMm, null);
-    assert.ok(res.warnings.length > 0);
-  }
+  assert.equal(res.registration.reliable, false);
+  assert.equal(res.wear.quantificationValid, false);
+  assert.equal(res.wear.volumeLossMm3, null);
+  assert.equal(res.wear.maxLossMm, null);
+  assert.ok(res.warnings.length > 0);
 });

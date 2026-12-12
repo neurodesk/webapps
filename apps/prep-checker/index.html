@@ -30,14 +30,21 @@
       <details class="nd-sidebar-section" id="taskSection" open>
         <summary class="nd-section-title">Preparation check</summary>
         <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="archSelect">Arch orientation</label>
+            <select id="archSelect">
+              <option value="mandibular" selected>Mandibular (+Z occlusal)</option>
+              <option value="maxillary">Maxillary (-Z occlusal)</option>
+            </select>
+          </div>
           <div class="nd-row">
             <div class="nd-field">
               <label for="pathTiltXDeg">Axis rot X <small>deg</small></label>
-              <input id="pathTiltXDeg" type="number" min="-35" max="35" step="1" value="0" inputmode="decimal" />
+              <input id="pathTiltXDeg" type="number" min="-20" max="20" step="1" value="0" inputmode="decimal" />
             </div>
             <div class="nd-field">
               <label for="pathTiltYDeg">Axis rot Y <small>deg</small></label>
-              <input id="pathTiltYDeg" type="number" min="-35" max="35" step="1" value="0" inputmode="decimal" />
+              <input id="pathTiltYDeg" type="number" min="-20" max="20" step="1" value="0" inputmode="decimal" />
             </div>
           </div>
 
@@ -51,7 +58,7 @@
                 <input id="minClearanceMm" type="number" min="0.3" max="4.0" step="0.1" value="1.5" inputmode="decimal" />
               </div>
               <div class="nd-field">
-                <label for="toothSide">Arch quadrant side</label>
+                <label for="toothSide">Tooth-local frame</label>
                 <select id="toothSide">
                   <option value="left" selected>Left (+X mesial, +Y buccal)</option>
                   <option value="right">Right (-X mesial, +Y buccal)</option>

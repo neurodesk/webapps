@@ -1,8 +1,8 @@
 // Pure 3D prosthodontic crown preparation analyzer:
+// - Supports both mandibular (+Z occlusal) and maxillary (-Z occlusal) preparations in RAS
 // - Explicit X/Y axis rotation for path-of-insertion draft analysis
-// - Opposing-wall Total Occlusal Convergence (buccolingual & mesiodistal TOC, Goodacre et al. 2001)
-//   using signed axial-wall tapers so TOC stays invariant to insertion-axis tilt
-// - Full-range negative-draft undercut detection down to -90 deg (with flat cervical base cap exclusion)
+// - Canonical-axis occlusal vs axial-wall segmentation so opposing-wall TOC stays invariant under tilt
+// - Full-range negative-draft undercut detection down to -90 deg (excludes flat base cap ONLY on closed dies)
 // - Optional opposing-antagonist occlusal reduction clearance with boundary-excluded BVH queries
 // - Exports color-coded taper/undercut PLY, CSV metrics, and JSON provenance
 
@@ -18,26 +18,27 @@ import {
 } from "@neurodesk/dental-core";
 import { APP, readPrepSettings } from "../config.js";
 
-const AXIAL_MAX_DRAFT_DEG = 65;
-const AXIAL_MIN_DRAFT_DEG = -45;
-const OCCLUSAL_SIN_MIN = Math.sin((45 * Math.PI) / 180);
+const AXIAL_MAX_CANONICAL_DEG = 60;
+const AXIAL_MIN_CANONICAL_DEG = -45;
+const OCCLUSAL_MIN_CANONICAL_DEG = 45;
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 
 /**
- * Rotate the canonical +Z path of insertion explicitly about the X-axis by `rotXDeg`,
- * then about the Y-axis by `rotYDeg`: pAxis = Ry(rotYDeg) * Rx(rotXDeg) * [0, 0, 1].
+ * Rotate the canonical occlusal axis ([0,0,+1] mandibular or [0,0,-1] maxillary)
+ * explicitly about X by `rotXDeg`, then about Y by `rotYDeg`: pAxis = Ry(rotY) * Rx(rotX) * baseAxis.
  */
-export function computePathAxis(rotXDeg = 0, rotYDeg = 0) {
+export function computePathAxis(rotXDeg = 0, rotYDeg = 0, arch = "mandibular") {
+  const sign = arch === "maxillary" ? -1 : 1;
   const rx = rotXDeg * DEG_TO_RAD;
   const ry = rotYDeg * DEG_TO_RAD;
   const sx = Math.sin(rx);
   const cx = Math.cos(rx);
   const sy = Math.sin(ry);
   const cy = Math.cos(ry);
-  const ax = sy * cx;
-  const ay = -sx;
-  const az = cy * cx;
+  const ax = sign * sy * cx;
+  const ay = -sign * sx;
+  const az = sign * cy * cx;
   const len = Math.hypot(ax, ay, az) || 1;
   return [ax / len, ay / len, az / len];
 }
@@ -47,10 +48,12 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     throw new Error("A 3D prepared tooth mesh (STL, PLY, or OBJ) is required.");
   }
   const cfg = readPrepSettings(settings);
-  const pAxis = computePathAxis(cfg.pathTiltXDeg, cfg.pathTiltYDeg);
+  const baseAxis = cfg.arch === "maxillary" ? [0, 0, -1] : [0, 0, 1];
+  const pAxis = computePathAxis(cfg.pathTiltXDeg, cfg.pathTiltYDeg, cfg.arch);
   const center = prepMesh.bounds.center;
   const minZ = prepMesh.bounds.min[2];
-  const prepHeight = prepMesh.bounds.max[2] - minZ;
+  const maxZ = prepMesh.bounds.max[2];
+  const prepHeight = maxZ - minZ;
   const baseCapTol = prepHeight > 1e-3 ? Math.min(0.15, prepHeight * 0.03) : -1;
   const mesialIsPositiveX = cfg.toothSide !== "right";
 
@@ -98,13 +101,22 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     const fnx = faceNormals[t * 3];
     const fny = faceNormals[t * 3 + 1];
     const fnz = faceNormals[t * 3 + 2];
-    const dot = Math.max(-1, Math.min(1, fnx * pAxis[0] + fny * pAxis[1] + fnz * pAxis[2]));
-    const draftDeg = Math.asin(dot) * RAD_TO_DEG;
+
+    // Canonical tooth-axis projection classifies occlusal table vs axial walls independently of tilt
+    const dotCanonical = Math.max(-1, Math.min(1, fnx * baseAxis[0] + fny * baseAxis[1] + fnz * baseAxis[2]));
+    const canonicalDeg = Math.asin(dotCanonical) * RAD_TO_DEG;
+
+    // Insertion-axis projection measures actual draft angle & undercuts along the chosen path
+    const dotPath = Math.max(-1, Math.min(1, fnx * pAxis[0] + fny * pAxis[1] + fnz * pAxis[2]));
+    const draftDeg = Math.asin(dotPath) * RAD_TO_DEG;
 
     const zMean = (az + bz + cz) / 3;
-    // Exclude only the flat cervical mounting base cap of a closed die
-    const isBottomCap = baseCapTol > 0 && zMean <= minZ + baseCapTol && dot <= -0.95;
-    if (isBottomCap) continue;
+    // Exclude flat mounting base cap ONLY on watertight closed dies; open scans retain all overhangs
+    const atBasePlane = cfg.arch === "maxillary"
+      ? zMean >= maxZ - baseCapTol
+      : zMean <= minZ + baseCapTol;
+    const isClosedBaseCap = prepOrient.isClosed && baseCapTol > 0 && atBasePlane && dotCanonical <= -0.95;
+    if (isClosedBaseCap) continue;
 
     roiAreaMm2 += area;
 
@@ -114,19 +126,19 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
       ? ((mesialIsPositiveX ? fx >= 0 : fx <= 0) ? "mesial" : "distal")
       : (fy >= 0 ? "buccal" : "lingual");
 
-    if (dot >= OCCLUSAL_SIN_MIN) {
+    if (canonicalDeg >= OCCLUSAL_MIN_CANONICAL_DEG) {
       occlusalAreaMm2 += area;
     }
 
-    // Separate undercut detection: retain ALL negative-draft overhangs down to -90 deg
+    // Undercut detection: retain ALL negative-draft overhangs down to -90 deg
     if (draftDeg < -0.5) {
       undercutAreaMm2 += area;
       quadrants[qKey].undercutArea += area;
       if (draftDeg < worstUndercutDeg) worstUndercutDeg = draftDeg;
     }
 
-    // Axial-wall selection includes signed negative-draft faces so opposing-wall TOC is tilt-invariant
-    if (draftDeg >= AXIAL_MIN_DRAFT_DEG && draftDeg <= AXIAL_MAX_DRAFT_DEG) {
+    // Axial-wall selection uses canonical tooth orientation so occlusal table never contaminates TOC
+    if (canonicalDeg >= AXIAL_MIN_CANONICAL_DEG && canonicalDeg < AXIAL_MAX_CANONICAL_DEG) {
       axialAreaMm2 += area;
       signedAxialWeightedSum += draftDeg * area;
       quadrants[qKey].axialArea += area;
@@ -168,16 +180,17 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
   };
   if (opposingMesh) {
     const oppBvh = buildMeshBvh(opposingMesh);
+    const occSinMin = Math.sin(OCCLUSAL_MIN_CANONICAL_DEG * DEG_TO_RAD);
     let minClear = Infinity;
     let sumClear = 0;
     let countOcc = 0;
     let underClear = 0;
     for (let i = 0; i < vertexCount; i++) {
-      const dot =
-        vertexNormals[i * 3] * pAxis[0] +
-        vertexNormals[i * 3 + 1] * pAxis[1] +
-        vertexNormals[i * 3 + 2] * pAxis[2];
-      if (dot < OCCLUSAL_SIN_MIN) continue;
+      const dotCan =
+        vertexNormals[i * 3] * baseAxis[0] +
+        vertexNormals[i * 3 + 1] * baseAxis[1] +
+        vertexNormals[i * 3 + 2] * baseAxis[2];
+      if (dotCan < occSinMin) continue;
       const hit = queryClosestPoint(oppBvh, [
         vertices[i * 3],
         vertices[i * 3 + 1],
@@ -209,7 +222,11 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
   if (!prepOrient.hasConsistentWinding || prepOrient.isOutwardClosed === false) {
     warnings.push("Preparation mesh winding appears inconsistent or inverted; draft angles may be reversed.");
   }
-  if (undercutAreaMm2 > 0.25) {
+  if (undercutPct > 50) {
+    warnings.push(
+      `Over 50% of the preparation surface (${undercutPct.toFixed(1)}%) has negative draft; check whether Arch orientation (Mandibular +Z vs Maxillary -Z) is inverted.`,
+    );
+  } else if (undercutAreaMm2 > 0.25) {
     warnings.push(
       `Undercut detected along path of insertion: ${undercutAreaMm2.toFixed(2)} mm² (${undercutPct.toFixed(1)}% of ROI, worst ${worstUndercutDeg.toFixed(1)}°).`,
     );

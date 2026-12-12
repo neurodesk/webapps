@@ -262,7 +262,7 @@ const exampleControl = createExampleSelector({
 });
 $("exampleControl").append(exampleControl);
 
-for (const id of ["pathTiltXDeg", "pathTiltYDeg", "minClearanceMm", "toothSide"]) {
+for (const id of ["archSelect", "pathTiltXDeg", "pathTiltYDeg", "minClearanceMm", "toothSide"]) {
   $(id).addEventListener("change", clearRunOutput);
 }
 $("showOpposing").addEventListener("change", refreshViewer);
@@ -323,6 +323,7 @@ async function runPrepCheck(paramOverrides = null, signal = null) {
   try {
     const settings = readPrepSettings(
       paramOverrides || {
+        arch: $("archSelect").value,
         pathTiltXDeg: $("pathTiltXDeg").value,
         pathTiltYDeg: $("pathTiltYDeg").value,
         minClearanceMm: $("minClearanceMm").value,

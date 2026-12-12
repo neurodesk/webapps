@@ -964,9 +964,9 @@ function evaluateTrimmedPose(samplePts, bvh, R, t, trimFraction) {
     all.push(item);
     if (!hit.isBoundary) interior.push(item);
   }
-  const pool = interior.length >= Math.max(6, Math.floor(samplePts.length * 0.4)) ? interior : all;
+  const pool = interior.length >= Math.max(3, Math.floor(samplePts.length * 0.4)) ? interior : all;
   pool.sort((a, b) => a.dist - b.dist);
-  const keepCount = Math.max(6, Math.min(pool.length, Math.floor(pool.length * trimFraction)));
+  const keepCount = Math.min(pool.length, Math.max(3, Math.floor(pool.length * trimFraction)));
   let keptSumSq = 0;
   for (let i = 0; i < keepCount; i++) {
     keptSumSq += pool[i].dist * pool[i].dist;
@@ -980,6 +980,7 @@ function evaluateTrimmedPose(samplePts, bvh, R, t, trimFraction) {
 }
 
 function solvePointToPlaneStep(pairs, keepCount, damping = 1e-4) {
+  if (keepCount < 6) return null;
   const H = new Float64Array(36);
   const g = new Float64Array(6);
   for (let i = 0; i < keepCount; i++) {

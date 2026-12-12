@@ -106,17 +106,20 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
         { p: [vertices[i2 * 3], vertices[i2 * 3 + 1], vertices[i2 * 3 + 2]], d: d2 },
       ];
 
-      // Exact clipped loss region: d <= -wearThresholdMm
-      if (Math.min(d0, d1, d2) < -cfg.wearThresholdMm) {
-        const lossPoly = clipPolygonByHalfSpace(tri, (v) => v.d + cfg.wearThresholdMm);
+      // Guard against floating-point noise on identical surfaces when wearThresholdMm === 0
+      const effThresh = Math.max(cfg.wearThresholdMm, 1e-4);
+
+      // Exact clipped loss region: d <= -effThresh
+      if (Math.min(d0, d1, d2) < -effThresh) {
+        const lossPoly = clipPolygonByHalfSpace(tri, (v) => v.d + effThresh);
         const { area, integral } = integrateLinearFieldOnPolygon(lossPoly);
         wornAreaMm2 += area * cosProj;
         volumeLossMm3 += Math.max(0, -integral) * cosProj;
       }
 
-      // Exact clipped gain region: d >= +wearThresholdMm
-      if (Math.max(d0, d1, d2) > cfg.wearThresholdMm) {
-        const gainPoly = clipPolygonByHalfSpace(tri, (v) => cfg.wearThresholdMm - v.d);
+      // Exact clipped gain region: d >= +effThresh
+      if (Math.max(d0, d1, d2) > effThresh) {
+        const gainPoly = clipPolygonByHalfSpace(tri, (v) => effThresh - v.d);
         const { area, integral } = integrateLinearFieldOnPolygon(gainPoly);
         gainAreaMm2 += area * cosProj;
         volumeGainMm3 += Math.max(0, integral) * cosProj;

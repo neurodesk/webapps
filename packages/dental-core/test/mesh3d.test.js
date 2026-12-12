@@ -233,6 +233,17 @@ test('Horn 3D Kabsch, Euler round-trip, and point-to-plane trimmed ICP converge 
   assert.ok(Math.abs(icpRigid.det - 1) < 1e-6);
   assert.ok(icpRigid.trimmedRmsMm < 1e-3, `rigid-only ICP residual too large: ${icpRigid.trimmedRmsMm}`);
   assert.ok(icpRigid.fullRmsMm < 1e-3, `rigid-only full RMS too large: ${icpRigid.fullRmsMm}`);
+
+  // Small 4-vertex tetrahedron mesh must run ICP cleanly without crashing on keepCount > vertexCount
+  const tet = buildMeshObject(
+    new Float32Array([0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 5]),
+    new Uint32Array([0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]),
+    { format: 'tet' },
+  );
+  const tetMoved = transformMeshRigid(tet, buildEulerRotation3(5, -3, 2), [0.5, -0.4, 0.3]);
+  const tetIcp = runTrimmedIcp3d(tetMoved, tet, { trimFraction: 0.75, maxIterations: 40 });
+  assert.ok(Math.abs(tetIcp.det - 1) < 1e-6);
+  assert.ok(tetIcp.trimmedRmsMm < 0.05);
 });
 
 test('Wave 4 synthetic phantoms, RAS orientation, occlusal map, wear ICP, and order-independent RGBA/PNG render', () => {
