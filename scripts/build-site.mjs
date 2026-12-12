@@ -21,6 +21,7 @@ import { assembleRuntimeAssetStore } from './lib/runtime-assets.mjs';
 import { headersFile } from './lib/vite-app-config.mjs';
 import { stageAppLicenses } from './lib/license-staging.mjs';
 import { loadStandalone, stageStandaloneAssets } from './lib/standalone.mjs';
+import { contractJsonSchema } from '../packages/desktop/src/contracts.js';
 
 const registry = await loadAppsRegistry();
 const information = await loadAppInformation(registry);
@@ -64,6 +65,7 @@ for (const app of registry.apps) {
     await rm(join(destination, name), { recursive: true, force: true });
   }
   await rm(join(destination, 'standalone.json'), { force: true });
+  await rm(join(destination, 'automation.schema.json'), { force: true });
   await rm(join(destination, '_headers'), { force: true });
   await stageAppLicenses({ repoRoot, app, distDir: destination });
 }
@@ -81,6 +83,7 @@ for (const [name, sharedSource] of sharedSiteAssets) {
 await cp(join(repoRoot, 'site', 'analytics.json'), join(siteDist, 'analytics.json'));
 await cp(join(repoRoot, 'LICENSE'), join(siteDist, 'LICENSE'));
 await cp(join(repoRoot, 'LICENSES.md'), join(siteDist, 'LICENSES.md'));
+await writeFile(join(siteDist, 'automation.schema.json'), `${JSON.stringify(contractJsonSchema(), null, 2)}\n`);
 await stageStandaloneAssets(siteDist);
 await stageDicompareRoutes({ repoRoot, siteDist });
 await writeFile(join(siteDist, '404.html'), renderNotFoundPage(notFoundTemplate, { registry }));

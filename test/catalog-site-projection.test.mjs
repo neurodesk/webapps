@@ -54,6 +54,7 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   await access(join(neuroDir, '_runtime/ort-web/1.21.0/ort.mjs'));
   assert.ok((await stat(join(neuroDir, 'LICENSE'))).isFile(), 'projected site carries root LICENSE as a file');
   assert.ok((await stat(join(neuroDir, 'LICENSES.md'))).isFile(), 'projected site carries root LICENSES.md as a file');
+  assert.ok((await stat(join(neuroDir, 'automation.schema.json'))).isFile(), 'projected site carries shared automation.schema.json at root');
   await assert.rejects(access(join(neuroDir, '_runtime/unused')), { code: 'ENOENT' });
   await assert.rejects(access(join(neuroDir, 'musclemap')), { code: 'ENOENT' });
   const html = await readFile(join(neuroDir, 'dicomview/index.html'), 'utf8');

@@ -1,8 +1,10 @@
 # Run applications from an agent
 
-The catalog apps publish `automation.json` and `automation.schema.json` beside
-their built pages. Each schema-2 contract declares explicit operations, input
-roles, parameters, output roles and engines. The build stamps the app version.
+The catalog apps publish `automation.json` beside their built pages; standalone
+builds also ship `automation.schema.json` alongside it, while hosted composite
+catalogue sites serve one shared `automation.schema.json` at the site root. Each
+schema-2 contract declares explicit operations, input roles, parameters, output
+roles and engines. The build stamps the app version.
 The desktop checks the contract against its offline inventory before advertising
 it. Displayed status text does not control operation completion.
 

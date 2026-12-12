@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Genome Tracks — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input tracks</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".bed,.bedgraph,.bg,.gff,.gff3,.gtf,.fa,.fasta,.fna,.gz" aria-label="Choose BED, bedGraph, GFF3, or FASTA track files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop BED, bedGraph, GFF3, or FASTA tracks</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Region</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="regionInput">Locus
+              <span class="nd-info-icon" tabindex="0" aria-label="About locus coordinates">i<span class="nd-info-tooltip">Enter chrom:start-end (1-based inclusive) or leave blank to fit the full contig.</span></span>
+            </label>
+            <input id="regionInput" type="text" placeholder="chr1:1-5000 (auto)" />
+          </div>
+          <div class="nd-row">
+            <button id="zoomInBtn" class="nd-btn" type="button" disabled>Zoom in</button>
+            <button id="zoomOutBtn" class="nd-btn" type="button" disabled>Zoom out</button>
+          </div>
+          <div class="nd-row">
+            <button id="panLeftBtn" class="nd-btn" type="button" disabled>Pan left</button>
+            <button id="panRightBtn" class="nd-btn" type="button" disabled>Pan right</button>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Render tracks</button>
+          <p class="nd-hint">Research use only. Track files stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Interactive multi-track genome browser"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop BED, bedGraph, GFF3, or FASTA tracks anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Genome tracks feature table" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Genome Tracks renders multi-track genomic views directly in your browser from local BED, bedGraph, GFF3/GTF, and FASTA files (plain or gzipped), with interactive region zoom, pan, nucleotide tiles at high magnification, and region BED/PNG/JSON export.</p>
+      <p><strong>Methods.</strong> BED and bedGraph tracks follow 0-based half-open UCSC coordinates; GFF3/GTF 1-based closed coordinates are converted internally to 0-based half-open intervals. Overlapping annotations are packed into non-overlapping rows in a Web Worker.</p>
+      <p>For research use only; not validated for clinical interpretation.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All genomic track files are parsed and rendered locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

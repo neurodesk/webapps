@@ -1,0 +1,410 @@
+import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import {
+  createConsole,
+  createExampleSelector,
+  createInfoDialog,
+  createResultList,
+  createViewerToolbar,
+  bindInfoTooltips,
+  ProgressManager,
+} from "@neurodesk/webapp-components/ui";
+import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { serializeBed } from "@neurodesk/genomics-core/intervals";
+import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import workerUrl from "./worker.js?worker&url";
+import examples from "../examples.json";
+import pkg from "../package.json";
+
+const $ = (id) => document.getElementById(id);
+const APP_ID = "genome-tracks";
+const APP_TITLE = "Genome Tracks";
+
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP_TITLE,
+  subtitle: "Browse BED, bedGraph, GFF3, and FASTA genomic tracks locally",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+const toolbar = createViewerToolbar({
+  views: [
+    { id: "tracks", label: "Tracks", active: true },
+    { id: "report", label: "Features" },
+  ],
+  viewsLabel: "Genome Tracks view",
+  contrast: false,
+  window: false,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+});
+$("viewer").prepend(toolbar);
+
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [
+    { id: "analysis", label: "Analysis" },
+    { id: "technical", label: "Technical" },
+  ],
+});
+$("viewer").append(log);
+
+const progress = new ProgressManager();
+bindInfoTooltips(document);
+const info = createInfoDialog();
+$("aboutBtn").onclick = () => info.open(`About ${APP_TITLE}`, $("aboutContent"));
+$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+let currentFiles = [];
+let currentRun = null;
+let activeView = "tracks";
+let activeRegion = null;
+let exportVersion = 0;
+
+function status(message, isError = false, channel = "technical") {
+  const el = $("statusText");
+  el.textContent = message;
+  el.classList.toggle("error", isError);
+  if (message) log.log(message, isError ? "error" : "info", channel);
+}
+
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+function regionFeatures(result, region) {
+  const out = [];
+  for (const track of result.tracks) {
+    const items = track.format === "gff" ? track.features : track.format === "bed" ? track.intervals : [];
+    for (const iv of items) {
+      if (iv.chrom === region.chrom && iv.end > region.start && iv.start < region.end) {
+        out.push({ ...iv, track: track.name, format: track.format });
+      }
+    }
+  }
+  return out;
+}
+
+function setNavDisabled(disabled) {
+  for (const id of ["zoomInBtn", "zoomOutBtn", "panLeftBtn", "panRightBtn"]) {
+    $(id).disabled = disabled;
+  }
+}
+
+function renderReportHtml(result, region) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
+  const feats = regionFeatures(result, region);
+  const totalBins = result.tracks.reduce((sum, t) => sum + (t.bins?.length || 0), 0);
+  const cards = renderStatCards([
+    { label: "Tracks loaded", value: String(result.tracks.length) },
+    { label: "Contigs", value: String(result.chroms.length) },
+    { label: "Features in view", value: feats.length.toLocaleString() },
+    { label: "Signal bins", value: totalBins.toLocaleString() },
+  ]);
+  const table = renderDataTable(
+    ["Track", "Name", "Type", "Chrom", "Start", "End", "Strand"],
+    feats.slice(0, 200).map((f) => [
+      f.track,
+      f.name,
+      f.type || f.format.toUpperCase(),
+      f.chrom,
+      (f.start + 1).toLocaleString(),
+      f.end.toLocaleString(),
+      f.strand || ".",
+    ]),
+    { numericColumns: new Set([4, 5]) },
+  );
+  return `${warningsHtml}${cards}<h3>Features in ${escapeHtml(region.chrom)}:${(region.start + 1).toLocaleString()}-${region.end.toLocaleString()}</h3>${table}<p class="nd-hint">For research use only; coordinates shown as 1-based inclusive display ranges.</p>`;
+}
+
+function renderActiveView() {
+  const canvas = $("canvas");
+  const reportEl = $("report");
+  const emptyEl = $("emptyState");
+  const hasRun = Boolean(currentRun && activeRegion);
+  const hasReadyExports = Boolean(currentRun?.files?.regionBed?.file && activeRegion);
+  emptyEl.hidden = hasRun;
+  setNavDisabled(!hasReadyExports);
+
+  if (!hasRun) {
+    canvas.hidden = false;
+    reportEl.hidden = true;
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
+    $("viewerPrimary").textContent = currentFiles.length ? `${currentFiles.length} track(s) staged` : "";
+    $("viewerSecondary").textContent = currentFiles.map((f) => f.name).join(", ");
+    return;
+  }
+
+  const { result } = currentRun;
+  const palette = readGenomicsPalette(document);
+  const showReport = activeView === "report";
+  canvas.hidden = showReport;
+  reportEl.hidden = !showReport;
+
+  if (showReport) {
+    reportEl.innerHTML = renderReportHtml(result, activeRegion);
+  } else {
+    drawGenomeTracks(canvas, { tracks: result.tracks, region: activeRegion, palette });
+  }
+
+  const span = activeRegion.end - activeRegion.start;
+  $("viewerPrimary").textContent = `${activeRegion.chrom}:${(activeRegion.start + 1).toLocaleString()}-${activeRegion.end.toLocaleString()} (${span.toLocaleString()} bp)`;
+  $("viewerSecondary").textContent = `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+}
+
+const results = createResultList({
+  element: $("resultList"),
+  onView: (stage) => {
+    const view = currentRun?.files?.[stage]?.view;
+    if (!view) return;
+    activeView = view;
+    toolbar.setActive(activeView);
+    renderActiveView();
+  },
+  onDownload: (_stage, entry) => downloadFile(entry.file),
+});
+
+toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  activeView = detail.value;
+  renderActiveView();
+});
+
+function setFiles(files, { announce = true } = {}) {
+  runner.supersedeActive();
+  currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
+  currentRun = null;
+  activeRegion = null;
+  results.render();
+  $("outputSection").open = false;
+  $("fileInfo").textContent = currentFiles.length
+    ? currentFiles.map((f) => `${f.name} (${f.size.toLocaleString()} B)`).join(" · ")
+    : "";
+  $("fileInfo").hidden = !currentFiles.length;
+  $("runButton").disabled = !currentFiles.length;
+  progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
+  renderActiveView();
+  if (announce) runner.announceFiles(currentFiles);
+}
+
+function buildRegionExportArtifacts(result, region, inputName, plotFile) {
+  const feats = regionFeatures(result, region);
+  const bedText = serializeBed(feats, { includeEmptyHeader: true });
+  const regionLabel = `${region.chrom}:${region.start + 1}-${region.end}`;
+  const bedFile = new File([bedText], `${region.chrom}_region_features.bed`, { type: "text/tab-separated-values" });
+  const provenance = buildProvenanceReport({
+    app: APP_ID,
+    version: pkg.version,
+    inputName,
+    parameters: { region: regionLabel },
+    summary: {
+      trackCount: result.tracks.length,
+      formats: result.tracks.map((t) => t.format),
+      chroms: result.chroms,
+      region,
+      featuresInRegion: feats.length,
+      warnings: result.warnings,
+    },
+  });
+  const summaryFile = new File([JSON.stringify(provenance, null, 2)], "genome_tracks_summary.json", { type: "application/json" });
+  const files = {
+    regionBed: { description: "Region features (BED)", viewable: true, view: "report", file: bedFile },
+    ...(plotFile ? { plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile } } : {}),
+    summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
+  };
+  return { feats, bedFile, summaryFile, provenance, files };
+}
+
+function adjustRegion(factor, shiftFraction = 0) {
+  if (!currentRun?.files?.regionBed?.file || !activeRegion) return;
+  const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
+  const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
+  const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;
+  const nextSpan = Math.max(20, Math.min(maxEnd, Math.round(curSpan * factor)));
+  const start = Math.max(0, Math.min(maxEnd - nextSpan, Math.round(mid - nextSpan / 2)));
+  activeRegion = { chrom: activeRegion.chrom, start, end: Math.min(maxEnd, start + nextSpan) };
+  $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+  renderActiveView();
+
+  // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window,
+  // withholding the stale PNG until the fresh image finishes encoding (even on the Features tab).
+  const myVersion = ++exportVersion;
+  const runRef = currentRun;
+  const regSnap = { ...activeRegion };
+  const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, null);
+  runRef.files = updated.files;
+  results.render(runRef.files);
+  let exportCanvas = $("canvas");
+  if (activeView !== "tracks") {
+    const viewerRect = $("viewer").getBoundingClientRect();
+    exportCanvas = document.createElement("canvas");
+    drawGenomeTracks(exportCanvas, {
+      tracks: runRef.result.tracks,
+      region: regSnap,
+      palette: readGenomicsPalette(document),
+      width: Math.max(240, Math.round(viewerRect.width || 720)),
+      height: Math.max(180, Math.round(viewerRect.height || 380)),
+    });
+  }
+  void canvasToPngBlob(exportCanvas).then((blob) => {
+    if (myVersion !== exportVersion || currentRun !== runRef) return;
+    const plotFile = new File([blob], `${regSnap.chrom}_tracks.png`, { type: "image/png" });
+    runRef.files = {
+      regionBed: runRef.files.regionBed,
+      plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile },
+      summary: runRef.files.summary,
+    };
+    results.render(runRef.files);
+  }).catch((error) => {
+    if (myVersion !== exportVersion || currentRun !== runRef) return;
+    status(`Could not update tracks PNG: ${error?.message || String(error)}`, true, "technical");
+  });
+}
+
+$("zoomInBtn").addEventListener("click", () => adjustRegion(0.5, 0));
+$("zoomOutBtn").addEventListener("click", () => adjustRegion(2.0, 0));
+$("panLeftBtn").addEventListener("click", () => adjustRegion(1.0, -0.25));
+$("panRightBtn").addEventListener("click", () => adjustRegion(1.0, 0.25));
+
+async function runAnalysis(externalSignal, overrideParams) {
+  if (!currentFiles.length) throw new Error("Load at least one BED, bedGraph, GFF3, or FASTA file first.");
+  const runFiles = [...currentFiles];
+  const run = runner.beginRun(externalSignal);
+  $("runButton").disabled = true;
+  progress.begin(`Parsing ${runFiles.length} track(s)…`);
+
+  try {
+    const regionParam = overrideParams?.region !== undefined ? String(overrideParams.region).trim() : $("regionInput").value.trim();
+    const result = await run.executeWorker(
+      { files: runFiles, options: { region: regionParam } },
+      { onProgress: (msg) => progress.setProgress(msg.fraction ?? 0.5, msg.message) },
+    );
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
+
+    activeRegion = result.region;
+    $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+    const inputName = runFiles.map((f) => f.name).join(", ");
+
+    currentRun = { result, inputName, files: {} };
+    activeView = "tracks";
+    toolbar.setActive("tracks");
+    renderActiveView();
+    const plotBlob = await canvasToPngBlob($("canvas"));
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
+    const plotFile = new File([plotBlob], `${activeRegion.chrom}_tracks.png`, { type: "image/png" });
+
+    const built = buildRegionExportArtifacts(result, activeRegion, inputName, plotFile);
+    const { feats, bedFile, summaryFile, provenance } = built;
+    currentRun = { result, inputName, files: built.files };
+    setNavDisabled(false);
+    results.render(currentRun.files);
+    $("outputSection").open = true;
+
+    const doneMsg = `Tracks ready · ${result.tracks.length} tracks · ${feats.length} features in view`;
+    log.log(doneMsg, "info", "analysis");
+    progress.end(doneMsg);
+    status(doneMsg, false, "technical");
+
+    return {
+      artifacts: [
+        { role: "regionBed", file: bedFile },
+        { role: "plot", file: plotFile },
+        { role: "summary", file: summaryFile },
+      ],
+      provenance,
+    };
+  } catch (error) {
+    if (run.isOwner()) {
+      currentRun = null;
+      activeRegion = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
+    throw error;
+  } finally {
+    run.dispose();
+    if (run.isOwner()) {
+      $("runButton").disabled = !currentFiles.length;
+    }
+  }
+}
+
+$("cancelButton").onclick = () => {
+  exampleControl.cancel();
+  runner.cancelActive();
+};
+
+$("datasetInput").addEventListener("change", (event) => {
+  const files = Array.from(event.target.files ?? []);
+  event.target.value = "";
+  if (!files.length) return;
+  exampleControl.cancel();
+  setFiles(files);
+  status(`Loaded ${files.length} track(s)`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFiles([], { announce: false });
+});
+
+const exampleControl = createExampleSelector({
+  examples,
+  onStatus: (message, error) => status(message, error, "technical"),
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    const files = await fetchFiles();
+    assertCurrent();
+    signal?.throwIfAborted();
+    if (!files.length) throw new Error("Example returned no files");
+    setFiles(files);
+    status(`Ready · ${files.length} tracks loaded`, false, "technical");
+  },
+});
+$("exampleControl").append(exampleControl);
+
+$("runButton").addEventListener("click", () => {
+  void runAnalysis().catch(() => {});
+});
+
+const stopThemeWatch = watchThemeChange(() => renderActiveView(), document);
+const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => renderActiveView()) : null;
+resizeObserver?.observe($("viewer"));
+
+registerAppAutomation({
+  app: APP_ID,
+  operations: {
+    browse: async ({ inputs, parameters, signal }) => {
+      const files = inputs.dataset ?? [];
+      if (!files.length) throw new Error("Missing dataset track files");
+      setFiles(files);
+      if (parameters?.region !== undefined) $("regionInput").value = String(parameters.region);
+      return runAnalysis(signal, parameters);
+    },
+  },
+});
+
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
+  stopThemeWatch();
+  resizeObserver?.disconnect();
+});
+
+export default Object.freeze({ workspace, toolbar, log, info, results });
