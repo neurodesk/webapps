@@ -160,6 +160,11 @@ Paths in this table are relative to the repository root. Existing implementation
 | `interval-tools` | No default batch equivalent | Interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace with visual chromosome coverage summaries; shared sweep-line algebra lives in `@neurodesk/genomics-core`. |
 | `primer-check` | No default batch equivalent | Interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamics live in `@neurodesk/genomics-core`. |
 | `seq-align` | No default batch equivalent | Interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity viewer; shared MSA primitives live in `@neurodesk/genomics-core`. |
+| `coverage-qc` | No default batch equivalent | Interactive BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC workspace; shared binary BAM/BAI primitives live in `@neurodesk/genomics-core` (upstream batch CLI uses samtools/mosdepth). |
+| `cell-atlas` | No default batch equivalent | Interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in `@neurodesk/genomics-core`. |
+| `variant-effects` | No default batch equivalent | Interactive VEP (`CSQ`) and SnpEff (`ANN`) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in `@neurodesk/genomics-core`. |
+| `block-map` | No default batch equivalent | Interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in `@neurodesk/genomics-core`. |
+| `spatial-map` | No default batch equivalent | Interactive 2D spatial transcriptomics tissue expression map and Moran's I autocorrelation explorer; shared spatial primitives live in `@neurodesk/genomics-core`. |
 
 ## Greedy release gates
 

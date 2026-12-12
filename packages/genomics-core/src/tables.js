@@ -746,7 +746,8 @@ export function escapeTabularCell(value, delimiter = ',') {
   if (value === null || value === undefined) return '';
   let str = String(value);
   const isPlainNumber = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(str.trim());
-  if (!isPlainNumber && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
+  const isBareStrand = str === '+' || str === '-';
+  if (!isPlainNumber && !isBareStrand && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
     str = `'${str}`;
   }
   if (str.includes(delimiter) || str.includes('"') || str.includes('\n') || str.includes('\r')) {

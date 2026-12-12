@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "app": "cell-atlas",
+  "title": "Cell Atlas",
+  "description": "Explore single-cell RNA-seq embeddings, cluster QC, and marker genes from local 10x MatrixMarket bundles or cell tables.",
+  "defaultOperation": "explore",
+  "operations": {
+    "explore": {
+      "title": "Explore single-cell dataset",
+      "description": "Load a 10x MatrixMarket bundle (matrix.mtx.gz + barcodes/features/embeddings TSVs) or combined TSV/CSV table, identify cluster markers, and export cluster CSV, marker CSV, PNG plot, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:singlecell",
+          "formats": ["mtx", "tsv", "csv", "txt", "gz"],
+          "description": "10x MatrixMarket bundle (matrix.mtx.gz, barcodes.tsv, features.tsv, embeddings.tsv) or combined TSV/CSV cell table.",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "parameters": {
+        "colorBy": {
+          "type": "string",
+          "enum": ["cluster", "gene"],
+          "default": "cluster",
+          "description": "Color embedding cells by cluster label or by selected marker gene expression."
+        },
+        "selectedGene": {
+          "type": "string",
+          "default": "",
+          "description": "Optional gene symbol to highlight (blank picks top marker)."
+        }
+      },
+      "artifacts": {
+        "clustersCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "markersCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

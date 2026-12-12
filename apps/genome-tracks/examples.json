@@ -27,5 +27,34 @@
         "bytes": 947
       }
     ]
+  },
+  {
+    "id": "synthetic-indexed-chr1",
+    "label": "Synthetic indexed tracks (BigWig ChIP signal + Tabix VCF)",
+    "description": "Synthetic 5 kb chr1 locus combining a binary UCSC BigWig signal track (.bw) and a BGZF Tabix-indexed VCF (.vcf.gz + .tbi) queried via local File.slice() random access.",
+    "expectedResult": "Renders synchronized BigWig signal and 5 Tabix VCF variants across chr1:1-5000 with random-access zoom/pan and region BED/PNG/JSON export.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-chip.bw",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-chip.bw",
+        "sha256": "2acd4c4f7bca4561f8c6545fbc24df0537d310ba571113b05811c12b2660aec1",
+        "bytes": 556
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-variants.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz",
+        "sha256": "c28dd950c2a6a59090021a39433846cd0e31c0754ed48deb9dbdb3021c5f9dc6",
+        "bytes": 269
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-variants.vcf.gz.tbi",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz.tbi",
+        "sha256": "420eef131943bac4d1ba1873f07e061c996cea741bfe1cf92034c834491fa439",
+        "bytes": 94
+      }
+    ]
   }
 ]

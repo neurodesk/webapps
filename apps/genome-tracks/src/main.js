@@ -87,8 +87,16 @@ const runner = createGenomicsRunController({
 function regionFeatures(result, region) {
   const out = [];
   for (const track of result.tracks) {
-    const items = track.format === "gff" ? track.features : track.format === "bed" ? track.intervals : [];
-    for (const iv of items) {
+    const items = track.format === "gff"
+      ? track.features
+      : track.format === "bed"
+        ? track.intervals
+        : track.format === "vcf"
+          ? track.variants
+          : track.format === "bam"
+            ? track.reads
+            : [];
+    for (const iv of items || []) {
       if (iv.chrom === region.chrom && iv.end > region.start && iv.start < region.end) {
         out.push({ ...iv, track: track.name, format: track.format });
       }
@@ -236,7 +244,12 @@ function adjustRegion(factor, shiftFraction = 0) {
   const nextSpan = Math.max(20, Math.min(maxEnd, Math.round(curSpan * factor)));
   const start = Math.max(0, Math.min(maxEnd - nextSpan, Math.round(mid - nextSpan / 2)));
   activeRegion = { chrom: activeRegion.chrom, start, end: Math.min(maxEnd, start + nextSpan) };
-  $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+  const nextRegionStr = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+  $("regionInput").value = nextRegionStr;
+  if (currentRun.result.hasIndexedTracks) {
+    void runAnalysis(undefined, { region: nextRegionStr }).catch(() => {});
+    return;
+  }
   renderActiveView();
 
   // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window,

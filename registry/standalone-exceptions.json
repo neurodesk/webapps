@@ -68,5 +68,10 @@
   "tree-view": "interactive Newick phylogenetic tree viewer with midpoint/outgroup rerooting and clade metadata coloring; shared tree primitives live in @neurodesk/genomics-core",
   "interval-tools": "interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace with visual coverage summaries; shared interval algebra lives in @neurodesk/genomics-core",
   "primer-check": "interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamic primitives live in @neurodesk/genomics-core",
-  "seq-align": "interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity explorer; shared MSA primitives live in @neurodesk/genomics-core"
+  "seq-align": "interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity explorer; shared MSA primitives live in @neurodesk/genomics-core",
+  "coverage-qc": "interactive BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC workspace; shared binary BAM/BAI primitives live in @neurodesk/genomics-core",
+  "cell-atlas": "interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in @neurodesk/genomics-core",
+  "variant-effects": "interactive VEP (CSQ) and SnpEff (ANN) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in @neurodesk/genomics-core",
+  "block-map": "interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in @neurodesk/genomics-core",
+  "spatial-map": "interactive 2D spatial transcriptomics tissue expression map and Moran I autocorrelation explorer; shared spatial primitives live in @neurodesk/genomics-core"
 }
