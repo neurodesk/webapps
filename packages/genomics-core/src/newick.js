@@ -510,11 +510,18 @@ function splitMetaRow(line, sep) {
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i += 1;
+      if (inQuotes) {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else if (cur.trim().length === 0) {
+        cur = '';
+        inQuotes = true;
       } else {
-        inQuotes = !inQuotes;
+        cur += ch;
       }
     } else if (ch === sep && !inQuotes) {
       out.push(cur.trim());

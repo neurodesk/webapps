@@ -68,6 +68,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFileA = null;
 let currentFileB = null;
 let trackBFromExample = false;
+const exampleTrackBFiles = new WeakSet();
 let currentRun = null;
 let activeView = "chroms";
 
@@ -207,7 +208,8 @@ function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = f
   runner.supersedeActive();
   currentFileA = fileA ?? null;
   currentFileB = fileB ?? null;
-  trackBFromExample = Boolean(fromExample && currentFileB);
+  if (fromExample && currentFileB) exampleTrackBFiles.add(currentFileB);
+  trackBFromExample = Boolean(currentFileB && (fromExample || exampleTrackBFiles.has(currentFileB)));
   currentRun = null;
   results.render();
   $("outputSection").open = false;

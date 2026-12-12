@@ -136,7 +136,7 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun && activeRegion);
-  const hasReadyExports = Boolean(currentRun?.files?.plot?.file && activeRegion);
+  const hasReadyExports = Boolean(currentRun?.files?.regionBed?.file && activeRegion);
   emptyEl.hidden = hasRun;
   setNavDisabled(!hasReadyExports);
 
@@ -220,15 +220,16 @@ function buildRegionExportArtifacts(result, region, inputName, plotFile) {
     },
   });
   const summaryFile = new File([JSON.stringify(provenance, null, 2)], "genome_tracks_summary.json", { type: "application/json" });
-  return { feats, bedFile, summaryFile, provenance, files: {
+  const files = {
     regionBed: { description: "Region features (BED)", viewable: true, view: "report", file: bedFile },
-    plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile },
+    ...(plotFile ? { plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile } } : {}),
     summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
-  } };
+  };
+  return { feats, bedFile, summaryFile, provenance, files };
 }
 
 function adjustRegion(factor, shiftFraction = 0) {
-  if (!currentRun?.files?.plot?.file || !activeRegion) return;
+  if (!currentRun?.files?.regionBed?.file || !activeRegion) return;
   const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
   const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
   const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;
@@ -239,11 +240,11 @@ function adjustRegion(factor, shiftFraction = 0) {
   renderActiveView();
 
   // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window,
-  // even when the user zooms/pans while viewing the Features report tab.
+  // withholding the stale PNG until the fresh image finishes encoding (even on the Features tab).
   const myVersion = ++exportVersion;
   const runRef = currentRun;
   const regSnap = { ...activeRegion };
-  const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, runRef.files.plot.file);
+  const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, null);
   runRef.files = updated.files;
   results.render(runRef.files);
   let exportCanvas = $("canvas");
@@ -261,9 +262,16 @@ function adjustRegion(factor, shiftFraction = 0) {
   void canvasToPngBlob(exportCanvas).then((blob) => {
     if (myVersion !== exportVersion || currentRun !== runRef) return;
     const plotFile = new File([blob], `${regSnap.chrom}_tracks.png`, { type: "image/png" });
-    runRef.files.plot = { ...runRef.files.plot, file: plotFile };
+    runRef.files = {
+      regionBed: runRef.files.regionBed,
+      plot: { description: "Tracks image (PNG)", viewable: true, view: "tracks", file: plotFile },
+      summary: runRef.files.summary,
+    };
     results.render(runRef.files);
-  }).catch(() => {});
+  }).catch((error) => {
+    if (myVersion !== exportVersion || currentRun !== runRef) return;
+    status(`Could not update tracks PNG: ${error?.message || String(error)}`, true, "technical");
+  });
 }
 
 $("zoomInBtn").addEventListener("click", () => adjustRegion(0.5, 0));

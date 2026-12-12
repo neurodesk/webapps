@@ -16,11 +16,18 @@ function splitRow(line, delimiter) {
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i += 1;
+      if (inQuotes) {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else if (cur.trim().length === 0) {
+        cur = '';
+        inQuotes = true;
       } else {
-        inQuotes = !inQuotes;
+        cur += ch;
       }
     } else if (ch === delimiter && !inQuotes) {
       out.push(cur.trim());
@@ -45,17 +52,25 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   }
   const delimiter = detectDelimiter(lines[0]);
   let headers = splitRow(lines[0], delimiter);
-  const firstDataCols = splitRow(lines[1], delimiter);
   const warnings = [];
   // R's default write.table(..., row.names=TRUE) omits the header for the row-name column.
-  // Require a non-empty final token on the first data row so trailing delimiters are not misclassified.
-  if (
-    firstDataCols.length === headers.length + 1
-    && headers.length >= 2
-    && firstDataCols[firstDataCols.length - 1] !== ''
-  ) {
-    headers = ['gene', ...headers];
-    warnings.push('Detected R-style header without row-name column; shifted sample headers by 1.');
+  // Inspect up to the first 20 data rows so a missing final value in row 1 does not hide an
+  // R-style shifted header, while consistent trailing delimiters (all empty last cells) do not trigger it.
+  if (headers.length >= 2) {
+    const probeLimit = Math.min(lines.length, 21);
+    let extraColRows = 0;
+    let nonEmptyLastColRows = 0;
+    for (let r = 1; r < probeLimit; r++) {
+      const cols = splitRow(lines[r], delimiter);
+      if (cols.length === headers.length + 1) {
+        extraColRows += 1;
+        if (cols[cols.length - 1] !== '') nonEmptyLastColRows += 1;
+      }
+    }
+    if (extraColRows > 0 && nonEmptyLastColRows > 0) {
+      headers = ['gene', ...headers];
+      warnings.push('Detected R-style header without row-name column; shifted sample headers by 1.');
+    }
   }
   if (headers.length < 3) {
     throw new Error('Expression matrix must have a gene ID column and at least 2 sample columns.');

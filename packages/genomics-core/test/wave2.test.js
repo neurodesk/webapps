@@ -394,10 +394,13 @@ test('Wave 2 Round 2 regressions: exact large Jaccard, strict genome bounds + co
   assert.equal(jac.intersections.length, 5000);
   assert.equal(jacCapped, 5000);
 
-  // 2. Strict parseGenomeBounds rejects BED lines & complementIntervals clamps to supplied bounds
+  // 2. Strict parseGenomeBounds rejects BED lines, numeric BED5 when allowFai=false, and duplicate contigs;
+  // complementIntervals clamps to supplied bounds
   assert.deepEqual(parseGenomeBounds('chr1\t100\t200\tpeak1\n'), {});
+  assert.deepEqual(parseGenomeBounds('chr1\t500\nchr1\t600\n'), {});
+  assert.deepEqual(parseGenomeBounds('chr1\t500\t6\t60\t61\n', { allowFai: false }), {});
   assert.deepEqual(parseGenomeBounds('chr1\t500\nchr2\t300\n'), { chr1: 500, chr2: 300 });
-  assert.deepEqual(parseGenomeBounds('chr1\t500\t6\t60\t61\n'), { chr1: 500 });
+  assert.deepEqual(parseGenomeBounds('chr1\t500\t6\t60\t61\n', { allowFai: true }), { chr1: 500 });
   const clamped = complementIntervals([{ chrom: 'chr1', start: 100, end: 200 }], { chromBounds: { chr1: 50 } });
   assert.deepEqual(clamped.map((c) => [c.start, c.end]), [[0, 50]]);
 
@@ -440,6 +443,18 @@ test('Wave 2 Round 2 regressions: exact large Jaccard, strict genome bounds + co
   const parsedTrailing = parseExpressionMatrix(trailingTabTsv);
   assert.deepEqual(parsedTrailing.sampleNames, ['S1', 'S2']);
   assert.deepEqual(parsedTrailing.genes, ['G1', 'G2']);
+
+  // R-style shifted header where row 1 has a missing final value must still detect R-shift and skip row 1
+  const rMissingFirst = 'S1\tS2\tS3\nG1\t10\t20\t\nG2\t30\t40\t50\nG3\t60\t70\t80\n';
+  const parsedRMissing = parseExpressionMatrix(rMissingFirst);
+  assert.deepEqual(parsedRMissing.sampleNames, ['S1', 'S2', 'S3']);
+  assert.deepEqual(parsedRMissing.genes, ['G2', 'G3']);
+  assert.equal(parsedRMissing.skippedRows, 1);
+
+  // Stray quote inside unquoted gene ID must not swallow the rest of the TSV row
+  const strayQuoteTsv = 'gene\tS1\tS2\nG1"x\t10\t20\nG2\t30\t40\n';
+  const parsedStray = parseExpressionMatrix(strayQuoteTsv);
+  assert.deepEqual(parsedStray.genes, ['G1"x', 'G2']);
 
   // 6. Capped in-silico PCR retains best (0-mismatch) amplicon even when it occurs after many 1-mismatch hits
   const fwd = 'GCTAGCATGCTAGCATGCAT';

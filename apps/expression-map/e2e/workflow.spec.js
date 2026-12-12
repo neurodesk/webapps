@@ -44,4 +44,13 @@ test("dropping a .tsv count matrix on the page routes to the primary dataset inp
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("#fileInfo")).toContainText("synthetic-counts.tsv");
   await expect(page.locator("#metaInfo")).toContainText("synthetic-samples.tsv");
+
+  // Dropping a second user matrix after Undo must still clear the restored example metadata
+  await page.evaluate((text) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], "counts2.tsv", { type: "text/tab-separated-values" }));
+    window.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, matrix);
+  await expect(page.locator("#fileInfo")).toContainText("counts2.tsv");
+  await expect(page.locator("#metaInfo")).toBeHidden();
 });

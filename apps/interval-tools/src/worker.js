@@ -56,9 +56,11 @@ self.onmessage = async (event) => {
         warnings.push(`${fileB.name} contains 0 valid intervals.`);
       }
     } else if (op === 'complement' && fileB) {
-      if (/\.(?:genome|fai|sizes|txt)$/i.test(fileB.name || '')) {
+      const name = fileB.name || '';
+      if (/\.(?:genome|fai|sizes|txt)(?:\.gz)?$/i.test(name)) {
         const bText = await readBoundedText(fileB);
-        const parsedBounds = parseGenomeBounds(bText);
+        const allowFai = /\.fai(?:\.gz)?$/i.test(name);
+        const parsedBounds = parseGenomeBounds(bText, { allowFai });
         if (Object.keys(parsedBounds).length > 0) {
           genomeBounds = parsedBounds;
         } else {
@@ -85,7 +87,7 @@ self.onmessage = async (event) => {
       intervals = complementIntervals(parsedA.intervals, { chromBounds: genomeBounds || parsedA.chromBounds });
     } else if (op === 'subtract') {
       intervals = subtractIntervals(parsedA.intervals, parsedB.intervals, { strandSpecific });
-      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific });
+      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific, maxOutput: 0 });
     } else if (op === 'jaccard') {
       jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, {
         strandSpecific,

@@ -663,9 +663,9 @@ export function computeJaccard(trackA, trackB, {
 
 /**
  * Parse a strict 2-column `.genome`/`.sizes` or 5-column `.fai` chromosome sizes file into `{ chrom: size }`.
- * Returns `{}` if the file is empty or contains non-conforming rows (such as 3+ column BED/GFF intervals).
+ * Returns `{}` if the file is empty, has duplicate contigs, or contains non-conforming rows.
  */
-export function parseGenomeBounds(text) {
+export function parseGenomeBounds(text, { allowFai = true } = {}) {
   const bounds = Object.create(null);
   const lines = String(text ?? '').split(/\r?\n/);
   let count = 0;
@@ -676,14 +676,14 @@ export function parseGenomeBounds(text) {
     if (cols.length === 2) {
       const chrom = cols[0].trim();
       const lenStr = cols[1].trim();
-      if (!chrom || !/^\d+$/.test(lenStr)) return {};
+      if (!chrom || !/^\d+$/.test(lenStr) || Object.hasOwn(bounds, chrom)) return {};
       const len = Number.parseInt(lenStr, 10);
       if (!Number.isSafeInteger(len) || len <= 0) return {};
       bounds[chrom] = len;
       count += 1;
-    } else if (cols.length === 5) {
+    } else if (allowFai && cols.length === 5) {
       const chrom = cols[0].trim();
-      if (!chrom || !cols.slice(1).every((c) => /^\d+$/.test(c.trim()))) return {};
+      if (!chrom || Object.hasOwn(bounds, chrom) || !cols.slice(1).every((c) => /^\d+$/.test(c.trim()))) return {};
       const len = Number.parseInt(cols[1], 10);
       const offset = Number.parseInt(cols[2], 10);
       const lineBases = Number.parseInt(cols[3], 10);

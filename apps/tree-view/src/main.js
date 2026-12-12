@@ -68,6 +68,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentMetaFile = null;
 let metaFromExample = false;
+const exampleMetaFiles = new WeakSet();
 let currentRun = null;
 let activeView = "rectangular";
 
@@ -196,7 +197,8 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   runner.supersedeActive();
   currentFile = file ?? null;
   currentMetaFile = metaFile ?? null;
-  metaFromExample = Boolean(fromExample && currentMetaFile);
+  if (fromExample && currentMetaFile) exampleMetaFiles.add(currentMetaFile);
+  metaFromExample = Boolean(currentMetaFile && (fromExample || exampleMetaFiles.has(currentMetaFile)));
   currentRun = null;
   results.render();
   $("outputSection").open = false;
