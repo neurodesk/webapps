@@ -942,6 +942,54 @@
       "countries": []
     },
     {
+      "id": "ceph-3d",
+      "path": "ceph-3d",
+      "title": "Ceph 3D",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-ios-fuse",
+      "path": "cbct-ios-fuse",
+      "title": "CBCT-IOS Fuse",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "periapical-cbct",
+      "path": "periapical-cbct",
+      "title": "Periapical CBCT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "root-resorption",
+      "path": "root-resorption",
+      "title": "Root Resorption",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "smile-design",
+      "path": "smile-design",
+      "title": "Smile Design",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-qa",
+      "path": "cbct-qa",
+      "title": "CBCT QA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
       "id": "fastq-qc",
       "path": "fastq-qc",
       "title": "FASTQ QC",

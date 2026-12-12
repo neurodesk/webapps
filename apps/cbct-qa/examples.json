@@ -1,0 +1,18 @@
+[
+  {
+    "id": "synthetic-sedentexct-qa-phantom",
+    "label": "Synthetic SEDENTEXCT-Style CBCT QA Phantom (MTF / CNR / 20 mm Beads)",
+    "description": "Synthetic 3D CBCT QA volume with 5° slanted PTFE edge (σ = 0.65 mm), PTFE/PMMA/LDPE/Air inserts, water uniformity slab, and 20.0 mm orthogonal fiducial beads. Software-generated demo data.",
+    "expectedResult": "Loads the SEDENTEXCT-style CBCT QA phantom and ROI protocol, computes presampled slanted-edge MTF50 (~0.29 lp/mm) and MTF10 (~0.52 lp/mm), insert CNR and HU linearity R² > 0.995, water cupping/noise SD, and 20.0 mm 3D bead spacing accuracy, exporting MTF plot PNG, JSON report, and CSV metrics.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "phantom",
+        "name": "synthetic-cbct-qa.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-cbct-qa.nii.gz",
+        "bytes": 204818,
+        "sha256": "b5f4fbf850320c7ee7179bbd2ff005ce0bd9179acd0e87f6eb7e7c68df7d5e86"
+      }
+    ]
+  }
+]

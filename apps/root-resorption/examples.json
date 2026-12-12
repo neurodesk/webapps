@@ -1,0 +1,25 @@
+[
+  {
+    "id": "synthetic-earr-magnified-pair",
+    "label": "Synthetic Periapical T1→T2 Pair (+12% T2 Magnification)",
+    "description": "Serial periapical radiographs demonstrating Linge & Linge (1983) crown-ratio correction on Tooth 11 (-2.50 mm, Grade 3) and Tooth 21 (-1.20 mm, Grade 2). Software-generated demo data — not a patient scan.",
+    "expectedResult": "Loads paired T1 and +12% magnified T2 periapical radiographs with reference incisal/CEJ/apex landmarks, cancels projection magnification via crown ratio, reports -2.50 mm (Grade 3) on tooth 11 and -1.20 mm (Grade 2) on tooth 21, and exports comparison PNG, JSON report, and CSV table.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "synthetic-periapical-t1.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t1.png",
+        "bytes": 164500,
+        "sha256": "5f580b04d7f173522a489bda696e5c3024d70ae9cac2c90156676d0cfd963d5e"
+      },
+      {
+        "role": "followup",
+        "name": "synthetic-periapical-t2.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t2.png",
+        "bytes": 164650,
+        "sha256": "0889dfb0de01788ebf2134fb2276dc44262f50232541780eafa6c949ac4fc147"
+      }
+    ]
+  }
+]

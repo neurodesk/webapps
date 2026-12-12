@@ -1,0 +1,539 @@
+// CBCT QA: SEDENTEXCT-style dental CBCT physics quality control (MTF, CNR, uniformity, 3D geometry).
+import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
+import {
+  bindFileDrop,
+  bindInfoTooltips,
+  createConsole,
+  createExampleSelector,
+  createInfoDialog,
+  createResultList,
+  createViewerToolbar,
+  ProgressManager,
+} from '@neurodesk/webapp-components/ui';
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { imageFiles, registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
+import {
+  assertNiftiFileSize,
+  assertTotalInputSize,
+  computeSliceTransform,
+  decodeNiftiVolume,
+  encodeRgbaToPng,
+  extractOrthoSlice,
+  sha256Hex,
+  sliceToRgba,
+  voxelToWorld,
+} from '@neurodesk/dental-core';
+import {
+  APP,
+  DEFAULTS,
+  isVerifiedCbctQaPhantom,
+  validateQaOptions,
+  VERIFIED_PHANTOM,
+} from './config.js';
+import { buildCbctQaCsv, buildCbctQaReportJson, validateQaProtocol } from './core/cbctQa.js';
+import { renderCbctQaReport } from './display.js';
+import examples from '../examples.json';
+
+const $ = (id) => document.getElementById(id);
+
+const workspace = mountImagingWorkspace({
+  controls: '#controls',
+  viewer: '#viewer',
+  status: '#status',
+  title: APP.title,
+  subtitle: 'MTF · CNR · Uniformity · 3D Geometry',
+  controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+});
+
+let viewMode = 'qa';
+const toolbar = createViewerToolbar({
+  views: [
+    { id: 'qa', label: 'Slice & MTF' },
+    { id: 'report', label: 'QA Report' },
+  ],
+  contrast: false,
+  window: false,
+  overlay: false,
+  colormap: false,
+  download: false,
+  screenshot: false,
+  onViewChange: (id) => {
+    viewMode = id;
+    updateViewMode();
+  },
+});
+$('viewer').prepend(toolbar);
+
+const log = createConsole({ id: 'technicalLog', resizable: true });
+$('viewer').append(log);
+const progress = new ProgressManager();
+bindInfoTooltips(document);
+
+const info = createInfoDialog();
+$('aboutBtn').onclick = () => info.open(`About ${APP.title}`, $('aboutContent'));
+$('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
+
+const results = createResultList({
+  element: $('resultList'),
+  onView: () => {
+    viewMode = 'report';
+    toolbar.setActive('report');
+    updateViewMode();
+  },
+  onDownload: (_stage, item) => downloadFile(item.file),
+});
+
+let volState = null;
+let activeProtocol = null;
+let protocolSource = 'none'; // 'none' | 'verified' | 'custom' | 'click'
+let lastRun = null;
+let activeWorker = null;
+let activeWorkerCancel = null;
+let runSeq = 0;
+let lastSliceTransform = null;
+let lastSliceInfo = null;
+
+function status(message, error = false) {
+  $('statusText').textContent = message;
+  $('statusText').classList.toggle('error', error);
+  log.log(message, error ? 'error' : 'info');
+}
+
+function updateProtocolReadout() {
+  $('protocolReadout').textContent = activeProtocol
+    ? `Active protocol: ${activeProtocol.name || 'Custom QA ROI'}`
+    : 'Custom volume: click a uniform slice to set uniformity ROI or supply protocolJson.';
+}
+
+function updateRunButton() {
+  $('runBtn').disabled = !volState || Boolean(activeWorker);
+}
+
+function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
+  ctx.save();
+  ctx.strokeStyle = colors.border;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, w, h);
+
+  ctx.fillStyle = colors.fg;
+  ctx.font = '12px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Presampled MTF (Samei 1998)', x0 + 10, y0 + 18);
+
+  const padL = 40;
+  const padR = 14;
+  const padT = 30;
+  const padB = 30;
+  const pw = Math.max(40, w - padL - padR);
+  const ph = Math.max(40, h - padT - padB);
+  const gx = x0 + padL;
+  const gy = y0 + padT;
+
+  // Grid & MTF50/MTF10 guides
+  ctx.strokeStyle = colors.border;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(gx, gy + ph);
+  ctx.lineTo(gx + pw, gy + ph);
+  ctx.stroke();
+
+  if (!mtf || !mtf.curve?.length) {
+    ctx.fillStyle = colors.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText('Run QA on a phantom with an MTF edge ROI.', x0 + w / 2, y0 + h / 2);
+    ctx.restore();
+    return;
+  }
+
+  const fMax = mtf.curve[mtf.curve.length - 1].freqLpMm || 1.5;
+  const toX = (f) => gx + (f / fMax) * pw;
+  const toY = (m) => gy + (1 - m) * ph;
+
+  // 50% and 10% dashed reference lines
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = colors.muted;
+  for (const lvl of [0.5, 0.1]) {
+    ctx.beginPath();
+    ctx.moveTo(gx, toY(lvl));
+    ctx.lineTo(gx + pw, toY(lvl));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // MTF curve
+  ctx.strokeStyle = colors.accent;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let i = 0; i < mtf.curve.length; i++) {
+    const px = toX(mtf.curve[i].freqLpMm);
+    const py = toY(mtf.curve[i].mtf);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Labels
+  ctx.fillStyle = colors.fg;
+  ctx.font = '11px Inter, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('1.0', gx - 5, toY(1) + 4);
+  ctx.fillText('0.5', gx - 5, toY(0.5) + 4);
+  ctx.fillText('0.1', gx - 5, toY(0.1) + 4);
+  ctx.fillText('0.0', gx - 5, toY(0) + 4);
+
+  ctx.textAlign = 'center';
+  ctx.fillText('Spatial frequency (lp/mm)', gx + pw / 2, y0 + h - 8);
+  ctx.textAlign = 'right';
+  ctx.fillText(`MTF50: ${mtf.mtf50LpMm ?? '—'} · MTF10: ${mtf.mtf10LpMm ?? '—'} lp/mm`, x0 + w - 10, y0 + 18);
+  ctx.restore();
+}
+
+function renderQaCanvas() {
+  const canvas = $('canvas');
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(400, Math.round(rect.width || canvas.width || 760));
+  const h = Math.max(260, Math.round(rect.height || canvas.height || 520));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const colors = {
+    bg: cs.getPropertyValue('--nd-color-viewer-bg').trim() || '#11161d',
+    fg: cs.getPropertyValue('--nd-color-text').trim() || '#e5e7eb',
+    muted: cs.getPropertyValue('--nd-color-text-muted').trim() || '#9ca3af',
+    border: cs.getPropertyValue('--nd-color-border').trim() || '#334155',
+    accent: cs.getPropertyValue('--nd-color-primary').trim() || '#16a34a',
+  };
+
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  if (!volState) {
+    ctx.fillStyle = colors.fg;
+    ctx.font = '14px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Load a 3D CBCT QA phantom volume or select the SEDENTEXCT-style example.', w / 2, h / 2);
+    return;
+  }
+
+  const leftW = Math.floor(w * 0.52);
+  const idx = Number($('sliceIndex').value) || 0;
+  const slice = extractOrthoSlice(volState.vol, 'axial', idx);
+  const rgba = sliceToRgba(slice.data, slice.width, slice.height, {
+    windowWidth: 2400,
+    windowCenter: 100,
+  });
+
+  const off = document.createElement('canvas');
+  off.width = slice.width;
+  off.height = slice.height;
+  off.getContext('2d').putImageData(new ImageData(rgba, slice.width, slice.height), 0, 0);
+
+  const tr = computeSliceTransform(leftW, h, slice.width, slice.height, {
+    spacingX: slice.spacingX,
+    spacingY: slice.spacingY,
+    pad: 24,
+  });
+  lastSliceTransform = tr;
+  lastSliceInfo = { idx, slice };
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(off, tr.ox, tr.oy, tr.drawW, tr.drawH);
+
+  const zWorld = voxelToWorld(volState.vol.affine, 0, 0, idx)[2];
+  ctx.fillStyle = colors.fg;
+  ctx.font = '12px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
+
+  // Right panel: MTF curve plot
+  drawMtfCurvePlot(ctx, lastRun?.result?.mtf || null, leftW + 8, 12, w - leftW - 20, h - 24, colors);
+}
+
+function updateViewMode() {
+  $('canvas').hidden = viewMode !== 'qa';
+  $('reportView').hidden = viewMode !== 'report';
+  if (viewMode === 'qa') renderQaCanvas();
+  if (viewMode === 'report' && lastRun) renderCbctQaReport($('reportView'), lastRun.result);
+}
+
+$('canvas').addEventListener('click', (e) => {
+  if (!volState || (protocolSource !== 'none' && protocolSource !== 'click') || !lastSliceTransform || !lastSliceInfo) return;
+  const rect = $('canvas').getBoundingClientRect();
+  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
+  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
+  const [col, row] = lastSliceTransform.toSlice(cx, cy);
+  const { idx, slice } = lastSliceInfo;
+  if (col < 0 || col > slice.width - 1 || row < 0 || row > slice.height - 1) return;
+  const pt = voxelToWorld(volState.vol.affine, col, slice.height - 1 - row, idx);
+  const wx = Number(pt[0].toFixed(2));
+  const wy = Number(pt[1].toFixed(2));
+  const wz = Number(pt[2].toFixed(2));
+  activeProtocol = {
+    name: `Single-slice Uniformity ROI (${wx}, ${wy}, ${wz} mm)`,
+    uniformityRoi: { centerXy: [wx, wy], z: wz, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
+  };
+  protocolSource = 'click';
+  updateProtocolReadout();
+  status(`Set uniformity ROI center at (${wx}, ${wy}, ${wz}) mm.`);
+});
+
+async function loadPhantomFiles(files, signal = null) {
+  const list = Array.from(files || []);
+  if (!list.length) return;
+  const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
+  let bytes;
+  let name;
+  if (isNifti) {
+    assertNiftiFileSize(list[0]);
+    bytes = new Uint8Array(await list[0].arrayBuffer());
+    name = list[0].name;
+  } else {
+    status('Converting DICOM series via dcm2niix...');
+    const out = await readImageFiles(list, { signal });
+    const nii = out[0];
+    if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
+    bytes = new Uint8Array(await nii.arrayBuffer());
+    name = nii.name;
+  }
+
+  const sha256 = await sha256Hex(bytes);
+  const vol = await decodeNiftiVolume(bytes, { signal });
+  runSeq += 1;
+  activeWorkerCancel?.();
+  volState = { vol, meta: { name, sha256, size: bytes.byteLength } };
+  $('emptyState').hidden = true;
+  lastRun = null;
+  results.render({});
+
+  if (isVerifiedCbctQaPhantom(volState.meta)) {
+    activeProtocol = structuredClone(VERIFIED_PHANTOM.protocol);
+    protocolSource = 'verified';
+    log.log('Verified synthetic SEDENTEXCT-style CBCT QA phantom detected (SHA-256 match); loaded full QA ROI protocol.');
+  } else {
+    activeProtocol = null;
+    protocolSource = 'none';
+  }
+
+  const slider = $('sliceIndex');
+  slider.max = String(Math.max(0, vol.dims[2] - 1));
+  slider.value = String(Math.floor(vol.dims[2] / 2));
+
+  updateProtocolReadout();
+  updateRunButton();
+  renderQaCanvas();
+  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).`);
+}
+
+function readOptionsFromUi() {
+  return validateQaOptions({
+    binWidthMm: Number($('binWidthMm').value),
+    beadThresholdHu: Number($('beadThresholdHu').value),
+  });
+}
+
+function runWorkerQa(vol, protocol, options, signal = null) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error('Operation cancelled');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
+    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    activeWorker = worker;
+    updateRunButton();
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onCancel);
+      if (activeWorker === worker) {
+        activeWorker = null;
+        activeWorkerCancel = null;
+      }
+      worker.terminate();
+      updateRunButton();
+    };
+
+    const onCancel = () => {
+      cleanup();
+      const err = new Error('Operation cancelled');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    activeWorkerCancel = onCancel;
+    signal?.addEventListener('abort', onCancel, { once: true });
+    progress.begin('Running CBCT physics QA suite...');
+
+    worker.onmessage = (e) => {
+      const msg = e.data || {};
+      if (msg.type === 'progress') {
+        progress.setProgress(msg.pct, msg.message);
+      } else if (msg.type === 'done') {
+        cleanup();
+        resolve(msg.result);
+      } else if (msg.type === 'error') {
+        cleanup();
+        reject(new Error(msg.message || 'CBCT QA failed'));
+      }
+    };
+    worker.onerror = (err) => {
+      cleanup();
+      reject(new Error(err.message || 'Worker error during CBCT QA'));
+    };
+
+    worker.postMessage({ vol, protocol, options });
+  });
+}
+
+async function runQa(overrideOptions = null, signal = null) {
+  if (!volState) throw new Error('Load a 3D CBCT QA phantom volume first.');
+  const opts = overrideOptions ? validateQaOptions(overrideOptions) : readOptionsFromUi();
+  const snapRunSeq = ++runSeq;
+  const snapVol = { vol: volState.vol, meta: { ...volState.meta } };
+  const snapProtocol = activeProtocol ? structuredClone(activeProtocol) : null;
+
+  try {
+    const result = await runWorkerQa(snapVol.vol, snapProtocol, opts, signal);
+    if (snapRunSeq !== runSeq || signal?.aborted) {
+      progress.reset('QA superseded');
+      return null;
+    }
+    lastRun = { result };
+
+    renderQaCanvas();
+    const ctx = $('canvas').getContext('2d');
+    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
+    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
+
+    const jsonText = buildCbctQaReportJson(result, { phantom: snapVol.meta });
+    const csvText = buildCbctQaCsv(result);
+
+    const files = {
+      snapshot: {
+        description: 'QA Slice & Presampled MTF Plot (PNG)',
+        file: new File([pngBytes], 'cbct-qa-mtf-snapshot.png', { type: 'image/png' }),
+      },
+      provenance: {
+        description: 'CBCT Physics QA Report (JSON)',
+        file: new File([jsonText], 'cbct-qa-report.json', { type: 'application/json' }),
+      },
+      metrics: {
+        description: 'CBCT Physics QA Metrics (CSV)',
+        file: new File([csvText], 'cbct-qa-metrics.csv', { type: 'text/csv' }),
+      },
+    };
+
+    results.render(files);
+    $('outputSection').open = true;
+    renderCbctQaReport($('reportView'), result);
+    const msg = result.mtf?.mtf50LpMm
+      ? `QA complete · MTF50 ${result.mtf.mtf50LpMm} lp/mm · R² ${result.contrast?.linearity?.rSquared ?? '—'} · Max geom err ${result.geometry?.maxAbsErrorMm ?? '—'} mm`
+      : result.uniformity
+        ? `Uniformity QA complete · Noise SD ${result.uniformity.noiseSdHu} HU`
+        : 'QA complete · No phantom ROI protocol supplied';
+    progress.end(msg);
+    status(msg);
+    return {
+      result,
+      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
+      provenance: JSON.parse(jsonText),
+    };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      progress.reset('QA cancelled');
+      status('QA cancelled');
+      return null;
+    }
+    progress.reset('QA failed');
+    status(err instanceof Error ? err.message : String(err), true);
+    throw err;
+  }
+}
+
+$('phantomInput').addEventListener('change', async (e) => {
+  try {
+    await loadPhantomFiles(e.target.files);
+  } catch (err) {
+    status(err instanceof Error ? err.message : String(err), true);
+  }
+});
+
+$('sliceIndex').addEventListener('input', () => renderQaCanvas());
+
+$('runBtn').addEventListener('click', () => {
+  runQa().catch(() => {});
+});
+
+bindFileDrop($('phantomField'), (files) => loadPhantomFiles(files).catch((err) => status(err.message, true)));
+
+const exampleSelector = createExampleSelector({
+  examples,
+  onStatus: status,
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    progress.begin(`Downloading ${example.label}...`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      if (!files.length) throw new Error('Example bundle missing phantom file.');
+      await loadPhantomFiles(files, signal);
+      assertCurrent();
+      progress.end(`Loaded ${example.label}`);
+      status(`Loaded ${example.label}`);
+    } catch (err) {
+      progress.reset();
+      if (signal?.aborted || err?.name === 'AbortError') {
+        status('Example download cancelled');
+        return;
+      }
+      throw err;
+    }
+  },
+});
+$('exampleSlot').append(exampleSelector);
+
+$('cancelButton').onclick = () => {
+  exampleSelector.cancel();
+  activeWorkerCancel?.();
+};
+
+updateProtocolReadout();
+updateRunButton();
+renderQaCanvas();
+
+registerAppAutomation({
+  app: APP.id,
+  convertDicom: (files, opts) => {
+    assertTotalInputSize(files);
+    return runDcm2niix(files, opts);
+  },
+  operations: {
+    analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+      await loadPhantomFiles(imageFiles(inputs, inputDetails, { image: 'phantom' }), signal);
+      if (parameters.protocolJson) {
+        activeProtocol = validateQaProtocol(JSON.parse(parameters.protocolJson));
+        protocolSource = 'custom';
+        updateProtocolReadout();
+      }
+      const opts = validateQaOptions({
+        binWidthMm: parameters.binWidthMm ?? DEFAULTS.binWidthMm,
+        beadThresholdHu: parameters.beadThresholdHu ?? DEFAULTS.beadThresholdHu,
+      });
+      $('binWidthMm').value = String(opts.binWidthMm);
+      $('beadThresholdHu').value = String(opts.beadThresholdHu);
+      const out = await runQa(opts, signal);
+      if (!out) return { artifacts: [], provenance: { cancelled: true } };
+      return { artifacts: out.artifacts, provenance: out.provenance };
+    },
+  },
+});
+
+window.addEventListener('pagehide', () => {
+  exampleSelector.destroy?.();
+  activeWorker?.terminate();
+});
+
+export default Object.freeze({ workspace, toolbar, log, info, results });

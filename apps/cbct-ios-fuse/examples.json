@@ -1,0 +1,25 @@
+[
+  {
+    "id": "synthetic-cbct-ios-arch",
+    "label": "Synthetic CBCT + Offset IOS Arch (5° / 2.5 mm)",
+    "description": "Paired synthetic lower-arch CBCT and rigidly offset optical IOS mesh for registration verification. Software-generated demo data — not a patient scan.",
+    "expectedResult": "Loads the paired CBCT arch volume and rigidly offset IOS STL mesh with 4 reference cusp fiducials, recovers the exact inverse rigid transform via Horn + trimmed ICP, overlays the fused IOS contour on CBCT MPR slices, and exports aligned STL, QA PNG, JSON report, and CSV metrics.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "cbct",
+        "name": "synthetic-fuse-cbct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-fuse-cbct.nii.gz",
+        "bytes": 3704,
+        "sha256": "125db77d72bbd5044c5aecbffad4bbbbfc62871a1e6416e5cce3317bf895843b"
+      },
+      {
+        "role": "ios",
+        "name": "synthetic-fuse-ios.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-fuse-ios.stl",
+        "bytes": 80484,
+        "sha256": "44df3442d6aa79fc159af16522a840cff348cc3e39712c3978e7e61625d7024b"
+      }
+    ]
+  }
+]

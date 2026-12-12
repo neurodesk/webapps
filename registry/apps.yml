@@ -3138,6 +3138,162 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: ceph-3d
+    path: ceph-3d
+    catalog: dental
+    title: Ceph 3D
+    description: 3D CBCT cephalometry, symmetry and occlusal cant analysis.
+    categories: [orthodontics]
+    keywords: [dental, cbct, 3d-cephalometry, asymmetry, orthodontics]
+    anatomy: [jaws, face]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    handoff: nifti
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cbct-ios-fuse
+    path: cbct-ios-fuse
+    catalog: dental
+    title: CBCT-IOS Fuse
+    description: 3D registration of optical intraoral scans onto dental CBCT.
+    categories: [registration]
+    keywords: [dental, cbct, intraoral-scan, stl, fusion, registration]
+    anatomy: [teeth, jaws]
+    modalities: [cbct, intraoral-scan]
+    inputs: [dicom, nifti, mesh]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: periapical-cbct
+    path: periapical-cbct
+    catalog: dental
+    title: Periapical CBCT
+    description: 3D periapical lesion volume, CBCTPAI scoring and healing.
+    categories: [lesion-mapping]
+    keywords: [dental, endodontics, cbct, periapical, cbctpai, lesion]
+    anatomy: [teeth, jaws]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    handoff: nifti
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: root-resorption
+    path: root-resorption
+    catalog: dental
+    title: Root Resorption
+    description: Serial periapical root shortening and Malmgren grading.
+    categories: [orthodontics]
+    keywords: [dental, orthodontics, root-resorption, periapical, malmgren]
+    anatomy: [teeth]
+    modalities: [intraoral-xray, panoramic]
+    inputs: [dicom, png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: smile-design
+    path: smile-design
+    catalog: dental
+    title: Smile Design
+    description: Frontal dental esthetics, RED proportions and smile arc.
+    categories: [orthodontics]
+    keywords: [dental, esthetics, smile-design, red-proportion, orthodontics]
+    anatomy: [teeth, face]
+    modalities: [photography]
+    inputs: [png, jpeg]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cbct-qa
+    path: cbct-qa
+    catalog: dental
+    title: CBCT QA
+    description: Dental CBCT phantom MTF, CNR, uniformity and geometry QA.
+    categories: [quality-control]
+    keywords: [dental, cbct, qa, mtf, cnr, uniformity, sedentexct]
+    anatomy: [jaws]
+    modalities: [cbct]
+    inputs: [dicom, nifti]
+    handoff: nifti
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: fastq-qc
     path: fastq-qc
     catalog: genomics

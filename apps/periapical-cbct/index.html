@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Periapical CBCT — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="t1Field">
+            <input id="t1Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose baseline T1 endodontic CBCT files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Baseline CBCT (T1)</span>
+          </label>
+          <label class="nd-file" id="t2Field">
+            <input id="t2Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose optional follow-up T2 endodontic CBCT files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Follow-up CBCT (T2, optional)</span>
+          </label>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Lesion Segmentation</summary>
+        <div class="nd-section-content">
+          <p id="seedReadout" class="nd-hint">Click inside the radiolucent lesion on MPR to place seed.</p>
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Segment &amp; Score CBCTPAI</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="settingsSection">
+        <summary class="nd-section-title">Parameters &amp; MPR</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="lowerHu">Lower Bound (HU)</label>
+            <input id="lowerHu" type="number" min="-1000" max="-100" step="25" value="-850" />
+          </div>
+          <div class="nd-field">
+            <label for="upperHu">Upper Bound (HU)</label>
+            <input id="upperHu" type="number" min="-500" max="500" step="25" value="200" />
+          </div>
+          <div class="nd-field">
+            <label for="maxRadiusMm">Leak-Guard Radius (mm)</label>
+            <input id="maxRadiusMm" type="number" min="4" max="40" step="1" value="16" />
+          </div>
+          <label class="nd-checkbox">
+            <input id="detachCanal" type="checkbox" checked />
+            <span>Detach narrow root-canal neck</span>
+          </label>
+          <div class="nd-field">
+            <label for="slicePlane">MPR Plane</label>
+            <select id="slicePlane">
+              <option value="coronal" selected>Coronal (Y)</option>
+              <option value="sagittal">Sagittal (X)</option>
+              <option value="axial">Axial (Z)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="sliceIndex">Slice Index</label>
+            <input id="sliceIndex" type="range" min="0" max="1" step="1" value="0" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="Endodontic CBCT multi-planar lesion segmentation viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a baseline endodontic CBCT volume, or choose the healing example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="Periapical CBCTPAI report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Periapical CBCT segments 3D radiolucent endodontic lesions from high-resolution CBCT volumes, computes exact 3D lesion volume and maximum linear diameter, assigns the Estrela et al. (2008) CBCT Periapical Index (CBCTPAI 0–5 with cortical expansion/destruction screening), and quantifies serial T1-to-T2 healing reduction.</p>
+      <p>Research and educational use only — not a cleared clinical diagnostic device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All CBCT decoding, 3D lesion segmentation, CBCTPAI scoring, and STL/PNG/JSON/CSV exports execute locally in your browser. No scans leave your device.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

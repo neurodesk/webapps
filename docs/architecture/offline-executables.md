@@ -30,6 +30,12 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `periapical-cbct` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `cbct-ios-fuse` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `ceph-3d` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `prep-checker` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `ios-superimpose` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `occlusion-map` | Template input copy | Replace the pass-through offline test and package the implemented method. |
