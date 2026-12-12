@@ -16,9 +16,16 @@
     "./genbank": "./src/genbank.js",
     "./tables": "./src/tables.js",
     "./plots": "./src/plots.js",
+    "./plots-wave2": "./src/plots-wave2.js",
+    "./intervals": "./src/intervals.js",
+    "./expression": "./src/expression.js",
+    "./newick": "./src/newick.js",
+    "./primers": "./src/primers.js",
+    "./msa": "./src/msa.js",
     "./report": "./src/report.js",
     "./runner": "./src/runner.js",
-    "./fixtures": "./src/fixtures.js"
+    "./fixtures": "./src/fixtures.js",
+    "./fixtures-wave2": "./src/fixtures-wave2.js"
   },
   "files": [
     "src",

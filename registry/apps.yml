@@ -3450,3 +3450,159 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: genome-tracks
+    path: genome-tracks
+    catalog: genomics
+    title: Genome Tracks
+    description: Browse genomic intervals, annotations and signal tracks.
+    categories: [visualization, sequence-analysis]
+    keywords: [BED, bedGraph, GFF3, GTF, FASTA, genome browser, tracks, genomics]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [fasta, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: expression-map
+    path: expression-map
+    catalog: genomics
+    title: Expression Map
+    description: Explore expression heatmaps and sample variation.
+    categories: [expression, visualization]
+    keywords: [RNA-seq, heatmap, PCA, clustering, UPGMA, CPM, Z-score, transcriptomics]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: tree-view
+    path: tree-view
+    catalog: genomics
+    title: Tree View
+    description: Explore, reroot and export annotated Newick trees.
+    categories: [sequence-analysis, visualization]
+    keywords: [Newick, phylogeny, phylogenetic tree, midpoint rooting, outgroup, clades]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: interval-tools
+    path: interval-tools
+    catalog: genomics
+    title: Interval Tools
+    description: Compare, intersect and summarize genomic intervals.
+    categories: [sequence-analysis]
+    keywords: [BED, GFF3, bedtools, intersect, merge, subtract, complement, Jaccard, intervals]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: primer-check
+    path: primer-check
+    catalog: genomics
+    title: Primer Check
+    description: Check primer Tm, hairpins, dimers and in-silico PCR.
+    categories: [sequence-analysis]
+    keywords: [PCR, primers, Tm, SantaLucia, Owczarzy, hairpin, dimer, amplicon]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [fasta, genbank]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: seq-align
+    path: seq-align
+    catalog: genomics
+    title: Seq Align
+    description: Inspect and export existing sequence alignments.
+    categories: [sequence-analysis, visualization]
+    keywords: [MSA, multiple sequence alignment, FASTA, Clustal, conservation, Shannon entropy, consensus]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [fasta]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

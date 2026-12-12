@@ -3768,6 +3768,48 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "genome-tracks": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "expression-map": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "tree-view": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "interval-tools": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "primer-check": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "seq-align": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

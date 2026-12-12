@@ -328,6 +328,29 @@ const REQUIRED_METHODS = {
     '10.21105/joss.00731',
     '10.1111/j.0006-341x.1999.00997.x',
   ],
+  'genome-tracks': [
+    '10.1038/nbt.1754',
+  ],
+  'expression-map': [
+    '10.1073/pnas.95.25.14863',
+    '10.1098/rsta.2015.0202',
+  ],
+  'tree-view': [
+    '10.1093/nar/gkab301',
+  ],
+  'interval-tools': [
+    '10.1093/bioinformatics/btq033',
+    '10.1371/journal.pcbi.1002529',
+  ],
+  'primer-check': [
+    '10.1073/pnas.95.4.1460',
+    '10.1021/bi702363u',
+    '10.1146/annurev.biophys.32.110601.141800',
+  ],
+  'seq-align': [
+    '10.1093/bioinformatics/btp033',
+    '10.1002/prot.10146',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "app": "genome-tracks",
+  "title": "Genome Tracks",
+  "description": "Browse local BED, bedGraph, GFF3/GTF, and FASTA genomic tracks in a synchronized coordinate viewer and export region features.",
+  "defaultOperation": "browse",
+  "operations": {
+    "browse": {
+      "title": "Render genomic tracks",
+      "description": "Parse one or more local BED, bedGraph, GFF3/GTF, or FASTA tracks, render synchronized tracks for a genomic locus, and export region BED, PNG image, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:genomic-track",
+          "formats": ["bed", "bedgraph", "bg", "gff", "gff3", "gtf", "fa", "fasta", "fna", "gz"],
+          "description": "One or more BED, bedGraph, GFF3/GTF, or FASTA track files.",
+          "minimum": 1,
+          "maximum": 12
+        }
+      },
+      "parameters": {
+        "region": {
+          "type": "string",
+          "default": "",
+          "description": "Optional locus string (e.g. chr1:1-5000); blank fits the first contig."
+        }
+      },
+      "artifacts": {
+        "regionBed": {
+          "type": "file:bed",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

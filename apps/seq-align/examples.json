@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-kinase-msa",
+    "label": "Synthetic homologous protein MSA (6 sequences × 60 cols)",
+    "description": "Synthetic 6-sequence × 60-column aligned protein FASTA spanning Human, Mouse, Zebrafish, Fruitfly, Yeast, and E. coli orthologs with conserved catalytic motifs.",
+    "expectedResult": "Detects protein alphabet, renders colored alignment with consensus and conservation sparkline, computes 6×6 pairwise identity matrix, and exports consensus FASTA and CSV tables.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-kinase-msa.afa",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-kinase-msa.afa",
+        "sha256": "39b5efde9e3098061d2158464c6bb1d1a74b8d85bc332da2f1833c49c9171027",
+        "bytes": 445
+      }
+    ]
+  }
+]

@@ -4660,3 +4660,84 @@ apps:
         title: Genomic control for association studies
         reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
         doi: 10.1111/j.0006-341x.1999.00997.x
+
+  genome-tracks:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, and FASTA parsing, row packing, and multi-track canvas rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "synchronized genomic coordinate ruler, gene model, and signal track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression for compressed tracks" }
+    citations:
+      - group: Genome visualization
+        title: Integrative Genomics Viewer (IGV) track browser concepts
+        reference: "Robinson JT, Thorvaldsdóttir H, Winckler W, et al. Integrative genomics viewer. Nature Biotechnology. 2011;29(1):24–26."
+        doi: 10.1038/nbt.1754
+
+  expression-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "CPM/log2 normalization, UPGMA/complete hierarchical clustering, and Jacobi sample PCA" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "clustered expression heatmap, dendrograms, and PC1/PC2 scatter rendering" }
+    citations:
+      - group: Expression clustering
+        title: Cluster analysis and display of genome-wide expression patterns
+        reference: "Eisen MB, Spellman PT, Brown PO, Botstein D. Cluster analysis and display of genome-wide expression patterns. PNAS. 1998;95(25):14863–14868."
+        doi: 10.1073/pnas.95.25.14863
+      - group: Principal component analysis
+        title: Principal component analysis in high-dimensional expression data
+        reference: "Jolliffe IT, Cadima J. Principal component analysis: a review and recent developments. Phil Trans R Soc A. 2016;374(2065):20150202."
+        doi: 10.1098/rsta.2015.0202
+
+  tree-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "Newick parsing, midpoint and outgroup rerooting, metadata joins, and tree layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "rectangular phylogram and radial phylogenetic tree rendering" }
+    citations:
+      - group: Phylogenetic visualization
+        title: Interactive Tree Of Life (iTOL) annotation conventions
+        reference: "Letunic I, Bork P. Interactive Tree Of Life (iTOL) v5: an online tool for phylogenetic tree display and annotation. Nucleic Acids Research. 2021;49(W1):W293–W296."
+        doi: 10.1093/nar/gkab301
+
+  interval-tools:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "sweep-line BED/GFF3 intersect, merge, subtract, complement, and Jaccard algebra" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "per-chromosome coverage comparison and interval length histogram rendering" }
+    citations:
+      - group: Genomic interval arithmetic
+        title: BEDTools flexible suite of utilities for comparing genomic features
+        reference: "Quinlan AR, Hall IM. BEDTools: a flexible suite of utilities for comparing genomic features. Bioinformatics. 2010;26(6):841–842."
+        doi: 10.1093/bioinformatics/btq033
+      - group: Interval similarity
+        title: GenometriCorr / bedtools Jaccard interval overlap statistics
+        reference: "Favorov A, Mularoni L, Cope LM, et al. Exploring massive, genome scale datasets with the GenometriCorr package. PLoS Computational Biology. 2012;8(5):e1002529."
+        doi: 10.1371/journal.pcbi.1002529
+
+  primer-check:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "SantaLucia nearest-neighbor Tm, Owczarzy salt correction, dimer/hairpin screening, and in-silico PCR" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-silico PCR amplicon map, Tm gauges, and dimer structure diagrams" }
+    citations:
+      - group: DNA nearest-neighbor thermodynamics
+        title: Unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics
+        reference: "SantaLucia J Jr. A unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics. PNAS. 1998;95(4):1460–1465."
+        doi: 10.1073/pnas.95.4.1460
+      - group: Salt-dependent melting temperature
+        title: Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations
+        reference: "Owczarzy R, Moreira BG, You Y, Behlke MA, Walder JA. Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations. Biochemistry. 2008;47(19):5336–5353."
+        doi: 10.1021/bi702363u
+      - group: DNA secondary structure loops
+        title: The thermodynamics of DNA structural motifs
+        reference: "SantaLucia J Jr, Hicks D. The thermodynamics of DNA structural motifs. Annual Review of Biophysics and Biomolecular Structure. 2004;33:415–440."
+        doi: 10.1146/annurev.biophys.32.110601.141800
+
+  seq-align:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "aligned FASTA and Clustal parsing, Shannon conservation, consensus calling, and pairwise identity" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "multiple sequence alignment grid, conservation sparkline, and identity matrix rendering" }
+    citations:
+      - group: Multiple sequence alignment visualization
+        title: Jalview multiple sequence alignment editor and analysis workbench
+        reference: "Waterhouse AM, Procter JB, Martin DMA, Clamp M, Barton GJ. Jalview Version 2—a multiple sequence alignment editor and analysis workbench. Bioinformatics. 2009;25(9):1189–1191."
+        doi: 10.1093/bioinformatics/btp033
+      - group: Sequence conservation scoring
+        title: Scoring residue conservation
+        reference: "Valdar WSJ. Scoring residue conservation. Proteins: Structure, Function, and Bioinformatics. 2002;48(2):227–241."
+        doi: 10.1002/prot.10146

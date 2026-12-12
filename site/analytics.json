@@ -1036,6 +1036,54 @@
       "users": 0,
       "pageViews": 0,
       "countries": []
+    },
+    {
+      "id": "genome-tracks",
+      "path": "genome-tracks",
+      "title": "Genome Tracks",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "expression-map",
+      "path": "expression-map",
+      "title": "Expression Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tree-view",
+      "path": "tree-view",
+      "title": "Tree View",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "interval-tools",
+      "path": "interval-tools",
+      "title": "Interval Tools",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "primer-check",
+      "path": "primer-check",
+      "title": "Primer Check",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "seq-align",
+      "path": "seq-align",
+      "title": "Seq Align",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
     }
   ]
 }

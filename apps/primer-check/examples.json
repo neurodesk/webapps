@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-pcr-template",
+    "label": "Synthetic 900 bp PCR template (420 bp amplicon)",
+    "description": "Synthetic 900 bp FASTA template carrying exact binding sites for the default 20-nt forward and reverse primers with a known 420 bp amplicon; synthetic fixture.",
+    "expectedResult": "Computes SantaLucia/Owczarzy Tm, flags no 3'-extensible heterodimer, predicts 1 exact 420 bp amplicon (0 mismatches), and exports amplicon FASTA, QC CSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-pcr-template.fasta",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-pcr-template.fasta",
+        "sha256": "af3847452b85c41016829b9ab55e123719b16e61eb9ae66bdbc4d9af3d064f41",
+        "bytes": 966
+      }
+    ]
+  }
+]

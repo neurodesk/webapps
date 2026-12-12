@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Primer Check — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input template</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".fa,.fasta,.fna,.gb,.gbk,.gz" aria-label="Choose FASTA or GenBank PCR template" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a FASTA or GenBank template</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Primers &amp; salts</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="fwdPrimer">Forward (5′→3′)
+              <span class="nd-info-icon" tabindex="0" aria-label="About primer thermodynamic QC">i<span class="nd-info-tooltip">SantaLucia (1998) nearest-neighbor Tm with Owczarzy (2008) Na+/Mg2+/dNTP salt correction, hairpin/dimer screening, and in-silico PCR.</span></span>
+            </label>
+            <input id="fwdPrimer" type="text" value="GCTAGCATGCTAGCATGCAT" spellcheck="false" />
+          </div>
+          <div class="nd-field">
+            <label for="revPrimer">Reverse (5′→3′)</label>
+            <input id="revPrimer" type="text" value="CGTACGATCGATCGATGCTA" spellcheck="false" />
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="naMm">Na+ <small>mM</small></label>
+              <input id="naMm" type="number" min="1" max="1000" step="5" value="50" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="mgMm">Mg2+ <small>mM</small></label>
+              <input id="mgMm" type="number" min="0" max="20" step="0.1" value="1.5" inputmode="decimal" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="dntpMm">dNTP <small>mM</small></label>
+              <input id="dntpMm" type="number" min="0" max="10" step="0.05" value="0.2" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="maxMismatch">Max mm</label>
+              <input id="maxMismatch" type="number" min="0" max="5" step="1" value="2" inputmode="numeric" />
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Check primers</button>
+          <p class="nd-hint">Research use only. Sequences and primers stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Primer Tm, in-silico PCR amplicon map, and dimer structures"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a FASTA or GenBank template anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Primer thermodynamic QC and predicted amplicons report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Primer Check evaluates PCR primer pairs locally in your browser: nearest-neighbor melting temperature (Tm), GC%, 3′ clamp and homopolymer checks, stem-loop hairpins, homodimers and heterodimers, and double-strand in-silico PCR against FASTA or circular GenBank templates.</p>
+      <p><strong>Methods.</strong> Clean-room MIT implementation of SantaLucia (1998) unified nearest-neighbor ΔH°/ΔS° parameters, Owczarzy et al. (2008) monovalent/divalent Mg²⁺ and dNTP chelation salt corrections, and SantaLucia &amp; Hicks (2004) hairpin loop penalties. In-silico PCR enforces exact 3-bp 3′-end matching.</p>
+      <p>For research use only; verify critical assays experimentally.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Primer sequences and DNA templates are evaluated locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

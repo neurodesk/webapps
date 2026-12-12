@@ -1,0 +1,25 @@
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+
+test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download BED", async ({ page }) => {
+  const example = examples[0];
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Tracks ready · 3 tracks · 12 features in view", { timeout: 60000 });
+
+  await page.locator("#zoomInBtn").click();
+  await expect(page.locator("#viewerPrimary")).toContainText("2,500 bp");
+
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features", exact: true }).click();
+  await expect(page.locator("#report")).toContainText("SYN1");
+
+  const pending = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Region features (BED)" }).getByRole("button", { name: "Download", exact: true }).click();
+  const dl = await pending;
+  const bed = readFileSync(await dl.path(), "utf8");
+  expect(bed).toContain("Promoter_SYN1");
+});

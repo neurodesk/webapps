@@ -152,6 +152,12 @@ Paths in this table are relative to the repository root. Existing implementation
 | `plasmid-map` | No default batch equivalent | Interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank primitives live in `@neurodesk/genomics-core`. |
 | `volcano` | No default batch equivalent | Interactive Volcano and MA differential expression explorer; shared tabular plotting primitives live in `@neurodesk/genomics-core`. |
 | `gwas-view` | No default batch equivalent | Interactive pixel-binned Manhattan and QQ association explorer; shared GWAS plotting primitives live in `@neurodesk/genomics-core`. |
+| `genome-tracks` | No default batch equivalent | Interactive multi-track BED, bedGraph, GFF3, and FASTA genome browser; shared track parsers live in `@neurodesk/genomics-core`. |
+| `expression-map` | No default batch equivalent | Interactive clustered expression heatmap and sample PCA workspace; shared clustering and PCA primitives live in `@neurodesk/genomics-core`. |
+| `tree-view` | No default batch equivalent | Interactive Newick phylogenetic tree viewer with midpoint/outgroup rerooting and metadata coloring; shared tree primitives live in `@neurodesk/genomics-core`. |
+| `interval-tools` | No default batch equivalent | Interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace; shared sweep-line algebra lives in `@neurodesk/genomics-core` (upstream batch CLI uses bedtools). |
+| `primer-check` | No default batch equivalent | Interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamics live in `@neurodesk/genomics-core`. |
+| `seq-align` | No default batch equivalent | Interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity viewer; shared MSA primitives live in `@neurodesk/genomics-core`. |
 
 ## Greedy release gates
 
