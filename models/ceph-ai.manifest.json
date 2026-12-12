@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "app": "ceph-ai",
+  "repository": "neurodeskorg/webapps",
+  "revision": "14d38c9623eaa3b0b89c3ef71885c346cc80af92",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/",
+  "license": "CC-BY-4.0",
+  "license_note": "FP16-weight / FP32-compute ONNX repack (max heatmap diff 0.000997 vs FP32) of MuhammadNabeelSh/cephalometry-landmarks (landmarks-cepha29.onnx, commit 00fd1d451281799b810d746510789f8387bad65f, CC-BY-4.0), trained with CephaloHRNet (MIT) on HRNet-W32 (Apache-2.0) and the Aariz CEPHA29 dataset (DOI 10.6084/m9.figshare.27986417, CC-BY-4.0). Research and educational use only; not a medical device.",
+  "model": {
+    "name": "cepha29-hrnet-w32-fp16w",
+    "architecture": "HRNet-W32 (CephaloHRNet, 29 landmarks)",
+    "input": "input",
+    "output": "heatmaps",
+    "image_size": 768,
+    "heatmap_size": 192,
+    "resize": "bilinear",
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225],
+    "landmarks": [
+      "A", "ANS", "Ar", "B", "Co", "Gn", "Go",
+      "LIA", "LIT", "LMT", "LPM", "Li", "Ls",
+      "Me", "N", "N`", "Or", "PNS", "Pn", "Po",
+      "Pog", "Pog`", "R", "S", "Sn",
+      "UIA", "UIT", "UMT", "UPM"
+    ]
+  },
+  "assets": [
+    {
+      "filename": "landmarks-cepha29-fp16w.onnx",
+      "bytes": 57288103,
+      "sha256": "03f681010690b4a6de7eb4e41b51ae0be651f7179a49755c563d95adc81a85fc"
+    }
+  ]
+}

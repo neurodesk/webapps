@@ -3450,6 +3450,61 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+
+  - id: ceph-ai
+    path: ceph-ai
+    catalog: dental
+    title: Ceph AI
+    description: Detect 29 cephalometric landmarks with HRNet-W32.
+    categories: [morphometry, segmentation]
+    keywords: [cephalometry, HRNet, CEPHA29, Aariz, ONNX, landmarks, Steiner, Tweed, McNamara, Wits, orthodontics, dental]
+    anatomy: [teeth, jaws, face]
+    modalities: [cephalogram]
+    inputs: [png, jpeg, dicom]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/ceph-ai.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dental-segmentator
+    path: dental-segmentator
+    catalog: dental
+    title: DentalSegmentator
+    description: Segment jaws, teeth, and mandibular canal in 3D CBCT.
+    categories: [segmentation]
+    keywords: [DentalSegmentator, CBCT, CT, nnU-Net, 3D segmentation, teeth, mandible, maxilla, mandibular canal, ONNX, dental]
+    anatomy: [teeth, jaws]
+    modalities: [cbct, ct]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/dental-segmentator.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+
   - id: genome-tracks
     path: genome-tracks
     catalog: genomics

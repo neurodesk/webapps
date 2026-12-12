@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 2,
+  "app": "ceph-ai",
+  "title": "Ceph AI",
+  "description": "Automatic 29-landmark HRNet-W32 lateral cephalogram tracing and calibrated Steiner, Tweed, Downs, McNamara, Wits, and Ricketts E-line analysis in the browser.",
+  "defaultOperation": "detect",
+  "operations": {
+    "detect": {
+      "title": "Detect 29 cephalometric landmarks",
+      "description": "Run local ONNX HRNet-W32 29-landmark cephalometric detection and compute angular and calibrated linear cephalometric measurements.",
+      "mode": "batch",
+      "inputs": {
+        "radiograph": {
+          "source": "files",
+          "type": "file:image",
+          "formats": ["png", "jpg", "jpeg", "dcm", "dicom"],
+          "description": "Lateral cephalogram image (PNG, JPEG, or uncompressed DICOM).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "pixelSpacingMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 2.0,
+          "description": "Optional pixel spacing in mm/px for linear measurements (auto-filled for verified Aariz example or calibrated DICOM; omitted leaves linear metrics null)."
+        },
+        "confidenceThreshold": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.9,
+          "default": 0.25,
+          "description": "Minimum heatmap peak activation below which a landmark is flagged for manual visual verification."
+        },
+        "flipHorizontal": {
+          "type": "boolean",
+          "default": false,
+          "description": "Flip left-facing lateral cephalograms horizontally before HRNet inference and map detected landmarks back to original coordinates."
+        },
+        "backend": {
+          "type": "string",
+          "enum": ["auto", "webgpu", "wasm"],
+          "default": "auto",
+          "description": "ONNX Runtime Web execution backend."
+        }
+      },
+      "artifacts": {
+        "tracing": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

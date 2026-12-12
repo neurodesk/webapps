@@ -1,0 +1,22 @@
+DentalSegmentator Web — Automatic 3D Dental CBCT Multi-Class Segmentation
+
+Application source code is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party model weights and dataset attributions:
+
+1. DentalSegmentator nnU-Net v2 3d_fullres weights (`dental-segmentator-v100.onnx`):
+   - Exported to WebGPU-ready FP16-weight / FP32-compute ONNX (max logit change 0.02207 vs PyTorch)
+     from `Dataset112_DentalSegmentator_v100.zip` (Zenodo Record 10829675,
+     DOI: 10.5281/zenodo.10829674), licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+   - Reference: Dot G, Chaurasia A, Dubois G, Savoldelli C, Haghighat S, Azimian S, Taramsari AR,
+     Sivaramakrishnan G, Issa J, Dubey A, Schouman T, Gajny L.
+     "DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation."
+     Journal of Dentistry (2024), 147:105130. DOI: 10.1016/j.jdent.2024.105130.
+   - Upstream 3D Slicer extension (`gaudot/SlicerDentalSegmentator`) and nnU-Net v2 (`MIC-DKFZ/nnUNet`), Apache-2.0.
+
+2. Clinical example 3D dental CBCT (`sts3d-clinical-cbct-0p5mm.nii.gz`):
+   - De-identified clinical CBCT volume `ROI_L_004` from STS-3D-Tooth
+     (`MedOtter/STS-3D-Tooth`, Zenodo Record 10597292, Scientific Data), resampled to
+     canonical RAS 0.50 mm isotropic, licensed under CC BY 4.0.
+
+Research and educational use only — not a cleared clinical diagnostic device.

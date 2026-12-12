@@ -4661,6 +4661,59 @@ apps:
         reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
         doi: 10.1111/j.0006-341x.1999.00997.x
 
+  ceph-ai:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly HRNet-W32 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "bounded radiograph decoding, DICOM calibration, and PNG export" }
+    citations:
+      - group: Aariz CEPHA29 cephalometric benchmark dataset
+        title: A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+      - group: High-Resolution Network (HRNet) architecture
+        title: Deep High-Resolution Representation Learning for Visual Recognition
+        reference: "Wang J, Sun K, Cheng T, et al. Deep High-Resolution Representation Learning for Visual Recognition. IEEE Trans Pattern Anal Mach Intell. 2021;43(10):3349-3364."
+        doi: 10.1109/TPAMI.2020.2983686
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
+
+  dental-segmentator:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly 3D nnU-Net v2 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, 3-plane MPR rendering, and binary STL surface export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "DICOM CBCT series conversion to NIfTI" }
+    citations:
+      - group: DentalSegmentator 3D CT/CBCT segmentation model
+        title: "DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation"
+        reference: "Dot G, Chaurasia A, Dubois G, et al. DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation. J Dent. 2024;147:105130."
+        doi: 10.1016/j.jdent.2024.105130
+      - group: nnU-Net self-configuring segmentation framework
+        title: "nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation"
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nat Methods. 2021;18(2):203-211."
+        doi: 10.1038/s41592-020-01008-z
+
   genome-tracks:
     packages:
       - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, and FASTA parsing, row packing, and multi-track canvas rendering" }

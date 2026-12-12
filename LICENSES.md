@@ -204,6 +204,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/cellpose` | `BSD-3-Clause` | `apps/cellpose/LICENSE`, `apps/cellpose/NOTICE` |
 | `apps/deface` | `BSD-2-Clause` | `apps/deface/LICENSE`, `packages/deface/NOTICE` |
 | `apps/degibbs` | `MPL-2.0` | `packages/degibbs/LICENSE`, `packages/degibbs/NOTICE` |
+| `apps/dental-segmentator` | `Apache-2.0` | `apps/dental-segmentator/LICENSE`, `apps/dental-segmentator/NOTICE` |
 | `apps/disconnectome` | `BSD-2-Clause` | `apps/disconnectome/LICENSE`, `apps/disconnectome/NOTICE` |
 | `apps/dwi2trx` | `BSD-2-Clause AND BSD-3-Clause` | `packages/dwi2trx/LICENSE`, `apps/dwi2trx/NOTICE` |
 | `apps/dwicorrect` | `Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later` | `apps/dwicorrect/LICENSE`, `apps/dwicorrect/NOTICE` |
