@@ -1476,6 +1476,22 @@ importers:
         specifier: 0.7.5
         version: 0.7.5
 
+  apps/expression-map:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/fastprep:
     dependencies:
       '@brainchop/core':
@@ -1565,6 +1581,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/genome-tracks:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/gliomoda:
     dependencies:
@@ -1770,6 +1802,22 @@ importers:
       onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/interval-tools:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -2387,6 +2435,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/primer-check:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/qsmbly:
     dependencies:
       '@neurodesk/webapp-components':
@@ -2531,6 +2595,22 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
+
+  apps/seq-align:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/simcortex:
     dependencies:
@@ -2980,6 +3060,22 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/tree-view:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "expression-map",
+  "title": "Expression Map",
+  "description": "Normalize gene expression count matrices locally, render clustered heatmaps and sample PCA plots, and export PCA scores and clustered matrices.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Cluster expression matrix and run sample PCA",
+      "description": "Normalize a gene-by-sample TSV/CSV matrix with optional sample metadata, cluster genes and samples, compute sample PCA, and export PCA CSV, clustered TSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Gene-by-sample expression count or intensity matrix.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metadata": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Optional sample annotation table matching matrix column headers.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "normalization": {
+          "type": "string",
+          "enum": ["log2cpm", "log2", "none"],
+          "default": "log2cpm",
+          "description": "Matrix normalization method."
+        },
+        "topGenes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 500,
+          "default": 50,
+          "description": "Number of top-variance genes displayed in the heatmap."
+        },
+        "scaleRows": {
+          "type": "string",
+          "enum": ["zscore", "none"],
+          "default": "zscore",
+          "description": "Row standardization for heatmap display."
+        },
+        "linkage": {
+          "type": "string",
+          "enum": ["average", "complete"],
+          "default": "average",
+          "description": "Agglomerative clustering linkage."
+        }
+      },
+      "artifacts": {
+        "pcaScores": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "matrix": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

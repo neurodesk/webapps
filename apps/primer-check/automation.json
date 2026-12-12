@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 2,
+  "app": "primer-check",
+  "title": "Primer Check",
+  "description": "Compute SantaLucia/Owczarzy salt-corrected primer Tm, screen hairpins and dimers, and run in-silico PCR on local FASTA or GenBank templates.",
+  "defaultOperation": "check",
+  "operations": {
+    "check": {
+      "title": "Evaluate primer pair and in-silico PCR",
+      "description": "Score forward/reverse primer thermodynamics, secondary structures, and in-silico PCR amplicons on a FASTA or GenBank template, exporting amplicon FASTA, QC CSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:fasta",
+          "formats": ["fa", "fasta", "fna", "gb", "gbk", "gz"],
+          "description": "FASTA or GenBank PCR template sequence.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "forwardPrimer": {
+          "type": "string",
+          "default": "GCTAGCATGCTAGCATGCAT",
+          "description": "Forward primer sequence (5'->3')."
+        },
+        "reversePrimer": {
+          "type": "string",
+          "default": "CGTACGATCGATCGATGCTA",
+          "description": "Reverse primer sequence (5'->3')."
+        },
+        "naMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 50,
+          "description": "Monovalent Na+ concentration (mM)."
+        },
+        "mgMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 1.5,
+          "description": "Divalent Mg2+ concentration (mM)."
+        },
+        "dntpMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0.2,
+          "description": "Total dNTP concentration (mM, chelated from Mg2+)."
+        },
+        "primerNm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 10000,
+          "default": 250,
+          "description": "Total primer concentration (nM)."
+        },
+        "maxAmpliconBp": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 50000,
+          "default": 5000,
+          "description": "Maximum predicted in-silico PCR amplicon length (bp)."
+        },
+        "maxMismatches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 2,
+          "description": "Maximum allowed template mismatches outside the 3-bp 3' anchor."
+        }
+      },
+      "artifacts": {
+        "amplicons": {
+          "type": "file:fasta",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "qcTable": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

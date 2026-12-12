@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tree View — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input tree</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".nwk,.newick,.tre,.tree,.txt,.gz" aria-label="Choose Newick phylogenetic tree file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a Newick tree (.nwk or .tre)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="metaDropZone">
+            <input id="metadataInput" type="file" data-neurodesk-input="metadata" accept=".tsv,.csv,.txt,.gz" aria-label="Optional tip metadata TSV or CSV" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Optional tip metadata (.tsv or .csv)</span>
+          </label>
+          <p id="metaInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Rooting &amp; display</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="rootingSelect">Rooting
+                <span class="nd-info-icon" tabindex="0" aria-label="About tree rooting">i<span class="nd-info-tooltip">Midpoint rooting splits the longest tip-to-tip path in half; outgroup rooting places the root on the named taxon's edge.</span></span>
+              </label>
+              <select id="rootingSelect">
+                <option value="as-is" selected>As-is</option>
+                <option value="midpoint">Midpoint</option>
+                <option value="outgroup">Outgroup tip</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="outgroupInput">Outgroup</label>
+              <input id="outgroupInput" type="text" placeholder="Tip name" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <label class="nd-checkbox"><input id="useLengths" type="checkbox" checked /><span>Branch lengths</span></label>
+            <label class="nd-checkbox"><input id="showSupport" type="checkbox" checked /><span>Support values</span></label>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Render tree</button>
+          <p class="nd-hint">Research use only. Trees and metadata stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Interactive phylogenetic tree"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a Newick tree anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Phylogenetic tree tips and branch lengths" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Tree View parses Newick phylogenetic trees locally in your browser, joins optional tip metadata tables for clade coloring, supports exact tree-diameter midpoint rooting and outgroup rerooting, renders rectangular and radial layouts, and exports rerooted Newick, tip tables, and PNG graphics.</p>
+      <p><strong>Methods.</strong> Newick parsing handles quoted taxon labels, nested comments, polytomies, bootstrap support labels, and scientific-notation branch lengths. Midpoint rooting locates the exact tree diameter via two-pass traversal and splits the midpoint edge.</p>
+      <p>For research use only; tree inference is not performed here.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Phylogenetic trees and tip metadata tables are processed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

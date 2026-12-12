@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Expression Map — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input matrix</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".tsv,.csv,.txt,.gz" aria-label="Choose expression count matrix TSV or CSV" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop an expression matrix (.tsv or .csv)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="metaDropZone">
+            <input id="metadataInput" type="file" data-neurodesk-input="mask" accept=".tsv,.csv,.txt,.gz" aria-label="Optional sample metadata sheet" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Optional sample sheet (.tsv or .csv)</span>
+          </label>
+          <p id="metaInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Clustering &amp; PCA</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="normSelect">Normalization
+                <span class="nd-info-icon" tabindex="0" aria-label="About normalization">i<span class="nd-info-tooltip">log2(CPM + 1) scales raw counts per library size; use none for pre-normalized log expression matrices.</span></span>
+              </label>
+              <select id="normSelect">
+                <option value="log2cpm" selected>log2(CPM + 1)</option>
+                <option value="log2">log2(x + 1)</option>
+                <option value="none">None (raw)</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="topGenes">Top genes</label>
+              <input id="topGenes" type="number" min="5" max="500" step="5" value="50" inputmode="numeric" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="scaleSelect">Row scaling</label>
+              <select id="scaleSelect">
+                <option value="zscore" selected>Row Z-score</option>
+                <option value="none">Unscaled</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="linkageSelect">Linkage</label>
+              <select id="linkageSelect">
+                <option value="average" selected>UPGMA</option>
+                <option value="complete">Complete</option>
+              </select>
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze expression</button>
+          <p class="nd-hint">Research use only. Count matrices stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Expression heatmap and sample PCA plot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop an expression matrix anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="PCA variance and top gene loadings report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Expression Map explores gene-by-sample count or normalized expression matrices locally in your browser with hierarchical clustering heatmaps, sample Principal Component Analysis (PCA), and optional sample-sheet group annotations.</p>
+      <p><strong>Methods.</strong> Supports log2(CPM + 1), log2(x + 1), or raw matrices with optional row Z-score standardization, Euclidean UPGMA or complete-linkage clustering of both genes and samples, and exact cyclic Jacobi eigendecomposition of the centered sample Gram matrix for PCA.</p>
+      <p>For research use only; does not perform formal differential expression testing.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Expression matrices and sample metadata are processed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

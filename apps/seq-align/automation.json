@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 2,
+  "app": "seq-align",
+  "title": "Seq Align",
+  "description": "Inspect existing aligned FASTA or Clustal multiple sequence alignments locally, compute per-column Shannon conservation and pairwise identity, and export consensus FASTA and CSV tables.",
+  "defaultOperation": "inspect",
+  "operations": {
+    "inspect": {
+      "title": "Inspect multiple sequence alignment",
+      "description": "Parse an aligned FASTA or Clustal MSA, compute column conservation, consensus sequence, and pairwise identity matrix, and export consensus FASTA, conservation CSV, identity CSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:msa",
+          "formats": ["afa", "aln", "clustal", "fa", "fasta", "fna", "faa", "gz"],
+          "description": "Pre-aligned FASTA or Clustal W/Omega multiple sequence alignment file.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "alphabet": {
+          "type": "string",
+          "enum": ["auto", "dna", "protein"],
+          "default": "auto",
+          "description": "Sequence alphabet (auto-detects DNA/RNA vs protein)."
+        },
+        "consensusThreshold": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1.0,
+          "default": 0.5,
+          "description": "Minimum modal residue frequency for uppercase consensus calls."
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": ["chemistry", "conservation", "mismatch"],
+          "default": "chemistry",
+          "description": "Residue coloring scheme for the alignment PNG."
+        },
+        "windowStart": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50000,
+          "default": 1,
+          "description": "1-based starting alignment column for the alignment PNG."
+        }
+      },
+      "artifacts": {
+        "consensus": {
+          "type": "file:fasta",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "conservation": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "identity": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

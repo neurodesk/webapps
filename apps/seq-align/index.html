@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seq Align — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input alignment</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".afa,.aln,.clustal,.fa,.fasta,.fna,.faa,.gz" aria-label="Choose aligned FASTA or Clustal multiple sequence alignment" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop an aligned FASTA (.afa) or Clustal (.aln)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Alignment display</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="alphabetSelect">Alphabet
+                <span class="nd-info-icon" tabindex="0" aria-label="About alignment coloring">i<span class="nd-info-tooltip">Auto-detects DNA/RNA vs protein chemistry; conservation mode shades columns by normalized Shannon entropy.</span></span>
+              </label>
+              <select id="alphabetSelect">
+                <option value="auto" selected>Auto-detect</option>
+                <option value="dna">DNA / RNA</option>
+                <option value="protein">Protein</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="schemeSelect">Coloring</label>
+              <select id="schemeSelect">
+                <option value="chemistry" selected>Chemistry</option>
+                <option value="conservation">Conservation</option>
+                <option value="mismatch">Mismatches</option>
+              </select>
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="consensusThreshold">Consensus ≥</label>
+              <input id="consensusThreshold" type="number" min="0.1" max="1" step="0.05" value="0.5" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="windowStart">Start col</label>
+              <input id="windowStart" type="number" min="1" max="50000" step="10" value="1" inputmode="numeric" />
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Inspect alignment</button>
+          <p class="nd-hint">Research use only. Sequence alignments stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Multiple sequence alignment and pairwise identity heatmap"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop an aligned FASTA or Clustal file anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Alignment conservation and sequence identity report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Seq Align inspects existing aligned FASTA and Clustal W/Omega multiple sequence alignments locally in your browser, visualizing residue chemistry, mismatch-to-consensus highlighting, per-column Shannon conservation, and pairwise sequence identity matrices.</p>
+      <p><strong>Methods.</strong> Per-column conservation computes occupancy-weighted normalized Shannon entropy (1 − H / log₂|Σ|). Consensus symbols are uppercase when the modal residue meets the configured frequency threshold. Pairwise identity excludes gap-gap columns.</p>
+      <p>For research use only; does not perform de novo alignment.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Multiple sequence alignment files are analyzed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

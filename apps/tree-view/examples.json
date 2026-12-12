@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-vertebrates-tree",
+    "label": "Synthetic vertebrate phylogeny (10 taxa + clade metadata)",
+    "description": "Synthetic 10-taxon Newick tree with bootstrap support values, branch lengths, and a matching 3-clade taxon metadata TSV; synthetic teaching fixture.",
+    "expectedResult": "Renders 10 tips colored across 3 clades (Mammal, Vertebrate, Invertebrate), supports midpoint/outgroup rerooting and radial view, and exports Newick, tip CSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-vertebrates.nwk",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-vertebrates.nwk",
+        "sha256": "1f80259daec1552d33e035161b7a1c6b774286b1edd2deaa5da971b0972daaad",
+        "bytes": 196
+      },
+      {
+        "role": "metadata",
+        "name": "synthetic-taxa.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-taxa.tsv",
+        "sha256": "b93daac9436ae2f50c99028a7103d0186c6ace3797e04c33ec0578fe60edba57",
+        "bytes": 293
+      }
+    ]
+  }
+]

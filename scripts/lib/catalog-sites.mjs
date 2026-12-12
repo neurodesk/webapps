@@ -28,6 +28,7 @@ export const SHARED_ROOT_FILES = [
   'fonts',
   'landing.css',
   'landing.js',
+  'automation.schema.json',
   'LICENSE',
   'LICENSES.md',
 ];

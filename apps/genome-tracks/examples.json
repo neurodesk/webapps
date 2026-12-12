@@ -1,0 +1,31 @@
+[
+  {
+    "id": "synthetic-chr1-tracks",
+    "label": "Synthetic chr1 locus (GFF3 genes + BED peaks + ATAC bedGraph)",
+    "description": "Synthetic 5 kb chr1 locus with 2 multi-exon genes (GFF3), 4 regulatory peaks (BED), and 50 ATAC signal bins (bedGraph); synthetic fixture, not real human data.",
+    "expectedResult": "Renders 3 synchronized tracks across chr1:1-5000 with 12 annotation/peak features in view and exports region BED, PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-genes.gff3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-genes.gff3",
+        "sha256": "933d8dc35ac98ddb4cbb49aa2d5fb8217cec630095dacf56256666dcb32aa0bf",
+        "bytes": 504
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-peaks.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-peaks.bed",
+        "sha256": "41fcfb9f7848ee54917b79dcfc3a23dd976073a6df60a10e3cfdc678f6540950",
+        "bytes": 198
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-signal.bedgraph",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-signal.bedgraph",
+        "sha256": "60c04ffa6f6b744beb9f04f4c1bffff797f7c1f60d7c942860d30fadc34ecf45",
+        "bytes": 947
+      }
+    ]
+  }
+]
