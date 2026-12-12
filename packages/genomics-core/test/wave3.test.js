@@ -562,3 +562,56 @@ test('Wave 3 Round 2 regressions: indexed truncation, BAI mismatch, streaming ca
   assert.equal(parsedNan.nnz, 1);
   assert.equal(parsedNan.values[0], 5);
 });
+
+test('Wave 3 Round 3 regressions: exact BED union read filter, exact integer profile bins, null missing BAI pseudo-bins, and constant 0.1 Moran I', async () => {
+  // 1. Intervening off-target reads between [100,120) and [300,320) must be excluded from targeted QC
+  const { bamBytes: gapBam, baiBytes: gapBai } = buildBamAndBaiBytes(
+    [{ name: 'chr1', length: 1000 }],
+    [
+      { name: 'on1', refId: 0, pos: 100, mapq: 60, flag: 0, cigar: [[0, 20]] },
+      { name: 'off_dup', refId: 0, pos: 180, mapq: 20, flag: 1024, cigar: [[0, 20]] },
+      { name: 'off_low', refId: 0, pos: 220, mapq: 20, flag: 0, cigar: [[0, 20]] },
+      { name: 'on2', refId: 0, pos: 300, mapq: 60, flag: 0, cigar: [[0, 20]] },
+    ],
+  );
+  const gapBed = new File(['chr1\t100\t120\tT1\nchr1\t300\t320\tT2\n'], 'gap.bed');
+  const gapCov = await analyzeBamCoverage(gapBam, { baiSource: gapBai, bedSource: gapBed });
+  assert.equal(gapCov.mappedReads, 2);
+  assert.equal(gapCov.duplicateReads, 0);
+  assert.equal(gapCov.meanMapq, 60);
+
+  // 2. 1-base target produces 1 bin (zero fabricated 0-depth bins), and 241-base target with 1 covered base integrates to 1.0 exact
+  const { bamBytes: oneBpBam, baiBytes: oneBpBai } = buildBamAndBaiBytes(
+    [{ name: 'chr1', length: 500 }],
+    [{ name: 'single', refId: 0, pos: 100, mapq: 60, flag: 0, cigar: [[0, 1]] }],
+  );
+  const cov1bp = await analyzeBamCoverage(oneBpBam, {
+    baiSource: oneBpBai,
+    bedSource: new File(['chr1\t100\t101\tONE\n'], 'one.bed'),
+  });
+  assert.equal(cov1bp.profile.length, 1);
+  assert.equal(cov1bp.profile[0].meanDepth, 1);
+
+  const cov241bp = await analyzeBamCoverage(oneBpBam, {
+    baiSource: oneBpBai,
+    bedSource: new File(['chr1\t0\t241\tW241\n'], 'w241.bed'),
+  });
+  const integrated = cov241bp.profile.reduce((s, b) => s + b.meanDepth * (b.end - b.start), 0);
+  assert.ok(Math.abs(integrated - 1.0) < 1e-12, `expected integrated profile depth 1.0, got ${integrated}`);
+
+  // 3. BAI lacking pseudo-bin 37450 (only n_no_coor present) must report null mappedReads/totalReads, never 0
+  const parsedBai = await parseBaiIndex(oneBpBai);
+  parsedBai.refs[0].pseudoStats = null;
+  const noPseudoCov = await analyzeBamCoverage(oneBpBam, {
+    baiSource: parsedBai,
+    bedSource: new File(['chr1\t100\t101\tONE\n'], 'one.bed'),
+  });
+  assert.equal(noPseudoCov.mappedReads, 1);
+  assert.equal(noPseudoCov.indexStats.mappedReads, null);
+  assert.equal(noPseudoCov.indexStats.totalReads, null);
+
+  // 4. Constant decimal expression (6 × 0.1) must return Moran's I = 0 and zScore = null
+  const mConst = computeMoransI([0, 1, 2, 3, 4, 5], [0, 0, 0, 0, 0, 0], [0.1, 0.1, 0.1, 0.1, 0.1, 0.1], { k: 2 });
+  assert.equal(mConst.moransI, 0);
+  assert.equal(mConst.zScore, null);
+});

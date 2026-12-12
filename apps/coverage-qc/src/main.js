@@ -415,8 +415,10 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
-  runner.supersedeActive();
-  if (!event.persisted) {
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    runner.supersedeActive();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

@@ -597,7 +597,6 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
     return { chrom, start, end, variants: [], totalInWindow: 0, truncated: false, bytesRead: 0, refs: index.names };
   }
   const chunks = collectOverlappingChunks(index.refs[refIdx], start, end);
-  const decoder = new TextDecoder('utf-8');
   const variants = [];
   let totalInWindow = 0;
   let truncated = false;
@@ -610,6 +609,7 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
   for (const ch of chunks) {
     if (truncated) break;
     signal?.throwIfAborted();
+    const chunkDecoder = new TextDecoder('utf-8');
     let carry = '';
     let stopChunk = false;
     const processLine = (line) => {
@@ -655,7 +655,7 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
     for await (const piece of streamBgzfVirtualSpan(vcfSource, ch.beg, ch.end, { signal })) {
       bytesRead += piece.bytesRead;
       if (!piece.bytes.byteLength) continue;
-      carry += decoder.decode(piece.bytes, { stream: true });
+      carry += chunkDecoder.decode(piece.bytes, { stream: true });
       const lines = carry.split(/\r?\n/);
       carry = lines.pop() ?? '';
       for (const line of lines) {
@@ -664,7 +664,7 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
       if (stopChunk) break;
     }
     if (!stopChunk) {
-      carry += decoder.decode();
+      carry += chunkDecoder.decode();
       if (carry) processLine(carry);
     }
   }
@@ -1296,8 +1296,8 @@ export async function parseBaiIndex(baiSource) {
 function decodeBamRecordFromView(bytes, view, offset, refs) {
   if (offset + 4 > bytes.byteLength) return null;
   const blockSize = view.getUint32(offset, true);
-  if (blockSize < 32) {
-    throw new GenomicsFormatError(`Invalid BAM record block_size (${blockSize} < 32).`);
+  if (blockSize < 32 || blockSize > 64 * 1024 * 1024) {
+    throw new GenomicsFormatError(`Invalid BAM record block_size (${blockSize}).`);
   }
   if (offset + 4 + blockSize > bytes.byteLength) return null;
   const base = offset + 4;
@@ -1583,13 +1583,12 @@ function summarizeDepthHistogram(hist, totalBases) {
 
 function fillProfileBins(bins, regionStart, regionLen, segStart, segEnd, depth) {
   const n = bins.length;
-  const binW = regionLen / n;
-  const bStart = Math.max(0, Math.floor((segStart - regionStart) / binW));
-  const bEnd = Math.min(n - 1, Math.floor((segEnd - 1 - regionStart) / binW));
-  for (let b = bStart; b <= bEnd; b++) {
-    const bs = regionStart + b * binW;
-    const be = regionStart + (b + 1) * binW;
-    const ov = Math.max(0, Math.min(segEnd, be) - Math.max(segStart, bs));
+  if (n <= 0 || regionLen <= 0 || segEnd <= segStart) return;
+  let bStart = Math.max(0, Math.min(n - 1, Math.floor(((segStart - regionStart) * n) / regionLen)));
+  while (bStart > 0 && bins[bStart].start > segStart) bStart -= 1;
+  while (bStart < n && bins[bStart].end <= segStart) bStart += 1;
+  for (let b = bStart; b < n && bins[b].start < segEnd; b++) {
+    const ov = Math.min(segEnd, bins[b].end) - Math.max(segStart, bins[b].start);
     if (ov <= 0) continue;
     bins[b].sumDepth += depth * ov;
     bins[b].sumBp += ov;
@@ -1873,21 +1872,24 @@ export async function analyzeBamCoverage(bamSource, {
     usedBaiTargetedScan = true;
     for (const [rId, ivList] of targetsByRef.entries()) {
       const ref = header.refs[rId];
-      const mergedSpans = mergeIntervals(ivList, { mergeDistance: 16_384, strandSpecific: false })
+      // Exact disjoint BED union for read inclusion (zero intervening off-target reads)
+      const exactSpans = mergeIntervals(ivList, { mergeDistance: 0, strandSpecific: false })
         .map((sp) => ({
           start: Math.max(0, Math.min(ref.length, sp.start)),
           end: Math.max(0, Math.min(ref.length, sp.end)),
         }))
         .filter((sp) => sp.end > sp.start);
-      if (!mergedSpans.length) continue;
+      if (!exactSpans.length) continue;
 
+      // Coalesced fetch spans (up to 16 KiB gap) used ONLY to minimize BAI chunk seeks
+      const fetchSpans = mergeIntervals(exactSpans, { mergeDistance: 16_384, strandSpecific: false });
       const rawChunks = [];
-      for (const sp of mergedSpans) {
+      for (const sp of fetchSpans) {
         const chs = collectOverlappingChunks(bai.refs[rId], sp.start, sp.end);
         for (const c of chs) rawChunks.push(c);
       }
       const chunks = mergeVirtualChunks(rawChunks, 0n);
-      const lastSpanEnd = mergedSpans[mergedSpans.length - 1].end;
+      const lastSpanEnd = exactSpans[exactSpans.length - 1].end;
       let spanCursor = 0;
 
       for (const ch of chunks) {
@@ -1915,14 +1917,14 @@ export async function analyzeBamCoverage(bamSource, {
               stopChunk = true;
               break;
             }
-            while (spanCursor < mergedSpans.length && mergedSpans[spanCursor].end <= rec.start) {
+            while (spanCursor < exactSpans.length && exactSpans[spanCursor].end <= rec.start) {
               spanCursor += 1;
             }
-            if (spanCursor >= mergedSpans.length) {
+            if (spanCursor >= exactSpans.length) {
               stopChunk = true;
               break;
             }
-            if (rec.end <= mergedSpans[spanCursor].start) continue;
+            if (rec.end <= exactSpans[spanCursor].start) continue;
             ingestRead(rec);
           }
           carry = carry.subarray(offset);
@@ -1934,21 +1936,33 @@ export async function analyzeBamCoverage(bamSource, {
       }
     }
 
-    // Keep whole-BAM BAI index totals strictly separate from target-scoped read QC so scopes are never mixed
-    const hasPseudoCounts = bai.refs.some((r) => r.pseudoStats !== null) || bai.unplacedUnmapped !== null;
-    if (hasPseudoCounts) {
+    // Populate indexStats only when whole-BAM pseudo-bin counts are complete; never fabricate 0s
+    const hasAnyPseudo = bai.refs.some((r) => r.pseudoStats !== null);
+    const missingPseudoOnNonEmptyRef = bai.refs.some(
+      (r) => r.pseudoStats === null && (r.bins.size > 0 || r.ioff.length > 0),
+    );
+    if (hasAnyPseudo && !missingPseudoOnNonEmptyRef) {
       let baiMapped = 0;
-      let baiUnmapped = bai.unplacedUnmapped ?? 0;
+      let baiPlacedUnmapped = 0;
       for (const r of bai.refs) {
         if (r.pseudoStats) {
           baiMapped += r.pseudoStats.mapped;
-          baiUnmapped += r.pseudoStats.unmapped;
+          baiPlacedUnmapped += r.pseudoStats.unmapped;
         }
       }
+      const hasTotalUnmapped = bai.unplacedUnmapped !== null;
+      const baiUnmapped = hasTotalUnmapped ? baiPlacedUnmapped + bai.unplacedUnmapped : null;
       indexStats = {
-        totalReads: baiMapped + baiUnmapped,
+        totalReads: hasTotalUnmapped ? baiMapped + baiUnmapped : null,
         mappedReads: baiMapped,
         unmappedReads: baiUnmapped,
+      };
+    } else if (bai.unplacedUnmapped !== null) {
+      indexStats = {
+        totalReads: null,
+        mappedReads: null,
+        unmappedReads: null,
+        unplacedUnmapped: bai.unplacedUnmapped,
       };
     }
     warnings.push(
@@ -2028,7 +2042,7 @@ export async function analyzeBamCoverage(bamSource, {
         .filter((t) => t.end > t.start);
       profileLength = mergedTargets.reduce((sum, t) => sum + (t.end - t.start), 0);
       if (profileLength > 0) {
-        const nBins = Math.min(240, Math.max(20, profileLength));
+        const nBins = Math.min(240, profileLength);
         profileBins = Array.from({ length: nBins }, (_, idx) => ({
           start: Math.floor((idx * profileLength) / nBins),
           end: Math.floor(((idx + 1) * profileLength) / nBins),
@@ -2069,7 +2083,7 @@ export async function analyzeBamCoverage(bamSource, {
       if (primaryRef && ref.id === primaryRef.id) {
         profileContig = ref;
         profileLength = ref.length;
-        const nBins = Math.min(240, Math.max(20, ref.length));
+        const nBins = Math.min(240, Math.max(1, ref.length));
         bins = Array.from({ length: nBins }, (_, idx) => ({
           start: Math.floor((idx * ref.length) / nBins),
           end: Math.floor(((idx + 1) * ref.length) / nBins),

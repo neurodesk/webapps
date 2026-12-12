@@ -865,6 +865,23 @@ export function computeMoransI(xs, ys, values, { k = 6, graph = null } = {}) {
   const n = values.length;
   if (n < 2) return { moransI: null, expectedI: null, zScore: null, kUsed: 0 };
 
+  const g = graph || buildSymmetricKnnGraph(xs, ys, { k });
+  const expectedI = -1 / (n - 1);
+
+  // Detect exact constant vectors before mean subtraction so IEEE-754 rounding residuals (e.g., 6 × 0.1)
+  // never produce spurious non-zero Moran's I after maxAbsDev normalization.
+  let allEqual = true;
+  const firstVal = values[0];
+  for (let i = 1; i < n; i++) {
+    if (values[i] !== firstVal) {
+      allEqual = false;
+      break;
+    }
+  }
+  if (allEqual || g.s0 <= 0) {
+    return { moransI: 0, expectedI, zScore: null, kUsed: g.kUsed };
+  }
+
   let mean = 0;
   for (let i = 0; i < n; i++) mean += values[i];
   mean /= n;
@@ -877,9 +894,7 @@ export function computeMoransI(xs, ys, values, { k = 6, graph = null } = {}) {
     const a = Math.abs(d);
     if (a > maxAbsDev) maxAbsDev = a;
   }
-  const g = graph || buildSymmetricKnnGraph(xs, ys, { k });
-  const expectedI = -1 / (n - 1);
-  if (maxAbsDev === 0 || !Number.isFinite(maxAbsDev) || g.s0 <= 0) {
+  if (maxAbsDev === 0 || !Number.isFinite(maxAbsDev)) {
     return { moransI: 0, expectedI, zScore: null, kUsed: g.kUsed };
   }
 
