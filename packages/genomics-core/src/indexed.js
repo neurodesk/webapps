@@ -1875,6 +1875,7 @@ export async function analyzeBamCoverage(bamSource, {
       // Exact disjoint BED union for read inclusion (zero intervening off-target reads)
       const exactSpans = mergeIntervals(ivList, { mergeDistance: 0, strandSpecific: false })
         .map((sp) => ({
+          chrom: sp.chrom || ref.name,
           start: Math.max(0, Math.min(ref.length, sp.start)),
           end: Math.max(0, Math.min(ref.length, sp.end)),
         }))

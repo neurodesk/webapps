@@ -580,6 +580,23 @@ test('Wave 3 Round 3 regressions: exact BED union read filter, exact integer pro
   assert.equal(gapCov.duplicateReads, 0);
   assert.equal(gapCov.meanMapq, 60);
 
+  // 1b. Separated BED targets (> 16,384 bp apart) exercise multi-span fetchSpans sorting without crashing
+  const { bamBytes: farBam, baiBytes: farBai } = buildBamAndBaiBytes(
+    [{ name: 'chr1', length: 60_000 }],
+    [
+      { name: 'far1', refId: 0, pos: 100, mapq: 60, flag: 0, cigar: [[0, 20]] },
+      { name: 'mid_off', refId: 0, pos: 15_000, mapq: 10, flag: 1024, cigar: [[0, 20]] },
+      { name: 'far2', refId: 0, pos: 30_000, mapq: 60, flag: 0, cigar: [[0, 20]] },
+    ],
+  );
+  const farBed = new File(['chr1\t100\t120\tFAR1\nchr1\t30000\t30020\tFAR2\n'], 'far.bed');
+  const farCov = await analyzeBamCoverage(farBam, { baiSource: farBai, bedSource: farBed });
+  assert.equal(farCov.mappedReads, 2);
+  assert.equal(farCov.duplicateReads, 0);
+  assert.equal(farCov.meanMapq, 60);
+  assert.equal(farCov.perTarget.length, 2);
+  assert.equal(farCov.meanDepth, 1);
+
   // 2. 1-base target produces 1 bin (zero fabricated 0-depth bins), and 241-base target with 1 covered base integrates to 1.0 exact
   const { bamBytes: oneBpBam, baiBytes: oneBpBai } = buildBamAndBaiBytes(
     [{ name: 'chr1', length: 500 }],
