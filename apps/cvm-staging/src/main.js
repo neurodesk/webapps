@@ -46,7 +46,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const CLINICAL_AARIZ_FILE = examples[1]?.files?.[0] ?? null;
+const CLINICAL_AARIZ_FILE = examples.find((e) => e.id.startsWith("aariz-clinical-"))?.files?.[0] ?? null;
 const CLINICAL_AARIZ_PX_PER_MM = 10;
 const ADVANCED_FIELDS = new Set([
   "pixelsPerMm",
@@ -797,7 +797,7 @@ activeLandmarkSelect.addEventListener("change", () => {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  initializeLandmarksForInput(input.isPhantom);
+  initializeLandmarksForInput(input.isPhantom, input.isAarizClinical);
   clearStaleRun();
   viewer.render();
   updateControls();
