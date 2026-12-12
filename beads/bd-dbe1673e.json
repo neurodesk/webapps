@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-dbe1673e",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "Unused dependency `@niivue/niimath` in bison",
   "summary": "`@niivue/niimath` is declared in apps/bison/package.json but no app source, script or test references it. The only other mention is the optimizeDeps.exclude entry in vite.config.js, which is moot without an import. Remove the dependency and that exclude entry.",
   "kind": "maintenance",
-  "status": "open",
+  "status": "in_progress",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -21,12 +21,18 @@
     "discoveredFrom": null
   },
   "links": {
+    "branch": "chore/bison-remove-unused-niimath",
     "evidence": [
       "apps/bison/package.json",
       "apps/bison/vite.config.js"
     ]
   },
-  "lease": null,
+  "lease": {
+    "owner": "antigravity",
+    "branch": "chore/bison-remove-unused-niimath",
+    "claimedAt": "2026-12-12T17:18:15.296Z",
+    "expiresAt": "2026-12-13T17:18:15.296Z"
+  },
   "releasedLeases": [],
   "leaseFloorAt": null,
   "journal": [
@@ -34,11 +40,16 @@
       "at": "2026-12-01T04:04:33.453Z",
       "actor": "gh-aw/unused-code-triage",
       "note": "search_app_files for \"niimath\" in apps/bison returned only 2 matches (complete: true): package.json and vite.config.js."
+    },
+    {
+      "at": "2026-12-12T17:18:15.296Z",
+      "actor": "antigravity",
+      "note": "Claimed until 2026-12-13T17:18:15.296Z"
     }
   ],
   "createdAt": "2026-12-01T04:04:33.453Z",
-  "updatedAt": "2026-12-01T04:04:33.453Z",
-  "stateUpdatedAt": "2026-12-01T04:04:33.453Z",
+  "updatedAt": "2026-12-12T17:18:15.296Z",
+  "stateUpdatedAt": "2026-12-12T17:18:15.296Z",
   "lastSeenAt": "2026-12-01T04:04:33.453Z",
   "closedAt": null,
   "reopenedAt": null,
