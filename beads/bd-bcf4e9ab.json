@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-bcf4e9ab",
-  "revision": 3,
-  "stateRevision": 2,
+  "revision": 4,
+  "stateRevision": 3,
   "title": "Deferred SynthSeg 2026-09-10 audit cleanups",
   "summary": "Share CLI shell/NIfTI decode/volume math with exes/synthsr, drop metal-f16 and unused scripts/{compare_seg,check_onnx}.py, and move per-run is_finite off hot path.",
   "kind": "followup",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "scope": {
     "type": "exe",
@@ -21,18 +21,16 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 1078,
     "branch": "refactor/synthseg-audit-cleanups",
     "evidence": [
       "exes/AGENTS.md"
     ]
   },
-  "lease": {
-    "owner": "antigravity",
-    "branch": "refactor/synthseg-audit-cleanups",
-    "claimedAt": "2026-12-12T18:19:18.577Z",
-    "expiresAt": "2026-12-13T18:19:18.577Z"
-  },
-  "releasedLeases": [],
+  "lease": null,
+  "releasedLeases": [
+    "v2:2026-12-12T18:19:18.577Z|2026-12-13T18:19:18.577Z|aa6e29086538"
+  ],
   "leaseFloorAt": null,
   "journal": [
     {
@@ -44,13 +42,18 @@
       "at": "2026-12-12T18:41:24.949Z",
       "actor": "antigravity",
       "note": "Opened Draft PR #1078 (https://github.com/neurodesk/webapps/pull/1078) implementing shared exes/synth-common + exes/nifti helpers, dropping metal-f16 and scripts/{compare_seg,check_onnx}.py, and folding posterior is_finite validation into post::blur."
+    },
+    {
+      "at": "2026-12-12T19:49:15.056Z",
+      "actor": "antigravity",
+      "note": "Closed: Merged PR #1078 sharing exes/nifti + exes/synth-common across SynthSeg and SynthSR, dropping metal-f16 and unused scripts, and moving is_finite validation into post::blur's parallel first pass (dual-approved by Opus 5.5 and Sol 6.1, 122/122 CI + macOS Metal checks passed)."
     }
   ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-12-12T18:41:24.949Z",
-  "stateUpdatedAt": "2026-12-12T18:19:18.577Z",
+  "updatedAt": "2026-12-12T19:49:15.056Z",
+  "stateUpdatedAt": "2026-12-12T19:49:15.056Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
-  "closedAt": null,
+  "closedAt": "2026-12-12T19:49:15.056Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Merged PR #1078 sharing exes/nifti + exes/synth-common across SynthSeg and SynthSR, dropping metal-f16 and unused scripts, and moving is_finite validation into post::blur's parallel first pass (dual-approved by Opus 5.5 and Sol 6.1, 122/122 CI + macOS Metal checks passed)."
 }
