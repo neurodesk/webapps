@@ -1,0 +1,17 @@
+[
+  {
+    "id": "sts3d-clinical-cbct",
+    "label": "STS-3D clinical dental CBCT (CC-BY-4.0, 0.5 mm)",
+    "description": "De-identified clinical dental CBCT volume (ROI_L_004, canonical RAS 0.5 mm isotropic) from STS-3D-Tooth (Zenodo 10597292, CC BY 4.0).",
+    "files": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "name": "sts3d-clinical-cbct-0p5mm.nii.gz",
+        "role": "cbct",
+        "bytes": 3570108,
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54"
+      }
+    ],
+    "expectedResult": "Segments Upper Skull & Maxilla, Mandible, Upper Teeth, Lower Teeth, and Mandibular Canal in 3D CBCT with DentalSegmentator nnU-Net v2 and exports a 5-class uint8 NIfTI mask."
+  }
+]

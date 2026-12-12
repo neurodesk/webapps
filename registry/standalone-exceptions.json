@@ -60,5 +60,7 @@
   "sanger-trace": "interactive four-channel AB1 Sanger chromatogram inspection, Mott trimming, and reference alignment workspace; shared ABIF parsers live in @neurodesk/genomics-core",
   "plasmid-map": "interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank and restriction-site primitives live in @neurodesk/genomics-core",
   "volcano": "interactive Volcano and MA plot differential expression exploration workspace; shared table and scatter primitives live in @neurodesk/genomics-core",
-  "gwas-view": "interactive pixel-binned Manhattan and QQ plot association explorer; shared GWAS summary primitives live in @neurodesk/genomics-core"
+  "gwas-view": "interactive pixel-binned Manhattan and QQ plot association explorer; shared GWAS summary primitives live in @neurodesk/genomics-core",
+  "ceph-ai": "interactive browser lateral cephalogram AI 29-landmark HRNet-W32 tracing and visual landmark refinement workspace; shared radiograph primitives live in @neurodesk/dental-core",
+  "dental-segmentator": "interactive browser 3D dental CBCT nnU-Net v2 multi-class segmentation and 3-plane MPR inspection workspace; shared 3D volume and STL primitives live in @neurodesk/dental-core"
 }

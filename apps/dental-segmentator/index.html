@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DentalSegmentator — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="cbctField">
+            <input id="cbctInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 3D dental CT or CBCT volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Dental CT / CBCT (.nii.gz or DICOM)</span>
+          </label>
+          <p id="fileInfo" class="nd-help">No CBCT volume loaded.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">3D Segmentation</summary>
+        <div class="nd-section-content">
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Segment 5 Dental Structures</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="sliceSection">
+        <summary class="nd-section-title">MPR Slices &amp; Overlay</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="axialSlider">Axial Slice</label>
+            <input id="axialSlider" type="range" min="0" max="0" value="0" />
+          </div>
+          <div class="nd-field">
+            <label for="coronalSlider">Coronal Slice</label>
+            <input id="coronalSlider" type="range" min="0" max="0" value="0" />
+          </div>
+          <div class="nd-field">
+            <label for="sagittalSlider">Sagittal Slice</label>
+            <input id="sagittalSlider" type="range" min="0" max="0" value="0" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="settingsSection">
+        <summary class="nd-section-title">Inference Settings</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="stepSize">Sliding Window Step
+              <span class="nd-info-icon" tabindex="0" aria-label="Step help">i<span class="nd-info-tooltip">0.5 gives standard nnU-Net overlap (highest accuracy); 0.75 is balanced and faster on CPU; 1.0 uses minimal overlap.</span></span>
+            </label>
+            <select id="stepSize">
+              <option value="0.5">0.50 (Standard accuracy)</option>
+              <option value="0.75" selected>0.75 (Balanced)</option>
+              <option value="1">1.00 (Fast preview)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="exportStlClass">3D STL Surface Export</label>
+            <select id="exportStlClass">
+              <option value="teeth" selected>Upper + Lower Teeth</option>
+              <option value="mandible">Mandible</option>
+              <option value="upper-skull">Upper Skull &amp; Maxilla</option>
+              <option value="upper-teeth">Upper Teeth Only</option>
+              <option value="lower-teeth">Lower Teeth Only</option>
+              <option value="mandibular-canal">Mandibular Canal (IAN)</option>
+              <option value="none">None (NIfTI mask only)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="backend">Execution Backend</label>
+            <select id="backend">
+              <option value="auto" selected>Auto (WebGPU / WASM)</option>
+              <option value="webgpu">WebGPU</option>
+              <option value="wasm">WebAssembly (CPU)</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="840" height="520" aria-label="3-plane dental CBCT MPR and 5-class DentalSegmentator overlay"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D dental CT or CBCT volume (.nii.gz or DICOM), or select the clinical example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="DentalSegmentator volumetric report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>DentalSegmentator runs Dot et al.'s (2024) open-source nnU-Net v2 3D dental CT/CBCT segmentation model locally in your browser via ONNX Runtime Web (WebGPU or WebAssembly) to segment Upper Skull &amp; Maxilla, Mandible, Upper Teeth, Lower Teeth, and the Mandibular Canal (IAN), with 3-plane MPR inspection, NIfTI mask export, and binary 3D STL generation. Volumes resampled to model spacing are capped at 32M voxels for browser memory safety (crop large full-head FOVs externally before loading).</p>
+      <p>Research and educational use only — not a cleared clinical diagnostic device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All CBCT volumes, ONNX Runtime Web 3D inference, NIfTI/STL generation, and volumetric reports run strictly locally inside your browser. Model weights are fetched once from pinned Hugging Face URLs with SHA-256 verification and cached locally; no patient scans are uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

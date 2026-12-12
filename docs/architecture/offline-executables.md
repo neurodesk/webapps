@@ -30,6 +30,8 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `dental-segmentator` | 3D dental CT/CBCT 5-class nnU-Net v2 segmentation (NIfTI mask, binary STL, volumetric report) | Core nnU-Net v2 preprocessing, sliding-window ONNX Runtime Web inference, and STL/NIfTI export live in `apps/dental-segmentator/src/`. The offline desktop bundle includes the pinned `dental-segmentator-v100.onnx` checkpoint and clinical example, and `apps/dental-segmentator/test/offline.mjs` verifies full offline inference and downloads; upstream Python/Slicer CLI is provided by `gaudot/SlicerDentalSegmentator`. |
+| `ceph-ai` | Automatic 29-landmark HRNet-W32 lateral cephalometry (Steiner, Downs, Tweed, Wits, McNamara, Ricketts) | Core Pillow-equivalent preprocessing, ONNX Runtime Web HRNet-W32 inference, and cephalometric reporting live in `apps/ceph-ai/src/`. The offline desktop bundle includes the pinned `landmarks-cepha29-fp16w.onnx` checkpoint and Aariz clinical example, and `apps/ceph-ai/test/offline.mjs` verifies full offline inference and downloads; no separate native CLI is packaged. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |
