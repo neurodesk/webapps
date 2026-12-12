@@ -10,7 +10,9 @@
 //   - WebMCP neurodeskAutomation contract (preserving phantom calibration when overrides omitted)
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { decode } from "fast-png";
 import { syntheticCvmPng } from "../test/offline.mjs";
 
@@ -402,4 +404,40 @@ test("newer file selection supersedes an in-flight load without committing stale
   await page.waitForTimeout(200);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-cvm-ceph.png");
   await expect(page.locator("#fileInfo")).not.toContainText("slow-first.png");
+});
+
+test("Aariz clinical example auto-applies 10 px/mm calibration with unspecified sex and preserves calibration across Reset landmarks", async ({ page }) => {
+  const clinical = examples.find((e) => e.id.startsWith("aariz-clinical-"));
+  const file = clinical.files[0];
+  const cacheDir = join(process.env.TMPDIR || tmpdir(), "ceph-ai-e2e-cache");
+  mkdirSync(cacheDir, { recursive: true });
+  const cachePath = join(cacheDir, file.sha256);
+  if (!existsSync(cachePath)) {
+    const resp = await fetch(file.url);
+    expect(resp.ok).toBe(true);
+    writeFileSync(cachePath, Buffer.from(await resp.arrayBuffer()));
+  }
+  const bytes = readFileSync(cachePath);
+  expect(sha256(bytes)).toBe(file.sha256);
+
+  await page.context().route(file.url, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      headers: { "access-control-allow-origin": "*" },
+      body: bytes,
+    }),
+  );
+
+  await page.goto("./");
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(clinical.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30000 });
+  await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
+  await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
+  await expect(page.locator("#patientSex")).toHaveValue("unspecified");
+
+  await page.locator("#resetLandmarksBtn").click();
+  await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
+  await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
 });

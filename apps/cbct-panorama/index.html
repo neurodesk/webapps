@@ -145,13 +145,13 @@
 
     <template id="aboutContent">
       <p>CBCT Panorama reconstructs curved panoramic multiplanar reformations (ray-sum, mean, and maximum intensity projection slabs) and perpendicular buccal-lingual cross-sections from 3D dental CBCT NIfTI-1 volumes or DICOM series locally inside a browser Web Worker.</p>
-      <p><strong>Geometry &amp; affine provenance.</strong> All arch control points, arc-length resampling, slab thickness integration, and oblique cross-sectional planes are computed in patient-space millimetres using the NIfTI-1 sform, qform, or pixdim affine matrix. Anisotropic voxel spacing is preserved by trilinear world-space sampling. Curved panoramic reformats introduce geometric distortion away from the focal trough, and CBCT grey values are relative rather than calibrated Hounsfield Units. The included pinned example is a deterministic synthetic mandibular CBCT phantom (0.8 mm isotropic) with teeth, cortical/trabecular bone, and bilateral mandibular canals; its reference arch spline is auto-applied only when both filename and SHA-256 digest match.</p>
+      <p><strong>Geometry &amp; affine provenance.</strong> All arch control points, arc-length resampling, slab thickness integration, and oblique cross-sectional planes are computed in patient-space millimetres using the NIfTI-1 sform, qform, or pixdim affine matrix. Anisotropic voxel spacing is preserved by trilinear world-space sampling. Curved panoramic reformats introduce geometric distortion away from the focal trough, and CBCT grey values are relative rather than calibrated Hounsfield Units. The pinned examples include a deterministic synthetic mandibular CBCT phantom (0.8 mm isotropic, with reference arch spline auto-applied only when both filename and SHA-256 match) and a de-identified clinical hemi-jaw CBCT ROI from STS-3D-Tooth (0.5 mm isotropic) for interactive arch placement.</p>
       <p><strong>Exports.</strong> Reconstructed outputs are captured from a frozen run snapshot and cleared automatically whenever arch control points or reconstruction parameters change: panoramic PNG, cross-section montage PNG, 3D curved panoramic NIfTI-1 (.nii.gz), and arch geometry CSV and JSON reports.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 
     <template id="privacyContent">
-      <p>3D CBCT NIfTI volumes and DICOM series are converted, decoded, and resliced locally inside your browser using Web Workers and are never uploaded to any server. Only the optional synthetic CBCT mandible phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>3D CBCT NIfTI volumes and DICOM series are converted, decoded, and resliced locally inside your browser using Web Workers and are never uploaded to any server. Only optional pinned example CBCT volumes (the synthetic mandible phantom or the de-identified STS-3D-Tooth clinical hemi-jaw ROI) are downloaded from the Neurodesk dataset on Hugging Face when selected.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

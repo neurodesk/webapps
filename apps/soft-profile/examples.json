@@ -18,5 +18,23 @@
         "pixelsPerMm": 3
       }
     }
+  },
+  {
+    "id": "aariz-clinical-soft-profile",
+    "label": "Clinical lateral cephalogram profile (Aariz, 10 px/mm, CC-BY)",
+    "description": "De-identified clinical lateral cephalogram showing full nasal, labial, and chin soft-tissue profile (1972×2201 px, 10 px/mm) from the Aariz Benchmark Dataset (Khalid et al., Scientific Data 2025, DOI 10.1038/s41597-025-05542-3, CC-BY). Drag markers onto profile landmarks before computing.",
+    "expectedResult": "Loads the real clinical lateral cephalogram calibrated at 10.0 px/mm so clinicians can trace Holdaway, Ricketts E-line, Steiner S-line, and Merrifield Z-angle landmarks and export PNG, JSON, and CSV.",
+    "files": [
+      {
+        "role": "image",
+        "name": "aariz-clinical-lateral-ceph.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730
+      }
+    ],
+    "automation": {
+      "unavailable": "Interactive clinical radiograph — requires clinician soft-tissue landmark placement (or explicit landmarksJson) rather than generic proportional template coordinates."
+    }
   }
 ]

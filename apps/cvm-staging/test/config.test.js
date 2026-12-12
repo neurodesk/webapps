@@ -65,10 +65,11 @@ test("strict phantom guard requires BOTH exact filename and exact SHA-256", () =
 });
 
 test("examples.json matches pinned phantom metadata and automation.json omits default on optional calibration overrides", () => {
-  assert.equal(examples.length, 1);
+  assert.equal(examples.length, 2);
   assert.equal(examples[0].files[0].name, PINNED_EXAMPLE.filename);
   assert.equal(examples[0].files[0].sha256, PINNED_EXAMPLE.sha256);
   assert.equal(examples[0].files[0].bytes, PINNED_EXAMPLE.bytes);
+  assert.equal(examples[1].id, "aariz-clinical-cvm-cs5");
 
   const params = automation.operations.analyze.parameters;
   assert.equal("default" in params.pixelsPerMm, false);
