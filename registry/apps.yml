@@ -3450,3 +3450,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: lst-ai
+    path: lst-ai
+    catalog: neuro
+    title: LST-AI
+    description: Segment and label MS lesions on T1 and FLAIR with LST-AI.
+    categories: [segmentation]
+    keywords: [multiple sclerosis, MS, lesion segmentation, McDonald criteria, FLAIR, T1, LST-AI, white matter lesions]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/lst-ai.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

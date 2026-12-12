@@ -4660,3 +4660,51 @@ apps:
         title: Genomic control for association studies
         reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
         doi: 10.1111/j.0006-341x.1999.00997.x
+
+  lst-ai:
+    about:
+      - "Segment and anatomically classify multiple sclerosis (MS) white matter lesions from paired T1-weighted and FLAIR MRI using LST-AI, an ensemble of three 3D U-Nets (CompImg/LST-AI v2.0.0-data, MIT)."
+      - "Both scans are harmonized (qform and sform aligned), rigidly registered to MNI152 with Greedy in WebAssembly, skull-stripped with SynthStrip (unless already skull-stripped), cropped to 192³, and intensity-normalized before running the ensemble on WebGPU with automatic streamed CPU/WASM fallback. Lesions are classified into 2017 McDonald criteria regions (Periventricular, Juxtacortical, Subcortical, Infratentorial) via the MNI anatomical mask or SynthSeg subject anatomy, then warped back to native FLAIR space."
+      - "Outputs are research estimates, not a clinical diagnosis. Check masks against the underlying FLAIR and T1 scans."
+    packages:
+      - { name: "@neurodesk/lst-ai", url: https://github.com/neurodesk/webapps/tree/main/packages/lst-ai, role: LST-AI pipeline, McDonald lesion annotation and offline CLI }
+      - { name: LST-AI, url: https://github.com/CompImg/LST-AI, role: three-model 3D U-Net MS lesion ensemble weights and MNI152 atlases (MIT) }
+      - { name: greedy-rs (Rust/WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: 6-DOF rigid MNI152 registration and native-space resampling }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: brain extraction on MNI-registered T1 }
+      - { name: SynthSeg 2.0, url: https://surfer.nmr.mgh.harvard.edu/fswiki/SynthSeg, role: optional subject-specific FreeSurfer parcellation for McDonald lesion region tagging }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: streamed CPU/WASM fallback inference }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: MS lesion segmentation
+        title: LST-AI
+        reference: "Wiltgen T, McGinnis J, Schlaeger S, Kofler F, Voon C, Berthele A, et al. LST-AI: A Deep Learning Ensemble for Accurate MS Lesion Segmentation. NeuroImage: Clinical. 2024;42:103611."
+        doi: 10.1016/j.nicl.2024.103611
+        code: https://github.com/CompImg/LST-AI
+      - group: Registration
+        title: Greedy
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+        code: https://github.com/pyushkevich/greedy
+      - group: Brain extraction
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+        code: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/
+      - group: Anatomical parcellation
+        title: SynthSeg 2.0
+        reference: "Billot B, Greve DN, Puonti O, Thielscher A, Van Leemput K, Fischl B, Dalca AV, Iglesias JE. SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining. Medical Image Analysis. 2023;86:102789."
+        doi: 10.1016/j.media.2023.102789
+        code: https://github.com/BBillot/SynthSeg
+      - group: Example data
+        title: MSLesSeg
+        reference: "Guarnera F, Rondinella A, Crispino E, et al. MSLesSeg: baseline and benchmarking of a new multiple sclerosis lesion segmentation dataset. Scientific Data. 2025;12:920."
+        doi: 10.1038/s41597-025-05250-y
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

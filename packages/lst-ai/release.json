@@ -1,0 +1,38 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "lst-ai-v",
+  "displayName": "LST-AI MS lesion segmentation",
+  "app": "lst-ai",
+  "run": "--t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
+  "readme": {
+    "run": "Segment and label multiple sclerosis lesions on paired T1w and FLAIR images",
+    "notes": [
+      "All three LST-AI 3D U-Net ensemble models, MNI152 atlases, and SynthStrip are included and checked locally.",
+      "No network connection or previously populated cache is required.",
+      "Add --help for options, such as --mode fast, --annotate synthseg|atlas|none, --stripped, and --lesion-threshold.",
+      "DICOM input and interactive mask editing need the web app.",
+      "",
+      "LST-AI is research software. Review lesion masks before use. Please cite:",
+      "Wiltgen T, McGinnis J, Schlaeger S, et al. LST-AI: A Deep Learning Ensemble",
+      "for Accurate MS Lesion Segmentation. NeuroImage: Clinical. 2024;42:103611."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "lst-ai"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "lst-ai.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "lst-ai"
+    }
+  }
+}
