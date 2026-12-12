@@ -17,6 +17,7 @@
     "./tables": "./src/tables.js",
     "./plots": "./src/plots.js",
     "./report": "./src/report.js",
+    "./runner": "./src/runner.js",
     "./fixtures": "./src/fixtures.js"
   },
   "files": [

@@ -9,7 +9,7 @@ const K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
-const STREAM_THRESHOLD_BYTES = 4 * 1024 * 1024;
+const STREAM_THRESHOLD_BYTES = 64 * 1024 * 1024;
 const STREAM_CHUNK_BYTES = 1024 * 1024;
 
 /** Incremental FIPS 180-4 SHA-256 hasher for chunked streaming without full-file buffering. */
@@ -134,6 +134,9 @@ export async function sha256(bytes, signal) {
  */
 export async function sha256File(file, signal, { streamThreshold = STREAM_THRESHOLD_BYTES, chunkBytes = STREAM_CHUNK_BYTES } = {}) {
   signal?.throwIfAborted();
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes <= 0) {
+    throw new RangeError(`chunkBytes must be a positive safe integer, received ${chunkBytes}`);
+  }
   if (file.size <= streamThreshold && typeof file.arrayBuffer === 'function') {
     const buffer = await file.arrayBuffer();
     return sha256(buffer, signal);
@@ -141,21 +144,33 @@ export async function sha256File(file, signal, { streamThreshold = STREAM_THRESH
   const hasher = createSha256();
   if (typeof file.stream === 'function') {
     const reader = file.stream().getReader();
+    let onAbort = null;
+    let abortPromise = null;
+    if (signal) {
+      abortPromise = new Promise((_, reject) => {
+        onAbort = () => {
+          reader.cancel().catch(() => {});
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      });
+      abortPromise.catch(() => {});
+    }
     try {
       while (true) {
-        if (signal?.aborted) {
-          await reader.cancel().catch(() => {});
-          signal.throwIfAborted();
-        }
-        const { done, value } = await reader.read();
-        if (signal?.aborted) {
-          await reader.cancel().catch(() => {});
-          signal.throwIfAborted();
-        }
+        signal?.throwIfAborted();
+        const readPromise = reader.read();
+        const { done, value } = abortPromise
+          ? await Promise.race([readPromise, abortPromise])
+          : await readPromise;
+        signal?.throwIfAborted();
         if (done) break;
         if (value?.byteLength) hasher.update(value);
       }
     } finally {
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      if (signal?.aborted) await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
     return hasher.hex();

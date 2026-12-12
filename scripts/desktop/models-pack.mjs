@@ -83,7 +83,7 @@ export async function writeTarGz(archive, directory, names) {
 
 // The four platform archives carry byte-identical models, so the models ship
 // once as the content-addressed cache the resolver already reads.
-export async function modelsPack(full, light, archive, destination, { version, desktop }) {
+export async function modelsPack(full, light, archive, destination, { version, desktop, allowEmpty = false }) {
   const complete = await loadBundle(full);
   const bundle = await loadBundle(light);
   const names = new Set();
@@ -96,7 +96,10 @@ export async function modelsPack(full, light, archive, destination, { version, d
     if ((await stat(path)).size !== source.bytes || await fileHash(path) !== source.sha256) throw new Error(`Model file does not match its pinned hash: ${source.path}`);
     names.add(source.sha256);
   }
-  if (!names.size) throw new Error('The package without models declares no downloadable models');
+  if (!names.size) {
+    if (allowEmpty) return { models: [], release: null };
+    throw new Error('The package without models declares no downloadable models');
+  }
   const models = [...names].sort();
   await mkdir(dirname(archive), { recursive: true });
   await writeTarGz(archive, join(full, 'assets'), models);

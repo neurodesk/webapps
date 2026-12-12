@@ -11,9 +11,10 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { buildFilteredVcf } from "@neurodesk/genomics-core/vcf";
-import { drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
-import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildFilteredVcf, classifyAllele, parseInfoField } from "@neurodesk/genomics-core/vcf";
+import { clearCanvas, drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -68,9 +69,6 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "table";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -79,44 +77,81 @@ function status(message, isError = false, channel = "technical") {
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
 
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
 function stemName(name) {
   return name.replace(/\.vcf(?:\.gz)?$/i, "").replace(/\.gz$/i, "") || "variants";
 }
 
-function readParams() {
-  const minQualRaw = Number($("minQual").value);
-  const minDepthRaw = Number($("minDepth").value);
+function normalizeParams(raw = {}) {
+  const minQualRaw = raw.minQual !== undefined ? Number(raw.minQual) : Number($("minQual").value);
+  const minDepthRaw = raw.minDepth !== undefined ? Number(raw.minDepth) : Number($("minDepth").value);
+  const passOnly = raw.passOnly !== undefined ? Boolean(raw.passOnly) : $("passOnly").checked;
+  const chrom = String(raw.chrom ?? $("chromFilter").value).trim();
   return {
-    passOnly: $("passOnly").checked,
+    passOnly,
     minQual: Number.isFinite(minQualRaw) && minQualRaw > 0 ? minQualRaw : null,
     minDepth: Number.isFinite(minDepthRaw) && minDepthRaw > 0 ? Math.round(minDepthRaw) : null,
-    chrom: $("chromFilter").value.trim(),
+    chrom,
   };
 }
 
+function buildExportTsv(result) {
+  const rows = [];
+  for (const line of result.filteredLines) {
+    const cols = line.split("\t");
+    const chrom = cols[0];
+    const pos = cols[1];
+    const id = cols[2];
+    const ref = cols[3];
+    const alt = cols[4];
+    const qual = cols[5];
+    const filter = cols[6];
+    const infoMap = parseInfoField(cols[7]);
+    const dp = infoMap.DP ?? ".";
+    const af = infoMap.AF !== undefined ? String(infoMap.AF).split(",")[0] : ".";
+    rows.push([chrom, pos, id, ref, alt, classifyAllele(ref, alt.split(",")[0]), qual, filter, dp, af]);
+  }
+  return serializeDelimited(
+    ["CHROM", "POS", "ID", "REF", "ALT", "TYPE", "QUAL", "FILTER", "DP", "AF"],
+    rows,
+    "\t",
+  );
+}
+
 function renderReportHtml(result) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
   const tstv = result.tsTvRatio === null ? "—" : result.tsTvRatio.toFixed(2);
   const cards = renderStatCards([
-    { label: "Matched / Total", value: `${result.matchedRecords.toLocaleString()} / ${result.totalRecords.toLocaleString()}` },
+    { label: "Matched / Scanned", value: `${result.matchedRecords.toLocaleString()} / ${result.totalRecords.toLocaleString()}${result.truncatedByLimit ? " (partial)" : ""}` },
     { label: "Ts / Tv ratio", value: `${tstv} (${result.transitions}/${result.transversions})` },
     { label: "SNVs", value: result.typeCounts.snv.toLocaleString() },
     { label: "Indels (Ins / Del)", value: `${result.typeCounts.ins} / ${result.typeCounts.del}` },
     { label: "Samples", value: String(result.sampleCount) },
     { label: "Format", value: result.fileFormat },
   ]);
-  const sampleSection = result.samples.length
-    ? `<h3>Per-sample genotypes</h3>${renderDataTable(
-      ["Sample", "Het", "HomAlt", "HomRef", "Missing", "Het/Hom", "Mean DP"],
-      result.samples.map((s) => [
+  const displayedSamples = result.samples.slice(0, 100);
+  const sampleSection = displayedSamples.length
+    ? `<h3>Per-sample genotypes (${displayedSamples.length} of ${result.samples.length})</h3>${renderDataTable(
+      ["Sample", "Het", "HomAlt", "HomRef", "HapAlt", "Missing", "Het/Hom", "Mean DP"],
+      displayedSamples.map((s) => [
         s.name,
         s.het,
         s.homAlt,
         s.homRef,
+        s.haploidAlt,
         s.missing,
         s.hetHomRatio === null ? "—" : s.hetHomRatio.toFixed(2),
         s.meanDp === null ? "—" : s.meanDp.toFixed(1),
       ]),
-      { numericColumns: new Set([1, 2, 3, 4, 5, 6]) },
+      { numericColumns: new Set([1, 2, 3, 4, 5, 6, 7]) },
     )}`
     : "";
   const previewRows = result.preview.slice(0, 200);
@@ -138,7 +173,7 @@ function renderReportHtml(result) {
       rowFlags: previewRows.map((v) => (v.filter !== "PASS" && v.filter !== "." ? "warning" : "")),
     },
   );
-  return `${cards}${sampleSection}<h3>Variants (showing ${previewRows.length} of ${result.matchedRecords.toLocaleString()})</h3>${variantTable}<p class="nd-hint">For research use only; not validated for clinical variant interpretation.</p>`;
+  return `${warningsHtml}${cards}${sampleSection}<h3>Variants (showing ${previewRows.length} of ${result.matchedRecords.toLocaleString()} matched · ${result.exportedRecords.toLocaleString()} exported)</h3>${variantTable}<p class="nd-hint">For research use only; not validated for clinical variant interpretation.</p>`;
 }
 
 function renderActiveView() {
@@ -150,8 +185,7 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    const ctx = canvas.getContext("2d");
-    ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
@@ -168,14 +202,14 @@ function renderActiveView() {
   } else if (activeView === "qual") {
     drawBarHistogram(
       canvas,
-      result.qualHistogram.map((b) => ({ label: String(b.binStart), value: b.count })),
+      result.qualHistogram.map((b) => ({ label: b.label ?? String(b.binStart), value: b.count })),
       { palette, title: "Variant QUAL distribution", xLabel: "QUAL bin", yLabel: "Variants", color: palette.primary },
     );
   } else if (activeView === "dp") {
     drawBarHistogram(
       canvas,
-      result.dpHistogram.map((b) => ({ label: String(b.binStart), value: b.count })),
-      { palette, title: "Read depth (INFO/DP) distribution", xLabel: "Depth (DP)", yLabel: "Variants", color: palette.strandFwd },
+      result.dpHistogram.map((b) => ({ label: b.label ?? String(b.binStart), value: b.count })),
+      { palette, title: "Read depth (INFO/DP or FORMAT/DP) distribution", xLabel: "Depth (DP)", yLabel: "Variants", color: palette.strandFwd },
     );
   } else {
     drawBarHistogram(
@@ -186,7 +220,8 @@ function renderActiveView() {
   }
 
   const tstv = result.tsTvRatio === null ? "—" : result.tsTvRatio.toFixed(2);
-  $("viewerPrimary").textContent = `${result.matchedRecords.toLocaleString()} variants · Ts/Tv ${tstv}`;
+  const partialTag = result.truncatedByLimit ? " (partial)" : "";
+  $("viewerPrimary").textContent = `${result.matchedRecords.toLocaleString()} variants${partialTag} · Ts/Tv ${tstv}`;
   $("viewerSecondary").textContent = `SNV ${result.typeCounts.snv} · Indel ${result.typeCounts.ins + result.typeCounts.del}`;
 }
 
@@ -207,93 +242,65 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFile(file) {
-  currentFile = file;
+function setFile(file, { announce = true } = {}) {
+  runner.abortActive();
+  currentFile = file ?? null;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
-  $("fileInfo").textContent = file ? `${file.name} (${file.size.toLocaleString()} B)` : "";
-  $("fileInfo").hidden = !file;
-  $("runButton").disabled = !file;
+  $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
+  $("fileInfo").hidden = !currentFile;
+  $("runButton").disabled = !currentFile;
+  progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-}
-
-function runWorker(file, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      if (msg.type === "done") resolve(msg.result);
-      else reject(new Error(msg.message));
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, file, options });
-  });
+  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VCF file first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runFile = currentFile;
+  const params = normalizeParams(overrideParams);
   $("runButton").disabled = true;
-  progress.begin(`Inspecting ${currentFile.name}…`);
+  progress.begin(`Inspecting ${runFile.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(currentFile, params, controller.signal);
-    const stem = stemName(currentFile.name);
-    const filteredVcfFile = new File([buildFilteredVcf(result)], `${stem}_filtered.vcf`, { type: "text/plain" });
-    const tsv = serializeDelimited(
-      ["CHROM", "POS", "ID", "REF", "ALT", "TYPE", "QUAL", "FILTER", "DP", "AF"],
-      result.preview.map((v) => [v.chrom, v.pos, v.id, v.ref, v.alt, v.type, v.qual ?? ".", v.filter, v.dp ?? ".", v.af ?? "."]),
-      "\t",
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, file: runFile, options: params },
+      { signal: externalSignal },
     );
-    const tableFile = new File([tsv], `${stem}_variants.tsv`, { type: "text/tab-separated-values" });
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
+    const stem = stemName(runFile.name);
+    const filteredVcfFile = new File([buildFilteredVcf(result)], `${stem}_filtered.vcf`, { type: "text/plain" });
+    const tableFile = new File([buildExportTsv(result)], `${stem}_variants.tsv`, { type: "text/tab-separated-values" });
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: currentFile.name,
+      inputName: runFile.name,
       parameters: params,
       summary: {
         totalRecords: result.totalRecords,
         matchedRecords: result.matchedRecords,
+        exportedRecords: result.exportedRecords,
+        truncatedByLimit: result.truncatedByLimit,
+        exportTruncated: result.exportTruncated,
         transitions: result.transitions,
         transversions: result.transversions,
         tsTvRatio: result.tsTvRatio,
         typeCounts: result.typeCounts,
         sampleCount: result.sampleCount,
+        warnings: result.warnings,
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
 
+    const partialSuffix = result.exportTruncated || result.truncatedByLimit ? " (partial)" : "";
     currentRun = {
       result,
       files: {
-        filteredVcf: { description: "Filtered VCF", viewable: true, view: "table", file: filteredVcfFile },
-        table: { description: "Variant table (TSV)", viewable: true, view: "table", file: tableFile },
+        filteredVcf: { description: `Filtered VCF${partialSuffix}`, viewable: true, view: "table", file: filteredVcfFile },
+        table: { description: `Variant table (TSV)${partialSuffix}`, viewable: true, view: "table", file: tableFile },
         summary: { description: "Summary report (JSON)", viewable: true, view: "qual", file: summaryFile },
       },
     };
@@ -304,7 +311,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const tstv = result.tsTvRatio === null ? "—" : result.tsTvRatio.toFixed(2);
-    const doneMsg = `VCF ready · ${result.matchedRecords.toLocaleString()} variants · Ts/Tv ${tstv}`;
+    const partialMsg = result.truncatedByLimit ? ` · partial: first ${result.totalRecords.toLocaleString()}` : "";
+    const doneMsg = `VCF ready · ${result.matchedRecords.toLocaleString()} variants${partialMsg} · Ts/Tv ${tstv}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -318,23 +326,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(currentFile ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-    else status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFile ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !currentFile;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !currentFile;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("datasetInput").addEventListener("change", (event) => {
@@ -344,6 +356,11 @@ $("datasetInput").addEventListener("change", (event) => {
   exampleControl.cancel();
   setFile(files[0]);
   status(`Loaded ${files[0].name}`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFile(null, { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -375,19 +392,19 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFile(files[0]);
-      if (parameters?.passOnly !== undefined) $("passOnly").checked = Boolean(parameters.passOnly);
-      if (parameters?.minQual !== undefined) $("minQual").value = String(parameters.minQual);
-      if (parameters?.minDepth !== undefined) $("minDepth").value = String(parameters.minDepth);
-      if (parameters?.chrom !== undefined) $("chromFilter").value = String(parameters.chrom);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("passOnly").checked = params.passOnly;
+      $("minQual").value = params.minQual !== null ? String(params.minQual) : "0";
+      $("minDepth").value = params.minDepth !== null ? String(params.minDepth) : "0";
+      $("chromFilter").value = params.chrom;
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

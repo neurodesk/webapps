@@ -11,7 +11,11 @@ import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES } from '../scripts/lib/catal
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
 import { assembleSuite } from '../scripts/desktop/assemble.mjs';
-import { suiteCatalog } from '../scripts/desktop/suite.mjs';
+import { modelsPack } from '../scripts/desktop/models-pack.mjs';
+import { renderInstallationNotes } from '../scripts/desktop/release-notes.mjs';
+import { suiteCatalog, suiteHasModels, suitePlatforms } from '../scripts/desktop/suite.mjs';
+import { withoutModels } from '../scripts/desktop/without-models.mjs';
+import { execFileSync } from 'node:child_process';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
 import { startOfflineServer } from '../packages/desktop/src/server.js';
 
@@ -211,4 +215,63 @@ test('a suite repairs a corrupt cached asset from its pinned URL', async t => {
   assert.deepEqual(requested, ['zarro']);
   assert.equal(await fileHash(join(inputs.cache, sha256)), sha256);
   await verifyBundle(destination);
+});
+
+test('a model-free catalogue suite assembles, skips the model pack, and prepares publication cleanly', async t => {
+  const { root, ...inputs } = await fixture(t);
+  const catalog = findCatalog(registry, 'genomics');
+  const apps = catalogApps(registry, catalog);
+  for (const app of apps) {
+    const url = assetUrl(app.id);
+    inputs.lock.assets[url].kind = 'example';
+    inputs.sources.apps[app.id] = [{ url, kind: 'example' }];
+  }
+  assert.equal(suiteHasModels(registry, catalog, inputs.sources), false);
+  const full = join(root, 'offline-full');
+  const light = join(root, 'offline-light');
+  await assembleSuite({ registry, catalog, destination: full, standalone, information, version: '0.1.20261110', ...inputs });
+  const stripped = await withoutModels(full, light);
+  assert.equal(stripped.models, 0);
+  const emptyPack = await modelsPack(full, light, join(root, 'models.tar.gz'), join(root, 'github'), { version: '0.1.20261110', desktop: catalog.desktop, allowEmpty: true });
+  assert.deepEqual(emptyPack, { models: [], release: null });
+  await assert.rejects(
+    modelsPack(full, light, join(root, 'models.tar.gz'), join(root, 'github'), { version: '0.1.20261110', desktop: catalog.desktop }),
+    /no downloadable models/,
+  );
+
+  // Exercise publish.mjs --prepare-only for the model-free genomics suite end-to-end.
+  const artifacts = join(root, 'release-artifacts');
+  const desktopVersion = JSON.parse(await readFile(join(repoRoot, 'packages/desktop/package.json'), 'utf8')).version;
+  for (const platform of suitePlatforms(registry, catalog)) {
+    const filename = `${catalog.desktop.release}-${desktopVersion}-${platform}.tar.gz`;
+    const body = `fake-${platform}`;
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    const dir = join(artifacts, `desktop-${catalog.id}-${platform}`);
+    await put(dir, filename, body);
+    await put(dir, `${platform}.json`, JSON.stringify({
+      version: desktopVersion,
+      platform,
+      kind: 'desktop',
+      url: `https://github.com/neurodesk/webapps/releases/download/${catalog.desktop.release}-v${desktopVersion}/${filename}`,
+      sha256,
+      bytes: Buffer.byteLength(body),
+    }));
+  }
+  for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest']) {
+    const startup = apps.map(app => ({ app: app.id, passed: true }));
+    await put(artifacts, `desktop-${catalog.id}-${os}/packaged-desktop-reports/startup.json`, JSON.stringify(startup));
+  }
+  execFileSync(process.execPath, ['scripts/desktop/publish.mjs', artifacts, '--catalog', 'genomics', '--prepare-only'], {
+    cwd: repoRoot,
+    env: { ...process.env, GITHUB_SHA: '0'.repeat(40) },
+    encoding: 'utf8',
+  });
+  const publishedCatalog = JSON.parse(await readFile(join(artifacts, 'standalone-catalog.json'), 'utf8'));
+  assert.equal(publishedCatalog.suites.genomics.version, desktopVersion);
+  assert.equal(publishedCatalog.suites.genomics.models, undefined);
+  assert.equal(publishedCatalog.suites.genomics.downloads.length, 3);
+  const notes = await readFile(join(artifacts, 'release-notes.md'), 'utf8');
+  assert.doesNotMatch(notes, /optional model pack|extracted model pack/);
+  const install = renderInstallationNotes(publishedCatalog.suites.genomics.downloads, undefined, catalog.desktop);
+  assert.doesNotMatch(install, /optional model pack|Model pack/);
 });

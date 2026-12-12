@@ -11,9 +11,11 @@ test("pinned synthetic DE table plots Volcano and MA, shows FKBP5, and downloads
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Plot ready · 5 up · 4 down", { timeout: 60000 });
 
-  for (const label of ["MA", "Hits Table"]) {
-    await page.locator("nd-viewer-toolbar").getByRole("button", { name: label, exact: true }).click();
-  }
+  await expect(page.locator("#canvas")).toHaveAttribute("data-plot-mode", "volcano");
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "MA", exact: true }).click();
+  await expect(page.locator("#canvas")).toHaveAttribute("data-plot-mode", "ma");
+  await expect(page.locator("#viewerPrimary")).toContainText("MA ·");
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Hits Table", exact: true }).click();
   await expect(page.locator("#report")).toContainText("FKBP5");
 
   const pending = page.waitForEvent("download");

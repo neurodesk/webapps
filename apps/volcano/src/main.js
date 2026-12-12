@@ -11,8 +11,9 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, drawVolcanoOrMa, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
-import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { canvasToPngBlob, clearCanvas, drawVolcanoOrMa, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -66,9 +67,6 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "volcano";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -77,27 +75,48 @@ function status(message, isError = false, channel = "technical") {
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
 
-function readParams() {
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+function normalizeParams(raw = {}) {
+  const fcRaw = raw.fcThreshold !== undefined ? Number(raw.fcThreshold) : Number($("fcThreshold").value);
+  const pRaw = raw.pThreshold !== undefined ? Number(raw.pThreshold) : Number($("pThreshold").value);
   return {
-    fcThreshold: Math.max(0, Math.min(20, Number($("fcThreshold").value) || 1)),
-    pThreshold: Math.max(1e-12, Math.min(1, Number($("pThreshold").value) || 0.05)),
+    fcThreshold: Number.isFinite(fcRaw) ? Math.max(0, Math.min(20, fcRaw)) : 1,
+    pThreshold: Number.isFinite(pRaw) && pRaw > 0 ? Math.max(1e-12, Math.min(1, pRaw)) : 0.05,
   };
 }
 
+function updateMaTabState(hasBaseMean) {
+  const maBtn = toolbar.querySelector('button[data-view="ma"], button[value="ma"]');
+  if (maBtn) {
+    maBtn.disabled = !hasBaseMean;
+    maBtn.title = hasBaseMean ? "Switch to MA plot" : "MA plot requires a baseMean, AveExpr, or logCPM column";
+  }
+}
+
 function renderReportHtml(result) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
   const cards = renderStatCards([
-    { label: "Features tested", value: result.validRows.toLocaleString() },
+    { label: "Features tested", value: `${result.validRows.toLocaleString()}${result.truncated ? " (partial)" : ""}` },
     { label: "Up-regulated", value: result.upCount.toLocaleString() },
     { label: "Down-regulated", value: result.downCount.toLocaleString() },
     { label: "Not significant", value: result.nsCount.toLocaleString() },
     { label: "Skipped / NA", value: result.skippedRows.toLocaleString() },
+    { label: "p-value column", value: `${result.columns.pvalue} (${result.pvalueType})` },
   ]);
   const sigRows = result.points
     .filter((p) => p.direction !== "ns")
     .sort((a, b) => a.pvalue - b.pvalue)
     .slice(0, 200);
   const table = renderDataTable(
-    ["Gene", "Direction", "log2FC", "p-value / FDR", "-log10(p)", "baseMean"],
+    ["Gene", "Direction", "log2FC", `${result.columns.pvalue}`, "-log10(p)", result.columns.baseMean || "baseMean"],
     sigRows.map((p) => [
       p.gene,
       p.direction.toUpperCase(),
@@ -108,7 +127,7 @@ function renderReportHtml(result) {
     ]),
     { numericColumns: new Set([2, 3, 4, 5]) },
   );
-  return `${cards}<h3>Significant features (${sigRows.length} shown of ${result.upCount + result.downCount})</h3>${table}`;
+  return `${warningsHtml}${cards}<h3>Significant features (${sigRows.length} shown of ${result.upCount + result.downCount})</h3>${table}<p class="nd-hint">For research use only; precomputed differential statistics are not re-estimated here.</p>`;
 }
 
 function renderActiveView() {
@@ -120,13 +139,18 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
   }
 
   const { result } = currentRun;
+  if (activeView === "ma" && !result.hasBaseMean) {
+    activeView = "volcano";
+    toolbar.setActive("volcano");
+    status("MA plot unavailable: input table lacks a baseMean/AveExpr/logCPM column.", false, "technical");
+  }
   const palette = readGenomicsPalette(document);
   const showReport = activeView === "report";
   canvas.hidden = showReport;
@@ -135,15 +159,19 @@ function renderActiveView() {
   if (showReport) {
     reportEl.innerHTML = renderReportHtml(result);
   } else {
+    const plotMode = activeView === "ma" && result.hasBaseMean ? "ma" : "volcano";
+    canvas.dataset.plotMode = plotMode;
     drawVolcanoOrMa(canvas, result, {
       palette,
-      mode: activeView === "ma" ? "ma" : "volcano",
+      mode: plotMode,
       showLabels: $("showLabels").checked,
     });
   }
 
-  $("viewerPrimary").textContent = `${result.upCount} up · ${result.downCount} down · ${result.nsCount} ns`;
-  $("viewerSecondary").textContent = `|log2FC| ≥ ${result.fcThreshold} · p ≤ ${result.pThreshold}`;
+  const modeLabel = activeView === "ma" ? "MA" : activeView === "report" ? "Table" : "Volcano";
+  const partialTag = result.truncated ? " (partial)" : "";
+  $("viewerPrimary").textContent = `${modeLabel} · ${result.upCount} up · ${result.downCount} down · ${result.nsCount} ns${partialTag}`;
+  $("viewerSecondary").textContent = `|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
 }
 
 const results = createResultList({
@@ -163,64 +191,37 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFile(file) {
-  currentFile = file;
+function setFile(file, { announce = true } = {}) {
+  runner.abortActive();
+  currentFile = file ?? null;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
-  $("fileInfo").textContent = file ? `${file.name} (${file.size.toLocaleString()} B)` : "";
-  $("fileInfo").hidden = !file;
-  $("runButton").disabled = !file;
+  $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
+  $("fileInfo").hidden = !currentFile;
+  $("runButton").disabled = !currentFile;
+  updateMaTabState(true);
+  progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-}
-
-function runWorker(file, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      if (msg.type === "done") resolve(msg.result);
-      else reject(new Error(msg.message));
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, file, options });
-  });
+  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a CSV or TSV table first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runFile = currentFile;
+  const params = normalizeParams(overrideParams);
   $("runButton").disabled = true;
-  progress.begin(`Plotting ${currentFile.name}…`);
+  progress.begin(`Plotting ${runFile.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(currentFile, params, controller.signal);
-    const stem = currentFile.name.replace(/\.(?:tsv|csv|txt)(?:\.gz)?$/i, "") || "de";
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, file: runFile, options: params },
+      { signal: externalSignal },
+    );
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
+    const stem = runFile.name.replace(/\.(?:tsv|csv|txt)(?:\.gz)?$/i, "") || "de";
     const sigRows = result.points.filter((p) => p.direction !== "ns").sort((a, b) => a.pvalue - b.pvalue);
     const hitsCsv = serializeDelimited(
       ["gene", "direction", "log2fc", "pvalue", "negLog10P", "baseMean"],
@@ -231,23 +232,32 @@ async function runAnalysis(externalSignal, overrideParams) {
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: currentFile.name,
+      inputName: runFile.name,
       parameters: params,
       summary: {
         validRows: result.validRows,
+        skippedRows: result.skippedRows,
+        truncated: result.truncated,
+        hasBaseMean: result.hasBaseMean,
+        baseMeanScale: result.baseMeanScale,
+        pvalueType: result.pvalueType,
+        columns: result.columns,
         upCount: result.upCount,
         downCount: result.downCount,
         nsCount: result.nsCount,
         topGene: result.topHits[0]?.gene ?? null,
+        warnings: result.warnings,
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
 
+    updateMaTabState(result.hasBaseMean);
     currentRun = { result, files: {} };
     activeView = "volcano";
     toolbar.setActive("volcano");
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_volcano.png`, { type: "image/png" });
 
     currentRun = {
@@ -261,7 +271,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Plot ready · ${result.upCount} up · ${result.downCount} down`;
+    const partialMsg = result.truncated ? ` · partial: first ${result.totalRows.toLocaleString()} rows` : "";
+    const doneMsg = `Plot ready · ${result.upCount} up · ${result.downCount} down${partialMsg}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -275,23 +286,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(currentFile ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-    else status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFile ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !currentFile;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !currentFile;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("showLabels").addEventListener("change", () => renderActiveView());
@@ -303,6 +318,11 @@ $("datasetInput").addEventListener("change", (event) => {
   exampleControl.cancel();
   setFile(files[0]);
   status(`Loaded ${files[0].name}`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFile(null, { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -334,17 +354,17 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFile(files[0]);
-      if (parameters?.fcThreshold !== undefined) $("fcThreshold").value = String(parameters.fcThreshold);
-      if (parameters?.pThreshold !== undefined) $("pThreshold").value = String(parameters.pThreshold);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("fcThreshold").value = String(params.fcThreshold);
+      $("pThreshold").value = String(params.pThreshold);
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

@@ -83,3 +83,32 @@ test('sha256File aborts promptly when the signal fires mid-stream', async () => 
   assert.equal(chunksRead, 2);
   assert.equal(cancelled, true);
 });
+
+test('sha256File aborts immediately on a stalled stream and validates chunkBytes', async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const stalledBlob = {
+    size: 1024 * 1024,
+    stream() {
+      return new ReadableStream({
+        pull() {
+          return new Promise(() => {});
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+    },
+  };
+  setTimeout(() => controller.abort(), 15);
+  await assert.rejects(
+    () => sha256File(stalledBlob, controller.signal, { streamThreshold: 0 }),
+    /AbortError/,
+  );
+  assert.equal(cancelled, true);
+
+  await assert.rejects(
+    () => sha256File(new Blob(['abc']), undefined, { chunkBytes: 0 }),
+    RangeError,
+  );
+});

@@ -84,6 +84,13 @@ export function prepareCanvas(canvas, { width, height } = {}) {
   return { ctx, width: w, height: h };
 }
 
+/** Clear a canvas to the active theme background (used when resetting/clearing stale results). */
+export function clearCanvas(canvas, { palette = readGenomicsPalette() } = {}) {
+  const { ctx, width, height } = prepareCanvas(canvas);
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+}
+
 export function canvasToPngBlob(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -139,7 +146,11 @@ export function drawPerBaseQuality(canvas, perBaseQuality, { palette = readGenom
   if (!perBaseQuality.length) return;
 
   const maxX = Math.max(1, perBaseQuality[perBaseQuality.length - 1].position);
-  const maxY = Math.max(42, ...perBaseQuality.map((d) => d.q75 + 2));
+  let maxY = 42;
+  for (let i = 0; i < perBaseQuality.length; i++) {
+    const candidate = perBaseQuality[i].q75 + 2;
+    if (candidate > maxY) maxY = candidate;
+  }
   const sx = (x) => pad.left + ((x - 1) / Math.max(1, maxX - 1)) * plotW;
   const sy = (y) => pad.top + plotH - (Math.min(maxY, Math.max(0, y)) / maxY) * plotH;
 
@@ -279,7 +290,10 @@ export function drawBarHistogram(canvas, bars, { palette = readGenomicsPalette()
   const { plotW, plotH } = drawAxes(ctx, pad, width, height, palette, { title, xLabel, yLabel });
   if (!bars.length) return;
 
-  const maxCount = Math.max(1, ...bars.map((b) => b.value));
+  let maxCount = 1;
+  for (let i = 0; i < bars.length; i++) {
+    if (bars[i].value > maxCount) maxCount = bars[i].value;
+  }
   const barW = Math.max(2, plotW / bars.length - 1);
   ctx.fillStyle = color || palette.primary;
 
@@ -322,7 +336,7 @@ export function drawSangerTrace(
   const pad = { top: 34, right: 16, bottom: 32, left: 42 };
   const { plotW, plotH } = drawAxes(ctx, pad, width, height, palette, {
     title,
-    xLabel: 'Base position',
+    xLabel: 'Raw base position',
     yLabel: 'Fluorescence',
   });
 
@@ -369,10 +383,12 @@ export function drawSangerTrace(
     const loc = ab1.peakLocations[b];
     if (loc < startSample || loc > endSample) continue;
     const x = sx(loc);
-    const q = ab1.qualities[b] ?? 0;
-    const barH = Math.min(18, (q / 60) * 18);
-    ctx.fillStyle = q >= 30 ? palette.qualityHigh : q >= 20 ? palette.qualityMid : palette.qualityLow;
-    ctx.fillRect(x - 2, pad.top + 20 - barH, 4, barH);
+    if (ab1.hasQualities !== false) {
+      const q = ab1.qualities[b] ?? 0;
+      const barH = Math.min(18, (q / 60) * 18);
+      ctx.fillStyle = q >= 30 ? palette.qualityHigh : q >= 20 ? palette.qualityMid : palette.qualityLow;
+      ctx.fillRect(x - 2, pad.top + 20 - barH, 4, barH);
+    }
 
     const ch = ab1.sequence[b];
     ctx.fillStyle = baseColors[ch] ?? palette.text;
@@ -454,26 +470,34 @@ export function drawPlasmidMap(
       ctx.fillText(`${pos} bp`, x, lineY + 18);
     }
 
-    // Features
+    // Features (respecting multi-segment / origin-spanning locations)
     record.features.forEach((f, idx) => {
-      const x1 = sx(f.start);
-      const x2 = Math.max(x1 + 4, sx(f.end));
+      const segs = Array.isArray(f.segments) && f.segments.length ? f.segments : [{ start: f.start, end: f.end, strand: f.strand }];
       const y = f.strand >= 0 ? lineY - 26 - (idx % 2) * 18 : lineY + 26 + (idx % 2) * 18;
       ctx.fillStyle = f.strand >= 0 ? palette.strandFwd : palette.strandRev;
-      ctx.fillRect(x1, y, x2 - x1, 12);
+      for (const seg of segs) {
+        const x1 = sx(seg.start);
+        const x2 = Math.max(x1 + 4, sx(seg.end));
+        ctx.fillRect(x1, y, x2 - x1, 12);
+      }
+      const primarySeg = segs[0];
+      const lx = (sx(primarySeg.start) + Math.max(sx(primarySeg.start) + 4, sx(primarySeg.end))) / 2;
       ctx.fillStyle = palette.text;
       ctx.font = '10px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(f.label.slice(0, 18), (x1 + x2) / 2, y - 3);
+      ctx.fillText(f.label.slice(0, 18), lx, y - 3);
     });
 
     if (showOrfs) {
       orfs.slice(0, 12).forEach((o) => {
-        const x1 = sx(o.start);
-        const x2 = Math.max(x1 + 3, sx(o.end));
+        const segs = Array.isArray(o.segments) && o.segments.length ? o.segments : [{ start: o.start, end: o.end }];
         const y = o.strand >= 0 ? lineY - 72 : lineY + 72;
         ctx.fillStyle = palette.qualityMid;
-        ctx.fillRect(x1, y, x2 - x1, 6);
+        for (const seg of segs) {
+          const x1 = sx(seg.start);
+          const x2 = Math.max(x1 + 3, sx(seg.end));
+          ctx.fillRect(x1, y, x2 - x1, 6);
+        }
       });
     }
 
@@ -516,18 +540,19 @@ export function drawPlasmidMap(
   ctx.font = '11px system-ui, sans-serif';
   ctx.fillText(`${record.length.toLocaleString()} bp · ${record.topology}`, cx, cy + 12);
 
-  // Feature arcs
+  // Feature arcs (render each segment individually so origin-spanning features draw across 0 bp accurately)
   record.features.forEach((f, idx) => {
-    const a1 = toAngle(f.start);
-    const a2 = toAngle(f.end);
-    const r = radius + (f.strand >= 0 ? 12 + (idx % 2) * 10 : -(12 + (idx % 2) * 10));
+    const segs = Array.isArray(f.segments) && f.segments.length ? f.segments : [{ start: f.start, end: f.end, strand: f.strand }];
+    const r = Math.max(18, radius + (f.strand >= 0 ? 12 + (idx % 2) * 10 : -(12 + (idx % 2) * 10)));
     ctx.strokeStyle = f.strand >= 0 ? palette.strandFwd : palette.strandRev;
     ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.arc(cx, cy, Math.max(18, r), a1, a2);
-    ctx.stroke();
-
-    const mid = (a1 + a2) / 2;
+    for (const seg of segs) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, toAngle(seg.start), toAngle(seg.end));
+      ctx.stroke();
+    }
+    const labelSeg = segs[0];
+    const mid = (toAngle(labelSeg.start) + toAngle(labelSeg.end)) / 2;
     const labelR = radius + 34;
     const lx = cx + Math.cos(mid) * labelR;
     const ly = cy + Math.sin(mid) * labelR;
@@ -539,13 +564,14 @@ export function drawPlasmidMap(
 
   if (showOrfs) {
     orfs.slice(0, 10).forEach((o) => {
-      const a1 = toAngle(o.start);
-      const a2 = toAngle(o.end);
+      const segs = Array.isArray(o.segments) && o.segments.length ? o.segments : [{ start: o.start, end: o.end }];
       ctx.strokeStyle = palette.qualityMid;
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(14, radius - 26), a1, a2);
-      ctx.stroke();
+      for (const seg of segs) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(14, radius - 26), toAngle(seg.start), toAngle(seg.end));
+        ctx.stroke();
+      }
     });
   }
 
@@ -573,9 +599,12 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
   const { ctx, width, height } = prepareCanvas(canvas);
   const pad = { top: 28, right: 24, bottom: 40, left: 54 };
   const isMa = mode === 'ma' && analysis.hasBaseMean;
+  const meanLabel = analysis.baseMeanScale === 'log'
+    ? (analysis.columns.baseMean || 'AveExpr')
+    : `log10(${analysis.columns.baseMean || 'baseMean'})`;
   const { plotW, plotH } = drawAxes(ctx, pad, width, height, palette, {
     title: isMa ? 'MA plot' : 'Volcano plot',
-    xLabel: isMa ? `log10(${analysis.columns.baseMean || 'baseMean'})` : analysis.columns.log2fc || 'log2 fold change',
+    xLabel: isMa ? meanLabel : analysis.columns.log2fc || 'log2 fold change',
     yLabel: isMa ? analysis.columns.log2fc || 'log2 fold change' : `-log10(${analysis.columns.pvalue || 'p-value'})`,
   });
 
@@ -584,9 +613,18 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
   let yMin;
   let yMax;
   if (isMa) {
-    const xs = analysis.points.map((p) => p.log10Mean).filter((v) => v !== null);
-    xMin = Math.min(...xs);
-    xMax = Math.max(...xs);
+    xMin = Infinity;
+    xMax = -Infinity;
+    for (let i = 0; i < analysis.points.length; i++) {
+      const v = analysis.points[i].log10Mean;
+      if (v === null) continue;
+      if (v < xMin) xMin = v;
+      if (v > xMax) xMax = v;
+    }
+    if (!Number.isFinite(xMin)) {
+      xMin = 0;
+      xMax = 1;
+    }
     const padX = Math.max(0.2, (xMax - xMin) * 0.05);
     xMin -= padX;
     xMax += padX;
@@ -632,16 +670,39 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
   }
   ctx.restore();
 
-  // Points
-  for (const pt of analysis.points) {
+  // Points (non-colour shape encoding: upward/downward triangles for significant hits, circles for NS)
+  for (let i = 0; i < analysis.points.length; i++) {
+    const pt = analysis.points[i];
     const xv = isMa ? pt.log10Mean : pt.log2fc;
     const yv = isMa ? pt.log2fc : pt.negLog10P;
     if (xv === null || yv === null) continue;
-    ctx.fillStyle = pt.direction === 'up' ? palette.sigUp : pt.direction === 'down' ? palette.sigDown : palette.sigNs;
-    ctx.globalAlpha = pt.direction === 'ns' ? 0.45 : 0.88;
-    ctx.beginPath();
-    ctx.arc(sx(xv), sy(yv), pt.direction === 'ns' ? 2.2 : 3.0, 0, Math.PI * 2);
-    ctx.fill();
+    const px = sx(xv);
+    const py = sy(yv);
+    if (pt.direction === 'ns') {
+      ctx.fillStyle = palette.sigNs;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.direction === 'up') {
+      ctx.fillStyle = palette.sigUp;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.6);
+      ctx.lineTo(px + 3.2, py + 2.8);
+      ctx.lineTo(px - 3.2, py + 2.8);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = palette.sigDown;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(px, py + 3.6);
+      ctx.lineTo(px + 3.2, py - 2.8);
+      ctx.lineTo(px - 3.2, py - 2.8);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
 
@@ -758,8 +819,14 @@ export function drawQqPlot(canvas, gwas, { palette = readGenomicsPalette() } = {
     yLabel: 'Observed -log10(p)',
   });
 
-  const maxExp = Math.max(2, ...gwas.qqPoints.map((p) => p.expected));
-  const maxObs = Math.max(maxExp, ...gwas.qqPoints.map((p) => p.observed));
+  let maxExp = 2;
+  let maxObs = 2;
+  for (let i = 0; i < gwas.qqPoints.length; i++) {
+    const pt = gwas.qqPoints[i];
+    if (pt.expected > maxExp) maxExp = pt.expected;
+    if (pt.observed > maxObs) maxObs = pt.observed;
+  }
+  if (maxExp > maxObs) maxObs = maxExp;
   const sx = (v) => pad.left + (v / (maxExp * 1.05)) * plotW;
   const sy = (v) => pad.top + plotH - (v / (maxObs * 1.05)) * plotH;
 

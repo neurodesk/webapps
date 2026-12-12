@@ -21,6 +21,9 @@ test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and do
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Filtered VCF" }).getByRole("button", { name: "Download", exact: true }).click();
   const dl = await pending;
   const text = readFileSync(await dl.path(), "utf8");
+  expect(text).toContain("##genomics_inspect_filter=");
   expect(text).toContain("rs1001");
   expect(text).not.toContain("rs2005");
+  const dataLines = text.trim().split("\n").filter((line) => !line.startsWith("#"));
+  expect(dataLines.length).toBe(11);
 });

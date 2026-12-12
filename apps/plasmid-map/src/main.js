@@ -12,8 +12,9 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { serializeGenBank } from "@neurodesk/genomics-core/genbank";
-import { canvasToPngBlob, drawPlasmidMap, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { canvasToPngBlob, clearCanvas, drawPlasmidMap, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -67,9 +68,6 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "circular";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -78,16 +76,28 @@ function status(message, isError = false, channel = "technical") {
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
 
-function readParams() {
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+function normalizeParams(raw = {}) {
+  const minOrfNum = Number(raw.minOrfAa ?? $("minOrfAa").value);
+  const codeNum = Number(raw.geneticCode ?? $("geneticCode").value);
+  const uniqueCuttersOnly = raw.uniqueCuttersOnly !== undefined
+    ? Boolean(raw.uniqueCuttersOnly)
+    : $("uniqueCuttersOnly").checked;
   return {
-    minOrfAa: Math.max(20, Math.min(1000, Math.round(Number($("minOrfAa").value) || 100))),
-    geneticCode: Number($("geneticCode").value) === 1 ? 1 : 11,
-    uniqueCuttersOnly: $("uniqueCuttersOnly").checked,
+    minOrfAa: Number.isFinite(minOrfNum) ? Math.max(20, Math.min(1000, Math.round(minOrfNum))) : 100,
+    geneticCode: codeNum === 1 ? 1 : 11,
+    uniqueCuttersOnly,
   };
 }
 
 function renderReportHtml(result) {
-  const { record, gcPercent, orfs, restrictionSites } = result;
+  const { record, gcPercent, orfs, restrictionSites, enzymeDigests = [] } = result;
   const cards = renderStatCards([
     { label: "Construct", value: record.name },
     { label: "Length", value: `${record.length.toLocaleString()} bp` },
@@ -96,22 +106,39 @@ function renderReportHtml(result) {
     { label: "Features / ORFs", value: `${record.features.length} / ${orfs.length}` },
     { label: "Restriction sites", value: String(restrictionSites.length) },
   ]);
+  const shownFeatures = record.features.slice(0, 200);
   const featTable = renderDataTable(
-    ["Label", "Type", "Start", "End", "Length (bp)", "Strand"],
-    record.features.map((f) => [f.label, f.type, f.start, f.end, f.end - f.start + 1, f.strand >= 0 ? "+" : "-"]),
-    { numericColumns: new Set([2, 3, 4]) },
+    ["Label", "Type", "Location", "Span (bp)", "Strand"],
+    shownFeatures.map((f) => [
+      f.label,
+      f.type,
+      f.rawLocation || `${f.start}..${f.end}`,
+      f.spanBp ?? (f.end - f.start + 1),
+      f.strand >= 0 ? "+" : "-",
+    ]),
+    { numericColumns: new Set([3]) },
   );
+  const shownSites = restrictionSites.slice(0, 200);
   const siteTable = renderDataTable(
-    ["Enzyme", "Site", "Cut pos", "Overhang", "Total cuts"],
-    restrictionSites.map((s) => [s.enzyme, s.site, s.cutPos, s.overhang, s.cutCount]),
-    { numericColumns: new Set([2, 4]) },
+    ["Enzyme", "Recognition", "Cut pos", "Strand", "Overhang", "Total cuts"],
+    shownSites.map((s) => [s.enzyme, s.motif, s.cutPos, s.strand ?? "+", s.overhang, s.cutCount]),
+    { numericColumns: new Set([2, 5]) },
   );
+  const shownDigests = enzymeDigests.slice(0, 50);
+  const digestSection = shownDigests.length
+    ? `<h3>Virtual single-enzyme digests</h3>${renderDataTable(
+      ["Enzyme", "Cuts", "Fragment sizes (bp)"],
+      shownDigests.map((d) => [d.enzyme, d.cutCount, d.fragments.map((bp) => bp.toLocaleString()).join(", ")]),
+      { numericColumns: new Set([1]) },
+    )}`
+    : "";
+  const shownOrfs = orfs.slice(0, 50);
   const orfTable = renderDataTable(
     ["Frame", "Start", "End", "Length (aa)", "Start codon"],
-    orfs.slice(0, 30).map((o) => [o.frame > 0 ? `+${o.frame}` : String(o.frame), o.start, o.end, o.lengthAa, o.startCodon]),
+    shownOrfs.map((o) => [o.frame > 0 ? `+${o.frame}` : String(o.frame), o.start, o.end, o.lengthAa, o.startCodon]),
     { numericColumns: new Set([1, 2, 3]) },
   );
-  return `${cards}<h3>Annotated features</h3>${featTable}<h3>Restriction sites</h3>${siteTable}<h3>Detected ORFs</h3>${orfTable}`;
+  return `${cards}<h3>Annotated features (${shownFeatures.length} of ${record.features.length})</h3>${featTable}<h3>Restriction sites (${shownSites.length} of ${restrictionSites.length})</h3>${siteTable}${digestSection}<h3>Detected ORFs (${shownOrfs.length} of ${orfs.length})</h3>${orfTable}<p class="nd-hint">For research use only; verify constructs experimentally.</p>`;
 }
 
 function renderActiveView() {
@@ -123,7 +150,7 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
@@ -167,71 +194,55 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFile(file) {
-  currentFile = file;
+function setFile(file, { announce = true } = {}) {
+  runner.abortActive();
+  currentFile = file ?? null;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
-  $("fileInfo").textContent = file ? `${file.name} (${file.size.toLocaleString()} B)` : "";
-  $("fileInfo").hidden = !file;
-  $("runButton").disabled = !file;
+  $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
+  $("fileInfo").hidden = !currentFile;
+  $("runButton").disabled = !currentFile;
+  progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-}
-
-function runWorker(file, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      if (msg.type === "done") resolve(msg.result);
-      else reject(new Error(msg.message));
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, file, options });
-  });
+  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a GenBank or FASTA file first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runFile = currentFile;
+  const params = normalizeParams(overrideParams);
   $("runButton").disabled = true;
-  progress.begin(`Mapping ${currentFile.name}…`);
+  progress.begin(`Mapping ${runFile.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(currentFile, params, controller.signal);
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, file: runFile, options: params },
+      { signal: externalSignal },
+    );
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
     const stem = result.record.name || "plasmid";
-    const gbText = serializeGenBank(result.record);
+    const orfFeatures = result.orfs.map((o, idx) => ({
+      type: "CDS",
+      start: o.start,
+      end: o.end,
+      strand: o.strand,
+      segments: o.segments,
+      label: `ORF_${idx + 1}`,
+      qualifiers: {
+        label: `ORF_${idx + 1}`,
+        note: `Detected ORF (${o.lengthAa} aa, frame ${o.frame > 0 ? `+${o.frame}` : o.frame}, start ${o.startCodon})`,
+      },
+    }));
+    const gbText = serializeGenBank(result.record, orfFeatures);
     const genbankFile = new File([gbText], `${stem}_annotated.gb`, { type: "text/plain" });
     const featTsv = serializeDelimited(
       ["kind", "name", "start", "end", "strand", "detail"],
       [
-        ...result.record.features.map((f) => ["feature", f.label, f.start, f.end, f.strand >= 0 ? "+" : "-", f.type]),
-        ...result.restrictionSites.map((s) => ["restriction", s.enzyme, s.start, s.cutPos, "+", s.site]),
+        ...result.record.features.map((f) => ["feature", f.label, f.start, f.end, f.strand >= 0 ? "+" : "-", f.rawLocation || f.type]),
+        ...result.restrictionSites.map((s) => ["restriction", s.enzyme, s.start, s.cutPos, s.strand ?? "+", s.motif]),
         ...result.orfs.map((o, idx) => ["orf", `ORF_${idx + 1}`, o.start, o.end, o.strand >= 0 ? "+" : "-", `${o.lengthAa} aa`]),
       ],
       "\t",
@@ -240,7 +251,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: currentFile.name,
+      inputName: runFile.name,
       parameters: params,
       summary: {
         name: result.record.name,
@@ -250,6 +261,7 @@ async function runAnalysis(externalSignal, overrideParams) {
         featureCount: result.record.features.length,
         orfCount: result.orfs.length,
         restrictionSiteCount: result.restrictionSites.length,
+        enzymeDigestCount: result.enzymeDigests?.length ?? 0,
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
@@ -259,6 +271,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive(activeView);
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_map.png`, { type: "image/png" });
 
     currentRun = {
@@ -288,23 +301,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(currentFile ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-    else status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFile ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !currentFile;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !currentFile;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("datasetInput").addEventListener("change", (event) => {
@@ -314,6 +331,11 @@ $("datasetInput").addEventListener("change", (event) => {
   exampleControl.cancel();
   setFile(files[0]);
   status(`Loaded ${files[0].name}`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFile(null, { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -345,18 +367,18 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFile(files[0]);
-      if (parameters?.minOrfAa !== undefined) $("minOrfAa").value = String(parameters.minOrfAa);
-      if (parameters?.geneticCode !== undefined) $("geneticCode").value = String(parameters.geneticCode);
-      if (parameters?.uniqueCuttersOnly !== undefined) $("uniqueCuttersOnly").checked = Boolean(parameters.uniqueCuttersOnly);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("minOrfAa").value = String(params.minOrfAa);
+      $("geneticCode").value = String(params.geneticCode);
+      $("uniqueCuttersOnly").checked = params.uniqueCuttersOnly;
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

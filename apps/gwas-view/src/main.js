@@ -11,8 +11,9 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, drawManhattanPlot, drawQqPlot, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
-import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { canvasToPngBlob, clearCanvas, drawManhattanPlot, drawQqPlot, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -66,9 +67,6 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "manhattan";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -77,22 +75,35 @@ function status(message, isError = false, channel = "technical") {
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
 
-function readParams() {
-  const gw = Number($("genomeWideP").value);
-  const sug = Number($("suggestiveP").value);
-  return {
-    genomeWideP: Number.isFinite(gw) && gw > 0 && gw <= 0.05 ? gw : 5e-8,
-    suggestiveP: Number.isFinite(sug) && sug > 0 && sug <= 0.1 ? sug : 1e-5,
-  };
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
+function normalizeParams(raw = {}) {
+  const gwRaw = raw.genomeWideP !== undefined ? Number(raw.genomeWideP) : Number($("genomeWideP").value);
+  const sugRaw = raw.suggestiveP !== undefined ? Number(raw.suggestiveP) : Number($("suggestiveP").value);
+  const genomeWideP = Number.isFinite(gwRaw) && gwRaw > 0 && gwRaw <= 0.05 ? gwRaw : 5e-8;
+  const suggestiveP = Number.isFinite(sugRaw) && sugRaw > 0 && sugRaw <= 0.1 ? sugRaw : 1e-5;
+  if (suggestiveP < genomeWideP) {
+    throw new Error(`Suggestive p-value (${suggestiveP}) must be >= genome-wide threshold (${genomeWideP}).`);
+  }
+  return { genomeWideP, suggestiveP };
 }
 
 function renderReportHtml(result) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
   const cards = renderStatCards([
-    { label: "Variants plotted", value: result.validRows.toLocaleString() },
+    { label: "Variants plotted", value: `${result.validRows.toLocaleString()}${result.truncated ? " (partial)" : ""}` },
     { label: "Chromosomes", value: String(result.chromosomes.length) },
     { label: "Genome-wide hits", value: result.genomeWideCount.toLocaleString() },
     { label: "Suggestive hits", value: result.suggestiveCount.toLocaleString() },
     { label: "Genomic inflation λGC", value: result.lambdaGc.toFixed(3) },
+    { label: "Skipped / underflow", value: `${result.skippedRows.toLocaleString()} / ${result.underflowCount ?? 0}` },
   ]);
   const hitTable = renderDataTable(
     ["SNP", "CHR", "BP", "P", "-log10(P)", "Tier"],
@@ -109,7 +120,7 @@ function renderReportHtml(result) {
       rowFlags: result.topHits.slice(0, 200).map((h) => (h.p <= result.genomeWideP ? "warning" : "")),
     },
   );
-  return `${cards}<h3>Lead association hits</h3>${hitTable}`;
+  return `${warningsHtml}${cards}<h3>Lead association hits</h3>${hitTable}<p class="nd-hint">For research use only; does not compute polygenic risk scores or clinical assessments.</p>`;
 }
 
 function renderActiveView() {
@@ -121,7 +132,7 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     return;
@@ -136,12 +147,15 @@ function renderActiveView() {
   if (showReport) {
     reportEl.innerHTML = renderReportHtml(result);
   } else if (activeView === "qq") {
+    canvas.dataset.plotMode = "qq";
     drawQqPlot(canvas, result, { palette });
   } else {
+    canvas.dataset.plotMode = "manhattan";
     drawManhattanPlot(canvas, result, { palette, showLabels: $("showLabels").checked });
   }
 
-  $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs · ${result.genomeWideCount} genome-wide hits`;
+  const partialTag = result.truncated ? " (partial)" : "";
+  $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs${partialTag} · ${result.genomeWideCount} genome-wide hits`;
   $("viewerSecondary").textContent = `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
 }
 
@@ -162,64 +176,36 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFile(file) {
-  currentFile = file;
+function setFile(file, { announce = true } = {}) {
+  runner.abortActive();
+  currentFile = file ?? null;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
-  $("fileInfo").textContent = file ? `${file.name} (${file.size.toLocaleString()} B)` : "";
-  $("fileInfo").hidden = !file;
-  $("runButton").disabled = !file;
+  $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
+  $("fileInfo").hidden = !currentFile;
+  $("runButton").disabled = !currentFile;
+  progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-}
-
-function runWorker(file, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      if (msg.type === "done") resolve(msg.result);
-      else reject(new Error(msg.message));
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, file, options });
-  });
+  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a GWAS summary statistics file first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runFile = currentFile;
+  const params = normalizeParams(overrideParams);
   $("runButton").disabled = true;
-  progress.begin(`Analyzing ${currentFile.name}…`);
+  progress.begin(`Analyzing ${runFile.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(currentFile, params, controller.signal);
-    const stem = currentFile.name.replace(/\.(?:tsv|csv|txt)(?:\.gz)?$/i, "") || "gwas";
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, file: runFile, options: params },
+      { signal: externalSignal },
+    );
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
+    const stem = runFile.name.replace(/\.(?:tsv|csv|txt)(?:\.gz)?$/i, "") || "gwas";
     const hitsCsv = serializeDelimited(
       ["SNP", "CHR", "BP", "P", "negLog10P"],
       result.topHits.map((h) => [h.snp, h.chrom, h.pos, h.p, h.negLog10P.toFixed(4)]),
@@ -229,15 +215,20 @@ async function runAnalysis(externalSignal, overrideParams) {
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: currentFile.name,
+      inputName: runFile.name,
       parameters: params,
       summary: {
         validRows: result.validRows,
+        skippedRows: result.skippedRows,
+        underflowCount: result.underflowCount,
+        truncated: result.truncated,
         chromosomes: result.chromosomes.length,
         genomeWideCount: result.genomeWideCount,
         suggestiveCount: result.suggestiveCount,
         lambdaGc: result.lambdaGc,
         leadSnp: result.topHits[0]?.snp ?? null,
+        columns: result.columns,
+        warnings: result.warnings,
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
@@ -247,6 +238,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive("manhattan");
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_manhattan.png`, { type: "image/png" });
 
     currentRun = {
@@ -260,7 +252,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `GWAS ready · ${result.validRows.toLocaleString()} SNPs · ${result.genomeWideCount} hits · λGC ${result.lambdaGc.toFixed(3)}`;
+    const partialMsg = result.truncated ? ` · partial: first ${result.totalRows.toLocaleString()} rows` : "";
+    const doneMsg = `GWAS ready · ${result.validRows.toLocaleString()} SNPs${partialMsg} · ${result.genomeWideCount} hits · λGC ${result.lambdaGc.toFixed(3)}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -274,23 +267,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(currentFile ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-    else status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFile ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !currentFile;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !currentFile;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("showLabels").addEventListener("change", () => renderActiveView());
@@ -302,6 +299,11 @@ $("datasetInput").addEventListener("change", (event) => {
   exampleControl.cancel();
   setFile(files[0]);
   status(`Loaded ${files[0].name}`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFile(null, { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -333,17 +335,17 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFile(files[0]);
-      if (parameters?.genomeWideP !== undefined) $("genomeWideP").value = String(parameters.genomeWideP);
-      if (parameters?.suggestiveP !== undefined) $("suggestiveP").value = String(parameters.suggestiveP);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("genomeWideP").value = String(params.genomeWideP);
+      $("suggestiveP").value = String(params.suggestiveP);
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

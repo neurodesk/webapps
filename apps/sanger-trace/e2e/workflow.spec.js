@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
-test("pinned synthetic AB1 example trims to 90 bp, detects mixed peak and ref mismatch, and downloads FASTA", async ({ page }) => {
+test("pinned synthetic AB1 example trims to 92 bp, detects mixed peak and ref mismatch, and downloads FASTA", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
@@ -17,5 +17,7 @@ test("pinned synthetic AB1 example trims to 90 bp, detects mixed peak and ref mi
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Trimmed sequence (FASTA)" }).getByRole("button", { name: "Download", exact: true }).click();
   const dl = await pending;
   const fasta = readFileSync(await dl.path(), "utf8");
-  expect(fasta).toContain(">SYN_AMPLICON_01");
+  expect(fasta).toContain(">SYN_AMPLICON_01 trimmed=6..97");
+  const seqLine = fasta.trim().split("\n")[1] ?? "";
+  expect(seqLine.length).toBe(92);
 });

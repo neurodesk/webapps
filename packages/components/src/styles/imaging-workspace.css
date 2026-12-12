@@ -1315,6 +1315,9 @@ nd-result-list {
 .nd-table-right :is(th, td) {
   text-align: right;
 }
+:is(th, td).nd-table-right {
+  text-align: right;
+}
 
 /* Scientific plot and sequence display primitives inside report or split views. */
 .nd-plot-canvas-box {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { alignSangerToReference, callSecondaryPeaks, mottQualityTrim, parseAb1 } from "@neurodesk/genomics-core/ab1";
 import { generateSyntheticAb1 } from "@neurodesk/genomics-core/fixtures";
 
-test("Sanger Trace decodes AB1, Mott-trims 90 bp, finds 1 mixed peak, and aligns to reference", () => {
+test("Sanger Trace decodes AB1, Mott-trims 92 bp, finds 1 mixed peak, and aligns to reference", () => {
   const fx = generateSyntheticAb1();
   const ab1 = parseAb1(fx.bytes);
   const trim = mottQualityTrim(ab1.qualities, 0.05);

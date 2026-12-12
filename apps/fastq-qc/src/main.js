@@ -13,13 +13,15 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import {
   canvasToPngBlob,
+  clearCanvas,
   drawBarHistogram,
   drawBaseComposition,
   drawPerBaseQuality,
   readGenomicsPalette,
   watchThemeChange,
 } from "@neurodesk/genomics-core/plots";
-import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -74,9 +76,6 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let currentFile = null;
 let currentRun = null;
 let activeView = "quality";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -84,6 +83,13 @@ function status(message, isError = false, channel = "technical") {
   el.classList.toggle("error", isError);
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
+
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
 
 function formatBytes(n) {
   if (n < 1024) return `${n} B`;
@@ -95,16 +101,22 @@ function stemName(name) {
   return name.replace(/\.(?:fastq|fq)(?:\.gz)?$/i, "").replace(/\.gz$/i, "") || "reads";
 }
 
-function readParams() {
-  const maxReads = Math.max(100, Math.min(2000000, Math.round(Number($("maxReads").value) || 250000)));
-  const rawOffset = $("phredOffset").value;
+function normalizeParams(raw = {}) {
+  const maxReadsNum = Number(raw.maxReads ?? $("maxReads").value);
+  const maxReads = Number.isFinite(maxReadsNum)
+    ? Math.max(100, Math.min(2000000, Math.round(maxReadsNum)))
+    : 250000;
+  const rawOffset = String(raw.phredOffset ?? $("phredOffset").value);
   const phredOffset = rawOffset === "33" ? 33 : rawOffset === "64" ? 64 : "auto";
   return { maxReads, phredOffset };
 }
 
 function renderReportHtml(result) {
+  const warningsHtml = result.warnings?.length
+    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
+    : "";
   const cards = renderStatCards([
-    { label: "Total reads", value: result.totalReads.toLocaleString() },
+    { label: "Total reads", value: `${result.totalReads.toLocaleString()}${result.truncatedByLimit ? " (partial)" : ""}` },
     { label: "Total bases", value: result.totalBases.toLocaleString() },
     { label: "Read length N50", value: `${result.n50.toLocaleString()} bp` },
     { label: "Mean quality", value: `Q${result.meanQuality.toFixed(1)} (Phred+${result.phredOffset})` },
@@ -121,7 +133,7 @@ function renderReportHtml(result) {
     result.adapters.map((a) => [a.name, a.sequence, a.count.toLocaleString(), (a.rate * 100).toFixed(2)]),
     { numericColumns: new Set([2, 3]) },
   );
-  return `${cards}<h3>QC Modules</h3>${moduleTable}<h3>Adapter Screening</h3>${adapterTable}<p class="nd-hint">For research use only; not validated for clinical diagnosis.</p>`;
+  return `${warningsHtml}${cards}<h3>QC Modules</h3>${moduleTable}<h3>Adapter Screening</h3>${adapterTable}<p class="nd-hint">For research use only; not validated for clinical diagnosis.</p>`;
 }
 
 function renderActiveView() {
@@ -133,8 +145,7 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    const ctx = canvas.getContext("2d");
-    ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = currentFile ? currentFile.name : "";
     $("viewerSecondary").textContent = currentFile ? formatBytes(currentFile.size) : "";
     return;
@@ -165,7 +176,8 @@ function renderActiveView() {
     drawPerBaseQuality(canvas, result.perBaseQuality, { palette });
   }
 
-  $("viewerPrimary").textContent = `${result.totalReads.toLocaleString()} reads · N50 ${result.n50} bp · Mean Q${result.meanQuality.toFixed(1)}`;
+  const partialTag = result.truncatedByLimit ? " (partial)" : "";
+  $("viewerPrimary").textContent = `${result.totalReads.toLocaleString()} reads${partialTag} · N50 ${result.n50} bp · Mean Q${result.meanQuality.toFixed(1)}`;
   $("viewerSecondary").textContent = `GC ${(result.gcRate * 100).toFixed(1)}% · Phred+${result.phredOffset}`;
 }
 
@@ -186,76 +198,51 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFile(file) {
-  currentFile = file;
+function setFile(file, { announce = true } = {}) {
+  runner.abortActive();
+  currentFile = file ?? null;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
-  $("fileInfo").textContent = file ? `${file.name} (${formatBytes(file.size)})` : "";
-  $("fileInfo").hidden = !file;
-  $("runButton").disabled = !file;
+  $("fileInfo").textContent = currentFile ? `${currentFile.name} (${formatBytes(currentFile.size)})` : "";
+  $("fileInfo").hidden = !currentFile;
+  $("runButton").disabled = !currentFile;
+  progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
-}
-
-function runWorker(file, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      if (msg.type === "progress") {
-        status(`Scanned ${msg.readsProcessed.toLocaleString()} reads…`);
-      } else if (msg.type === "done") {
-        signal?.removeEventListener("abort", onAbort);
-        cleanup();
-        resolve(msg.result);
-      } else if (msg.type === "error") {
-        signal?.removeEventListener("abort", onAbort);
-        cleanup();
-        reject(new Error(msg.message));
-      }
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, file, options });
-  });
+  if (announce) runner.announceFiles(currentFile ? [currentFile] : []);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a FASTQ file first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runFile = currentFile;
+  const params = normalizeParams(overrideParams);
   const start = performance.now();
   $("runButton").disabled = true;
-  progress.begin(`Analyzing ${currentFile.name}…`);
+  progress.begin(`Analyzing ${runFile.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(currentFile, params, controller.signal);
-    const stem = stemName(currentFile.name);
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, file: runFile, options: params },
+      {
+        signal: externalSignal,
+        onProgress(msg) {
+          if (msg.totalBytes > 0 && typeof msg.rawBytes === "number") {
+            progress.setProgress(Math.min(0.99, msg.rawBytes / msg.totalBytes));
+          }
+          if (typeof msg.readsProcessed === "number") {
+            $("statusText").textContent = `Scanned ${msg.readsProcessed.toLocaleString()} reads…`;
+          }
+        },
+      },
+    );
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
+    const stem = stemName(runFile.name);
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: currentFile.name,
+      inputName: runFile.name,
       parameters: params,
       summary: {
         totalReads: result.totalReads,
@@ -267,6 +254,10 @@ async function runAnalysis(externalSignal, overrideParams) {
         gcRate: result.gcRate,
         duplicationRate: result.duplicationRate,
         phredOffset: result.phredOffset,
+        phredAmbiguous: result.phredAmbiguous,
+        truncatedByLimit: result.truncatedByLimit,
+        maxReadsLimit: result.maxReadsLimit,
+        warnings: result.warnings,
         modules: result.modules,
         adapters: result.adapters,
       },
@@ -284,8 +275,10 @@ async function runAnalysis(externalSignal, overrideParams) {
 
     currentRun = { result, files: {} };
     activeView = "quality";
+    toolbar.setActive("quality");
     renderActiveView();
     const pngBlob = await canvasToPngBlob($("canvas"));
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([pngBlob], `${stem}_quality_plot.png`, { type: "image/png" });
 
     currentRun = {
@@ -300,7 +293,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const elapsed = ((performance.now() - start) / 1000).toFixed(2);
-    const doneMsg = `QC complete · ${result.totalReads.toLocaleString()} reads · Mean Q${result.meanQuality.toFixed(1)} · N50 ${result.n50} bp`;
+    const partialNote = result.truncatedByLimit ? ` · partial: first ${result.totalReads.toLocaleString()}` : "";
+    const doneMsg = `QC complete · ${result.totalReads.toLocaleString()} reads${partialNote} · Mean Q${result.meanQuality.toFixed(1)} · N50 ${result.n50} bp`;
     log.log(`${doneMsg} (${elapsed}s)`, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -314,26 +308,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(currentFile ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") {
-      status(error?.message || String(error), true, "analysis");
-    } else {
-      status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(currentFile ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
     }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !currentFile;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !currentFile;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("datasetInput").addEventListener("change", (event) => {
@@ -343,6 +338,11 @@ $("datasetInput").addEventListener("change", (event) => {
   exampleControl.cancel();
   setFile(files[0]);
   status(`Loaded ${files[0].name}`, false, "technical");
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFile(null, { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -374,17 +374,17 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFile(files[0]);
-      if (parameters?.maxReads !== undefined) $("maxReads").value = String(parameters.maxReads);
-      if (parameters?.phredOffset !== undefined) $("phredOffset").value = String(parameters.phredOffset);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("maxReads").value = String(params.maxReads);
+      $("phredOffset").value = String(params.phredOffset);
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

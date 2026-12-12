@@ -25,3 +25,17 @@ test("pinned synthetic FASTQ example runs QC, switches views, and downloads JSON
   expect(json.summary.totalReads).toBe(200);
   expect(json.summary.n50).toBe(100);
 });
+
+test("malformed FASTQ clears stale outputs and reports a format error cleanly", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#datasetInput").setInputFiles({
+    name: "corrupt.fastq",
+    mimeType: "text/plain",
+    buffer: Buffer.from("NOT_A_FASTQ_HEADER\nACGT\n+\nIIII\n"),
+  });
+  await expect(page.locator("#fileInfo")).toContainText("corrupt.fastq");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText('expected "@"', { timeout: 15000 });
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#emptyState")).toBeVisible();
+});

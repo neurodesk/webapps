@@ -1,9 +1,10 @@
 import { GenomicsFormatError, GenomicsLimitError, streamLines } from './io.js';
 
 export const DEFAULT_MAX_TABLE_ROWS = 1_000_000;
+export const MAX_TABLE_COLUMNS = 512;
 
 /** Parse a single RFC 4180 CSV or TSV line respecting quoted fields and escaped quotes. */
-export function splitDelimitedLine(line, delimiter) {
+export function splitDelimitedLine(line, delimiter, { strict = false } = {}) {
   const fields = [];
   let cur = '';
   let inQuotes = false;
@@ -25,9 +26,15 @@ export function splitDelimitedLine(line, delimiter) {
     } else if (ch === delimiter) {
       fields.push(cur);
       cur = '';
+      if (fields.length >= MAX_TABLE_COLUMNS) {
+        throw new GenomicsLimitError(`Delimited row exceeds ${MAX_TABLE_COLUMNS} column cap`);
+      }
     } else {
       cur += ch;
     }
+  }
+  if (strict && inQuotes) {
+    throw new GenomicsFormatError('Unterminated quoted field in delimited row');
   }
   fields.push(cur);
   return fields;
@@ -56,14 +63,14 @@ export function parseNullableNumber(value) {
  */
 export async function parseDelimitedTable(
   source,
-  { delimiter = 'auto', maxRows = DEFAULT_MAX_TABLE_ROWS, maxDecompressedBytes = 128 * 1024 * 1024, signal } = {},
+  { delimiter = 'auto', maxRows = DEFAULT_MAX_TABLE_ROWS, maxDecompressedBytes = Infinity, signal, onRawBytes } = {},
 ) {
   let headers = null;
   let resolvedDelimiter = delimiter;
   const rows = [];
   let truncated = false;
 
-  for await (const line of streamLines(source, { maxDecompressedBytes, signal })) {
+  for await (const line of streamLines(source, { maxDecompressedBytes, signal, onRawBytes })) {
     if (!line.trim()) continue;
     if (headers === null) {
       if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
@@ -83,11 +90,11 @@ export async function parseDelimitedTable(
   if (!headers) {
     throw new GenomicsFormatError('Empty tabular file', 'EMPTY_TABLE');
   }
-  return { headers, delimiter: resolvedDelimiter, rows, truncated };
+  return { headers, delimiter: resolvedDelimiter, rows, truncated, maxRowsLimit: maxRows };
 }
 
 function findColumn(headers, patterns, fallback = -1) {
-  const lower = headers.map((h) => h.toLowerCase());
+  const lower = headers.map((h) => h.trim().toLowerCase());
   for (const pattern of patterns) {
     const idx = lower.findIndex((h) => pattern.test(h));
     if (idx !== -1) return idx;
@@ -95,13 +102,19 @@ function findColumn(headers, patterns, fallback = -1) {
   return fallback;
 }
 
+const LOG_MEAN_HEADER_RE = /^(aveexpr|logcpm|log2mean|log10mean|log_expr|a_mean)$/i;
+
 export function guessVolcanoColumns(headers) {
-  return {
-    gene: findColumn(headers, [/^(gene|symbol|gene_name|gene_id|id|feature|name)$/], 0),
-    log2fc: findColumn(headers, [/^(log2foldchange|log2fc|logfc|lfc|beta|effect)$/], Math.min(1, headers.length - 1)),
-    pvalue: findColumn(headers, [/^(padj|fdr|adj\.?p\.?val|qvalue|q_val|p_adj)$/], findColumn(headers, [/^(pvalue|pval|p_val|p)$/], Math.min(2, headers.length - 1))),
-    baseMean: findColumn(headers, [/^(basemean|aveexpr|logcpm|mean_expr|mean)$/], -1),
-  };
+  const log2fc = findColumn(headers, [/^(log2foldchange|log2fc|logfc|lfc|beta|effect|fold_change|log2_fc)$/], -1);
+  const padj = findColumn(headers, [/^(padj|fdr|adj\.?p\.?val|qvalue|q_val|p_adj|bh|bonferroni)$/], -1);
+  const rawP = findColumn(headers, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
+  const pvalue = padj !== -1 ? padj : rawP;
+  const pvalueType = padj !== -1 ? 'adjusted' : rawP !== -1 ? 'raw' : null;
+  const baseMean = findColumn(headers, [/^(basemean|aveexpr|logcpm|log2mean|log10mean|mean_expr|mean|a_mean)$/], -1);
+  const baseMeanScale = baseMean >= 0 && LOG_MEAN_HEADER_RE.test(headers[baseMean].trim()) ? 'log' : 'linear';
+  let gene = findColumn(headers, [/^(gene|symbol|gene_name|gene_id|id|feature|name|ensembl|probe)$/], -1);
+  if (gene === -1 && log2fc !== 0 && pvalue !== 0) gene = 0;
+  return { gene, log2fc, pvalue, pvalueType, baseMean, baseMeanScale };
 }
 
 /**
@@ -113,26 +126,39 @@ export function analyzeVolcanoTable(
     geneCol,
     log2fcCol,
     pvalueCol,
-    baseMeanCol = -1,
+    baseMeanCol,
     fcThreshold = 1.0,
     pThreshold = 0.05,
     topLabelCount = 12,
   } = {},
 ) {
+  if (!Number.isFinite(fcThreshold) || fcThreshold < 0) {
+    throw new GenomicsFormatError(`Invalid fold-change threshold: ${fcThreshold}`);
+  }
+  if (!Number.isFinite(pThreshold) || pThreshold <= 0 || pThreshold > 1) {
+    throw new GenomicsFormatError(`Invalid p-value threshold: ${pThreshold}`);
+  }
   const guessed = guessVolcanoColumns(table.headers);
-  const iGene = geneCol ?? guessed.gene;
-  const iFc = log2fcCol ?? guessed.log2fc;
-  const iP = pvalueCol ?? guessed.pvalue;
+  const iGene = geneCol !== undefined ? geneCol : guessed.gene;
+  const iFc = log2fcCol !== undefined ? log2fcCol : guessed.log2fc;
+  const iP = pvalueCol !== undefined ? pvalueCol : guessed.pvalue;
   const iMean = baseMeanCol !== undefined ? baseMeanCol : guessed.baseMean;
 
-  const points = [];
-  let upCount = 0;
-  let downCount = 0;
-  let nsCount = 0;
+  if (iFc < 0 || iFc >= table.headers.length || iP < 0 || iP >= table.headers.length) {
+    throw new GenomicsFormatError(
+      `Could not identify required log2FC and p-value columns in headers: ${table.headers.join(', ')}`,
+    );
+  }
+  const baseMeanScale = iMean >= 0 && LOG_MEAN_HEADER_RE.test(table.headers[iMean].trim()) ? 'log' : 'linear';
+  const pvalueType = pvalueCol !== undefined
+    ? (/^(padj|fdr|adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
+    : guessed.pvalueType ?? 'raw';
+
+  // Pass 1: collect valid rows & discover smallest non-zero p-value so p=0 does not squash y-axis to 300.
+  const validEntries = [];
   let skippedRows = 0;
-  let minFc = Infinity;
-  let maxFc = -Infinity;
-  let maxNegLog10P = 0;
+  let minNonZeroP = Infinity;
+  let zeroPCount = 0;
 
   for (let r = 0; r < table.rows.length; r++) {
     const row = table.rows[r];
@@ -142,39 +168,63 @@ export function analyzeVolcanoTable(
       skippedRows += 1;
       continue;
     }
-    const clampedP = Math.max(p, 1e-300);
-    const negLog10P = -Math.log10(clampedP);
+    if (p > 0 && p < minNonZeroP) minNonZeroP = p;
+    if (p === 0) zeroPCount += 1;
     const meanVal = iMean >= 0 ? parseNullableNumber(row[iMean]) : null;
-    const log10Mean = meanVal !== null && meanVal > 0 ? Math.log10(meanVal) : null;
+    const meanCoord = meanVal === null
+      ? null
+      : baseMeanScale === 'log'
+        ? meanVal
+        : meanVal > 0 ? Math.log10(meanVal) : null;
+    validEntries.push({
+      gene: iGene >= 0 ? String(row[iGene] ?? `row_${r + 1}`).trim() : `row_${r + 1}`,
+      log2fc: fc,
+      pvalue: p,
+      baseMean: meanVal,
+      log10Mean: meanCoord,
+    });
+  }
 
+  if (!validEntries.length) {
+    throw new GenomicsFormatError('No valid numeric fold-change and p-value rows found');
+  }
+
+  const zeroPFloor = Number.isFinite(minNonZeroP)
+    ? Math.max(Number.MIN_VALUE, minNonZeroP / 10)
+    : 1e-300;
+
+  const points = [];
+  let upCount = 0;
+  let downCount = 0;
+  let nsCount = 0;
+  let minFc = Infinity;
+  let maxFc = -Infinity;
+  let maxNegLog10P = 0;
+  let hasBaseMean = false;
+
+  for (let i = 0; i < validEntries.length; i++) {
+    const item = validEntries[i];
+    const clampedP = item.pvalue === 0 ? zeroPFloor : item.pvalue;
+    const negLog10P = -Math.log10(clampedP);
     let direction = 'ns';
-    if (p <= pThreshold && fc >= fcThreshold) {
+    if (item.pvalue <= pThreshold && item.log2fc >= fcThreshold) {
       direction = 'up';
       upCount += 1;
-    } else if (p <= pThreshold && fc <= -fcThreshold) {
+    } else if (item.pvalue <= pThreshold && item.log2fc <= -fcThreshold) {
       direction = 'down';
       downCount += 1;
     } else {
       nsCount += 1;
     }
-
-    if (fc < minFc) minFc = fc;
-    if (fc > maxFc) maxFc = fc;
+    if (item.log2fc < minFc) minFc = item.log2fc;
+    if (item.log2fc > maxFc) maxFc = item.log2fc;
     if (negLog10P > maxNegLog10P) maxNegLog10P = negLog10P;
-
+    if (item.log10Mean !== null) hasBaseMean = true;
     points.push({
-      gene: (row[iGene] ?? `row_${r + 1}`).trim(),
-      log2fc: fc,
-      pvalue: p,
+      ...item,
       negLog10P,
-      baseMean: meanVal,
-      log10Mean,
       direction,
     });
-  }
-
-  if (!points.length) {
-    throw new GenomicsFormatError('No valid numeric fold-change and p-value rows found');
   }
 
   const significant = points
@@ -182,10 +232,21 @@ export function analyzeVolcanoTable(
     .sort((a, b) => a.pvalue - b.pvalue || Math.abs(b.log2fc) - Math.abs(a.log2fc));
   const topHits = significant.slice(0, topLabelCount);
 
+  const warnings = [];
+  if (table.truncated) {
+    warnings.push(`Partial table: stopped at ${(table.maxRowsLimit ?? table.rows.length).toLocaleString()} rows.`);
+  }
+  if (zeroPCount > 0) {
+    warnings.push(`${zeroPCount.toLocaleString()} row(s) had p = 0 and were plotted at p = ${zeroPFloor.toExponential(1)}.`);
+  }
+
   return {
     totalRows: table.rows.length,
     validRows: points.length,
     skippedRows,
+    zeroPCount,
+    truncated: Boolean(table.truncated),
+    maxRowsLimit: table.maxRowsLimit ?? null,
     upCount,
     downCount,
     nsCount,
@@ -194,9 +255,12 @@ export function analyzeVolcanoTable(
     minFc,
     maxFc,
     maxNegLog10P,
-    hasBaseMean: iMean >= 0 && points.some((pt) => pt.log10Mean !== null),
+    hasBaseMean: iMean >= 0 && hasBaseMean,
+    baseMeanScale,
+    pvalueType,
+    warnings,
     columns: {
-      gene: table.headers[iGene],
+      gene: iGene >= 0 ? table.headers[iGene] : null,
       log2fc: table.headers[iFc],
       pvalue: table.headers[iP],
       baseMean: iMean >= 0 ? table.headers[iMean] : null,
@@ -240,64 +304,63 @@ function normInv(p) {
   return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
 }
 
-export function guessGwasColumns(headers) {
-  return {
-    snp: findColumn(headers, [/^(snp|rsid|marker|variant|id)$/], 0),
-    chrom: findColumn(headers, [/^(chr|chrom|chromosome|#chrom)$/], Math.min(1, headers.length - 1)),
-    pos: findColumn(headers, [/^(bp|pos|position|base_pair_location)$/], Math.min(2, headers.length - 1)),
-    pvalue: findColumn(headers, [/^(p|pval|pvalue|p_value|p_val)$/], Math.min(3, headers.length - 1)),
-  };
+/** Convert a two-sided p-value to chi-square(1) using the lower tail to prevent 1 - p/2 underflow. */
+export function pValueToChi2(p) {
+  const safeP = Math.max(Number.MIN_VALUE, Math.min(1, p));
+  if (safeP >= 1) return 0;
+  const z = normInv(safeP / 2);
+  return z * z;
 }
 
-/**
- * Analyze GWAS summary statistics for Manhattan and QQ plots, computing cumulative
- * chromosomal coordinates, genomic inflation lambda_GC, and genome-wide hits.
- */
-export function analyzeGwasTable(
-  table,
-  {
-    snpCol,
-    chromCol,
-    posCol,
-    pvalueCol,
-    genomeWideP = 5e-8,
-    suggestiveP = 1e-5,
-    maxTopHits = 500,
-  } = {},
-) {
-  const guessed = guessGwasColumns(table.headers);
-  const iSnp = snpCol ?? guessed.snp;
-  const iChr = chromCol ?? guessed.chrom;
-  const iPos = posCol ?? guessed.pos;
-  const iP = pvalueCol ?? guessed.pvalue;
+export function guessGwasColumns(headers) {
+  const snp = findColumn(headers, [/^(snp|rsid|rs_id|marker|markername|variant|variant_id|id)$/], -1);
+  const chrom = findColumn(headers, [/^(chr|chrom|chromosome|#chrom|chr_id)$/], -1);
+  const pos = findColumn(headers, [/^(bp|pos|position|genpos|base_pair_location|bp_pos|ps)$/], -1);
+  const pvalue = findColumn(
+    headers,
+    [/^(p|pval|pvalue|p_value|p_val|p\.value|p_bolt_lmm|p_bolt_lmm_inf|p_wald|p_lrt|p_score)$/],
+    -1,
+  );
+  const log10p = findColumn(headers, [/^(log10p|neg_log10_p|mlog10p|-log10p)$/], -1);
+  return { snp, chrom, pos, pvalue, log10p };
+}
 
-  const rawRows = [];
-  const chromMax = new Map();
-  let skippedRows = 0;
+function growArray(arr, TypedCtor) {
+  const next = new TypedCtor(arr.length * 2);
+  next.set(arr);
+  return next;
+}
 
-  for (let r = 0; r < table.rows.length; r++) {
-    const row = table.rows[r];
-    const chrom = String(row[iChr] ?? '').trim();
-    const pos = parseNullableNumber(row[iPos]);
-    const p = parseNullableNumber(row[iP]);
-    if (!chrom || pos === null || pos < 0 || p === null || p <= 0 || p > 1) {
-      skippedRows += 1;
-      continue;
-    }
-    rawRows.push({
-      snp: String(row[iSnp] ?? `${chrom}:${pos}`).trim(),
-      chrom,
-      pos,
-      p,
-      negLog10P: -Math.log10(Math.max(p, 1e-300)),
-    });
-    const prev = chromMax.get(chrom) ?? 0;
-    if (pos > prev) chromMax.set(chrom, pos);
+function finalizeGwas(state) {
+  const {
+    n,
+    totalRows,
+    skippedRows,
+    underflowCount,
+    truncated,
+    maxRowsLimit,
+    genomeWideP,
+    suggestiveP,
+    maxTopHits,
+    chromNamesRaw,
+    chromMax,
+    rawChrIds,
+    rawPositions,
+    rawPValues,
+    rawNegLog10P,
+    minNonZeroP,
+    topHitsRaw,
+    columns,
+  } = state;
+
+  if (n === 0) {
+    throw new GenomicsFormatError('No valid GWAS rows (chromosome, positive integer position, p-value) found');
   }
 
-  if (!rawRows.length) {
-    throw new GenomicsFormatError('No valid GWAS rows (chromosome, position, p-value) found');
-  }
+  const zeroPFloor = Number.isFinite(minNonZeroP)
+    ? Math.max(Number.MIN_VALUE, minNonZeroP / 10)
+    : 1e-300;
+  const zeroNegLog10 = -Math.log10(zeroPFloor);
 
   const chromNames = [...chromMax.keys()].sort((a, b) => {
     const oa = normalizeChromOrder(a);
@@ -306,6 +369,7 @@ export function analyzeGwasTable(
   });
 
   const chromOffsets = new Map();
+  const chromIndexMap = new Map();
   const chromosomes = [];
   let cursor = 0;
   let maxSpan = 0;
@@ -319,6 +383,7 @@ export function analyzeGwasTable(
     const name = chromNames[i];
     const span = chromMax.get(name);
     chromOffsets.set(name, cursor);
+    chromIndexMap.set(name, i);
     chromosomes.push({
       chrom: name,
       index: i,
@@ -329,9 +394,16 @@ export function analyzeGwasTable(
     cursor += span + gap;
   }
 
+  // Map raw discovery chromosome IDs -> sorted chromosome index + offset
+  const rawIdToSortedIdx = new Uint16Array(chromNamesRaw.length);
+  const rawIdToOffset = new Float64Array(chromNamesRaw.length);
+  for (let id = 0; id < chromNamesRaw.length; id++) {
+    const name = chromNamesRaw[id];
+    rawIdToSortedIdx[id] = chromIndexMap.get(name);
+    rawIdToOffset[id] = chromOffsets.get(name);
+  }
+
   const totalSpan = Math.max(1, cursor - gap);
-  const chromIndexMap = new Map(chromosomes.map((c) => [c.chrom, c.index]));
-  const n = rawRows.length;
   const xCoords = new Float64Array(n);
   const yCoords = new Float32Array(n);
   const chrIndices = new Uint16Array(n);
@@ -339,34 +411,46 @@ export function analyzeGwasTable(
   let maxNegLog10P = 0;
   let genomeWideCount = 0;
   let suggestiveCount = 0;
-  const hits = [];
 
   for (let i = 0; i < n; i++) {
-    const item = rawRows[i];
-    const x = chromOffsets.get(item.chrom) + item.pos;
-    xCoords[i] = x;
-    yCoords[i] = item.negLog10P;
-    chrIndices[i] = chromIndexMap.get(item.chrom);
-    pValues[i] = item.p;
-    if (item.negLog10P > maxNegLog10P) maxNegLog10P = item.negLog10P;
-    if (item.p <= genomeWideP) genomeWideCount += 1;
-    if (item.p <= suggestiveP) {
-      suggestiveCount += 1;
-      hits.push({ ...item, x });
+    const rawCid = rawChrIds[i];
+    const x = rawIdToOffset[rawCid] + rawPositions[i];
+    if (!Number.isFinite(x)) {
+      throw new GenomicsFormatError(`Non-finite cumulative GWAS coordinate at row ${i + 1}`);
     }
+    const p = rawPValues[i] === 0 ? zeroPFloor : rawPValues[i];
+    const y = Number.isFinite(rawNegLog10P[i]) ? rawNegLog10P[i] : zeroNegLog10;
+    xCoords[i] = x;
+    yCoords[i] = y;
+    chrIndices[i] = rawIdToSortedIdx[rawCid];
+    pValues[i] = p;
+    if (y > maxNegLog10P) maxNegLog10P = y;
+    if (p <= genomeWideP) genomeWideCount += 1;
+    if (p <= suggestiveP) suggestiveCount += 1;
   }
 
-  hits.sort((a, b) => a.p - b.p);
-  const topHits = hits.slice(0, maxTopHits);
+  const topHits = topHitsRaw
+    .map((hit) => ({
+      snp: hit.snp,
+      chrom: hit.chrom,
+      pos: hit.pos,
+      p: hit.p === 0 ? zeroPFloor : hit.p,
+      rawP: hit.p,
+      negLog10P: Number.isFinite(hit.negLog10P) ? hit.negLog10P : zeroNegLog10,
+      x: chromOffsets.get(hit.chrom) + hit.pos,
+    }))
+    .sort((a, b) => b.negLog10P - a.negLog10P || a.p - b.p)
+    .slice(0, maxTopHits);
 
-  // Compute genomic inflation factor lambda_GC = median(chi2_obs) / 0.454936423119572
+  // Genomic inflation factor lambda_GC = median(chi2_obs) / 0.454936423119572
+  // Because chi2(p) is strictly decreasing in p, median(chi2) is exact from the central sorted p-values.
   const sortedP = Float64Array.from(pValues).sort();
-  const medianP = n % 2 === 1 ? sortedP[(n - 1) >> 1] : 0.5 * (sortedP[(n >> 1) - 1] + sortedP[n >> 1]);
-  const zMed = normInv(1 - medianP / 2);
-  const chi2Med = zMed * zMed;
+  const chi2Med = n % 2 === 1
+    ? pValueToChi2(sortedP[(n - 1) >> 1])
+    : 0.5 * (pValueToChi2(sortedP[(n >> 1) - 1]) + pValueToChi2(sortedP[n >> 1]));
   const lambdaGc = chi2Med / 0.454936423119572;
 
-  // Downsample QQ points deterministically (preserve all top 500 tail points + uniform sample across bulk)
+  // Downsample QQ points deterministically (preserve all top 500 tail points + uniform bulk sample)
   const qqPoints = [];
   const step = Math.max(1, Math.floor(n / 2000));
   for (let i = 0; i < n; i++) {
@@ -374,15 +458,26 @@ export function analyzeGwasTable(
       const expectedP = (i + 0.5) / n;
       qqPoints.push({
         expected: -Math.log10(expectedP),
-        observed: -Math.log10(Math.max(sortedP[i], 1e-300)),
+        observed: -Math.log10(Math.max(sortedP[i], Number.MIN_VALUE)),
       });
     }
   }
 
+  const warnings = [];
+  if (truncated) {
+    warnings.push(`Partial scan: stopped at ${(maxRowsLimit ?? totalRows).toLocaleString()} rows; λGC and Manhattan reflect scanned rows only.`);
+  }
+  if (underflowCount > 0) {
+    warnings.push(`${underflowCount.toLocaleString()} variant(s) had underflowed p = 0 and were retained at p = ${zeroPFloor.toExponential(1)}.`);
+  }
+
   return {
-    totalRows: table.rows.length,
+    totalRows,
     validRows: n,
     skippedRows,
+    underflowCount,
+    truncated: Boolean(truncated),
+    maxRowsLimit: maxRowsLimit ?? null,
     genomeWideP,
     suggestiveP,
     genomeWideCount,
@@ -396,22 +491,254 @@ export function analyzeGwasTable(
     chrIndices,
     topHits,
     qqPoints,
-    columns: {
-      snp: table.headers[iSnp],
-      chrom: table.headers[iChr],
-      pos: table.headers[iPos],
-      pvalue: table.headers[iP],
-    },
+    warnings,
+    columns,
   };
 }
 
+function createGwasCollector(headers, options = {}) {
+  const {
+    snpCol,
+    chromCol,
+    posCol,
+    pvalueCol,
+    log10pCol,
+    genomeWideP = 5e-8,
+    suggestiveP = 1e-5,
+    maxTopHits = 500,
+    initialCapacity = 4096,
+  } = options;
+
+  if (!Number.isFinite(genomeWideP) || genomeWideP <= 0 || genomeWideP > 1) {
+    throw new GenomicsFormatError(`Invalid genome-wide p-value threshold: ${genomeWideP}`);
+  }
+  if (!Number.isFinite(suggestiveP) || suggestiveP <= 0 || suggestiveP > 1) {
+    throw new GenomicsFormatError(`Invalid suggestive p-value threshold: ${suggestiveP}`);
+  }
+  if (suggestiveP < genomeWideP) {
+    throw new GenomicsFormatError(
+      `Suggestive p-value threshold (${suggestiveP}) must be greater than or equal to genome-wide threshold (${genomeWideP})`,
+    );
+  }
+
+  const guessed = guessGwasColumns(headers);
+  const iSnp = snpCol !== undefined ? snpCol : guessed.snp;
+  const iChr = chromCol !== undefined ? chromCol : guessed.chrom;
+  const iPos = posCol !== undefined ? posCol : guessed.pos;
+  const iP = pvalueCol !== undefined ? pvalueCol : guessed.pvalue;
+  const iLog10P = log10pCol !== undefined ? log10pCol : (iP === -1 ? guessed.log10p : -1);
+
+  if (iChr < 0 || iChr >= headers.length || iPos < 0 || iPos >= headers.length || (iP < 0 && iLog10P < 0)) {
+    throw new GenomicsFormatError(
+      `Could not identify required GWAS columns (CHR, BP/POS, P or LOG10P) in headers: ${headers.join(', ')}`,
+    );
+  }
+
+  const useLog10P = iP < 0 && iLog10P >= 0;
+  let cap = Math.max(256, initialCapacity);
+  let rawChrIds = new Uint16Array(cap);
+  let rawPositions = new Float64Array(cap);
+  let rawPValues = new Float64Array(cap);
+  let rawNegLog10P = new Float64Array(cap);
+
+  const chromIdMap = new Map();
+  const chromNamesRaw = [];
+  const chromMax = new Map();
+  const topHitsRaw = [];
+  const hitPoolLimit = Math.max(maxTopHits * 4, 2000);
+
+  let n = 0;
+  let totalRows = 0;
+  let skippedRows = 0;
+  let underflowCount = 0;
+  let minNonZeroP = Infinity;
+
+  function pushRow(row) {
+    totalRows += 1;
+    const chrom = String(row[iChr] ?? '').trim();
+    const pos = parseNullableNumber(row[iPos]);
+    if (!chrom || pos === null || !Number.isSafeInteger(pos) || pos < 1) {
+      skippedRows += 1;
+      return;
+    }
+
+    let p;
+    let negLog10;
+    if (useLog10P) {
+      const lp = parseNullableNumber(row[iLog10P]);
+      if (lp === null || lp < 0) {
+        skippedRows += 1;
+        return;
+      }
+      negLog10 = lp;
+      p = 10 ** (-lp);
+      if (p === 0) underflowCount += 1;
+      else if (p < minNonZeroP) minNonZeroP = p;
+    } else {
+      const rawStr = String(row[iP] ?? '').trim();
+      if (!rawStr || /^(na|nan|null|\.|inf|-inf)$/i.test(rawStr)) {
+        skippedRows += 1;
+        return;
+      }
+      const parsedP = Number(rawStr);
+      if (!Number.isFinite(parsedP) || parsedP < 0 || parsedP > 1) {
+        skippedRows += 1;
+        return;
+      }
+      p = parsedP;
+      if (p === 0) {
+        underflowCount += 1;
+        negLog10 = NaN; // resolved against zeroPFloor during finalize
+      } else {
+        if (p < minNonZeroP) minNonZeroP = p;
+        negLog10 = -Math.log10(p);
+      }
+    }
+
+    if (n === cap) {
+      rawChrIds = growArray(rawChrIds, Uint16Array);
+      rawPositions = growArray(rawPositions, Float64Array);
+      rawPValues = growArray(rawPValues, Float64Array);
+      rawNegLog10P = growArray(rawNegLog10P, Float64Array);
+      cap *= 2;
+    }
+
+    let cid = chromIdMap.get(chrom);
+    if (cid === undefined) {
+      cid = chromNamesRaw.length;
+      if (cid >= 65535) {
+        throw new GenomicsLimitError('GWAS input exceeds 65,535 distinct contigs/chromosomes');
+      }
+      chromIdMap.set(chrom, cid);
+      chromNamesRaw.push(chrom);
+    }
+
+    rawChrIds[n] = cid;
+    rawPositions[n] = pos;
+    rawPValues[n] = p;
+    rawNegLog10P[n] = negLog10;
+    n += 1;
+
+    const prevMax = chromMax.get(chrom) ?? 0;
+    if (pos > prevMax) chromMax.set(chrom, pos);
+
+    if (p <= suggestiveP) {
+      topHitsRaw.push({
+        snp: iSnp >= 0 ? String(row[iSnp] ?? `${chrom}:${pos}`).trim() : `${chrom}:${pos}`,
+        chrom,
+        pos,
+        p,
+        negLog10P: negLog10,
+      });
+      if (topHitsRaw.length > hitPoolLimit) {
+        topHitsRaw.sort((a, b) => a.p - b.p || (Number.isFinite(b.negLog10P) ? b.negLog10P : Infinity) - (Number.isFinite(a.negLog10P) ? a.negLog10P : Infinity));
+        topHitsRaw.length = maxTopHits;
+      }
+    }
+  }
+
+  function finish({ truncated = false, maxRowsLimit = null } = {}) {
+    return finalizeGwas({
+      n,
+      totalRows,
+      skippedRows,
+      underflowCount,
+      truncated,
+      maxRowsLimit,
+      genomeWideP,
+      suggestiveP,
+      maxTopHits,
+      chromNamesRaw,
+      chromMax,
+      rawChrIds,
+      rawPositions,
+      rawPValues,
+      rawNegLog10P,
+      minNonZeroP,
+      topHitsRaw,
+      columns: {
+        snp: iSnp >= 0 ? headers[iSnp] : null,
+        chrom: headers[iChr],
+        pos: headers[iPos],
+        pvalue: useLog10P ? headers[iLog10P] : headers[iP],
+        isLog10P: useLog10P,
+      },
+    });
+  }
+
+  return { pushRow, finish, getRowCount: () => totalRows };
+}
+
 /**
- * Formula-injection-safe CSV/TSV cell escaping (prefixes leading =, +, -, @ with ').
+ * Analyze an already-parsed GWAS table for Manhattan and QQ plots.
+ */
+export function analyzeGwasTable(table, options = {}) {
+  const collector = createGwasCollector(table.headers, {
+    ...options,
+    initialCapacity: Math.min(Math.max(256, table.rows.length), 1_000_000),
+  });
+  for (let r = 0; r < table.rows.length; r++) {
+    collector.pushRow(table.rows[r]);
+  }
+  return collector.finish({
+    truncated: Boolean(table.truncated),
+    maxRowsLimit: table.maxRowsLimit ?? null,
+  });
+}
+
+/**
+ * Stream a GWAS summary statistics file directly into compact typed arrays without
+ * retaining raw row strings in memory.
+ */
+export async function analyzeGwasStream(
+  source,
+  {
+    delimiter = 'auto',
+    maxRows = DEFAULT_MAX_TABLE_ROWS,
+    maxDecompressedBytes = Infinity,
+    signal,
+    onRawBytes,
+    ...analysisOptions
+  } = {},
+) {
+  let headers = null;
+  let resolvedDelimiter = delimiter;
+  let collector = null;
+  let truncated = false;
+
+  for await (const line of streamLines(source, { maxDecompressedBytes, signal, onRawBytes })) {
+    if (!line.trim()) continue;
+    if (headers === null) {
+      if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
+      headers = splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim());
+      if (headers.length < 3) {
+        throw new GenomicsFormatError('GWAS table must contain at least 3 columns (CHR, BP, P)');
+      }
+      collector = createGwasCollector(headers, analysisOptions);
+      continue;
+    }
+    if (collector.getRowCount() >= maxRows) {
+      truncated = true;
+      break;
+    }
+    collector.pushRow(splitDelimitedLine(line, resolvedDelimiter));
+  }
+
+  if (!collector) {
+    throw new GenomicsFormatError('Empty GWAS summary file', 'EMPTY_TABLE');
+  }
+  return collector.finish({ truncated, maxRowsLimit: maxRows });
+}
+
+/**
+ * Formula-injection-safe CSV/TSV cell escaping (prefixes leading =, +, -, @ with ',
+ * including after leading whitespace or NBSP, while preserving ordinary numeric literals).
  */
 export function escapeTabularCell(value, delimiter = ',') {
   if (value === null || value === undefined) return '';
   let str = String(value);
-  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(str)) {
+  const isPlainNumber = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(str.trim());
+  if (!isPlainNumber && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
     str = `'${str}`;
   }
   if (str.includes(delimiter) || str.includes('"') || str.includes('\n') || str.includes('\r')) {

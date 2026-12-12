@@ -11,8 +11,9 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, drawSangerTrace, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { canvasToPngBlob, clearCanvas, drawSangerTrace, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -66,9 +67,6 @@ let ab1File = null;
 let refFile = null;
 let currentRun = null;
 let activeView = "trace";
-let activeAbort = null;
-let activeWorker = null;
-let jobId = 0;
 
 function status(message, isError = false, channel = "technical") {
   const el = $("statusText");
@@ -77,52 +75,83 @@ function status(message, isError = false, channel = "technical") {
   if (message) log.log(message, isError ? "error" : "info", channel);
 }
 
+const runner = createGenomicsRunController({
+  createWorker: () => new Worker(workerUrl, { type: "module" }),
+  fileInput: $("datasetInput"),
+  onStatus: (msg) => status(msg, false, "technical"),
+  onLog: (msg, level) => log.log(msg, level, "analysis"),
+});
+
 function splitBundle(files) {
-  let trace = null;
-  let ref = null;
+  const traces = [];
+  const refs = [];
   for (const file of files) {
-    if (/\.ab1$/i.test(file.name)) trace = file;
-    else if (/\.(?:fa|fasta|fna|txt)$/i.test(file.name)) ref = file;
-    else if (!trace) trace = file;
+    if (/\.ab1$/i.test(file.name)) traces.push(file);
+    else if (/\.(?:fa|fasta|fna|gb|gbk|genbank|txt)$/i.test(file.name)) refs.push(file);
+    else traces.push(file);
   }
-  return { trace, ref };
+  if (traces.length > 1) {
+    throw new Error(`Ambiguous upload: selected ${traces.length} chromatogram files. Drop one .ab1 trace (and at most one optional reference).`);
+  }
+  if (refs.length > 1) {
+    throw new Error(`Ambiguous upload: selected ${refs.length} reference files. Drop at most one FASTA or GenBank reference.`);
+  }
+  return { trace: traces[0] ?? null, ref: refs[0] ?? null };
 }
 
-function readParams() {
+function normalizeParams(raw = {}) {
+  const trimNum = Number(raw.trimCutoff ?? $("trimCutoff").value);
+  const ratioNum = Number(raw.secondaryRatio ?? $("secondaryRatio").value);
   return {
-    trimCutoff: Math.max(0.001, Math.min(0.25, Number($("trimCutoff").value) || 0.05)),
-    secondaryRatio: Math.max(0.1, Math.min(0.9, Number($("secondaryRatio").value) || 0.33)),
+    trimCutoff: Number.isFinite(trimNum) ? Math.max(0.001, Math.min(0.25, trimNum)) : 0.05,
+    secondaryRatio: Number.isFinite(ratioNum) ? Math.max(0.1, Math.min(0.9, ratioNum)) : 0.33,
   };
 }
 
 function renderReportHtml(result) {
   const mixed = result.secondaryCalls.filter((c) => c.isMixed);
+  const meanQLabel = result.trim.meanQuality === null ? "Unavailable (no PCON)" : `Q${result.trim.meanQuality.toFixed(1)}`;
+  const refStatus = result.alignment
+    ? `${(result.alignment.identity * 100).toFixed(1)}% (${result.alignment.strand})`
+    : result.alignmentSkippedReason
+      ? "Skipped"
+      : "No reference";
   const cards = renderStatCards([
     { label: "Sample", value: result.ab1.sampleName || "Unnamed" },
     { label: "Raw / Trimmed", value: `${result.ab1.sequence.length} / ${result.trim.trimmedLength} bp` },
-    { label: "Trimmed mean Q", value: `Q${result.trim.meanQuality.toFixed(1)}` },
+    { label: "Trimmed mean Q", value: meanQLabel },
     { label: "Mixed peaks", value: String(mixed.length) },
-    { label: "Ref identity", value: result.alignment ? `${(result.alignment.identity * 100).toFixed(1)}% (${result.alignment.strand})` : "No reference" },
+    { label: "Ref identity", value: refStatus },
   ]);
-  const seqBlock = `<h3>Trimmed sequence (${result.trim.start + 1}..${result.trim.end})</h3><pre class="nd-sequence-block">${escapeHtml(result.trimmedSequence)}</pre>`;
+  const seqBlock = result.trim.trimmedLength > 0
+    ? `<h3>Trimmed sequence (raw bases ${result.trim.start + 1}..${result.trim.end})</h3><pre class="nd-sequence-block">${escapeHtml(result.trimmedSequence)}</pre>`
+    : `<p class="nd-hint"><strong>Notice:</strong> ${
+      result.trim.status === "unavailable"
+        ? "No PCON quality scores were present in the AB1 file; quality trimming is unavailable."
+        : "No bases passed the selected Mott quality cutoff (0 trimmed bases)."
+    }</p>`;
   const mixedSection = mixed.length
-    ? `<h3>Secondary / heterozygous peaks</h3>${renderDataTable(
-      ["Base #", "Primary", "Secondary", "IUPAC", "Ratio", "Q"],
-      mixed.map((m) => [m.index, m.primaryBase, m.secondaryBase, m.iupac, m.ratio.toFixed(2), m.quality]),
+    ? `<h3>Secondary / heterozygous peaks (raw trace coordinates)</h3>${renderDataTable(
+      ["Raw base #", "Primary", "Secondary", "IUPAC", "Ratio", "Q"],
+      mixed.map((m) => [m.index, m.primaryBase, m.secondaryBase, m.iupac, m.ratio.toFixed(2), m.quality ?? "—"]),
       { numericColumns: new Set([0, 4, 5]) },
     )}`
     : "<p class=\"nd-hint\">No secondary peaks above threshold.</p>";
-  const alnSection = result.alignment
-    ? `<h3>Reference alignment (${escapeHtml(result.referenceName || "reference")}, ${result.alignment.mismatches.length} mismatches)</h3>${
+  let alnSection = "";
+  if (result.alignment) {
+    const queryCoordLabel = result.alignment.strand === "-" ? "Trimmed rev-comp pos" : "Trimmed query pos";
+    alnSection = `<h3>Reference alignment (${escapeHtml(result.referenceName || "reference")}, strand ${result.alignment.strand}, ${result.alignment.mismatches.length} mismatches)</h3>${
       result.alignment.mismatches.length
         ? renderDataTable(
-          ["Ref pos", "Query pos", "Ref", "Query", "Kind"],
+          ["Ref pos", queryCoordLabel, "Ref", "Query", "Kind"],
           result.alignment.mismatches.map((m) => [m.refPos, m.queryPos, m.refBase, m.queryBase, m.kind]),
           { numericColumns: new Set([0, 1]) },
         )
         : "<p class=\"nd-hint\">Exact match across aligned region.</p>"
-    }`
-    : "";
+    }`;
+  } else if (result.alignmentSkippedReason) {
+    alnSection = `<h3>Reference alignment (${escapeHtml(result.referenceName || "reference")})</h3><p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(result.alignmentSkippedReason)}</p>`;
+  }
   return `${cards}${seqBlock}${mixedSection}${alnSection}<p class="nd-hint">For research use only; not validated for clinical diagnosis.</p>`;
 }
 
@@ -135,7 +164,7 @@ function renderActiveView() {
   if (!hasRun) {
     canvas.hidden = false;
     reportEl.hidden = true;
-    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
     $("viewerPrimary").textContent = ab1File ? ab1File.name : "";
     $("viewerSecondary").textContent = refFile ? `Ref: ${refFile.name}` : "";
     return;
@@ -161,7 +190,8 @@ function renderActiveView() {
   }
 
   const mixedCount = result.secondaryCalls.filter((c) => c.isMixed).length;
-  $("viewerPrimary").textContent = `${result.trim.trimmedLength} trimmed bp · Mean Q${result.trim.meanQuality.toFixed(1)}`;
+  const qSummary = result.trim.meanQuality === null ? "No Q" : `Mean Q${result.trim.meanQuality.toFixed(1)}`;
+  $("viewerPrimary").textContent = `${result.trim.trimmedLength} trimmed bp · ${qSummary}`;
   $("viewerSecondary").textContent = `${mixedCount} mixed peak(s)${result.alignment ? ` · ${result.alignment.mismatches.length} ref mismatch(es)` : ""}`;
 }
 
@@ -182,10 +212,34 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFiles(files) {
+function setFiles(files, { announce = true } = {}) {
+  if (!files || !files.length) {
+    runner.abortActive();
+    ab1File = null;
+    refFile = null;
+    currentRun = null;
+    results.render();
+    $("outputSection").open = false;
+    $("windowStart").disabled = true;
+    $("windowStart").value = "0";
+    $("fileInfo").textContent = "";
+    $("fileInfo").hidden = true;
+    $("runButton").disabled = true;
+    progress.reset("Drag and drop files");
+    renderActiveView();
+    if (announce) runner.announceFiles([]);
+    return;
+  }
   const { trace, ref } = splitBundle(files);
-  ab1File = trace;
-  refFile = ref;
+  // If only a reference file was dropped while a valid trace is already loaded, keep the trace and attach the reference.
+  const nextTrace = trace ?? ab1File;
+  const nextRef = trace ? ref : (ref ?? refFile);
+  if (!nextTrace) {
+    throw new Error("Load an .ab1 chromatogram file (optionally alongside a FASTA or GenBank reference).");
+  }
+  runner.abortActive();
+  ab1File = nextTrace;
+  refFile = nextRef;
   currentRun = null;
   results.render();
   $("outputSection").open = false;
@@ -195,61 +249,36 @@ function setFiles(files) {
   $("fileInfo").textContent = parts.join(" · ");
   $("fileInfo").hidden = !ab1File;
   $("runButton").disabled = !ab1File;
+  progress.reset("Ready");
   renderActiveView();
-}
-
-function runWorker(trace, ref, options, signal) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl, { type: "module" });
-    activeWorker = worker;
-    const id = ++jobId;
-    const cleanup = () => {
-      if (activeWorker === worker) activeWorker = null;
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onmessage = (event) => {
-      const msg = event.data;
-      if (msg.id !== id) return;
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      if (msg.type === "done") resolve(msg.result);
-      else reject(new Error(msg.message));
-    };
-    worker.onerror = (err) => {
-      signal?.removeEventListener("abort", onAbort);
-      cleanup();
-      reject(new Error(err.message || "Worker error"));
-    };
-    worker.postMessage({ id, ab1File: trace, refFile: ref, options });
-  });
+  if (announce) runner.announceFiles([ab1File, ...(refFile ? [refFile] : [])]);
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
   if (!ab1File) throw new Error("Load an .ab1 chromatogram first.");
-  activeAbort?.abort();
-  const controller = new AbortController();
-  activeAbort = controller;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const params = overrideParams ?? readParams();
+  const runAb1 = ab1File;
+  const runRef = refFile;
+  const params = normalizeParams(overrideParams);
   $("runButton").disabled = true;
-  progress.begin(`Analyzing ${ab1File.name}…`);
+  progress.begin(`Analyzing ${runAb1.name}…`);
 
+  let runHandle = null;
   try {
-    const result = await runWorker(ab1File, refFile, params, controller.signal);
-    const stem = ab1File.name.replace(/\.ab1$/i, "") || "trace";
-    const fastaText = `>${result.ab1.sampleName || stem} trimmed=${result.trim.start + 1}..${result.trim.end} meanQ=${result.trim.meanQuality.toFixed(1)}\n${result.trimmedSequence}\n`;
+    runHandle = await runner.startWorkerRun(
+      { id: runner.activeRunId + 1, ab1File: runAb1, refFile: runRef, options: params },
+      { signal: externalSignal },
+    );
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    const { result } = runHandle;
+    const stem = runAb1.name.replace(/\.ab1$/i, "") || "trace";
+    const fastaHeader = result.trim.trimmedLength > 0
+      ? `>${result.ab1.sampleName || stem} trimmed=${result.trim.start + 1}..${result.trim.end} meanQ=${result.trim.meanQuality.toFixed(1)}`
+      : `>${result.ab1.sampleName || stem} trimmed=none status=${result.trim.status}`;
+    const fastaText = `${fastaHeader}\n${result.trimmedSequence}\n`;
     const trimmedFastaFile = new File([fastaText], `${stem}_trimmed.fasta`, { type: "text/plain" });
     const callsTsv = serializeDelimited(
-      ["position", "called", "primary", "secondary", "iupac", "quality", "ratio", "mixed"],
-      result.secondaryCalls.map((c) => [c.index, c.calledBase, c.primaryBase, c.secondaryBase ?? "", c.iupac, c.quality, c.ratio.toFixed(3), c.isMixed ? "yes" : "no"]),
+      ["raw_position", "called", "primary", "secondary", "iupac", "quality", "ratio", "mixed"],
+      result.secondaryCalls.map((c) => [c.index, c.calledBase, c.primaryBase, c.secondaryBase ?? "", c.iupac, c.quality ?? "", c.ratio.toFixed(3), c.isMixed ? "yes" : "no"]),
       "\t",
     );
     const callsFile = new File([callsTsv], `${stem}_calls.tsv`, { type: "text/tab-separated-values" });
@@ -257,16 +286,20 @@ async function runAnalysis(externalSignal, overrideParams) {
     const provenance = buildProvenanceReport({
       app: APP_ID,
       version: pkg.version,
-      inputName: ab1File.name,
+      inputName: runAb1.name,
       parameters: params,
       summary: {
         rawLength: result.ab1.sequence.length,
+        hasQualities: result.ab1.hasQualities,
+        trimStatus: result.trim.status,
         trimmedStart: result.trim.start,
         trimmedEnd: result.trim.end,
         trimmedLength: result.trim.trimmedLength,
         trimmedMeanQuality: result.trim.meanQuality,
         mixedPeaks: mixedCount,
+        referenceName: result.referenceName,
         referenceMismatches: result.alignment ? result.alignment.mismatches.length : null,
+        alignmentSkippedReason: result.alignmentSkippedReason,
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
@@ -280,6 +313,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive("trace");
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
+    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_trace.png`, { type: "image/png" });
 
     currentRun = {
@@ -309,23 +343,27 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    currentRun = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(ab1File ? "Ready" : "Drag and drop files");
-    if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-    else status("Cancelled", false, "technical");
+    const owned = !runHandle || runHandle.isCurrent();
+    if (owned) {
+      currentRun = null;
+      results.render();
+      $("outputSection").open = false;
+      renderActiveView();
+      progress.reset(ab1File ? "Ready" : "Drag and drop files");
+      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
+      else status("Cancelled", false, "technical");
+    }
     throw error;
   } finally {
-    externalSignal?.removeEventListener("abort", onExternalAbort);
-    if (activeAbort === controller) activeAbort = null;
-    $("runButton").disabled = !ab1File;
+    if (!runHandle || runHandle.isCurrent()) {
+      $("runButton").disabled = !ab1File;
+    }
   }
 }
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  activeAbort?.abort();
+  runner.abortActive();
 };
 
 $("windowStart").addEventListener("input", () => renderActiveView());
@@ -335,8 +373,17 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  setFiles(files);
-  status(`Loaded ${ab1File ? ab1File.name : files[0].name}`, false, "technical");
+  try {
+    setFiles(files);
+    status(`Loaded ${ab1File ? ab1File.name : files[0].name}`, false, "technical");
+  } catch (err) {
+    status(err?.message || String(err), true, "analysis");
+  }
+});
+
+$("datasetInput").addEventListener("nd-replace", () => {
+  exampleControl.cancel();
+  setFiles([], { announce: false });
 });
 
 const exampleControl = createExampleSelector({
@@ -368,17 +415,17 @@ registerAppAutomation({
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
       setFiles(files);
-      if (parameters?.trimCutoff !== undefined) $("trimCutoff").value = String(parameters.trimCutoff);
-      if (parameters?.secondaryRatio !== undefined) $("secondaryRatio").value = String(parameters.secondaryRatio);
-      return runAnalysis(signal, readParams());
+      const params = normalizeParams(parameters);
+      $("trimCutoff").value = String(params.trimCutoff);
+      $("secondaryRatio").value = String(params.secondaryRatio);
+      return runAnalysis(signal, params);
     },
   },
 });
 
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
-  activeAbort?.abort();
-  activeWorker?.terminate();
+  runner.abortActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

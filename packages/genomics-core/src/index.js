@@ -6,3 +6,4 @@ export * from './genbank.js';
 export * from './tables.js';
 export * from './plots.js';
 export * from './report.js';
+export * from './runner.js';

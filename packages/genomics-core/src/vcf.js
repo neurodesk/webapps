@@ -3,9 +3,11 @@ import { GenomicsFormatError, GenomicsLimitError, streamLines } from './io.js';
 export const DEFAULT_VCF_OPTIONS = {
   maxRecords: 500000,
   maxPreviewRows: 5000,
+  maxExportBytes: 64 * 1024 * 1024,
   maxHeaderLines: 10000,
-  maxDecompressedBytes: 256 * 1024 * 1024,
+  maxDecompressedBytes: Infinity,
   passOnly: false,
+  includeUnfiltered: false,
   minQual: null,
   minDepth: null,
   variantTypes: null,
@@ -15,10 +17,12 @@ export const DEFAULT_VCF_OPTIONS = {
   search: '',
 };
 
+const CANONICAL_BASES = new Set(['A', 'C', 'G', 'T']);
 const TRANSITIONS = new Set(['A>G', 'G>A', 'C>T', 'T>C']);
 
 export function classifyAllele(ref, alt) {
   if (!alt || alt === '*' || alt === '.') return 'other';
+  if (alt === '<NON_REF>' || alt === '<*>') return 'other';
   if (alt.startsWith('<') && alt.endsWith('>')) return 'sv';
   if (alt.includes('[') || alt.includes(']')) return 'bnd';
   if (ref.length === 1 && alt.length === 1) return 'snv';
@@ -27,8 +31,16 @@ export function classifyAllele(ref, alt) {
   return 'del';
 }
 
+export function isCanonicalSnv(ref, alt) {
+  if (ref.length !== 1 || alt.length !== 1) return false;
+  const r = ref.toUpperCase();
+  const a = alt.toUpperCase();
+  return CANONICAL_BASES.has(r) && CANONICAL_BASES.has(a) && r !== a;
+}
+
 export function isTransition(ref, alt) {
-  return ref.length === 1 && alt.length === 1 && TRANSITIONS.has(`${ref.toUpperCase()}>${alt.toUpperCase()}`);
+  if (!isCanonicalSnv(ref, alt)) return false;
+  return TRANSITIONS.has(`${ref.toUpperCase()}>${alt.toUpperCase()}`);
 }
 
 export function parseInfoField(infoStr) {
@@ -46,6 +58,26 @@ export function parseInfoField(infoStr) {
   return out;
 }
 
+function extractFormatDepth(formatStr, sampleCols) {
+  if (!formatStr || !sampleCols.length) return null;
+  const keys = formatStr.split(':');
+  const dpIdx = keys.indexOf('DP');
+  if (dpIdx === -1) return null;
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < sampleCols.length; i++) {
+    const fields = sampleCols[i].split(':');
+    const raw = fields[dpIdx];
+    if (!raw || raw === '.') continue;
+    const dp = Number(raw);
+    if (Number.isFinite(dp) && dp >= 0) {
+      sum += dp;
+      count += 1;
+    }
+  }
+  return count > 0 ? sum : null;
+}
+
 function parseGenotypeCounts(formatStr, sampleCols, sampleStats) {
   const keys = formatStr.split(':');
   const gtIdx = keys.indexOf('GT');
@@ -54,6 +86,8 @@ function parseGenotypeCounts(formatStr, sampleCols, sampleStats) {
   let het = 0;
   let homAlt = 0;
   let homRef = 0;
+  let haploidAlt = 0;
+  let haploidRef = 0;
   let missing = 0;
   let maxGq = null;
 
@@ -66,6 +100,14 @@ function parseGenotypeCounts(formatStr, sampleCols, sampleStats) {
       if (alleles.some((a) => a === '.' || a === '')) {
         missing += 1;
         st.missing += 1;
+      } else if (alleles.length === 1) {
+        if (alleles[0] === '0') {
+          haploidRef += 1;
+          st.haploidRef += 1;
+        } else {
+          haploidAlt += 1;
+          st.haploidAlt += 1;
+        }
       } else if (alleles.every((a) => a === '0')) {
         homRef += 1;
         st.homRef += 1;
@@ -78,14 +120,16 @@ function parseGenotypeCounts(formatStr, sampleCols, sampleStats) {
       }
     }
     if (dpIdx !== -1) {
-      const dp = Number(fields[dpIdx]);
+      const rawDp = fields[dpIdx];
+      const dp = rawDp && rawDp !== '.' ? Number(rawDp) : NaN;
       if (Number.isFinite(dp) && dp >= 0) {
         st.dpSum += dp;
         st.dpCount += 1;
       }
     }
     if (gqIdx !== -1) {
-      const gq = Number(fields[gqIdx]);
+      const rawGq = fields[gqIdx];
+      const gq = rawGq && rawGq !== '.' ? Number(rawGq) : NaN;
       if (Number.isFinite(gq) && gq >= 0) {
         st.gqSum += gq;
         st.gqCount += 1;
@@ -93,11 +137,11 @@ function parseGenotypeCounts(formatStr, sampleCols, sampleStats) {
       }
     }
   }
-  return { het, homAlt, homRef, missing, maxGq };
+  return { het, homAlt, homRef, haploidAlt, haploidRef, missing, maxGq };
 }
 
 function makeHistogram(maxBin, binWidth) {
-  return { binWidth, counts: new Uint32Array(Math.ceil(maxBin / binWidth) + 1) };
+  return { maxBin, binWidth, counts: new Uint32Array(Math.ceil(maxBin / binWidth) + 1) };
 }
 
 function addHistogram(hist, value) {
@@ -108,9 +152,18 @@ function addHistogram(hist, value) {
 
 function serializeHistogram(hist) {
   const out = [];
+  const lastIdx = hist.counts.length - 1;
   for (let i = 0; i < hist.counts.length; i++) {
     if (hist.counts[i] > 0) {
-      out.push({ binStart: i * hist.binWidth, binEnd: (i + 1) * hist.binWidth, count: hist.counts[i] });
+      const binStart = i * hist.binWidth;
+      const overflow = i === lastIdx;
+      out.push({
+        binStart,
+        binEnd: overflow ? null : (i + 1) * hist.binWidth,
+        overflow,
+        label: overflow ? `${binStart}+` : `${binStart}-${(i + 1) * hist.binWidth}`,
+        count: hist.counts[i],
+      });
     }
   }
   return out;
@@ -118,7 +171,8 @@ function serializeHistogram(hist) {
 
 /**
  * Stream a VCF (or gzip/BGZF VCF) file, compute bcftools-stats-style summaries,
- * apply typed filters, and collect a bounded preview window plus exportable lines.
+ * apply typed filters, and collect a bounded preview window plus complete matched
+ * export lines (up to maxRecords and maxExportBytes).
  */
 export async function analyzeVcf(source, options = {}) {
   const opts = { ...DEFAULT_VCF_OPTIONS, ...options };
@@ -135,10 +189,13 @@ export async function analyzeVcf(source, options = {}) {
   let totalRecords = 0;
   let matchedRecords = 0;
   let passRecords = 0;
+  let unfilteredRecords = 0;
   let multiallelicRecords = 0;
   let transitions = 0;
   let transversions = 0;
   let truncatedByLimit = false;
+  let exportTruncated = false;
+  let exportBytes = 0;
   const typeCounts = { snv: 0, mnv: 0, ins: 0, del: 0, sv: 0, bnd: 0, other: 0 };
   const filterCounts = new Map();
   const chromCounts = new Map();
@@ -150,6 +207,7 @@ export async function analyzeVcf(source, options = {}) {
   for await (const line of streamLines(source, {
     maxDecompressedBytes: opts.maxDecompressedBytes,
     signal: opts.signal,
+    onRawBytes: opts.onRawBytes,
   })) {
     if (!line) continue;
     if (line.startsWith('##')) {
@@ -175,6 +233,8 @@ export async function analyzeVcf(source, options = {}) {
         het: 0,
         homAlt: 0,
         homRef: 0,
+        haploidAlt: 0,
+        haploidRef: 0,
         missing: 0,
         dpSum: 0,
         dpCount: 0,
@@ -196,6 +256,11 @@ export async function analyzeVcf(source, options = {}) {
     if (cols.length < 8) {
       throw new GenomicsFormatError(`Malformed VCF record with ${cols.length} columns`);
     }
+    if (samples.length > 0 && cols.length !== 9 + samples.length) {
+      throw new GenomicsFormatError(
+        `VCF sample column mismatch: header declares ${samples.length} sample(s) (expected ${9 + samples.length} columns), found ${cols.length}`,
+      );
+    }
 
     const chrom = cols[0];
     const pos = Number(cols[1]);
@@ -208,12 +273,19 @@ export async function analyzeVcf(source, options = {}) {
     const qual = cols[5] === '.' ? null : Number(cols[5]);
     const filter = cols[6];
     const info = parseInfoField(cols[7]);
-    const dp = info.DP !== undefined ? Number(info.DP) : null;
+    const infoDp = info.DP !== undefined && info.DP !== '.' ? Number(info.DP) : NaN;
+    const sampleCols = samples.length > 0 ? cols.slice(9, 9 + samples.length) : [];
+    const dp = Number.isFinite(infoDp) && infoDp >= 0
+      ? infoDp
+      : extractFormatDepth(cols[8], sampleCols);
     const primaryType = classifyAllele(ref, alts[0]);
 
     totalRecords += 1;
 
-    if (opts.passOnly && filter !== 'PASS' && filter !== '.') continue;
+    if (opts.passOnly) {
+      const okFilter = filter === 'PASS' || (opts.includeUnfiltered && filter === '.');
+      if (!okFilter) continue;
+    }
     if (opts.minQual !== null && (qual === null || !Number.isFinite(qual) || qual < opts.minQual)) continue;
     if (opts.minDepth !== null && (dp === null || !Number.isFinite(dp) || dp < opts.minDepth)) continue;
     if (chromFilter && chrom !== chromFilter) continue;
@@ -226,7 +298,8 @@ export async function analyzeVcf(source, options = {}) {
     }
 
     matchedRecords += 1;
-    if (filter === 'PASS' || filter === '.') passRecords += 1;
+    if (filter === 'PASS') passRecords += 1;
+    else if (filter === '.') unfilteredRecords += 1;
     if (alts.length > 1) multiallelicRecords += 1;
     filterCounts.set(filter, (filterCounts.get(filter) ?? 0) + 1);
     chromCounts.set(chrom, (chromCounts.get(chrom) ?? 0) + 1);
@@ -236,15 +309,15 @@ export async function analyzeVcf(source, options = {}) {
     for (const alt of alts) {
       const kind = classifyAllele(ref, alt);
       typeCounts[kind] += 1;
-      if (kind === 'snv') {
+      if (kind === 'snv' && isCanonicalSnv(ref, alt)) {
         if (isTransition(ref, alt)) transitions += 1;
         else transversions += 1;
       }
     }
 
     let gtSummary = null;
-    if (samples.length > 0 && cols.length >= 10) {
-      gtSummary = parseGenotypeCounts(cols[8], cols.slice(9, 9 + samples.length), sampleStats);
+    if (samples.length > 0) {
+      gtSummary = parseGenotypeCounts(cols[8], sampleCols, sampleStats);
     }
 
     if (preview.length < opts.maxPreviewRows) {
@@ -261,9 +334,17 @@ export async function analyzeVcf(source, options = {}) {
         af: info.AF !== undefined ? Number(String(info.AF).split(',')[0]) : null,
         het: gtSummary?.het ?? 0,
         homAlt: gtSummary?.homAlt ?? 0,
+        haploidAlt: gtSummary?.haploidAlt ?? 0,
         missing: gtSummary?.missing ?? 0,
       });
+    }
+
+    const lineBytes = line.length + 1;
+    if (!exportTruncated && exportBytes + lineBytes <= opts.maxExportBytes) {
       filteredLines.push(line);
+      exportBytes += lineBytes;
+    } else {
+      exportTruncated = true;
     }
   }
 
@@ -276,6 +357,8 @@ export async function analyzeVcf(source, options = {}) {
     het: s.het,
     homAlt: s.homAlt,
     homRef: s.homRef,
+    haploidAlt: s.haploidAlt,
+    haploidRef: s.haploidRef,
     missing: s.missing,
     hetHomRatio: s.homAlt > 0 ? s.het / s.homAlt : null,
     meanDp: s.dpCount > 0 ? s.dpSum / s.dpCount : null,
@@ -287,13 +370,23 @@ export async function analyzeVcf(source, options = {}) {
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ name, count }));
 
+  const warnings = [];
+  if (truncatedByLimit) {
+    warnings.push(`Partial scan: stopped at max records limit (${opts.maxRecords.toLocaleString()} records).`);
+  }
+  if (exportTruncated) {
+    warnings.push(`Filtered VCF export reached ${opts.maxExportBytes} byte buffer cap (${filteredLines.length.toLocaleString()} of ${matchedRecords.toLocaleString()} matched records retained).`);
+  }
+
   return {
     fileFormat: fileFormat || 'VCF',
     headerLineCount: headerLines.length,
     sampleCount: samples.length,
     totalRecords,
     matchedRecords,
+    exportedRecords: filteredLines.length,
     passRecords,
+    unfilteredRecords,
     multiallelicRecords,
     transitions,
     transversions,
@@ -306,13 +399,39 @@ export async function analyzeVcf(source, options = {}) {
     samples: samplesOut,
     preview,
     previewTruncated: matchedRecords > preview.length,
+    exportTruncated,
     truncatedByLimit,
+    maxRecordsLimit: opts.maxRecords,
+    appliedFilters: {
+      passOnly: Boolean(opts.passOnly),
+      includeUnfiltered: Boolean(opts.includeUnfiltered),
+      minQual: opts.minQual,
+      minDepth: opts.minDepth,
+      chrom: chromFilter || null,
+      search: searchLower || null,
+    },
+    warnings,
     headerLines,
     filteredLines,
   };
 }
 
-/** Build a filtered VCF text file from an analyzeVcf result. */
+/** Build a filtered VCF text file from an analyzeVcf result, preserving header and filter provenance. */
 export function buildFilteredVcf(result) {
-  return `${[...result.headerLines, ...result.filteredLines].join('\n')}\n`;
+  const metaHeader = result.headerLines.slice(0, -1);
+  const colHeader = result.headerLines[result.headerLines.length - 1];
+  const f = result.appliedFilters ?? {};
+  const filterNote = [
+    `passOnly=${Boolean(f.passOnly)}`,
+    `minQual=${f.minQual ?? 'none'}`,
+    `minDepth=${f.minDepth ?? 'none'}`,
+    `chrom=${f.chrom ?? 'all'}`,
+    `scanned=${result.totalRecords}`,
+    `matched=${result.matchedRecords}`,
+    `exported=${result.filteredLines.length}`,
+    `truncated=${Boolean(result.truncatedByLimit || result.exportTruncated)}`,
+  ].join(';');
+  const provenanceLine = `##genomics_inspect_filter=<${filterNote}>`;
+  const parts = [...metaHeader, provenanceLine, colHeader, ...result.filteredLines];
+  return `${parts.join('\n')}\n`;
 }

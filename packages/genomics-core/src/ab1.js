@@ -1,6 +1,7 @@
 import { GenomicsFormatError, GenomicsLimitError } from './io.js';
 
 export const MAX_AB1_BYTES = 8 * 1024 * 1024;
+export const MAX_ALIGNMENT_CELLS = 4_000_000;
 
 function decodeAscii(bytes, offset, length) {
   let out = '';
@@ -63,7 +64,8 @@ function readPascalOrCString(bytes, entry) {
 }
 
 /**
- * Parse an Applied Biosystems ABIF (.ab1) chromatogram file with strict offset checks.
+ * Parse an Applied Biosystems ABIF (.ab1) chromatogram file with strict offset
+ * and array-length consistency checks.
  */
 export function parseAb1(input, { maxBytes = MAX_AB1_BYTES } = {}) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -118,12 +120,30 @@ export function parseAb1(input, { maxBytes = MAX_AB1_BYTES } = {}) {
   let sequence = '';
   for (let i = 0; i < baseBytes.length; i++) sequence += String.fromCharCode(baseBytes[i]);
   const peakLocations = readInt16Array(bytes, plocEntry);
-  const qualities = pconEntry ? readUint8Array(bytes, pconEntry) : new Uint8Array(sequence.length);
+  const hasQualities = Boolean(pconEntry);
+  const qualities = pconEntry ? readUint8Array(bytes, pconEntry) : new Uint8Array(0);
   const sampleName = tags.has('SMPL1') ? readPascalOrCString(bytes, tags.get('SMPL1')) : '';
   const dyeSet = tags.has('DySN1') ? readPascalOrCString(bytes, tags.get('DySN1')) : '';
   const traceLength = Math.min(channels.A.length, channels.C.length, channels.G.length, channels.T.length);
   if (!traceLength || !sequence.length) {
     throw new GenomicsFormatError('ABIF chromatogram contains empty trace or sequence');
+  }
+  if (peakLocations.length !== sequence.length) {
+    throw new GenomicsFormatError(
+      `ABIF PBAS/PLOC length mismatch (${sequence.length} bases vs ${peakLocations.length} peak locations)`,
+    );
+  }
+  if (hasQualities && qualities.length !== sequence.length) {
+    throw new GenomicsFormatError(
+      `ABIF PBAS/PCON length mismatch (${sequence.length} bases vs ${qualities.length} quality scores)`,
+    );
+  }
+  for (let i = 0; i < peakLocations.length; i++) {
+    if (peakLocations[i] < 0 || peakLocations[i] >= traceLength) {
+      throw new GenomicsFormatError(
+        `ABIF peak location ${peakLocations[i]} at base ${i + 1} is out of trace bounds [0, ${traceLength - 1}]`,
+      );
+    }
   }
 
   return {
@@ -134,6 +154,7 @@ export function parseAb1(input, { maxBytes = MAX_AB1_BYTES } = {}) {
     traceLength,
     sequence,
     peakLocations,
+    hasQualities,
     qualities,
     channels,
   };
@@ -143,9 +164,17 @@ export function parseAb1(input, { maxBytes = MAX_AB1_BYTES } = {}) {
  * Mott's quality-trimming algorithm (as used by Phred, Biopython, and Geneious).
  * Finds the highest-scoring contiguous segment with per-base score (cutoff - 10^(-Q/10)).
  */
-export function mottQualityTrim(qualities, errorCutoff = 0.05) {
+export function mottQualityTrim(qualities, errorCutoff = 0.05, { hasQualities = true } = {}) {
+  if (!hasQualities || !qualities?.length) {
+    return {
+      start: 0,
+      end: 0,
+      trimmedLength: 0,
+      meanQuality: null,
+      status: hasQualities ? 'empty' : 'unavailable',
+    };
+  }
   const n = qualities.length;
-  if (!n) return { start: 0, end: 0, trimmedLength: 0, meanQuality: 0 };
   let bestScore = 0;
   let bestStart = 0;
   let bestEnd = 0;
@@ -167,7 +196,7 @@ export function mottQualityTrim(qualities, errorCutoff = 0.05) {
   }
 
   if (bestEnd <= bestStart) {
-    return { start: 0, end: 0, trimmedLength: 0, meanQuality: 0 };
+    return { start: 0, end: 0, trimmedLength: 0, meanQuality: 0, status: 'empty' };
   }
   let qSum = 0;
   for (let i = bestStart; i < bestEnd; i++) qSum += qualities[i];
@@ -176,6 +205,7 @@ export function mottQualityTrim(qualities, errorCutoff = 0.05) {
     end: bestEnd,
     trimmedLength: bestEnd - bestStart,
     meanQuality: qSum / (bestEnd - bestStart),
+    status: 'trimmed',
   };
 }
 
@@ -213,7 +243,7 @@ export function callSecondaryPeaks(ab1, { ratioThreshold = 0.33, minPrimarySigna
       primaryBase: primary.base,
       secondaryBase: isMixed ? secondary.base : null,
       iupac,
-      quality: ab1.qualities[i] ?? 0,
+      quality: ab1.hasQualities !== false ? (ab1.qualities[i] ?? null) : null,
       primarySignal: primary.signal,
       secondarySignal: secondary.signal,
       ratio,
@@ -238,100 +268,194 @@ export function reverseComplement(seq) {
   return out;
 }
 
+const CANONICAL_CODES = new Set([65, 67, 71, 84]); // A, C, G, T
+
+function normalizeDnaPreserveLength(seq) {
+  // Strip whitespace only; map any IUPAC ambiguity or non-ACGT symbol to 'N' so coordinates never shift.
+  return seq.replace(/\s+/g, '').toUpperCase().replace(/[^ACGT]/g, 'N');
+}
+
 /**
- * Semi-global affine-gap (Gotoh) alignment of a trimmed Sanger query against a reference.
- * Bounded to keep memory O(m*n) strictly under budget for Sanger amplicons (<= 4 kb x 20 kb).
+ * Independently compute the affine-gap score of a pairwise alignment string pair.
+ * Useful for verifying dynamic-programming score/traceback consistency.
+ */
+export function scoreAffineAlignment(
+  alignedQuery,
+  alignedRef,
+  { match = 2, mismatch = -2, gapOpen = -5, gapExtend = -1 } = {},
+) {
+  if (alignedQuery.length !== alignedRef.length) {
+    throw new GenomicsFormatError('Aligned sequences must have equal length');
+  }
+  let score = 0;
+  let state = 0; // 0=match/mismatch, 1=gap in ref (Ix), 2=gap in query (Iy)
+  for (let i = 0; i < alignedQuery.length; i++) {
+    const q = alignedQuery[i];
+    const r = alignedRef[i];
+    if (r === '-') {
+      score += state === 1 ? gapExtend : gapOpen;
+      state = 1;
+    } else if (q === '-') {
+      score += state === 2 ? gapExtend : gapOpen;
+      state = 2;
+    } else {
+      const qc = q.charCodeAt(0);
+      score += q === r && CANONICAL_CODES.has(qc) ? match : mismatch;
+      state = 0;
+    }
+  }
+  return score;
+}
+
+/**
+ * Semi-global affine-gap (Gotoh) alignment of a trimmed Sanger query against a reference
+ * using full 3-state (M / Ix / Iy) traceback and length-preserving IUPAC handling.
  */
 export function alignSangerToReference(
   query,
   reference,
   { match = 2, mismatch = -2, gapOpen = -5, gapExtend = -1, checkRevComp = true } = {},
 ) {
-  const qClean = query.toUpperCase().replace(/[^ACGTN]/g, '');
-  const rClean = reference.toUpperCase().replace(/[^ACGTN]/g, '');
+  const qClean = normalizeDnaPreserveLength(query);
+  const rClean = normalizeDnaPreserveLength(reference);
   if (!qClean.length || !rClean.length) return null;
-  if (qClean.length * rClean.length > 4_000_000) {
-    throw new GenomicsLimitError('Reference alignment exceeds 4M dynamic-programming cell budget');
+  if (qClean.length * rClean.length > MAX_ALIGNMENT_CELLS) {
+    throw new GenomicsLimitError(
+      `Reference alignment (${qClean.length} × ${rClean.length} cells) exceeds ${MAX_ALIGNMENT_CELLS.toLocaleString()}-cell budget`,
+    );
   }
 
   function runSemiGlobal(q, r) {
     const m = q.length;
     const n = r.length;
-    const NEG = -1e9;
-    const M = new Float32Array((m + 1) * (n + 1));
-    const Ix = new Float32Array((m + 1) * (n + 1));
-    const Iy = new Float32Array((m + 1) * (n + 1));
-    const trace = new Uint8Array((m + 1) * (n + 1)); // 0=diag, 1=up(ins in query), 2=left(del in query)
+    const cols = n + 1;
+    const size = (m + 1) * cols;
+    const NEG = -1e12;
+    const M = new Float64Array(size);
+    const Ix = new Float64Array(size);
+    const Iy = new Float64Array(size);
+    // Predecessor state: 0 = M, 1 = Ix (gap in ref), 2 = Iy (gap in query)
+    const traceM = new Uint8Array(size);
+    const traceIx = new Uint8Array(size);
+    const traceIy = new Uint8Array(size);
 
-    const idx = (i, j) => i * (n + 1) + j;
     for (let j = 0; j <= n; j++) {
-      M[idx(0, j)] = 0;
-      Ix[idx(0, j)] = NEG;
-      Iy[idx(0, j)] = NEG;
+      M[j] = 0;
+      Ix[j] = NEG;
+      Iy[j] = NEG;
     }
     for (let i = 1; i <= m; i++) {
-      M[idx(i, 0)] = gapOpen + (i - 1) * gapExtend;
-      Ix[idx(i, 0)] = M[idx(i, 0)];
-      Iy[idx(i, 0)] = NEG;
-      trace[idx(i, 0)] = 1;
+      const k = i * cols;
+      M[k] = NEG;
+      Ix[k] = gapOpen + (i - 1) * gapExtend;
+      Iy[k] = NEG;
+      traceIx[k] = i === 1 ? 0 : 1;
     }
 
     for (let i = 1; i <= m; i++) {
       const qi = q.charCodeAt(i - 1);
+      const qCanonical = CANONICAL_CODES.has(qi);
+      const row = i * cols;
+      const prevRow = (i - 1) * cols;
       for (let j = 1; j <= n; j++) {
-        const k = idx(i, j);
-        const up = idx(i - 1, j);
-        const left = idx(i, j - 1);
-        const diag = idx(i - 1, j - 1);
-        const sub = qi === r.charCodeAt(j - 1) && qi !== 78 ? match : mismatch;
+        const k = row + j;
+        const diag = prevRow + (j - 1);
+        const up = prevRow + j;
+        const left = row + (j - 1);
 
-        const ixVal = Math.max(M[up] + gapOpen, Ix[up] + gapExtend);
-        const iyVal = Math.max(M[left] + gapOpen, Iy[left] + gapExtend);
-        const diagVal = M[diag] + sub;
+        // M[i, j]: align q[i-1] with r[j-1]
+        const sub = qCanonical && qi === r.charCodeAt(j - 1) ? match : mismatch;
+        let bestPrevM = M[diag];
+        let statePrevM = 0;
+        if (Ix[diag] > bestPrevM) {
+          bestPrevM = Ix[diag];
+          statePrevM = 1;
+        }
+        if (Iy[diag] > bestPrevM) {
+          bestPrevM = Iy[diag];
+          statePrevM = 2;
+        }
+        M[k] = bestPrevM + sub;
+        traceM[k] = statePrevM;
 
-        Ix[k] = ixVal;
-        Iy[k] = iyVal;
-        if (diagVal >= ixVal && diagVal >= iyVal) {
-          M[k] = diagVal;
-          trace[k] = 0;
-        } else if (ixVal >= iyVal) {
-          M[k] = ixVal;
-          trace[k] = 1;
+        // Ix[i, j]: q[i-1] aligned to '-' (insertion in query / gap in reference)
+        const ixFromM = M[up] + gapOpen;
+        const ixFromIx = Ix[up] + gapExtend;
+        const ixFromIy = Iy[up] + gapOpen;
+        if (ixFromIx >= ixFromM && ixFromIx >= ixFromIy) {
+          Ix[k] = ixFromIx;
+          traceIx[k] = 1;
+        } else if (ixFromM >= ixFromIy) {
+          Ix[k] = ixFromM;
+          traceIx[k] = 0;
         } else {
-          M[k] = iyVal;
-          trace[k] = 2;
+          Ix[k] = ixFromIy;
+          traceIx[k] = 2;
+        }
+
+        // Iy[i, j]: '-' aligned to r[j-1] (deletion in query / gap in query)
+        const iyFromM = M[left] + gapOpen;
+        const iyFromIy = Iy[left] + gapExtend;
+        const iyFromIx = Ix[left] + gapOpen;
+        if (iyFromIy >= iyFromM && iyFromIy >= iyFromIx) {
+          Iy[k] = iyFromIy;
+          traceIy[k] = 2;
+        } else if (iyFromM >= iyFromIx) {
+          Iy[k] = iyFromM;
+          traceIy[k] = 0;
+        } else {
+          Iy[k] = iyFromIx;
+          traceIy[k] = 1;
         }
       }
     }
 
+    // Semi-global end: best score across row m (any j in 0..n, any ending state)
     let bestJ = 0;
+    let bestState = 0;
     let bestScore = NEG;
+    const lastRow = m * cols;
     for (let j = 0; j <= n; j++) {
-      const s = M[idx(m, j)];
-      if (s > bestScore) {
-        bestScore = s;
+      const k = lastRow + j;
+      if (M[k] > bestScore) {
+        bestScore = M[k];
         bestJ = j;
+        bestState = 0;
+      }
+      if (Ix[k] > bestScore) {
+        bestScore = Ix[k];
+        bestJ = j;
+        bestState = 1;
+      }
+      if (Iy[k] > bestScore) {
+        bestScore = Iy[k];
+        bestJ = j;
+        bestState = 2;
       }
     }
 
     let i = m;
     let j = bestJ;
+    let state = bestState;
     const alnQ = [];
     const alnR = [];
     while (i > 0) {
-      const t = trace[idx(i, j)];
-      if (t === 0 && j > 0) {
+      const k = i * cols + j;
+      if (state === 0) {
         alnQ.push(q[i - 1]);
         alnR.push(r[j - 1]);
+        state = traceM[k];
         i -= 1;
         j -= 1;
-      } else if (t === 1 || j === 0) {
+      } else if (state === 1) {
         alnQ.push(q[i - 1]);
         alnR.push('-');
+        state = traceIx[k];
         i -= 1;
       } else {
         alnQ.push('-');
         alnR.push(r[j - 1]);
+        state = traceIy[k];
         j -= 1;
       }
     }
@@ -345,7 +469,8 @@ export function alignSangerToReference(
     for (let p = 0; p < alnQ.length; p++) {
       const qb = alnQ[p];
       const rb = alnR[p];
-      if (qb === rb) {
+      const isExactCanonicalMatch = qb === rb && CANONICAL_CODES.has(qb.charCodeAt(0));
+      if (isExactCanonicalMatch) {
         matches += 1;
       } else {
         mismatches.push({
@@ -353,7 +478,7 @@ export function alignSangerToReference(
           queryPos,
           refBase: rb,
           queryBase: qb,
-          kind: rb === '-' ? 'insertion' : qb === '-' ? 'deletion' : 'substitution',
+          kind: rb === '-' ? 'insertion' : qb === '-' ? 'deletion' : (qb === 'N' || rb === 'N') ? 'ambiguous' : 'substitution',
         });
       }
       if (rb !== '-') refPos += 1;
