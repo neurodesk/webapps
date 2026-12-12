@@ -48,6 +48,9 @@ workspaces['.'].entry.push('exes/fastprep/core/src/assets/sdc.js');
 workspaces['.'].entry.push('test-utils/lint-coverage-suite.mjs');
 // Runtime module worker served beside wasm-single/ and loaded by runtimeUrl in apps/bison/src/worker.js.
 workspaces['packages/greedy'].entry.push('src/worker.js');
+// Imported via @neurodesk/bison/browser and bundled as niimath.wasm; declared in apps/bison/package.json
+// so scripts/lib/license-staging.mjs stages licenses/niivue-niimath/LICENSE into dist/bison/.
+workspaces['apps/bison'].ignoreDependencies = ['@niivue/niimath'];
 workspaces['site/easter-eggs/vessel-surfer-leaderboard'].entry.push('src/worker.js');
 // The reverse-PE validation shell invokes this checked-in Node command by filename.
 workspaces['.'].entry.push('docs/architecture/dwi-reverse-pe-options/mindgrab-mask.mjs');
