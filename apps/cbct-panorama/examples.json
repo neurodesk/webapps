@@ -23,9 +23,9 @@
   },
   {
     "id": "sts3d-clinical-cbct",
-    "label": "Clinical dental jaw CBCT (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
-    "description": "De-identified clinical 3D dental jaw CBCT volume (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS) from STS-3D-Tooth (Zenodo 10597292, Scientific Data, CC-BY-4.0).",
-    "expectedResult": "Loads the real clinical 3D CBCT, initializes a parabolic arch spline, reconstructs a curved ray-sum panoramic MPR and perpendicular cross-sections, and exports panoramic PNG, montage PNG, JSON, and CSV.",
+    "label": "Clinical hemi-jaw CBCT ROI (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
+    "description": "De-identified clinical 3D dental hemi-jaw CBCT ROI (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS, 80×80×60 mm) from STS-3D-Tooth (Zenodo 10597292, CC-BY-4.0). Adjust arch control points along the hemi-arch before reconstructing.",
+    "expectedResult": "Loads the real clinical hemi-jaw CBCT into axial MPR view so clinicians can place arch control points along the unilateral tooth-bearing region, reconstruct curved panoramic MPR and cross-sections, and export PNG/NIfTI/JSON/CSV.",
     "license": "CC-BY-4.0",
     "files": [
       {
@@ -37,11 +37,7 @@
       }
     ],
     "automation": {
-      "parameters": {
-        "slabThicknessMm": 8,
-        "slabMode": "raysum",
-        "crossSectionSpacingMm": 4
-      }
+      "unavailable": "Interactive clinical hemi-jaw CBCT ROI — requires clinician arch-spline adjustment (or explicit archPointsJson) to follow the unilateral dental arch."
     }
   }
 ]

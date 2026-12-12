@@ -25,9 +25,9 @@
   },
   {
     "id": "sts3d-clinical-cbct",
-    "label": "Clinical dental jaw CBCT (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
-    "description": "De-identified clinical 3D dental jaw CBCT volume (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS) from STS-3D-Tooth (Zenodo 10597292, Scientific Data, CC-BY-4.0). Click an alveolar crest site interactively to plan.",
-    "expectedResult": "Loads the real clinical 3D CBCT into multiplanar view so clinicians can click an alveolar crest site and optional canal hazard point to measure ridge bone thickness, safety margin, and export STL/JSON.",
+    "label": "Clinical hemi-jaw CBCT ROI (STS-3D-Tooth 0.5 mm, CC-BY-4.0)",
+    "description": "De-identified clinical 3D dental hemi-jaw CBCT ROI (ROI_L_004, 160×160×120 @ 0.50 mm isotropic canonical RAS, 80×80×60 mm) from STS-3D-Tooth (Zenodo 10597292, CC-BY-4.0). Click an alveolar crest site interactively to plan.",
+    "expectedResult": "Loads the real clinical hemi-jaw CBCT into multiplanar view so clinicians can click an alveolar crest site and optional canal hazard point to measure ridge bone thickness, safety margin, and export STL/JSON.",
     "license": "CC-BY-4.0",
     "files": [
       {
@@ -39,7 +39,7 @@
       }
     ],
     "automation": {
-      "unavailable": "Requires interactive alveolar crest site placement (or explicit crestMmJson) on the clinical CBCT."
+      "unavailable": "Interactive clinical hemi-jaw CBCT ROI — requires interactive alveolar crest site placement (or explicit crestMmJson)."
     }
   }
 ]

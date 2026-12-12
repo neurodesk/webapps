@@ -23,10 +23,9 @@
   },
   {
     "id": "aariz-clinical-cvm-cs5",
-    "label": "Clinical lateral cephalogram CVM-CS5 (Aariz, 0.1 mm/px, CC-BY-4.0)",
-    "description": "De-identified clinical lateral cephalogram annotated as cervical vertebral maturation stage CS5 in the Aariz Benchmark Dataset (Khalid et al., Scientific Data 2025, 10 px/mm, CC-BY-4.0).",
-    "expectedResult": "Loads the real clinical lateral cephalogram showing C2–C4 cervical vertebrae at 10 px/mm, initializes draggable C2–C4 landmarks for Baccetti CVM staging and Mito CVBA, and exports PNG, JSON, and CSV.",
-    "license": "CC-BY-4.0",
+    "label": "Clinical lateral cephalogram CVM-CS5 (Aariz, 10 px/mm, CC-BY)",
+    "description": "De-identified clinical lateral cephalogram annotated as cervical vertebral maturation stage CS5 in the Aariz Benchmark Dataset (Khalid et al., Scientific Data 2025, DOI 10.1038/s41597-025-05542-3, 10 px/mm, CC-BY). Drag C2–C4 landmarks onto vertebral borders before staging.",
+    "expectedResult": "Loads the real clinical lateral cephalogram calibrated at 10.0 px/mm with patient sex unspecified so clinicians can trace C2–C4 vertebral borders for Baccetti CVM staging and Mito CVBA.",
     "files": [
       {
         "role": "image",
@@ -37,11 +36,7 @@
       }
     ],
     "automation": {
-      "parameters": {
-        "patientSex": "female",
-        "clinicianStage": "auto",
-        "pixelsPerMm": 10
-      }
+      "unavailable": "Interactive clinical radiograph — requires clinician C2–C4 vertebral landmark tracing (or explicit landmarksJson) rather than generic proportional template coordinates."
     }
   }
 ]

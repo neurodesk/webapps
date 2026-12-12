@@ -167,12 +167,12 @@
     <template id="aboutContent">
       <p>Dental Age estimates pediatric and late-adolescent dental maturation age from panoramic radiographs (OPG) entirely in your browser using Demirjian (1973) eight-stage criteria, Willems (2001) sex-specific direct age tables, Cameriere (2006) scale-invariant open-apex linear regression, and Mincer (1993) third-molar reference tables.</p>
       <p><strong>Methods &amp; reference tables.</strong> Seven left mandibular permanent teeth (FDI 31–37; substitute homologous right-side tooth 41–47 if a left tooth is missing) are staged A–H per Demirjian et al. (1973) and summed directly from Willems et al. (2001) sex-specific tables (maturity ceiling &gt;= 16.03 y male / &gt;= 15.79 y female when all 7 teeth reach Stage H). For Cameriere et al. (2006), tooth length L and open-apex inner width A (mesial + distal sum for two-rooted molars 36 and 37; 0 if closed) produce dimensionless scale-invariant ratios x_i = A_i / L_i suitable for uncalibrated OPGs, entering Age = 8.971 + 0.375·g + 1.631·x5 + 0.674·N0 − 1.034·s − 0.176·s·N0 (saturating at ~13.7–14.1 y when N0 = 7). Optional third-molar stages (D–H) use Mincer et al. (1993) Table 2 (American White cohort, upper age cutoff 24.9 y) with Gaussian P(age &gt;= 18) approximation and explicit population-variation and terminal Stage H caveats.</p>
-      <p><strong>Synthetic example.</strong> The bundled pinned example is a deterministic synthetic pediatric mixed-dentition OPG phantom (~9.5 y male) for reproducible verification; reference stages and calipers are auto-applied only when both filename and SHA-256 match.</p>
+      <p><strong>Pinned examples.</strong> The bundled examples include a deterministic synthetic pediatric mixed-dentition OPG phantom (~9.5 y male; reference stages and calipers are auto-applied only when both filename and SHA-256 match) and a de-identified clinical pediatric mixed-dentition OPG from STS-2D-Tooth for interactive staging.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 
     <template id="privacyContent">
-      <p>Panoramic radiographs are decoded, measured, and analyzed locally in your browser and are never uploaded to any server. Only the optional synthetic pediatric OPG phantom example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>Panoramic radiographs are decoded, measured, and analyzed locally in your browser and are never uploaded to any server. Only optional pinned example radiographs (the synthetic pediatric OPG phantom or the de-identified STS-2D-Tooth clinical pediatric OPG) are downloaded from the Neurodesk dataset on Hugging Face when selected.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

@@ -46,12 +46,23 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
+const CLINICAL_AARIZ_FILE = examples[1]?.files?.[0] ?? null;
+const CLINICAL_AARIZ_PX_PER_MM = 10;
 const ADVANCED_FIELDS = new Set([
   "pixelsPerMm",
   "knownMm",
   "concavityThresholdMm",
   "concavityThresholdPct",
 ]);
+
+function isVerifiedAarizClinical(file, digest) {
+  return Boolean(
+    CLINICAL_AARIZ_FILE
+      && file?.name === CLINICAL_AARIZ_FILE.name
+      && digest
+      && digest === CLINICAL_AARIZ_FILE.sha256,
+  );
+}
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -419,7 +430,7 @@ function finishRunOperation(operation) {
   updateControls();
 }
 
-function initializeLandmarksForInput(isPhantom) {
+function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
   if (!input) return;
   rulerP1 = null;
   rulerP2 = null;
@@ -431,7 +442,7 @@ function initializeLandmarksForInput(isPhantom) {
     $("knownMm").value = String(PINNED_EXAMPLE.knownMm);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height);
-    $("pixelsPerMm").value = "0";
+    $("pixelsPerMm").value = isAarizClinical ? String(CLINICAL_AARIZ_PX_PER_MM) : "0";
   }
   activeLandmarkId = "C2p";
   activeLandmarkSelect.value = "C2p";
@@ -504,15 +515,20 @@ async function loadFiles(
 
     // Strict phantom guard: requires BOTH exact filename AND exact SHA-256.
     const isPhantom = matchesPinnedExample(file.name, digest);
+    const isAarizClinical = !isPhantom && isVerifiedAarizClinical(file, digest);
     input = {
       file,
       ...decoded,
       isPhantom,
+      isAarizClinical,
       sha256: digest,
       format: decoded.meta?.format || "image",
     };
 
-    initializeLandmarksForInput(isPhantom);
+    initializeLandmarksForInput(isPhantom, isAarizClinical);
+    if (isAarizClinical && $("patientSex")) {
+      $("patientSex").value = "unspecified";
+    }
     $("invertRadiograph").checked = false;
     clearRun();
     viewer.setImage({
@@ -528,9 +544,11 @@ async function loadFiles(
 
     const calBadge = isPhantom
       ? "5.0 px/mm (synthetic truth)"
-      : isCalibrated(input.calibration)
-        ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-        : "uncalibrated (px)";
+      : isAarizClinical
+        ? "10.0 px/mm (Aariz clinical)"
+        : isCalibrated(input.calibration)
+          ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
+          : "uncalibrated (px)";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${input.width} × ${input.height} · ${input.format.toUpperCase()} · ${calBadge}`;
     $("dropZone").classList.add("has-files");

@@ -22,10 +22,9 @@
   },
   {
     "id": "aariz-clinical-lateral-ceph",
-    "label": "Clinical lateral cephalogram (Aariz CEPHA29, 0.1 mm/px, CC-BY-4.0)",
-    "description": "De-identified clinical lateral cephalogram (1972×2201 px, 0.1 mm/px = 10 px/mm) from the Aariz Cephalometric Benchmark Dataset (Khalid et al., Scientific Data 2025, DOI 10.1038/s41597-025-05542-3, CC-BY-4.0). Research and educational demonstration only.",
-    "expectedResult": "Loads the real clinical lateral cephalogram at 10 px/mm, initializes draggable cephalometric landmarks, computes Steiner, Downs, Tweed, McNamara, and Wits metrics, and exports annotated PNG, JSON provenance, and CSV.",
-    "license": "CC-BY-4.0",
+    "label": "Clinical lateral cephalogram (Aariz CEPHA29, 10 px/mm, CC-BY)",
+    "description": "De-identified clinical lateral cephalogram (1972×2201 px, 0.1 mm/px = 10 px/mm detector-plane calibration) from the Aariz Cephalometric Benchmark Dataset (Khalid et al., Scientific Data 2025, DOI 10.1038/s41597-025-05542-3, CC-BY). Place or drag landmarks onto anatomical structures before computing.",
+    "expectedResult": "Loads the real clinical lateral cephalogram calibrated at 10.0 px/mm with draggable landmark handles so clinicians can trace Steiner, Downs, Tweed, McNamara, and Wits metrics and export PNG, JSON, and CSV.",
     "files": [
       {
         "role": "image",
@@ -36,10 +35,7 @@
       }
     ],
     "automation": {
-      "parameters": {
-        "preset": "all",
-        "pixelsPerMm": 10
-      }
+      "unavailable": "Interactive clinical radiograph — requires clinician landmark tracing (or explicit landmarksJson) rather than generic proportional template coordinates."
     }
   }
 ]
