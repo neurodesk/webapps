@@ -3726,6 +3726,20 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "ceph-ai": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "dental-segmentator": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

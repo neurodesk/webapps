@@ -10619,6 +10619,36 @@
         "bytes": 204818,
         "kind": "example"
       }
+    ],
+    "ceph-ai": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/landmarks-cepha29-fp16w.onnx",
+        "sha256": "03f681010690b4a6de7eb4e41b51ae0be651f7179a49755c563d95adc81a85fc",
+        "bytes": 57288103,
+        "kind": "model",
+        "license": "CC-BY-4.0"
+      }
+    ],
+    "dental-segmentator": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+        "bytes": 3570108,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/dental-segmentator-v100.onnx",
+        "sha256": "1314cf1d5cc3b208450fb2280a814c5ef93fc3f691fa31fa7abfcc025fcef29b",
+        "bytes": 61642833,
+        "kind": "model",
+        "license": "CC-BY-4.0"
+      }
     ]
   },
   "exclusions": [],

@@ -305,6 +305,14 @@ const REQUIRED_METHODS = {
     '10.1120/jacmp.v12i4.3478',
     '10.1118/1.598165',
   ],
+  'ceph-ai': [
+    '10.1038/s41597-025-05542-3',
+    '10.1109/TPAMI.2020.2983686',
+  ],
+  'dental-segmentator': [
+    '10.1016/j.jdent.2024.105130',
+    '10.1038/s41592-020-01008-z',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

@@ -30,6 +30,8 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `dental-segmentator` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `ceph-ai` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |

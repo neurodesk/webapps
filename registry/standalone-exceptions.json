@@ -54,5 +54,7 @@
   "periapical-cbct": "interactive 3D endodontic CBCT periapical lesion segmentation, Estrela CBCTPAI scoring, and serial T1-to-T2 healing workspace; shared 3D region-growing primitives live in @neurodesk/dental-core",
   "root-resorption": "interactive longitudinal T1/T2 periapical radiograph Linge & Linge crown-ratio magnification correction and Malmgren EARR grading workspace; shared radiograph primitives live in @neurodesk/dental-core",
   "smile-design": "interactive frontal clinical smile photograph proportion, Ward RED ratio, intercommissural cant, and Sarver smile arc workspace; shared 2D geometry primitives live in @neurodesk/dental-core",
-  "cbct-qa": "interactive 3D dental CBCT quality-control phantom MTF, SEDENTEXCT CNR/linearity, uniformity, and bead geometry workspace; shared 3D volume primitives live in @neurodesk/dental-core"
+  "cbct-qa": "interactive 3D dental CBCT quality-control phantom MTF, SEDENTEXCT CNR/linearity, uniformity, and bead geometry workspace; shared 3D volume primitives live in @neurodesk/dental-core",
+  "ceph-ai": "interactive browser lateral cephalogram AI 29-landmark HRNet-W32 tracing and visual landmark refinement workspace; shared radiograph primitives live in @neurodesk/dental-core",
+  "dental-segmentator": "interactive browser 3D dental CBCT nnU-Net v2 multi-class segmentation and 3-plane MPR inspection workspace; shared 3D volume and STL primitives live in @neurodesk/dental-core"
 }

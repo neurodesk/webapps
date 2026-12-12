@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "app": "dental-segmentator",
+  "repository": "neurodeskorg/webapps",
+  "revision": "14d38c9623eaa3b0b89c3ef71885c346cc80af92",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/",
+  "license": "CC-BY-4.0",
+  "license_note": "WebGPU-ready FP16-weight / FP32-compute ONNX export (max logit change 0.02207 vs PyTorch) of DentalSegmentator nnU-Net v2 3d_fullres fold_0 (Dataset112_DentalSegmentator_v100.zip, Zenodo 10829675, CC-BY-4.0; Dot et al., Journal of Dentistry 2024, DOI 10.1016/j.jdent.2024.105130). Research and educational use only; not a medical device.",
+  "preprocessing_contract": {
+    "orientation": "Closest canonical RAS (as_closest_canonical), restored to original voxel orientation after prediction",
+    "resampling": "Trilinear zoom (order=1) to model spacing [0.431641, 0.312, 0.431641] mm; nearest-neighbor (order=0) back to canonical input grid",
+    "layout": "NCDHW; canonical NIfTI [S, A, R] transposed with transpose_forward [1, 0, 2] to [A, S, R]",
+    "normalization": "CTNormalization: clip [-208, 3070] HU, z-score with mean 1178.261474609375 and std 611.7098999023438",
+    "prediction": "nnU-Net v2 sliding window with Gaussian importance weighting (sigma = patch/8), fold_0, 6 classes (background + 5 structures)"
+  },
+  "assets": [
+    {
+      "id": "dental-segmentator-v100",
+      "filename": "dental-segmentator-v100.onnx",
+      "bytes": 61642833,
+      "sha256": "1314cf1d5cc3b208450fb2280a814c5ef93fc3f691fa31fa7abfcc025fcef29b",
+      "float16_max_logit_change": 0.02207,
+      "source_url": "https://zenodo.org/api/records/10829675/files/Dataset112_DentalSegmentator_v100.zip/content",
+      "checkpoint_sha256": "a3a91ae0f8d7ab403d8662e47d2f0bdf7fc51e7783b46632841274dff8266c32",
+      "configuration": "3d_fullres",
+      "network": "PlainConvUNet",
+      "patch": [128, 160, 112],
+      "spacing": [0.43164101243019104, 0.31200000643730164, 0.43164101243019104],
+      "transpose_forward": [1, 0, 2],
+      "normalization": "CTNormalization",
+      "num_classes": 6,
+      "ct_intensity": {
+        "mean": 1178.261474609375,
+        "std": 611.7098999023438,
+        "percentile_00_5": -208.0,
+        "percentile_99_5": 3070.0
+      }
+    }
+  ]
+}
