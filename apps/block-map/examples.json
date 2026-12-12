@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-synteny-paf",
+    "label": "Synthetic 3-chromosome PAF synteny (inversion + translocation)",
+    "description": "Synthetic 3 target x 3 query chromosome PAF alignment with a 250 kb inversion on chr1 and a reciprocal chr2/chr3 translocation plus 1 secondary repeat alignment.",
+    "expectedResult": "Renders 7 primary blocks (2 inverted) in both 2D dotplot and synteny ribbon views and exports filtered blocks TSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-synteny.paf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-synteny.paf",
+        "sha256": "d08255e40571060b5d631b822cb266495564645d4584950da21682106e447e6b",
+        "bytes": 710
+      }
+    ]
+  }
+]

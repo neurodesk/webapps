@@ -2,19 +2,19 @@
   "schemaVersion": 2,
   "app": "genome-tracks",
   "title": "Genome Tracks",
-  "description": "Browse local BED, bedGraph, GFF3/GTF, and FASTA genomic tracks in a synchronized coordinate viewer and export region features.",
+  "description": "Browse local BED, bedGraph, GFF3/GTF, FASTA, BigWig, Tabix VCF, and BAM+BAI genomic tracks in a synchronized coordinate viewer and export region features.",
   "defaultOperation": "browse",
   "operations": {
     "browse": {
       "title": "Render genomic tracks",
-      "description": "Parse one or more local BED, bedGraph, GFF3/GTF, or FASTA tracks, render synchronized tracks for a genomic locus, and export region BED, PNG image, and JSON summary.",
+      "description": "Parse local BED, bedGraph, GFF3/GTF, FASTA, BigWig, Tabix VCF+TBI, or BAM+BAI tracks, render synchronized tracks for a genomic locus, and export region BED, PNG image, and JSON summary.",
       "mode": "batch",
       "inputs": {
         "dataset": {
           "source": "files",
           "type": "file:genomic-track",
-          "formats": ["bed", "bedgraph", "bg", "gff", "gff3", "gtf", "fa", "fasta", "fna", "gz"],
-          "description": "One or more BED, bedGraph, GFF3/GTF, or FASTA track files.",
+          "formats": ["bed", "bedgraph", "bg", "gff", "gff3", "gtf", "fa", "fasta", "fna", "bw", "bigwig", "vcf", "tbi", "bam", "bai", "gz"],
+          "description": "One or more BED, bedGraph, GFF3/GTF, FASTA, BigWig (.bw), Tabix VCF (.vcf.gz + .tbi), or BAM (.bam + .bai) files.",
           "minimum": 1,
           "maximum": 12
         }

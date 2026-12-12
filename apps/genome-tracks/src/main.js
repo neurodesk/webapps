@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { serializeBed } from "@neurodesk/genomics-core/intervals";
+import { sameChromName } from "@neurodesk/genomics-core/indexed";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
@@ -87,9 +88,17 @@ const runner = createGenomicsRunController({
 function regionFeatures(result, region) {
   const out = [];
   for (const track of result.tracks) {
-    const items = track.format === "gff" ? track.features : track.format === "bed" ? track.intervals : [];
-    for (const iv of items) {
-      if (iv.chrom === region.chrom && iv.end > region.start && iv.start < region.end) {
+    const items = track.format === "gff"
+      ? track.features
+      : track.format === "bed"
+        ? track.intervals
+        : track.format === "vcf"
+          ? track.variants
+          : track.format === "bam"
+            ? track.reads
+            : [];
+    for (const iv of items || []) {
+      if (sameChromName(iv.chrom, region.chrom) && iv.end > region.start && iv.start < region.end) {
         out.push({ ...iv, track: track.name, format: track.format });
       }
     }
@@ -236,7 +245,12 @@ function adjustRegion(factor, shiftFraction = 0) {
   const nextSpan = Math.max(20, Math.min(maxEnd, Math.round(curSpan * factor)));
   const start = Math.max(0, Math.min(maxEnd - nextSpan, Math.round(mid - nextSpan / 2)));
   activeRegion = { chrom: activeRegion.chrom, start, end: Math.min(maxEnd, start + nextSpan) };
-  $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+  const nextRegionStr = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
+  $("regionInput").value = nextRegionStr;
+  if (currentRun.result.hasIndexedTracks) {
+    void runAnalysis(undefined, { region: nextRegionStr }).catch(() => {});
+    return;
+  }
   renderActiveView();
 
   // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window,
@@ -400,11 +414,16 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    runner.supersedeActive();
+    exampleControl.destroy();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

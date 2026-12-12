@@ -3661,3 +3661,133 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: coverage-qc
+    path: coverage-qc
+    catalog: genomics
+    title: Coverage QC
+    description: Explore sequencing depth and coverage distributions.
+    categories: [quality-control, visualization]
+    keywords: [BAM, BAI, coverage, depth, breadth, MAPQ, BED targets, samtools, mosdepth]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cell-atlas
+    path: cell-atlas
+    catalog: genomics
+    title: Cell Atlas
+    description: Explore single-cell embeddings and marker genes.
+    categories: [expression, visualization]
+    keywords: [single-cell, scRNA-seq, MatrixMarket, MTX, UMAP, dotplot, markers, 10x]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: variant-effects
+    path: variant-effects
+    catalog: genomics
+    title: Variant Effects
+    description: Explore existing functional variant annotations.
+    categories: [variants, visualization]
+    keywords: [VCF, VEP, CSQ, SnpEff, ANN, Sequence Ontology, impact, functional annotation]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [vcf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: block-map
+    path: block-map
+    catalog: genomics
+    title: Block Map
+    description: Visualize comparative genomic alignment blocks.
+    categories: [sequence-analysis, visualization]
+    keywords: [PAF, minimap2, synteny, dotplot, ribbons, inversions, comparative genomics]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: spatial-map
+    path: spatial-map
+    catalog: genomics
+    title: Spatial Map
+    description: Explore spatial expression and tissue coordinates.
+    categories: [expression, visualization]
+    keywords: [spatial transcriptomics, Moran I, tissue, spots, domains, gene expression]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

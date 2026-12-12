@@ -36,3 +36,17 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
     return !zoomedPng.equals(initialPng);
   }, { timeout: 10000 }).toBe(true);
 });
+
+test("pinned indexed BigWig and Tabix VCF tracks load via File.slice random access and zoom cleanly", async ({ page }) => {
+  const indexedExample = examples.find((e) => e.id === "synthetic-indexed-chr1");
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(indexedExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-chip.bw", { timeout: 60000 });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Tracks ready · 2 tracks · 5 features in view", { timeout: 60000 });
+
+  await page.locator("#zoomInBtn").click();
+  await expect(page.locator("#viewerPrimary")).toContainText("2,500 bp", { timeout: 30000 });
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features", exact: true }).click();
+  await expect(page.locator("#report")).toContainText("rs1003");
+});

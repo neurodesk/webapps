@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "app": "block-map",
+  "title": "Block Map",
+  "description": "Visualize comparative genomic synteny dotplots, chromosome ribbons, and inversion statistics from local minimap2 PAF files.",
+  "defaultOperation": "plot",
+  "operations": {
+    "plot": {
+      "title": "Render PAF synteny map",
+      "description": "Filter a local minimap2 PAF alignment by MAPQ, block length, and primary flag, render a 2D dotplot and synteny ribbons, and export filtered blocks TSV, PNG plot, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:paf",
+          "formats": ["paf", "gz"],
+          "description": "12-column minimap2 PAF or PAF.GZ alignment file.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "minMapq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 0,
+          "description": "Minimum PAF mapping quality (column 12)."
+        },
+        "minBlockLen": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000000,
+          "default": 1000,
+          "description": "Minimum alignment block length in bp."
+        },
+        "primaryOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Retain only primary alignments (tp:A:P or untagged)."
+        }
+      },
+      "artifacts": {
+        "blocksTsv": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

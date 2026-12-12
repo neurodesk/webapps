@@ -4740,14 +4740,22 @@ apps:
 
   genome-tracks:
     packages:
-      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, and FASTA parsing, row packing, and multi-track canvas rendering" }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "synchronized genomic coordinate ruler, gene model, and signal track rendering" }
-      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression for compressed tracks" }
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, FASTA, BigWig, Tabix VCF, and BAM+BAI random-access parsing and track rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "synchronized genomic coordinate ruler, gene model, signal, variant, and alignment track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip, zlib, and BGZF random-access decompression for indexed tracks" }
     citations:
       - group: Genome visualization
         title: Integrative Genomics Viewer (IGV) track browser concepts
         reference: "Robinson JT, Thorvaldsdóttir H, Winckler W, et al. Integrative genomics viewer. Nature Biotechnology. 2011;29(1):24–26."
         doi: 10.1038/nbt.1754
+      - group: Indexed BigWig format
+        title: BigWig and BigBed binary indexed genomic data formats
+        reference: "Kent WJ, Zweig AS, Barber G, Hinrichs AS, Karolchik D. BigWig and BigBed: enabling browsing of large distributed datasets. Bioinformatics. 2010;26(17):2204–2207."
+        doi: 10.1093/bioinformatics/btq351
+      - group: Tabix BGZF indexing
+        title: Tabix fast retrieval of sequence features from generic TAB-delimited files
+        reference: "Li H. Tabix: fast retrieval of sequence features from generic TAB-delimited files. Bioinformatics. 2011;27(5):718–719."
+        doi: 10.1093/bioinformatics/btq671
 
   expression-map:
     packages:
@@ -4818,3 +4826,70 @@ apps:
         title: Scoring residue conservation
         reference: "Valdar WSJ. Scoring residue conservation. Proteins: Structure, Function, and Bioinformatics. 2002;48(2):227–241."
         doi: 10.1002/prot.10146
+
+  coverage-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BGZF BAM+BAI decoding, CIGAR alignment coverage sweep-line, and BED target depth aggregation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "depth profile and cumulative breadth-of-coverage curve rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "BGZF block decompression for local BAM alignments" }
+    citations:
+      - group: SAM/BAM alignment format
+        title: The Sequence Alignment/Map format and SAMtools
+        reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
+        doi: 10.1093/bioinformatics/btp352
+      - group: Fast genomic depth calculation
+        title: mosdepth quick coverage calculation for genomes and exomes
+        reference: "Pedersen BS, Quinlan AR. Mosdepth: quick coverage calculation for genomes and exomes. Bioinformatics. 2018;34(5):867–868."
+        doi: 10.1093/bioinformatics/btx699
+
+  cell-atlas:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
+    citations:
+      - group: Single-cell transcriptomics workflows
+        title: SCANPY large-scale single-cell gene expression data analysis
+        reference: "Wolf FA, Angerer P, Theis FJ. SCANPY: large-scale single-cell gene expression data analysis. Genome Biology. 2018;19(1):15."
+        doi: 10.1186/s13059-017-1382-0
+
+  variant-effects:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming VCF parsing, VEP CSQ and SnpEff ANN schema decoding, and Sequence Ontology severity ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "impact-tiered Sequence Ontology consequence and top-gene bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression for annotated VCF.GZ files" }
+    citations:
+      - group: Ensembl Variant Effect Predictor (VEP)
+        title: The Ensembl Variant Effect Predictor
+        reference: "McLaren W, Gil L, Hunt SE, et al. The Ensembl Variant Effect Predictor. Genome Biology. 2016;17(1):122."
+        doi: 10.1186/s13059-016-0974-4
+      - group: SnpEff functional annotation
+        title: A program for annotating and predicting the effects of single nucleotide polymorphisms (SnpEff)
+        reference: "Cingolani P, Platts A, Wang LL, et al. A program for annotating and predicting the effects of single nucleotide polymorphisms, SnpEff. Fly. 2012;6(2):80–92."
+        doi: 10.4161/fly.19695
+
+  block-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming minimap2 PAF parsing, contig ordering, identity weighting, and synteny block layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "2D comparative dotplot and chromosome-to-chromosome synteny ribbon rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed PAF files" }
+    citations:
+      - group: PAF pairwise alignment format
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+
+  spatial-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "spatial spot/expression joining, per-domain summaries, and k-nearest-neighbor Moran's I autocorrelation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "1:1 aspect-ratio spatial tissue map and per-domain expression bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed spatial tables" }
+    citations:
+      - group: Spatial autocorrelation
+        title: Notes on continuous stochastic phenomena (Moran's I)
+        reference: "Moran PAP. Notes on continuous stochastic phenomena. Biometrika. 1950;37(1/2):17–23."
+        doi: 10.1093/biomet/37.1-2.17
+      - group: Spatial transcriptomics analysis
+        title: Squidpy a scalable framework for spatial omics analysis
+        reference: "Palla G, Spitzer H, Klein M, et al. Squidpy: a scalable framework for spatial omics analysis. Nature Methods. 2022;19(2):171–178."
+        doi: 10.1038/s41592-021-01358-2

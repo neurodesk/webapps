@@ -350,6 +350,8 @@ const REQUIRED_METHODS = {
   ],
   'genome-tracks': [
     '10.1038/nbt.1754',
+    '10.1093/bioinformatics/btq351',
+    '10.1093/bioinformatics/btq671',
   ],
   'expression-map': [
     '10.1073/pnas.95.25.14863',
@@ -370,6 +372,24 @@ const REQUIRED_METHODS = {
   'seq-align': [
     '10.1093/bioinformatics/btp033',
     '10.1002/prot.10146',
+  ],
+  'coverage-qc': [
+    '10.1093/bioinformatics/btp352',
+    '10.1093/bioinformatics/btx699',
+  ],
+  'cell-atlas': [
+    '10.1186/s13059-017-1382-0',
+  ],
+  'variant-effects': [
+    '10.1186/s13059-016-0974-4',
+    '10.4161/fly.19695',
+  ],
+  'block-map': [
+    '10.1093/bioinformatics/bty191',
+  ],
+  'spatial-map': [
+    '10.1093/biomet/37.1-2.17',
+    '10.1038/s41592-021-01358-2',
   ],
 };
 

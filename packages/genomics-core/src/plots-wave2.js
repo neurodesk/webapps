@@ -1,5 +1,6 @@
 import { prepareCanvas, readGenomicsPalette } from './plots.js';
 import { packIntervalRows } from './intervals.js';
+import { sameChromName } from './indexed.js';
 
 function seriesColors(palette) {
   return [
@@ -124,8 +125,8 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
     ctx.rect(pad.left + 1, top + 1, plotW - 2, bodyH - 2);
     ctx.clip();
 
-    if (track.format === 'bedgraph') {
-      const visible = (track.bins || []).filter((b) => b.chrom === chrom && b.end > start && b.start < end);
+    if (track.format === 'bedgraph' || track.format === 'bigwig') {
+      const visible = (track.bins || []).filter((b) => sameChromName(b.chrom, chrom) && b.end > start && b.start < end);
       let lo = 0;
       let hi = 1;
       for (const b of visible) {
@@ -153,7 +154,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
       ctx.textAlign = 'left';
       ctx.fillText(`[${lo.toFixed(1)}, ${hi.toFixed(1)}]`, pad.left + 6, top + 12);
     } else if (track.format === 'fasta') {
-      const rec = (track.records || []).find((r) => r.chrom === chrom);
+      const rec = (track.records || []).find((r) => sameChromName(r.chrom, chrom));
       if (rec) {
         const sub = rec.sequence.slice(start, Math.min(rec.length, end));
         if (span <= 140) {
@@ -178,9 +179,67 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
           ctx.fillText(`FASTA ${chrom}: ${rec.length.toLocaleString()} bp (zoom to ≤140 bp for base tiles)`, pad.left + 8, top + bodyH / 2 + 4);
         }
       }
+    } else if (track.format === 'vcf') {
+      const visible = (track.variants || []).filter((v) => sameChromName(v.chrom, chrom) && v.end > start && v.start < end);
+      const midY = top + bodyH * 0.65;
+      ctx.strokeStyle = palette.border;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, midY);
+      ctx.lineTo(pad.left + plotW, midY);
+      ctx.stroke();
+      let lastLabelX = -1e9;
+      for (const v of visible) {
+        const vx = xOf(Math.max(start, v.start));
+        const isPass = !v.filter || v.filter === 'PASS' || v.filter === '.';
+        ctx.strokeStyle = isPass ? palette.sigUp : palette.textDim;
+        ctx.fillStyle = isPass ? palette.sigUp : palette.textDim;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(vx, midY);
+        ctx.lineTo(vx, top + 14);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(vx, top + 14, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (vx - lastLabelX >= 48 && v.name) {
+          ctx.fillStyle = palette.text;
+          ctx.font = '9px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(v.name.slice(0, 14), vx, midY + 11);
+          lastLabelX = vx;
+        }
+      }
+      if (!visible.length) {
+        ctx.fillStyle = palette.textDim;
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('No variants in this window.', pad.left + 8, top + bodyH / 2 + 4);
+      }
+    } else if (track.format === 'bam') {
+      const visible = (track.reads || []).filter((r) => sameChromName(r.chrom, chrom) && r.end > start && r.start < end);
+      const packed = packIntervalRows(visible, { minGapBp: Math.max(1, Math.ceil(span * 0.004)), maxRows: Math.max(3, Math.floor((bodyH - 8) / 8)) });
+      const rowH = Math.min(8, Math.max(3, Math.floor((bodyH - 8) / Math.max(1, packed.rows))));
+      for (const r of packed.placed) {
+        const x1 = xOf(Math.max(start, r.start));
+        const x2 = Math.max(x1 + 2, xOf(Math.min(end, r.end)));
+        const y = top + 4 + r.row * (rowH + 1);
+        ctx.fillStyle = r.strand === '-' ? palette.strandRev : palette.strandFwd;
+        ctx.fillRect(x1, y, x2 - x1, Math.max(2, rowH - 1));
+      }
+      if (!visible.length) {
+        ctx.fillStyle = palette.textDim;
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('No aligned reads in this window.', pad.left + 8, top + bodyH / 2 + 4);
+      } else if (packed.overflow > 0) {
+        ctx.fillStyle = palette.textDim;
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`+${packed.overflow} more reads`, pad.left + plotW - 6, top + bodyH - 4);
+      }
     } else {
       const rawItems = (track.format === 'gff' ? track.features : track.intervals) || [];
-      const visible = rawItems.filter((iv) => iv.chrom === chrom && iv.end > start && iv.start < end);
+      const visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
       const packed = packIntervalRows(visible, { minGapBp: Math.ceil(span * 0.01), maxRows: Math.max(2, Math.floor((bodyH - 8) / 16)) });
       const rowH = Math.min(16, Math.max(8, Math.floor((bodyH - 8) / Math.max(1, packed.rows))));
       for (const iv of packed.placed) {
