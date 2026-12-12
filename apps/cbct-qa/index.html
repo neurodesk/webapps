@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CBCT QA — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="phantomField">
+            <input id="phantomInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose dental CBCT QA phantom NIfTI or DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>CBCT QA Phantom (NIfTI / DICOM)</span>
+          </label>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">QA Protocol</summary>
+        <div class="nd-section-content">
+          <p id="protocolReadout" class="nd-hint">Load a QA phantom or click a uniform slice to measure noise.</p>
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Run Physics QA Suite</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="settingsSection">
+        <summary class="nd-section-title">Parameters &amp; Slice</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="binWidthMm">ESF Bin Width (mm)</label>
+            <input id="binWidthMm" type="number" min="0.05" max="0.5" step="0.05" value="0.1" />
+          </div>
+          <div class="nd-field">
+            <label for="beadThresholdHu">Bead Centroid Threshold (HU)</label>
+            <input id="beadThresholdHu" type="number" min="400" max="3000" step="100" value="1200" />
+          </div>
+          <div class="nd-field">
+            <label for="sliceIndex">Axial Slice Index</label>
+            <input id="sliceIndex" type="range" min="0" max="1" step="1" value="0" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="CBCT QA phantom slice and presampled MTF curve viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a dental CBCT QA phantom volume, or choose the example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="CBCT physics QA report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>CBCT QA performs automated dental CBCT physics quality control following Pauwels et al. (2011) SEDENTEXCT phantom metrics and Samei et al. (1998) presampled slanted-edge MTF: spatial resolution (MTF50/MTF10 in lp/mm), multi-material CNR &amp; HU linearity (R²), water uniformity, cupping and noise SD, and 3D geometric bead spacing accuracy.</p>
+      <p>Research and educational physics QA tool — verify acceptance tolerances against local regulatory standards.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All CBCT phantom decoding, MTF/CNR/uniformity/geometry computations, and PNG/JSON/CSV exports run strictly locally in your browser. No scans are uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

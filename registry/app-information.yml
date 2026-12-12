@@ -4498,3 +4498,83 @@ apps:
         title: Tooth preparations for complete crowns (Total Occlusal Convergence)
         reference: "Goodacre CJ, Campagni WV, Aquilino SA. Tooth preparations for complete crowns: an art form based on scientific principles. Journal of Prosthetic Dentistry. 2001;85(4):363–376."
         doi: 10.1067/mpr.2001.114685
+
+  ceph-3d:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "NIfTI volume I/O, RAS affine MPR slicing and 3D cephalometric frame math" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "MPR snapshot PNG export" }
+    citations:
+      - group: 3D CBCT cephalometry
+        title: Three-Dimensional Cephalometry
+        reference: "Swennen GRJ, Schutyser FAC, Hausamen JE. Three-Dimensional Cephalometry: A Color Atlas and Manual. Springer; 2006."
+        doi: 10.1007/3-540-29011-7
+
+  cbct-ios-fuse:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, Horn rigid registration, trimmed BVH ICP and contour slicing" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "CBCT-IOS contour QA PNG export" }
+    citations:
+      - group: CBCT and intraoral scan registration
+        title: Registration of cone beam computed tomography data and intraoral surface scans
+        reference: "Flügge T, Derksen W, te Poel J, Hassan B, Nelson K, Wismeijer D. Registration of cone beam computed tomography data and intraoral surface scans. Clin Oral Implants Res. 2017;28(9):1113-1118."
+        doi: 10.1111/clr.12925
+      - group: Closed-form 3D proper rigid registration
+        title: Closed-form solution of absolute orientation using unit quaternions
+        reference: "Horn BKP. Closed-form solution of absolute orientation using unit quaternions. J Opt Soc Am A. 1987;4(4):629-642."
+        doi: 10.1364/josaa.4.000629
+      - group: Iterative Closest Point surface registration
+        title: A method for registration of 3-D shapes
+        reference: "Besl PJ, McKay ND. A method for registration of 3-D shapes. IEEE Trans Pattern Anal Mach Intell. 1992;14(2):239-256."
+        doi: 10.1109/34.121791
+
+  periapical-cbct:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, 3D leak-guarded region growing, MPR rendering and STL export" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "MPR lesion overlay PNG export" }
+    citations:
+      - group: Cone-beam CT periapical index
+        title: A New Periapical Index Based on Cone Beam Computed Tomography
+        reference: "Estrela C, Bueno MR, Azevedo BC, Azevedo JR, Pécora JD. A New Periapical Index Based on Cone Beam Computed Tomography. J Endod. 2008;34(11):1325-1331."
+        doi: 10.1016/j.joen.2008.08.013
+
+  root-resorption:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoding, crown-ratio magnification correction and Malmgren grading" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "T1/T2 comparison PNG export" }
+    citations:
+      - group: Magnification-corrected apical root resorption
+        title: Apical root resorption in upper anterior teeth
+        reference: "Linge BO, Linge L. Apical root resorption in upper anterior teeth. Eur J Orthod. 1983;5(3):173-183."
+        doi: 10.1093/ejo/5.3.173
+      - group: Root resorption severity grading
+        title: Root resorption after orthodontic treatment of traumatized teeth
+        reference: "Malmgren O, Goldson L, Hill C, Orwin A, Petrini L, Lundberg M. Root resorption after orthodontic treatment of traumatized teeth. Am J Orthod. 1982;82(6):487-491."
+        doi: 10.1016/0002-9416(82)90317-7
+
+  smile-design:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "bounded image header validation and 2D proportion geometry" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "color frontal photograph PNG decode and overlay export" }
+    citations:
+      - group: Recurring Esthetic Dental (RED) proportion
+        title: Proportional smile design using the recurring esthetic dental (RED) proportion
+        reference: "Ward DH. Proportional smile design using the recurring esthetic dental (RED) proportion. Dent Clin North Am. 2001;45(1):143-154."
+        doi: 10.1016/s0011-8532(22)00473-6
+      - group: Smile arc consonance
+        title: The importance of incisor positioning in the esthetic smile
+        reference: "Sarver DM. The importance of incisor positioning in the esthetic smile: The smile arc. Am J Orthod Dentofacial Orthop. 2001;120(2):98-111."
+        doi: 10.1067/mod.2001.114301
+
+  cbct-qa:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, RAS affine voxel sampling and MPR visualization" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "QA slice and MTF plot PNG export" }
+    citations:
+      - group: Dental CBCT quality control phantom
+        title: Development and applicability of a quality control phantom for dental cone-beam CT
+        reference: "Pauwels R, Stamatakis H, Manousaridis G, et al. Development and applicability of a quality control phantom for dental cone-beam CT. J Appl Clin Med Phys. 2011;12(4):245-260."
+        doi: 10.1120/jacmp.v12i4.3478
+      - group: Slanted-edge presampled MTF
+        title: A method for measuring the presampled MTF of digital radiographic systems using an edge test device
+        reference: "Samei E, Flynn MJ, Reimann DA. A method for measuring the presampled MTF of digital radiographic systems using an edge test device. Med Phys. 1998;25(1):102-113."
+        doi: 10.1118/1.598165

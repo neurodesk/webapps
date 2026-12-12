@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "app": "root-resorption",
+  "title": "Root Resorption",
+  "description": "Longitudinal external apical root resorption (EARR) tracker applying Linge & Linge (1983) crown-ratio magnification correction and Malmgren et al. (1982) grading (0–4) on paired T1/T2 radiographs.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute magnification-corrected root resorption",
+      "description": "Decode baseline T1 and follow-up T2 periapical radiographs, compute Linge & Linge crown-ratio magnification correction, percentage and calibrated mm root shortening, and Malmgren EARR grades, exporting annotated PNG, JSON provenance, and CSV table.",
+      "mode": "batch",
+      "inputs": {
+        "baseline": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": ["png", "jpeg", "dicom"],
+          "description": "Baseline (T1) periapical or panoramic dental radiograph.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "followup": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": ["png", "jpeg", "dicom"],
+          "description": "Follow-up (T2) periapical or panoramic dental radiograph.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "t1MmPerPx": {
+          "type": "number",
+          "minimum": 0.005,
+          "maximum": 2.0,
+          "description": "Optional explicit baseline T1 physical scale in mm/px (withholds mm metrics and Malmgren 1–3 grades if omitted on uncalibrated PNG/JPEG)."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object { t1: { '11': { incisal, cej, apex } }, t2: { ... } } in pixel coordinates."
+        }
+      },
+      "artifacts": {
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}
