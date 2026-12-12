@@ -6,7 +6,9 @@
 // monotonic loadSeq superseding, and WebMCP automation.
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { decode } from "fast-png";
 import { syntheticSoftProfilePng } from "../test/offline.mjs";
 
@@ -417,4 +419,39 @@ test("neurodeskAutomation runs analyze with custom ruler calibration and downloa
   );
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(report.artifacts.measurements.sha256);
+});
+
+test("Aariz clinical example auto-applies 10 px/mm calibration and preserves it across Reset landmarks", async ({ page }) => {
+  const clinical = examples.find((e) => e.id.startsWith("aariz-clinical-"));
+  const file = clinical.files[0];
+  const cacheDir = join(process.env.TMPDIR || tmpdir(), "ceph-ai-e2e-cache");
+  mkdirSync(cacheDir, { recursive: true });
+  const cachePath = join(cacheDir, file.sha256);
+  if (!existsSync(cachePath)) {
+    const resp = await fetch(file.url);
+    expect(resp.ok).toBe(true);
+    writeFileSync(cachePath, Buffer.from(await resp.arrayBuffer()));
+  }
+  const bytes = readFileSync(cachePath);
+  expect(sha256(bytes)).toBe(file.sha256);
+
+  await page.context().route(file.url, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      headers: { "access-control-allow-origin": "*" },
+      body: bytes,
+    }),
+  );
+
+  await page.goto("./");
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(clinical.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30000 });
+  await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
+  await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
+
+  await page.locator("#resetLandmarksBtn").click();
+  await expect(page.locator("#pixelsPerMm")).toHaveValue("10");
+  await expect(page.locator("#fileInfo")).toContainText("10.0 px/mm (Aariz clinical)");
 });

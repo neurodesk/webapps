@@ -13,5 +13,24 @@
         "bytes": 310228
       }
     ]
+  },
+  {
+    "id": "sts2d-clinical-pediatric-opg",
+    "label": "Clinical pediatric panoramic radiograph (STS-2D-Tooth, CC-BY-4.0)",
+    "description": "De-identified clinical pediatric mixed-dentition dental panoramic radiograph (OPG, 640×320 px, case C_L_01) from STS-2D-Tooth (Zenodo 10597292, CC-BY-4.0). Grade lower-left permanent teeth interactively using Demirjian or Nolla stages.",
+    "expectedResult": "Loads the real clinical pediatric mixed-dentition OPG so clinicians can visually inspect developing permanent teeth, assign Demirjian (A–H) or Nolla (0–10) developmental stages, and export PNG, JSON, and CSV.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sts2d-clinical-panoramic.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png",
+        "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+        "bytes": 97180
+      }
+    ],
+    "automation": {
+      "unavailable": "Interactive clinical pediatric OPG — requires clinician Demirjian/Nolla tooth-stage grading rather than synthetic phantom stages."
+    }
   }
 ]

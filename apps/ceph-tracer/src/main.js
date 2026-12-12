@@ -43,7 +43,18 @@ import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
 const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const CLINICAL_AARIZ_FILE = examples.find((e) => e.id.startsWith("aariz-clinical-"))?.files?.[0] ?? null;
+const CLINICAL_AARIZ_PX_PER_MM = 10;
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "knownMm"]);
+
+function isVerifiedAarizClinical(file, digest) {
+  return Boolean(
+    CLINICAL_AARIZ_FILE
+      && file?.name === CLINICAL_AARIZ_FILE.name
+      && digest
+      && digest === CLINICAL_AARIZ_FILE.sha256,
+  );
+}
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -401,7 +412,7 @@ function isSyntheticPhantomBytes(digest, exampleId = null) {
   return Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
 }
 
-function initializeLandmarksForInput(isPhantom) {
+function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
   if (!input) return;
   rulerP1 = null;
   rulerP2 = null;
@@ -413,7 +424,7 @@ function initializeLandmarksForInput(isPhantom) {
     $("knownMm").value = String(truth.ruler.knownMm);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height);
-    $("pixelsPerMm").value = "0";
+    $("pixelsPerMm").value = isAarizClinical ? String(CLINICAL_AARIZ_PX_PER_MM) : "0";
   }
   activeLandmarkId = "S";
   activeLandmarkSelect.value = "S";
@@ -458,14 +469,16 @@ async function loadFiles(
     current.throwIfAborted();
 
     const isPhantom = isSyntheticPhantomBytes(digest, exampleId);
+    const isAarizClinical = !isPhantom && isVerifiedAarizClinical(file, digest);
     input = {
       file,
       ...decoded,
       isPhantom,
+      isAarizClinical,
       format: decoded.meta?.format || "image",
     };
 
-    initializeLandmarksForInput(isPhantom);
+    initializeLandmarksForInput(isPhantom, isAarizClinical);
     $("invertRadiograph").checked = false;
     clearRun();
     viewer.setImage({
@@ -481,9 +494,11 @@ async function loadFiles(
 
     const calBadge = isPhantom
       ? "2.0 px/mm (synthetic truth)"
-      : isCalibrated(input.calibration)
-        ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-        : "uncalibrated (px)";
+      : isAarizClinical
+        ? "10.0 px/mm (Aariz clinical)"
+        : isCalibrated(input.calibration)
+          ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
+          : "uncalibrated (px)";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${input.width} × ${input.height} · ${input.format.toUpperCase()} · ${calBadge}`;
     $("dropZone").classList.add("has-files");
@@ -711,7 +726,7 @@ activeLandmarkSelect.addEventListener("change", () => {
 
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input) return;
-  initializeLandmarksForInput(input.isPhantom);
+  initializeLandmarksForInput(input.isPhantom, input.isAarizClinical);
   clearStaleRun();
   viewer.render();
   updateControls();
