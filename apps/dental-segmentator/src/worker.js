@@ -93,17 +93,35 @@ async function ensureSession(requestedBackend) {
 self.onmessage = async (event) => {
   const { vol, options } = event.data || {};
   try {
-    const { session, backend } = await ensureSession(options.backend || 'auto');
+    const requestedBackend = options.backend || 'auto';
+    let { session, backend } = await ensureSession(requestedBackend);
     const t0 = performance.now();
 
     const patchRunner = async (patchFloat32, patchShape) => {
-      const inputTensor = new ort.Tensor('float32', patchFloat32, [1, 1, patchShape[0], patchShape[1], patchShape[2]]);
-      const outputs = await session.run({ input: inputTensor });
-      const outTensor = outputs.logits || Object.values(outputs)[0];
-      const logits = new Float32Array(outTensor.data);
-      inputTensor.dispose?.();
-      outTensor.dispose?.();
-      return logits;
+      const runOnce = async (sess) => {
+        const inputTensor = new ort.Tensor('float32', patchFloat32, [1, 1, patchShape[0], patchShape[1], patchShape[2]]);
+        try {
+          const outputs = await sess.run({ input: inputTensor });
+          const outTensor = outputs.logits || Object.values(outputs)[0];
+          const logits = new Float32Array(outTensor.data);
+          outTensor.dispose?.();
+          return logits;
+        } finally {
+          inputTensor.dispose?.();
+        }
+      };
+      try {
+        return await runOnce(session);
+      } catch (err) {
+        if (requestedBackend === 'auto' && backend === 'webgpu') {
+          log(`WebGPU patch execution failed (${err?.message || err}); falling back to WebAssembly.`);
+          const fb = await ensureSession('wasm');
+          session = fb.session;
+          backend = fb.backend;
+          return runOnce(session);
+        }
+        throw err;
+      }
     };
 
     const result = await runDentalSegmentatorPipeline(vol, patchRunner, {

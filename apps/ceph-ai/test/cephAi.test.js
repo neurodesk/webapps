@@ -8,12 +8,15 @@ import {
   VERIFIED_AARIZ_EXAMPLE,
 } from '../src/config.js';
 import {
+  applyConfidenceThreshold,
   buildCephAiCsv,
   buildCephAiReportJson,
   CEPHA29_LANDMARKS,
   computeCephalometricMeasurements,
   decodeCepha29Heatmaps,
+  extractDicomPixelSpacingXY,
   preprocessCephalogramToTensor,
+  resizeRgbaPillowBilinear,
 } from '../src/core/cephAi.js';
 
 function makeAnalyticRightFacingLandmarks() {
@@ -161,4 +164,71 @@ test('Ceph AI computes exact Steiner/Tweed/Wits/E-line metrics, is left/right mi
   assert.equal(parsed.landmarks.length, 29);
   const csv = buildCephAiCsv(resR);
   assert.match(csv, /measurement,sna,SNA,82,/);
+});
+
+test('Ceph AI Pillow-equivalent antialiased resize, anisotropic DICOM angles, nasolabial proxy, and low-confidence withholding', () => {
+  // 1. Pillow antialiased downsampling integrates across widened support rather than 4-neighbor point sampling
+  const w = 16;
+  const h = 16;
+  const stripe = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const val = x % 2 === 0 ? 255 : 0;
+      const p = (y * w + x) * 4;
+      stripe[p] = val;
+      stripe[p + 1] = val;
+      stripe[p + 2] = val;
+      stripe[p + 3] = 255;
+    }
+  }
+  const down = resizeRgbaPillowBilinear(stripe, w, h, 4, 4);
+  // Averaging alternating 0/255 stripes across support=4 yields ~128 gray, not 0 or 255 aliasing
+  for (let i = 0; i < 16; i++) {
+    assert.ok(down[i * 4] >= 110 && down[i * 4] <= 145, `expected antialiased gray, got ${down[i * 4]}`);
+  }
+
+  // 2. Anisotropic DICOM PixelSpacing [row=0.2, col=0.1]: S=(-10,0), N=(0,0), A=(-2,10) -> physical SNA = 84.3 deg (not 78.7 deg)
+  const spacingXY = extractDicomPixelSpacingXY({ pixelSpacing: [0.2, 0.1] });
+  assert.equal(spacingXY.anisotropic, true);
+  assert.equal(spacingXY.mmPerPxX, 0.1);
+  assert.equal(spacingXY.mmPerPxY, 0.2);
+
+  const lmAniso = makeAnalyticRightFacingLandmarks();
+  lmAniso.S = { x: -10, y: 0, confidence: 0.95, lowConfidence: false, refined: false };
+  lmAniso.N = { x: 0, y: 0, confidence: 0.95, lowConfidence: false, refined: false };
+  lmAniso.A = { x: -2, y: 10, confidence: 0.95, lowConfidence: false, refined: false };
+  const resAniso = computeCephalometricMeasurements(lmAniso, uncalibrated(spacingXY.note), { pixelSpacingXY: spacingXY });
+  assert.equal(resAniso.calibrated, true);
+  assert.equal(resAniso.summary.snaDeg, 84.3);
+
+  // Anisotropic note WITHOUT per-axis spacing must withhold both angular and linear metrics
+  const resWithheld = computeCephalometricMeasurements(
+    lmAniso,
+    uncalibrated('DICOM PixelSpacing is anisotropic; isotropic calibration withheld.'),
+  );
+  assert.equal(resWithheld.summary.snaDeg, null);
+  assert.equal(resWithheld.summary.witsMm, null);
+  assert.match(resWithheld.measurements.find((m) => m.id === 'sna').interpretation, /Withheld/);
+
+  // 3. Nasolabial angle is labeled honestly as Pn-Sn-Ls proxy without standard columellar norm
+  const nla = resAniso.measurements.find((m) => m.id === 'nasolabial_proxy');
+  assert.ok(nla);
+  assert.doesNotMatch(nla.norm, /102/);
+  assert.match(nla.interpretation, /proxy/i);
+
+  // 4. Dynamic confidence threshold re-evaluation & low-confidence norm withholding (no fake "Skeletal Class II")
+  const lmLow = makeAnalyticRightFacingLandmarks();
+  lmLow.A = { ...lmLow.A, confidence: 0.30, lowConfidence: false, refined: false };
+  const resThresh = computeCephalometricMeasurements(lmLow, uncalibrated(), { confidenceThreshold: 0.50 });
+  assert.equal(resThresh.landmarks.A.lowConfidence, true);
+  assert.equal(resThresh.summary.lowConfidenceCount, 1);
+  assert.match(resThresh.summary.skeletalClass, /Unverified/i);
+  assert.match(resThresh.measurements.find((m) => m.id === 'sna').interpretation, /Unverified/i);
+
+  // Manually refined landmark stays verified even below confidence threshold
+  const refinedMap = applyConfidenceThreshold(
+    { A: { x: 1, y: 2, confidence: 0.1, lowConfidence: true, refined: true } },
+    0.8,
+  );
+  assert.equal(refinedMap.A.lowConfidence, false);
 });

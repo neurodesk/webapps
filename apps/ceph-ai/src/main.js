@@ -29,10 +29,12 @@ import {
   VERIFIED_AARIZ_EXAMPLE,
 } from './config.js';
 import {
+  applyConfidenceThreshold,
   buildCephAiCsv,
   buildCephAiReportJson,
   CEPH_TRACING_LINES,
   computeCephalometricMeasurements,
+  extractDicomPixelSpacingXY,
 } from './core/cephAi.js';
 import { renderCephAiReport } from './display.js';
 import examples from '../examples.json';
@@ -97,12 +99,14 @@ const results = createResultList({
   onDownload: (_stage, item) => downloadFile(item.file),
 });
 
-let imgState = null; // { rgba, width, height, bitmapCanvas, meta, dicomCalibration }
+let imgState = null; // { rgba, width, height, bitmapCanvas, meta, dicomCalibration, dicomSpacingXY }
 let landmarks = null; // symbol -> { symbol, name, group, x, y, confidence, lowConfidence, refined }
-let lastRun = null; // { result, runMeta, snapMeta }
-let activeWorker = null;
-let activeWorkerCancel = null;
+let lastRun = null; // { result, runMeta, snapMeta, inferenceOptions }
+let persistentWorker = null;
+let isRunning = false;
+let activeRunCancel = null;
 let runSeq = 0;
+let loadSeq = 0;
 let drawTransform = null; // { ox, oy, scale }
 let draggingSymbol = null;
 
@@ -113,10 +117,27 @@ function status(message, error = false) {
 }
 
 function updateRunButton() {
-  $('runBtn').disabled = !imgState || Boolean(activeWorker);
+  $('runBtn').disabled = !imgState || isRunning;
+}
+
+function abortActiveRun() {
+  activeRunCancel?.();
+}
+
+function resetWorker() {
+  if (persistentWorker) {
+    persistentWorker.terminate();
+    persistentWorker = null;
+  }
 }
 
 function currentCalibration(overrideSpacingMm = undefined) {
+  if (imgState?.dicomSpacingXY?.anisotropic) {
+    return {
+      ...uncalibrated(imgState.dicomSpacingXY.note),
+      pixelSpacingXY: imgState.dicomSpacingXY,
+    };
+  }
   const spacing = overrideSpacingMm !== undefined
     ? overrideSpacingMm
     : ($('pixelSpacingMm').value.trim() ? Number($('pixelSpacingMm').value) : null);
@@ -126,7 +147,7 @@ function currentCalibration(overrideSpacingMm = undefined) {
   if (imgState?.dicomCalibration && isCalibrated(imgState.dicomCalibration)) {
     return imgState.dicomCalibration;
   }
-  return uncalibrated();
+  return imgState?.dicomCalibration || uncalibrated();
 }
 
 function renderTracingCanvas() {
@@ -256,10 +277,16 @@ function buildResultFiles(result, snapMeta) {
   };
 }
 
-function recomputeAndPublish(opts, runMeta, snapMeta) {
+function recomputeAndPublish(opts, runMeta, snapMeta, inferenceOptions) {
   const cal = currentCalibration(opts.pixelSpacingMm);
-  const result = computeCephalometricMeasurements(landmarks, cal, opts);
-  lastRun = { result, runMeta, snapMeta };
+  const pixelSpacingXY = imgState?.dicomSpacingXY?.anisotropic ? imgState.dicomSpacingXY : null;
+  landmarks = applyConfidenceThreshold(landmarks, opts.confidenceThreshold);
+  const result = computeCephalometricMeasurements(landmarks, cal, {
+    ...opts,
+    pixelSpacingXY,
+    autoFlipped: Boolean(runMeta?.autoFlipped),
+  });
+  lastRun = { result, runMeta, snapMeta, inferenceOptions };
   const { files, provenanceObj } = buildResultFiles(result, snapMeta);
   results.render(files);
   $('outputSection').open = true;
@@ -267,6 +294,19 @@ function recomputeAndPublish(opts, runMeta, snapMeta) {
   const s = result.summary;
   const msg = `Detected ${s.detectedLandmarks} landmarks · SNA ${s.snaDeg ?? '—'}° · SNB ${s.snbDeg ?? '—'}° · ANB ${s.anbDeg ?? '—'}° (${s.skeletalClass})`;
   return { result, files, provenanceObj, msg };
+}
+
+function readPostprocessOptionsWithInferenceSnapshot() {
+  const snap = lastRun?.inferenceOptions || {
+    flipHorizontal: DEFAULTS.flipHorizontal,
+    backend: DEFAULTS.backend,
+  };
+  return validateCephAiOptions({
+    pixelSpacingMm: $('pixelSpacingMm').value.trim() ? Number($('pixelSpacingMm').value) : null,
+    confidenceThreshold: Number($('confidenceThreshold').value),
+    flipHorizontal: snap.flipHorizontal,
+    backend: snap.backend,
+  });
 }
 
 // Interactive drag-to-refine for any detected landmark
@@ -285,7 +325,7 @@ function pointerToImage(e) {
 }
 
 $('canvas').addEventListener('pointerdown', (e) => {
-  if (!landmarks || !drawTransform || activeWorker) return;
+  if (!landmarks || !drawTransform || isRunning) return;
   const pt = pointerToImage(e);
   if (!pt) return;
   let nearest = null;
@@ -328,8 +368,8 @@ function finishDrag() {
   const sym = draggingSymbol;
   draggingSymbol = null;
   try {
-    const opts = readOptionsFromUi();
-    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta);
+    const opts = readPostprocessOptionsWithInferenceSnapshot();
+    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
     status(`Refined ${sym} · ${msg}`);
   } catch (err) {
     status(err instanceof Error ? err.message : String(err), true);
@@ -339,21 +379,27 @@ function finishDrag() {
 $('canvas').addEventListener('pointerup', finishDrag);
 $('canvas').addEventListener('pointercancel', finishDrag);
 
-async function loadRadiographFiles(files) {
+async function loadRadiographFiles(files, signal = null) {
   const list = Array.from(files || []);
-  if (!list.length) return;
+  if (!list.length) return false;
+  const myLoadSeq = ++loadSeq;
   const file = list[0];
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
   const sha256 = await sha256Hex(bytes);
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
   const decoded = await decodeRadiographBytes(bytes, file.name);
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
 
   const off = document.createElement('canvas');
   off.width = decoded.width;
   off.height = decoded.height;
   off.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(decoded.rgba), decoded.width, decoded.height), 0, 0);
 
+  const dicomSpacingXY = extractDicomPixelSpacingXY(decoded.meta);
+
   runSeq += 1;
-  activeWorkerCancel?.();
+  abortActiveRun();
   imgState = {
     rgba: decoded.rgba,
     width: decoded.width,
@@ -361,6 +407,7 @@ async function loadRadiographFiles(files) {
     bitmapCanvas: off,
     meta: { name: file.name, sha256, size: bytes.byteLength, width: decoded.width, height: decoded.height },
     dicomCalibration: decoded.calibration,
+    dicomSpacingXY,
   };
   landmarks = null;
   lastRun = null;
@@ -370,6 +417,9 @@ async function loadRadiographFiles(files) {
   if (isVerifiedAarizExample(imgState.meta)) {
     $('pixelSpacingMm').value = String(VERIFIED_AARIZ_EXAMPLE.pixelSpacingMm);
     log.log(`Verified Aariz clinical lateral cephalogram detected (${VERIFIED_AARIZ_EXAMPLE.pixelSpacingMm} mm/px; ${VERIFIED_AARIZ_EXAMPLE.citation}).`);
+  } else if (dicomSpacingXY?.anisotropic) {
+    $('pixelSpacingMm').value = '';
+    log.log(`Loaded anisotropic DICOM spacing (${dicomSpacingXY.note}); physical row/column scaling will be applied to angular and linear metrics.`);
   } else if (decoded.calibration && isCalibrated(decoded.calibration)) {
     $('pixelSpacingMm').value = String(decoded.calibration.mmPerPixel);
     log.log(`Loaded DICOM pixel spacing calibration: ${decoded.calibration.mmPerPixel} mm/px.`);
@@ -381,6 +431,7 @@ async function loadRadiographFiles(files) {
   updateRunButton();
   renderTracingCanvas();
   status(`Loaded lateral cephalogram "${file.name}" (${decoded.width}×${decoded.height} px).`);
+  return true;
 }
 
 function readOptionsFromUi() {
@@ -400,46 +451,45 @@ function runWorkerDetection(rgba, width, height, options, signal = null) {
       reject(err);
       return;
     }
-    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    activeWorker = worker;
-    updateRunButton();
+    if (!persistentWorker) {
+      persistentWorker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    }
+    const worker = persistentWorker;
 
-    const cleanup = () => {
+    const detach = () => {
       signal?.removeEventListener('abort', onCancel);
-      if (activeWorker === worker) {
-        activeWorker = null;
-        activeWorkerCancel = null;
-      }
-      worker.terminate();
-      updateRunButton();
+      worker.onmessage = null;
+      worker.onerror = null;
     };
 
     const onCancel = () => {
-      cleanup();
+      detach();
+      resetWorker();
       const err = new Error('Operation cancelled');
       err.name = 'AbortError';
       reject(err);
     };
-    activeWorkerCancel = onCancel;
     signal?.addEventListener('abort', onCancel, { once: true });
-    progress.begin('Starting CEPHA29 landmark detection...');
 
     worker.onmessage = (e) => {
       const msg = e.data || {};
       if (msg.type === 'progress') {
-        progress.setProgress(msg.pct, msg.message);
+        const frac = Number.isFinite(msg.pct) ? Math.max(0, Math.min(1, msg.pct / 100)) : 0;
+        progress.setProgress(frac, msg.message);
       } else if (msg.type === 'log') {
         log.log(msg.message);
       } else if (msg.type === 'done') {
-        cleanup();
+        detach();
         resolve(msg);
       } else if (msg.type === 'error') {
-        cleanup();
+        detach();
+        resetWorker();
         reject(new Error(msg.message || 'CEPHA29 inference failed'));
       }
     };
     worker.onerror = (err) => {
-      cleanup();
+      detach();
+      resetWorker();
       reject(new Error(err.message || 'Worker error during CEPHA29 inference'));
     };
 
@@ -447,24 +497,54 @@ function runWorkerDetection(rgba, width, height, options, signal = null) {
   });
 }
 
-async function runDetection(overrideOptions = null, signal = null) {
+async function runDetection(overrideOptions = null, externalSignal = null) {
   if (!imgState) throw new Error('Load a lateral cephalogram first.');
   const opts = overrideOptions ? validateCephAiOptions(overrideOptions) : readOptionsFromUi();
   const snapSeq = ++runSeq;
+  abortActiveRun();
+
+  const runController = new AbortController();
+  const runSignal = runController.signal;
+  const onExternalAbort = () => runController.abort();
+  if (externalSignal?.aborted) {
+    runController.abort();
+  } else {
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const cancelThisRun = () => runController.abort();
+  activeRunCancel = cancelThisRun;
+  isRunning = true;
+  updateRunButton();
+
   const snapRgba = new Uint8ClampedArray(imgState.rgba);
   const snapW = imgState.width;
   const snapH = imgState.height;
   const snapMeta = { ...imgState.meta };
 
   try {
-    const out = await runWorkerDetection(snapRgba, snapW, snapH, opts, signal);
-    if (snapSeq !== runSeq || signal?.aborted) {
-      progress.reset('Detection superseded');
+    progress.begin('Starting CEPHA29 landmark detection...');
+    const out = await runWorkerDetection(snapRgba, snapW, snapH, opts, runSignal);
+    if (snapSeq !== runSeq || runSignal.aborted) {
+      progress.reset(runSignal.aborted ? 'Detection cancelled' : 'Detection superseded');
       return null;
     }
     landmarks = out.landmarks;
-    const runMeta = { backend: out.backend, inferenceMs: out.inferenceMs };
-    const { result, files, provenanceObj, msg } = recomputeAndPublish(opts, runMeta, snapMeta);
+    const inferenceOptions = {
+      backend: out.backend,
+      flipHorizontal: Boolean(out.effectiveFlipHorizontal ?? opts.flipHorizontal),
+    };
+    const effectiveOpts = { ...opts, ...inferenceOptions };
+    const runMeta = {
+      backend: out.backend,
+      inferenceMs: out.inferenceMs,
+      autoFlipped: Boolean(out.autoFlipped),
+    };
+    const { result, files, provenanceObj, msg } = recomputeAndPublish(
+      effectiveOpts,
+      runMeta,
+      snapMeta,
+      inferenceOptions,
+    );
     progress.end(msg);
     status(msg);
     return {
@@ -473,7 +553,7 @@ async function runDetection(overrideOptions = null, signal = null) {
       provenance: provenanceObj,
     };
   } catch (err) {
-    if (err?.name === 'AbortError') {
+    if (err?.name === 'AbortError' || runSignal.aborted) {
       progress.reset('Detection cancelled');
       status('Detection cancelled');
       return null;
@@ -481,6 +561,13 @@ async function runDetection(overrideOptions = null, signal = null) {
     progress.reset('Detection failed');
     status(err instanceof Error ? err.message : String(err), true);
     throw err;
+  } finally {
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+    if (activeRunCancel === cancelThisRun) {
+      activeRunCancel = null;
+      isRunning = false;
+      updateRunButton();
+    }
   }
 }
 
@@ -495,9 +582,20 @@ $('radiographInput').addEventListener('change', async (e) => {
 $('pixelSpacingMm').addEventListener('change', () => {
   if (!landmarks || !lastRun) return;
   try {
-    const opts = readOptionsFromUi();
-    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta);
+    const opts = readPostprocessOptionsWithInferenceSnapshot();
+    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
     status(`Updated calibration · ${msg}`);
+  } catch (err) {
+    status(err instanceof Error ? err.message : String(err), true);
+  }
+});
+
+$('confidenceThreshold').addEventListener('change', () => {
+  if (!landmarks || !lastRun) return;
+  try {
+    const opts = readPostprocessOptionsWithInferenceSnapshot();
+    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
+    status(`Updated confidence threshold · ${msg}`);
   } catch (err) {
     status(err instanceof Error ? err.message : String(err), true);
   }
@@ -518,8 +616,9 @@ const exampleSelector = createExampleSelector({
       const files = await fetchFiles();
       assertCurrent();
       if (!files.length) throw new Error('Example bundle missing radiograph file.');
-      await loadRadiographFiles(files);
+      const loaded = await loadRadiographFiles(files, signal);
       assertCurrent();
+      if (!loaded) return;
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
@@ -536,7 +635,7 @@ $('exampleSlot').append(exampleSelector);
 
 $('cancelButton').onclick = () => {
   exampleSelector.cancel();
-  activeWorkerCancel?.();
+  abortActiveRun();
 };
 
 updateRunButton();
@@ -546,7 +645,8 @@ registerAppAutomation({
   app: APP.id,
   operations: {
     detect: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      await loadRadiographFiles(imageFiles(inputs, inputDetails, { image: 'radiograph' }));
+      const loaded = await loadRadiographFiles(imageFiles(inputs, inputDetails, { image: 'radiograph' }), signal);
+      if (!loaded || signal?.aborted) return { artifacts: [], provenance: { cancelled: true } };
       const opts = validateCephAiOptions({
         pixelSpacingMm: parameters.pixelSpacingMm ?? ($('pixelSpacingMm').value.trim() ? Number($('pixelSpacingMm').value) : null),
         confidenceThreshold: parameters.confidenceThreshold ?? DEFAULTS.confidenceThreshold,
@@ -567,7 +667,8 @@ registerAppAutomation({
 
 window.addEventListener('pagehide', () => {
   exampleSelector.destroy?.();
-  activeWorker?.terminate();
+  abortActiveRun();
+  resetWorker();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

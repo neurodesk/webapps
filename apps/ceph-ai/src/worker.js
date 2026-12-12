@@ -93,38 +93,89 @@ async function ensureSession(requestedBackend) {
 self.onmessage = async (event) => {
   const { rgba, width, height, options } = event.data || {};
   try {
-    const { session, backend } = await ensureSession(options.backend || 'auto');
-    progress(70, 'Preprocessing lateral cephalogram (768×768 ImageNet)...');
-    const inputData = preprocessCephalogramToTensor(rgba, width, height, {
-      targetSize: MODEL.imageSize,
-      mean: MODEL.mean,
-      std: MODEL.std,
-      flipHorizontal: Boolean(options.flipHorizontal),
-    });
+    const requestedBackend = options.backend || 'auto';
+    let { session, backend } = await ensureSession(requestedBackend);
 
-    progress(80, `Running HRNet-W32 29-landmark inference (${backend})...`);
+    const runSingleOrientation = async (flipHorizontal, label) => {
+      progress(label === 'flipped' ? 84 : 70, `Preprocessing lateral cephalogram (${label}, 768×768)...`);
+      const inputData = preprocessCephalogramToTensor(rgba, width, height, {
+        targetSize: MODEL.imageSize,
+        mean: MODEL.mean,
+        std: MODEL.std,
+        flipHorizontal,
+      });
+
+      progress(label === 'flipped' ? 88 : 78, `Running HRNet-W32 29-landmark inference (${backend})...`);
+      const execute = async (sess) => {
+        const inputTensor = new ort.Tensor('float32', inputData, [1, 3, MODEL.imageSize, MODEL.imageSize]);
+        try {
+          const outputs = await sess.run({ [MODEL.inputName]: inputTensor });
+          const hmTensor = outputs[MODEL.outputName] || Object.values(outputs)[0];
+          const heatmaps = new Float32Array(hmTensor.data);
+          hmTensor.dispose?.();
+          return heatmaps;
+        } finally {
+          inputTensor.dispose?.();
+        }
+      };
+
+      let heatmaps;
+      try {
+        heatmaps = await execute(session);
+      } catch (err) {
+        if (requestedBackend === 'auto' && backend === 'webgpu') {
+          log(`WebGPU execution failed (${err?.message || err}); falling back to WebAssembly.`);
+          const fb = await ensureSession('wasm');
+          session = fb.session;
+          backend = fb.backend;
+          heatmaps = await execute(session);
+        } else {
+          throw err;
+        }
+      }
+
+      return decodeCepha29Heatmaps(heatmaps, width, height, {
+        hmSize: MODEL.heatmapSize,
+        inputSize: MODEL.imageSize,
+        confidenceThreshold: options.confidenceThreshold,
+        flipHorizontal,
+      });
+    };
+
     const t0 = performance.now();
-    const inputTensor = new ort.Tensor('float32', inputData, [1, 3, MODEL.imageSize, MODEL.imageSize]);
-    const outputs = await session.run({ [MODEL.inputName]: inputTensor });
-    const hmTensor = outputs[MODEL.outputName] || Object.values(outputs)[0];
-    const heatmaps = hmTensor.data;
+    const explicitFlip = Boolean(options.flipHorizontal);
+    let decoded = await runSingleOrientation(explicitFlip, explicitFlip ? 'mirrored' : 'standard');
+    let autoFlipped = false;
+    let effectiveFlipHorizontal = explicitFlip;
+
+    // Auto-detect left-facing radiographs when flipHorizontal is unchecked and initial pass has low confidence
+    if (!explicitFlip && (decoded.lowConfidenceSymbols.length >= 8 || decoded.meanConfidence < 0.55)) {
+      log(
+        `Low initial confidence (mean ${decoded.meanConfidence}, ${decoded.lowConfidenceSymbols.length} low landmarks); testing mirrored left-facing orientation...`,
+      );
+      const flipped = await runSingleOrientation(true, 'flipped');
+      if (
+        flipped.meanConfidence > decoded.meanConfidence + 0.10
+        && flipped.lowConfidenceSymbols.length < decoded.lowConfidenceSymbols.length
+      ) {
+        decoded = flipped;
+        autoFlipped = true;
+        effectiveFlipHorizontal = true;
+        log(
+          `Adopted mirrored left-facing pass (mean confidence ${flipped.meanConfidence}, ${flipped.lowConfidenceSymbols.length} low landmarks).`,
+        );
+      }
+    }
+
     const inferenceMs = Math.round(performance.now() - t0);
-    inputTensor.dispose?.();
-    hmTensor.dispose?.();
-
-    progress(94, 'Decoding 29 sub-pixel landmark peaks...');
-    const decoded = decodeCepha29Heatmaps(heatmaps, width, height, {
-      hmSize: MODEL.heatmapSize,
-      inputSize: MODEL.imageSize,
-      confidenceThreshold: options.confidenceThreshold,
-      flipHorizontal: Boolean(options.flipHorizontal),
-    });
-
-    log(`HRNet-W32 detected 29 landmarks in ${inferenceMs} ms (${backend}).`);
+    progress(96, 'Decoded 29 sub-pixel landmark peaks.');
+    log(`HRNet-W32 detected 29 landmarks in ${inferenceMs} ms (${backend}${autoFlipped ? ', auto-flipped left-facing' : ''}).`);
     self.postMessage({
       type: 'done',
       backend,
       inferenceMs,
+      autoFlipped,
+      effectiveFlipHorizontal,
       landmarks: decoded.landmarks,
       lowConfidenceSymbols: decoded.lowConfidenceSymbols,
     });

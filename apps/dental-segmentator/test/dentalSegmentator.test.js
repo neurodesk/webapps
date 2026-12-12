@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { invertAffine4x4 } from '@neurodesk/dental-core';
+import { invertAffine4x4, maskToBinaryStl } from '@neurodesk/dental-core';
 import { validateDentalSegOptions } from '../src/config.js';
 import {
   buildBinaryMaskForStlClass,
@@ -9,6 +9,7 @@ import {
   buildGaussianImportance3d,
   computeCanonicalRasOrientation,
   computeSlidingSteps,
+  detectAnisotropicAxis,
   f16ToF32,
   f32ToF16,
   modelOrderToRas,
@@ -17,7 +18,9 @@ import {
   reorientToCanonicalRas,
   resampleNearestLabels3d,
   resampleTrilinear3d,
+  resampleVolumeNnUnet,
   restoreFromCanonicalRas,
+  restoreLogitsToLabels3d,
   runDentalSegmentatorPipeline,
 } from '../src/core/dentalSegmentator.js';
 
@@ -130,4 +133,104 @@ test('DentalSegmentator CTNormalization, f16 LUT, resampling, and multi-patch Ga
   assert.throws(() => validateDentalSegOptions({ stepSize: 0.2 }), /stepSize/);
   assert.throws(() => validateDentalSegOptions({ backend: 'metal' }), /backend/);
   assert.throws(() => validateDentalSegOptions({ exportStlClass: 'bad' }), /exportStlClass/);
+});
+
+test('DentalSegmentator SVD polar orientation, nnU-Net resampling/order, zero-padding, linear logit restoration, and valid binary STL', async () => {
+  // 1. Sheared affine matches NiBabel >= 5.4 SVD polar decomposition
+  const shearedAffine = [
+    0.719846, -1.002711, 0.300532, 0,
+    0.604023, 0.464033, 0.904880, 0,
+    -0.342020, 0.171010, 0.768683, 0,
+    0, 0, 0, 1,
+  ];
+  const shearedOrient = computeCanonicalRasOrientation(shearedAffine);
+  assert.deepEqual(shearedOrient.invPerm, [1, 0, 2]);
+  assert.deepEqual(shearedOrient.flip, [true, false, false]);
+
+  // 2. Voxel-center skimage.transform.resize coordinates: [0, 10] from len 2 -> 4 yields [0, 2.5, 7.5, 10]
+  const lin = resampleTrilinear3d(new Float32Array([0, 10]), [1, 1, 2], [1, 1, 4]);
+  assert.deepEqual(Array.from(lin).map((v) => Math.round(v * 100) / 100), [0, 2.5, 7.5, 10]);
+
+  // Reducing length 5 -> 1 picks center voxel (index 2), not first voxel (index 0)
+  const center1 = resampleVolumeNnUnet(new Float32Array([10, 20, 30, 40, 50]), [1, 1, 5], [1, 1, 1], { order: 3 });
+  assert.ok(Math.abs(center1[0] - 30) < 1e-4, `expected center 30, got ${center1[0]}`);
+
+  // Anisotropy detection (> 3x)
+  assert.equal(detectAnisotropicAxis([0.5, 0.5, 2.5]), 2);
+  assert.equal(detectAnisotropicAxis([0.43, 0.31, 0.43]), -1);
+
+  // 3. Exact nnU-Net sliding window steps (no premature targetStep rounding)
+  assert.equal(computeSlidingSteps(205, 128, 0.6).length, 3);
+
+  // 4. CT normalization BEFORE resampling & constant-zero small-volume padding
+  let capturedPatch = null;
+  const tinyVol = {
+    dims: [2, 1, 1],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    invAffine: invertAffine4x4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    data: new Float32Array([0, 4000]),
+    voxelVolumeMm3: 1,
+  };
+  await runDentalSegmentatorPipeline(
+    tinyVol,
+    async (patchBuf, patchShape) => {
+      capturedPatch = Float32Array.from(patchBuf);
+      const n = patchShape[0] * patchShape[1] * patchShape[2];
+      return new Float32Array(2 * n);
+    },
+    {
+      patchShape: [2, 2, 4],
+      targetSpacing: [1, 1, 2 / 3],
+      numClasses: 2,
+    },
+  );
+  // resShape=[1, 1, 3], padShape=[2, 2, 4], padOff=[0, 0, 0]:
+  // active row is indices 0..2; padded border voxels at x=3, y=1, z=1 must be constant 0.0 (not clipped-air -2.266)
+  assert.equal(capturedPatch[3], 0);
+  assert.equal(capturedPatch[4], 0);
+  assert.equal(capturedPatch[8], 0);
+  // Middle interpolated voxel at (0, 0, 1) must be ~0.5831825 (normalize-before-resample), NOT ~1.3433
+  assert.ok(Math.abs(capturedPatch[1] - 0.5831825) < 0.01, `expected normalize-before-resample midpoint ~0.583, got ${capturedPatch[1]}`);
+
+  // 5. Continuous normalized logits linear restoration before argmax (Sol #5 counterexample):
+  // 2 model voxels with bg/fg logits [100, 0] and [0, 1] restored to 3 original voxels -> [0, 0, 1] (NOT [0, 1, 1])
+  const accumF16 = new Uint16Array(2 * 2);
+  accumF16[0] = f32ToF16(100);
+  accumF16[1] = f32ToF16(0);
+  accumF16[2] = f32ToF16(0);
+  accumF16[3] = f32ToF16(1);
+  const restoredLabels = restoreLogitsToLabels3d({
+    accumF16,
+    padShape: [1, 1, 2],
+    padOff: [0, 0, 0],
+    resShape: [1, 1, 2],
+    outShape: [1, 1, 3],
+    numClasses: 2,
+  });
+  assert.deepEqual(Array.from(restoredLabels), [0, 0, 1]);
+
+  // 6. Early memory cap check rejects oversized volumes before allocation
+  const hugeVol = {
+    dims: [400, 400, 400],
+    affine: [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1],
+    invAffine: invertAffine4x4([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1]),
+    data: new Int16Array(1),
+    voxelVolumeMm3: 0.125,
+  };
+  await assert.rejects(
+    () => runDentalSegmentatorPipeline(hugeVol, async () => new Float32Array(0)),
+    /exceeds the browser memory cap/,
+  );
+
+  // 7. maskToBinaryStl destructured { stlBytes, triangleCount } yields valid binary STL byte length
+  const oneVoxMask = new Uint8Array(27);
+  oneVoxMask[13] = 1;
+  const oneVoxVol = {
+    dims: [3, 3, 3],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  };
+  const { stlBytes, triangleCount } = maskToBinaryStl(oneVoxMask, oneVoxVol, { headerText: 'Test STL' });
+  assert.ok(stlBytes instanceof Uint8Array);
+  assert.equal(triangleCount, 12);
+  assert.equal(stlBytes.byteLength, 84 + 50 * 12);
 });

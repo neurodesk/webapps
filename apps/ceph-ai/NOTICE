@@ -5,7 +5,7 @@ Application source code is licensed under the MIT License (see LICENSE).
 Third-party model weights and dataset attributions:
 
 1. CEPHA29 HRNet-W32 ONNX weights (`landmarks-cepha29-fp16w.onnx`):
-   - Derived by lossless FP16-weight/FP32-compute packing from `landmarks-cepha29.onnx`
+   - Derived by FP16-weight / FP32-compute packing (max heatmap delta 0.000997 vs FP32) from `landmarks-cepha29.onnx`
      in `MuhammadNabeelSh/cephalometry-landmarks` (commit `00fd1d451281799b810d746510789f8387bad65f`),
      licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
    - Training code: CephaloHRNet (`Cestovatels/CephaloHRNet`), MIT License.

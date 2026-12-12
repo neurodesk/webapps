@@ -97,9 +97,11 @@ const results = createResultList({
 
 let volState = null; // { vol, meta }
 let lastRun = null; // { result, runMeta, labelVol }
-let activeWorker = null;
-let activeWorkerCancel = null;
+let persistentWorker = null;
+let isRunning = false;
+let activeRunCancel = null;
 let runSeq = 0;
+let loadSeq = 0;
 
 function status(message, error = false) {
   $('statusText').textContent = message;
@@ -108,7 +110,18 @@ function status(message, error = false) {
 }
 
 function updateRunButton() {
-  $('runBtn').disabled = !volState || Boolean(activeWorker);
+  $('runBtn').disabled = !volState || isRunning;
+}
+
+function abortActiveRun() {
+  activeRunCancel?.();
+}
+
+function resetWorker() {
+  if (persistentWorker) {
+    persistentWorker.terminate();
+    persistentWorker = null;
+  }
 }
 
 function compositeLabelOverlay(rgba, labelSliceData) {
@@ -218,7 +231,8 @@ function updateViewMode() {
 
 async function loadCbctFiles(files, signal = null) {
   const list = Array.from(files || []);
-  if (!list.length) return;
+  if (!list.length) return false;
+  const myLoadSeq = ++loadSeq;
   const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
   let bytes;
   let name;
@@ -229,17 +243,21 @@ async function loadCbctFiles(files, signal = null) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
+    if (myLoadSeq !== loadSeq || signal?.aborted) return false;
     const nii = out[0];
     if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
 
   const sha256 = await sha256Hex(bytes);
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
   const vol = await decodeNiftiVolume(bytes, { signal });
+  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
 
   runSeq += 1;
-  activeWorkerCancel?.();
+  abortActiveRun();
   volState = { vol, meta: { name, sha256, size: bytes.byteLength, dims: vol.dims } };
   lastRun = null;
   results.render({});
@@ -258,6 +276,7 @@ async function loadCbctFiles(files, signal = null) {
   updateRunButton();
   renderMprCanvas();
   status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).`);
+  return true;
 }
 
 function readOptionsFromUi() {
@@ -276,46 +295,45 @@ function runWorkerSegmentation(vol, options, signal = null) {
       reject(err);
       return;
     }
-    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    activeWorker = worker;
-    updateRunButton();
+    if (!persistentWorker) {
+      persistentWorker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    }
+    const worker = persistentWorker;
 
-    const cleanup = () => {
+    const detach = () => {
       signal?.removeEventListener('abort', onCancel);
-      if (activeWorker === worker) {
-        activeWorker = null;
-        activeWorkerCancel = null;
-      }
-      worker.terminate();
-      updateRunButton();
+      worker.onmessage = null;
+      worker.onerror = null;
     };
 
     const onCancel = () => {
-      cleanup();
+      detach();
+      resetWorker();
       const err = new Error('Operation cancelled');
       err.name = 'AbortError';
       reject(err);
     };
-    activeWorkerCancel = onCancel;
     signal?.addEventListener('abort', onCancel, { once: true });
-    progress.begin('Starting DentalSegmentator 3D inference...');
 
     worker.onmessage = (e) => {
       const msg = e.data || {};
       if (msg.type === 'progress') {
-        progress.setProgress(msg.pct, msg.message);
+        const frac = Number.isFinite(msg.pct) ? Math.max(0, Math.min(1, msg.pct / 100)) : 0;
+        progress.setProgress(frac, msg.message);
       } else if (msg.type === 'log') {
         log.log(msg.message);
       } else if (msg.type === 'done') {
-        cleanup();
+        detach();
         resolve(msg);
       } else if (msg.type === 'error') {
-        cleanup();
+        detach();
+        resetWorker();
         reject(new Error(msg.message || 'DentalSegmentator inference failed'));
       }
     };
     worker.onerror = (err) => {
-      cleanup();
+      detach();
+      resetWorker();
       reject(new Error(err.message || 'Worker error during DentalSegmentator inference'));
     };
 
@@ -323,17 +341,35 @@ function runWorkerSegmentation(vol, options, signal = null) {
   });
 }
 
-async function runSegmentation(overrideOptions = null, signal = null) {
+async function runSegmentation(overrideOptions = null, externalSignal = null) {
   if (!volState) throw new Error('Load a 3D dental CT or CBCT volume first.');
   const opts = overrideOptions ? validateDentalSegOptions(overrideOptions) : readOptionsFromUi();
   const snapSeq = ++runSeq;
+  abortActiveRun();
+
+  const runController = new AbortController();
+  const runSignal = runController.signal;
+  const onExternalAbort = () => runController.abort();
+  if (externalSignal?.aborted) {
+    runController.abort();
+  } else {
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const cancelThisRun = () => runController.abort();
+  activeRunCancel = cancelThisRun;
+  isRunning = true;
+  updateRunButton();
+
   const snapVol = volState.vol;
   const snapMeta = { ...volState.meta };
 
+  const isStale = () => snapSeq !== runSeq || runSignal.aborted;
+
   try {
-    const out = await runWorkerSegmentation(snapVol, opts, signal);
-    if (snapSeq !== runSeq || signal?.aborted) {
-      progress.reset('Segmentation superseded');
+    progress.begin('Starting DentalSegmentator 3D inference...');
+    const out = await runWorkerSegmentation(snapVol, opts, runSignal);
+    if (isStale()) {
+      progress.reset(runSignal.aborted ? 'Segmentation cancelled' : 'Segmentation superseded');
       return null;
     }
 
@@ -343,13 +379,8 @@ async function runSegmentation(overrideOptions = null, signal = null) {
       data: result.labels,
     };
     const runMeta = { backend: out.backend, inferenceMs: out.inferenceMs };
-    lastRun = { result, runMeta, labelVol };
 
-    renderMprCanvas();
-    const ctx = $('canvas').getContext('2d');
-    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
-    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
-
+    progress.setProgress(0.95, 'Encoding NIfTI mask and 3D STL surface...');
     const maskNiiGz = await encodeNiftiGz({
       dims: snapVol.dims,
       affine: snapVol.affine,
@@ -357,6 +388,38 @@ async function runSegmentation(overrideOptions = null, signal = null) {
       datatype: 'UINT8',
       descrip: 'DentalSegmentator 5-class mask',
     });
+    if (isStale()) {
+      progress.reset(runSignal.aborted ? 'Segmentation cancelled' : 'Segmentation superseded');
+      return null;
+    }
+
+    const stlMask = buildBinaryMaskForStlClass(result.labels, opts.exportStlClass);
+    let stlExport = null;
+    if (stlMask) {
+      try {
+        const { stlBytes, triangleCount } = maskToBinaryStl(stlMask, snapVol, {
+          headerText: `DentalSegmentator ${opts.exportStlClass} (RAS mm)`,
+          signal: runSignal,
+        });
+        if (stlBytes instanceof Uint8Array && triangleCount > 0) {
+          stlExport = { stlBytes, triangleCount };
+        }
+      } catch (stlErr) {
+        if (stlErr?.name === 'AbortError' || runSignal.aborted) throw stlErr;
+        log.log(`Skipped STL surface export: ${stlErr instanceof Error ? stlErr.message : String(stlErr)}`, 'warn');
+      }
+    }
+    if (isStale()) {
+      progress.reset(runSignal.aborted ? 'Segmentation cancelled' : 'Segmentation superseded');
+      return null;
+    }
+
+    // Commit UI state only after all async steps succeed and generation/abort checks pass
+    lastRun = { result, runMeta, labelVol };
+    renderMprCanvas();
+    const ctx = $('canvas').getContext('2d');
+    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
+    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
     const stem = snapMeta.name.replace(/\.nii(\.gz)?$/i, '').replace(/\.[^.]+$/, '');
     const jsonText = buildDentalSegReportJson(result, { cbct: snapMeta });
@@ -380,21 +443,11 @@ async function runSegmentation(overrideOptions = null, signal = null) {
         file: new File([csvText], `${stem}_dental-segmentator-metrics.csv`, { type: 'text/csv' }),
       },
     };
-
-    const stlMask = buildBinaryMaskForStlClass(result.labels, opts.exportStlClass);
-    if (stlMask) {
-      try {
-        const stlBytes = maskToBinaryStl(stlMask, snapVol, {
-          headerText: `DentalSegmentator ${opts.exportStlClass} (RAS mm)`,
-          signal,
-        });
-        files.surface = {
-          description: `3D Surface Mesh — ${opts.exportStlClass} (Binary STL)`,
-          file: new File([stlBytes], `${stem}_${opts.exportStlClass}.stl`, { type: 'model/stl' }),
-        };
-      } catch (stlErr) {
-        log.log(`Skipped STL surface export: ${stlErr instanceof Error ? stlErr.message : String(stlErr)}`, 'warn');
-      }
+    if (stlExport) {
+      files.surface = {
+        description: `3D Surface Mesh — ${opts.exportStlClass} (${stlExport.triangleCount.toLocaleString()} tris, Binary STL)`,
+        file: new File([stlExport.stlBytes], `${stem}_${opts.exportStlClass}.stl`, { type: 'model/stl' }),
+      };
     }
 
     results.render(files);
@@ -409,7 +462,7 @@ async function runSegmentation(overrideOptions = null, signal = null) {
       provenance: JSON.parse(jsonText),
     };
   } catch (err) {
-    if (err?.name === 'AbortError') {
+    if (err?.name === 'AbortError' || runSignal.aborted) {
       progress.reset('Segmentation cancelled');
       status('Segmentation cancelled');
       return null;
@@ -417,6 +470,13 @@ async function runSegmentation(overrideOptions = null, signal = null) {
     progress.reset('Segmentation failed');
     status(err instanceof Error ? err.message : String(err), true);
     throw err;
+  } finally {
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+    if (activeRunCancel === cancelThisRun) {
+      activeRunCancel = null;
+      isRunning = false;
+      updateRunButton();
+    }
   }
 }
 
@@ -447,8 +507,9 @@ const exampleSelector = createExampleSelector({
       const files = await fetchFiles();
       assertCurrent();
       if (!files.length) throw new Error('Example bundle missing CBCT volume.');
-      await loadCbctFiles(files, signal);
+      const loaded = await loadCbctFiles(files, signal);
       assertCurrent();
+      if (!loaded) return;
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
@@ -465,7 +526,7 @@ $('exampleSlot').append(exampleSelector);
 
 $('cancelButton').onclick = () => {
   exampleSelector.cancel();
-  activeWorkerCancel?.();
+  abortActiveRun();
 };
 
 updateRunButton();
@@ -497,7 +558,8 @@ registerAppAutomation({
 
 window.addEventListener('pagehide', () => {
   exampleSelector.destroy?.();
-  activeWorker?.terminate();
+  abortActiveRun();
+  resetWorker();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

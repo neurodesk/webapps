@@ -48,15 +48,162 @@ export const CEPH_TRACING_LINES = Object.freeze([
   ['ANS', 'PNS'],
 ]);
 
+const PRECISION_BITS = 32 - 8 - 2;
+const RELIABILITY_LOW_CONF_CUTOFF = 10;
+
 function round(v, dp = 1) {
   if (!Number.isFinite(v)) return null;
   const f = 10 ** dp;
   return Math.round(v * f) / f;
 }
 
+// Pillow's precompute_coeffs for Image.BILINEAR (triangle filter, support = max(1, scale)),
+// normalized to PRECISION_BITS fixed point (Pillow src/libImaging/Resample.c).
+function pillowBilinearCoefficients(inSize, outSize) {
+  const scale = inSize / outSize;
+  const filterScale = Math.max(scale, 1);
+  const support = filterScale;
+  const ksize = Math.ceil(support) * 2 + 1;
+  const bounds = new Int32Array(outSize * 2);
+  const weights = new Int32Array(outSize * ksize);
+  const raw = new Float64Array(ksize);
+  for (let xx = 0; xx < outSize; xx++) {
+    const center = (xx + 0.5) * scale;
+    const xmin = Math.max(0, Math.trunc(center - support + 0.5));
+    const xmax = Math.min(inSize, Math.trunc(center + support + 0.5)) - xmin;
+    let sum = 0;
+    for (let x = 0; x < xmax; x++) {
+      const distance = Math.abs((x + xmin - center + 0.5) / filterScale);
+      raw[x] = distance < 1 ? 1 - distance : 0;
+      sum += raw[x];
+    }
+    for (let x = 0; x < xmax; x++) {
+      const weight = sum !== 0 ? raw[x] / sum : raw[x];
+      weights[xx * ksize + x] = Math.trunc((weight < 0 ? -0.5 : 0.5) + weight * (1 << PRECISION_BITS));
+    }
+    bounds[xx * 2] = xmin;
+    bounds[xx * 2 + 1] = xmax;
+  }
+  return { ksize, bounds, weights };
+}
+
+function clip8(value) {
+  const shifted = value >> PRECISION_BITS;
+  return shifted < 0 ? 0 : shifted > 255 ? 255 : shifted;
+}
+
+function horizontalRgba(input, inWidth, rows, firstRow, outWidth, kernel) {
+  const out = new Uint8ClampedArray(outWidth * rows * 4);
+  const { ksize, bounds, weights } = kernel;
+  const half = 1 << (PRECISION_BITS - 1);
+  for (let y = 0; y < rows; y++) {
+    const srcRowOffset = (y + firstRow) * inWidth;
+    const dstRowOffset = y * outWidth;
+    for (let xx = 0; xx < outWidth; xx++) {
+      const xmin = bounds[xx * 2];
+      const xmax = bounds[xx * 2 + 1];
+      const wBase = xx * ksize;
+      let sumR = half;
+      let sumG = half;
+      let sumB = half;
+      for (let x = 0; x < xmax; x++) {
+        const w = weights[wBase + x];
+        const srcIdx = (srcRowOffset + xmin + x) * 4;
+        sumR += input[srcIdx] * w;
+        sumG += input[srcIdx + 1] * w;
+        sumB += input[srcIdx + 2] * w;
+      }
+      const dstIdx = (dstRowOffset + xx) * 4;
+      out[dstIdx] = clip8(sumR);
+      out[dstIdx + 1] = clip8(sumG);
+      out[dstIdx + 2] = clip8(sumB);
+      out[dstIdx + 3] = 255;
+    }
+  }
+  return out;
+}
+
+function verticalRgba(input, width, outHeight, kernel, offset = 0) {
+  const out = new Uint8ClampedArray(width * outHeight * 4);
+  const { ksize, bounds, weights } = kernel;
+  const half = 1 << (PRECISION_BITS - 1);
+  for (let yy = 0; yy < outHeight; yy++) {
+    const ymin = bounds[yy * 2] - offset;
+    const ymax = bounds[yy * 2 + 1];
+    const wBase = yy * ksize;
+    const dstRowOffset = yy * width;
+    for (let x = 0; x < width; x++) {
+      let sumR = half;
+      let sumG = half;
+      let sumB = half;
+      for (let y = 0; y < ymax; y++) {
+        const w = weights[wBase + y];
+        const srcIdx = ((y + ymin) * width + x) * 4;
+        sumR += input[srcIdx] * w;
+        sumG += input[srcIdx + 1] * w;
+        sumB += input[srcIdx + 2] * w;
+      }
+      const dstIdx = (dstRowOffset + x) * 4;
+      out[dstIdx] = clip8(sumR);
+      out[dstIdx + 1] = clip8(sumG);
+      out[dstIdx + 2] = clip8(sumB);
+      out[dstIdx + 3] = 255;
+    }
+  }
+  return out;
+}
+
 /**
- * Exact bilinear resize to [targetSize x targetSize] RGB + ImageNet normalization -> Float32 NCHW.
- * Matches CephaloHRNet `predict.py` (PIL BILINEAR resize, /255, ImageNet mean/std).
+ * Exact Pillow antialiased separable bilinear resize (`Image.Resampling.BILINEAR`)
+ * with 8-bit fixed-point rounding and clamping per pass.
+ */
+export function resizeRgbaPillowBilinear(input, width, height, outWidth, outHeight) {
+  if (!width || !height || !outWidth || !outHeight) {
+    throw new Error('Image dimensions must be positive.');
+  }
+  const needHorizontal = outWidth !== width;
+  const needVertical = outHeight !== height;
+  if (!needHorizontal && !needVertical) {
+    return new Uint8ClampedArray(input.subarray(0, width * height * 4));
+  }
+  if (!needVertical) {
+    return horizontalRgba(input, width, height, 0, outWidth, pillowBilinearCoefficients(width, outWidth));
+  }
+  const verticalKernel = pillowBilinearCoefficients(height, outHeight);
+  if (!needHorizontal) {
+    return verticalRgba(input, width, outHeight, verticalKernel);
+  }
+  const horizontalKernel = pillowBilinearCoefficients(width, outWidth);
+  const horizontalFirst = !(height - outHeight > 0 && height - outHeight > (width - outWidth) * 2);
+  if (horizontalFirst) {
+    const first = verticalKernel.bounds[0];
+    const last = verticalKernel.bounds[outHeight * 2 - 2] + verticalKernel.bounds[outHeight * 2 - 1];
+    const rows = horizontalRgba(input, width, last - first, first, outWidth, horizontalKernel);
+    return verticalRgba(rows, outWidth, outHeight, verticalKernel, first);
+  }
+  const columns = verticalRgba(input, width, outHeight, verticalKernel);
+  return horizontalRgba(columns, width, outHeight, 0, outWidth, horizontalKernel);
+}
+
+function flipRgbaHorizontal(rgba, width, height) {
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      const src = (rowOff + (width - 1 - x)) * 4;
+      const dst = (rowOff + x) * 4;
+      out[dst] = rgba[src];
+      out[dst + 1] = rgba[src + 1];
+      out[dst + 2] = rgba[src + 2];
+      out[dst + 3] = rgba[src + 3];
+    }
+  }
+  return out;
+}
+
+/**
+ * Exact PIL.Image.BILINEAR resize to [targetSize x targetSize] RGB + ImageNet normalization -> Float32 NCHW.
+ * Matches CephaloHRNet `predict.py` (`img.resize((768, 768), Image.BILINEAR)`, `/255.0`, ImageNet mean/std).
  */
 export function preprocessCephalogramToTensor(rgba, width, height, {
   targetSize = MODEL.imageSize,
@@ -67,40 +214,23 @@ export function preprocessCephalogramToTensor(rgba, width, height, {
   if (!rgba || width < 2 || height < 2) {
     throw new Error('Radiograph image is empty or too small for cephalometric inference.');
   }
+  const srcRgba = flipHorizontal ? flipRgbaHorizontal(rgba, width, height) : rgba;
+  const resized = resizeRgbaPillowBilinear(srcRgba, width, height, targetSize, targetSize);
   const plane = targetSize * targetSize;
   const out = new Float32Array(3 * plane);
-  const scaleX = width / targetSize;
-  const scaleY = height / targetSize;
+  const inv255 = 1 / 255;
+  const m0 = mean[0];
+  const m1 = mean[1];
+  const m2 = mean[2];
+  const s0 = 1 / std[0];
+  const s1 = 1 / std[1];
+  const s2 = 1 / std[2];
 
-  for (let dy = 0; dy < targetSize; dy++) {
-    const sy = Math.max(0, Math.min(height - 1, (dy + 0.5) * scaleY - 0.5));
-    const y0 = Math.floor(sy);
-    const y1 = Math.min(height - 1, y0 + 1);
-    const wy1 = sy - y0;
-    const wy0 = 1 - wy1;
-    const rowOff = dy * targetSize;
-
-    for (let dx = 0; dx < targetSize; dx++) {
-      const sampleDx = flipHorizontal ? (targetSize - 1 - dx) : dx;
-      const sx = Math.max(0, Math.min(width - 1, (sampleDx + 0.5) * scaleX - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(width - 1, x0 + 1);
-      const wx1 = sx - x0;
-      const wx0 = 1 - wx1;
-
-      const i00 = (y0 * width + x0) * 4;
-      const i10 = (y0 * width + x1) * 4;
-      const i01 = (y1 * width + x0) * 4;
-      const i11 = (y1 * width + x1) * 4;
-
-      const dst = rowOff + dx;
-      for (let c = 0; c < 3; c++) {
-        const v0 = rgba[i00 + c] * wx0 + rgba[i10 + c] * wx1;
-        const v1 = rgba[i01 + c] * wx0 + rgba[i11 + c] * wx1;
-        const norm = (v0 * wy0 + v1 * wy1) / 255.0;
-        out[c * plane + dst] = (norm - mean[c]) / std[c];
-      }
-    }
+  for (let i = 0; i < plane; i++) {
+    const p = i * 4;
+    out[i] = (resized[p] * inv255 - m0) * s0;
+    out[plane + i] = (resized[p + 1] * inv255 - m1) * s1;
+    out[2 * plane + i] = (resized[p + 2] * inv255 - m2) * s2;
   }
   return out;
 }
@@ -126,6 +256,7 @@ export function decodeCepha29Heatmaps(heatmaps, origWidth, origHeight, {
   const landmarks = {};
   const landmarkList = [];
   const lowConfidenceSymbols = [];
+  let confSum = 0;
 
   for (let c = 0; c < nLandmarks; c++) {
     const def = CEPHA29_LANDMARKS[c];
@@ -172,6 +303,7 @@ export function decodeCepha29Heatmaps(heatmaps, origWidth, origHeight, {
     x = Math.max(0, Math.min(origWidth - 1, x));
 
     const confidence = Number.isFinite(peakVal) ? Math.max(0, Math.min(1, peakVal)) : 0;
+    confSum += confidence;
     const lowConfidence = confidence < confidenceThreshold;
     if (lowConfidence) lowConfidenceSymbols.push(def.symbol);
 
@@ -189,7 +321,71 @@ export function decodeCepha29Heatmaps(heatmaps, origWidth, origHeight, {
     landmarkList.push(entry);
   }
 
-  return { landmarks, landmarkList, lowConfidenceSymbols };
+  return {
+    landmarks,
+    landmarkList,
+    lowConfidenceSymbols,
+    meanConfidence: round(confSum / nLandmarks, 4),
+  };
+}
+
+/**
+ * Re-evaluate per-landmark lowConfidence flags from stored peak confidence values and the
+ * active confidenceThreshold (manually refined landmarks remain verified).
+ */
+export function applyConfidenceThreshold(landmarksMap, confidenceThreshold = 0.25) {
+  const out = {};
+  for (const [sym, lm] of Object.entries(landmarksMap || {})) {
+    if (!lm) continue;
+    const hasConf = Number.isFinite(lm.confidence);
+    const lowConfidence = lm.refined
+      ? false
+      : hasConf
+        ? lm.confidence < confidenceThreshold
+        : Boolean(lm.lowConfidence);
+    out[sym] = { ...lm, symbol: lm.symbol ?? sym, lowConfidence };
+  }
+  return out;
+}
+
+/**
+ * Extract anisotropic/isotropic [mmPerPxX, mmPerPxY] spacing from decoded DICOM metadata.
+ * DICOM PixelSpacing / ImagerPixelSpacing order is [rowSpacing (Y), colSpacing (X)].
+ */
+export function extractDicomPixelSpacingXY(meta = null) {
+  if (!meta) return null;
+  const mag = Number.isFinite(meta.magnificationFactor) && meta.magnificationFactor > 0
+    ? meta.magnificationFactor
+    : 1;
+  if (Array.isArray(meta.pixelSpacing) && meta.pixelSpacing.length >= 2) {
+    const [rowMm, colMm] = meta.pixelSpacing;
+    if (Number.isFinite(rowMm) && rowMm > 0 && Number.isFinite(colMm) && colMm > 0) {
+      const relDiff = Math.abs(rowMm - colMm) / Math.max(rowMm, colMm);
+      return {
+        mmPerPxX: colMm,
+        mmPerPxY: rowMm,
+        anisotropic: relDiff > 0.01,
+        source: 'dicom-pixel-spacing',
+        note: `DICOM PixelSpacing ${rowMm.toFixed(4)}×${colMm.toFixed(4)} mm/px (row×col)`,
+      };
+    }
+  }
+  if (Array.isArray(meta.imagerPixelSpacing) && meta.imagerPixelSpacing.length >= 2) {
+    const [rowMm, colMm] = meta.imagerPixelSpacing;
+    if (Number.isFinite(rowMm) && rowMm > 0 && Number.isFinite(colMm) && colMm > 0) {
+      const effY = rowMm / mag;
+      const effX = colMm / mag;
+      const relDiff = Math.abs(effY - effX) / Math.max(effY, effX);
+      return {
+        mmPerPxX: effX,
+        mmPerPxY: effY,
+        anisotropic: relDiff > 0.01,
+        source: 'dicom-imager-spacing',
+        note: `DICOM ImagerPixelSpacing ${rowMm.toFixed(4)}×${colMm.toFixed(4)} mm/px (mag ${mag.toFixed(3)})`,
+      };
+    }
+  }
+  return null;
 }
 
 function sub2(a, b) {
@@ -227,20 +423,74 @@ function classifyNorm(value, norm, sd, lowLabel, normalLabel, highLabel) {
 
 /**
  * Compute comprehensive Steiner, Downs, Tweed, McNamara, Jacobson Wits, and Ricketts E-line
- * cephalometric metrics from 29 landmarks. Facing-direction invariant (auto-handles right- or
- * left-facing lateral cephalograms) and strictly withholds linear mm metrics when uncalibrated.
+ * cephalometric metrics from 29 landmarks.
+ * - Geometry is mirror-invariant across right- or left-facing landmark sets; left-facing images
+ *   are handled automatically during inference (or explicitly via flipHorizontal).
+ * - Preserves anisotropic DICOM pixel spacing in physical mm for both angular and linear metrics,
+ *   and withholds angular metrics if anisotropy is indicated without per-axis spacing.
+ * - Re-evaluates low-confidence screening from stored confidence and withholds clinical norm
+ *   interpretations on metrics depending on unverified low-confidence landmarks.
  */
-export function computeCephalometricMeasurements(landmarksMap, calibration = null, options = {}) {
+export function computeCephalometricMeasurements(rawLandmarksMap, calibration = null, options = {}) {
+  const validatedOpts = validateCephAiOptions(options);
+  const threshold = validatedOpts.confidenceThreshold;
+  const landmarksMap = applyConfidenceThreshold(rawLandmarksMap, threshold);
   const warnings = [];
-  const calOk = isCalibrated(calibration);
-  const mmPerPx = calOk ? calibration.mmPerPixel : null;
-  if (!calOk) {
-    warnings.push('No pixel-spacing calibration supplied: angular metrics are exact, while linear metrics (mm) are withheld until pixel spacing is provided.');
+
+  const spacingXY = options.pixelSpacingXY || calibration?.pixelSpacingXY || null;
+  const hasPhysicalXY = Boolean(
+    spacingXY
+    && Number.isFinite(spacingXY.mmPerPxX)
+    && spacingXY.mmPerPxX > 0
+    && Number.isFinite(spacingXY.mmPerPxY)
+    && spacingXY.mmPerPxY > 0,
+  );
+  const isAnisotropicXY = hasPhysicalXY
+    && (Math.abs(spacingXY.mmPerPxX - spacingXY.mmPerPxY) / Math.max(spacingXY.mmPerPxX, spacingXY.mmPerPxY) > 0.01);
+  const unresolvedAnisotropic = !isAnisotropicXY
+    && Boolean(calibration?.note && /anisotropic/i.test(calibration.note));
+
+  let coordScaleX = 1;
+  let coordScaleY = 1;
+  let linearScale = null;
+  let calOk = false;
+  let mmPerPx = null;
+
+  if (isAnisotropicXY) {
+    // Work directly in physical mm coordinates so BOTH angles and distances are physically exact
+    coordScaleX = spacingXY.mmPerPxX;
+    coordScaleY = spacingXY.mmPerPxY;
+    linearScale = 1;
+    calOk = true;
+    mmPerPx = null;
+    warnings.push(
+      `Anisotropic DICOM pixel spacing (${spacingXY.mmPerPxY.toFixed(4)} mm/row × ${spacingXY.mmPerPxX.toFixed(4)} mm/col) applied directly to physical coordinates for angular and linear geometry.`,
+    );
+  } else if (unresolvedAnisotropic) {
+    calOk = false;
+    mmPerPx = null;
+    warnings.push(
+      'Anisotropic pixel spacing detected without per-axis spacing values: both angular and linear measurements are withheld because pixel-space angles are distorted.',
+    );
+  } else if (isCalibrated(calibration)) {
+    calOk = true;
+    mmPerPx = calibration.mmPerPixel;
+    linearScale = calibration.mmPerPixel;
+  } else {
+    warnings.push(
+      'No pixel-spacing calibration supplied: angular metrics assume square pixels, while linear metrics (mm) are withheld until pixel spacing is provided.',
+    );
+  }
+
+  if (options.autoFlipped) {
+    warnings.push(
+      'Detected a left-facing lateral cephalogram automatically: mirrored before CEPHA29 inference and mapped all 29 landmarks back to original image coordinates.',
+    );
   }
 
   const S = landmarksMap.S;
   const N = landmarksMap.N;
-  if (!S || !N || Math.hypot(N.x - S.x, N.y - S.y) < 1e-4) {
+  if (!S || !N || Math.hypot((N.x - S.x) * coordScaleX, (N.y - S.y) * coordScaleY) < 1e-4) {
     throw new Error('Landmarks Sella (S) and Nasion (N) must be distinct to establish the cranial base reference.');
   }
 
@@ -250,7 +500,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
   const pt = (sym) => {
     const p = landmarksMap[sym];
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
-    return { x: p.x * facingSign, y: p.y };
+    return { x: p.x * facingSign * coordScaleX, y: p.y * coordScaleY };
   };
 
   const pS = pt('S');
@@ -279,34 +529,30 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
   const pLi = pt('Li');
   const pPogS = pt('Pog`');
 
-  // Unit vectors in right-facing frame (+x anterior, +y inferior)
-  const uNS = pN && pS ? unit2(pN, pS) : null;
-  const uSN = pS && pN ? unit2(pS, pN) : null;
-  const uNA = pN && pA ? unit2(pN, pA) : null;
-  const uNB = pN && pB ? unit2(pN, pB) : null;
-  const uBN = pB && pN ? unit2(pB, pN) : null;
-  const uFH = pPo && pOr ? unit2(pPo, pOr) : null;
-  const uGoGn = pGo && pGn ? unit2(pGo, pGn) : null;
-  const uGoMe = pGo && pMe ? unit2(pGo, pMe) : null;
-  const uMeGo = pMe && pGo ? unit2(pMe, pGo) : null;
-  const uGoAr = pGo && pAr ? unit2(pGo, pAr) : null;
-  const uSGn = pS && pGn ? unit2(pS, pGn) : null;
-  const uU1 = pUIA && pUIT ? unit2(pUIA, pUIT) : null;
-  const uU1Rev = pUIT && pUIA ? unit2(pUIT, pUIA) : null;
-  const uL1 = pLIA && pLIT ? unit2(pLIA, pLIT) : null;
-  const uL1Rev = pLIT && pLIA ? unit2(pLIT, pLIA) : null;
-  const uSnPn = pSn && pPn ? unit2(pSn, pPn) : null;
-  const uSnLs = pSn && pLs ? unit2(pSn, pLs) : null;
+  const uNS = !unresolvedAnisotropic && pN && pS ? unit2(pN, pS) : null;
+  const uSN = !unresolvedAnisotropic && pS && pN ? unit2(pS, pN) : null;
+  const uNA = !unresolvedAnisotropic && pN && pA ? unit2(pN, pA) : null;
+  const uNB = !unresolvedAnisotropic && pN && pB ? unit2(pN, pB) : null;
+  const uBN = !unresolvedAnisotropic && pB && pN ? unit2(pB, pN) : null;
+  const uFH = !unresolvedAnisotropic && pPo && pOr ? unit2(pPo, pOr) : null;
+  const uGoGn = !unresolvedAnisotropic && pGo && pGn ? unit2(pGo, pGn) : null;
+  const uGoMe = !unresolvedAnisotropic && pGo && pMe ? unit2(pGo, pMe) : null;
+  const uMeGo = !unresolvedAnisotropic && pMe && pGo ? unit2(pMe, pGo) : null;
+  const uGoAr = !unresolvedAnisotropic && pGo && pAr ? unit2(pGo, pAr) : null;
+  const uSGn = !unresolvedAnisotropic && pS && pGn ? unit2(pS, pGn) : null;
+  const uU1 = !unresolvedAnisotropic && pUIA && pUIT ? unit2(pUIA, pUIT) : null;
+  const uU1Rev = !unresolvedAnisotropic && pUIT && pUIA ? unit2(pUIT, pUIA) : null;
+  const uL1 = !unresolvedAnisotropic && pLIA && pLIT ? unit2(pLIA, pLIT) : null;
+  const uL1Rev = !unresolvedAnisotropic && pLIT && pLIA ? unit2(pLIT, pLIA) : null;
+  const uSnPn = !unresolvedAnisotropic && pSn && pPn ? unit2(pSn, pPn) : null;
+  const uSnLs = !unresolvedAnisotropic && pSn && pLs ? unit2(pSn, pLs) : null;
 
-  // Angular metrics (exact even without pixel calibration)
-  // SNA/SNB: interior angle at N from N->S (posterior) toward N->A / N->B (inferior-anterior)
   const snaRaw = uNS && uNA ? -signedAngleDeg(uNS, uNA) : null;
   const snbRaw = uNS && uNB ? -signedAngleDeg(uNS, uNB) : null;
   const anbRaw = Number.isFinite(snaRaw) && Number.isFinite(snbRaw) ? snaRaw - snbRaw : null;
   const snGoGnRaw = uSN && uGoGn ? signedAngleDeg(uSN, uGoGn) : null;
   const fmaRaw = uFH && uGoMe ? signedAngleDeg(uFH, uGoMe) : null;
   const impaRaw = uMeGo && uL1 ? signedAngleDeg(uMeGo, uL1) : null;
-  // Exact Tweed triangle: FMA + IMPA + FMIA = 180°
   const fmiaRaw = Number.isFinite(fmaRaw) && Number.isFinite(impaRaw) ? 180 - fmaRaw - impaRaw : null;
   const u1SnRaw = uNS && uU1 ? -signedAngleDeg(uNS, uU1) : null;
   const u1NaRaw = uU1 && uNA ? signedAngleDeg(uU1, uNA) : null;
@@ -314,7 +560,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
   const interincisalRaw = uU1Rev && uL1Rev ? angleBetweenDeg(uU1Rev, uL1Rev) : null;
   const gonialRaw = uGoAr && uGoMe ? angleBetweenDeg(uGoAr, uGoMe) : null;
   const yAxisRaw = uFH && uSGn ? signedAngleDeg(uFH, uSGn) : null;
-  const nasolabialRaw = uSnPn && uSnLs ? angleBetweenDeg(uSnPn, uSnLs) : null;
+  const nasolabialProxyRaw = uSnPn && uSnLs ? angleBetweenDeg(uSnPn, uSnLs) : null;
 
   // Linear metrics (mm — strictly null when uncalibrated)
   let witsRaw = null;
@@ -323,20 +569,20 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
     const mPremolar = { x: 0.5 * (pUPM.x + pLPM.x), y: 0.5 * (pUPM.y + pLPM.y) };
     const uOP = unit2(mMolar, mPremolar);
     if (uOP) {
-      witsRaw = ((pA.x - pB.x) * uOP.x + (pA.y - pB.y) * uOP.y) * mmPerPx;
+      witsRaw = ((pA.x - pB.x) * uOP.x + (pA.y - pB.y) * uOP.y) * linearScale;
     }
   }
-  const coARaw = calOk && pCo && pA ? len2(sub2(pA, pCo)) * mmPerPx : null;
-  const coGnRaw = calOk && pCo && pGn ? len2(sub2(pGn, pCo)) * mmPerPx : null;
-  const ansMeRaw = calOk && pANS && pMe ? len2(sub2(pMe, pANS)) * mmPerPx : null;
+  const coARaw = calOk && pCo && pA ? len2(sub2(pA, pCo)) * linearScale : null;
+  const coGnRaw = calOk && pCo && pGn ? len2(sub2(pGn, pCo)) * linearScale : null;
+  const ansMeRaw = calOk && pANS && pMe ? len2(sub2(pMe, pANS)) * linearScale : null;
 
   let overjetRaw = null;
   let overbiteRaw = null;
   if (calOk && pUIT && pLIT && uFH) {
-    const nFHInf = { x: -uFH.y, y: uFH.x }; // inferior normal in (+x right, +y down)
+    const nFHInf = { x: -uFH.y, y: uFH.x };
     const dInc = sub2(pUIT, pLIT);
-    overjetRaw = (dInc.x * uFH.x + dInc.y * uFH.y) * mmPerPx;
-    overbiteRaw = (dInc.x * nFHInf.x + dInc.y * nFHInf.y) * mmPerPx;
+    overjetRaw = (dInc.x * uFH.x + dInc.y * uFH.y) * linearScale;
+    overbiteRaw = (dInc.x * nFHInf.x + dInc.y * nFHInf.y) * linearScale;
   }
 
   let lsElineRaw = null;
@@ -344,20 +590,37 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
   if (calOk && pPn && pPogS) {
     const uE = unit2(pPn, pPogS);
     if (uE) {
-      const nEAnt = { x: uE.y, y: -uE.x }; // outward anterior normal
-      if (pLs) lsElineRaw = ((pLs.x - pPn.x) * nEAnt.x + (pLs.y - pPn.y) * nEAnt.y) * mmPerPx;
-      if (pLi) liElineRaw = ((pLi.x - pPn.x) * nEAnt.x + (pLi.y - pPn.y) * nEAnt.y) * mmPerPx;
+      const nEAnt = { x: uE.y, y: -uE.x };
+      if (pLs) lsElineRaw = ((pLs.x - pPn.x) * nEAnt.x + (pLs.y - pPn.y) * nEAnt.y) * linearScale;
+      if (pLi) liElineRaw = ((pLi.x - pPn.x) * nEAnt.x + (pLi.y - pPn.y) * nEAnt.y) * linearScale;
     }
   }
 
-  const lowConfidenceSymbols = Object.values(landmarksMap)
-    .filter((lm) => lm.lowConfidence && !lm.refined)
-    .map((lm) => lm.symbol);
-  if (lowConfidenceSymbols.length > 0) {
+  const lowConfidenceSet = new Set(
+    Object.entries(landmarksMap)
+      .filter(([, lm]) => lm.lowConfidence && !lm.refined)
+      .map(([sym]) => sym),
+  );
+  const lowConfidenceSymbols = Array.from(lowConfidenceSet);
+  const widespreadLowConfidence = lowConfidenceSymbols.length >= RELIABILITY_LOW_CONF_CUTOFF;
+  if (widespreadLowConfidence) {
     warnings.push(
-      `Low model confidence (< ${options.confidenceThreshold ?? 0.25}) on ${lowConfidenceSymbols.length} landmark(s): ${lowConfidenceSymbols.join(', ')}. Drag markers on the radiograph to verify.`,
+      `Widespread low model confidence (${lowConfidenceSymbols.length} landmarks < ${threshold}): clinical norm interpretations are withheld. Confirm the input is a lateral cephalogram or drag markers manually to verify.`,
+    );
+  } else if (lowConfidenceSymbols.length > 0) {
+    warnings.push(
+      `Low model confidence (< ${threshold}) on ${lowConfidenceSymbols.length} landmark(s): ${lowConfidenceSymbols.join(', ')}. Drag markers on the radiograph to verify.`,
     );
   }
+
+  const safeInterpret = (requiredLandmarks, rawVal, normalInterpreter) => {
+    if (unresolvedAnisotropic) return 'Withheld (anisotropic pixels)';
+    if (!Number.isFinite(rawVal)) return 'Not measured';
+    if (widespreadLowConfidence || requiredLandmarks.some((sym) => lowConfidenceSet.has(sym))) {
+      return 'Unverified (low landmark confidence)';
+    }
+    return normalInterpreter();
+  };
 
   const measurements = [
     {
@@ -367,7 +630,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(snaRaw, 1),
       unit: '°',
       norm: '82.0 ± 2.0°',
-      interpretation: classifyNorm(snaRaw, 82.0, 2.0, 'Maxillary retrusion', 'Orthognathic maxilla', 'Maxillary protrusion'),
+      interpretation: safeInterpret(['S', 'N', 'A'], snaRaw, () => classifyNorm(snaRaw, 82.0, 2.0, 'Maxillary retrusion', 'Orthognathic maxilla', 'Maxillary protrusion')),
     },
     {
       id: 'snb',
@@ -376,7 +639,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(snbRaw, 1),
       unit: '°',
       norm: '80.0 ± 2.0°',
-      interpretation: classifyNorm(snbRaw, 80.0, 2.0, 'Mandibular retrusion', 'Orthognathic mandible', 'Mandibular protrusion'),
+      interpretation: safeInterpret(['S', 'N', 'B'], snbRaw, () => classifyNorm(snbRaw, 80.0, 2.0, 'Mandibular retrusion', 'Orthognathic mandible', 'Mandibular protrusion')),
     },
     {
       id: 'anb',
@@ -385,7 +648,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(anbRaw, 1),
       unit: '°',
       norm: '2.0 ± 2.0°',
-      interpretation: classifyNorm(anbRaw, 2.0, 2.0, 'Skeletal Class III', 'Skeletal Class I', 'Skeletal Class II'),
+      interpretation: safeInterpret(['S', 'N', 'A', 'B'], anbRaw, () => classifyNorm(anbRaw, 2.0, 2.0, 'Skeletal Class III', 'Skeletal Class I', 'Skeletal Class II')),
     },
     {
       id: 'sn_gogn',
@@ -394,7 +657,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(snGoGnRaw, 1),
       unit: '°',
       norm: '32.0 ± 4.0°',
-      interpretation: classifyNorm(snGoGnRaw, 32.0, 4.0, 'Hypodivergent (low angle)', 'Normodivergent', 'Hyperdivergent (high angle)'),
+      interpretation: safeInterpret(['S', 'N', 'Go', 'Gn'], snGoGnRaw, () => classifyNorm(snGoGnRaw, 32.0, 4.0, 'Hypodivergent (low angle)', 'Normodivergent', 'Hyperdivergent (high angle)')),
     },
     {
       id: 'fma',
@@ -403,7 +666,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(fmaRaw, 1),
       unit: '°',
       norm: '25.0 ± 4.0°',
-      interpretation: classifyNorm(fmaRaw, 25.0, 4.0, 'Low mandibular plane angle', 'Normodivergent', 'High mandibular plane angle'),
+      interpretation: safeInterpret(['Po', 'Or', 'Go', 'Me'], fmaRaw, () => classifyNorm(fmaRaw, 25.0, 4.0, 'Low mandibular plane angle', 'Normodivergent', 'High mandibular plane angle')),
     },
     {
       id: 'impa',
@@ -412,7 +675,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(impaRaw, 1),
       unit: '°',
       norm: '90.0 ± 5.0°',
-      interpretation: classifyNorm(impaRaw, 90.0, 5.0, 'Retroclined lower incisor', 'Upright lower incisor', 'Proclined lower incisor'),
+      interpretation: safeInterpret(['Go', 'Me', 'LIA', 'LIT'], impaRaw, () => classifyNorm(impaRaw, 90.0, 5.0, 'Retroclined lower incisor', 'Upright lower incisor', 'Proclined lower incisor')),
     },
     {
       id: 'fmia',
@@ -421,7 +684,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(fmiaRaw, 1),
       unit: '°',
       norm: '65.0 ± 5.0°',
-      interpretation: classifyNorm(fmiaRaw, 65.0, 5.0, 'Proclined / high-angle', 'Balanced Tweed triangle', 'Retroclined / low-angle'),
+      interpretation: safeInterpret(['Po', 'Or', 'Go', 'Me', 'LIA', 'LIT'], fmiaRaw, () => classifyNorm(fmiaRaw, 65.0, 5.0, 'Proclined / high-angle', 'Balanced Tweed triangle', 'Retroclined / low-angle')),
     },
     {
       id: 'u1_sn',
@@ -430,7 +693,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(u1SnRaw, 1),
       unit: '°',
       norm: '103.0 ± 6.0°',
-      interpretation: classifyNorm(u1SnRaw, 103.0, 6.0, 'Retroclined upper incisor', 'Normal inclination', 'Proclined upper incisor'),
+      interpretation: safeInterpret(['S', 'N', 'UIA', 'UIT'], u1SnRaw, () => classifyNorm(u1SnRaw, 103.0, 6.0, 'Retroclined upper incisor', 'Normal inclination', 'Proclined upper incisor')),
     },
     {
       id: 'u1_na',
@@ -439,7 +702,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(u1NaRaw, 1),
       unit: '°',
       norm: '22.0 ± 5.0°',
-      interpretation: classifyNorm(u1NaRaw, 22.0, 5.0, 'Retroclined U1', 'Normal U1–NA', 'Proclined U1'),
+      interpretation: safeInterpret(['N', 'A', 'UIA', 'UIT'], u1NaRaw, () => classifyNorm(u1NaRaw, 22.0, 5.0, 'Retroclined U1', 'Normal U1–NA', 'Proclined U1')),
     },
     {
       id: 'l1_nb',
@@ -448,7 +711,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(l1NbRaw, 1),
       unit: '°',
       norm: '25.0 ± 5.0°',
-      interpretation: classifyNorm(l1NbRaw, 25.0, 5.0, 'Retroclined L1', 'Normal L1–NB', 'Proclined L1'),
+      interpretation: safeInterpret(['N', 'B', 'LIA', 'LIT'], l1NbRaw, () => classifyNorm(l1NbRaw, 25.0, 5.0, 'Retroclined L1', 'Normal L1–NB', 'Proclined L1')),
     },
     {
       id: 'interincisal',
@@ -457,7 +720,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(interincisalRaw, 1),
       unit: '°',
       norm: '131.0 ± 6.0°',
-      interpretation: classifyNorm(interincisalRaw, 131.0, 6.0, 'Bimaxillary protrusion', 'Normal interincisal angle', 'Upright / deep-bite tendency'),
+      interpretation: safeInterpret(['UIA', 'UIT', 'LIA', 'LIT'], interincisalRaw, () => classifyNorm(interincisalRaw, 131.0, 6.0, 'Bimaxillary protrusion', 'Normal interincisal angle', 'Upright / deep-bite tendency')),
     },
     {
       id: 'gonial',
@@ -466,7 +729,7 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(gonialRaw, 1),
       unit: '°',
       norm: '126.0 ± 6.0°',
-      interpretation: classifyNorm(gonialRaw, 126.0, 6.0, 'Acute gonial angle', 'Normal gonial angle', 'Obtuse gonial angle'),
+      interpretation: safeInterpret(['Ar', 'Go', 'Me'], gonialRaw, () => classifyNorm(gonialRaw, 126.0, 6.0, 'Acute gonial angle', 'Normal gonial angle', 'Obtuse gonial angle')),
     },
     {
       id: 'y_axis',
@@ -475,16 +738,20 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(yAxisRaw, 1),
       unit: '°',
       norm: '59.4 ± 3.8°',
-      interpretation: classifyNorm(yAxisRaw, 59.4, 3.8, 'Horizontal growth pattern', 'Normal growth axis', 'Vertical growth pattern'),
+      interpretation: safeInterpret(['Po', 'Or', 'S', 'Gn'], yAxisRaw, () => classifyNorm(yAxisRaw, 59.4, 3.8, 'Horizontal growth pattern', 'Normal growth axis', 'Vertical growth pattern')),
     },
     {
-      id: 'nasolabial',
-      domain: 'Soft Tissue',
-      label: 'Nasolabial (Pn–Sn–Ls)',
-      value: round(nasolabialRaw, 1),
+      id: 'nasolabial_proxy',
+      domain: 'Soft Tissue (Proxy)',
+      label: 'Nasal Tip–Subnasale–Upper Lip (Pn–Sn–Ls proxy)',
+      value: round(nasolabialProxyRaw, 1),
       unit: '°',
-      norm: '102.0 ± 8.0°',
-      interpretation: classifyNorm(nasolabialRaw, 102.0, 8.0, 'Acute (protrusive upper lip)', 'Normal nasolabial angle', 'Obtuse (retrusive upper lip)'),
+      norm: 'Proxy only (no columella landmark)',
+      interpretation: safeInterpret(
+        ['Pn', 'Sn', 'Ls'],
+        nasolabialProxyRaw,
+        () => 'Nasal-tip proxy (standard columellar NLA withheld: CEPHA29 has no columella point)',
+      ),
     },
     {
       id: 'wits',
@@ -493,7 +760,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(witsRaw, 1),
       unit: 'mm',
       norm: '0.0 ± 2.0 mm',
-      interpretation: classifyNorm(witsRaw, 0.0, 2.0, 'Class III jaw discrepancy', 'Class I jaw relationship', 'Class II jaw discrepancy'),
+      interpretation: calOk
+        ? safeInterpret(['A', 'B', 'UMT', 'LMT', 'UPM', 'LPM'], witsRaw, () => classifyNorm(witsRaw, 0.0, 2.0, 'Class III jaw discrepancy', 'Class I jaw relationship', 'Class II jaw discrepancy'))
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'co_a',
@@ -502,7 +771,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(coARaw, 1),
       unit: 'mm',
       norm: '91.0 ± 4.0 mm',
-      interpretation: calOk ? 'Measured (age/sex dependent)' : 'Requires calibration',
+      interpretation: calOk
+        ? safeInterpret(['Co', 'A'], coARaw, () => 'Measured (age/sex dependent)')
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'co_gn',
@@ -511,7 +782,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(coGnRaw, 1),
       unit: 'mm',
       norm: '121.0 ± 5.0 mm',
-      interpretation: calOk ? 'Measured (age/sex dependent)' : 'Requires calibration',
+      interpretation: calOk
+        ? safeInterpret(['Co', 'Gn'], coGnRaw, () => 'Measured (age/sex dependent)')
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'ans_me',
@@ -520,7 +793,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(ansMeRaw, 1),
       unit: 'mm',
       norm: '66.0 ± 5.0 mm',
-      interpretation: calOk ? 'Measured (age/sex dependent)' : 'Requires calibration',
+      interpretation: calOk
+        ? safeInterpret(['ANS', 'Me'], ansMeRaw, () => 'Measured (age/sex dependent)')
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'overjet',
@@ -529,7 +804,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(overjetRaw, 1),
       unit: 'mm',
       norm: '2.5 ± 1.0 mm',
-      interpretation: classifyNorm(overjetRaw, 2.5, 1.0, 'Reduced / reverse overjet', 'Normal overjet', 'Increased overjet'),
+      interpretation: calOk
+        ? safeInterpret(['Po', 'Or', 'UIT', 'LIT'], overjetRaw, () => classifyNorm(overjetRaw, 2.5, 1.0, 'Reduced / reverse overjet', 'Normal overjet', 'Increased overjet'))
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'overbite',
@@ -538,7 +815,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(overbiteRaw, 1),
       unit: 'mm',
       norm: '2.5 ± 1.0 mm',
-      interpretation: classifyNorm(overbiteRaw, 2.5, 1.0, 'Reduced / open bite', 'Normal overbite', 'Deep overbite'),
+      interpretation: calOk
+        ? safeInterpret(['Po', 'Or', 'UIT', 'LIT'], overbiteRaw, () => classifyNorm(overbiteRaw, 2.5, 1.0, 'Reduced / open bite', 'Normal overbite', 'Deep overbite'))
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'ls_eline',
@@ -547,7 +826,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(lsElineRaw, 1),
       unit: 'mm',
       norm: '−4.0 ± 2.0 mm',
-      interpretation: classifyNorm(lsElineRaw, -4.0, 2.0, 'Retrusive upper lip', 'Balanced to E-line', 'Protrusive upper lip'),
+      interpretation: calOk
+        ? safeInterpret(['Pn', 'Pog`', 'Ls'], lsElineRaw, () => classifyNorm(lsElineRaw, -4.0, 2.0, 'Retrusive upper lip', 'Balanced to E-line', 'Protrusive upper lip'))
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
     {
       id: 'li_eline',
@@ -556,7 +837,9 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       value: round(liElineRaw, 1),
       unit: 'mm',
       norm: '−2.0 ± 2.0 mm',
-      interpretation: classifyNorm(liElineRaw, -2.0, 2.0, 'Retrusive lower lip', 'Balanced to E-line', 'Protrusive lower lip'),
+      interpretation: calOk
+        ? safeInterpret(['Pn', 'Pog`', 'Li'], liElineRaw, () => classifyNorm(liElineRaw, -2.0, 2.0, 'Retrusive lower lip', 'Balanced to E-line', 'Protrusive lower lip'))
+        : (unresolvedAnisotropic ? 'Withheld (anisotropic pixels)' : 'Requires calibration'),
     },
   ];
 
@@ -571,10 +854,14 @@ export function computeCephalometricMeasurements(landmarksMap, calibration = nul
       sha256: MODEL.sha256,
       license: MODEL.license,
     },
-    options: validateCephAiOptions(options),
+    options: validatedOpts,
     facingDirection,
+    autoFlipped: Boolean(options.autoFlipped),
     calibrated: calOk,
     mmPerPixel: mmPerPx,
+    pixelSpacingXY: isAnisotropicXY
+      ? { mmPerPxX: spacingXY.mmPerPxX, mmPerPxY: spacingXY.mmPerPxY, source: spacingXY.source || 'dicom' }
+      : null,
     summary: {
       detectedLandmarks: Object.keys(landmarksMap).length,
       lowConfidenceCount: lowConfidenceSymbols.length,
@@ -604,8 +891,10 @@ export function buildCephAiReportJson(result, provenance = {}) {
       provenance,
       options: result.options,
       facingDirection: result.facingDirection,
+      autoFlipped: Boolean(result.autoFlipped),
       calibrated: result.calibrated,
       mmPerPixel: result.mmPerPixel,
+      pixelSpacingXY: result.pixelSpacingXY ?? null,
       summary: result.summary,
       measurements: result.measurements,
       landmarks: Object.values(result.landmarks),

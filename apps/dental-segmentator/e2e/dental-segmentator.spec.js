@@ -80,6 +80,16 @@ test('runs real DentalSegmentator 3D nnU-Net ONNX WASM inference on clinical CBC
   const report = JSON.parse(readFileSync(await repFile.path(), 'utf8'));
   expect(report.app.id).toBe('dental-segmentator');
   expect(report.detectedClasses).toBeGreaterThanOrEqual(3);
+
+  // Verify binary STL surface download is a real valid binary STL (84 + 50 * triangleCount bytes)
+  const dlStl = page.waitForEvent('download');
+  await page.locator('#resultList .nd-volume-toggle:has-text("3D Surface Mesh") .nd-download-btn').click();
+  const stlFile = await dlStl;
+  const stlBuf = readFileSync(await stlFile.path());
+  expect(stlBuf.byteLength).toBeGreaterThan(84);
+  const triCount = stlBuf.readUInt32LE(80);
+  expect(triCount).toBeGreaterThan(0);
+  expect(stlBuf.byteLength).toBe(84 + 50 * triCount);
 });
 
 test('example loading loads pinned STS-3D CBCT cleanly', async ({ page }) => {

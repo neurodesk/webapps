@@ -109,7 +109,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>DentalSegmentator runs Dot et al.'s (2024) open-source nnU-Net v2 3D dental CT/CBCT segmentation model locally in your browser via ONNX Runtime Web (WebGPU or WebAssembly) to segment Upper Skull &amp; Maxilla, Mandible, Upper Teeth, Lower Teeth, and the Mandibular Canal (IAN), with 3-plane MPR inspection, NIfTI mask export, and binary 3D STL generation.</p>
+      <p>DentalSegmentator runs Dot et al.'s (2024) open-source nnU-Net v2 3D dental CT/CBCT segmentation model locally in your browser via ONNX Runtime Web (WebGPU or WebAssembly) to segment Upper Skull &amp; Maxilla, Mandible, Upper Teeth, Lower Teeth, and the Mandibular Canal (IAN), with 3-plane MPR inspection, NIfTI mask export, and binary 3D STL generation. Volumes resampled to model spacing are capped at 32M voxels for browser memory safety (crop large full-head FOVs externally before loading).</p>
       <p>Research and educational use only — not a cleared clinical diagnostic device.</p>
     </template>
 

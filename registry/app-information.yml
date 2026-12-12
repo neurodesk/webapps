@@ -4592,6 +4592,30 @@ apps:
         title: Deep High-Resolution Representation Learning for Visual Recognition
         reference: "Wang J, Sun K, Cheng T, et al. Deep High-Resolution Representation Learning for Visual Recognition. IEEE Trans Pattern Anal Mach Intell. 2021;43(10):3349-3364."
         doi: 10.1109/TPAMI.2020.2983686
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
 
   dental-segmentator:
     packages:
