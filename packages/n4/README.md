@@ -92,7 +92,7 @@ bash packages/n4/scripts/build.sh /var/tmp/n4-build          # rebuild and copy 
 bash packages/n4/scripts/build.sh --check /var/tmp/n4-build  # rebuild and compare with wasm/
 ```
 
-The script downloads ANTs at `52bc0ab588102682587303d31c720de94e6ef6c1` and compiles in `itkwasm/emscripten@sha256:d6c35290…`, one job, with an 8 GB container limit (`N4_BUILD_MEMORY`).
+The script downloads ANTs at `52bc0ab588102682587303d31c720de94e6ef6c1` and compiles in the threaded ITK-Wasm toolchain (`scripts/itkwasm-emscripten-threaded`, `ghcr.io/neurodesk/itkwasm-emscripten-threaded@sha256:bbf51bcb…`, derived from `itkwasm/emscripten@sha256:d6c35290…` with `ITK_USE_PTHREADS` and `ITK_USE_POOL_MULTI_THREADER` enabled), one job, with an 8 GB container limit (`N4_BUILD_MEMORY`). `createN4({ ..., threads = 1 })` defaults to 1 ITK thread (`Platform` threader, `pthreadPoolSize: 0`), preserving byte-for-byte parity with native ANTs on every host; pass `threads > 1` to use ITK's `Pool` multi-threader (results depend slightly on the thread count due to floating-point reduction order and are not byte-identical across different thread counts) and call `terminate()` when releasing the instance.
 
 The build is byte-reproducible: a rebuild gives the committed `n4-bias.wasm` and `n4-bias.mjs` byte for byte.
 The `n4-wasm-source` workflow runs `--check` each week and by hand (Actions, "Run workflow"); it fails when either file differs and keeps the rebuilt files as the `n4-rebuilt` artifact.

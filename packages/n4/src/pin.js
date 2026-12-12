@@ -1,4 +1,3 @@
-// The SHA-256 of the committed module files. test/wasm-pin.test.js fails when either changes, so
-// a rebuild (scripts/build.sh) and its review land together with a new pin.
-export const N4_WASM_SHA256 = "3d15f90b995c5996977863d59b2d68f186136a26d68775a880f97a583e38e638";
-export const N4_MODULE_SHA256 = "8fae7590578e88bcccbb86484bb1d54e6b923ef018a00334244a39b1343226a9";
+// SHA-256 of the committed wasm/n4-bias.{wasm,mjs} build (checked by test/wasm-pin.test.js).
+export const N4_WASM_SHA256 = "5d3f49229ca209abc0632ecc6fbf987bc2f876bccb316637badeecab7b99c2d6";
+export const N4_MODULE_SHA256 = "c813dd7fbf2236ed787ed79d86ebda3627238f9ba921e72ed2bd1331ec99eef5";
