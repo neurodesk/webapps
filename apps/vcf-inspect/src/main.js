@@ -11,7 +11,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { buildFilteredVcf, classifyAllele, parseInfoField } from "@neurodesk/genomics-core/vcf";
+import { buildFilteredVcf, classifyAllele, extractFormatDepth, parseInfoField } from "@neurodesk/genomics-core/vcf";
 import { clearCanvas, drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
@@ -113,7 +113,9 @@ function buildExportTsv(result) {
     const qual = cols[5];
     const filter = cols[6];
     const infoMap = parseInfoField(cols[7]);
-    const dp = infoMap.DP ?? ".";
+    const infoDp = infoMap.DP !== undefined && infoMap.DP !== "." ? Number(infoMap.DP) : NaN;
+    const formatDp = cols.length >= 10 ? extractFormatDepth(cols[8], cols.slice(9)) : null;
+    const dp = Number.isFinite(infoDp) && infoDp >= 0 ? infoDp : (formatDp ?? ".");
     const af = infoMap.AF !== undefined ? String(infoMap.AF).split(",")[0] : ".";
     rows.push([chrom, pos, id, ref, alt, classifyAllele(ref, alt.split(",")[0]), qual, filter, dp, af]);
   }
@@ -243,7 +245,7 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
 });
 
 function setFile(file, { announce = true } = {}) {
-  runner.abortActive();
+  runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
   results.render();
@@ -259,18 +261,14 @@ function setFile(file, { announce = true } = {}) {
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VCF file first.");
   const runFile = currentFile;
-  const params = normalizeParams(overrideParams);
+  const run = runner.beginRun(externalSignal);
   $("runButton").disabled = true;
   progress.begin(`Inspecting ${runFile.name}…`);
 
-  let runHandle = null;
   try {
-    runHandle = await runner.startWorkerRun(
-      { id: runner.activeRunId + 1, file: runFile, options: params },
-      { signal: externalSignal },
-    );
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
-    const { result } = runHandle;
+    const params = normalizeParams(overrideParams);
+    const result = await run.executeWorker({ file: runFile, options: params });
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const stem = stemName(runFile.name);
     const filteredVcfFile = new File([buildFilteredVcf(result)], `${stem}_filtered.vcf`, { type: "text/plain" });
     const tableFile = new File([buildExportTsv(result)], `${stem}_variants.tsv`, { type: "text/tab-separated-values" });
@@ -326,8 +324,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    const owned = !runHandle || runHandle.isCurrent();
-    if (owned) {
+    if (run.isOwner()) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
@@ -338,7 +335,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     }
     throw error;
   } finally {
-    if (!runHandle || runHandle.isCurrent()) {
+    run.dispose();
+    if (run.isOwner()) {
       $("runButton").disabled = !currentFile;
     }
   }
@@ -346,7 +344,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  runner.abortActive();
+  runner.cancelActive();
 };
 
 $("datasetInput").addEventListener("change", (event) => {

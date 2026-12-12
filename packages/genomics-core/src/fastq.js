@@ -14,13 +14,16 @@ export const DEFAULT_FASTQ_OPTIONS = {
   maxDecompressedBytes: Infinity,
   duplicateTrackingLimit: 100000,
   phredSampleReads: 1000,
+  phredSampleMaxBytes: 4 * 1024 * 1024,
 };
 
 const DUPLICATION_PREFIX_LENGTH = 150;
 
 function resolvePhredSample(minAscii, maxAscii) {
   if (minAscii < 59) return { offset: 33, ambiguous: false };
-  if (minAscii >= 64 && maxAscii > 75) return { offset: 64, ambiguous: false };
+  // ASCII 64..80 overlaps valid high-Q Phred+33 (Q31..Q47, e.g. HiFi/NovaSeq) and low-Q Phred+64 (Q0..Q16).
+  // Require ASCII > 80 (Q48+ in Phred+33) alongside minAscii >= 64 before locking Phred+64 confidently.
+  if (minAscii >= 64 && maxAscii > 80) return { offset: 64, ambiguous: false };
   return { offset: 33, ambiguous: true };
 }
 
@@ -146,8 +149,10 @@ export async function analyzeFastq(source, options = {}) {
   let phredAmbiguous = false;
   let sampleMinAscii = 255;
   let sampleMaxAscii = 0;
+  let sampleBytes = 0;
   let bufferedReads = resolvedOffset === null ? [] : null;
   const sampleLimit = Math.max(1, Math.min(opts.phredSampleReads ?? 1000, opts.maxReads));
+  const sampleByteLimit = Math.max(4096, opts.phredSampleMaxBytes ?? 4 * 1024 * 1024);
 
   function processRead(seq, qual) {
     const len = seq.length;
@@ -305,7 +310,8 @@ export async function analyzeFastq(source, options = {}) {
         if (code > sampleMaxAscii) sampleMaxAscii = code;
       }
       bufferedReads.push({ seq, qual });
-      if (sampleMinAscii < 59 || bufferedReads.length >= sampleLimit) {
+      sampleBytes += seq.length + qual.length;
+      if (sampleMinAscii < 59 || bufferedReads.length >= sampleLimit || sampleBytes >= sampleByteLimit) {
         flushSampleBuffer();
       }
     } else {

@@ -13,7 +13,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { serializeGenBank } from "@neurodesk/genomics-core/genbank";
 import { canvasToPngBlob, clearCanvas, drawPlasmidMap, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
-import { buildProvenanceReport, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
@@ -98,6 +98,9 @@ function normalizeParams(raw = {}) {
 
 function renderReportHtml(result) {
   const { record, gcPercent, orfs, restrictionSites, enzymeDigests = [] } = result;
+  const skippedNotice = record.skippedFeatures > 0
+    ? `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(String(record.skippedFeatures))} feature(s) with unsupported GenBank location syntax were skipped and omitted from export.</p>`
+    : "";
   const cards = renderStatCards([
     { label: "Construct", value: record.name },
     { label: "Length", value: `${record.length.toLocaleString()} bp` },
@@ -138,7 +141,7 @@ function renderReportHtml(result) {
     shownOrfs.map((o) => [o.frame > 0 ? `+${o.frame}` : String(o.frame), o.start, o.end, o.lengthAa, o.startCodon]),
     { numericColumns: new Set([1, 2, 3]) },
   );
-  return `${cards}<h3>Annotated features (${shownFeatures.length} of ${record.features.length})</h3>${featTable}<h3>Restriction sites (${shownSites.length} of ${restrictionSites.length})</h3>${siteTable}${digestSection}<h3>Detected ORFs (${shownOrfs.length} of ${orfs.length})</h3>${orfTable}<p class="nd-hint">For research use only; verify constructs experimentally.</p>`;
+  return `${skippedNotice}${cards}<h3>Annotated features (${shownFeatures.length} of ${record.features.length})</h3>${featTable}<h3>Restriction sites (${shownSites.length} of ${restrictionSites.length})</h3>${siteTable}${digestSection}<h3>Detected ORFs (${shownOrfs.length} of ${orfs.length})</h3>${orfTable}<p class="nd-hint">For research use only; verify constructs experimentally.</p>`;
 }
 
 function renderActiveView() {
@@ -195,7 +198,7 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
 });
 
 function setFile(file, { announce = true } = {}) {
-  runner.abortActive();
+  runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
   results.render();
@@ -211,18 +214,14 @@ function setFile(file, { announce = true } = {}) {
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a GenBank or FASTA file first.");
   const runFile = currentFile;
-  const params = normalizeParams(overrideParams);
+  const run = runner.beginRun(externalSignal);
   $("runButton").disabled = true;
   progress.begin(`Mapping ${runFile.name}…`);
 
-  let runHandle = null;
   try {
-    runHandle = await runner.startWorkerRun(
-      { id: runner.activeRunId + 1, file: runFile, options: params },
-      { signal: externalSignal },
-    );
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
-    const { result } = runHandle;
+    const params = normalizeParams(overrideParams);
+    const result = await run.executeWorker({ file: runFile, options: params });
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const stem = result.record.name || "plasmid";
     const orfFeatures = result.orfs.map((o, idx) => ({
       type: "CDS",
@@ -259,6 +258,7 @@ async function runAnalysis(externalSignal, overrideParams) {
         topology: result.record.topology,
         gcPercent: result.gcPercent,
         featureCount: result.record.features.length,
+        skippedFeatures: result.record.skippedFeatures ?? 0,
         orfCount: result.orfs.length,
         restrictionSiteCount: result.restrictionSites.length,
         enzymeDigestCount: result.enzymeDigests?.length ?? 0,
@@ -271,7 +271,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive(activeView);
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_map.png`, { type: "image/png" });
 
     currentRun = {
@@ -286,7 +286,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Map ready · ${result.record.name} (${result.record.length.toLocaleString()} bp) · ${result.restrictionSites.length} cut sites`;
+    const skippedTag = result.record.skippedFeatures > 0 ? ` · ${result.record.skippedFeatures} unsupported feature(s) skipped` : "";
+    const doneMsg = `Map ready · ${result.record.name} (${result.record.length.toLocaleString()} bp) · ${result.restrictionSites.length} cut sites${skippedTag}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -301,8 +302,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    const owned = !runHandle || runHandle.isCurrent();
-    if (owned) {
+    if (run.isOwner()) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
@@ -313,7 +313,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     }
     throw error;
   } finally {
-    if (!runHandle || runHandle.isCurrent()) {
+    run.dispose();
+    if (run.isOwner()) {
       $("runButton").disabled = !currentFile;
     }
   }
@@ -321,7 +322,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  runner.abortActive();
+  runner.cancelActive();
 };
 
 $("datasetInput").addEventListener("change", (event) => {

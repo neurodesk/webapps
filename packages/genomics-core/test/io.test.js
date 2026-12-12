@@ -78,7 +78,22 @@ test('streaming gzip/BGZF rejects stripped trailers, bad CRC32, invalid BSIZE, o
   assert.throws(() => inflateBgzfBytes(overBlock), GenomicsFormatError);
   await assert.rejects(() => readBoundedText(overBlock), GenomicsFormatError);
 
-  // 5. Highly compressible payload (zip bomb) stops promptly at budget
+  // 5. Enlarged BGZF BSIZE swallowing a second block (trailing bytes after deflate end) must reject
+  const twoBlocks = encodeBgzf('abcabc', 3);
+  const enlarged = twoBlocks.slice();
+  const bigBsize = twoBlocks.byteLength - 1;
+  enlarged[16] = bigBsize & 0xff;
+  enlarged[17] = (bigBsize >>> 8) & 0xff;
+  assert.throws(() => inflateBgzfBytes(enlarged), GenomicsFormatError);
+  await assert.rejects(() => readBoundedText(enlarged), GenomicsFormatError);
+
+  // 6. Unterminated FNAME exceeding 64 KiB header bound must reject
+  const hugeName = new Uint8Array(70000);
+  hugeName.set([0x1f, 0x8b, 8, 0x08, 0, 0, 0, 0, 0, 255], 0);
+  hugeName.fill(65, 10);
+  await assert.rejects(() => readBoundedText(hugeName), GenomicsFormatError);
+
+  // 7. Highly compressible payload (zip bomb) stops promptly at budget
   const zeros = new Uint8Array(4 * 1024 * 1024);
   const bomb = gzipSync(zeros, { mtime: 0 });
   await assert.rejects(

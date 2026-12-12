@@ -58,7 +58,7 @@ export function parseInfoField(infoStr) {
   return out;
 }
 
-function extractFormatDepth(formatStr, sampleCols) {
+export function extractFormatDepth(formatStr, sampleCols) {
   if (!formatStr || !sampleCols.length) return null;
   const keys = formatStr.split(':');
   const dpIdx = keys.indexOf('DP');
@@ -259,6 +259,11 @@ export async function analyzeVcf(source, options = {}) {
     if (samples.length > 0 && cols.length !== 9 + samples.length) {
       throw new GenomicsFormatError(
         `VCF sample column mismatch: header declares ${samples.length} sample(s) (expected ${9 + samples.length} columns), found ${cols.length}`,
+      );
+    }
+    if (samples.length === 0 && cols.length !== 8) {
+      throw new GenomicsFormatError(
+        `VCF column mismatch: 8-column header declares no samples, but record has ${cols.length} columns`,
       );
     }
 

@@ -192,7 +192,7 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
 });
 
 function setFile(file, { announce = true } = {}) {
-  runner.abortActive();
+  runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
   results.render();
@@ -209,18 +209,14 @@ function setFile(file, { announce = true } = {}) {
 async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a CSV or TSV table first.");
   const runFile = currentFile;
-  const params = normalizeParams(overrideParams);
+  const run = runner.beginRun(externalSignal);
   $("runButton").disabled = true;
   progress.begin(`Plotting ${runFile.name}…`);
 
-  let runHandle = null;
   try {
-    runHandle = await runner.startWorkerRun(
-      { id: runner.activeRunId + 1, file: runFile, options: params },
-      { signal: externalSignal },
-    );
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
-    const { result } = runHandle;
+    const params = normalizeParams(overrideParams);
+    const result = await run.executeWorker({ file: runFile, options: params });
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const stem = runFile.name.replace(/\.(?:tsv|csv|txt)(?:\.gz)?$/i, "") || "de";
     const sigRows = result.points.filter((p) => p.direction !== "ns").sort((a, b) => a.pvalue - b.pvalue);
     const hitsCsv = serializeDelimited(
@@ -257,7 +253,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive("volcano");
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_volcano.png`, { type: "image/png" });
 
     currentRun = {
@@ -286,8 +282,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    const owned = !runHandle || runHandle.isCurrent();
-    if (owned) {
+    if (run.isOwner()) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
@@ -298,7 +293,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     }
     throw error;
   } finally {
-    if (!runHandle || runHandle.isCurrent()) {
+    run.dispose();
+    if (run.isOwner()) {
       $("runButton").disabled = !currentFile;
     }
   }
@@ -306,7 +302,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  runner.abortActive();
+  runner.cancelActive();
 };
 
 $("showLabels").addEventListener("change", () => renderActiveView());

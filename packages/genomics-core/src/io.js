@@ -5,6 +5,7 @@ export const DEFAULT_CHUNK_BYTES = 256 * 1024;
 export const DEFAULT_MAX_LINE_BYTES = 16 * 1024 * 1024;
 
 const BGZF_MAX_BLOCK_BYTES = 65536;
+const MAX_GZIP_HEADER_BYTES = 65536;
 const MAX_DEFLATE_SLICE_BYTES = 8192;
 
 const CRC32_TABLE = new Uint32Array(256);
@@ -157,13 +158,17 @@ function parseGzipHeader(bytes, isFinal) {
 
   if (flg & 0x08) {
     let nul = -1;
-    for (let i = pos; i < bytes.byteLength; i++) {
+    const scanEnd = Math.min(bytes.byteLength, MAX_GZIP_HEADER_BYTES);
+    for (let i = pos; i < scanEnd; i++) {
       if (bytes[i] === 0) {
         nul = i;
         break;
       }
     }
     if (nul === -1) {
+      if (bytes.byteLength >= MAX_GZIP_HEADER_BYTES) {
+        throw new GenomicsFormatError(`Gzip header FNAME exceeds ${MAX_GZIP_HEADER_BYTES} byte limit`, 'INVALID_GZIP');
+      }
       if (isFinal) throw new GenomicsFormatError('Unterminated gzip FNAME field', 'TRUNCATED_GZIP');
       return null;
     }
@@ -172,13 +177,17 @@ function parseGzipHeader(bytes, isFinal) {
 
   if (flg & 0x10) {
     let nul = -1;
-    for (let i = pos; i < bytes.byteLength; i++) {
+    const scanEnd = Math.min(bytes.byteLength, MAX_GZIP_HEADER_BYTES);
+    for (let i = pos; i < scanEnd; i++) {
       if (bytes[i] === 0) {
         nul = i;
         break;
       }
     }
     if (nul === -1) {
+      if (bytes.byteLength >= MAX_GZIP_HEADER_BYTES) {
+        throw new GenomicsFormatError(`Gzip header FCOMMENT exceeds ${MAX_GZIP_HEADER_BYTES} byte limit`, 'INVALID_GZIP');
+      }
       if (isFinal) throw new GenomicsFormatError('Unterminated gzip FCOMMENT field', 'TRUNCATED_GZIP');
       return null;
     }
@@ -240,19 +249,35 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget) {
     crc = crc32Update(crc, chunk);
     pieces.push(chunk.slice());
   });
+  let finishedAtEnd = -1;
   try {
     for (let off = 0; off < deflated.byteLength; off += MAX_DEFLATE_SLICE_BYTES) {
       const end = Math.min(deflated.byteLength, off + MAX_DEFLATE_SLICE_BYTES);
       inf.push(deflated.subarray(off, end), end === deflated.byteLength);
+      if (inf.s?.f && !inf.s?.l) {
+        finishedAtEnd = end;
+        break;
+      }
     }
-    if (deflated.byteLength === 0) inf.push(new Uint8Array(0), true);
+    if (deflated.byteLength === 0) {
+      inf.push(new Uint8Array(0), true);
+      finishedAtEnd = 0;
+    }
   } catch (error) {
     if (limitErr) throw limitErr;
     if (error instanceof GenomicsLimitError || error instanceof GenomicsFormatError) throw error;
     throw new GenomicsFormatError(`Invalid BGZF deflate block: ${error.message}`, 'INVALID_BGZF');
   }
-  if (!inf.s?.f) {
+  if (!inf.s?.f || finishedAtEnd === -1) {
     throw new GenomicsFormatError('Truncated BGZF deflate block', 'TRUNCATED_BGZF');
+  }
+  const consumedInFinal = Math.ceil((inf.s.p || 0) / 8);
+  const trailingInFinal = (inf.p?.byteLength ?? 0) - consumedInFinal;
+  if (finishedAtEnd < deflated.byteLength || trailingInFinal > 0) {
+    throw new GenomicsFormatError(
+      'BGZF block contains trailing bytes after deflate end before trailer',
+      'INVALID_BGZF',
+    );
   }
   if (produced !== expectedIsize) {
     throw new GenomicsFormatError(

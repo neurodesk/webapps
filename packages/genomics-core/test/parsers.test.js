@@ -60,6 +60,12 @@ test('analyzeFastq Phred offset detection samples across reads regardless of rea
   assert.equal(b.phredOffset, 33);
   assert.equal(a.meanQuality, b.meanQuality);
   assert.equal(a.q30Rate, b.q30Rate);
+
+  // Regression: 1,000 high-Q 'LLLL' reads (ASCII 76 = Phred+33 Q43) remain Phred+33 with ambiguity warning
+  const hifi = '@r\nACGT\n+\nLLLL\n'.repeat(1000);
+  const hifiRes = await analyzeFastq(hifi);
+  assert.equal(hifiRes.phredOffset, 33);
+  assert.equal(hifiRes.phredAmbiguous, true);
 });
 
 test('analyzeVcf parses BGZF VCF, computes Ts/Tv=2.0, filters PASS strictly, and exports all >5000 matches', async () => {
@@ -246,9 +252,11 @@ test('parseSequenceRecord, findOrfs, findRestrictionSites, and serializeGenBank 
   // Remote accessions rejected safely
   assert.equal(parseLocation('AF123456:1..100'), null);
 
-  // Non-palindromic BsaI detected on reverse strand (GAGACC) and linear does not wrap
-  const bsaiRev = findRestrictionSites('AAAAAGAGACCAAAAA', { circular: false });
-  assert.equal(bsaiRev.some((h) => h.enzyme === 'BsaI' && h.strand === '-'), true);
+  // Non-palindromic BsaI detected on reverse strand (GAGACC cuts 5 bp upstream on top strand) and linear does not wrap
+  const bsaiRev = findRestrictionSites('AAAAAAGAGACCAAAAA', { circular: false });
+  const bsaiHit = bsaiRev.find((h) => h.enzyme === 'BsaI' && h.strand === '-');
+  assert.ok(bsaiHit);
+  assert.equal(bsaiHit.cutPos, 2);
 });
 
 test('analyzeVolcanoTable enables MA by default, supports fcThreshold=0, and rejects unrecognized headers', async () => {
@@ -301,13 +309,27 @@ test('analyzeGwasTable and analyzeGwasStream compute exact lambdaGc, handle p=0/
   assert.equal(Number.isFinite(tiny.lambdaGc), true);
   assert.ok(tiny.lambdaGc > 100);
 
-  // Regression: underflowed p=0 / 1e-400 retained, BOLT/REGENIE headers recognized, BP=0 skipped (no NaN)
+  // Regression: underflowed p=0 / 1e-400 MUST count as genome-wide significant and keep raw p=0 in topHits
   const underflow = await analyzeGwasStream('SNP\tCHR\tGENPOS\tP_BOLT_LMM\nrsLead\t1\t1000\t1e-400\nrs2\t1\t2000\t0.2\nrsBad\t2\t0\t0.5\n');
   assert.equal(underflow.validRows, 2);
   assert.equal(underflow.skippedRows, 1);
   assert.equal(underflow.underflowCount, 1);
+  assert.equal(underflow.genomeWideCount, 1);
+  assert.equal(underflow.suggestiveCount, 1);
   assert.equal(underflow.topHits[0].snp, 'rsLead');
+  assert.equal(underflow.topHits[0].p, 0);
+  assert.ok(underflow.topHits[0].negLog10P > -Math.log10(5e-8));
   assert.equal(Number.isFinite(underflow.xCoords[0]), true);
+
+  // Regression: subnormal p = 5e-324 yields finite lambdaGc
+  const subnormal = await analyzeGwasStream('SNP\tCHR\tBP\tP\nrsSub\t1\t100\t5e-324\n');
+  assert.equal(Number.isFinite(subnormal.lambdaGc), true);
+  assert.equal(subnormal.genomeWideCount, 1);
+
+  // Regression: LOG10P = 400 (which underflows 10**-400 to 0) counts as genome-wide significant with negLog10P=400
+  const regenieBig = await analyzeGwasStream('ID\tCHROM\tGENPOS\tLOG10P\nrsHuge\t1\t500\t400\nrsBg\t1\t900\t1\n');
+  assert.equal(regenieBig.genomeWideCount, 1);
+  assert.equal(regenieBig.topHits[0].negLog10P, 400);
 
   const regenie = await analyzeGwasStream('ID\tCHROM\tGENPOS\tLOG10P\nrsR\t1\t500\t12.5\n');
   assert.equal(regenie.genomeWideCount, 1);

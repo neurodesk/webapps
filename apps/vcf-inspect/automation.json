@@ -23,7 +23,7 @@
         "passOnly": {
           "type": "boolean",
           "default": true,
-          "description": "Keep only PASS (or unset '.') filter records."
+          "description": "Keep only PASS filter records."
         },
         "minQual": {
           "type": "number",
@@ -37,7 +37,7 @@
           "minimum": 0,
           "maximum": 100000,
           "default": 0,
-          "description": "Minimum INFO/DP read depth threshold (0 disables)."
+          "description": "Minimum INFO/DP or FORMAT/DP read depth threshold (0 disables)."
         },
         "chrom": {
           "type": "string",

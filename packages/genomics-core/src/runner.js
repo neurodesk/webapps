@@ -1,10 +1,15 @@
 /**
  * Shared run-ownership and worker lifecycle controller for genomics webapps.
  * Guarantees that:
- * 1. Selecting a new file or starting a new run aborts any active worker immediately.
- * 2. Every asynchronous boundary (worker completion, PNG export, error/finally) verifies
- *    monotonic run ownership so stale runs can never mislabel outputs or clobber newer UI state.
- * 3. Committed files (including examples) emit `nd-files` on the classified input so shell Undo works.
+ * 1. `beginRun(externalSignal)` allocates a monotonic ownership generation synchronously
+ *    BEFORE any await, superseding any earlier in-flight run.
+ * 2. `cancelActive()` aborts the current run WITHOUT advancing the generation so the
+ *    cancelled run keeps ownership (`isOwner() === true`) to reset progress & re-enable UI.
+ * 3. `supersedeActive()` advances the generation AND aborts the old run so the old run's
+ *    `catch`/`finally` (`isOwner() === false`) NEVER clobbers a newer run or newly loaded file.
+ * 4. External `AbortSignal` stays wired for the entire run lifetime (including PNG export)
+ *    until `run.dispose()` is called in `finally`.
+ * 5. Committed files (including examples) emit `nd-files` on the classified input for Undo.
  */
 export function createGenomicsRunController({ createWorker, fileInput, onStatus, onLog } = {}) {
   let activeRunId = 0;
@@ -18,14 +23,20 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     }
   }
 
-  function abortActive() {
-    activeRunId += 1;
+  /** Cancel the active run without transferring ownership (used by the footer × button). */
+  function cancelActive() {
     terminateWorker();
     if (activeAbort) {
       const controller = activeAbort;
       activeAbort = null;
       controller.abort();
     }
+  }
+
+  /** Supersede any active run by advancing the generation (used when inputs change or a new run starts). */
+  function supersedeActive() {
+    activeRunId += 1;
+    cancelActive();
   }
 
   function announceFiles(files) {
@@ -36,82 +47,94 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     }));
   }
 
-  function isCurrent(runId, signal) {
-    return runId === activeRunId && !signal?.aborted;
-  }
-
   /**
-   * Execute one worker task with full run-ownership tracking and cancellation.
-   * Returns `{ runId, signal, isCurrent, result }` once the worker posts `{ type: 'done', result }`.
+   * Synchronously allocate a run ownership token and link any external AbortSignal
+   * across the entire async lifecycle (worker + artifact/PNG generation).
    */
-  function startWorkerRun(payload, { signal: externalSignal, onProgress } = {}) {
-    abortActive();
+  function beginRun(externalSignal) {
+    supersedeActive();
     const runId = activeRunId;
     const localAbort = new AbortController();
     activeAbort = localAbort;
     const signal = localAbort.signal;
 
     const onExternalAbort = () => {
-      if (activeRunId === runId) abortActive();
+      if (activeRunId === runId) cancelActive();
     };
     if (externalSignal) {
       if (externalSignal.aborted) {
-        abortActive();
-        return Promise.reject(externalSignal.reason ?? new DOMException('Cancelled', 'AbortError'));
+        cancelActive();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
       }
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
-    return new Promise((resolve, reject) => {
-      const worker = createWorker();
-      activeWorker = worker;
+    const isOwner = () => runId === activeRunId;
+    const isActive = () => runId === activeRunId && !signal.aborted;
 
-      const cleanup = () => {
-        if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
-        signal.removeEventListener('abort', handleAbort);
-        if (activeWorker === worker) activeWorker = null;
-        worker.terminate();
-      };
+    function executeWorker(payload, { onProgress } = {}) {
+      if (!isActive()) {
+        return Promise.reject(new DOMException('Cancelled', 'AbortError'));
+      }
+      return new Promise((resolve, reject) => {
+        const worker = createWorker();
+        activeWorker = worker;
 
-      const handleAbort = () => {
-        cleanup();
-        reject(new DOMException('Cancelled', 'AbortError'));
-      };
-      signal.addEventListener('abort', handleAbort, { once: true });
+        const cleanupWorker = () => {
+          signal.removeEventListener('abort', handleAbort);
+          if (activeWorker === worker) activeWorker = null;
+          worker.terminate();
+        };
 
-      worker.onmessage = (event) => {
-        const msg = event.data;
-        if (!isCurrent(runId, signal)) {
-          cleanup();
-          return;
-        }
-        if (msg.type === 'progress') {
-          onProgress?.(msg);
-          return;
-        }
-        if (msg.type === 'done') {
-          cleanup();
-          resolve({
-            runId,
-            signal,
-            isCurrent: () => isCurrent(runId, signal),
-            result: msg.result,
-          });
-          return;
-        }
-        if (msg.type === 'error') {
-          cleanup();
-          reject(new Error(msg.message || 'Worker error'));
-        }
-      };
+        const handleAbort = () => {
+          cleanupWorker();
+          reject(new DOMException('Cancelled', 'AbortError'));
+        };
+        signal.addEventListener('abort', handleAbort, { once: true });
 
-      worker.onerror = (event) => {
-        cleanup();
-        reject(new Error(event.message || 'Worker crashed'));
-      };
+        worker.onmessage = (event) => {
+          const msg = event.data;
+          if (!isActive()) {
+            cleanupWorker();
+            return;
+          }
+          if (msg.type === 'progress') {
+            onProgress?.(msg);
+            return;
+          }
+          if (msg.type === 'done') {
+            cleanupWorker();
+            resolve(msg.result);
+            return;
+          }
+          if (msg.type === 'error') {
+            cleanupWorker();
+            reject(new Error(msg.message || 'Worker error'));
+          }
+        };
 
-      worker.postMessage(payload);
-    });
+        worker.onerror = (event) => {
+          cleanupWorker();
+          reject(new Error(event.message || 'Worker crashed'));
+        };
+
+        worker.postMessage({ ...payload, id: runId });
+      });
+    }
+
+    function dispose() {
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+      if (activeAbort === localAbort) activeAbort = null;
+    }
+
+    return {
+      runId,
+      signal,
+      isOwner,
+      isActive,
+      executeWorker,
+      dispose,
+    };
   }
 
   function setStatus(progress, text) {
@@ -126,10 +149,11 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     get activeRunId() {
       return activeRunId;
     },
-    abortActive,
+    cancelActive,
+    supersedeActive,
+    abortActive: supersedeActive,
     announceFiles,
-    isCurrent,
-    startWorkerRun,
+    beginRun,
     setStatus,
     log: (msg, level) => onLog?.(msg, level),
   };

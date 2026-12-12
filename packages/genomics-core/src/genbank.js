@@ -24,7 +24,7 @@ export const RESTRICTION_ENZYMES = [
   { name: 'SpeI', motif: 'ACTAGT', cutOffset: 1, overhang: '5-prime' },
   { name: 'NheI', motif: 'GCTAGC', cutOffset: 1, overhang: '5-prime' },
   { name: 'AgeI', motif: 'ACCGGT', cutOffset: 1, overhang: '5-prime' },
-  { name: 'BsaI', motif: 'GGTCTC', cutOffset: 7, overhang: '5-prime' },
+  { name: 'BsaI', motif: 'GGTCTC', cutOffset: 7, revCutOffset: -5, overhang: '5-prime' },
 ];
 
 const CODON_TABLE_1 = {
@@ -427,7 +427,7 @@ export function findRestrictionSites(
         if (idx === -1 || idx >= maxStart) break;
         const rawCut = strand === '+'
           ? idx + enzyme.cutOffset
-          : idx + pattern.length - enzyme.cutOffset;
+          : (enzyme.revCutOffset !== undefined ? idx + enzyme.revCutOffset : idx + pattern.length - enzyme.cutOffset);
         let cutPos;
         if (circular) {
           cutPos = (((rawCut % n) + n) % n) + 1;

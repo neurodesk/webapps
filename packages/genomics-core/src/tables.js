@@ -105,7 +105,7 @@ function findColumn(headers, patterns, fallback = -1) {
 const LOG_MEAN_HEADER_RE = /^(aveexpr|logcpm|log2mean|log10mean|log_expr|a_mean)$/i;
 
 export function guessVolcanoColumns(headers) {
-  const log2fc = findColumn(headers, [/^(log2foldchange|log2fc|logfc|lfc|beta|effect|fold_change|log2_fc)$/], -1);
+  const log2fc = findColumn(headers, [/^(log2foldchange|log2fc|logfc|lfc|beta|effect|log2_fc)$/], -1);
   const padj = findColumn(headers, [/^(padj|fdr|adj\.?p\.?val|qvalue|q_val|p_adj|bh|bonferroni)$/], -1);
   const rawP = findColumn(headers, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
   const pvalue = padj !== -1 ? padj : rawP;
@@ -304,9 +304,10 @@ function normInv(p) {
   return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
 }
 
-/** Convert a two-sided p-value to chi-square(1) using the lower tail to prevent 1 - p/2 underflow. */
+/** Convert a two-sided p-value to chi-square(1) using the lower tail without float64 underflow. */
 export function pValueToChi2(p) {
-  const safeP = Math.max(Number.MIN_VALUE, Math.min(1, p));
+  // Clamp at 1e-300 before dividing by 2 so subnormal inputs (e.g. 5e-324) never underflow to 0 -> Infinity.
+  const safeP = Math.max(1e-300, Math.min(1, p));
   if (safeP >= 1) return 0;
   const z = normInv(safeP / 2);
   return z * z;
@@ -357,9 +358,13 @@ function finalizeGwas(state) {
     throw new GenomicsFormatError('No valid GWAS rows (chromosome, positive integer position, p-value) found');
   }
 
-  const zeroPFloor = Number.isFinite(minNonZeroP)
-    ? Math.max(Number.MIN_VALUE, minNonZeroP / 10)
-    : 1e-300;
+  // Display floor for plotting raw p === 0 rows when no explicit LOG10P was supplied.
+  // Always at least one decade more significant than both minNonZeroP and genomeWideP so
+  // underflowed hits never plot below the genome-wide significance line.
+  const zeroPFloor = Math.max(
+    1e-300,
+    Math.min(Number.isFinite(minNonZeroP) ? minNonZeroP : genomeWideP, genomeWideP) / 10,
+  );
   const zeroNegLog10 = -Math.log10(zeroPFloor);
 
   const chromNames = [...chromMax.keys()].sort((a, b) => {
@@ -418,15 +423,16 @@ function finalizeGwas(state) {
     if (!Number.isFinite(x)) {
       throw new GenomicsFormatError(`Non-finite cumulative GWAS coordinate at row ${i + 1}`);
     }
-    const p = rawPValues[i] === 0 ? zeroPFloor : rawPValues[i];
+    const rawP = rawPValues[i];
     const y = Number.isFinite(rawNegLog10P[i]) ? rawNegLog10P[i] : zeroNegLog10;
     xCoords[i] = x;
     yCoords[i] = y;
     chrIndices[i] = rawIdToSortedIdx[rawCid];
-    pValues[i] = p;
+    // Preserve raw statistical p-values for significance counts, λGC, and QQ ordering.
+    pValues[i] = rawP;
     if (y > maxNegLog10P) maxNegLog10P = y;
-    if (p <= genomeWideP) genomeWideCount += 1;
-    if (p <= suggestiveP) suggestiveCount += 1;
+    if (rawP <= genomeWideP) genomeWideCount += 1;
+    if (rawP <= suggestiveP) suggestiveCount += 1;
   }
 
   const topHits = topHitsRaw
@@ -434,12 +440,12 @@ function finalizeGwas(state) {
       snp: hit.snp,
       chrom: hit.chrom,
       pos: hit.pos,
-      p: hit.p === 0 ? zeroPFloor : hit.p,
-      rawP: hit.p,
+      p: hit.p,
+      plotP: hit.p === 0 ? zeroPFloor : hit.p,
       negLog10P: Number.isFinite(hit.negLog10P) ? hit.negLog10P : zeroNegLog10,
       x: chromOffsets.get(hit.chrom) + hit.pos,
     }))
-    .sort((a, b) => b.negLog10P - a.negLog10P || a.p - b.p)
+    .sort((a, b) => a.p - b.p || b.negLog10P - a.negLog10P)
     .slice(0, maxTopHits);
 
   // Genomic inflation factor lambda_GC = median(chi2_obs) / 0.454936423119572
@@ -456,9 +462,10 @@ function finalizeGwas(state) {
   for (let i = 0; i < n; i++) {
     if (i < 500 || i % step === 0 || i === n - 1) {
       const expectedP = (i + 0.5) / n;
+      const obsP = sortedP[i];
       qqPoints.push({
         expected: -Math.log10(expectedP),
-        observed: -Math.log10(Math.max(sortedP[i], Number.MIN_VALUE)),
+        observed: obsP === 0 ? zeroNegLog10 : -Math.log10(Math.max(obsP, 1e-300)),
       });
     }
   }

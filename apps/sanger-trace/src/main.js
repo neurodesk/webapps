@@ -212,9 +212,9 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   renderActiveView();
 });
 
-function setFiles(files, { announce = true } = {}) {
+function setFiles(files, { announce = true, requireTrace = false } = {}) {
   if (!files || !files.length) {
-    runner.abortActive();
+    runner.supersedeActive();
     ab1File = null;
     refFile = null;
     currentRun = null;
@@ -231,13 +231,16 @@ function setFiles(files, { announce = true } = {}) {
     return;
   }
   const { trace, ref } = splitBundle(files);
-  // If only a reference file was dropped while a valid trace is already loaded, keep the trace and attach the reference.
-  const nextTrace = trace ?? ab1File;
-  const nextRef = trace ? ref : (ref ?? refFile);
+  if (requireTrace && !trace) {
+    throw new Error("Missing .ab1 chromatogram in dataset input.");
+  }
+  // Interactively, dropping only a reference file while a valid trace is loaded attaches the reference.
+  const nextTrace = requireTrace ? trace : (trace ?? ab1File);
+  const nextRef = requireTrace ? ref : (trace ? ref : (ref ?? refFile));
   if (!nextTrace) {
     throw new Error("Load an .ab1 chromatogram file (optionally alongside a FASTA or GenBank reference).");
   }
-  runner.abortActive();
+  runner.supersedeActive();
   ab1File = nextTrace;
   refFile = nextRef;
   currentRun = null;
@@ -258,18 +261,14 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!ab1File) throw new Error("Load an .ab1 chromatogram first.");
   const runAb1 = ab1File;
   const runRef = refFile;
-  const params = normalizeParams(overrideParams);
+  const run = runner.beginRun(externalSignal);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runAb1.name}…`);
 
-  let runHandle = null;
   try {
-    runHandle = await runner.startWorkerRun(
-      { id: runner.activeRunId + 1, ab1File: runAb1, refFile: runRef, options: params },
-      { signal: externalSignal },
-    );
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
-    const { result } = runHandle;
+    const params = normalizeParams(overrideParams);
+    const result = await run.executeWorker({ ab1File: runAb1, refFile: runRef, options: params });
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const stem = runAb1.name.replace(/\.ab1$/i, "") || "trace";
     const fastaHeader = result.trim.trimmedLength > 0
       ? `>${result.ab1.sampleName || stem} trimmed=${result.trim.start + 1}..${result.trim.end} meanQ=${result.trim.meanQuality.toFixed(1)}`
@@ -313,7 +312,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive("trace");
     renderActiveView();
     const plotBlob = await canvasToPngBlob($("canvas"));
-    if (!runHandle.isCurrent()) throw new DOMException("Cancelled", "AbortError");
+    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
     const plotFile = new File([plotBlob], `${stem}_trace.png`, { type: "image/png" });
 
     currentRun = {
@@ -343,8 +342,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       provenance,
     };
   } catch (error) {
-    const owned = !runHandle || runHandle.isCurrent();
-    if (owned) {
+    if (run.isOwner()) {
       currentRun = null;
       results.render();
       $("outputSection").open = false;
@@ -355,7 +353,8 @@ async function runAnalysis(externalSignal, overrideParams) {
     }
     throw error;
   } finally {
-    if (!runHandle || runHandle.isCurrent()) {
+    run.dispose();
+    if (run.isOwner()) {
       $("runButton").disabled = !ab1File;
     }
   }
@@ -363,7 +362,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
-  runner.abortActive();
+  runner.cancelActive();
 };
 
 $("windowStart").addEventListener("input", () => renderActiveView());
@@ -414,7 +413,7 @@ registerAppAutomation({
     analyze: async ({ inputs, parameters, signal }) => {
       const files = inputs.dataset ?? [];
       if (!files.length) throw new Error("Missing dataset input");
-      setFiles(files);
+      setFiles(files, { requireTrace: true });
       const params = normalizeParams(parameters);
       $("trimCutoff").value = String(params.trimCutoff);
       $("secondaryRatio").value = String(params.secondaryRatio);
