@@ -24,8 +24,13 @@ test("pinned synthetic expression matrix clusters samples, shows PCA, and downlo
   expect(csv).toContain("TREAT_1,Treated");
 });
 
-test("dropping a .tsv count matrix on the page routes to the primary dataset input", async ({ page }) => {
+test("dropping a .tsv count matrix on the page routes to the primary dataset input and Undo restores paired example files", async ({ page }) => {
+  const example = examples[0];
   await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-counts.tsv", { timeout: 60000 });
+  await expect(page.locator("#metaInfo")).toContainText("synthetic-samples.tsv");
+
   const matrix = "gene\tS1\tS2\tS3\nG1\t10\t200\t300\nG2\t300\t15\t25\n";
   await page.evaluate((text) => {
     const dt = new DataTransfer();
@@ -33,5 +38,10 @@ test("dropping a .tsv count matrix on the page routes to the primary dataset inp
     window.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
   }, matrix);
   await expect(page.locator("#fileInfo")).toContainText("counts.tsv");
+  await expect(page.locator("#metaInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-counts.tsv");
+  await expect(page.locator("#metaInfo")).toContainText("synthetic-samples.tsv");
 });

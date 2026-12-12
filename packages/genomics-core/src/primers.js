@@ -418,6 +418,12 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
       ...rSites.filter((s) => s.strand === '-').map((s) => ({ ...s, primer: 'R' })),
     ];
 
+    const compareCandidates = (a, b) => (
+      a.mismatches - b.mismatches
+      || a.length - b.length
+      || a.start - b.start
+    );
+
     for (const p of allPlus) {
       for (const m of allMinus) {
         const mLen = m.primer === 'F' ? fwd.length : rev.length;
@@ -427,10 +433,6 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
         if (ampLen <= 0 || ampLen > maxAmpliconBp) continue;
         if (ampLen < Math.max(fwd.length, rev.length)) continue;
         totalCandidates += 1;
-        if (candidates.length >= cap) {
-          truncatedAmplicons = true;
-          continue;
-        }
         candidates.push({
           tpl,
           chrom: tpl.chrom,
@@ -440,11 +442,22 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
           pairType: `${p.primer}(+)-${m.primer}(-)`,
           mismatches: p.mismatches + m.mismatches,
         });
+        // Periodically compact to the top `cap` lowest-mismatch shortest candidates
+        // so repetitive templates stay bounded in memory without dropping perfect matches.
+        if (candidates.length >= cap * 2) {
+          candidates.sort(compareCandidates);
+          candidates.length = cap;
+          truncatedAmplicons = true;
+        }
       }
     }
   }
 
-  candidates.sort((a, b) => a.mismatches - b.mismatches || a.length - b.length);
+  candidates.sort((a, b) => a.mismatches - b.mismatches || a.length - b.length || a.start - b.start);
+  if (candidates.length > cap) {
+    candidates.length = cap;
+    truncatedAmplicons = true;
+  }
   const amplicons = candidates.map((c) => {
     const seq = c.tpl.sequence.toUpperCase();
     const tLen = seq.length;

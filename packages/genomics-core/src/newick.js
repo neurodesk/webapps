@@ -382,15 +382,16 @@ export function rerootOutgroup(parsed, tipName) {
 
 function formatBranchLength(length) {
   if (length === 0) return '0';
-  const rounded = Number(length.toPrecision(10));
-  return String(rounded);
+  return String(length);
 }
 
-/** Iterative lossless Newick serializer (preserves quoted labels, underscores, brackets, and tiny lengths). */
+/** Iterative lossless Newick serializer (preserves quoted labels, underscores, brackets, numeric internal names, and full-precision lengths). */
 export function serializeNewick(root) {
-  function fmtLabel(name) {
+  function fmtLabel(name, isInternal) {
     if (!name) return '';
-    if (/[\s(),:;'[\]]/.test(name)) return `'${name.replace(/'/g, "''")}'`;
+    if (/[\s(),:;'[\]]/.test(name) || (isInternal && /^\d+(?:\.\d+)?$/.test(name))) {
+      return `'${name.replace(/'/g, "''")}'`;
+    }
     return name;
   }
 
@@ -409,9 +410,10 @@ export function serializeNewick(root) {
       continue;
     }
     if (node.children.length > 0) out.push(')');
-    const label = node.children.length && node.support !== null && node.support !== undefined
+    const isInternal = node.children.length > 0;
+    const label = isInternal && node.support !== null && node.support !== undefined
       ? String(node.support)
-      : fmtLabel(node.name);
+      : fmtLabel(node.name, isInternal);
     if (label) out.push(label);
     if (node.length !== null && node.length !== undefined) {
       out.push(`:${formatBranchLength(node.length)}`);
@@ -502,7 +504,6 @@ export function layoutTree(root, { useBranchLengths = true } = {}) {
 }
 
 function splitMetaRow(line, sep) {
-  if (sep === '\t') return line.split('\t').map((s) => s.trim());
   const out = [];
   let cur = '';
   let inQuotes = false;

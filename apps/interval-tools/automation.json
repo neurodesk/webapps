@@ -21,8 +21,8 @@
         "mask": {
           "source": "files",
           "type": "file:bed",
-          "formats": ["bed", "gff", "gff3", "gtf", "gz"],
-          "description": "Optional Track B BED or GFF3/GTF file (required for intersect, subtract, and jaccard).",
+          "formats": ["bed", "gff", "gff3", "gtf", "genome", "fai", "sizes", "txt", "gz"],
+          "description": "Optional Track B BED/GFF3 file (required for intersect, subtract, and jaccard) or 2-column .genome/.sizes / 5-column .fai chromosome sizes file for full-chromosome complement.",
           "minimum": 0,
           "maximum": 1
         }
@@ -32,7 +32,7 @@
           "type": "string",
           "enum": ["intersect", "jaccard", "subtract", "merge", "complement"],
           "default": "intersect",
-          "description": "Interval algebra operation to run."
+          "description": "Interval algebra operation to run. Complement computes uncovered gaps using a .genome/.sizes/.fai file when supplied in mask, or falls back to observed contig spans (0 to max feature end)."
         },
         "mergeDistance": {
           "type": "integer",

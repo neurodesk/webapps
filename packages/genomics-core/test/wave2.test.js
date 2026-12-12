@@ -16,9 +16,9 @@ import {
   subtractIntervals,
   summarizeIntervalsByChrom,
 } from '../src/intervals.js';
-import { analyzeExpressionMap, hierarchicalCluster, symmetricEigen } from '../src/expression.js';
+import { analyzeExpressionMap, hierarchicalCluster, parseExpressionMatrix, parseSampleMetadata, symmetricEigen } from '../src/expression.js';
 import { analyzeTree, parseNewick, rerootMidpoint, rerootOutgroup, serializeNewick } from '../src/newick.js';
-import { analyzePrimers, calculatePrimerTm, reverseComplementDna, screenDimer, screenHairpin } from '../src/primers.js';
+import { analyzePrimers, calculatePrimerTm, reverseComplementDna, runInSilicoPcr, screenDimer, screenHairpin } from '../src/primers.js';
 import { analyzeMsaText } from '../src/msa.js';
 import { drawMsaAlignment } from '../src/plots-wave2.js';
 import {
@@ -373,4 +373,88 @@ test('Wave 2 review regressions: drawMsaAlignment handles short 5-col alignments
   const fx = generateSyntheticMsa();
   const fullMsa = analyzeMsaText(fx.alignment.text);
   drawMsaAlignment(mockCanvas, fullMsa, { windowStart: 59, windowWidth: 60 });
+});
+
+test('Wave 2 Round 2 regressions: exact large Jaccard, strict genome bounds + complement clamp, MessageChannel ladder transfer, lossless Newick, quoted/trailing TSV, and best-K PCR', async () => {
+  // 1. Exact Jaccard above 250k overlaps (never silently corrupted by export cap)
+  const nLarge = 260_000;
+  const bigA = [];
+  const bigB = [];
+  for (let i = 0; i < nLarge; i++) {
+    const base = i * 4;
+    bigA.push({ chrom: 'chr1', start: base, end: base + 2, name: '', strand: '.' });
+    bigB.push({ chrom: 'chr1', start: base + 1, end: base + 3, name: '', strand: '.' });
+  }
+  let jacCapped = null;
+  const jac = computeJaccard(bigA, bigB, { maxOutput: 5000, onTruncate: (cap) => { jacCapped = cap; } });
+  assert.equal(jac.intersectionBp, nLarge);
+  assert.equal(jac.unionBp, nLarge * 3);
+  assert.equal(jac.nIntersections, nLarge);
+  assert.ok(Math.abs(jac.jaccard - (1 / 3)) < 1e-12);
+  assert.equal(jac.intersections.length, 5000);
+  assert.equal(jacCapped, 5000);
+
+  // 2. Strict parseGenomeBounds rejects BED lines & complementIntervals clamps to supplied bounds
+  assert.deepEqual(parseGenomeBounds('chr1\t100\t200\tpeak1\n'), {});
+  assert.deepEqual(parseGenomeBounds('chr1\t500\nchr2\t300\n'), { chr1: 500, chr2: 300 });
+  assert.deepEqual(parseGenomeBounds('chr1\t500\t6\t60\t61\n'), { chr1: 500 });
+  const clamped = complementIntervals([{ chrom: 'chr1', start: 100, end: 200 }], { chromBounds: { chr1: 50 } });
+  assert.deepEqual(clamped.map((c) => [c.start, c.end]), [[0, 50]]);
+
+  // 3. 6,000-tip ladder tree transfers cleanly over MessageChannel when `root` is stripped
+  let ladder = 'T0:0.01';
+  for (let i = 1; i < 6000; i++) ladder = `(${ladder},T${i}:0.01):0.01`;
+  const treeRes = await analyzeTree(`${ladder};`);
+  const { root: _dropRoot, ...workerPayload } = treeRes;
+  const { port1, port2 } = new MessageChannel();
+  const received = await new Promise((resolve, reject) => {
+    port2.onmessage = (ev) => resolve(ev.data);
+    port2.onmessageerror = reject;
+    port1.postMessage(workerPayload);
+  });
+  port1.close();
+  port2.close();
+  assert.equal(received.tipCount, 6000);
+  assert.equal(received.layout.nodes.length, treeRes.layout.nodes.length);
+
+  // 4. Quoted numeric internal Newick label stays name (not support) & full-precision branch length survives
+  const numLabelTree = parseNewick("((A:0.1234567890123,B:1)'95':0.5,C:1);");
+  const serNum = serializeNewick(numLabelTree.root);
+  assert.ok(serNum.includes("'95'"), `expected quoted internal label '95', got ${serNum}`);
+  assert.ok(serNum.includes('0.1234567890123'), `expected full-precision branch length, got ${serNum}`);
+  const reparsedNum = parseNewick(serNum);
+  const clade = reparsedNum.root.children[0];
+  assert.equal(clade.name, '95');
+  assert.equal(clade.support, null);
+  assert.equal(clade.children[0].length, 0.1234567890123);
+
+  // 5. Quoted R-style TSV matches unquoted metadata, and trailing tab does NOT mis-shift header
+  const rQuotedTsv = '"S1"\t"S2"\n"G1"\t10\t20\n"G2"\t30\t40\n';
+  const parsedQuoted = parseExpressionMatrix(rQuotedTsv);
+  assert.deepEqual(parsedQuoted.sampleNames, ['S1', 'S2']);
+  assert.deepEqual(parsedQuoted.genes, ['G1', 'G2']);
+  const metaMatch = parseSampleMetadata('sample\tgroup\nS1\tCtrl\nS2\tTreat\n', parsedQuoted.sampleNames);
+  assert.equal(metaMatch.matchedCount, 2);
+
+  const trailingTabTsv = 'gene\tS1\tS2\nG1\t1\t2\t\nG2\t3\t4\t\n';
+  const parsedTrailing = parseExpressionMatrix(trailingTabTsv);
+  assert.deepEqual(parsedTrailing.sampleNames, ['S1', 'S2']);
+  assert.deepEqual(parsedTrailing.genes, ['G1', 'G2']);
+
+  // 6. Capped in-silico PCR retains best (0-mismatch) amplicon even when it occurs after many 1-mismatch hits
+  const fwd = 'GCTAGCATGCTAGCATGCAT';
+  const fwd1mm = 'ACTAGCATGCTAGCATGCAT';
+  const rev = 'CGTACGATCGATCGATGCTA';
+  const revBind = reverseComplementDna(rev);
+  const noisy = Array.from({ length: 12 }, () => `${fwd1mm}${'A'.repeat(30)}${revBind}${'T'.repeat(20)}`).join('');
+  const tplSeq = `${noisy}${fwd}${'G'.repeat(40)}${revBind}`;
+  const pcr = runInSilicoPcr(
+    [{ chrom: 'chr1', sequence: tplSeq, isCircular: false }],
+    fwd,
+    rev,
+    { maxMismatches: 1, maxAmpliconBp: 500, maxAmplicons: 5 },
+  );
+  assert.equal(pcr.amplicons.length, 5);
+  assert.equal(pcr.truncatedAmplicons, true);
+  assert.equal(pcr.amplicons[0].mismatches, 0);
 });

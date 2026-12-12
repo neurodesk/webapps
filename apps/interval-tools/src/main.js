@@ -192,16 +192,18 @@ function updateInputUi() {
   $("runButton").disabled = !currentFileA;
 }
 
-function announceTrackB(file) {
+function announceTrackB(file, { restoreWithUndo = false } = {}) {
   const el = $("maskInput");
   if (!el || typeof CustomEvent !== "function") return;
+  const detail = { files: file ? [file] : [] };
+  if (restoreWithUndo) detail.restoreWithUndo = true;
   el.dispatchEvent(new CustomEvent("nd-files", {
-    detail: { files: file ? [file] : [] },
+    detail,
     bubbles: true,
   }));
 }
 
-function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = false, fromExample = false } = {}) {
+function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
   runner.supersedeActive();
   currentFileA = fileA ?? null;
   currentFileB = fileB ?? null;
@@ -213,7 +215,7 @@ function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = f
   progress.reset(currentFileA ? "Ready" : "Drag and drop files");
   renderActiveView();
   if (announcePrimary) runner.announceFiles(currentFileA ? [currentFileA] : []);
-  if (announceSecondary) announceTrackB(currentFileB);
+  if (announceSecondary) announceTrackB(currentFileB, { restoreWithUndo: restoreSecondaryWithUndo });
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
@@ -320,15 +322,17 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  const keepB = trackBFromExample ? null : currentFileB;
-  setInputs(files[0], keepB, { announcePrimary: true, announceSecondary: trackBFromExample });
+  const clearExampleB = trackBFromExample;
+  const keepB = clearExampleB ? null : currentFileB;
+  setInputs(files[0], keepB, { announcePrimary: true, announceSecondary: clearExampleB, restoreSecondaryWithUndo: clearExampleB });
   status(`Loaded Track A: ${files[0].name}`, false, "technical");
 });
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
-  const keepB = trackBFromExample ? null : currentFileB;
-  setInputs(null, keepB, { announcePrimary: false, announceSecondary: trackBFromExample });
+  const clearExampleB = trackBFromExample;
+  const keepB = clearExampleB ? null : currentFileB;
+  setInputs(null, keepB, { announcePrimary: false, announceSecondary: clearExampleB, restoreSecondaryWithUndo: clearExampleB });
 });
 
 $("maskInput").addEventListener("change", (event) => {

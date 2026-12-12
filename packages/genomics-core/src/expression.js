@@ -10,7 +10,6 @@ function detectDelimiter(headerLine) {
 }
 
 function splitRow(line, delimiter) {
-  if (delimiter === '\t') return line.split('\t').map((s) => s.trim());
   const out = [];
   let cur = '';
   let inQuotes = false;
@@ -49,7 +48,12 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   const firstDataCols = splitRow(lines[1], delimiter);
   const warnings = [];
   // R's default write.table(..., row.names=TRUE) omits the header for the row-name column.
-  if (firstDataCols.length === headers.length + 1 && headers.length >= 2) {
+  // Require a non-empty final token on the first data row so trailing delimiters are not misclassified.
+  if (
+    firstDataCols.length === headers.length + 1
+    && headers.length >= 2
+    && firstDataCols[firstDataCols.length - 1] !== ''
+  ) {
     headers = ['gene', ...headers];
     warnings.push('Detected R-style header without row-name column; shifted sample headers by 1.');
   }

@@ -58,8 +58,8 @@ function mixColor(hexA, hexB, t) {
  * Draw multi-track genome browser (ruler, FASTA sequence if zoomed in, GFF3 gene/exon/CDS models,
  * BED intervals, and bedGraph signal tracks).
  */
-export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomicsPalette() } = {}) {
-  const { ctx, width: w, height: h } = prepareCanvas(canvas);
+export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomicsPalette(), width, height } = {}) {
+  const { ctx, width: w, height: h } = prepareCanvas(canvas, { width, height });
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
@@ -588,9 +588,10 @@ export function drawPhylogeneticTree(canvas, result, {
     }
 
     // Branch length scale bar (only when scaled by branch lengths, never in cladogram display)
-    if (result.hasBranchLengths && result.useBranchLengths !== false && result.maxDepth > 0) {
-      const barLen = Number((result.maxDepth * 0.2).toPrecision(1));
-      const barPx = (barLen / result.maxDepth) * plotW;
+    const scaleMax = result.displayMaxDepth > 0 ? result.displayMaxDepth : result.maxDepth;
+    if (result.hasBranchLengths && result.useBranchLengths !== false && scaleMax > 0) {
+      const barLen = Number((scaleMax * 0.2).toPrecision(1));
+      const barPx = (barLen / scaleMax) * plotW;
       const yBar = h - 16;
       ctx.strokeStyle = palette.text;
       ctx.lineWidth = 2;

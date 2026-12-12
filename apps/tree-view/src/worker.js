@@ -8,7 +8,11 @@ self.onmessage = async (event) => {
       metadataFile: metadataFile || null,
       ...options,
     });
-    self.postMessage({ type: 'done', id, result });
+    // Strip the nested `root` object before postMessage: structured clone is recursive
+    // and can overflow the stack on 6,000+ tip ladder trees, whereas the main thread only
+    // consumes flat `layout.nodes`, `layout.edges`, `tips`, and `newick`.
+    const { root: _dropRoot, ...payload } = result;
+    self.postMessage({ type: 'done', id, result: payload });
   } catch (error) {
     self.postMessage({ type: 'error', id, message: error?.message || String(error) });
   }

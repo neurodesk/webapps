@@ -56,12 +56,16 @@ self.onmessage = async (event) => {
         warnings.push(`${fileB.name} contains 0 valid intervals.`);
       }
     } else if (op === 'complement' && fileB) {
-      const bText = await readBoundedText(fileB);
-      const parsedBounds = parseGenomeBounds(bText);
-      if (Object.keys(parsedBounds).length > 0) {
-        genomeBounds = parsedBounds;
+      if (/\.(?:genome|fai|sizes|txt)$/i.test(fileB.name || '')) {
+        const bText = await readBoundedText(fileB);
+        const parsedBounds = parseGenomeBounds(bText);
+        if (Object.keys(parsedBounds).length > 0) {
+          genomeBounds = parsedBounds;
+        } else {
+          warnings.push(`Ignored ${fileB.name} for Complement (not a valid 2-column .genome/.sizes or 5-column .fai file); using observed feature spans.`);
+        }
       } else {
-        warnings.push(`Could not parse chromosome sizes from ${fileB.name}; using observed feature spans.`);
+        warnings.push(`Ignored ${fileB.name} for Complement (expected a .genome, .sizes, or .fai chromosome sizes file); using observed feature spans.`);
       }
     }
 
@@ -83,7 +87,14 @@ self.onmessage = async (event) => {
       intervals = subtractIntervals(parsedA.intervals, parsedB.intervals, { strandSpecific });
       jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific });
     } else if (op === 'jaccard') {
-      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific });
+      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, {
+        strandSpecific,
+        maxOutput: 250_000,
+        onTruncate: (cap) => {
+          truncatedOutput = true;
+          warnings.push(`Jaccard intersection BED exceeded ${cap.toLocaleString()} intervals; BED export capped while Jaccard statistics remain exact.`);
+        },
+      });
       intervals = jaccard.intersections;
     } else {
       intervals = intersectIntervals(parsedA.intervals, parsedB.intervals, {

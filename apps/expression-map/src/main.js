@@ -195,16 +195,18 @@ function updateInputUi() {
   $("runButton").disabled = !currentFile;
 }
 
-function announceMeta(file) {
+function announceMeta(file, { restoreWithUndo = false } = {}) {
   const el = $("metadataInput");
   if (!el || typeof CustomEvent !== "function") return;
+  const detail = { files: file ? [file] : [] };
+  if (restoreWithUndo) detail.restoreWithUndo = true;
   el.dispatchEvent(new CustomEvent("nd-files", {
-    detail: { files: file ? [file] : [] },
+    detail,
     bubbles: true,
   }));
 }
 
-function setInputs(file, metaFile, { announcePrimary = true, announceSecondary = false, fromExample = false } = {}) {
+function setInputs(file, metaFile, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
   runner.supersedeActive();
   currentFile = file ?? null;
   currentMetaFile = metaFile ?? null;
@@ -216,7 +218,7 @@ function setInputs(file, metaFile, { announcePrimary = true, announceSecondary =
   progress.reset(currentFile ? "Ready" : "Drag and drop files");
   renderActiveView();
   if (announcePrimary) runner.announceFiles(currentFile ? [currentFile] : []);
-  if (announceSecondary) announceMeta(currentMetaFile);
+  if (announceSecondary) announceMeta(currentMetaFile, { restoreWithUndo: restoreSecondaryWithUndo });
 }
 
 async function runAnalysis(externalSignal, overrideParams) {
@@ -326,15 +328,17 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  const keepMeta = metaFromExample ? null : currentMetaFile;
-  setInputs(files[0], keepMeta, { announcePrimary: true, announceSecondary: metaFromExample });
+  const clearExampleMeta = metaFromExample;
+  const keepMeta = clearExampleMeta ? null : currentMetaFile;
+  setInputs(files[0], keepMeta, { announcePrimary: true, announceSecondary: clearExampleMeta, restoreSecondaryWithUndo: clearExampleMeta });
   status(`Loaded ${files[0].name}`, false, "technical");
 });
 
 $("datasetInput").addEventListener("nd-replace", () => {
   exampleControl.cancel();
-  const keepMeta = metaFromExample ? null : currentMetaFile;
-  setInputs(null, keepMeta, { announcePrimary: false, announceSecondary: metaFromExample });
+  const clearExampleMeta = metaFromExample;
+  const keepMeta = clearExampleMeta ? null : currentMetaFile;
+  setInputs(null, keepMeta, { announcePrimary: false, announceSecondary: clearExampleMeta, restoreSecondaryWithUndo: clearExampleMeta });
 });
 
 $("metadataInput").addEventListener("change", (event) => {

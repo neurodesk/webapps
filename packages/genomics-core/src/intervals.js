@@ -566,13 +566,20 @@ export function complementIntervals(trackA, { chromBounds = null } = {}) {
 
   for (const chrom of sortedChroms) {
     const list = byChrom.get(chrom) || [];
-    const maxEnd = chromBounds?.[chrom] ?? (list.length ? list[list.length - 1].end : 0);
+    const maxEnd = chromBounds && Object.hasOwn(chromBounds, chrom)
+      ? Math.max(0, chromBounds[chrom])
+      : (list.length ? list[list.length - 1].end : 0);
+    if (maxEnd <= 0) continue;
     let cursor = 0;
     for (const iv of list) {
-      if (iv.start > cursor) {
-        out.push({ chrom, start: cursor, end: iv.start, name: `gap_${chrom}_${cursor + 1}_${iv.start}`, strand: '.' });
+      const s = Math.max(0, Math.min(iv.start, maxEnd));
+      const e = Math.max(0, Math.min(iv.end, maxEnd));
+      if (e <= s) continue;
+      if (s > cursor) {
+        out.push({ chrom, start: cursor, end: s, name: `gap_${chrom}_${cursor + 1}_${s}`, strand: '.' });
       }
-      if (iv.end > cursor) cursor = iv.end;
+      if (e > cursor) cursor = e;
+      if (cursor >= maxEnd) break;
     }
     if (maxEnd > cursor) {
       out.push({ chrom, start: cursor, end: maxEnd, name: `gap_${chrom}_${cursor + 1}_${maxEnd}`, strand: '.' });
@@ -589,12 +596,55 @@ function sumBp(intervals) {
 
 /**
  * Compute exact `bedtools jaccard` statistics on merged Track A and Track B.
+ * Aggregate statistics (`intersectionBp`, `unionBp`, `jaccard`, `nIntersections`) are always exact
+ * regardless of any `maxOutput` cap applied to the materialized `intersections` list.
  */
-export function computeJaccard(trackA, trackB, { strandSpecific = false } = {}) {
+export function computeJaccard(trackA, trackB, {
+  strandSpecific = false,
+  maxOutput = Infinity,
+  onTruncate = null,
+} = {}) {
   const mergedA = mergeIntervals(trackA, { mergeDistance: 0, strandSpecific });
   const mergedB = mergeIntervals(trackB, { mergeDistance: 0, strandSpecific });
-  const inter = intersectIntervals(mergedA, mergedB, { strandSpecific, minOverlapBp: 1 });
-  const intersectionBp = sumBp(inter);
+  const groupsA = groupByKey(mergedA, strandSpecific);
+  const groupsB = groupByKey(mergedB, strandSpecific);
+  const intersections = [];
+  let intersectionBp = 0;
+  let nIntersections = 0;
+  let truncated = false;
+
+  for (const [key, listA] of groupsA.entries()) {
+    const listB = groupsB.get(key);
+    if (!listB || !listB.length) continue;
+    let i = 0;
+    let j = 0;
+    while (i < listA.length && j < listB.length) {
+      const a = listA[i];
+      const b = listB[j];
+      const start = Math.max(a.start, b.start);
+      const end = Math.min(a.end, b.end);
+      if (end > start) {
+        intersectionBp += (end - start);
+        nIntersections += 1;
+        if (intersections.length < maxOutput) {
+          intersections.push({
+            chrom: a.chrom,
+            start,
+            end,
+            name: `${a.name || 'A'}|${b.name || 'B'}`,
+            strand: strandSpecific ? a.strand : '.',
+          });
+        } else if (!truncated) {
+          truncated = true;
+          if (typeof onTruncate === 'function') onTruncate(maxOutput);
+        }
+      }
+      if (a.end <= b.end) i += 1;
+      else j += 1;
+    }
+  }
+
+  intersections.sort((a, b) => compareChroms(a.chrom, b.chrom) || a.start - b.start || a.end - b.end);
   const bpA = sumBp(mergedA);
   const bpB = sumBp(mergedB);
   const unionBp = bpA + bpB - intersectionBp;
@@ -603,31 +653,49 @@ export function computeJaccard(trackA, trackB, { strandSpecific = false } = {}) 
     intersectionBp,
     unionBp,
     jaccard,
-    nIntersections: inter.length,
+    nIntersections,
     mergedABp: bpA,
     mergedBBp: bpB,
-    intersections: inter,
+    intersections,
+    truncated,
   };
 }
 
 /**
- * Parse a 2-column `.genome` or 5-column `.fai` chromosome sizes file into `{ chrom: size }`.
+ * Parse a strict 2-column `.genome`/`.sizes` or 5-column `.fai` chromosome sizes file into `{ chrom: size }`.
+ * Returns `{}` if the file is empty or contains non-conforming rows (such as 3+ column BED/GFF intervals).
  */
 export function parseGenomeBounds(text) {
-  const bounds = {};
+  const bounds = Object.create(null);
   const lines = String(text ?? '').split(/\r?\n/);
+  let count = 0;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    const cols = line.split(/\t+/);
-    if (cols.length < 2) continue;
-    const chrom = cols[0].trim();
-    const len = Number.parseInt(cols[1], 10);
-    if (chrom && Number.isInteger(len) && len > 0) {
+    const cols = line.split(/\t/);
+    if (cols.length === 2) {
+      const chrom = cols[0].trim();
+      const lenStr = cols[1].trim();
+      if (!chrom || !/^\d+$/.test(lenStr)) return {};
+      const len = Number.parseInt(lenStr, 10);
+      if (!Number.isSafeInteger(len) || len <= 0) return {};
       bounds[chrom] = len;
+      count += 1;
+    } else if (cols.length === 5) {
+      const chrom = cols[0].trim();
+      if (!chrom || !cols.slice(1).every((c) => /^\d+$/.test(c.trim()))) return {};
+      const len = Number.parseInt(cols[1], 10);
+      const offset = Number.parseInt(cols[2], 10);
+      const lineBases = Number.parseInt(cols[3], 10);
+      const lineBytes = Number.parseInt(cols[4], 10);
+      if (len <= 0 || offset < 0 || lineBases <= 0 || lineBytes < lineBases) return {};
+      bounds[chrom] = len;
+      count += 1;
+    } else {
+      return {};
     }
   }
-  return bounds;
+  return count > 0 ? { ...bounds } : {};
 }
 
 /**

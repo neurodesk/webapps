@@ -11,11 +11,16 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Tracks ready · 3 tracks · 12 features in view", { timeout: 60000 });
 
-  await page.locator("#zoomInBtn").click();
-  await expect(page.locator("#viewerPrimary")).toContainText("2,500 bp");
+  const initialPngDl = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Tracks image (PNG)" }).getByRole("button", { name: "Download", exact: true }).click();
+  const initialPng = readFileSync(await (await initialPngDl).path());
 
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features", exact: true }).click();
   await expect(page.locator("#report")).toContainText("SYN1");
+
+  // Zoom while viewing Features tab; both BED and downloadable PNG must refresh to the zoomed window
+  await page.locator("#zoomInBtn").click();
+  await expect(page.locator("#viewerPrimary")).toContainText("2,500 bp");
 
   const pending = page.waitForEvent("download");
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Region features (BED)" }).getByRole("button", { name: "Download", exact: true }).click();
@@ -23,4 +28,11 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
   const bed = readFileSync(await dl.path(), "utf8");
   expect(bed).toContain("SYN1_ex2");
   expect(bed).not.toContain("Promoter_SYN1");
+
+  await expect.poll(async () => {
+    const pngDl = page.waitForEvent("download");
+    await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Tracks image (PNG)" }).getByRole("button", { name: "Download", exact: true }).click();
+    const zoomedPng = readFileSync(await (await pngDl).path());
+    return !zoomedPng.equals(initialPng);
+  }, { timeout: 10000 }).toBe(true);
 });

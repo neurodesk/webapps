@@ -136,8 +136,9 @@ function renderActiveView() {
   const reportEl = $("report");
   const emptyEl = $("emptyState");
   const hasRun = Boolean(currentRun && activeRegion);
+  const hasReadyExports = Boolean(currentRun?.files?.plot?.file && activeRegion);
   emptyEl.hidden = hasRun;
-  setNavDisabled(!hasRun);
+  setNavDisabled(!hasReadyExports);
 
   if (!hasRun) {
     canvas.hidden = false;
@@ -227,7 +228,7 @@ function buildRegionExportArtifacts(result, region, inputName, plotFile) {
 }
 
 function adjustRegion(factor, shiftFraction = 0) {
-  if (!currentRun || !activeRegion) return;
+  if (!currentRun?.files?.plot?.file || !activeRegion) return;
   const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
   const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
   const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;
@@ -237,21 +238,32 @@ function adjustRegion(factor, shiftFraction = 0) {
   $("regionInput").value = `${activeRegion.chrom}:${activeRegion.start + 1}-${activeRegion.end}`;
   renderActiveView();
 
-  // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window.
+  // Keep downloadable BED, JSON provenance, and PNG image synchronized with the zoomed/panned window,
+  // even when the user zooms/pans while viewing the Features report tab.
   const myVersion = ++exportVersion;
   const runRef = currentRun;
   const regSnap = { ...activeRegion };
   const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, runRef.files.plot.file);
   runRef.files = updated.files;
   results.render(runRef.files);
-  if (activeView === "tracks") {
-    void canvasToPngBlob($("canvas")).then((blob) => {
-      if (myVersion !== exportVersion || currentRun !== runRef) return;
-      const plotFile = new File([blob], `${regSnap.chrom}_tracks.png`, { type: "image/png" });
-      runRef.files.plot = { ...runRef.files.plot, file: plotFile };
-      results.render(runRef.files);
-    }).catch(() => {});
+  let exportCanvas = $("canvas");
+  if (activeView !== "tracks") {
+    const viewerRect = $("viewer").getBoundingClientRect();
+    exportCanvas = document.createElement("canvas");
+    drawGenomeTracks(exportCanvas, {
+      tracks: runRef.result.tracks,
+      region: regSnap,
+      palette: readGenomicsPalette(document),
+      width: Math.max(240, Math.round(viewerRect.width || 720)),
+      height: Math.max(180, Math.round(viewerRect.height || 380)),
+    });
   }
+  void canvasToPngBlob(exportCanvas).then((blob) => {
+    if (myVersion !== exportVersion || currentRun !== runRef) return;
+    const plotFile = new File([blob], `${regSnap.chrom}_tracks.png`, { type: "image/png" });
+    runRef.files.plot = { ...runRef.files.plot, file: plotFile };
+    results.render(runRef.files);
+  }).catch(() => {});
 }
 
 $("zoomInBtn").addEventListener("click", () => adjustRegion(0.5, 0));
@@ -289,6 +301,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     const built = buildRegionExportArtifacts(result, activeRegion, inputName, plotFile);
     const { feats, bedFile, summaryFile, provenance } = built;
     currentRun = { result, inputName, files: built.files };
+    setNavDisabled(false);
     results.render(currentRun.files);
     $("outputSection").open = true;
 
