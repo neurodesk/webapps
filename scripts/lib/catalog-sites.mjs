@@ -99,13 +99,13 @@ export function hostedThemeOptions({ registry, information, app, version, siteAp
  */
 export function useSharedSiteAssets(html) {
   return html
-    .replace(/<link\b[^>]*\bdata-neurodesk-app-theme(?:\s|=|>)[^>]*>/i, (tag) => (
+    .replace(/<link\b[^>]*\bdata-neurodesk-app-theme(?:\s|=|(?=>))[^>]*>/i, (tag) => (
       tag.replace(/\bhref="\.\/app-theme\.css"/i, 'href="../app-theme.css"')
     ))
-    .replace(/<script\b[^>]*\bdata-neurodesk-theme-controller(?:\s|=|>)[^>]*>/i, (tag) => (
+    .replace(/<script\b[^>]*\bdata-neurodesk-theme-controller(?:\s|=|(?=>))[^>]*>/i, (tag) => (
       tag.replace(/\bsrc="\.\/theme\.js"/i, 'src="../theme.js"')
     ))
-    .replace(/<script\b[^>]*\bdata-neurodesk-app-shell(?:\s|=|>)[^>]*>/i, (tag) => (
+    .replace(/<script\b[^>]*\bdata-neurodesk-app-shell(?:\s|=|(?=>))[^>]*>/i, (tag) => (
       tag
         .replace(/\bsrc="\.\/app-shell\.js"/i, 'src="../app-shell.js"')
         .replace(/\bdata-analytics-href="\.\/analytics\.js"/i, 'data-analytics-href="../analytics.js"')
