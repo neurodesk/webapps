@@ -666,7 +666,7 @@ input[type="color"].nd-color-swatch {
 .nd-viewer-checkbox input[type="checkbox"] { width: 12px; height: 12px; margin: 0; cursor: pointer; accent-color: var(--nd-color-primary); }
 
 .nd-viewer-canvas-wrapper { flex: 1; position: relative; min-height: 0; background: #000; }
-.nd-viewer-canvas-wrapper canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.nd-viewer-canvas-wrapper canvas:not(.nd-plot-canvas) { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
 /* Split viewer: primary canvas/plot stage paired with a docked results aside (stacks below 1100px). */
 .nd-viewer-split { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .nd-viewer-split:has(> .nd-viewer-aside:not([hidden])) { display: grid; grid-template-rows: minmax(140px, 46%) minmax(0, 1fr); overflow: hidden; }
@@ -1314,4 +1314,57 @@ nd-result-list {
 }
 .nd-table-right :is(th, td) {
   text-align: right;
+}
+
+/* Scientific plot and sequence display primitives inside report or split views. */
+.nd-plot-canvas-box {
+  position: relative;
+  width: 100%;
+  min-height: 220px;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  overflow: hidden;
+}
+.nd-plot-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nd-sequence-block {
+  margin: 0;
+  padding: var(--nd-space-sm) var(--nd-space-md);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  color: var(--nd-color-text);
+  font-family: var(--nd-font-mono, ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre;
+}
+.nd-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--nd-space-sm);
+  margin: var(--nd-space-sm) 0;
+}
+.nd-stat-card {
+  padding: var(--nd-space-sm) var(--nd-space-md);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-surface);
+}
+.nd-stat-label {
+  display: block;
+  color: var(--nd-color-text-muted);
+  font-size: 0.7rem;
+}
+.nd-stat-value {
+  display: block;
+  color: var(--nd-color-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

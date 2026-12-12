@@ -44,5 +44,11 @@
   "ceph-superimpose": "interactive serial T1/T2 cephalogram cranial-base superimposition and Pancherz sagittal growth workspace requiring visual landmark verification; shared primitives live in @neurodesk/dental-core",
   "cvm-staging": "interactive cervical vertebral maturation (Baccetti CS1–CS6 and Mito CVBA) workspace requiring visual C2–C4 border landmark placement and clinician confirmation; shared primitives live in @neurodesk/dental-core",
   "soft-profile": "interactive lateral soft-tissue facial profile analysis workspace (Holdaway, Ricketts E-line, Steiner S-line, Merrifield Z-angle) requiring visual landmark placement; shared primitives live in @neurodesk/dental-core",
-  "dental-age": "interactive pediatric and forensic panoramic dental age workspace (Demirjian/Willems staging, Cameriere open-apex calipers and Mincer third-molar reference) requiring visual radiograph staging; shared primitives live in @neurodesk/dental-core"
+  "dental-age": "interactive pediatric and forensic panoramic dental age workspace (Demirjian/Willems staging, Cameriere open-apex calipers and Mincer third-molar reference) requiring visual radiograph staging; shared primitives live in @neurodesk/dental-core",
+  "fastq-qc": "interactive browser-local FASTQ quality, GC, and adapter report workspace; shared streaming parsers and QC metrics live in @neurodesk/genomics-core (upstream batch QC uses FastQC/fastp)",
+  "vcf-inspect": "interactive browser-local VCF filtering, Ts/Tv, and genotype inspection workspace; shared streaming VCF parsers live in @neurodesk/genomics-core (upstream batch CLI uses bcftools)",
+  "sanger-trace": "interactive four-channel AB1 Sanger chromatogram inspection, Mott trimming, and reference alignment workspace; shared ABIF parsers live in @neurodesk/genomics-core",
+  "plasmid-map": "interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank and restriction-site primitives live in @neurodesk/genomics-core",
+  "volcano": "interactive Volcano and MA plot differential expression exploration workspace; shared table and scatter primitives live in @neurodesk/genomics-core",
+  "gwas-view": "interactive pixel-binned Manhattan and QQ plot association explorer; shared GWAS summary primitives live in @neurodesk/genomics-core"
 }

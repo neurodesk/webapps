@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "app": "sanger-trace",
+  "title": "Sanger Trace",
+  "description": "Inspect ABIF (.ab1) Sanger chromatograms locally, perform Mott quality trimming, call secondary heterozygous peaks, and align trimmed sequences to an optional FASTA reference.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze Sanger chromatogram",
+      "description": "Parse one .ab1 trace (and optional reference FASTA), trim low-quality ends, call secondary peaks, and export trimmed FASTA, calls TSV, trace PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:ab1",
+          "formats": ["ab1", "fa", "fasta", "fna"],
+          "description": "One .ab1 chromatogram plus optional FASTA reference sequence.",
+          "minimum": 1,
+          "maximum": 2
+        }
+      },
+      "parameters": {
+        "trimCutoff": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.25,
+          "default": 0.05,
+          "description": "Mott quality trimming error probability cutoff (default 0.05)."
+        },
+        "secondaryRatio": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "default": 0.33,
+          "description": "Minimum secondary-to-primary peak ratio to flag a mixed base."
+        }
+      },
+      "artifacts": {
+        "trimmedFasta": {
+          "type": "file:fasta",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "calls": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

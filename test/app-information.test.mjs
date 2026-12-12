@@ -266,6 +266,29 @@ const REQUIRED_METHODS = {
     '10.1007/s00414-005-0047-9',
     '10.1520/jfs13418j',
   ],
+  'fastq-qc': [
+    'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
+    '10.1093/bioinformatics/bty560',
+    '10.1093/bioinformatics/bty149',
+  ],
+  'vcf-inspect': [
+    '10.1093/gigascience/giab008',
+  ],
+  'sanger-trace': [
+    '10.1002/dvdy.24183',
+    '10.1016/0022-2836(82)90398-9',
+  ],
+  'plasmid-map': [
+    '10.1093/nar/gkac975',
+  ],
+  volcano: [
+    '10.1186/gb-2003-4-4-210',
+    '10.1186/s13059-014-0550-8',
+  ],
+  'gwas-view': [
+    '10.21105/joss.00731',
+    '10.1111/j.0006-341x.1999.00997.x',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
@@ -273,7 +296,7 @@ test('every registered app has app information with packages and cited methods',
     const info = information.apps[app.id];
     assert.ok(info, `${app.id} has an app-information entry`);
     assert.ok(info.packages.length >= 1, `${app.id} lists what runs under the hood`);
-    if (app.catalog === 'dental') {
+    if (app.catalog === 'dental' || app.catalog === 'genomics') {
       for (const pkg of info.packages) {
         for (const [key, val] of Object.entries(pkg)) {
           assert.notEqual(val, null, `${app.id} package entry has stray null key "${key}" (quote flow-mapping values with commas)`);

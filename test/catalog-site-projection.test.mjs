@@ -151,6 +151,7 @@ test('the Worker-hosted sites deploy as assets-only Workers on their own domains
     { host: 'preclinicalapps.sciget.org', site: 'preclinical' },
     { host: 'dermatologyapps.sciget.org', site: 'dermatology' },
     { host: 'dentalapps.sciget.org', site: 'dental' },
+    { host: 'genomicsapps.sciget.org', site: 'genomics' },
     { host: 'webapps.sciget.org', site: 'hub' },
   ]);
   assert.deepEqual(workerConfig('mskapps.sciget.org', 'msk'), {

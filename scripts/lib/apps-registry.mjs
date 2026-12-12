@@ -47,6 +47,12 @@ export const MODALITIES = new Map([
   ['intraoral-xray', 'Intraoral X-ray'],
   ['intraoral-scan', 'Intraoral scan'],
   ['surface', 'Surfaces'],
+  ['sequencing', 'Sequencing'],
+  ['sanger', 'Sanger sequencing'],
+  ['variants', 'Variants'],
+  ['molecular-biology', 'Molecular biology'],
+  ['transcriptomics', 'Transcriptomics'],
+  ['genetic-association', 'Genetic association'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -65,6 +71,13 @@ export const INPUT_FORMATS = new Map([
   ['paravision', 'ParaVision'],
   ['neuroflow', 'NeuroFlow workflow'],
   ['swc', 'SWC'],
+  ['fastq', 'FASTQ'],
+  ['fasta', 'FASTA'],
+  ['vcf', 'VCF'],
+  ['ab1', 'AB1'],
+  ['genbank', 'GenBank'],
+  ['tsv', 'TSV'],
+  ['csv', 'CSV'],
 ]);
 export const HARDWARE = new Map([
   ['cpu', 'No GPU needed'],

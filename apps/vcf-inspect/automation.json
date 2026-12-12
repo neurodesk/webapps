@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "vcf-inspect",
+  "title": "VCF Inspector",
+  "description": "Stream VCF and BGZF-compressed VCF.gz files locally to filter variants, compute Ts/Tv ratios, inspect per-sample genotype statistics, and export filtered VCF and TSV tables.",
+  "defaultOperation": "inspect",
+  "operations": {
+    "inspect": {
+      "title": "Inspect and filter VCF",
+      "description": "Filter one VCF or .vcf.gz file locally and emit summary JSON, filtered VCF, and variant TSV.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:vcf",
+          "formats": ["vcf", "gz"],
+          "description": "One VCF or BGZF/gzipped VCF.gz file.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "passOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep only PASS (or unset '.') filter records."
+        },
+        "minQual": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "default": 0,
+          "description": "Minimum QUAL score threshold (0 disables)."
+        },
+        "minDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "default": 0,
+          "description": "Minimum INFO/DP read depth threshold (0 disables)."
+        },
+        "chrom": {
+          "type": "string",
+          "default": "",
+          "description": "Optional exact chromosome filter (e.g. chr20)."
+        }
+      },
+      "artifacts": {
+        "filteredVcf": {
+          "type": "file:vcf",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}
