@@ -326,10 +326,11 @@ test('analyzeGwasTable and analyzeGwasStream compute exact lambdaGc, handle p=0/
   assert.equal(Number.isFinite(subnormal.lambdaGc), true);
   assert.equal(subnormal.genomeWideCount, 1);
 
-  // Regression: LOG10P = 400 (which underflows 10**-400 to 0) counts as genome-wide significant with negLog10P=400
+  // Regression: LOG10P = 400 (which underflows 10**-400 to 0) counts as genome-wide significant with negLog10P=400 in both Manhattan & QQ
   const regenieBig = await analyzeGwasStream('ID\tCHROM\tGENPOS\tLOG10P\nrsHuge\t1\t500\t400\nrsBg\t1\t900\t1\n');
   assert.equal(regenieBig.genomeWideCount, 1);
   assert.equal(regenieBig.topHits[0].negLog10P, 400);
+  assert.equal(regenieBig.qqPoints[0].observed, 400);
 
   const regenie = await analyzeGwasStream('ID\tCHROM\tGENPOS\tLOG10P\nrsR\t1\t500\t12.5\n');
   assert.equal(regenie.genomeWideCount, 1);

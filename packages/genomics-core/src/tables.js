@@ -457,15 +457,16 @@ function finalizeGwas(state) {
   const lambdaGc = chi2Med / 0.454936423119572;
 
   // Downsample QQ points deterministically (preserve all top 500 tail points + uniform bulk sample)
+  // Sort descending by observed -log10(p) so explicit LOG10P values (e.g. 400) match the Manhattan plot.
+  const sortedObsNegLog10 = Float64Array.from(yCoords).sort((a, b) => b - a);
   const qqPoints = [];
   const step = Math.max(1, Math.floor(n / 2000));
   for (let i = 0; i < n; i++) {
     if (i < 500 || i % step === 0 || i === n - 1) {
       const expectedP = (i + 0.5) / n;
-      const obsP = sortedP[i];
       qqPoints.push({
         expected: -Math.log10(expectedP),
-        observed: obsP === 0 ? zeroNegLog10 : -Math.log10(Math.max(obsP, 1e-300)),
+        observed: sortedObsNegLog10[i],
       });
     }
   }
@@ -475,7 +476,7 @@ function finalizeGwas(state) {
     warnings.push(`Partial scan: stopped at ${(maxRowsLimit ?? totalRows).toLocaleString()} rows; λGC and Manhattan reflect scanned rows only.`);
   }
   if (underflowCount > 0) {
-    warnings.push(`${underflowCount.toLocaleString()} variant(s) had underflowed p = 0 and were retained at p = ${zeroPFloor.toExponential(1)}.`);
+    warnings.push(`${underflowCount.toLocaleString()} variant(s) had underflowed p = 0 (kept as p = 0 for counts/export; plotted at p = ${zeroPFloor.toExponential(1)} when LOG10P is absent).`);
   }
 
   return {
