@@ -1,0 +1,25 @@
+[
+  {
+    "id": "synthetic-endodontic-healing-pair",
+    "label": "Synthetic Endodontic CBCT T1→T2 Healing (CBCTPAI 4→3)",
+    "description": "Serial high-resolution endodontic CBCT pair showing periapical lesion volume regression from 6.0 mm (CBCTPAI 4) to 3.0 mm (CBCTPAI 3). Software-generated demo data — not a patient scan.",
+    "expectedResult": "Loads baseline T1 and follow-up T2 endodontic CBCT scans with the reference apex seed, segments both radiolucent lesions while detaching the root canal, assigns Estrela CBCTPAI 4 to 3 with ~85% volume healing reduction, and exports lesion STL, MPR PNG, JSON report, and CSV metrics.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "synthetic-periapical-t1.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t1.nii.gz",
+        "bytes": 2590,
+        "sha256": "9eed5da70eb40ccac98a39d62bf5809036ca8835bf5c95bfb0c78883435fd5b3"
+      },
+      {
+        "role": "followup",
+        "name": "synthetic-periapical-t2.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t2.nii.gz",
+        "bytes": 2524,
+        "sha256": "78eeeb97df1ef0491c021d3955db4cd85e4ca1dd9719ddc0e6a9a648ee93e789"
+      }
+    ]
+  }
+]

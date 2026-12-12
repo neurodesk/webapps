@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "app": "cbct-qa",
+  "title": "CBCT QA",
+  "description": "Dental CBCT physics quality control analyzer computing Samei et al. (1998) presampled slanted-edge MTF (MTF50/MTF10), Pauwels et al. (2011) SEDENTEXCT CNR & HU linearity, uniformity/cupping/noise, and 3D fiducial geometric accuracy.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run CBCT physics QA suite",
+      "description": "Decode a 3D CBCT QA phantom volume (NIfTI or DICOM), evaluate presampled MTF, insert CNR & HU linearity, water uniformity/cupping/noise, and 3D bead geometric accuracy, exporting QA chart PNG, JSON report, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "phantom": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "3D dental CBCT QA phantom volume (.nii, .nii.gz, or DICOM series).",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      },
+      "parameters": {
+        "binWidthMm": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.5,
+          "default": 0.1,
+          "description": "Oversampled ESF bin width in mm for slanted-edge presampled MTF."
+        },
+        "beadThresholdHu": {
+          "type": "number",
+          "minimum": 400,
+          "maximum": 3000,
+          "default": 1200,
+          "description": "Intensity threshold (HU) for sub-voxel geometric fiducial bead centroiding."
+        },
+        "protocolJson": {
+          "type": "string",
+          "description": "Optional JSON QA ROI protocol defining mtfRoi, inserts, uniformityRoi, and beads in RAS mm."
+        }
+      },
+      "artifacts": {
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

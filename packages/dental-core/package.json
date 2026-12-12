@@ -25,7 +25,8 @@
     "./mesh3d": "./src/mesh3d.js",
     "./meshGeometry": "./src/meshGeometry.js",
     "./meshViewer": "./src/meshViewer.js",
-    "./phantomsWave4": "./src/phantomsWave4.js"
+    "./phantomsWave4": "./src/phantomsWave4.js",
+    "./phantomsWave5": "./src/phantomsWave5.js"
   },
   "files": [
     "src",

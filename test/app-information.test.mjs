@@ -282,6 +282,29 @@ const REQUIRED_METHODS = {
   'prep-checker': [
     '10.1067/mpr.2001.114685',
   ],
+  'ceph-3d': [
+    '10.1007/3-540-29011-7',
+  ],
+  'cbct-ios-fuse': [
+    '10.1111/clr.12925',
+    '10.1364/josaa.4.000629',
+    '10.1109/34.121791',
+  ],
+  'periapical-cbct': [
+    '10.1016/j.joen.2008.08.013',
+  ],
+  'root-resorption': [
+    '10.1093/ejo/5.3.173',
+    '10.1016/0002-9416(82)90317-7',
+  ],
+  'smile-design': [
+    '10.1016/s0011-8532(22)00473-6',
+    '10.1067/mod.2001.114301',
+  ],
+  'cbct-qa': [
+    '10.1120/jacmp.v12i4.3478',
+    '10.1118/1.598165',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

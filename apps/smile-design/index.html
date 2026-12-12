@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Smile Design — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="photoField">
+            <input id="photoInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose frontal clinical smile photograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Frontal Smile Photo (PNG / JPEG)</span>
+          </label>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Esthetic Landmarks</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="activeLandmark">Active Landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="Landmark picking help">i<span class="nd-info-tooltip">Select a landmark and click on the photograph to place it; selection advances automatically.</span></span>
+            </label>
+            <select id="activeLandmark"></select>
+          </div>
+          <button id="clearLandmarksBtn" type="button" class="nd-btn nd-btn-secondary">Clear Landmarks</button>
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Analyze Smile Proportions</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="calibrationSection">
+        <summary class="nd-section-title">Calibration (Optional)</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mmPerPx">Photo Scale (mm/px)
+              <span class="nd-info-icon" tabindex="0" aria-label="Scale help">i<span class="nd-info-tooltip">Optional calibration scale (mm/px). Proportions and angles are always scale- and rotation-invariant.</span></span>
+            </label>
+            <input id="mmPerPx" type="number" min="0.005" max="5" step="0.01" placeholder="Uncalibrated (ratios only)" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="Frontal smile design overlay and proportion canvas"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a frontal smile photograph, or select the example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="Smile esthetics report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Smile Design measures frontal dental esthetic proportions relative to the interpupillary reference plane: Ward (2001) Recurring Esthetic Dental (RED) ratios, maxillary central incisor width/height proportion, intercommissural cant angle, facial-to-dental midline deviation, gingival zenith symmetry, buccal corridor ratio, and Sarver (2001) smile arc consonance.</p>
+      <p>Research and educational use only — not a cleared clinical treatment planning device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All photograph decoding, esthetic proportion calculations, and PNG/JSON/CSV exports run strictly locally in your browser. No photographs are transmitted to any server.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

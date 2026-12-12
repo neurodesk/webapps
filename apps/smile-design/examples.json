@@ -1,0 +1,18 @@
+[
+  {
+    "id": "synthetic-frontal-smile-photo",
+    "label": "Synthetic Frontal Smile Photograph (RED 70% / W/H 81%)",
+    "description": "Calibrated synthetic frontal smile photograph with known Ward RED proportions, central incisor W/H ratio, midline shift, and intercommissural cant. Software-generated demo data — not a patient photo.",
+    "expectedResult": "Loads the calibrated frontal smile photograph and 17 reference landmarks, computes 80.95% central W/H ratio, ~70% Ward RED proportions, -1.97° intercommissural cant, 1.2 mm midline shift, and consonant smile arc, and exports overlay PNG, JSON report, and CSV metrics.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "photo",
+        "name": "synthetic-smile-photo.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-smile-photo.png",
+        "bytes": 4737,
+        "sha256": "d9c40dfc0ebb04ad4b877209b55bd7c687d9a052094edc3619051968d8d60256"
+      }
+    ]
+  }
+]

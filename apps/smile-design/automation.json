@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "app": "smile-design",
+  "title": "Smile Design",
+  "description": "Rotation-invariant frontal dental esthetics analyzer computing Ward (2001) RED proportions, central incisor W/H ratio, intercommissural cant, midline deviation, buccal corridor ratio, and Sarver (2001) smile arc consonance.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze frontal smile esthetics",
+      "description": "Decode a frontal smile photograph (PNG or JPEG), compute rotation-invariant and scale-invariant dental esthetic ratios plus optional calibrated millimeter offsets, and export annotated PNG, JSON provenance, and CSV table.",
+      "mode": "batch",
+      "inputs": {
+        "photo": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": ["png", "jpeg"],
+          "description": "Frontal clinical smile photograph in PNG or JPEG format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mmPerPx": {
+          "type": "number",
+          "minimum": 0.005,
+          "maximum": 5.0,
+          "description": "Optional explicit physical scale (mm/px). If omitted, millimeter offsets are withheld and only scale-invariant ratios and angles are reported."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping smile landmark IDs to { x, y } pixel coordinates."
+        }
+      },
+      "artifacts": {
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

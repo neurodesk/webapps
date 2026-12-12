@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "app": "ceph-3d",
+  "title": "Ceph 3D",
+  "description": "True 3D CBCT cephalometry computing Swennen (2006) anatomical horizontal and midsagittal planes, 3D SNA/SNB/ANB, bilateral ramal/mandibular lengths, Menton asymmetry vectors, and occlusal/gonial roll-pitch-yaw cants.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute 3D CBCT cephalometry",
+      "description": "Decode a 3D dental CBCT volume (NIfTI or DICOM), construct the anatomical Frankfort and midsagittal reference frame from 3D landmarks, compute sagittal angles, bilateral lengths, asymmetry vectors, and cants, and export MPR snapshot PNG, JSON provenance, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "cbct": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "3D dental CBCT volume in NIfTI (.nii/.nii.gz) or DICOM series format.",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      },
+      "parameters": {
+        "landmarksJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping 3D landmark IDs (S, N, Ba, PoR, PoL, OrR, OrL, ANS, PNS, A, B, Pg, Me, CoR, CoL, GoR, GoL, U6R, U6L, U1) to [x, y, z] RAS mm coordinates."
+        }
+      },
+      "artifacts": {
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

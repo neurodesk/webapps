@@ -48,5 +48,11 @@
   "arch-analysis": "interactive 3D intraoral scan Bolton, Little irregularity, arch width, and Curve of Spee study-model workspace requiring visual landmark confirmation; shared 3D mesh primitives live in @neurodesk/dental-core",
   "occlusion-map": "interactive 3D articulated intraoral scan occlusal contact and clearance heatmap workspace requiring visual inspection; shared BVH distance primitives live in @neurodesk/dental-core",
   "ios-superimpose": "interactive longitudinal T1/T2 3D intraoral scan trimmed-ICP registration and tooth-wear deviation workspace; shared 3D ICP primitives live in @neurodesk/dental-core",
-  "prep-checker": "interactive 3D crown preparation path-of-insertion taper, undercut, and occlusal clearance QA workspace; shared 3D mesh geometry primitives live in @neurodesk/dental-core"
+  "prep-checker": "interactive 3D crown preparation path-of-insertion taper, undercut, and occlusal clearance QA workspace; shared 3D mesh geometry primitives live in @neurodesk/dental-core",
+  "ceph-3d": "interactive 3D CBCT cephalometry, Swennen anatomical frame, bilateral symmetry, and occlusal cant workspace requiring MPR landmark picking; shared 3D volume primitives live in @neurodesk/dental-core",
+  "cbct-ios-fuse": "interactive 3D CBCT-to-intraoral-scan rigid fiducial and trimmed ICP fusion workspace with multi-planar contour QA; shared 3D mesh and ICP primitives live in @neurodesk/dental-core",
+  "periapical-cbct": "interactive 3D endodontic CBCT periapical lesion segmentation, Estrela CBCTPAI scoring, and serial T1-to-T2 healing workspace; shared 3D region-growing primitives live in @neurodesk/dental-core",
+  "root-resorption": "interactive longitudinal T1/T2 periapical radiograph Linge & Linge crown-ratio magnification correction and Malmgren EARR grading workspace; shared radiograph primitives live in @neurodesk/dental-core",
+  "smile-design": "interactive frontal clinical smile photograph proportion, Ward RED ratio, intercommissural cant, and Sarver smile arc workspace; shared 2D geometry primitives live in @neurodesk/dental-core",
+  "cbct-qa": "interactive 3D dental CBCT quality-control phantom MTF, SEDENTEXCT CNR/linearity, uniformity, and bead geometry workspace; shared 3D volume primitives live in @neurodesk/dental-core"
 }
