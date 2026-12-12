@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-bcf4e9ab",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "Deferred SynthSeg 2026-09-10 audit cleanups",
   "summary": "Share CLI shell/NIfTI decode/volume math with exes/synthsr, drop metal-f16 and unused scripts/{compare_seg,check_onnx}.py, and move per-run is_finite off hot path.",
   "kind": "followup",
-  "status": "open",
+  "status": "in_progress",
   "priority": 2,
   "scope": {
     "type": "exe",
@@ -21,17 +21,29 @@
     "discoveredFrom": null
   },
   "links": {
+    "branch": "refactor/synthseg-audit-cleanups",
     "evidence": [
       "exes/AGENTS.md"
     ]
   },
-  "lease": null,
+  "lease": {
+    "owner": "antigravity",
+    "branch": "refactor/synthseg-audit-cleanups",
+    "claimedAt": "2026-12-12T18:19:18.577Z",
+    "expiresAt": "2026-12-13T18:19:18.577Z"
+  },
   "releasedLeases": [],
   "leaseFloorAt": null,
-  "journal": [],
+  "journal": [
+    {
+      "at": "2026-12-12T18:19:18.577Z",
+      "actor": "antigravity",
+      "note": "Claimed until 2026-12-13T18:19:18.577Z"
+    }
+  ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-11-26T02:48:31.873Z",
-  "stateUpdatedAt": "2026-11-26T02:48:31.873Z",
+  "updatedAt": "2026-12-12T18:19:18.577Z",
+  "stateUpdatedAt": "2026-12-12T18:19:18.577Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
   "closedAt": null,
   "reopenedAt": null,
