@@ -138,7 +138,7 @@ accessors! {
 #[no_mangle]
 pub unsafe extern "C" fn seg_accumulate(seg: *mut Segmenter, flipped: u32) {
     let s = &mut *seg;
-    post::blur(&mut s.scratch, &s.prep.padded, 1);
+    let _ = post::blur(&mut s.scratch, &s.prep.padded, 1);
     if flipped == 0 {
         s.posteriors = std::mem::take(&mut s.scratch);
     } else {

@@ -3,133 +3,20 @@
 // SynthSR spatial/intensity contract, ported from packages/synthsr/src/volume.js.
 // Arithmetic is f64 with f32 storage at the same points as the JS, so results match bit for bit.
 use crate::nifti::{product, Affine, Volume};
-use neurodesk_nifti::affine::ras_axes;
-
-#[inline]
-fn index(x: usize, y: usize, z: usize, d: &[usize; 3]) -> usize {
-    x + d[0] * (y + d[1] * z)
-}
-
-fn reflect(i: isize, n: isize) -> usize {
-    let p = ((i % (2 * n)) + 2 * n) % (2 * n);
-    (if p < n { p } else { 2 * n - 1 - p }) as usize
-}
-
-// scipy.ndimage.gaussian_filter: separable, reflect boundaries, truncate=4.
-pub fn gaussian(data: &[f32], dims: &[usize; 3], sigmas: [f64; 3]) -> Vec<f32> {
-    let mut current: Vec<f32> = data.to_vec();
-    for axis in 0..3 {
-        let sigma = sigmas[axis];
-        let radius = (4.0 * sigma + 0.5).floor() as isize;
-        if sigma < 1e-15 || radius == 0 {
-            continue;
-        }
-        let kernel: Vec<f64> = (0..=2 * radius)
-            .map(|i| (-0.5 * ((i - radius) as f64 / sigma).powi(2)).exp())
-            .collect();
-        let sum: f64 = kernel.iter().sum();
-        let mut out = vec![0f32; data.len()];
-        let stride = [1, dims[0], dims[0] * dims[1]][axis];
-        let n = dims[axis] as isize;
-        for z in 0..dims[2] {
-            for y in 0..dims[1] {
-                for x in 0..dims[0] {
-                    let pos = [x, y, z][axis];
-                    let base = index(x, y, z, dims) - pos * stride;
-                    let mut value = 0.0f64;
-                    for k in -radius..=radius {
-                        value += current[base + reflect(pos as isize + k, n) * stride] as f64
-                            * kernel[(k + radius) as usize]
-                            / sum;
-                    }
-                    out[index(x, y, z, dims)] = value as f32;
-                }
-            }
-        }
-        current = out;
-    }
-    current
-}
+use neurodesk_synth_common::volume::{
+    flip_x, gaussian, mi, ni as index, ras_orientation, resample as common_resample,
+};
 
 pub fn resample_1mm(v: &Volume<f32>) -> Result<Volume<f32>, String> {
-    let (data, dims, affine) = (&v.data, &v.dims, &v.affine);
-    let factors: [f64; 3] = std::array::from_fn(|a| {
-        (0..3)
-            .fold(0.0, |s, r| s + affine[r][a] * affine[r][a])
-            .sqrt()
-    });
-    if factors.iter().any(|&s| !(0.05..=20.0).contains(&s)) {
-        return Err("Voxel spacing is outside the supported range (0.05–20 mm).".into());
-    }
-    // Match NumPy arange(start, stop, step), including its endpoint rounding.
-    let starts = factors.map(|f| -(f - 1.0) / (2.0 * f));
-    let steps = factors.map(|f| 1.0 / f);
-    let shape: [usize; 3] = std::array::from_fn(|a| {
-        (((starts[a] + steps[a] * (dims[a] as f64 * factors[a]).ceil()) - starts[a]) / steps[a])
-            .ceil() as usize
-    });
-    if product(&shape) > 48 * 1024 * 1024 {
-        return Err(
-            "The 1 mm output is too large. Crop excess background before synthesis.".into(),
-        );
-    }
-    let filtered = gaussian(
-        data,
-        dims,
-        factors.map(|f| if f > 1.0 { 0.0 } else { 0.25 / f }),
-    );
-    let coords: Vec<Vec<f64>> = (0..3)
-        .map(|a| {
-            (0..shape[a])
-                .map(|i| {
-                    (starts[a] + i as f64 * ((starts[a] + steps[a]) - starts[a]))
-                        .max(0.0)
-                        .min((dims[a] - 1) as f64)
-                })
-                .collect()
-        })
-        .collect();
-    let mut out = vec![0f32; product(&shape)];
-    for z in 0..shape[2] {
-        let fz = coords[2][z];
-        let z0 = fz.floor() as usize;
-        let z1 = (z0 + 1).min(dims[2] - 1);
-        let tz = fz - z0 as f64;
-        for y in 0..shape[1] {
-            let fy = coords[1][y];
-            let y0 = fy.floor() as usize;
-            let y1 = (y0 + 1).min(dims[1] - 1);
-            let ty = fy - y0 as f64;
-            let b00 = dims[0] * (y0 + dims[1] * z0);
-            let b10 = dims[0] * (y1 + dims[1] * z0);
-            let b01 = dims[0] * (y0 + dims[1] * z1);
-            let b11 = dims[0] * (y1 + dims[1] * z1);
-            for x in 0..shape[0] {
-                let fx = coords[0][x];
-                let x0 = fx.floor() as usize;
-                let x1 = (x0 + 1).min(dims[0] - 1);
-                let tx = fx - x0 as f64;
-                let lerp =
-                    |b: usize| filtered[b + x0] as f64 * (1.0 - tx) + filtered[b + x1] as f64 * tx;
-                let (v00, v10, v01, v11) = (lerp(b00), lerp(b10), lerp(b01), lerp(b11));
-                out[index(x, y, z, &shape)] = ((v00 * (1.0 - ty) + v10 * ty) * (1.0 - tz)
-                    + (v01 * (1.0 - ty) + v11 * ty) * tz)
-                    as f32;
-            }
-        }
-    }
-    let mut aff = *affine;
-    for r in 0..3 {
-        for a in 0..3 {
-            aff[r][a] /= factors[a];
-        }
-        aff[r][3] -= (0..3).fold(0.0, |v, a| v + aff[r][a] * 0.5 * (factors[a] - 1.0));
-    }
-    Ok(Volume {
-        data: out,
-        dims: shape,
-        affine: aff,
-    })
+    let (data, dims, affine) = common_resample(
+        &v.data,
+        &v.dims,
+        &v.affine,
+        1.0,
+        48 * 1024 * 1024,
+        "The 1 mm output is too large. Crop excess background before synthesis.",
+    )?;
+    Ok(Volume { data, dims, affine })
 }
 
 pub struct Prepared {
@@ -145,9 +32,11 @@ pub struct Prepared {
 
 pub fn prepare(v: &Volume<f32>, ct: bool) -> Result<Prepared, String> {
     let r = resample_1mm(v)?;
-    let axes = ras_axes(&r.affine)?;
-    let flips: [bool; 3] = std::array::from_fn(|i| r.affine[i][axes[i]] < 0.0);
-    let aligned = axes.map(|a| r.dims[a]);
+    let neurodesk_synth_common::volume::RasOrientation {
+        axes,
+        flips,
+        aligned,
+    } = ras_orientation(&r.affine, &r.dims)?;
     let padded = aligned.map(|s| s.div_ceil(32) * 32);
     let offsets: [usize; 3] = std::array::from_fn(|a| (padded[a] - aligned[a]) / 2);
     let mut input = vec![0f32; product(&padded)];
@@ -164,9 +53,7 @@ pub fn prepare(v: &Volume<f32>, ct: bool) -> Result<Prepared, String> {
                 if ct {
                     val = val.max(0.0).min(80.0);
                 }
-                input[((x + offsets[0]) * padded[1] + y + offsets[1]) * padded[2]
-                    + z
-                    + offsets[2]] = val as f32;
+                input[mi(x + offsets[0], y + offsets[1], z + offsets[2], &padded)] = val as f32;
                 min = min.min(val);
                 max = max.max(val);
             }
@@ -195,13 +82,7 @@ pub fn prepare(v: &Volume<f32>, ct: bool) -> Result<Prepared, String> {
 }
 
 pub fn flip_input(input: &[f32], dims: &[usize; 3]) -> Vec<f32> {
-    let slab = dims[1] * dims[2];
-    let mut out = vec![0f32; input.len()];
-    for x in 0..dims[0] {
-        out[(dims[0] - 1 - x) * slab..(dims[0] - x) * slab]
-            .copy_from_slice(&input[x * slab..(x + 1) * slab]);
-    }
-    out
+    flip_x(input, dims)
 }
 
 pub fn finish(prediction: &[f32], p: &Prepared, sharpen: bool) -> Volume<u8> {
@@ -210,8 +91,7 @@ pub fn finish(prediction: &[f32], p: &Prepared, sharpen: bool) -> Volume<u8> {
     for x in 0..d[0] {
         for y in 0..d[1] {
             for z in 0..d[2] {
-                aligned[index(x, y, z, d)] =
-                    prediction[((x + o[0]) * pd[1] + y + o[1]) * pd[2] + z + o[2]];
+                aligned[index(x, y, z, d)] = prediction[mi(x + o[0], y + o[1], z + o[2], pd)];
             }
         }
     }

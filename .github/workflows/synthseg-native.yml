@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/synthseg-native.yml'
       - 'exes/synthseg/**'
+      - 'exes/synth-common/**'
       - 'exes/nifti/**'
       - 'exes/native-publish/**'
       - 'test-utils/native-nifti/**'
