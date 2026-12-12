@@ -434,8 +434,10 @@ registerAppAutomation({
           }
           validated[k] = [v[0], v[1], v[2]];
         }
-        landmarks = volState.verified ? { ...landmarks, ...validated } : validated;
-        landmarkSource = volState.verified ? "example-modified" : "user-placed";
+        if (Object.keys(validated).length > 0) {
+          landmarks = volState.verified ? { ...landmarks, ...validated } : validated;
+          landmarkSource = volState.verified ? "example-modified" : "user-placed";
+        }
         populateLandmarkSelect();
         renderSliceCanvas();
       }

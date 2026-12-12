@@ -65,41 +65,86 @@ export function validateQaProtocol(protocol) {
     throw new Error('QA protocol must be a JSON object.');
   }
   const isVec3 = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  const isPos = (v) => Number.isFinite(v) && v > 0;
+  let hasSection = false;
+
   if (protocol.mtfRoi !== undefined && protocol.mtfRoi !== null) {
     const r = protocol.mtfRoi;
+    if (typeof r !== 'object' || Array.isArray(r)) {
+      throw new Error('protocol.mtfRoi must be an object.');
+    }
     const nums = [r.xMin, r.xMax, r.yMin, r.yMax, r.zMin, r.zMax];
     if (!nums.every(Number.isFinite) || r.xMin >= r.xMax || r.yMin >= r.yMax || r.zMin > r.zMax) {
       throw new Error('protocol.mtfRoi must declare finite bounds xMin < xMax, yMin < yMax, zMin <= zMax.');
     }
+    if (r.edgeAngleDeg !== undefined && r.edgeAngleDeg !== null && !Number.isFinite(r.edgeAngleDeg)) {
+      throw new Error('protocol.mtfRoi.edgeAngleDeg must be a finite number when supplied.');
+    }
+    hasSection = true;
   }
   if (protocol.inserts !== undefined && protocol.inserts !== null) {
-    if (!Array.isArray(protocol.inserts)) throw new Error('protocol.inserts must be an array.');
+    if (!Array.isArray(protocol.inserts) || protocol.inserts.length === 0) {
+      throw new Error('protocol.inserts must be a non-empty array.');
+    }
     for (const ins of protocol.inserts) {
-      if (!ins || typeof ins.name !== 'string' || !isVec3(ins.center) || !Number.isFinite(ins.radius) || ins.radius <= 0) {
-        throw new Error('Each insert in protocol.inserts must have name, finite [x,y,z] center, and positive radius.');
+      if (!ins || typeof ins.name !== 'string' || !ins.name.trim() || !isVec3(ins.center) || !isPos(ins.radius)) {
+        throw new Error('Each insert in protocol.inserts must have non-empty name, finite [x,y,z] center, and positive radius.');
+      }
+      if (ins.nominalHu !== undefined && ins.nominalHu !== null && !Number.isFinite(ins.nominalHu)) {
+        throw new Error(`Insert "${ins.name}" nominalHu must be a finite number or null.`);
       }
     }
+    if (!protocol.backgroundRoi) {
+      throw new Error('protocol.backgroundRoi is required when protocol.inserts is supplied.');
+    }
+    hasSection = true;
   }
   if (protocol.backgroundRoi !== undefined && protocol.backgroundRoi !== null) {
     const b = protocol.backgroundRoi;
-    if (!isVec3(b.center) || !Number.isFinite(b.radius) || b.radius <= 0) {
+    if (typeof b !== 'object' || Array.isArray(b) || !isVec3(b.center) || !isPos(b.radius)) {
       throw new Error('protocol.backgroundRoi must declare finite [x,y,z] center and positive radius.');
+    }
+    if (b.zHalfSpanMm !== undefined && !isPos(b.zHalfSpanMm)) {
+      throw new Error('protocol.backgroundRoi.zHalfSpanMm must be a positive finite number.');
+    }
+    if (b.nominalHu !== undefined && b.nominalHu !== null && !Number.isFinite(b.nominalHu)) {
+      throw new Error('protocol.backgroundRoi.nominalHu must be a finite number or null.');
     }
   }
   if (protocol.uniformityRoi !== undefined && protocol.uniformityRoi !== null) {
     const u = protocol.uniformityRoi;
-    if (!Number.isFinite(u.z)) {
+    if (typeof u !== 'object' || Array.isArray(u) || !Number.isFinite(u.z)) {
       throw new Error('protocol.uniformityRoi must declare a finite z coordinate.');
     }
     if (u.centerXy !== undefined && (!Array.isArray(u.centerXy) || u.centerXy.length !== 2 || !u.centerXy.every(Number.isFinite))) {
       throw new Error('protocol.uniformityRoi.centerXy must be a finite [x, y] coordinate pair.');
     }
+    if (u.centerRadiusMm !== undefined && !isPos(u.centerRadiusMm)) {
+      throw new Error('protocol.uniformityRoi.centerRadiusMm must be a positive finite number.');
+    }
+    if (u.rimOffsetMm !== undefined && !isPos(u.rimOffsetMm)) {
+      throw new Error('protocol.uniformityRoi.rimOffsetMm must be a positive finite number.');
+    }
+    if (u.rimRadiusMm !== undefined && !isPos(u.rimRadiusMm)) {
+      throw new Error('protocol.uniformityRoi.rimRadiusMm must be a positive finite number.');
+    }
+    hasSection = true;
   }
   if (protocol.beads !== undefined && protocol.beads !== null) {
     const b = protocol.beads;
-    if (!isVec3(b.origin) || !isVec3(b.plusX) || !isVec3(b.plusY) || !isVec3(b.minusZ)) {
+    if (typeof b !== 'object' || Array.isArray(b) || !isVec3(b.origin) || !isVec3(b.plusX) || !isVec3(b.plusY) || !isVec3(b.minusZ)) {
       throw new Error('protocol.beads must declare finite [x,y,z] coordinates for origin, plusX, plusY, and minusZ.');
     }
+    if (b.nominalSpacingMm !== undefined && !isPos(b.nominalSpacingMm)) {
+      throw new Error('protocol.beads.nominalSpacingMm must be a positive finite number.');
+    }
+    if (b.searchRadiusMm !== undefined && !isPos(b.searchRadiusMm)) {
+      throw new Error('protocol.beads.searchRadiusMm must be a positive finite number.');
+    }
+    hasSection = true;
+  }
+  if (!hasSection) {
+    throw new Error('QA protocol must declare at least one QA section (mtfRoi, inserts + backgroundRoi, uniformityRoi, or beads).');
   }
   return protocol;
 }
@@ -267,8 +312,11 @@ function estimateEdgeLine(samples, cx, cy, lowHu, highHu) {
  * - Estimates edge angle and edge center d0 directly from ROI intensities (translation & angle invariant)
  * - Uses an adaptive Hann window sized from measured LSF FWHM so broad PSFs (e.g. sigma = 2 mm) are unclipped
  */
-export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
+export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1, diagnostics = null) {
   if (!mtfRoi) return null;
+  const note = (msg) => {
+    if (Array.isArray(diagnostics)) diagnostics.push(msg);
+  };
   const [nxDim, nyDim] = vol.dims;
   const xy = nxDim * nyDim;
   const { i0, i1, j0, j1, k0, k1 } = worldBoxToVoxelBounds(
@@ -296,18 +344,27 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
       }
     }
   }
-  if (samples.length < 50) return null;
+  if (samples.length < 50) {
+    note('MTF ROI contained fewer than 50 voxels; MTF withheld.');
+    return null;
+  }
 
   // Check contrast via 5th and 95th percentiles
   const sortedVals = samples.map((s) => s.val).sort((a, b) => a - b);
   const lowHu = sortedVals[Math.floor(sortedVals.length * 0.05)];
   const highHu = sortedVals[Math.min(sortedVals.length - 1, Math.floor(sortedVals.length * 0.95))];
-  if (highHu - lowHu < 100) return null;
+  if (highHu - lowHu < 100) {
+    note('MTF ROI contrast (< 100 HU) is insufficient for presampled slanted-edge MTF; MTF withheld.');
+    return null;
+  }
 
   const cx = 0.5 * (mtfRoi.xMin + mtfRoi.xMax);
   const cy = 0.5 * (mtfRoi.yMin + mtfRoi.yMax);
   const edge = estimateEdgeLine(samples, cx, cy, lowHu, highHu);
-  if (!edge) return null;
+  if (!edge) {
+    note('Could not estimate slanted-edge orientation inside MTF ROI; MTF withheld.');
+    return null;
+  }
 
   // Compute perpendicular distances centered at the estimated edge d0
   let minD = Infinity;
@@ -322,7 +379,10 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
 
   // Require both sides of the edge inside the ROI
   const halfSpanMm = Math.min(18.0, Math.min(Math.abs(minD), Math.abs(maxD)));
-  if (halfSpanMm < 2.0) return null;
+  if (halfSpanMm < 2.0) {
+    note('MTF edge lies too close to the ROI boundary (< 2.0 mm clearance); center or widen the MTF ROI. MTF withheld.');
+    return null;
+  }
 
   const nBins = Math.floor((2 * halfSpanMm) / binWidthMm) + 1;
   const binSums = new Float64Array(nBins);
@@ -346,9 +406,38 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
       occupiedCount += 1;
     }
   }
-  if (occupiedCount < Math.max(8, nBins * 0.08)) return null;
+  if (occupiedCount < Math.max(8, nBins * 0.08)) {
+    note('MTF ESF had insufficient populated bins; MTF withheld.');
+    return null;
+  }
 
-  // Linearly interpolate any empty oversampled bins
+  // Check sub-voxel phase coverage in the active edge transition band (|d| <= min(halfSpanMm, 3.0 mm))
+  // Axis-aligned (0°) edges leave periodic empty oversampled bins whose linear interpolation biases MTF downward.
+  const centerIdx = Math.round(halfSpanMm / binWidthMm);
+  const coreHalfBins = Math.min(Math.floor(nBins / 2) - 1, Math.max(8, Math.round(Math.min(halfSpanMm, 3.0) / binWidthMm)));
+  const cLo = Math.max(0, centerIdx - coreHalfBins);
+  const cHi = Math.min(nBins - 1, centerIdx + coreHalfBins);
+  let coreOccupied = 0;
+  let coreGap = 0;
+  let maxCoreGap = 0;
+  for (let i = cLo; i <= cHi; i++) {
+    if (filled[i]) {
+      coreOccupied += 1;
+      coreGap = 0;
+    } else {
+      coreGap += 1;
+      if (coreGap > maxCoreGap) maxCoreGap = coreGap;
+    }
+  }
+  const coreTotal = cHi - cLo + 1;
+  if (coreTotal > 0 && (coreOccupied / coreTotal < 0.75 || maxCoreGap > 2)) {
+    note(
+      `Insufficient sub-voxel ESF phase coverage in the edge transition band (${Math.round((coreOccupied / coreTotal) * 100)}% bins populated, max gap ${maxCoreGap} bins — edge is nearly axis-aligned; Samei slanted-edge MTF requires ~2°–10° slant or coarser binWidthMm). MTF withheld.`,
+    );
+    return null;
+  }
+
+  // Linearly interpolate any sparse empty oversampled bins
   for (let i = 0; i < nBins; i++) {
     if (filled[i]) continue;
     let l = i - 1;
@@ -383,7 +472,10 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
       peakIdx = i;
     }
   }
-  if (peakVal < 1e-6) return null;
+  if (peakVal < 1e-6) {
+    note('LSF peak was degenerate inside MTF ROI; MTF withheld.');
+    return null;
+  }
 
   const halfPeak = peakVal * 0.5;
   let leftHalf = peakIdx;
@@ -392,10 +484,20 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
   while (rightHalf < nBins - 2 && Math.abs(smoothLsf[rightHalf]) >= halfPeak) rightHalf += 1;
   const fwhmMm = Math.max(0.5, (rightHalf - leftHalf) * binWidthMm);
 
-  // Adaptive Hann window: wide enough (±4.5 * FWHM, min ±4.5 mm) to preserve broad PSFs (sigma up to 2+ mm)
+  // Require >= 2.5 * FWHM clearance on BOTH sides of the LSF peak so off-center edges never truncate LSF tails
   const availLeftMm = peakIdx * binWidthMm;
   const availRightMm = (nBins - 1 - peakIdx) * binWidthMm;
-  const maxSafeHalfMm = Math.max(2.0, Math.min(availLeftMm, availRightMm));
+  const minSideMm = Math.min(availLeftMm, availRightMm);
+  const requiredSideMm = Math.max(2.0, 2.5 * fwhmMm);
+  if (minSideMm < requiredSideMm) {
+    note(
+      `MTF edge lies too close to the ROI boundary for an untruncated LSF (${minSideMm.toFixed(1)} mm clearance vs >= ${requiredSideMm.toFixed(1)} mm required for 2.5× FWHM); center or widen the MTF ROI. MTF withheld.`,
+    );
+    return null;
+  }
+
+  // Adaptive Hann window: wide enough (±4.5 * FWHM, min ±4.5 mm) to preserve broad PSFs (sigma up to 2+ mm)
+  const maxSafeHalfMm = Math.max(2.0, minSideMm);
   const winHalfMm = Math.min(maxSafeHalfMm, Math.max(4.5, 4.5 * fwhmMm));
   const winHalfBins = Math.max(8, Math.round(winHalfMm / binWidthMm));
 
@@ -694,19 +796,29 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
   }
 
   if (onProgress) onProgress(25, 'Computing Samei (1998) presampled slanted-edge MTF...');
-  const mtf = validProtocol.mtfRoi ? computePresampledMtf(vol, validProtocol.mtfRoi, opts.binWidthMm) : null;
+  const mtfDiagnostics = [];
+  const mtf = validProtocol.mtfRoi ? computePresampledMtf(vol, validProtocol.mtfRoi, opts.binWidthMm, mtfDiagnostics) : null;
   if (validProtocol.mtfRoi && !mtf) {
-    warnings.push('MTF ROI did not contain a valid high-contrast slanted edge; MTF withheld.');
+    warnings.push(mtfDiagnostics[0] || 'MTF ROI did not contain a valid high-contrast slanted edge; MTF withheld.');
   }
 
   if (onProgress) onProgress(50, 'Evaluating SEDENTEXCT insert CNR & HU linearity...');
   const contrast = computeContrastLinearity(vol, validProtocol.inserts, validProtocol.backgroundRoi);
+  if (validProtocol.inserts && !contrast) {
+    warnings.push('Contrast/linearity ROIs sampled no background voxels inside volume bounds; CNR withheld.');
+  }
 
   if (onProgress) onProgress(75, 'Measuring water uniformity, cupping & noise SD...');
   const uniformity = computeUniformityCupping(vol, validProtocol.uniformityRoi);
+  if (validProtocol.uniformityRoi && !uniformity) {
+    warnings.push('Uniformity center ROI sampled no voxels inside volume bounds; uniformity withheld.');
+  }
 
   if (onProgress) onProgress(90, 'Measuring 3D geometric fiducial bead accuracy...');
   const geometry = computeGeometricAccuracy(vol, validProtocol.beads, opts.beadThresholdHu);
+  if (validProtocol.beads && !geometry) {
+    warnings.push('One or more fiducial beads were not detected above beadThresholdHu within searchRadiusMm; 3D geometric accuracy withheld.');
+  }
 
   if (onProgress) onProgress(100, 'CBCT physics QA complete.');
   return {

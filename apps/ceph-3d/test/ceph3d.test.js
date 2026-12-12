@@ -80,7 +80,11 @@ test("Ceph 3D preserves superior orientation on mirrored scans / swapped PoR-PoL
   });
   assert.equal(mirRes.sagittal.snFhDeg, base.sagittal.snFhDeg);
   assert.equal(mirRes.sagittal.fmaDeg, base.sagittal.fmaDeg);
-  assert.ok(mirRes.warnings.some((w) => /mirrored|PoR\/PoL swapped/i.test(w)));
+  assert.equal(mirRes.cants.occlusalRollCantDeg, base.cants.occlusalRollCantDeg);
+  assert.equal(mirRes.cants.bigonialRollCantDeg, base.cants.bigonialRollCantDeg);
+  assert.equal(mirRes.cants.bigonialYawDeg, base.cants.bigonialYawDeg);
+  assert.equal(mirRes.asymmetry.mentonDeviationMm, base.asymmetry.mentonDeviationMm);
+  assert.ok(mirRes.warnings.some((w) => /Mirrored coordinate handedness/i.test(w)));
 
   // 2. Swapped PoR/PoL labels: roll and yaw cants must NOT become 180 deg
   const swapped = { ...phantom.landmarks, PoR: phantom.landmarks.PoL, PoL: phantom.landmarks.PoR };
@@ -89,7 +93,9 @@ test("Ceph 3D preserves superior orientation on mirrored scans / swapped PoR-PoL
     landmarks: swapped,
   });
   assert.equal(swapRes.cants.occlusalRollCantDeg, base.cants.occlusalRollCantDeg);
-  assert.ok(Math.abs(swapRes.cants.bigonialYawDeg) < 10);
+  assert.equal(swapRes.cants.bigonialRollCantDeg, base.cants.bigonialRollCantDeg);
+  assert.equal(swapRes.cants.bigonialYawDeg, base.cants.bigonialYawDeg);
+  assert.ok(swapRes.warnings.some((w) => /swapped/i.test(w)));
 
   // 3. Coincident molars / gonions return null cants (never reassuring 0 deg)
   const degen = { ...phantom.landmarks, U6L: phantom.landmarks.U6R, GoL: phantom.landmarks.GoR };

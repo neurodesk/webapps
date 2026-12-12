@@ -114,6 +114,52 @@ test('Periapical CBCT Feret diameter is strictly rotation-invariant and exact on
   assert.equal(intactRes.cortical.exteriorAirContactVoxels, 0);
   assert.equal(intactRes.cortical.destruction, null);
   assert.ok(!intactRes.cbctpai.label.includes('+D'));
+
+  // 5. Large lesion (> 1,200 boundary voxels, > 8,000 total voxels) with exact diameter just over 4.00 mm
+  // MUST produce 100% identical Feret diameter & CBCTPAI score under arbitrary oblique 3D rotation!
+  const s = 0.16;
+  const bigAff0 = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1];
+  // Arbitrary orthonormal 3D rotation (Rx(37°) * Ry(53°) * Rz(29°))
+  const c1 = Math.cos(0.6458); const s1 = Math.sin(0.6458);
+  const c2 = Math.cos(0.9250); const s2 = Math.sin(0.9250);
+  const c3 = Math.cos(0.5061); const s3 = Math.sin(0.5061);
+  const R = [
+    c2 * c3, -c2 * s3, s2,
+    s1 * s2 * c3 + c1 * s3, -s1 * s2 * s3 + c1 * c3, -s1 * c2,
+    -c1 * s2 * c3 + s1 * s3, c1 * s2 * s3 + s1 * c3, c1 * c2,
+  ];
+  const bigAffRot = [
+    R[0] * s, R[1] * s, R[2] * s, 0,
+    R[3] * s, R[4] * s, R[5] * s, 0,
+    R[6] * s, R[7] * s, R[8] * s, 0,
+    0, 0, 0, 1,
+  ];
+  const bigV0 = makeSyntheticVolume([30, 30, 30], bigAff0);
+  const bigVRot = makeSyntheticVolume([30, 30, 30], bigAffRot);
+  for (let k = 2; k <= 27; k++) {
+    for (let j = 2; j <= 27; j++) {
+      for (let i = 2; i <= 27; i++) {
+        const dx = i - 14.5;
+        const dy = j - 14.5;
+        const dz = k - 14.5;
+        if (dx * dx + dy * dy + dz * dz <= 12.1 * 12.1) {
+          bigV0.data[i + j * 30 + k * 900] = -180;
+          bigVRot.data[i + j * 30 + k * 900] = -180;
+        }
+      }
+    }
+  }
+  const seed0 = [15 * s, 15 * s, 15 * s];
+  const seedRot = [
+    (R[0] * 15 + R[1] * 15 + R[2] * 15) * s,
+    (R[3] * 15 + R[4] * 15 + R[5] * 15) * s,
+    (R[6] * 15 + R[7] * 15 + R[8] * 15) * s,
+  ];
+  const bigRes0 = segmentPeriapicalLesion(bigV0, seed0, { detachCanal: false });
+  const bigResRot = segmentPeriapicalLesion(bigVRot, seedRot, { detachCanal: false });
+  assert.ok(bigRes0.voxelCount > 7000, `expected >7000 voxels, got ${bigRes0.voxelCount}`);
+  assert.equal(bigRes0.maxDiameterMm, bigResRot.maxDiameterMm);
+  assert.equal(bigRes0.cbctpai.score, bigResRot.cbctpai.score);
 });
 
 test('Unregistered T2 without explicit seed or shifted T2 seed NEVER falsely reports Complete resolution', async () => {

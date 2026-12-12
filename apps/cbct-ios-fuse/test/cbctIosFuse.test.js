@@ -115,11 +115,16 @@ test('CBCT-IOS Fuse enforces fiducial rank, rejects missing fiducials in fiducia
     /requires at least 3 paired fiducials/,
   );
 
-  // Collinear fiducials MUST throw
+  // Collinear and poorly conditioned skinny-triangle fiducials MUST throw
   const collinear = { a: [0, 0, 0], b: [5, 0, 0], c: [10, 0, 0] };
   assert.throws(
     () => fuseCbctAndIos(cbctVol, iosMesh, { mode: 'fiducial-only', cbctFiducials: collinear, iosFiducials: collinear }),
-    /collinear or coincident/,
+    /collinear, coincident/,
+  );
+  const skinny = { a: [0, 0, 0], b: [20, 0, 0], c: [10, 0.4, 0] };
+  assert.throws(
+    () => fuseCbctAndIos(cbctVol, iosMesh, { mode: 'fiducial-only', cbctFiducials: skinny, iosFiducials: skinny }),
+    /collinear, coincident/,
   );
 
   // Explicit icp-only emits prominent clinical verification warning

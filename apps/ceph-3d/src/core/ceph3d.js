@@ -89,17 +89,46 @@ export function buildAnatomicalFrame3d(landmarks) {
   const eAnterior = norm(snProj);
   if (!eAnterior) return null;
 
-  // Right axis = eAnterior x eSuperior (strictly right-handed with superior pointing toward Nasion)
-  const eRight = norm(cross(eAnterior, eSuperior));
-  if (!eRight) return null;
-  const porionOpposesRightHanded = dot(eRight, vPoL2R) < 0;
+  // Right axis = eAnterior x eSuperior (strictly right-handed with superior pointing toward Nasion).
+  // Check whether bilateral landmark pairs agree with right-handed eRight or are mirrored.
+  const eRightRh = norm(cross(eAnterior, eSuperior));
+  if (!eRightRh) return null;
+  const porionOpposesRightHanded = dot(eRightRh, vPoL2R) < 0;
+
+  let mirroredHandedness = false;
+  let porionSwappedOnly = false;
+  if (porionOpposesRightHanded) {
+    const otherPairs = [
+      [landmarks.OrR, landmarks.OrL],
+      [landmarks.CoR, landmarks.CoL],
+      [landmarks.GoR, landmarks.GoL],
+      [landmarks.U6R, landmarks.U6L],
+    ];
+    let opposeCount = 0;
+    let agreeCount = 0;
+    for (const [rPt, lPt] of otherPairs) {
+      if (!isPoint3(rPt) || !isPoint3(lPt)) continue;
+      const d = dot(eRightRh, sub(rPt, lPt));
+      if (d < -1e-3) opposeCount += 1;
+      else if (d > 1e-3) agreeCount += 1;
+    }
+    if (opposeCount > agreeCount || (opposeCount === 0 && agreeCount === 0)) {
+      mirroredHandedness = true;
+    } else {
+      porionSwappedOnly = true;
+    }
+  }
+
+  // On a mirrored scan, use anatomical PoL->PoR lateral axis while keeping eSuperior pointing toward Nasion
+  const eRight = mirroredHandedness ? [-eRightRh[0], -eRightRh[1], -eRightRh[2]] : eRightRh;
 
   return {
     origin: N,
     eRight,
     eAnterior,
     eSuperior,
-    porionOpposesRightHanded,
+    mirroredHandedness,
+    porionSwappedOnly,
     project: (pt) => {
       const d = sub(pt, N);
       return [dot(d, eRight), dot(d, eAnterior), dot(d, eSuperior)];
@@ -235,8 +264,10 @@ export function computeCeph3dAnalysis({
   const warnings = [];
   if (!frame) {
     warnings.push("Place S, N, bilateral Porion (PoR/PoL), and at least one Orbitale (OrR/OrL) to establish the 3D anatomical reference frame.");
-  } else if (frame.porionOpposesRightHanded) {
-    warnings.push("PoR→PoL vector opposes the anatomical right-handed triad (scan may be mirrored or PoR/PoL swapped); kept superior axis pointing toward Nasion.");
+  } else if (frame.mirroredHandedness) {
+    warnings.push("Mirrored coordinate handedness detected (bilateral landmarks oppose the right-handed RAS triad); sagittal superior axis kept toward Nasion and lateral measurements aligned to anatomical PoL→PoR.");
+  } else if (frame.porionSwappedOnly) {
+    warnings.push("PoR and PoL labels appear swapped relative to other bilateral landmarks; verify Porion placement.");
   }
   if (mentonDeviationMm !== null && Math.abs(mentonDeviationMm) >= 2.0) {
     warnings.push(

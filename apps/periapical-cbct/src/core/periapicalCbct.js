@@ -252,72 +252,194 @@ const SPHERE_DIRS = (() => {
  * Exact rotation-invariant 3D voxel-union Feret maximum diameter across affine parallelepiped voxels.
  * For any two boundary voxel centers (pa, pb) with d = pb - pa, the maximum corner-to-corner distance
  * between voxel a and voxel b is max_{s in {-1,+1}^3} ||d + s0*a0 + s1*a1 + s2*a2||.
+ * Uses exact Fibonacci seeding + centroid-radius pruning + 3D spatial-cell branch-and-bound so the
+ * result is 100% mathematically exact (zero directional approximation) for lesions of any voxel count.
  */
 function computeExactVoxelUnionFeretMm(boundaryPts, affine) {
-  if (boundaryPts.length === 0) return 0;
+  const n = boundaryPts.length;
+  if (n === 0) return 0;
   const a0 = [affine[0], affine[4], affine[8]];
   const a1 = [affine[1], affine[5], affine[9]];
   const a2 = [affine[2], affine[6], affine[10]];
 
-  // Precompute all 8 affine diagonal shifts (±a0 ± a1 ± a2)
+  // Precompute all 8 affine diagonal shifts (±a0 ± a1 ± a2) and exact max shift norm
   const shifts = [];
+  let maxShiftD2 = 0;
   for (const s0 of [-1, 1]) {
     for (const s1 of [-1, 1]) {
       for (const s2 of [-1, 1]) {
-        shifts.push([
-          s0 * a0[0] + s1 * a1[0] + s2 * a2[0],
-          s0 * a0[1] + s1 * a1[1] + s2 * a2[1],
-          s0 * a0[2] + s1 * a1[2] + s2 * a2[2],
-        ]);
+        const sx = s0 * a0[0] + s1 * a1[0] + s2 * a2[0];
+        const sy = s0 * a0[1] + s1 * a1[1] + s2 * a2[1];
+        const sz = s0 * a0[2] + s1 * a1[2] + s2 * a2[2];
+        shifts.push([sx, sy, sz]);
+        const d2 = sx * sx + sy * sy + sz * sz;
+        if (d2 > maxShiftD2) maxShiftD2 = d2;
       }
     }
   }
+  const maxShiftNorm = Math.sqrt(maxShiftD2);
 
-  let candidates = boundaryPts;
-  if (boundaryPts.length > 1200) {
-    const picked = new Set();
-    for (const dir of SPHERE_DIRS) {
-      let bestIdx = 0;
-      let bestProj = -Infinity;
-      for (let i = 0; i < boundaryPts.length; i++) {
-        const p = boundaryPts[i];
-        const proj = p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2];
-        if (proj > bestProj) {
-          bestProj = proj;
-          bestIdx = i;
+  let maxD2 = maxShiftD2;
+  let bestD = maxShiftNorm;
+
+  const evalPair = (pa, pb) => {
+    const dx = pb[0] - pa[0];
+    const dy = pb[1] - pa[1];
+    const dz = pb[2] - pa[2];
+    const minCenterNeeded = bestD - maxShiftNorm;
+    if (minCenterNeeded > 0 && dx * dx + dy * dy + dz * dz <= minCenterNeeded * minCenterNeeded - 1e-12) {
+      return;
+    }
+    for (let s = 0; s < 8; s++) {
+      const sh = shifts[s];
+      const vx = dx + sh[0];
+      const vy = dy + sh[1];
+      const vz = dz + sh[2];
+      const d2 = vx * vx + vy * vy + vz * vz;
+      if (d2 > maxD2) {
+        maxD2 = d2;
+        bestD = Math.sqrt(maxD2);
+      }
+    }
+  };
+
+  if (n <= 400) {
+    for (let i = 0; i < n; i++) {
+      const pa = boundaryPts[i];
+      for (let j = i + 1; j < n; j++) evalPair(pa, boundaryPts[j]);
+    }
+    return bestD;
+  }
+
+  // 1. Tight lower bound from 258-direction Fibonacci antipodes (never discards points—only seeds bestD)
+  const seedSet = new Set();
+  for (const dir of SPHERE_DIRS) {
+    let bestIdx = 0;
+    let bestProj = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const p = boundaryPts[i];
+      const proj = p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2];
+      if (proj > bestProj) {
+        bestProj = proj;
+        bestIdx = i;
+      }
+    }
+    seedSet.add(bestIdx);
+  }
+  const seeds = Array.from(seedSet, (idx) => boundaryPts[idx]);
+  for (let i = 0; i < seeds.length; i++) {
+    for (let j = i + 1; j < seeds.length; j++) evalPair(seeds[i], seeds[j]);
+  }
+
+  // 2. Exact triangle-inequality radial pruning around centroid: ||pa - pb|| <= ra + maxR
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (let i = 0; i < n; i++) {
+    cx += boundaryPts[i][0];
+    cy += boundaryPts[i][1];
+    cz += boundaryPts[i][2];
+  }
+  cx /= n;
+  cy /= n;
+  cz /= n;
+
+  const radii = new Float64Array(n);
+  let maxR = 0;
+  for (let i = 0; i < n; i++) {
+    const p = boundaryPts[i];
+    const r = Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz);
+    radii[i] = r;
+    if (r > maxR) maxR = r;
+  }
+
+  const active = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (radii[i] + maxR + maxShiftNorm < bestD - 1e-12) continue;
+    const p = boundaryPts[i];
+    active.push(p);
+    if (p[0] < minX) minX = p[0];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+    if (p[2] < minZ) minZ = p[2];
+    if (p[2] > maxZ) maxZ = p[2];
+  }
+
+  if (active.length <= 400) {
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) evalPair(active[i], active[j]);
+    }
+    return bestD;
+  }
+
+  // 3. Exact 8x8x8 spatial-cell branch-and-bound: prune cell pairs whose exact AABB upper bound <= bestD
+  const G = 8;
+  const spanX = Math.max(1e-9, maxX - minX);
+  const spanY = Math.max(1e-9, maxY - minY);
+  const spanZ = Math.max(1e-9, maxZ - minZ);
+  const cellMap = new Map();
+  for (let i = 0; i < active.length; i++) {
+    const p = active[i];
+    const gx = Math.min(G - 1, Math.floor(((p[0] - minX) / spanX) * G));
+    const gy = Math.min(G - 1, Math.floor(((p[1] - minY) / spanY) * G));
+    const gz = Math.min(G - 1, Math.floor(((p[2] - minZ) / spanZ) * G));
+    const key = gx + gy * G + gz * G * G;
+    let cell = cellMap.get(key);
+    if (!cell) {
+      cell = {
+        pts: [],
+        minX: p[0],
+        maxX: p[0],
+        minY: p[1],
+        maxY: p[1],
+        minZ: p[2],
+        maxZ: p[2],
+      };
+      cellMap.set(key, cell);
+    } else {
+      if (p[0] < cell.minX) cell.minX = p[0];
+      if (p[0] > cell.maxX) cell.maxX = p[0];
+      if (p[1] < cell.minY) cell.minY = p[1];
+      if (p[1] > cell.maxY) cell.maxY = p[1];
+      if (p[2] < cell.minZ) cell.minZ = p[2];
+      if (p[2] > cell.maxZ) cell.maxZ = p[2];
+    }
+    cell.pts.push(p);
+  }
+
+  const cells = Array.from(cellMap.values());
+  const nc = cells.length;
+  for (let a = 0; a < nc; a++) {
+    const ca = cells[a];
+    for (let b = a; b < nc; b++) {
+      const cb = cells[b];
+      const dxMax = Math.max(Math.abs(ca.maxX - cb.minX), Math.abs(cb.maxX - ca.minX));
+      const dyMax = Math.max(Math.abs(ca.maxY - cb.minY), Math.abs(cb.maxY - ca.minY));
+      const dzMax = Math.max(Math.abs(ca.maxZ - cb.minZ), Math.abs(cb.maxZ - ca.minZ));
+      if (Math.hypot(dxMax, dyMax, dzMax) + maxShiftNorm < bestD - 1e-12) continue;
+
+      const ptsA = ca.pts;
+      const ptsB = cb.pts;
+      if (a === b) {
+        for (let i = 0; i < ptsA.length; i++) {
+          for (let j = i + 1; j < ptsA.length; j++) evalPair(ptsA[i], ptsA[j]);
+        }
+      } else {
+        for (let i = 0; i < ptsA.length; i++) {
+          const pa = ptsA[i];
+          for (let j = 0; j < ptsB.length; j++) evalPair(pa, ptsB[j]);
         }
       }
-      picked.add(bestIdx);
-    }
-    candidates = Array.from(picked, (idx) => boundaryPts[idx]);
-  }
-
-  let maxD2 = 0;
-  // Include single-voxel diagonal (a === b)
-  for (const sh of shifts) {
-    const d2 = sh[0] * sh[0] + sh[1] * sh[1] + sh[2] * sh[2];
-    if (d2 > maxD2) maxD2 = d2;
-  }
-
-  const m = candidates.length;
-  for (let i = 0; i < m; i++) {
-    const pa = candidates[i];
-    for (let j = i + 1; j < m; j++) {
-      const pb = candidates[j];
-      const dx = pb[0] - pa[0];
-      const dy = pb[1] - pa[1];
-      const dz = pb[2] - pa[2];
-      for (let s = 0; s < 8; s++) {
-        const sh = shifts[s];
-        const vx = dx + sh[0];
-        const vy = dy + sh[1];
-        const vz = dz + sh[2];
-        const d2 = vx * vx + vy * vy + vz * vz;
-        if (d2 > maxD2) maxD2 = d2;
-      }
     }
   }
-  return Math.sqrt(maxD2);
+  return bestD;
 }
 
 /**

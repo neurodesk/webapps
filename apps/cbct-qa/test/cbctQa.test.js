@@ -142,7 +142,7 @@ test('CBCT QA handles translated ROIs, broad sigma=2 mm MTF, 45-deg oblique affi
   assert.ok(Math.abs(geom.measuredXMm - 20.4) < 0.03, `fine bead X ${geom.measuredXMm} mm (expected ~20.40 mm)`);
 });
 
-test('CBCT QA withholds metrics without protocol, validates protocol bounds, and validates option bounds', async () => {
+test('CBCT QA withholds 0-deg axis-aligned and off-center truncated MTF, validates all optional protocol fields, and warns on empty ROIs', async () => {
   const phantom = await generateCbctQaPhantom();
   const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
   const noProto = analyzeCbctQa(vol, null);
@@ -151,8 +151,75 @@ test('CBCT QA withholds metrics without protocol, validates protocol bounds, and
   assert.equal(noProto.geometry, null);
   assert.ok(noProto.warnings.length > 0);
 
+  // 1. 0-degree axis-aligned sharp edge (sigma = 0.25 mm, 0.5 mm voxels, binWidth = 0.1 mm):
+  // insufficient sub-voxel phase coverage MUST withhold MTF with warning instead of returning biased MTF50!
+  const axDims = [40, 40, 4];
+  const axAff = [0.5, 0, 0, -10, 0, 0.5, 0, -10, 0, 0, 0.5, -1, 0, 0, 0, 1];
+  const axData = new Int16Array(40 * 40 * 4);
+  for (let k = 0; k < 4; k++) {
+    for (let j = 0; j < 40; j++) {
+      for (let i = 0; i < 40; i++) {
+        const x = -10 + i * 0.5;
+        axData[i + j * 40 + k * 1600] = Math.round(600 * (1 + erfApprox(x / (Math.SQRT2 * 0.25))));
+      }
+    }
+  }
+  const axRes = analyzeCbctQa(
+    { dims: axDims, affine: axAff, invAffine: invertAffine4x4(axAff), data: axData },
+    { mtfRoi: { xMin: -8, xMax: 8, yMin: -8, yMax: 8, zMin: -1, zMax: 1 } },
+    { binWidthMm: 0.1 },
+  );
+  assert.equal(axRes.mtf, null);
+  assert.ok(axRes.warnings.some((w) => /phase coverage/i.test(w)));
+
+  // 2. Off-center broad PSF (sigma = 2.0 mm, FWHM ~4.7 mm) with only 5 mm ROI clearance on left (< 2.5*FWHM):
+  // MUST withhold MTF with boundary-truncation warning instead of returning +50% biased MTF!
+  const offDims = [64, 64, 4];
+  const offAff = [1, 0, 0, -20, 0, 1, 0, -32, 0, 0, 1, -1.5, 0, 0, 0, 1];
+  const offData = new Int16Array(64 * 64 * 4);
+  const th = (5 * Math.PI) / 180;
+  for (let k = 0; k < 4; k++) {
+    for (let j = 0; j < 64; j++) {
+      const y = -32 + j;
+      for (let i = 0; i < 64; i++) {
+        const x = -20 + i;
+        const d = (x - 12) * Math.cos(th) + y * Math.sin(th);
+        offData[i + j * 64 + k * 4096] = Math.round(600 * (1 + erfApprox(d / (Math.SQRT2 * 2.0))));
+      }
+    }
+  }
+  const offRes = analyzeCbctQa(
+    { dims: offDims, affine: offAff, invAffine: invertAffine4x4(offAff), data: offData },
+    { mtfRoi: { xMin: 7, xMax: 30, yMin: -16, yMax: 16, zMin: -1, zMax: 1 } },
+    { binWidthMm: 0.1 },
+  );
+  assert.equal(offRes.mtf, null);
+  assert.ok(offRes.warnings.some((w) => /2\.5× FWHM|ROI boundary/i.test(w)));
+
+  // 3. Strict protocol validation rejects empty protocols and invalid optional fields
+  assert.throws(() => validateQaProtocol({}), /at least one QA section/);
   assert.throws(() => validateQaProtocol({ mtfRoi: { xMin: 5, xMax: 5 } }), /mtfRoi/);
+  assert.throws(() => validateQaProtocol({ uniformityRoi: { z: 0, centerRadiusMm: 'broken' } }), /centerRadiusMm/);
+  assert.throws(() => validateQaProtocol({ uniformityRoi: { z: 0, rimOffsetMm: -2 } }), /rimOffsetMm/);
+  assert.throws(
+    () => validateQaProtocol({
+      inserts: [{ name: 'A', center: [0, 0, 0], radius: 4, nominalHu: 100 }],
+      backgroundRoi: { center: [10, 0, 0], radius: 4, zHalfSpanMm: -1 },
+    }),
+    /zHalfSpanMm/,
+  );
+  assert.throws(
+    () => validateQaProtocol({
+      beads: { origin: [0, 0, 0], plusX: [20, 0, 0], plusY: [0, 20, 0], minusZ: [0, 0, -20], nominalSpacingMm: 0 },
+    }),
+    /nominalSpacingMm/,
+  );
   assert.throws(() => validateQaProtocol({ beads: { origin: [0, 0] } }), /beads/);
   assert.throws(() => validateQaOptions({ binWidthMm: 0.01 }), /binWidthMm/);
   assert.throws(() => validateQaOptions({ beadThresholdHu: 100 }), /beadThresholdHu/);
+
+  // 4. Protocol pointing outside volume bounds emits explicit warnings instead of silently returning all null
+  const outOfBounds = analyzeCbctQa(vol, { uniformityRoi: { z: 999, centerXy: [999, 999] } });
+  assert.equal(outOfBounds.uniformity, null);
+  assert.ok(outOfBounds.warnings.length > 0);
 });

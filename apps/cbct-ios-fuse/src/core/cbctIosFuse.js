@@ -35,8 +35,9 @@ function affineLinearDet(m) {
   );
 }
 
-function maxTriangleArea3d(points) {
+function fiducialGeometryMetrics(points) {
   let maxDoubleArea = 0;
+  let maxEdge = 0;
   for (let i = 0; i < points.length; i++) {
     const a = points[i];
     for (let j = i + 1; j < points.length; j++) {
@@ -44,6 +45,8 @@ function maxTriangleArea3d(points) {
       const abx = b[0] - a[0];
       const aby = b[1] - a[1];
       const abz = b[2] - a[2];
+      const edge = Math.hypot(abx, aby, abz);
+      if (edge > maxEdge) maxEdge = edge;
       for (let k = j + 1; k < points.length; k++) {
         const c = points[k];
         const acx = c[0] - a[0];
@@ -57,7 +60,10 @@ function maxTriangleArea3d(points) {
       }
     }
   }
-  return 0.5 * maxDoubleArea;
+  const maxArea = 0.5 * maxDoubleArea;
+  // Relative perpendicular spread (altitude / baseline span) guards against thin nearly-collinear triples
+  const aspectRatio = maxEdge > 1e-6 ? maxDoubleArea / (maxEdge * maxEdge) : 0;
+  return { maxArea, maxEdge, aspectRatio };
 }
 
 /**
@@ -242,11 +248,11 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
         `Registration mode "${effectiveMode}" requires at least 3 paired fiducials (currently ${paired.length}). Place 3+ non-collinear tooth cusps on both scans or select "icp-only".`,
       );
     }
-    const cbctArea = maxTriangleArea3d(paired.map((p) => p.cbct));
-    const iosArea = maxTriangleArea3d(paired.map((p) => p.ios));
-    if (cbctArea < 1.0 || iosArea < 1.0) {
+    const cbctGeom = fiducialGeometryMetrics(paired.map((p) => p.cbct));
+    const iosGeom = fiducialGeometryMetrics(paired.map((p) => p.ios));
+    if (cbctGeom.maxArea < 1.0 || iosGeom.maxArea < 1.0 || cbctGeom.aspectRatio < 0.05 || iosGeom.aspectRatio < 0.05) {
       throw new Error(
-        'Paired fiducials are collinear or coincident (triangle area < 1 mm²); place at least 3 well-separated non-collinear tooth cusps spanning the arch.',
+        'Paired fiducials are collinear, coincident, or poorly conditioned (relative arch spread < 5%); place at least 3 well-separated non-collinear tooth cusps spanning the arch.',
       );
     }
   }

@@ -87,7 +87,7 @@ const results = createResultList({
 
 let volState = null;
 let activeProtocol = null;
-let isVerifiedProtocol = false;
+let protocolSource = 'none'; // 'none' | 'verified' | 'custom' | 'click'
 let lastRun = null;
 let activeWorker = null;
 let activeWorkerCancel = null;
@@ -262,7 +262,7 @@ function updateViewMode() {
 }
 
 $('canvas').addEventListener('click', (e) => {
-  if (!volState || isVerifiedProtocol || !lastSliceTransform || !lastSliceInfo) return;
+  if (!volState || (protocolSource !== 'none' && protocolSource !== 'click') || !lastSliceTransform || !lastSliceInfo) return;
   const rect = $('canvas').getBoundingClientRect();
   const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
   const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
@@ -277,6 +277,7 @@ $('canvas').addEventListener('click', (e) => {
     name: `Single-slice Uniformity ROI (${wx}, ${wy}, ${wz} mm)`,
     uniformityRoi: { centerXy: [wx, wy], z: wz, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
   };
+  protocolSource = 'click';
   updateProtocolReadout();
   status(`Set uniformity ROI center at (${wx}, ${wy}, ${wz}) mm.`);
 });
@@ -311,11 +312,11 @@ async function loadPhantomFiles(files, signal = null) {
 
   if (isVerifiedCbctQaPhantom(volState.meta)) {
     activeProtocol = structuredClone(VERIFIED_PHANTOM.protocol);
-    isVerifiedProtocol = true;
+    protocolSource = 'verified';
     log.log('Verified synthetic SEDENTEXCT-style CBCT QA phantom detected (SHA-256 match); loaded full QA ROI protocol.');
   } else {
     activeProtocol = null;
-    isVerifiedProtocol = false;
+    protocolSource = 'none';
   }
 
   const slider = $('sliceIndex');
@@ -514,7 +515,7 @@ registerAppAutomation({
       await loadPhantomFiles(imageFiles(inputs, inputDetails, { image: 'phantom' }), signal);
       if (parameters.protocolJson) {
         activeProtocol = validateQaProtocol(JSON.parse(parameters.protocolJson));
-        isVerifiedProtocol = false;
+        protocolSource = 'custom';
         updateProtocolReadout();
       }
       const opts = validateQaOptions({
