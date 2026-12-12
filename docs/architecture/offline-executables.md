@@ -30,6 +30,10 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `prep-checker` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `ios-superimpose` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `occlusion-map` | Template input copy | Replace the pass-through offline test and package the implemented method. |
+| `arch-analysis` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `dental-age` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `soft-profile` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `cvm-staging` | Template input copy | Replace the pass-through offline test and package the implemented method. |

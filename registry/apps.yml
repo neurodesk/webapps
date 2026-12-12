@@ -3034,6 +3034,110 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: arch-analysis
+    path: arch-analysis
+    catalog: dental
+    title: Arch Analysis
+    description: Measure Bolton ratios, crowding and arch widths on 3D scans.
+    categories: [orthodontics]
+    keywords: [Bolton, Little irregularity, arch analysis, intraoral scan, STL, PLY, orthodontics]
+    anatomy: [teeth, jaws]
+    modalities: [intraoral-scan]
+    inputs: [mesh]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: occlusion-map
+    path: occlusion-map
+    catalog: dental
+    title: Occlusion Map
+    description: Map 3D occlusal contacts and clearance on intraoral scans.
+    categories: [surfaces]
+    keywords: [occlusion, occlusal contact, clearance, heatmap, intraoral scan, STL, PLY, prosthodontics]
+    anatomy: [teeth, jaws]
+    modalities: [intraoral-scan]
+    inputs: [mesh]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: ios-superimpose
+    path: ios-superimpose
+    catalog: dental
+    title: IOS Superimpose
+    description: Register T1 and T2 intraoral scans to quantify tooth wear.
+    categories: [registration]
+    keywords: [intraoral scan, superimposition, ICP, tooth wear, erosion, STL, PLY, longitudinal]
+    anatomy: [teeth, jaws]
+    modalities: [intraoral-scan]
+    inputs: [mesh]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: prep-checker
+    path: prep-checker
+    catalog: dental
+    title: Prep Checker
+    description: Check crown prep taper, undercuts and occlusal clearance.
+    categories: [treatment-planning]
+    keywords: [crown preparation, taper, TOC, undercut, occlusal clearance, prosthodontics, STL, PLY]
+    anatomy: [teeth]
+    modalities: [intraoral-scan]
+    inputs: [mesh]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: fastq-qc
     path: fastq-qc
     catalog: genomics

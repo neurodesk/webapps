@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-crown-prep",
+    "label": "Synthetic molar crown preparation (16° TOC + undercut + 1.5 mm clearance)",
+    "description": "Synthetic prepared molar abutment STL with 8.0° nominal axial wall taper (16.0° TOC), a deliberate −8.0° distolingual undercut band, and an opposing occlusal antagonist positioned at 1.50 mm clearance. Synthetic demonstration data only — not a clinical scan.",
+    "expectedResult": "Loads the crown preparation and opposing antagonist STLs, computes ~16° TOC, flags the distolingual undercut in red, measures ~1.50 mm minimum occlusal clearance, and exports taper map PNG, colorized PLY, JSON report, and CSV metrics.",
+    "files": [
+      {
+        "role": "preparation",
+        "name": "synthetic-crown-prep.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-crown-prep.stl",
+        "sha256": "d003cc301496ee150f805785dd7267a91db8c6b3132b8993813f5eb91dd4a9f9",
+        "bytes": 100884
+      },
+      {
+        "role": "opposing",
+        "name": "synthetic-opposing-tooth.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-opposing-tooth.stl",
+        "sha256": "5002cebf5d333b3cce579b3e4b2d9d4cec43fcb44d23bfdcc49bd0dd7461f562",
+        "bytes": 19684
+      }
+    ]
+  }
+]

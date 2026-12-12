@@ -19,7 +19,13 @@
     "./phantoms": "./src/phantoms.js",
     "./volume3d": "./src/volume3d.js",
     "./mprViewer": "./src/mprViewer.js",
-    "./phantoms3d": "./src/phantoms3d.js"
+    "./phantoms3d": "./src/phantoms3d.js",
+    "./drr": "./src/drr.js",
+    "./phantomsWave3": "./src/phantomsWave3.js",
+    "./mesh3d": "./src/mesh3d.js",
+    "./meshGeometry": "./src/meshGeometry.js",
+    "./meshViewer": "./src/meshViewer.js",
+    "./phantomsWave4": "./src/phantomsWave4.js"
   },
   "files": [
     "src",

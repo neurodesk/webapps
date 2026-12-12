@@ -266,6 +266,22 @@ const REQUIRED_METHODS = {
     '10.1007/s00414-005-0047-9',
     '10.1520/jfs13418j',
   ],
+  'arch-analysis': [
+    '10.1016/0002-9416(75)90086-x',
+    '10.1016/0002-9416(72)90268-0',
+  ],
+  'occlusion-map': [
+    '10.1111/jerd.13312',
+    '10.1201/b14581',
+  ],
+  'ios-superimpose': [
+    '10.1016/j.dental.2019.01.012',
+    '10.1364/josaa.4.000629',
+    '10.1109/34.121791',
+  ],
+  'prep-checker': [
+    '10.1067/mpr.2001.114685',
+  ],
   'fastq-qc': [
     'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
     '10.1093/bioinformatics/bty560',
