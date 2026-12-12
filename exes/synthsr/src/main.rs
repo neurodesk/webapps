@@ -291,14 +291,13 @@ fn run(a: &Args) -> Result<(), String> {
         .and_then(fs::read)
         .map(|b| sha256_hex(&b))
         .unwrap_or_default();
-    let seconds = timings.elapsed_secs();
     let provenance = serde_json::json!({
         "package": "synthsr", "version": VERSION, "model": MODEL_NAME, "modelSha256": MODEL_SHA256,
         "app": format!("synthsr {VERSION}"), "executableSha256": exe_hash, "onnxRuntime": ort_version(),
         "executionProvider": a.device, "target": format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
         "threads": a.threads, "ct": a.ct, "tiled": false, "flip": a.flip, "sharpen": a.sharpen, "backend": a.device,
         "inputShape": vol.dims, "outputShape": out.dims, "outputAffine": out.affine, "spacingMm": [1, 1, 1],
-        "seconds": seconds, "timings": timings.into_map(), "synthetic": true,
+        "seconds": timings.elapsed_secs(), "timings": timings.into_map(), "synthetic": true,
         "input": input, "output": output,
     });
     publish(

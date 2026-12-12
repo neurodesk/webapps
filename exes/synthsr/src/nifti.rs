@@ -91,10 +91,8 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f32>, String> {
         sform_affine(&header.srow)
     } else {
         let mut aff = [[0.0f64; 4]; 3];
-        if qcode < 1 && scode < 1 {
-            for r in 0..3 {
-                aff[r][r] = spatial_pixdim[r];
-            }
+        for r in 0..3 {
+            aff[r][r] = spatial_pixdim[r];
         }
         aff
     };
