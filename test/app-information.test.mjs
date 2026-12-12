@@ -271,6 +271,7 @@ const REQUIRED_METHODS = {
     '10.1016/0002-9416(72)90268-0',
   ],
   'occlusion-map': [
+    '10.1111/jerd.13312',
     '10.1201/b14581',
   ],
   'ios-superimpose': [

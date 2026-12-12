@@ -8,15 +8,15 @@
       {
         "role": "upper",
         "name": "synthetic-upper-arch.stl",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-upper-arch.stl",
-        "sha256": "144a5e73d8e0642601f52ff8de293681d43e798eb5a9d93f5a072e3e65c7488e",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-upper-arch.stl",
+        "sha256": "6340b194c3f1e927ceca40d33a826c51ce1f96d8fcfd605c04d09b236e5e2e67",
         "bytes": 80484
       },
       {
         "role": "lower",
         "name": "synthetic-lower-arch.stl",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e4132e3bb59a1afbadb73838b8f0cf70186c48b7/dental/wave-4/synthetic-lower-arch.stl",
-        "sha256": "1f5757f7bfbf062035401fb3092f913e7e16157b107aff747f597e5dae19d93d",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-lower-arch.stl",
+        "sha256": "5bf427d8233102f67cfe90b8785e895046e8a3955ac348415a47eb5c44e5442f",
         "bytes": 80484
       }
     ]

@@ -15,11 +15,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createMeshViewer, decodeMeshBytes, sha256Hex } from "@neurodesk/dental-core";
 import { APP, readSuperimposeSettings } from "./config.js";
-import {
-  buildIosSuperimposeCsv,
-  buildIosSuperimposeReportJson,
-  computeIosSuperimposition,
-} from "./core/iosSuperimpose.js";
+import { buildIosSuperimposeCsv, buildIosSuperimposeReportJson } from "./core/iosSuperimpose.js";
 import { renderIosSuperimposeReport } from "./display.js";
 import examples from "../examples.json";
 
@@ -76,6 +72,8 @@ let t1State = null;
 let t2State = null;
 let lastRun = null;
 let loading = null;
+let activeWorker = null;
+let activeReject = null;
 let loadSeq = 0;
 
 function status(message, error = false) {
@@ -84,11 +82,30 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
+function cancelActiveWorker() {
+  if (activeWorker) {
+    activeWorker.terminate();
+    activeWorker = null;
+    const rej = activeReject;
+    activeReject = null;
+    if (rej) rej(new DOMException("Superimposition cancelled", "AbortError"));
+  }
+}
+
 const viewer = createMeshViewer($("canvas"), {
   onHover: (hit) => {
     if (!hit || !lastRun) return;
-    const i0 = lastRun.result.alignedT2Mesh.indices[hit.triangleIndex * 3];
-    const d = lastRun.result.signedDistances[i0];
+    const { alignedT2Mesh, signedDistances, validMask } = lastRun.result;
+    const t = hit.triangleIndex * 3;
+    const i0 = alignedT2Mesh.indices[t];
+    const i1 = alignedT2Mesh.indices[t + 1];
+    const i2 = alignedT2Mesh.indices[t + 2];
+    if (!validMask[i0] || !validMask[i1] || !validMask[i2]) {
+      $("location").textContent = "Signed deviation: outside matched overlap";
+      return;
+    }
+    const [w0, w1, w2] = hit.bary || [1, 0, 0];
+    const d = w0 * signedDistances[i0] + w1 * signedDistances[i1] + w2 * signedDistances[i2];
     if (Number.isFinite(d)) {
       $("location").textContent = `Signed deviation: ${d >= 0 ? "+" : ""}${(d * 1000).toFixed(0)} µm (${d.toFixed(3)} mm)`;
     }
@@ -139,6 +156,7 @@ function emitNdFiles(inputEl, file, cancelPending = false) {
 }
 
 async function loadRole(role, file, signal) {
+  cancelActiveWorker();
   const seq = ++loadSeq;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -220,15 +238,21 @@ bindFileDrop($("t2DropZone"), (files) => importRole("followup", files));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const f1 = files.find((f) => f.name.includes("t1")) || files[0];
-    const f2 = files.find((f) => f.name.includes("t2")) || files[1];
-    await loadRole("baseline", f1, signal);
-    assertCurrent();
-    await loadRole("followup", f2, signal);
-    assertCurrent();
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    progress.begin(`Downloading ${example.label}…`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      const f1 = files.find((f) => f.name.includes("t1")) || files[0];
+      const f2 = files.find((f) => f.name.includes("t2")) || files[1];
+      await loadRole("baseline", f1, signal);
+      assertCurrent();
+      await loadRole("followup", f2, signal);
+      assertCurrent();
+    } catch (err) {
+      progress.reset();
+      throw err;
+    }
   },
 });
 $("exampleControl").append(exampleControl);
@@ -240,13 +264,56 @@ $("showBaseline").addEventListener("change", refreshViewer);
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   loading?.abort();
+  cancelActiveWorker();
 };
 
-function runSuperimpose(paramOverrides = null, signal = null) {
+function runSuperimposeWorker(t1Mesh, t2Mesh, settings, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Superimposition cancelled", "AbortError"));
+      return;
+    }
+    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    activeWorker = worker;
+    activeReject = reject;
+    const onAbort = () => cancelActiveWorker();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.onmessage = (event) => {
+      const msg = event.data;
+      if (msg.type === "progress") {
+        progress.setProgress(msg.value);
+      } else if (msg.type === "done") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        resolve(msg.result);
+      } else if (msg.type === "error") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        reject(new Error(msg.message));
+      }
+    };
+    worker.onerror = (err) => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+      activeWorker = null;
+      activeReject = null;
+      reject(new Error(err.message || "Superimpose worker error"));
+    };
+    worker.postMessage({ t1Mesh, t2Mesh, settings });
+  });
+}
+
+async function runSuperimpose(paramOverrides = null, signal = null) {
   signal?.throwIfAborted();
-  if (!t1State || !t2State || loading) {
+  if (!t1State || !t2State || loading || activeWorker) {
     throw new Error("Load both T1 baseline and T2 follow-up scans before registering.");
   }
+  $("runButton").disabled = true;
   progress.begin("Running trimmed 3D ICP…");
   try {
     const settings = readSuperimposeSettings(
@@ -257,11 +324,7 @@ function runSuperimpose(paramOverrides = null, signal = null) {
         displayRangeMm: $("displayRangeMm").value,
       },
     );
-    const result = computeIosSuperimposition({
-      t1Mesh: t1State.mesh,
-      t2Mesh: t2State.mesh,
-      settings,
-    });
+    const result = await runSuperimposeWorker(t1State.mesh, t2State.mesh, settings, signal);
     lastRun = { result };
     refreshViewer();
     const pngBytes = viewer.exportPngBytes({ width: 800, height: 600 });
@@ -301,7 +364,10 @@ function runSuperimpose(paramOverrides = null, signal = null) {
     results.render(files);
     $("outputSection").open = true;
 
-    const done = `Superimposition ready · RMS ${result.registration.trimmedRmsUm.toFixed(1)} µm · Max loss ${result.wear.maxLossUm.toFixed(0)} µm`;
+    const wearLabel = result.wear.quantificationValid
+      ? `Max loss ${result.wear.maxLossUm.toFixed(0)} µm`
+      : "Wear withheld (check alignment)";
+    const done = `Superimposition ready · RMS ${result.registration.trimmedRmsUm.toFixed(1)} µm · ${wearLabel}`;
     progress.end(done);
     status(done);
 
@@ -311,18 +377,16 @@ function runSuperimpose(paramOverrides = null, signal = null) {
     };
   } catch (err) {
     progress.reset();
-    status(err.message, true);
+    status(err.name === "AbortError" ? "Superimposition cancelled" : err.message, err.name !== "AbortError");
     throw err;
+  } finally {
+    $("runButton").disabled = !(t1State && t2State);
   }
 }
 
 $("runButton").addEventListener("click", () => {
-  if (t1State && t2State && !loading) {
-    try {
-      runSuperimpose();
-    } catch {
-      // Reported in status bar
-    }
+  if (t1State && t2State && !loading && !activeWorker) {
+    void runSuperimpose().catch(() => {});
   }
 });
 
@@ -341,6 +405,7 @@ viewer.setViewPreset("occlusal");
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   loading?.abort();
+  cancelActiveWorker();
   viewer.destroy();
 });
 

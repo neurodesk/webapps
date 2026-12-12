@@ -1,15 +1,16 @@
 // Pure 3D prosthodontic crown preparation analyzer:
-// - Path-of-insertion draft angle analysis (axial wall taper & Goodacre et al. 2001 TOC 10–20°)
-// - Negative-draft undercut surface detection, undercut area (mm²), and worst overhang angle
-// - Per-quadrant (Buccal / Lingual / Mesial / Distal) axial taper summary
-// - Optional opposing-antagonist occlusal reduction clearance via BVH closest-point distance
+// - Explicit X/Y axis rotation for path-of-insertion draft analysis
+// - Opposing-wall Total Occlusal Convergence (buccolingual & mesiodistal TOC, Goodacre et al. 2001)
+//   using signed axial-wall tapers so TOC stays invariant to insertion-axis tilt
+// - Full-range negative-draft undercut detection down to -90 deg (with flat cervical base cap exclusion)
+// - Optional opposing-antagonist occlusal reduction clearance with boundary-excluded BVH queries
 // - Exports color-coded taper/undercut PLY, CSV metrics, and JSON provenance
 
 import {
   buildCsv,
-  buildEulerRotation3,
   buildMeshBvh,
   buildProvenanceReport,
+  checkMeshOrientation,
   DENTAL_DISCLAIMER,
   encodeAsciiPly,
   queryClosestPoint,
@@ -17,31 +18,45 @@ import {
 } from "@neurodesk/dental-core";
 import { APP, readPrepSettings } from "../config.js";
 
-const AXIAL_SIN_LIMIT = Math.sin((65 * Math.PI) / 180);
+const AXIAL_MAX_DRAFT_DEG = 65;
+const AXIAL_MIN_DRAFT_DEG = -45;
 const OCCLUSAL_SIN_MIN = Math.sin((45 * Math.PI) / 180);
 const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
 
-function computePathAxis(tiltXDeg, tiltYDeg) {
-  const R = buildEulerRotation3(0, tiltYDeg, tiltXDeg);
-  // Rotate +Z axis [0, 0, 1] by R
-  const ax = R[2];
-  const ay = R[5];
-  const az = R[8];
+/**
+ * Rotate the canonical +Z path of insertion explicitly about the X-axis by `rotXDeg`,
+ * then about the Y-axis by `rotYDeg`: pAxis = Ry(rotYDeg) * Rx(rotXDeg) * [0, 0, 1].
+ */
+export function computePathAxis(rotXDeg = 0, rotYDeg = 0) {
+  const rx = rotXDeg * DEG_TO_RAD;
+  const ry = rotYDeg * DEG_TO_RAD;
+  const sx = Math.sin(rx);
+  const cx = Math.cos(rx);
+  const sy = Math.sin(ry);
+  const cy = Math.cos(ry);
+  const ax = sy * cx;
+  const ay = -sx;
+  const az = cy * cx;
   const len = Math.hypot(ax, ay, az) || 1;
   return [ax / len, ay / len, az / len];
 }
 
-export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settings = {} }) {
+export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settings = {}, onProgress = null }) {
   if (!prepMesh) {
     throw new Error("A 3D prepared tooth mesh (STL, PLY, or OBJ) is required.");
   }
   const cfg = readPrepSettings(settings);
   const pAxis = computePathAxis(cfg.pathTiltXDeg, cfg.pathTiltYDeg);
   const center = prepMesh.bounds.center;
+  const minZ = prepMesh.bounds.min[2];
+  const prepHeight = prepMesh.bounds.max[2] - minZ;
+  const baseCapTol = prepHeight > 1e-3 ? Math.min(0.15, prepHeight * 0.03) : -1;
+  const mesialIsPositiveX = cfg.toothSide !== "right";
 
+  const prepOrient = checkMeshOrientation(prepMesh);
   const { vertices, indices, vertexNormals, faceNormals, vertexCount, triangleCount } = prepMesh;
 
-  // Per-vertex draft angle (deg) for color mapping
   const vertexDraftDeg = new Float32Array(vertexCount);
   for (let i = 0; i < vertexCount; i++) {
     const dot =
@@ -53,17 +68,17 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
   }
 
   let axialAreaMm2 = 0;
-  let positiveAxialAreaMm2 = 0;
-  let positiveDraftWeightedSum = 0;
+  let signedAxialWeightedSum = 0;
+  let roiAreaMm2 = 0;
   let undercutAreaMm2 = 0;
   let worstUndercutDeg = 0;
   let occlusalAreaMm2 = 0;
 
   const quadrants = {
-    buccal: { area: 0, weightedDeg: 0, undercutArea: 0 },
-    lingual: { area: 0, weightedDeg: 0, undercutArea: 0 },
-    mesial: { area: 0, weightedDeg: 0, undercutArea: 0 },
-    distal: { area: 0, weightedDeg: 0, undercutArea: 0 },
+    buccal: { axialArea: 0, signedWeightedDeg: 0, undercutArea: 0 },
+    lingual: { axialArea: 0, signedWeightedDeg: 0, undercutArea: 0 },
+    mesial: { axialArea: 0, signedWeightedDeg: 0, undercutArea: 0 },
+    distal: { axialArea: 0, signedWeightedDeg: 0, undercutArea: 0 },
   };
 
   for (let t = 0; t < triangleCount; t++) {
@@ -84,41 +99,67 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     const fny = faceNormals[t * 3 + 1];
     const fnz = faceNormals[t * 3 + 2];
     const dot = Math.max(-1, Math.min(1, fnx * pAxis[0] + fny * pAxis[1] + fnz * pAxis[2]));
+    const draftDeg = Math.asin(dot) * RAD_TO_DEG;
+
+    const zMean = (az + bz + cz) / 3;
+    // Exclude only the flat cervical mounting base cap of a closed die
+    const isBottomCap = baseCapTol > 0 && zMean <= minZ + baseCapTol && dot <= -0.95;
+    if (isBottomCap) continue;
+
+    roiAreaMm2 += area;
+
+    const fx = (ax + bx + cx) / 3 - center[0];
+    const fy = (ay + by + cy) / 3 - center[1];
+    const qKey = Math.abs(fx) >= Math.abs(fy)
+      ? ((mesialIsPositiveX ? fx >= 0 : fx <= 0) ? "mesial" : "distal")
+      : (fy >= 0 ? "buccal" : "lingual");
 
     if (dot >= OCCLUSAL_SIN_MIN) {
       occlusalAreaMm2 += area;
     }
 
-    if (Math.abs(dot) < AXIAL_SIN_LIMIT) {
-      const draftDeg = Math.asin(dot) * RAD_TO_DEG;
+    // Separate undercut detection: retain ALL negative-draft overhangs down to -90 deg
+    if (draftDeg < -0.5) {
+      undercutAreaMm2 += area;
+      quadrants[qKey].undercutArea += area;
+      if (draftDeg < worstUndercutDeg) worstUndercutDeg = draftDeg;
+    }
+
+    // Axial-wall selection includes signed negative-draft faces so opposing-wall TOC is tilt-invariant
+    if (draftDeg >= AXIAL_MIN_DRAFT_DEG && draftDeg <= AXIAL_MAX_DRAFT_DEG) {
       axialAreaMm2 += area;
-
-      const fx = (ax + bx + cx) / 3 - center[0];
-      const fy = (ay + by + cy) / 3 - center[1];
-      const qKey = Math.abs(fx) >= Math.abs(fy)
-        ? (fx >= 0 ? "mesial" : "distal")
-        : (fy >= 0 ? "buccal" : "lingual");
-
-      if (draftDeg < -0.5) {
-        undercutAreaMm2 += area;
-        quadrants[qKey].undercutArea += area;
-        if (draftDeg < worstUndercutDeg) worstUndercutDeg = draftDeg;
-      } else {
-        positiveAxialAreaMm2 += area;
-        positiveDraftWeightedSum += draftDeg * area;
-        quadrants[qKey].area += area;
-        quadrants[qKey].weightedDeg += draftDeg * area;
-      }
+      signedAxialWeightedSum += draftDeg * area;
+      quadrants[qKey].axialArea += area;
+      quadrants[qKey].signedWeightedDeg += draftDeg * area;
     }
   }
 
-  const meanWallTaperDeg = positiveAxialAreaMm2 > 1e-6
-    ? positiveDraftWeightedSum / positiveAxialAreaMm2
-    : 0;
-  const totalOcclusalConvergenceDeg = meanWallTaperDeg * 2;
-  const undercutPct = axialAreaMm2 > 1e-6 ? (undercutAreaMm2 / axialAreaMm2) * 100 : 0;
+  if (onProgress) onProgress(0.6);
 
-  // Optional occlusal reduction clearance against opposing antagonist
+  const qMean = (q) => (q.axialArea > 1e-6 ? q.signedWeightedDeg / q.axialArea : null);
+  const buccalMean = qMean(quadrants.buccal);
+  const lingualMean = qMean(quadrants.lingual);
+  const mesialMean = qMean(quadrants.mesial);
+  const distalMean = qMean(quadrants.distal);
+
+  const buccolingualTocDeg = buccalMean !== null && lingualMean !== null ? buccalMean + lingualMean : null;
+  const mesiodistalTocDeg = mesialMean !== null && distalMean !== null ? mesialMean + distalMean : null;
+
+  const meanWallTaperDeg = axialAreaMm2 > 1e-6 ? signedAxialWeightedSum / axialAreaMm2 : 0;
+  let totalOcclusalConvergenceDeg;
+  if (buccolingualTocDeg !== null && mesiodistalTocDeg !== null) {
+    totalOcclusalConvergenceDeg = 0.5 * (buccolingualTocDeg + mesiodistalTocDeg);
+  } else if (buccolingualTocDeg !== null) {
+    totalOcclusalConvergenceDeg = buccolingualTocDeg;
+  } else if (mesiodistalTocDeg !== null) {
+    totalOcclusalConvergenceDeg = mesiodistalTocDeg;
+  } else {
+    totalOcclusalConvergenceDeg = meanWallTaperDeg * 2;
+  }
+
+  const undercutDenom = Math.max(axialAreaMm2, roiAreaMm2);
+  const undercutPct = undercutDenom > 1e-6 ? (undercutAreaMm2 / undercutDenom) * 100 : 0;
+
   let clearance = {
     evaluated: false,
     minClearanceMm: null,
@@ -142,6 +183,7 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
         vertices[i * 3 + 1],
         vertices[i * 3 + 2],
       ]);
+      if (hit.isBoundary || hit.distance > 6.0) continue;
       countOcc++;
       sumClear += hit.signedDistance;
       if (hit.signedDistance < minClear) minClear = hit.signedDistance;
@@ -157,19 +199,24 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     }
   }
 
+  if (onProgress) onProgress(1);
+
   const tocInIdealRange =
     totalOcclusalConvergenceDeg >= cfg.idealTocMinDeg &&
     totalOcclusalConvergenceDeg <= cfg.idealTocMaxDeg;
 
   const warnings = [];
+  if (!prepOrient.hasConsistentWinding || prepOrient.isOutwardClosed === false) {
+    warnings.push("Preparation mesh winding appears inconsistent or inverted; draft angles may be reversed.");
+  }
   if (undercutAreaMm2 > 0.25) {
     warnings.push(
-      `Undercut detected along path of insertion: ${undercutAreaMm2.toFixed(2)} mm² (${undercutPct.toFixed(1)}% of axial wall, worst ${worstUndercutDeg.toFixed(1)}°).`,
+      `Undercut detected along path of insertion: ${undercutAreaMm2.toFixed(2)} mm² (${undercutPct.toFixed(1)}% of ROI, worst ${worstUndercutDeg.toFixed(1)}°).`,
     );
   }
   if (!tocInIdealRange) {
     warnings.push(
-      `Estimated TOC (${totalOcclusalConvergenceDeg.toFixed(1)}°) is outside the Goodacre et al. (2001) target range (${cfg.idealTocMinDeg}–${cfg.idealTocMaxDeg}°).`,
+      `Opposing-wall TOC estimate (${totalOcclusalConvergenceDeg.toFixed(1)}°) is outside the Goodacre et al. (2001) target range (${cfg.idealTocMinDeg}–${cfg.idealTocMaxDeg}°).`,
     );
   }
   if (clearance.evaluated && clearance.minClearanceMm < cfg.minClearanceMm) {
@@ -190,7 +237,7 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     Object.entries(quadrants).map(([k, q]) => [
       k,
       {
-        meanWallTaperDeg: q.area > 1e-6 ? Number((q.weightedDeg / q.area).toFixed(2)) : null,
+        meanWallTaperDeg: q.axialArea > 1e-6 ? Number((q.signedWeightedDeg / q.axialArea).toFixed(2)) : null,
         undercutAreaMm2: Number(q.undercutArea.toFixed(2)),
       },
     ]),
@@ -207,6 +254,8 @@ export function computeCrownPrepAnalysis({ prepMesh, opposingMesh = null, settin
     taperPlyBytes,
     metrics: {
       meanWallTaperDeg: Number(meanWallTaperDeg.toFixed(2)),
+      buccolingualTocDeg: buccolingualTocDeg !== null ? Number(buccolingualTocDeg.toFixed(2)) : null,
+      mesiodistalTocDeg: mesiodistalTocDeg !== null ? Number(mesiodistalTocDeg.toFixed(2)) : null,
       totalOcclusalConvergenceDeg: Number(totalOcclusalConvergenceDeg.toFixed(2)),
       tocInIdealRange,
       axialAreaMm2: Number(axialAreaMm2.toFixed(2)),
@@ -228,10 +277,12 @@ export function buildPrepCheckerCsv(result) {
   return buildCsv(
     ["group", "id", "label", "value", "unit", "reference"],
     [
-      ["taper", "mean_wall_taper_deg", "Mean single axial-wall taper", m.meanWallTaperDeg, "deg", "5-10 deg"],
-      ["taper", "total_occlusal_convergence_deg", "Total occlusal convergence (TOC)", m.totalOcclusalConvergenceDeg, "deg", `${result.settings.idealTocMinDeg}-${result.settings.idealTocMaxDeg} deg`],
+      ["taper", "mean_wall_taper_deg", "Mean signed axial-wall taper", m.meanWallTaperDeg, "deg", "5-10 deg"],
+      ["taper", "buccolingual_toc_deg", "Buccolingual opposing-wall TOC", m.buccolingualTocDeg ?? "", "deg", `${result.settings.idealTocMinDeg}-${result.settings.idealTocMaxDeg} deg`],
+      ["taper", "mesiodistal_toc_deg", "Mesiodistal opposing-wall TOC", m.mesiodistalTocDeg ?? "", "deg", `${result.settings.idealTocMinDeg}-${result.settings.idealTocMaxDeg} deg`],
+      ["taper", "total_occlusal_convergence_deg", "Mean opposing-wall TOC estimate", m.totalOcclusalConvergenceDeg, "deg", `${result.settings.idealTocMinDeg}-${result.settings.idealTocMaxDeg} deg`],
       ["undercut", "undercut_area_mm2", "Undercut surface area (draft < -0.5 deg)", m.undercutAreaMm2, "mm2", "0 mm2"],
-      ["undercut", "undercut_pct", "Undercut share of axial wall", m.undercutPct, "%", "0%"],
+      ["undercut", "undercut_pct", "Undercut share of preparation ROI", m.undercutPct, "%", "0%"],
       ["undercut", "worst_undercut_deg", "Most negative undercut angle", m.worstUndercutDeg, "deg", ">= 0 deg"],
       ["clearance", "min_occlusal_clearance_mm", "Minimum occlusal clearance", c.minClearanceMm ?? "", "mm", `>= ${result.settings.minClearanceMm} mm`],
       ["clearance", "mean_occlusal_clearance_mm", "Mean occlusal clearance", c.meanClearanceMm ?? "", "mm", `>= ${result.settings.minClearanceMm} mm`],

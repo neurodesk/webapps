@@ -26,7 +26,7 @@ test("boots cleanly, runs pinned synthetic ICP wear superimposition, and renders
 
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();
   await expect(page.locator("#report")).toContainText("Trimmed ICP RMS");
-  await expect(page.locator("#report")).toContainText("Integrated volume loss");
+  await expect(page.locator("#report")).toContainText("Integrated wear volume loss");
 });
 
 test("example failure retries cleanly and neurodeskAutomation exports verified aligned STL", async ({ page }) => {
@@ -74,4 +74,25 @@ test("example failure retries cleanly and neurodeskAutomation exports verified a
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("download", { artifactId: "aligned" }));
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(snap.report.artifacts.aligned.sha256);
+});
+
+test("example loading can be cancelled cleanly from the footer cancel control", async ({ page }) => {
+  const example = examples[0];
+  let releaseFetch;
+  const blocked = new Promise((resolve) => {
+    releaseFetch = resolve;
+  });
+  await page.context().route(example.files[0].url, async (route) => {
+    await blocked;
+    await route.abort();
+  });
+
+  await page.goto("./");
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(example.id);
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#cancelButton").click();
+  releaseFetch();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#cancelButton")).toBeHidden();
 });

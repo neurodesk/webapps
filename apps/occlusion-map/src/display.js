@@ -10,9 +10,12 @@ export function renderOcclusionReport(container, result, upperName, lowerName) {
   warn.textContent = result.disclaimer;
   stack.append(warn);
 
+  const minLabel = m.minClearanceMm !== null
+    ? `${m.minClearanceMm.toFixed(3)} mm (${m.minClearanceUm.toFixed(0)} µm)`
+    : "No overlap";
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  lead.textContent = `Contact area ${m.contactAreaMm2.toFixed(2)} mm² · Min clearance ${m.minClearanceMm.toFixed(3)} mm (${m.minClearanceUm.toFixed(0)} µm) · Balance R ${m.rightBalancePct.toFixed(1)}% / L ${m.leftBalancePct.toFixed(1)}%`;
+  lead.textContent = `Contact area ${m.contactAreaMm2.toFixed(2)} mm² · Min clearance ${minLabel} · Balance R ${m.rightBalancePct.toFixed(1)}% / L ${m.leftBalancePct.toFixed(1)}%`;
   stack.append(lead);
 
   for (const w of result.warnings) {
@@ -39,12 +42,13 @@ export function renderOcclusionReport(container, result, upperName, lowerName) {
   thead.append(hr);
 
   const rows = [
-    ["Minimum clearance", m.minClearanceMm.toFixed(3), "mm", `${m.minClearanceUm.toFixed(1)} µm (negative = penetration)`],
-    ["Contact area", m.contactAreaMm2.toFixed(2), "mm²", `<= ${result.settings.contactThresholdMm.toFixed(2)} mm`],
+    ["Minimum clearance", m.minClearanceMm !== null ? m.minClearanceMm.toFixed(3) : "—", "mm", m.minClearanceUm !== null ? `${m.minClearanceUm.toFixed(1)} µm (negative = penetration)` : "No matched interior points"],
+    ["Matched overlap fraction", m.matchedFractionPct.toFixed(1), "%", `Interior points within ${result.settings.maxDistanceMm.toFixed(1)} mm`],
+    ["Contact area", m.contactAreaMm2.toFixed(2), "mm²", `<= ${result.settings.contactThresholdMm.toFixed(2)} mm (exact clipped)`],
     ["Near-contact area", m.nearContactAreaMm2.toFixed(2), "mm²", `<= ${result.settings.nearThresholdMm.toFixed(2)} mm`],
-    ["Interpenetration area", m.penetrationAreaMm2.toFixed(2), "mm²", "< 0.00 mm"],
-    ["Right / Left contact area", `${m.rightContactAreaMm2.toFixed(2)} / ${m.leftContactAreaMm2.toFixed(2)}`, "mm²", `Balance R ${m.rightBalancePct.toFixed(1)}% / L ${m.leftBalancePct.toFixed(1)}% (asym ${m.bilateralAsymmetryPct.toFixed(1)}%)`],
-    ["Anterior / Posterior contact", `${m.anteriorContactAreaMm2.toFixed(2)} / ${m.posteriorContactAreaMm2.toFixed(2)}`, "mm²", "Split at arch anteroposterior midpoint"],
+    ["Interpenetration area", m.penetrationAreaMm2.toFixed(2), "mm²", "< 0.00 mm within matched overlap"],
+    ["Right / Left contact area", `${m.rightContactAreaMm2.toFixed(2)} / ${m.leftContactAreaMm2.toFixed(2)}`, "mm²", `Balance R ${m.rightBalancePct.toFixed(1)}% / L ${m.leftBalancePct.toFixed(1)}% (asym ${m.bilateralAsymmetryPct.toFixed(1)}%, ${result.settings.xAxisConvention})`],
+    ["Anterior / Posterior contact", `${m.anteriorContactAreaMm2.toFixed(2)} / ${m.posteriorContactAreaMm2.toFixed(2)}`, "mm²", "Exact clip across arch anteroposterior midpoint (+Y anterior)"],
   ];
 
   const tbody = doc.createElement("tbody");
@@ -64,7 +68,7 @@ export function renderOcclusionReport(container, result, upperName, lowerName) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Heatmap scale: magenta (< 0 mm penetration), red (0 mm contact), orange/amber (near contact), green/blue (open clearance). Exact BVH Voronoi closest-point signed distances. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Heatmap scale: magenta (< 0 mm penetration), red (0 mm contact), orange/amber (near contact), green/blue (open clearance), grey (outside matched overlap). Exact BVH Voronoi closest-point signed distances with open-border exclusion. Research and educational tool only; not a medical device or clinical diagnosis.";
 
   stack.append(wrap, notes);
   container.replaceChildren(stack);

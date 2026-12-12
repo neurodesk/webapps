@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   contactThresholdMm: 0.25,
   nearThresholdMm: 0.5,
   displayMaxMm: 2.0,
+  xAxisConvention: "right-positive",
 });
 
 const upperAsset = examples[0]?.files?.find((f) => f.role === "upper");
@@ -28,6 +29,7 @@ export const PHANTOM_GUARDS = Object.freeze({
 
 export function readOcclusionSettings(raw = {}) {
   const targetArch = raw.targetArch === "upper" ? "upper" : "lower";
+  const xAxisConvention = raw.xAxisConvention === "left-positive" ? "left-positive" : "right-positive";
   const contactThresholdMm = Number(raw.contactThresholdMm ?? DEFAULT_SETTINGS.contactThresholdMm);
   const nearThresholdMm = Number(raw.nearThresholdMm ?? DEFAULT_SETTINGS.nearThresholdMm);
   const displayMaxMm = Number(raw.displayMaxMm ?? DEFAULT_SETTINGS.displayMaxMm);
@@ -42,5 +44,5 @@ export function readOcclusionSettings(raw = {}) {
     throw new RangeError("displayMaxMm must be between 0.5 and 6.0 mm.");
   }
 
-  return { targetArch, contactThresholdMm, nearThresholdMm, displayMaxMm };
+  return { targetArch, contactThresholdMm, nearThresholdMm, displayMaxMm, xAxisConvention };
 }

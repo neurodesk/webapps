@@ -40,6 +40,7 @@ export const DEFAULT_TOOTH_WIDTHS_MM = Object.freeze({
 export const DEFAULT_SETTINGS = Object.freeze({
   viewPreset: "occlusal",
   activeArch: "lower",
+  pickPointType: "cusp",
 });
 
 export function isVerifiedArchPhantom(role, filename, sha256) {
@@ -47,12 +48,19 @@ export function isVerifiedArchPhantom(role, filename, sha256) {
   return Boolean(guard && filename === guard.name && sha256 === guard.sha256);
 }
 
-export function validateToothWidths(widths) {
+export function validateToothWidths(widths, { allowPartial = false } = {}) {
   const out = {};
   for (const fdi of [...UPPER_FDIS, ...LOWER_FDIS]) {
     const raw = widths?.[fdi];
+    if (raw === null || raw === undefined || raw === "") {
+      if (allowPartial) {
+        out[fdi] = null;
+        continue;
+      }
+      throw new RangeError(`Mesiodistal width for tooth ${fdi} is required.`);
+    }
     const val = Number(raw);
-    if (!Number.isFinite(val) || val <= 2 || val > 20) {
+    if (!Number.isFinite(val) || val < 2.0 || val > 20) {
       throw new RangeError(`Mesiodistal width for tooth ${fdi} must be between 2 and 20 mm.`);
     }
     out[fdi] = Number(val.toFixed(3));

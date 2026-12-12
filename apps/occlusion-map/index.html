@@ -12,14 +12,14 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="upperDropZone">
-            <input id="upperInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose upper arch 3D scan" />
+            <input id="upperInput" type="file" data-neurodesk-input="surface" aria-label="Choose upper arch 3D scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Upper arch (STL, PLY, or OBJ)</span>
           </label>
           <p id="upperFileInfo" class="nd-file-info" hidden></p>
 
           <label class="nd-file" id="lowerDropZone">
-            <input id="lowerInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose lower arch 3D scan" />
+            <input id="lowerInput" type="file" data-neurodesk-input="surface" aria-label="Choose lower arch 3D scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Lower arch (STL, PLY, or OBJ)</span>
           </label>
@@ -40,13 +40,13 @@
 
           <div class="nd-field">
             <label for="contactThresholdMm">Contact threshold <small>mm</small>
-              <span class="nd-info-icon" tabindex="0" aria-label="About contact threshold">i<span class="nd-info-tooltip">Maximum signed surface-to-surface distance counted as occlusal contact (typically 0.10–0.25 mm). Negative distances indicate mesh interpenetration.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About contact threshold">i<span class="nd-info-tooltip">Maximum signed surface-to-surface distance counted as occlusal contact (typically 0.10–0.25 mm). Open scan borders and points beyond the overlap window are excluded.</span></span>
             </label>
             <input id="contactThresholdMm" type="number" min="0.02" max="2.0" step="0.05" value="0.25" inputmode="decimal" />
           </div>
 
           <details class="nd-sidebar-section" id="advancedSettings">
-            <summary class="nd-section-title">Display thresholds</summary>
+            <summary class="nd-section-title">Display &amp; orientation</summary>
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="nearThresholdMm">Near-contact limit <small>mm</small></label>
@@ -55,6 +55,13 @@
               <div class="nd-field">
                 <label for="displayMaxMm">Colorbar max <small>mm</small></label>
                 <input id="displayMaxMm" type="number" min="0.5" max="6.0" step="0.25" value="2.0" inputmode="decimal" />
+              </div>
+              <div class="nd-field">
+                <label for="xAxisConvention">Scanner +X side</label>
+                <select id="xAxisConvention">
+                  <option value="right-positive" selected>Patient right (+X, RAS)</option>
+                  <option value="left-positive">Patient left (+X, LPS)</option>
+                </select>
               </div>
               <label class="nd-check">
                 <input id="showOpposing" type="checkbox" />
@@ -98,7 +105,7 @@
 
     <template id="aboutContent">
       <p>Occlusion Map computes exact BVH Voronoi closest-point signed interocclusal distances between articulated upper and lower 3D intraoral scans locally in your browser.</p>
-      <p><strong>Outputs.</strong> Color-coded occlusal clearance heatmap (PNG and vertex-colored scalar PLY), contact/near-contact/penetration area (mm²), right-versus-left bilateral balance percentage, and anterior/posterior contact distribution.</p>
+      <p><strong>Outputs.</strong> Color-coded occlusal clearance heatmap (PNG and vertex-colored scalar PLY), exact sub-triangle clipped contact/near-contact/penetration area (mm²) with open-border exclusion, right-versus-left bilateral balance percentage (RAS default: +X right, +Y anterior, +Z superior), and anterior/posterior contact distribution.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 

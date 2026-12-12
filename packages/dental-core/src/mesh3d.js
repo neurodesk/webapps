@@ -1,14 +1,18 @@
 // 3D dental intraoral scan (IOS) mesh I/O and topology utilities:
 // - Binary & ASCII STL decoder and binary STL encoder
 // - ASCII & binary (little/big endian) PLY decoder and colored/scalar ASCII PLY encoder
-// - Wavefront OBJ decoder (supports negative indices and polygon fan triangulation)
-// - Spatial vertex welding, area-weighted vertex normals, exact surface area & signed volume
+// - Wavefront OBJ decoder (supports negative indices, tabs, and polygon fan triangulation)
+// - Spatial vertex welding, area-weighted vertex normals, exact surface area, signed volume,
+//   and half-edge manifold/orientation validation
 //
 // Pure ES module with strict pre-allocation size guards; runs identically in Node and Workers.
 
 export const MAX_MESH_FILE_BYTES = 128 * 1024 * 1024;
 export const MAX_MESH_VERTICES = 2_000_000;
 export const MAX_MESH_TRIANGLES = 4_000_000;
+
+const STRICT_UINT_RE = /^\d+$/;
+const STRICT_INT_RE = /^[+-]?\d+$/;
 
 function toUint8Array(input) {
   if (input instanceof Uint8Array) return input;
@@ -17,6 +21,83 @@ function toUint8Array(input) {
     return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
   }
   throw new TypeError('Mesh input must be a Uint8Array or ArrayBuffer.');
+}
+
+function parseStrictNonNegativeInt(token, label) {
+  if (typeof token !== 'string' || !STRICT_UINT_RE.test(token)) {
+    throw new RangeError(`Invalid non-negative integer for ${label}: "${token}".`);
+  }
+  const value = Number(token);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`Out-of-range integer for ${label}: "${token}".`);
+  }
+  return value;
+}
+
+/**
+ * Inspect directed half-edge topology of an indexed mesh to check watertightness,
+ * boundary edges, non-manifold edges, and winding consistency.
+ * Does not infer open-mesh orientation from signed volume.
+ */
+export function checkMeshOrientation(mesh) {
+  const { indices, vertexCount, triangleCount, signedVolumeMm3 } = mesh;
+  const directed = new Map();
+  const undirected = new Map();
+
+  for (let t = 0; t < triangleCount; t++) {
+    const i0 = indices[t * 3];
+    const i1 = indices[t * 3 + 1];
+    const i2 = indices[t * 3 + 2];
+    const edges = [
+      [i0, i1],
+      [i1, i2],
+      [i2, i0],
+    ];
+    for (const [u, v] of edges) {
+      const dKey = u * vertexCount + v;
+      directed.set(dKey, (directed.get(dKey) || 0) + 1);
+      const lo = u < v ? u : v;
+      const hi = u < v ? v : u;
+      const uKey = lo * vertexCount + hi;
+      undirected.set(uKey, (undirected.get(uKey) || 0) + 1);
+    }
+  }
+
+  let boundaryEdgeCount = 0;
+  let interiorEdgeCount = 0;
+  let nonManifoldEdgeCount = 0;
+  let flippedEdgeCount = 0;
+
+  for (const [uKey, count] of undirected.entries()) {
+    if (count === 1) {
+      boundaryEdgeCount++;
+    } else if (count === 2) {
+      interiorEdgeCount++;
+      const lo = Math.floor(uKey / vertexCount);
+      const hi = uKey - lo * vertexCount;
+      const fwd = directed.get(lo * vertexCount + hi) || 0;
+      const rev = directed.get(hi * vertexCount + lo) || 0;
+      if (fwd !== 1 || rev !== 1) {
+        flippedEdgeCount++;
+      }
+    } else {
+      nonManifoldEdgeCount++;
+    }
+  }
+
+  const isClosed = boundaryEdgeCount === 0 && nonManifoldEdgeCount === 0 && triangleCount >= 4;
+  const hasConsistentWinding = flippedEdgeCount === 0;
+  const isOutwardClosed = isClosed && hasConsistentWinding ? signedVolumeMm3 > 0 : null;
+
+  return {
+    isClosed,
+    hasConsistentWinding,
+    isOutwardClosed,
+    boundaryEdgeCount,
+    interiorEdgeCount,
+    flippedEdgeCount,
+    nonManifoldEdgeCount,
+  };
 }
 
 /**
@@ -208,6 +289,12 @@ export function buildMeshObject(vertices, indices, { format = 'mesh', vertexColo
   };
 }
 
+function looksLikeAsciiStl(bytes) {
+  const headLen = Math.min(bytes.byteLength, 512);
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, headLen));
+  return /^\s*solid\b/i.test(head) && /\bfacet\s+normal\b/i.test(head);
+}
+
 /**
  * Parse binary or ASCII STL bytes into a welded indexed mesh.
  */
@@ -220,11 +307,19 @@ export function parseStl(input) {
     throw new RangeError(`STL file exceeds maximum supported size (${MAX_MESH_FILE_BYTES} bytes).`);
   }
 
-  // Exact binary STL size check takes precedence (binary headers sometimes begin with "solid").
+  // Binary STL check takes precedence when size matches exactly or has small trailing padding
+  // and does not look like an ASCII STL header.
   if (bytes.byteLength >= 84) {
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const triCount = dv.getUint32(80, true);
-    if (triCount > 0 && 84 + triCount * 50 === bytes.byteLength) {
+    const expectedLen = 84 + triCount * 50;
+    const isExactBinary = triCount > 0 && expectedLen === bytes.byteLength;
+    const isPaddedBinary =
+      triCount > 0 &&
+      expectedLen < bytes.byteLength &&
+      bytes.byteLength - expectedLen <= 1024 &&
+      !looksLikeAsciiStl(bytes);
+    if (isExactBinary || isPaddedBinary) {
       if (triCount > MAX_MESH_TRIANGLES) {
         throw new RangeError(`STL triangle count (${triCount}) exceeds limit (${MAX_MESH_TRIANGLES}).`);
       }
@@ -250,7 +345,8 @@ export function parseStl(input) {
   if (!/^\s*solid\b/i.test(text) || !/\bfacet\s+normal\b/i.test(text)) {
     throw new Error('Unsupported or truncated STL file.');
   }
-  const vertexRe = /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/g;
+  const numPattern = '([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)';
+  const vertexRe = new RegExp(`vertex\\s+${numPattern}\\s+${numPattern}\\s+${numPattern}`, 'g');
   const coords = [];
   let match;
   while ((match = vertexRe.exec(text)) !== null) {
@@ -267,26 +363,28 @@ export function parseStl(input) {
 }
 
 const PLY_TYPE_INFO = Object.freeze({
-  char: { size: 1, read: (dv, o) => dv.getInt8(o) },
-  int8: { size: 1, read: (dv, o) => dv.getInt8(o) },
-  uchar: { size: 1, read: (dv, o) => dv.getUint8(o) },
-  uint8: { size: 1, read: (dv, o) => dv.getUint8(o) },
-  short: { size: 2, read: (dv, o, le) => dv.getInt16(o, le) },
-  int16: { size: 2, read: (dv, o, le) => dv.getInt16(o, le) },
-  ushort: { size: 2, read: (dv, o, le) => dv.getUint16(o, le) },
-  uint16: { size: 2, read: (dv, o, le) => dv.getUint16(o, le) },
-  int: { size: 4, read: (dv, o, le) => dv.getInt32(o, le) },
-  int32: { size: 4, read: (dv, o, le) => dv.getInt32(o, le) },
-  uint: { size: 4, read: (dv, o, le) => dv.getUint32(o, le) },
-  uint32: { size: 4, read: (dv, o, le) => dv.getUint32(o, le) },
-  float: { size: 4, read: (dv, o, le) => dv.getFloat32(o, le) },
-  float32: { size: 4, read: (dv, o, le) => dv.getFloat32(o, le) },
-  double: { size: 8, read: (dv, o, le) => dv.getFloat64(o, le) },
-  float64: { size: 8, read: (dv, o, le) => dv.getFloat64(o, le) },
+  char: { size: 1, isInt: true, read: (dv, o) => dv.getInt8(o) },
+  int8: { size: 1, isInt: true, read: (dv, o) => dv.getInt8(o) },
+  uchar: { size: 1, isInt: true, read: (dv, o) => dv.getUint8(o) },
+  uint8: { size: 1, isInt: true, read: (dv, o) => dv.getUint8(o) },
+  short: { size: 2, isInt: true, read: (dv, o, le) => dv.getInt16(o, le) },
+  int16: { size: 2, isInt: true, read: (dv, o, le) => dv.getInt16(o, le) },
+  ushort: { size: 2, isInt: true, read: (dv, o, le) => dv.getUint16(o, le) },
+  uint16: { size: 2, isInt: true, read: (dv, o, le) => dv.getUint16(o, le) },
+  int: { size: 4, isInt: true, read: (dv, o, le) => dv.getInt32(o, le) },
+  int32: { size: 4, isInt: true, read: (dv, o, le) => dv.getInt32(o, le) },
+  uint: { size: 4, isInt: true, read: (dv, o, le) => dv.getUint32(o, le) },
+  uint32: { size: 4, isInt: true, read: (dv, o, le) => dv.getUint32(o, le) },
+  float: { size: 4, isInt: false, read: (dv, o, le) => dv.getFloat32(o, le) },
+  float32: { size: 4, isInt: false, read: (dv, o, le) => dv.getFloat32(o, le) },
+  double: { size: 8, isInt: false, read: (dv, o, le) => dv.getFloat64(o, le) },
+  float64: { size: 8, isInt: false, read: (dv, o, le) => dv.getFloat64(o, le) },
 });
 
 /**
  * Parse ASCII or binary (little/big endian) PLY bytes into an indexed mesh.
+ * Strictly validates every header element count, list count, token availability,
+ * integer vertex index, and cumulative triangle budget during expansion.
  */
 export function parsePly(input) {
   const bytes = toUint8Array(input);
@@ -318,10 +416,18 @@ export function parsePly(input) {
     if (parts[0] === 'format') {
       format = parts[1];
     } else if (parts[0] === 'element') {
-      currentEl = { name: parts[1], count: Number(parts[2]), props: [] };
+      if (parts.length < 3) {
+        throw new Error('Malformed PLY element declaration.');
+      }
+      const count = parseStrictNonNegativeInt(parts[2], `PLY element "${parts[1]}" count`);
+      if (count > MAX_MESH_TRIANGLES) {
+        throw new RangeError(`PLY element "${parts[1]}" count (${count}) exceeds limit.`);
+      }
+      currentEl = { name: parts[1], count, props: [] };
       elements.push(currentEl);
     } else if (parts[0] === 'property' && currentEl) {
       if (parts[1] === 'list') {
+        if (parts.length < 5) throw new Error('Malformed PLY list property declaration.');
         currentEl.props.push({
           list: true,
           countType: parts[2],
@@ -329,6 +435,7 @@ export function parsePly(input) {
           name: parts[4],
         });
       } else {
+        if (parts.length < 3) throw new Error('Malformed PLY scalar property declaration.');
         currentEl.props.push({
           list: false,
           type: parts[1],
@@ -361,6 +468,7 @@ export function parsePly(input) {
     vertEl.props.some((p) => p.name === 'blue');
   const vertexColors = hasRgb ? new Uint8Array(vertEl.count * 3) : null;
   const triList = [];
+  let triangleTotal = 0;
 
   if (format === 'ascii') {
     const bodyText = new TextDecoder('utf-8').decode(bytes.subarray(dataOffset));
@@ -378,17 +486,27 @@ export function parsePly(input) {
         if (ix < 0 || iy < 0 || iz < 0) {
           throw new Error('PLY vertex element is missing x/y/z coordinates.');
         }
+        const minToks = Math.max(ix, iy, iz, vertexColors ? Math.max(ir, ig, ib) : 0) + 1;
         for (let i = 0; i < el.count; i++) {
           const line = lines[lineIdx++];
           if (!line) throw new RangeError('Unexpected EOF while reading ASCII PLY vertices.');
           const toks = line.trim().split(/\s+/);
-          vertices[i * 3] = Number(toks[ix]);
-          vertices[i * 3 + 1] = Number(toks[iy]);
-          vertices[i * 3 + 2] = Number(toks[iz]);
+          if (toks.length < minToks) {
+            throw new RangeError(`Truncated ASCII PLY vertex line at index ${i}.`);
+          }
+          const vx = Number(toks[ix]);
+          const vy = Number(toks[iy]);
+          const vz = Number(toks[iz]);
+          if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) {
+            throw new RangeError(`Non-finite ASCII PLY vertex coordinate at index ${i}.`);
+          }
+          vertices[i * 3] = vx;
+          vertices[i * 3 + 1] = vy;
+          vertices[i * 3 + 2] = vz;
           if (vertexColors) {
-            vertexColors[i * 3] = Number(toks[ir]) || 0;
-            vertexColors[i * 3 + 1] = Number(toks[ig]) || 0;
-            vertexColors[i * 3 + 2] = Number(toks[ib]) || 0;
+            vertexColors[i * 3] = Math.max(0, Math.min(255, Math.round(Number(toks[ir]) || 0)));
+            vertexColors[i * 3 + 1] = Math.max(0, Math.min(255, Math.round(Number(toks[ig]) || 0)));
+            vertexColors[i * 3 + 2] = Math.max(0, Math.min(255, Math.round(Number(toks[ib]) || 0)));
           }
         }
       } else if (el.name === 'face') {
@@ -399,20 +517,48 @@ export function parsePly(input) {
           let cursor = 0;
           for (const prop of el.props) {
             if (prop.list) {
-              const n = Number(toks[cursor++]);
-              const poly = [];
-              for (let k = 0; k < n; k++) poly.push(Number(toks[cursor++]));
+              if (cursor >= toks.length) {
+                throw new RangeError(`Missing PLY list count on face ${f}.`);
+              }
+              const n = parseStrictNonNegativeInt(toks[cursor++], `PLY face ${f} list count`);
+              if (cursor + n > toks.length) {
+                throw new RangeError(`Truncated ASCII PLY list on face ${f} (expected ${n} items).`);
+              }
               if (prop.name === 'vertex_indices' || prop.name === 'vertex_index') {
-                for (let k = 1; k + 1 < poly.length; k++) {
+                if (n < 3) {
+                  throw new RangeError(`PLY face ${f} has fewer than 3 vertices (${n}).`);
+                }
+                const addedTris = n - 2;
+                if (triangleTotal + addedTris > MAX_MESH_TRIANGLES) {
+                  throw new RangeError(`PLY mesh exceeds maximum triangle limit (${MAX_MESH_TRIANGLES}).`);
+                }
+                const poly = new Uint32Array(n);
+                for (let k = 0; k < n; k++) {
+                  const idx = parseStrictNonNegativeInt(toks[cursor++], `PLY face ${f} vertex index`);
+                  if (idx >= vertEl.count) {
+                    throw new RangeError(`PLY face ${f} vertex index ${idx} out of range (${vertEl.count}).`);
+                  }
+                  poly[k] = idx;
+                }
+                for (let k = 1; k + 1 < n; k++) {
                   triList.push(poly[0], poly[k], poly[k + 1]);
                 }
+                triangleTotal += addedTris;
+              } else {
+                cursor += n;
               }
             } else {
+              if (cursor >= toks.length) {
+                throw new RangeError(`Truncated ASCII PLY scalar on face ${f}.`);
+              }
               cursor++;
             }
           }
         }
       } else {
+        if (lineIdx + el.count > lines.length) {
+          throw new RangeError(`Unexpected EOF while skipping ASCII PLY element "${el.name}".`);
+        }
         lineIdx += el.count;
       }
     }
@@ -434,21 +580,43 @@ export function parsePly(input) {
             const cInfo = PLY_TYPE_INFO[prop.countType];
             const iInfo = PLY_TYPE_INFO[prop.itemType];
             if (!cInfo || !iInfo) throw new Error(`Unsupported PLY list type ${prop.countType}/${prop.itemType}.`);
+            if (!cInfo.isInt) throw new RangeError(`PLY list count type "${prop.countType}" must be an integer type.`);
             if (off + cInfo.size > bytes.byteLength) throw new RangeError('Unexpected EOF in binary PLY.');
             const count = cInfo.read(dv, off, le);
             off += cInfo.size;
-            if (off + count * iInfo.size > bytes.byteLength) throw new RangeError('Unexpected EOF in binary PLY list.');
+            if (!Number.isSafeInteger(count) || count < 0) {
+              throw new RangeError(`Invalid binary PLY list count (${count}).`);
+            }
+            const listBytes = count * iInfo.size;
+            if (!Number.isSafeInteger(listBytes) || off + listBytes > bytes.byteLength) {
+              throw new RangeError('Unexpected EOF in binary PLY list.');
+            }
             if (el.name === 'face' && (prop.name === 'vertex_indices' || prop.name === 'vertex_index')) {
-              const poly = [];
-              for (let k = 0; k < count; k++) {
-                poly.push(iInfo.read(dv, off, le));
-                off += iInfo.size;
+              if (!iInfo.isInt) {
+                throw new RangeError(`PLY vertex index type "${prop.itemType}" must be an integer type.`);
               }
-              for (let k = 1; k + 1 < poly.length; k++) {
+              if (count < 3) {
+                throw new RangeError(`Binary PLY face ${i} has fewer than 3 vertices (${count}).`);
+              }
+              const addedTris = count - 2;
+              if (triangleTotal + addedTris > MAX_MESH_TRIANGLES) {
+                throw new RangeError(`PLY mesh exceeds maximum triangle limit (${MAX_MESH_TRIANGLES}).`);
+              }
+              const poly = new Uint32Array(count);
+              for (let k = 0; k < count; k++) {
+                const idx = iInfo.read(dv, off, le);
+                off += iInfo.size;
+                if (!Number.isSafeInteger(idx) || idx < 0 || idx >= vertEl.count) {
+                  throw new RangeError(`Binary PLY face ${i} vertex index ${idx} out of range (${vertEl.count}).`);
+                }
+                poly[k] = idx;
+              }
+              for (let k = 1; k + 1 < count; k++) {
                 triList.push(poly[0], poly[k], poly[k + 1]);
               }
+              triangleTotal += addedTris;
             } else {
-              off += count * iInfo.size;
+              off += listBytes;
             }
           } else {
             const info = PLY_TYPE_INFO[prop.type];
@@ -480,7 +648,7 @@ export function parsePly(input) {
     }
   }
 
-  if (triList.length < 3 || triList.length / 3 > MAX_MESH_TRIANGLES) {
+  if (triList.length < 3 || triangleTotal > MAX_MESH_TRIANGLES) {
     throw new RangeError('PLY mesh contains zero or excessive triangles.');
   }
   return buildMeshObject(vertices, new Uint32Array(triList), {
@@ -507,22 +675,31 @@ export function parseObj(input) {
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
-    if (line.startsWith('v ')) {
-      const parts = line.split(/\s+/);
+    const parts = line.split(/\s+/);
+    if (parts[0] === 'v') {
       if (parts.length < 4) continue;
       verts.push(Number(parts[1]), Number(parts[2]), Number(parts[3]));
       if (verts.length > MAX_MESH_VERTICES * 3) {
         throw new RangeError(`OBJ exceeds maximum vertex limit (${MAX_MESH_VERTICES}).`);
       }
-    } else if (line.startsWith('f ')) {
-      const parts = line.split(/\s+/).slice(1);
-      if (parts.length < 3) continue;
+    } else if (parts[0] === 'f') {
+      const faceToks = parts.slice(1);
+      if (faceToks.length < 3) continue;
       const vCount = verts.length / 3;
       const poly = [];
-      for (const tok of parts) {
-        const rawIdx = parseInt(tok.split('/')[0], 10);
-        if (!Number.isFinite(rawIdx) || rawIdx === 0) continue;
+      for (const tok of faceToks) {
+        const idxStr = tok.split('/')[0];
+        if (!STRICT_INT_RE.test(idxStr)) {
+          throw new RangeError(`Invalid OBJ vertex index "${tok}".`);
+        }
+        const rawIdx = Number(idxStr);
+        if (!Number.isSafeInteger(rawIdx) || rawIdx === 0) {
+          throw new RangeError(`Invalid OBJ vertex index "${tok}".`);
+        }
         const idx = rawIdx > 0 ? rawIdx - 1 : vCount + rawIdx;
+        if (idx < 0 || idx >= vCount) {
+          throw new RangeError(`OBJ vertex index ${rawIdx} out of range (${vCount}).`);
+        }
         poly.push(idx);
       }
       for (let k = 1; k + 1 < poly.length; k++) {
@@ -564,7 +741,8 @@ export function decodeMeshBytes(input, filename = '') {
   if (bytes.byteLength >= 84) {
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const triCount = dv.getUint32(80, true);
-    if (triCount > 0 && 84 + triCount * 50 === bytes.byteLength) {
+    const expectedLen = 84 + triCount * 50;
+    if (triCount > 0 && expectedLen <= bytes.byteLength && bytes.byteLength - expectedLen <= 1024 && !looksLikeAsciiStl(bytes)) {
       return parseStl(bytes);
     }
   }
@@ -572,7 +750,7 @@ export function decodeMeshBytes(input, filename = '') {
     return parseStl(bytes);
   }
   const headText = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096)));
-  if (/^v\s+[-+]?\d/m.test(headText) && /^f\s+\d/m.test(headText)) {
+  if (/^v\s+[-+]?\d/m.test(headText) && /^f\s+[+-]?\d/m.test(headText)) {
     return parseObj(bytes);
   }
   throw new Error(`Unsupported dental surface mesh format "${filename || 'unknown'}". Expected STL, PLY, or OBJ.`);
@@ -662,7 +840,8 @@ export function encodeAsciiPly(mesh, { vertexColors = null, scalars = null, scal
       row += ` ${vertexColors[i * 3]} ${vertexColors[i * 3 + 1]} ${vertexColors[i * 3 + 2]}`;
     }
     if (hasScalars) {
-      row += ` ${Number(scalars[i]).toFixed(5)}`;
+      const val = Number(scalars[i]);
+      row += ` ${Number.isFinite(val) ? val.toFixed(5) : '0.00000'}`;
     }
     lines.push(row);
   }

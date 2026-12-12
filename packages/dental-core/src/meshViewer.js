@@ -1,8 +1,9 @@
 // Pure-JS software-shaded 3D dental mesh viewer & headless RGBA/PNG renderer:
 // - Works identically in browser Canvas 2D and headless Node / Web Worker environments
 // - Exact Z-buffered Lambertian + ambient triangle rasterizer with per-vertex color/heatmap shading
+// - Order-independent translucent secondary mesh compositing via dedicated secondary depth buffer
 // - Interactive arcball orbit, shift/right-drag pan, wheel zoom, presets, and BVH raycast picking
-// - Exports deterministic PNG snapshots via fast-png
+// - Separate zero-overhead RGBA interactive render path vs deterministic PNG snapshot export
 
 import { encode as encodePng } from 'fast-png';
 import { buildMeshBvh, raycastMesh } from './meshGeometry.js';
@@ -52,10 +53,10 @@ export function scalarToRgb(value, minVal = -1, maxVal = 1, palette = 'diverging
   }
 
   if (palette === 'taper') {
-    if (value < 0) return [220, 38, 38];     // undercut (red)
-    if (value <= 12) return [34, 197, 94];   // ideal single-wall taper (green, 6-10 deg -> 12-20 deg TOC)
-    if (value <= 20) return [234, 179, 8];   // moderately over-tapered (amber)
-    return [59, 130, 246];                   // occlusal / flat / wide taper (blue)
+    if (value < -0.5) return [220, 38, 38];   // undercut (red)
+    if (value <= 12) return [34, 197, 94];    // ideal single-wall taper (green)
+    if (value <= 20) return [234, 179, 8];    // moderately over-tapered (amber)
+    return [59, 130, 246];                    // occlusal / flat / wide taper (blue)
   }
 
   // Diverging blue -> neutral -> red
@@ -91,6 +92,7 @@ export function scalarsToVertexColors(scalars, minVal, maxVal, palette = 'diverg
 
 /**
  * Build an orthonormal orthographic camera basis from azimuth/elevation angles around `center`.
+ * Coordinate convention (RAS): +X = Patient Right, +Y = Anterior, +Z = Superior.
  */
 export function buildOrbitCamera({
   center = [0, 0, 0],
@@ -111,7 +113,6 @@ export function buildOrbitCamera({
     -Math.cos(el) * Math.cos(az),
     Math.sin(el),
   ];
-  // World up = +Z; fallback if looking straight down/up
   const worldUp = [0, 0, 1];
   let right = [
     worldUp[1] * viewDir[2] - worldUp[2] * viewDir[1],
@@ -161,16 +162,15 @@ export function buildOrbitCamera({
   return { center, radius, right, up, viewDir, scale, cx, cy, project, screenToRay };
 }
 
-function rasterizeMeshIntoBuffer(rgba, zBuf, width, height, camera, mesh, options = {}) {
+function rasterizeMeshOpaque(rgba, zBuf, width, height, camera, mesh, options = {}) {
   const {
     vertexColors = mesh.vertexColors || null,
     baseColor = [226, 221, 212],
-    alpha = 1.0,
+    hitMask = null,
   } = options;
   const { vertices, indices, vertexNormals, faceNormals, triangleCount } = mesh;
   const { right, up, viewDir, scale, cx, cy, center } = camera;
 
-  // Light direction slightly upper-left of camera for clean anatomical depth cues
   const lx = viewDir[0] * 0.8 + up[0] * 0.45 - right[0] * 0.35;
   const ly = viewDir[1] * 0.8 + up[1] * 0.45 - right[1] * 0.35;
   const lz = viewDir[2] * 0.8 + up[2] * 0.45 - right[2] * 0.35;
@@ -251,23 +251,14 @@ function rasterizeMeshIntoBuffer(rgba, zBuf, width, height, camera, mesh, option
         const pIdx = py * width + px;
         if (z <= zBuf[pIdx]) continue;
 
+        zBuf[pIdx] = z;
+        if (hitMask) hitMask[pIdx] = 1;
         const sh = w0 * s0 + w1 * s1 + w2 * s2;
-        const cr = Math.min(255, Math.round((w0 * r0 + w1 * r1 + w2 * r2) * sh));
-        const cg = Math.min(255, Math.round((w0 * g0 + w1 * g1 + w2 * g2) * sh));
-        const cb = Math.min(255, Math.round((w0 * b0 + w1 * b1 + w2 * b2) * sh));
         const o = pIdx * 4;
-        if (alpha >= 0.99) {
-          zBuf[pIdx] = z;
-          rgba[o] = cr;
-          rgba[o + 1] = cg;
-          rgba[o + 2] = cb;
-          rgba[o + 3] = 255;
-        } else {
-          rgba[o] = Math.round(rgba[o] * (1 - alpha) + cr * alpha);
-          rgba[o + 1] = Math.round(rgba[o + 1] * (1 - alpha) + cg * alpha);
-          rgba[o + 2] = Math.round(rgba[o + 2] * (1 - alpha) + cb * alpha);
-          rgba[o + 3] = 255;
-        }
+        rgba[o] = Math.min(255, Math.round((w0 * r0 + w1 * r1 + w2 * r2) * sh));
+        rgba[o + 1] = Math.min(255, Math.round((w0 * g0 + w1 * g1 + w2 * g2) * sh));
+        rgba[o + 2] = Math.min(255, Math.round((w0 * b0 + w1 * b1 + w2 * b2) * sh));
+        rgba[o + 3] = 255;
       }
     }
   }
@@ -311,10 +302,10 @@ function drawLineRgba(rgba, width, height, x0, y0, x1, y1, color) {
 }
 
 /**
- * Render one or two 3D dental meshes plus landmarks/lines to an RGBA buffer and encoded PNG bytes.
- * Runs identically in Node tests, Web Workers, and browsers.
+ * Render one or two 3D dental meshes plus landmarks/lines to an RGBA buffer (no PNG compression).
+ * Uses a dedicated secondary depth buffer so translucent overlays are order-independent.
  */
-export function renderMeshSnapshot({
+export function renderMeshRgba({
   mesh,
   secondaryMesh = null,
   vertexColors = null,
@@ -331,8 +322,9 @@ export function renderMeshSnapshot({
   panY = 0,
   background = [18, 22, 28],
 } = {}) {
-  const rgba = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < width * height; i++) {
+  const pixelCount = width * height;
+  const rgba = new Uint8ClampedArray(pixelCount * 4);
+  for (let i = 0; i < pixelCount; i++) {
     rgba[i * 4] = background[0];
     rgba[i * 4 + 1] = background[1];
     rgba[i * 4 + 2] = background[2];
@@ -340,13 +332,7 @@ export function renderMeshSnapshot({
   }
 
   if (!mesh) {
-    return {
-      rgba,
-      width,
-      height,
-      pngBytes: encodePng({ data: rgba, width, height, channels: 4, depth: 8 }),
-      camera: null,
-    };
+    return { rgba, width, height, camera: null };
   }
 
   let minX = mesh.bounds.min[0];
@@ -378,18 +364,38 @@ export function renderMeshSnapshot({
     height,
   });
 
-  const zBuf = new Float32Array(width * height).fill(-Infinity);
-  rasterizeMeshIntoBuffer(rgba, zBuf, width, height, camera, mesh, {
+  const zBuf = new Float32Array(pixelCount).fill(-Infinity);
+  rasterizeMeshOpaque(rgba, zBuf, width, height, camera, mesh, {
     vertexColors: vertexColors || mesh.vertexColors || null,
     baseColor: [230, 224, 214],
-    alpha: 1.0,
   });
+
   if (secondaryMesh) {
-    rasterizeMeshIntoBuffer(rgba, zBuf, width, height, camera, secondaryMesh, {
-      vertexColors: secondaryVertexColors || secondaryMesh.vertexColors || null,
-      baseColor: [130, 175, 220],
-      alpha: secondaryAlpha,
-    });
+    const alpha = clamp01(secondaryAlpha);
+    if (alpha >= 0.99) {
+      rasterizeMeshOpaque(rgba, zBuf, width, height, camera, secondaryMesh, {
+        vertexColors: secondaryVertexColors || secondaryMesh.vertexColors || null,
+        baseColor: [130, 175, 220],
+      });
+    } else if (alpha > 0.01) {
+      // Order-independent single-layer translucency: resolve nearest secondary fragment first, then composite.
+      const secRgba = new Uint8ClampedArray(pixelCount * 4);
+      const secZ = new Float32Array(pixelCount).fill(-Infinity);
+      const secMask = new Uint8Array(pixelCount);
+      rasterizeMeshOpaque(secRgba, secZ, width, height, camera, secondaryMesh, {
+        vertexColors: secondaryVertexColors || secondaryMesh.vertexColors || null,
+        baseColor: [130, 175, 220],
+        hitMask: secMask,
+      });
+      const invAlpha = 1 - alpha;
+      for (let p = 0; p < pixelCount; p++) {
+        if (!secMask[p] || secZ[p] <= zBuf[p]) continue;
+        const o = p * 4;
+        rgba[o] = Math.round(rgba[o] * invAlpha + secRgba[o] * alpha);
+        rgba[o + 1] = Math.round(rgba[o + 1] * invAlpha + secRgba[o + 1] * alpha);
+        rgba[o + 2] = Math.round(rgba[o + 2] * invAlpha + secRgba[o + 2] * alpha);
+      }
+    }
   }
 
   for (const seg of lines) {
@@ -404,13 +410,22 @@ export function renderMeshSnapshot({
     drawCircleRgba(rgba, width, height, p[0], p[1], lm.active ? 3.5 : 2.5, lm.rgb || [34, 197, 94]);
   }
 
+  return { rgba, width, height, camera };
+}
+
+/**
+ * Render one or two 3D dental meshes plus landmarks/lines to an RGBA buffer and encoded PNG bytes.
+ */
+export function renderMeshSnapshot(options = {}) {
+  const { rgba, width, height, camera } = renderMeshRgba(options);
   const pngBytes = encodePng({ data: rgba, width, height, channels: 4, depth: 8 });
   return { rgba, width, height, pngBytes, camera };
 }
 
 /**
  * Interactive browser 3D mesh viewer mounted on a `<canvas>`.
- * Supports orbit, pan, zoom, preset views, BVH raycast surface picking, and crisp 2D landmark labels.
+ * Supports rAF-throttled orbit, shift/right-drag pan, wheel zoom, presets, BVH raycast picking,
+ * and crisp 2D landmark labels without PNG-encoding overhead on redraw.
  */
 export function createMeshViewer(canvas, options = {}) {
   const {
@@ -435,6 +450,8 @@ export function createMeshViewer(canvas, options = {}) {
   let lastCamera = null;
   let dragging = null;
   let moved = false;
+  let rafPending = false;
+  let rafId = 0;
 
   const ctx = canvas.getContext('2d');
 
@@ -449,9 +466,10 @@ export function createMeshViewer(canvas, options = {}) {
     return { width: w, height: h };
   }
 
-  function render() {
+  function renderNow() {
+    rafPending = false;
     const { width, height } = getCanvasSize();
-    const snap = renderMeshSnapshot({
+    const frame = renderMeshRgba({
       mesh,
       secondaryMesh,
       vertexColors,
@@ -467,11 +485,10 @@ export function createMeshViewer(canvas, options = {}) {
       panX,
       panY,
     });
-    lastCamera = snap.camera;
-    const imgData = new ImageData(snap.rgba, width, height);
+    lastCamera = frame.camera;
+    const imgData = new ImageData(frame.rgba, width, height);
     ctx.putImageData(imgData, 0, 0);
 
-    // Draw crisp vector landmark labels on top
     if (lastCamera && landmarks.length > 0) {
       ctx.font = '600 11px Inter, system-ui, sans-serif';
       for (const lm of landmarks) {
@@ -486,6 +503,16 @@ export function createMeshViewer(canvas, options = {}) {
     }
   }
 
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(renderNow);
+    } else {
+      renderNow();
+    }
+  }
+
   function setViewPreset(preset) {
     panX = 0;
     panY = 0;
@@ -494,7 +521,7 @@ export function createMeshViewer(canvas, options = {}) {
       azimuthDeg = 0;
       elevationDeg = 85;
     } else if (preset === 'anterior') {
-      azimuthDeg = 0;
+      azimuthDeg = 180;
       elevationDeg = 10;
     } else if (preset === 'right') {
       azimuthDeg = 90;
@@ -506,8 +533,12 @@ export function createMeshViewer(canvas, options = {}) {
       azimuthDeg = 28;
       elevationDeg = 48;
     }
-    render();
+    renderNow();
     if (onViewChange) onViewChange({ azimuthDeg, elevationDeg, zoom });
+  }
+
+  function onContextMenu(e) {
+    e.preventDefault();
   }
 
   function onPointerDown(e) {
@@ -538,7 +569,7 @@ export function createMeshViewer(canvas, options = {}) {
         azimuthDeg = dragging.az + dx * 0.5;
         elevationDeg = Math.max(-88, Math.min(88, dragging.el + dy * 0.5));
       }
-      render();
+      scheduleRender();
       return;
     }
     if (onHover && bvh) {
@@ -565,26 +596,33 @@ export function createMeshViewer(canvas, options = {}) {
     }
   }
 
+  function onPointerCancel() {
+    dragging = null;
+    moved = false;
+  }
+
   function onWheel(e) {
     if (!mesh) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
     zoom = Math.max(0.3, Math.min(6, zoom * factor));
-    render();
+    scheduleRender();
   }
 
   function onKeyDown(e) {
     if (!mesh) return;
-    if (e.key === 'ArrowLeft') { azimuthDeg -= 10; e.preventDefault(); render(); }
-    else if (e.key === 'ArrowRight') { azimuthDeg += 10; e.preventDefault(); render(); }
-    else if (e.key === 'ArrowUp') { elevationDeg = Math.min(88, elevationDeg + 10); e.preventDefault(); render(); }
-    else if (e.key === 'ArrowDown') { elevationDeg = Math.max(-88, elevationDeg - 10); e.preventDefault(); render(); }
+    if (e.key === 'ArrowLeft') { azimuthDeg -= 10; e.preventDefault(); renderNow(); }
+    else if (e.key === 'ArrowRight') { azimuthDeg += 10; e.preventDefault(); renderNow(); }
+    else if (e.key === 'ArrowUp') { elevationDeg = Math.min(88, elevationDeg + 10); e.preventDefault(); renderNow(); }
+    else if (e.key === 'ArrowDown') { elevationDeg = Math.max(-88, elevationDeg - 10); e.preventDefault(); renderNow(); }
     else if (e.key === '0') { setViewPreset('iso'); }
   }
 
+  canvas.addEventListener('contextmenu', onContextMenu);
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('keydown', onKeyDown);
 
@@ -593,27 +631,22 @@ export function createMeshViewer(canvas, options = {}) {
       mesh = m;
       vertexColors = colors;
       bvh = m ? buildMeshBvh(m) : null;
-      render();
+      renderNow();
     },
     setSecondaryMesh(m, colors = null, alpha = 0.35) {
       secondaryMesh = m;
       secondaryVertexColors = colors;
       secondaryAlpha = alpha;
-      render();
+      renderNow();
     },
-    setVertexColors(colors) {
-      vertexColors = colors;
-      render();
-    },
-    setOverlays({ landmarks: lms, lines: segs } = {}) {
-      if (lms !== undefined) landmarks = lms;
-      if (segs !== undefined) lines = segs;
-      render();
+    setOverlays({ landmarks: lms = [], lines: segs = [] } = {}) {
+      landmarks = lms;
+      lines = segs;
+      renderNow();
     },
     setViewPreset,
-    getViewState: () => ({ azimuthDeg, elevationDeg, zoom, panX, panY }),
-    render,
-    exportPngBytes(opts = {}) {
+    render: renderNow,
+    exportPngBytes({ width = 800, height = 600 } = {}) {
       const snap = renderMeshSnapshot({
         mesh,
         secondaryMesh,
@@ -622,8 +655,8 @@ export function createMeshViewer(canvas, options = {}) {
         secondaryAlpha,
         landmarks,
         lines,
-        width: opts.width || 800,
-        height: opts.height || 600,
+        width,
+        height,
         azimuthDeg,
         elevationDeg,
         zoom,
@@ -633,9 +666,12 @@ export function createMeshViewer(canvas, options = {}) {
       return snap.pngBytes;
     },
     destroy() {
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('keydown', onKeyDown);
     },

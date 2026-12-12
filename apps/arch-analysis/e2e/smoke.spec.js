@@ -104,3 +104,24 @@ test("example download failure can retry cleanly and neurodeskAutomation succeed
   const dlBytes = readFileSync(await (await dlPromise).path());
   expect(sha256(dlBytes)).toBe(snap.report.artifacts.metrics.sha256);
 });
+
+test("example loading can be cancelled cleanly from the footer cancel control", async ({ page }) => {
+  const example = examples[0];
+  let releaseFetch;
+  const blocked = new Promise((resolve) => {
+    releaseFetch = resolve;
+  });
+  await page.context().route(example.files[0].url, async (route) => {
+    await blocked;
+    await route.abort();
+  });
+
+  await page.goto("./");
+  const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await picker.selectOption(example.id);
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.locator("#cancelButton").click();
+  releaseFetch();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#cancelButton")).toBeHidden();
+});

@@ -4462,6 +4462,10 @@ apps:
       - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "BVH Voronoi closest-point signed distance field, PLY export and 3D viewer" }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: "occlusal clearance heatmap PNG export" }
     citations:
+      - group: Digital occlusal contact mapping & virtual articulation
+        title: Evaluation methods and influencing factors on accuracy for static virtual articulation obtained by intraoral scanners
+        reference: "Zheng J, Zhang L, Liu Y, Pradíes G, et al. Evaluation Methods and Influencing Factors on Accuracy for Static Virtual Articulation Obtained by Intraoral Scanners: A Critical Review of the Literature. Journal of Esthetic and Restorative Dentistry. 2024."
+        doi: 10.1111/jerd.13312
       - group: Closest-point triangle geometry
         title: Real-Time Collision Detection (closest point on triangle and BVH queries)
         reference: "Ericson C. Real-Time Collision Detection. Morgan Kaufmann. 2004."

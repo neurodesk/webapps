@@ -15,11 +15,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createMeshViewer, decodeMeshBytes, sha256Hex } from "@neurodesk/dental-core";
 import { APP, readPrepSettings } from "./config.js";
-import {
-  buildPrepCheckerCsv,
-  buildPrepCheckerReportJson,
-  computeCrownPrepAnalysis,
-} from "./core/prepChecker.js";
+import { buildPrepCheckerCsv, buildPrepCheckerReportJson } from "./core/prepChecker.js";
 import { renderPrepCheckerReport } from "./display.js";
 import examples from "../examples.json";
 
@@ -76,6 +72,8 @@ let prepState = null;
 let oppState = null;
 let lastRun = null;
 let loading = null;
+let activeWorker = null;
+let activeReject = null;
 let loadSeq = 0;
 
 function status(message, error = false) {
@@ -84,11 +82,28 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
+function cancelActiveWorker() {
+  if (activeWorker) {
+    activeWorker.terminate();
+    activeWorker = null;
+    const rej = activeReject;
+    activeReject = null;
+    if (rej) rej(new DOMException("Analysis cancelled", "AbortError"));
+  }
+}
+
 const viewer = createMeshViewer($("canvas"), {
   onHover: (hit) => {
     if (!hit || !lastRun || !prepState) return;
-    const i0 = prepState.mesh.indices[hit.triangleIndex * 3];
-    const deg = lastRun.result.vertexDraftDeg[i0];
+    const t = hit.triangleIndex * 3;
+    const i0 = prepState.mesh.indices[t];
+    const i1 = prepState.mesh.indices[t + 1];
+    const i2 = prepState.mesh.indices[t + 2];
+    const [w0, w1, w2] = hit.bary || [1, 0, 0];
+    const deg =
+      w0 * lastRun.result.vertexDraftDeg[i0] +
+      w1 * lastRun.result.vertexDraftDeg[i1] +
+      w2 * lastRun.result.vertexDraftDeg[i2];
     if (Number.isFinite(deg)) {
       $("location").textContent = `Wall draft angle: ${deg.toFixed(1)}°${deg < -0.5 ? " (UNDERCUT)" : ""}`;
     }
@@ -118,6 +133,14 @@ function clearRunOutput() {
   }
 }
 
+function clearOpposingState() {
+  oppState = null;
+  $("oppFileInfo").hidden = true;
+  $("oppFileInfo").textContent = "";
+  $("oppDropZone").classList.remove("has-files");
+  emitNdFiles($("oppInput"), null, true);
+}
+
 function refreshViewer() {
   viewer.setPrimaryMesh(prepState?.mesh || null, lastRun ? lastRun.result.vertexColors : null);
   viewer.setSecondaryMesh($("showOpposing").checked && oppState ? oppState.mesh : null, null, 0.25);
@@ -134,6 +157,7 @@ function emitNdFiles(inputEl, file, cancelPending = false) {
 }
 
 async function loadRole(role, file, signal) {
+  cancelActiveWorker();
   const seq = ++loadSeq;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -215,35 +239,86 @@ bindFileDrop($("oppDropZone"), (files) => importRole("opposing", files));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const prepFile = files.find((f) => f.name.includes("prep")) || files[0];
-    const oppFile = files.find((f) => f.name.includes("opposing")) || files[1];
-    await loadRole("preparation", prepFile, signal);
-    assertCurrent();
-    if (oppFile) {
-      await loadRole("opposing", oppFile, signal);
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    progress.begin(`Downloading ${example.label}…`);
+    try {
+      const files = await fetchFiles();
       assertCurrent();
+      const prepFile = files.find((f) => f.name.includes("prep")) || files[0];
+      const oppFile = files.find((f) => f.name.includes("opposing")) || files[1];
+      await loadRole("preparation", prepFile, signal);
+      assertCurrent();
+      if (oppFile) {
+        await loadRole("opposing", oppFile, signal);
+        assertCurrent();
+      } else {
+        clearOpposingState();
+      }
+    } catch (err) {
+      progress.reset();
+      throw err;
     }
   },
 });
 $("exampleControl").append(exampleControl);
 
-for (const id of ["pathTiltXDeg", "pathTiltYDeg", "minClearanceMm"]) {
+for (const id of ["pathTiltXDeg", "pathTiltYDeg", "minClearanceMm", "toothSide"]) {
   $(id).addEventListener("change", clearRunOutput);
 }
 $("showOpposing").addEventListener("change", refreshViewer);
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   loading?.abort();
+  cancelActiveWorker();
 };
 
-function runPrepCheck(paramOverrides = null, signal = null) {
+function runPrepWorker(prepMesh, opposingMesh, settings, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Analysis cancelled", "AbortError"));
+      return;
+    }
+    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    activeWorker = worker;
+    activeReject = reject;
+    const onAbort = () => cancelActiveWorker();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.onmessage = (event) => {
+      const msg = event.data;
+      if (msg.type === "progress") {
+        progress.setProgress(msg.value);
+      } else if (msg.type === "done") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        resolve(msg.result);
+      } else if (msg.type === "error") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        reject(new Error(msg.message));
+      }
+    };
+    worker.onerror = (err) => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+      activeWorker = null;
+      activeReject = null;
+      reject(new Error(err.message || "Prep worker error"));
+    };
+    worker.postMessage({ prepMesh, opposingMesh, settings });
+  });
+}
+
+async function runPrepCheck(paramOverrides = null, signal = null) {
   signal?.throwIfAborted();
-  if (!prepState || loading) {
+  if (!prepState || loading || activeWorker) {
     throw new Error("Load a 3D crown preparation scan before running checks.");
   }
+  $("runButton").disabled = true;
   progress.begin("Analyzing crown preparation…");
   try {
     const settings = readPrepSettings(
@@ -251,13 +326,10 @@ function runPrepCheck(paramOverrides = null, signal = null) {
         pathTiltXDeg: $("pathTiltXDeg").value,
         pathTiltYDeg: $("pathTiltYDeg").value,
         minClearanceMm: $("minClearanceMm").value,
+        toothSide: $("toothSide").value,
       },
     );
-    const result = computeCrownPrepAnalysis({
-      prepMesh: prepState.mesh,
-      opposingMesh: oppState?.mesh || null,
-      settings,
-    });
+    const result = await runPrepWorker(prepState.mesh, oppState?.mesh || null, settings, signal);
     lastRun = { result };
     refreshViewer();
     const pngBytes = viewer.exportPngBytes({ width: 800, height: 600 });
@@ -303,18 +375,16 @@ function runPrepCheck(paramOverrides = null, signal = null) {
     };
   } catch (err) {
     progress.reset();
-    status(err.message, true);
+    status(err.name === "AbortError" ? "Analysis cancelled" : err.message, err.name !== "AbortError");
     throw err;
+  } finally {
+    $("runButton").disabled = !prepState;
   }
 }
 
 $("runButton").addEventListener("click", () => {
-  if (prepState && !loading) {
-    try {
-      runPrepCheck();
-    } catch {
-      // Reported in status bar
-    }
+  if (prepState && !loading && !activeWorker) {
+    void runPrepCheck().catch(() => {});
   }
 });
 
@@ -325,6 +395,10 @@ registerAppAutomation({
       await loadRole("preparation", inputs.preparation[0], signal);
       if (inputs.opposing?.length) {
         await loadRole("opposing", inputs.opposing[0], signal);
+      } else {
+        // Clear any stale antagonist from a prior invocation
+        clearOpposingState();
+        refreshViewer();
       }
       return runPrepCheck(parameters, signal);
     },
@@ -335,6 +409,7 @@ viewer.setViewPreset("iso");
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   loading?.abort();
+  cancelActiveWorker();
   viewer.destroy();
 });
 

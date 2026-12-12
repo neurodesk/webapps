@@ -12,14 +12,14 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="prepDropZone">
-            <input id="prepInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose prepared tooth 3D mesh" />
+            <input id="prepInput" type="file" data-neurodesk-input="surface" aria-label="Choose prepared tooth 3D mesh" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Prepared tooth (STL, PLY, or OBJ)</span>
           </label>
           <p id="prepFileInfo" class="nd-file-info" hidden></p>
 
           <label class="nd-file" id="oppDropZone">
-            <input id="oppInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose optional opposing antagonist 3D mesh" />
+            <input id="oppInput" type="file" data-neurodesk-input="surface" aria-label="Choose optional opposing antagonist 3D mesh" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Opposing arch (optional STL/PLY/OBJ)</span>
           </label>
@@ -32,23 +32,30 @@
         <div class="nd-section-content">
           <div class="nd-row">
             <div class="nd-field">
-              <label for="pathTiltXDeg">Path tilt X <small>deg</small></label>
+              <label for="pathTiltXDeg">Axis rot X <small>deg</small></label>
               <input id="pathTiltXDeg" type="number" min="-35" max="35" step="1" value="0" inputmode="decimal" />
             </div>
             <div class="nd-field">
-              <label for="pathTiltYDeg">Path tilt Y <small>deg</small></label>
+              <label for="pathTiltYDeg">Axis rot Y <small>deg</small></label>
               <input id="pathTiltYDeg" type="number" min="-35" max="35" step="1" value="0" inputmode="decimal" />
             </div>
           </div>
 
           <details class="nd-sidebar-section" id="advancedSettings">
-            <summary class="nd-section-title">Reduction &amp; display</summary>
+            <summary class="nd-section-title">Reduction &amp; orientation</summary>
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="minClearanceMm">Target occlusal clearance <small>mm</small>
                   <span class="nd-info-icon" tabindex="0" aria-label="About occlusal reduction">i<span class="nd-info-tooltip">Minimum desired occlusal reduction against the opposing antagonist (typically 1.5 mm for zirconia/PFM or 2.0 mm for lithium disilicate).</span></span>
                 </label>
                 <input id="minClearanceMm" type="number" min="0.3" max="4.0" step="0.1" value="1.5" inputmode="decimal" />
+              </div>
+              <div class="nd-field">
+                <label for="toothSide">Arch quadrant side</label>
+                <select id="toothSide">
+                  <option value="left" selected>Left (+X mesial, +Y buccal)</option>
+                  <option value="right">Right (-X mesial, +Y buccal)</option>
+                </select>
               </div>
               <label class="nd-check">
                 <input id="showOpposing" type="checkbox" checked />
@@ -92,7 +99,7 @@
 
     <template id="aboutContent">
       <p>Prep Checker evaluates 3D prosthodontic crown preparations (STL, PLY, or OBJ) locally in your browser along a configurable path of insertion.</p>
-      <p><strong>Metrics.</strong> Computes area-weighted single-wall taper and Total Occlusal Convergence (TOC vs Goodacre et al. 2001 target 10°–20°), detects negative-draft undercuts (area in mm² and worst overhang angle), reports buccal/lingual/mesial/distal quadrant breakdowns, and measures occlusal reduction clearance when an opposing arch is loaded.</p>
+      <p><strong>Metrics.</strong> Computes opposing-wall Total Occlusal Convergence (buccolingual and mesiodistal TOC vs Goodacre et al. 2001 target 10°–20°), detects all negative-draft undercuts down to -90° above the cervical base, and measures occlusal reduction clearance when an opposing arch is loaded.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 

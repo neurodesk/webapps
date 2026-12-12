@@ -12,14 +12,14 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="upperDropZone">
-            <input id="upperInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose upper arch 3D scan" />
+            <input id="upperInput" type="file" data-neurodesk-input="surface" aria-label="Choose upper arch 3D scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Upper arch (STL, PLY, or OBJ)</span>
           </label>
           <p id="upperFileInfo" class="nd-file-info" hidden></p>
 
           <label class="nd-file" id="lowerDropZone">
-            <input id="lowerInput" type="file" data-neurodesk-input="surface" multiple aria-label="Choose lower arch 3D scan" />
+            <input id="lowerInput" type="file" data-neurodesk-input="surface" aria-label="Choose lower arch 3D scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Lower arch (STL, PLY, or OBJ)</span>
           </label>
@@ -40,14 +40,23 @@
 
           <div class="nd-field">
             <label for="activeTooth">Active tooth
-              <span class="nd-info-icon" tabindex="0" aria-label="About tooth editing">i<span class="nd-info-tooltip">Select any FDI tooth (16–26 or 46–36) to inspect or edit its mesiodistal width (mm) or click on the 3D mesh to reposition its cusp landmark.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About tooth placement">i<span class="nd-info-tooltip">Select an FDI tooth (16–26 or 46–36), choose Cusp, Mesial contact, or Distal contact, then click the 3D surface to place each anatomical landmark independently. Placing both M and D computes mesiodistal width automatically.</span></span>
             </label>
             <select id="activeTooth"></select>
           </div>
 
           <div class="nd-field">
+            <label for="pickPointType">Landmark to place</label>
+            <select id="pickPointType">
+              <option value="cusp" selected>Cusp / incisal tip</option>
+              <option value="mesial">Mesial contact (M)</option>
+              <option value="distal">Distal contact (D)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
             <label for="toothWidthMm">Mesiodistal width <small>mm</small></label>
-            <input id="toothWidthMm" type="number" min="2.5" max="20" step="0.05" value="5.04" inputmode="decimal" />
+            <input id="toothWidthMm" type="number" min="2.0" max="20" step="0.05" value="" placeholder="Not measured" inputmode="decimal" />
           </div>
 
           <details class="nd-sidebar-section" id="viewSettings">
@@ -67,7 +76,7 @@
           </details>
 
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute arch analysis</button>
-          <p class="nd-hint">Drag to orbit; Shift-drag to pan; click mesh to move cusp.</p>
+          <p class="nd-hint">Drag to orbit; Shift-drag to pan; click mesh to place landmark.</p>
         </div>
       </details>
 
@@ -100,8 +109,8 @@
     </footer>
 
     <template id="aboutContent">
-      <p>Arch Analysis measures digital 3D orthodontic study models (STL, PLY, or OBJ intraoral scans) locally in your browser.</p>
-      <p><strong>Methods.</strong> Computes Bolton (1958) anterior (77.2 ± 1.65%) and overall (91.3 ± 1.91%) tooth-size ratios with exact maxillary/mandibular excess, Little's (1975) Irregularity Index projected onto the fitted occlusal plane, transverse intercanine and intermolar widths, segmented arch-length discrepancy (ALD), and Curve of Spee sagittal depth (Andrews 1972).</p>
+      <p>Arch Analysis measures digital 3D orthodontic study models (STL, PLY, or OBJ intraoral scans) locally in your browser using RAS coordinates (+X patient right, +Y anterior, +Z superior).</p>
+      <p><strong>Methods.</strong> Computes Bolton (1958) anterior (77.2 ± 1.65%) and overall (91.3 ± 1.91%) tooth-size ratios from placed 3D mesial/distal contact widths or manual caliper entries, Little's (1975) Irregularity Index projected onto the fitted occlusal plane, transverse intercanine and intermolar widths, segmented arch-length discrepancy (ALD), and rotation-invariant Curve of Spee depth in the landmark-defined occlusal frame (Andrews 1972). Unplaced landmarks are reported as not measured rather than estimated from bounding boxes.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 

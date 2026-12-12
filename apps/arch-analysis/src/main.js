@@ -1,5 +1,5 @@
 // Arch Analysis: 3D intraoral scan (STL/PLY/OBJ) Bolton ratio, Little's Irregularity Index,
-// transverse arch widths, arch-length discrepancy, and Curve of Spee analyzer.
+// transverse arch widths, arch-length discrepancy, and rotation-invariant Curve of Spee analyzer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
@@ -22,7 +22,6 @@ import {
 } from "@neurodesk/dental-core";
 import {
   APP,
-  DEFAULT_TOOTH_WIDTHS_MM,
   isVerifiedArchPhantom,
   LOWER_FDIS,
   UPPER_FDIS,
@@ -31,7 +30,6 @@ import {
   buildArchAnalysisCsv,
   buildArchReportJson,
   computeArchAnalysis,
-  deriveArchLandmarksFromMesh,
 } from "./core/archAnalysis.js";
 import { renderArchAnalysisReport } from "./display.js";
 import examples from "../examples.json";
@@ -89,7 +87,7 @@ let upperState = null;
 let lowerState = null;
 let upperLandmarks = {};
 let lowerLandmarks = {};
-let toothWidths = { ...DEFAULT_TOOTH_WIDTHS_MM };
+let toothWidths = {};
 let activeToothFdi = "41";
 let lastRun = null;
 let loading = null;
@@ -129,16 +127,32 @@ function refreshViewerMeshes() {
   const primary = activeArch === "upper" ? upperState?.mesh : lowerState?.mesh;
   const secondary = activeArch === "upper" ? lowerState?.mesh : upperState?.mesh;
   const lmMap = activeArch === "upper" ? upperLandmarks : lowerLandmarks;
-  const lms = Object.values(lmMap).map((entry) => ({
-    label: entry.fdi,
-    point: entry.cusp,
-    active: entry.fdi === activeToothFdi,
-    rgb: entry.fdi === activeToothFdi ? [250, 204, 21] : [34, 197, 94],
-  }));
+  const lms = [];
+  const lines = [];
+  for (const entry of Object.values(lmMap)) {
+    const isActive = entry.fdi === activeToothFdi;
+    if (entry.cusp) {
+      lms.push({
+        label: entry.fdi,
+        point: entry.cusp,
+        active: isActive,
+        rgb: isActive ? [250, 204, 21] : [34, 197, 94],
+      });
+    }
+    if (entry.mesial && isActive) {
+      lms.push({ label: `${entry.fdi}M`, point: entry.mesial, active: true, rgb: [56, 189, 248] });
+    }
+    if (entry.distal && isActive) {
+      lms.push({ label: `${entry.fdi}D`, point: entry.distal, active: true, rgb: [249, 115, 22] });
+    }
+    if (entry.mesial && entry.distal) {
+      lines.push({ a: entry.mesial, b: entry.distal, rgb: isActive ? [250, 204, 21] : [148, 163, 184] });
+    }
+  }
 
   viewer.setPrimaryMesh(primary || secondary || null);
   viewer.setSecondaryMesh(primary && secondary ? secondary : null, null, 0.25);
-  viewer.setOverlays({ landmarks: lms });
+  viewer.setOverlays({ landmarks: lms, lines });
   $("emptyState").hidden = Boolean(primary || secondary);
 }
 
@@ -146,20 +160,26 @@ const viewer = createMeshViewer($("canvas"), {
   onPick: (hit) => {
     const activeArch = $("activeArch").value;
     const map = activeArch === "upper" ? upperLandmarks : lowerLandmarks;
-    if (!map[activeToothFdi]) return;
-    const prev = map[activeToothFdi];
-    const dx = hit.point[0] - prev.cusp[0];
-    const dy = hit.point[1] - prev.cusp[1];
-    const dz = hit.point[2] - prev.cusp[2];
-    map[activeToothFdi] = {
-      ...prev,
-      cusp: hit.point.map((v) => Number(v.toFixed(3))),
-      mesial: [prev.mesial[0] + dx, prev.mesial[1] + dy, prev.mesial[2] + dz],
-      distal: [prev.distal[0] + dx, prev.distal[1] + dy, prev.distal[2] + dz],
-    };
+    const pointType = $("pickPointType").value;
+    const prev = map[activeToothFdi] || { fdi: activeToothFdi };
+    const pt = hit.point.map((v) => Number(v.toFixed(3)));
+    const next = { ...prev, [pointType]: pt, confirmed: true };
+    if (next.mesial && next.distal) {
+      const w = Math.hypot(
+        next.mesial[0] - next.distal[0],
+        next.mesial[1] - next.distal[1],
+        next.mesial[2] - next.distal[2],
+      );
+      if (w >= 2.0 && w <= 20.0) {
+        next.widthMm = Number(w.toFixed(3));
+        toothWidths[activeToothFdi] = next.widthMm;
+      }
+    }
+    map[activeToothFdi] = next;
     clearRunOutput();
+    populateToothSelector();
     refreshViewerMeshes();
-    $("location").textContent = `Moved tooth ${activeToothFdi} cusp to (${hit.point.map((v) => v.toFixed(1)).join(", ")}) mm`;
+    $("location").textContent = `Placed tooth ${activeToothFdi} ${pointType} at (${pt.map((v) => v.toFixed(1)).join(", ")}) mm`;
   },
 });
 
@@ -170,12 +190,13 @@ function populateToothSelector() {
   for (const fdi of fdis) {
     const opt = document.createElement("option");
     opt.value = fdi;
-    opt.textContent = `Tooth ${fdi} (${toothWidths[fdi].toFixed(2)} mm)`;
+    const w = toothWidths[fdi];
+    opt.textContent = Number.isFinite(w) ? `Tooth ${fdi} (${w.toFixed(2)} mm)` : `Tooth ${fdi} (unmeasured)`;
     select.append(opt);
   }
   if (!fdis.includes(activeToothFdi)) activeToothFdi = fdis[5];
   select.value = activeToothFdi;
-  $("toothWidthMm").value = String(toothWidths[activeToothFdi]);
+  $("toothWidthMm").value = Number.isFinite(toothWidths[activeToothFdi]) ? String(toothWidths[activeToothFdi]) : "";
 }
 
 function emitNdFiles(inputEl, file, cancelPending = false) {
@@ -212,33 +233,34 @@ async function loadMeshRole(role, file, signal) {
     const nextState = { file, mesh, sha256: digest, verified };
     if (role === "upper") {
       upperState = nextState;
-      upperLandmarks = verified
-        ? generateDentalArchPairPhantom().landmarks.upper
-        : deriveArchLandmarksFromMesh(mesh, "upper");
+      upperLandmarks = verified ? generateDentalArchPairPhantom().landmarks.upper : {};
+      for (const fdi of UPPER_FDIS) {
+        toothWidths[fdi] = verified ? upperLandmarks[fdi].widthMm : null;
+      }
       $("upperFileInfo").hidden = false;
       $("upperFileInfo").textContent = `${file.name} (${mesh.triangleCount.toLocaleString()} tris)`;
       $("upperDropZone").classList.add("has-files");
       emitNdFiles($("upperInput"), file);
     } else {
       lowerState = nextState;
-      lowerLandmarks = verified
-        ? generateDentalArchPairPhantom().landmarks.lower
-        : deriveArchLandmarksFromMesh(mesh, "lower");
+      lowerLandmarks = verified ? generateDentalArchPairPhantom().landmarks.lower : {};
+      for (const fdi of LOWER_FDIS) {
+        toothWidths[fdi] = verified ? lowerLandmarks[fdi].widthMm : null;
+      }
       $("lowerFileInfo").hidden = false;
       $("lowerFileInfo").textContent = `${file.name} (${mesh.triangleCount.toLocaleString()} tris)`;
       $("lowerDropZone").classList.add("has-files");
       emitNdFiles($("lowerInput"), file);
     }
-    if (verified) {
-      for (const [fdi, lm] of Object.entries(role === "upper" ? upperLandmarks : lowerLandmarks)) {
-        toothWidths[fdi] = lm.widthMm;
-      }
-    }
     clearRunOutput();
     populateToothSelector();
     refreshViewerMeshes();
     progress.setProgress(0);
-    status(`${file.name} loaded (${mesh.vertexCount.toLocaleString()} vertices)`);
+    status(
+      verified
+        ? `${file.name} loaded with verified example landmarks`
+        : `${file.name} loaded — click mesh to place anatomical landmarks`,
+    );
   } catch (err) {
     const inputEl = role === "upper" ? $("upperInput") : $("lowerInput");
     const prev = role === "upper" ? upperState : lowerState;
@@ -282,15 +304,21 @@ bindFileDrop($("lowerDropZone"), (files) => importRoleFiles("lower", files));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const upperFile = files.find((f) => f.name.includes("upper")) || files[0];
-    const lowerFile = files.find((f) => f.name.includes("lower")) || files[1];
-    await loadMeshRole("upper", upperFile, signal);
-    assertCurrent();
-    await loadMeshRole("lower", lowerFile, signal);
-    assertCurrent();
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    progress.begin(`Downloading ${example.label}…`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      const upperFile = files.find((f) => f.name.includes("upper")) || files[0];
+      const lowerFile = files.find((f) => f.name.includes("lower")) || files[1];
+      await loadMeshRole("upper", upperFile, signal);
+      assertCurrent();
+      await loadMeshRole("lower", lowerFile, signal);
+      assertCurrent();
+    } catch (err) {
+      progress.reset();
+      throw err;
+    }
   },
 });
 $("exampleControl").append(exampleControl);
@@ -301,12 +329,19 @@ $("activeArch").addEventListener("change", () => {
 });
 $("activeTooth").addEventListener("change", () => {
   activeToothFdi = $("activeTooth").value;
-  $("toothWidthMm").value = String(toothWidths[activeToothFdi]);
+  $("toothWidthMm").value = Number.isFinite(toothWidths[activeToothFdi]) ? String(toothWidths[activeToothFdi]) : "";
   refreshViewerMeshes();
 });
 $("toothWidthMm").addEventListener("change", () => {
-  const val = Number($("toothWidthMm").value);
-  if (Number.isFinite(val) && val > 2 && val <= 20) {
+  const raw = $("toothWidthMm").value.trim();
+  if (!raw) {
+    toothWidths[activeToothFdi] = null;
+    populateToothSelector();
+    clearRunOutput();
+    return;
+  }
+  const val = Number(raw);
+  if (Number.isFinite(val) && val >= 2.0 && val <= 20) {
     toothWidths[activeToothFdi] = Number(val.toFixed(3));
     populateToothSelector();
     clearRunOutput();
@@ -363,7 +398,9 @@ function runAnalysis(signal) {
     results.render(files);
     $("outputSection").open = true;
 
-    const done = `Analysis ready · Bolton Ant ${result.bolton.anteriorRatioPct.toFixed(1)}% · Overall ${result.bolton.overallRatioPct.toFixed(1)}%`;
+    const antLabel = result.bolton.anteriorRatioPct !== null ? `${result.bolton.anteriorRatioPct.toFixed(1)}%` : "unmeasured";
+    const ovLabel = result.bolton.overallRatioPct !== null ? `${result.bolton.overallRatioPct.toFixed(1)}%` : "unmeasured";
+    const done = `Analysis ready · Bolton Ant ${antLabel} · Overall ${ovLabel}`;
     progress.end(done);
     status(done);
 
@@ -394,11 +431,17 @@ registerAppAutomation({
     analyze: async ({ inputs, parameters = {}, signal }) => {
       await loadMeshRole("upper", inputs.upper[0], signal);
       await loadMeshRole("lower", inputs.lower[0], signal);
+      if (parameters.landmarksJson) {
+        const parsed = JSON.parse(parameters.landmarksJson);
+        if (parsed.upper) upperLandmarks = parsed.upper;
+        if (parsed.lower) lowerLandmarks = parsed.lower;
+      }
       if (parameters.toothWidthsJson) {
         const parsed = JSON.parse(parameters.toothWidthsJson);
         toothWidths = { ...toothWidths, ...parsed };
-        populateToothSelector();
       }
+      populateToothSelector();
+      refreshViewerMeshes();
       return runAnalysis(signal);
     },
   },

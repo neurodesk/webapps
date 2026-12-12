@@ -1,4 +1,10 @@
 // Structured HTML report renderer for IOS Superimpose (`#report`).
+function fmtOpt(val, digits = 2, suffix = "") {
+  return val !== null && val !== undefined && Number.isFinite(val)
+    ? `${val.toFixed(digits)}${suffix}`
+    : "Withheld";
+}
+
 export function renderIosSuperimposeReport(container, result, t1Name, t2Name) {
   const doc = container.ownerDocument;
   const { registration: r, wear: w } = result;
@@ -12,7 +18,9 @@ export function renderIosSuperimposeReport(container, result, t1Name, t2Name) {
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  lead.textContent = `ICP RMS ${r.trimmedRmsUm.toFixed(1)} µm (det=${r.det.toFixed(3)}) · Max wear ${w.maxLossUm.toFixed(0)} µm (${w.maxLossMm.toFixed(2)} mm) · Volume loss ${w.volumeLossMm3.toFixed(2)} mm³`;
+  lead.textContent = w.quantificationValid
+    ? `ICP RMS ${r.trimmedRmsUm.toFixed(1)} µm (det=${r.det.toFixed(3)}) · Max loss ${w.maxLossUm.toFixed(0)} µm (${w.maxLossMm.toFixed(2)} mm) · Volume loss ${w.volumeLossMm3.toFixed(2)} mm³`
+    : `ICP RMS ${r.trimmedRmsUm.toFixed(1)} µm (converged=${r.converged}) · Quantitative wear withheld due to registration tolerance`;
   stack.append(lead);
 
   for (const msg of result.warnings) {
@@ -39,13 +47,14 @@ export function renderIosSuperimposeReport(container, result, t1Name, t2Name) {
   thead.append(hr);
 
   const rows = [
-    ["Trimmed ICP RMS", r.trimmedRmsUm.toFixed(1), "µm", `${r.trimmedRmsMm.toFixed(4)} mm · ${r.iterations} iters · det(R)=${r.det.toFixed(4)}`],
-    ["Euler rotation (Y / P / R)", `${r.yawDeg} / ${r.pitchDeg} / ${r.rollDeg}`, "deg", `Translation (${r.translationMm.join(", ")}) mm`],
-    ["Maximum vertical loss", w.maxLossUm.toFixed(1), "µm", `${w.maxLossMm.toFixed(3)} mm peak wear depth`],
-    ["Mean worn-region depth", w.meanWornLossUm.toFixed(1), "µm", `Threshold > ${result.settings.wearThresholdMm.toFixed(2)} mm`],
-    ["Worn surface area", w.wornAreaMm2.toFixed(2), "mm²", "Integrated over triangles exceeding loss threshold"],
-    ["Integrated volume loss", w.volumeLossMm3.toFixed(3), "mm³", "Area-weighted negative signed deviation integral"],
-    ["Max positive deviation / gain", w.maxGainUm.toFixed(1), "µm", `Gain area ${w.gainAreaMm2.toFixed(2)} mm² (${w.volumeGainMm3.toFixed(3)} mm³)`],
+    ["Trimmed ICP RMS", r.trimmedRmsUm.toFixed(1), "µm", `${r.trimmedRmsMm.toFixed(4)} mm · ${r.iterations} iters · converged=${r.converged} · det(R)=${r.det.toFixed(4)}`],
+    ["Euler rotation (Yaw Z / Pitch X / Roll Y)", `${r.yawDeg} / ${r.pitchDeg} / ${r.rollDeg}`, "deg", `Translation (${r.translationMm.join(", ")}) mm · ${r.eulerConvention}`],
+    ["Matched interior overlap", r.matchedFractionPct.toFixed(1), "%", "Open-border hits and out-of-range vertices excluded"],
+    ["Maximum shortest signed loss", fmtOpt(w.maxLossUm, 1), "µm", w.quantificationValid ? `${w.maxLossMm.toFixed(3)} mm peak shortest signed distance` : "Withheld pending verified convergence"],
+    ["Mean worn-region depth", fmtOpt(w.meanWornLossUm, 1), "µm", `Threshold > ${result.settings.wearThresholdMm.toFixed(2)} mm`],
+    ["Baseline-projected worn area", fmtOpt(w.wornAreaMm2, 2), "mm²", "Exact sub-triangle clipped & baseline-normal projected"],
+    ["Integrated wear volume loss", fmtOpt(w.volumeLossMm3, 3), "mm³", "Baseline-projected negative deviation volume integral"],
+    ["Max positive deviation / gain", fmtOpt(w.maxGainUm, 1), "µm", w.quantificationValid ? `Gain area ${w.gainAreaMm2.toFixed(2)} mm² (${w.volumeGainMm3.toFixed(3)} mm³)` : "Withheld pending verified convergence"],
   ];
 
   const tbody = doc.createElement("tbody");
@@ -65,7 +74,7 @@ export function renderIosSuperimposeReport(container, result, t1Name, t2Name) {
   const notes = doc.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent =
-    "Diverging color scale: blue = negative deviation (tissue loss / wear), neutral = stable (0 mm), red = positive deviation (eruption / gain). Citations: Horn BKP (1987) JOSA A 4(4):629–642; Besl PJ & McKay ND (1992) IEEE TPAMI 14(2):239–256; O'Toole S et al. (2019) Dent Mater 35(3):495–502. Research and educational tool only; not a medical device or clinical diagnosis.";
+    "Diverging color scale: blue = negative deviation (tissue loss / wear), neutral = stable (0 mm), red = positive deviation (eruption / gain), grey = outside matched overlap. Citations: Horn BKP (1987) JOSA A 4(4):629–642; Besl PJ & McKay ND (1992) IEEE TPAMI 14(2):239–256; O'Toole S et al. (2019) Dent Mater 35(3):495–502. Research and educational tool only; not a medical device or clinical diagnosis.";
 
   stack.append(wrap, notes);
   container.replaceChildren(stack);

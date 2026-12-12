@@ -12,14 +12,14 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="t1DropZone">
-            <input id="t1Input" type="file" data-neurodesk-input="surface" multiple aria-label="Choose baseline T1 intraoral scan" />
+            <input id="t1Input" type="file" data-neurodesk-input="surface" aria-label="Choose baseline T1 intraoral scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Baseline T1 (STL, PLY, or OBJ)</span>
           </label>
           <p id="t1FileInfo" class="nd-file-info" hidden></p>
 
           <label class="nd-file" id="t2DropZone">
-            <input id="t2Input" type="file" data-neurodesk-input="surface" multiple aria-label="Choose follow-up T2 intraoral scan" />
+            <input id="t2Input" type="file" data-neurodesk-input="surface" aria-label="Choose follow-up T2 intraoral scan" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Follow-up T2 (STL, PLY, or OBJ)</span>
           </label>
@@ -32,7 +32,7 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="referenceRegion">Reference region
-              <span class="nd-info-icon" tabindex="0" aria-label="About reference region">i<span class="nd-info-tooltip">Trimmed ICP discards the highest-residual fraction (wear or moved teeth) so the rigid transform aligns on stable anatomy with det(R) = +1.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About reference region">i<span class="nd-info-tooltip">Pre-aligned hybrid point-to-plane and Horn trimmed ICP discards the highest-residual fraction (wear or moved teeth) so the rigid transform aligns on stable anatomy with det(R) = +1.</span></span>
             </label>
             <select id="referenceRegion">
               <option value="trimmed-whole" selected>Trimmed whole arch</option>
@@ -43,7 +43,7 @@
 
           <div class="nd-field">
             <label for="trimFraction">ICP trim fraction</label>
-            <input id="trimFraction" type="number" min="0.35" max="1.0" step="0.05" value="0.75" inputmode="decimal" />
+            <input id="trimFraction" type="number" min="0.25" max="1.0" step="0.05" value="0.75" inputmode="decimal" />
           </div>
 
           <details class="nd-sidebar-section" id="advancedSettings">
@@ -51,7 +51,7 @@
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="wearThresholdMm">Wear threshold <small>mm</small></label>
-                <input id="wearThresholdMm" type="number" min="0.02" max="2.0" step="0.05" value="0.15" inputmode="decimal" />
+                <input id="wearThresholdMm" type="number" min="0.0" max="2.0" step="0.05" value="0.15" inputmode="decimal" />
               </div>
               <div class="nd-field">
                 <label for="displayRangeMm">Colorbar ±range <small>mm</small></label>
@@ -98,8 +98,8 @@
     </footer>
 
     <template id="aboutContent">
-      <p>IOS Superimpose aligns serial T1 and T2 3D intraoral scans locally in your browser using trimmed 3D Iterative Closest Point (ICP) with Horn's (1987) closed-form proper rigid rotation (det(R) = +1).</p>
-      <p><strong>Wear &amp; movement metrics.</strong> Quantifies trimmed registration RMS (µm), maximum and mean vertical tissue loss (µm), worn surface area (mm²), integrated volume loss (mm³; O'Toole et al. 2019), and exports the registered T2 STL and signed-deviation PLY mesh.</p>
+      <p>IOS Superimpose aligns serial T1 and T2 3D intraoral surface scans locally in your browser using pre-aligned hybrid point-to-plane and Horn (1987) trimmed 3D ICP (det(R) = +1).</p>
+      <p><strong>Wear &amp; movement metrics.</strong> Quantifies trimmed registration RMS (µm), peak shortest signed surface loss (µm), baseline-projected worn surface area (mm²), and integrated wear volume loss (mm³; O'Toole et al. 2019). Open-border points are excluded, and quantitative wear is withheld if ICP fails to converge within tolerance.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 

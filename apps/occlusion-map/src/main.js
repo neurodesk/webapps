@@ -15,11 +15,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createMeshViewer, decodeMeshBytes, sha256Hex } from "@neurodesk/dental-core";
 import { APP, readOcclusionSettings } from "./config.js";
-import {
-  buildOcclusionCsv,
-  buildOcclusionReportJson,
-  computeOcclusionMap,
-} from "./core/occlusionMap.js";
+import { buildOcclusionCsv, buildOcclusionReportJson } from "./core/occlusionMap.js";
 import { renderOcclusionReport } from "./display.js";
 import examples from "../examples.json";
 
@@ -76,6 +72,8 @@ let upperState = null;
 let lowerState = null;
 let lastRun = null;
 let loading = null;
+let activeWorker = null;
+let activeReject = null;
 let loadSeq = 0;
 
 function status(message, error = false) {
@@ -84,12 +82,30 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
+function cancelActiveWorker() {
+  if (activeWorker) {
+    activeWorker.terminate();
+    activeWorker = null;
+    const rej = activeReject;
+    activeReject = null;
+    if (rej) rej(new DOMException("Mapping cancelled", "AbortError"));
+  }
+}
+
 const viewer = createMeshViewer($("canvas"), {
   onHover: (hit) => {
     if (!hit || !lastRun) return;
-    const tri = hit.triangleIndex;
-    const i0 = lastRun.result.primaryMesh.indices[tri * 3];
-    const d = lastRun.result.signedDistances[i0];
+    const { primaryMesh, signedDistances, validMask } = lastRun.result;
+    const t = hit.triangleIndex * 3;
+    const i0 = primaryMesh.indices[t];
+    const i1 = primaryMesh.indices[t + 1];
+    const i2 = primaryMesh.indices[t + 2];
+    if (!validMask[i0] || !validMask[i1] || !validMask[i2]) {
+      $("location").textContent = "Clearance: outside matched overlap";
+      return;
+    }
+    const [w0, w1, w2] = hit.bary || [1, 0, 0];
+    const d = w0 * signedDistances[i0] + w1 * signedDistances[i1] + w2 * signedDistances[i2];
     if (Number.isFinite(d)) {
       $("location").textContent = `Clearance: ${d.toFixed(3)} mm (${(d * 1000).toFixed(0)} µm)`;
     }
@@ -139,6 +155,7 @@ function emitNdFiles(inputEl, file, cancelPending = false) {
 }
 
 async function loadMeshRole(role, file, signal) {
+  cancelActiveWorker();
   const seq = ++loadSeq;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -220,20 +237,26 @@ bindFileDrop($("lowerDropZone"), (files) => importRoleFiles("lower", files));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const upperFile = files.find((f) => f.name.includes("upper")) || files[0];
-    const lowerFile = files.find((f) => f.name.includes("lower")) || files[1];
-    await loadMeshRole("upper", upperFile, signal);
-    assertCurrent();
-    await loadMeshRole("lower", lowerFile, signal);
-    assertCurrent();
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+    progress.begin(`Downloading ${example.label}…`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      const upperFile = files.find((f) => f.name.includes("upper")) || files[0];
+      const lowerFile = files.find((f) => f.name.includes("lower")) || files[1];
+      await loadMeshRole("upper", upperFile, signal);
+      assertCurrent();
+      await loadMeshRole("lower", lowerFile, signal);
+      assertCurrent();
+    } catch (err) {
+      progress.reset();
+      throw err;
+    }
   },
 });
 $("exampleControl").append(exampleControl);
 
-for (const id of ["targetArch", "contactThresholdMm", "nearThresholdMm", "displayMaxMm"]) {
+for (const id of ["targetArch", "contactThresholdMm", "nearThresholdMm", "displayMaxMm", "xAxisConvention"]) {
   $(id).addEventListener("change", () => {
     clearRunOutput();
     refreshViewer();
@@ -243,13 +266,56 @@ $("showOpposing").addEventListener("change", refreshViewer);
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
   loading?.abort();
+  cancelActiveWorker();
 };
 
-function runOcclusionMap(paramOverrides = null, signal = null) {
+function runOcclusionWorker(upperMesh, lowerMesh, settings, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Mapping cancelled", "AbortError"));
+      return;
+    }
+    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    activeWorker = worker;
+    activeReject = reject;
+    const onAbort = () => cancelActiveWorker();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.onmessage = (event) => {
+      const msg = event.data;
+      if (msg.type === "progress") {
+        progress.setProgress(msg.value);
+      } else if (msg.type === "done") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        resolve(msg.result);
+      } else if (msg.type === "error") {
+        signal?.removeEventListener("abort", onAbort);
+        worker.terminate();
+        activeWorker = null;
+        activeReject = null;
+        reject(new Error(msg.message));
+      }
+    };
+    worker.onerror = (err) => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+      activeWorker = null;
+      activeReject = null;
+      reject(new Error(err.message || "Occlusion worker error"));
+    };
+    worker.postMessage({ upperMesh, lowerMesh, settings });
+  });
+}
+
+async function runOcclusionMap(paramOverrides = null, signal = null) {
   signal?.throwIfAborted();
-  if (!upperState || !lowerState || loading) {
+  if (!upperState || !lowerState || loading || activeWorker) {
     throw new Error("Load both upper and lower articulated 3D arches before mapping.");
   }
+  $("runButton").disabled = true;
   progress.begin("Computing occlusal distance map…");
   try {
     const settings = readOcclusionSettings(
@@ -258,13 +324,14 @@ function runOcclusionMap(paramOverrides = null, signal = null) {
         contactThresholdMm: $("contactThresholdMm").value,
         nearThresholdMm: $("nearThresholdMm").value,
         displayMaxMm: $("displayMaxMm").value,
+        xAxisConvention: $("xAxisConvention").value,
       },
     );
-    const result = computeOcclusionMap({
-      upperMesh: upperState.mesh,
-      lowerMesh: lowerState.mesh,
-      settings,
-    });
+    const workerResult = await runOcclusionWorker(upperState.mesh, lowerState.mesh, settings, signal);
+    const primaryMesh = settings.targetArch === "upper" ? upperState.mesh : lowerState.mesh;
+    const opposingMesh = settings.targetArch === "upper" ? lowerState.mesh : upperState.mesh;
+    const result = { ...workerResult, primaryMesh, opposingMesh };
+
     lastRun = { result };
     refreshViewer();
     const pngBytes = viewer.exportPngBytes({ width: 800, height: 600 });
@@ -300,7 +367,8 @@ function runOcclusionMap(paramOverrides = null, signal = null) {
     results.render(files);
     $("outputSection").open = true;
 
-    const done = `Occlusion map ready · Contact ${result.metrics.contactAreaMm2.toFixed(1)} mm² · Min ${result.metrics.minClearanceMm.toFixed(2)} mm`;
+    const minLabel = result.metrics.minClearanceMm !== null ? `${result.metrics.minClearanceMm.toFixed(2)} mm` : "unmatched";
+    const done = `Occlusion map ready · Contact ${result.metrics.contactAreaMm2.toFixed(1)} mm² · Min ${minLabel}`;
     progress.end(done);
     status(done);
 
@@ -310,18 +378,16 @@ function runOcclusionMap(paramOverrides = null, signal = null) {
     };
   } catch (err) {
     progress.reset();
-    status(err.message, true);
+    status(err.name === "AbortError" ? "Mapping cancelled" : err.message, err.name !== "AbortError");
     throw err;
+  } finally {
+    $("runButton").disabled = !(upperState && lowerState);
   }
 }
 
 $("runButton").addEventListener("click", () => {
-  if (upperState && lowerState && !loading) {
-    try {
-      runOcclusionMap();
-    } catch {
-      // Reported in status bar
-    }
+  if (upperState && lowerState && !loading && !activeWorker) {
+    void runOcclusionMap().catch(() => {});
   }
 });
 
@@ -340,6 +406,7 @@ viewer.setViewPreset("occlusal");
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   loading?.abort();
+  cancelActiveWorker();
   viewer.destroy();
 });
 

@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   idealTocMinDeg: 10,
   idealTocMaxDeg: 20,
   minClearanceMm: 1.5,
+  toothSide: "left",
 });
 
 export function readPrepSettings(raw = {}) {
@@ -24,6 +25,7 @@ export function readPrepSettings(raw = {}) {
   const idealTocMinDeg = Number(raw.idealTocMinDeg ?? DEFAULT_SETTINGS.idealTocMinDeg);
   const idealTocMaxDeg = Number(raw.idealTocMaxDeg ?? DEFAULT_SETTINGS.idealTocMaxDeg);
   const minClearanceMm = Number(raw.minClearanceMm ?? DEFAULT_SETTINGS.minClearanceMm);
+  const toothSide = raw.toothSide === "right" ? "right" : "left";
 
   if (!Number.isFinite(pathTiltXDeg) || Math.abs(pathTiltXDeg) > 35) {
     throw new RangeError("pathTiltXDeg must be between -35 and +35 degrees.");
@@ -40,5 +42,5 @@ export function readPrepSettings(raw = {}) {
   if (!Number.isFinite(minClearanceMm) || minClearanceMm < 0.3 || minClearanceMm > 4.0) {
     throw new RangeError("minClearanceMm must be between 0.3 and 4.0 mm.");
   }
-  return { pathTiltXDeg, pathTiltYDeg, idealTocMinDeg, idealTocMaxDeg, minClearanceMm };
+  return { pathTiltXDeg, pathTiltYDeg, idealTocMinDeg, idealTocMaxDeg, minClearanceMm, toothSide };
 }

@@ -13,7 +13,7 @@ export const APP = Object.freeze({
 export const DEFAULT_SETTINGS = Object.freeze({
   referenceRegion: "trimmed-whole",
   trimFraction: 0.75,
-  maxIterations: 40,
+  maxIterations: 80,
   wearThresholdMm: 0.15,
   displayRangeMm: 1.0,
 });
@@ -27,14 +27,14 @@ export function readSuperimposeSettings(raw = {}) {
   const wearThresholdMm = Number(raw.wearThresholdMm ?? DEFAULT_SETTINGS.wearThresholdMm);
   const displayRangeMm = Number(raw.displayRangeMm ?? DEFAULT_SETTINGS.displayRangeMm);
 
-  if (!Number.isFinite(trimFraction) || trimFraction < 0.35 || trimFraction > 1.0) {
-    throw new RangeError("trimFraction must be between 0.35 and 1.0.");
+  if (!Number.isFinite(trimFraction) || trimFraction < 0.25 || trimFraction > 1.0) {
+    throw new RangeError("trimFraction must be between 0.25 and 1.0.");
   }
-  if (!Number.isFinite(maxIterations) || maxIterations < 5 || maxIterations > 100) {
-    throw new RangeError("maxIterations must be between 5 and 100.");
+  if (!Number.isFinite(maxIterations) || maxIterations < 1 || maxIterations > 150) {
+    throw new RangeError("maxIterations must be between 1 and 150.");
   }
-  if (!Number.isFinite(wearThresholdMm) || wearThresholdMm < 0.02 || wearThresholdMm > 2.0) {
-    throw new RangeError("wearThresholdMm must be between 0.02 and 2.0 mm.");
+  if (!Number.isFinite(wearThresholdMm) || wearThresholdMm < 0.0 || wearThresholdMm > 2.0) {
+    throw new RangeError("wearThresholdMm must be between 0.0 and 2.0 mm.");
   }
   if (!Number.isFinite(displayRangeMm) || displayRangeMm < 0.2 || displayRangeMm > 5.0) {
     throw new RangeError("displayRangeMm must be between 0.2 and 5.0 mm.");

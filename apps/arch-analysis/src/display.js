@@ -34,6 +34,12 @@ function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
   return wrapper;
 }
 
+function fmtOpt(val, digits = 2, suffix = "") {
+  return val !== null && val !== undefined && Number.isFinite(val)
+    ? `${val.toFixed(digits)}${suffix}`
+    : "Not measured";
+}
+
 export function renderArchAnalysisReport(container, result, upperName, lowerName) {
   const doc = container.ownerDocument;
   const stack = doc.createElement("div");
@@ -46,7 +52,7 @@ export function renderArchAnalysisReport(container, result, upperName, lowerName
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
-  lead.textContent = `Bolton Ant ${result.bolton.anteriorRatioPct.toFixed(2)}% · Overall ${result.bolton.overallRatioPct.toFixed(2)}% · Little's Index ${result.little.indexMm !== null ? `${result.little.indexMm.toFixed(2)} mm` : "—"} · Curve of Spee ${result.lower.speeMeanMm !== null ? `${result.lower.speeMeanMm.toFixed(2)} mm` : "—"}`;
+  lead.textContent = `Bolton Ant ${fmtOpt(result.bolton.anteriorRatioPct, 2, "%")} · Overall ${fmtOpt(result.bolton.overallRatioPct, 2, "%")} · Little's Index ${fmtOpt(result.little.indexMm, 2, " mm")} · Curve of Spee ${fmtOpt(result.lower.speeMeanMm, 2, " mm")}`;
   stack.append(lead);
 
   for (const w of result.warnings) {
@@ -64,27 +70,31 @@ export function renderArchAnalysisReport(container, result, upperName, lowerName
       {
         cells: [
           "Bolton Anterior Ratio (33–43 / 13–23)",
-          result.bolton.anteriorRatioPct.toFixed(2),
+          fmtOpt(result.bolton.anteriorRatioPct, 2),
           "%",
           "77.2 ± 1.65%",
-          `${result.bolton.anteriorExcessMm.toFixed(2)} mm ${result.bolton.anteriorExcessArch} excess (z = ${result.bolton.anteriorZScore.toFixed(2)})`,
+          result.bolton.anteriorRatioPct !== null
+            ? `${result.bolton.anteriorExcessMm.toFixed(2)} mm ${result.bolton.anteriorExcessArch} excess (z = ${result.bolton.anteriorZScore.toFixed(2)})`
+            : "Place M/D contacts or enter widths for 13–23 & 43–33",
         ],
-        flag: Math.abs(result.bolton.anteriorZScore) > 2 ? "outlier" : undefined,
+        flag: result.bolton.anteriorZScore !== null && Math.abs(result.bolton.anteriorZScore) > 2 ? "outlier" : undefined,
       },
       {
         cells: [
           "Bolton Overall Ratio (36–46 / 16–26)",
-          result.bolton.overallRatioPct.toFixed(2),
+          fmtOpt(result.bolton.overallRatioPct, 2),
           "%",
           "91.3 ± 1.91%",
-          `${result.bolton.overallExcessMm.toFixed(2)} mm ${result.bolton.overallExcessArch} excess (z = ${result.bolton.overallZScore.toFixed(2)})`,
+          result.bolton.overallRatioPct !== null
+            ? `${result.bolton.overallExcessMm.toFixed(2)} mm ${result.bolton.overallExcessArch} excess (z = ${result.bolton.overallZScore.toFixed(2)})`
+            : "Place M/D contacts or enter widths for all 12+12 teeth",
         ],
-        flag: Math.abs(result.bolton.overallZScore) > 2 ? "outlier" : undefined,
+        flag: result.bolton.overallZScore !== null && Math.abs(result.bolton.overallZScore) > 2 ? "outlier" : undefined,
       },
       {
         cells: [
           "Little's Irregularity Index (43–33)",
-          result.little.indexMm !== null ? result.little.indexMm.toFixed(2) : "—",
+          fmtOpt(result.little.indexMm, 2),
           "mm",
           "0–1 mm ideal",
           result.little.category,
@@ -93,19 +103,23 @@ export function renderArchAnalysisReport(container, result, upperName, lowerName
       {
         cells: [
           "Maxillary intercanine / intermolar width",
-          `${result.upper.intercanineWidthMm ?? "—"} / ${result.upper.intermolarWidthMm ?? "—"}`,
+          `${fmtOpt(result.upper.intercanineWidthMm, 2)} / ${fmtOpt(result.upper.intermolarWidthMm, 2)}`,
           "mm",
           "—",
-          `ALD: ${result.upper.archLengthDiscrepancyMm >= 0 ? "+" : ""}${result.upper.archLengthDiscrepancyMm.toFixed(2)} mm`,
+          result.upper.archLengthDiscrepancyMm !== null
+            ? `ALD: ${result.upper.archLengthDiscrepancyMm >= 0 ? "+" : ""}${result.upper.archLengthDiscrepancyMm.toFixed(2)} mm`
+            : "ALD: Not measured",
         ],
       },
       {
         cells: [
           "Mandibular intercanine / intermolar width",
-          `${result.lower.intercanineWidthMm ?? "—"} / ${result.lower.intermolarWidthMm ?? "—"}`,
+          `${fmtOpt(result.lower.intercanineWidthMm, 2)} / ${fmtOpt(result.lower.intermolarWidthMm, 2)}`,
           "mm",
           "—",
-          `ALD: ${result.lower.archLengthDiscrepancyMm >= 0 ? "+" : ""}${result.lower.archLengthDiscrepancyMm.toFixed(2)} mm`,
+          result.lower.archLengthDiscrepancyMm !== null
+            ? `ALD: ${result.lower.archLengthDiscrepancyMm >= 0 ? "+" : ""}${result.lower.archLengthDiscrepancyMm.toFixed(2)} mm`
+            : "ALD: Not measured",
         ],
       },
       {
@@ -113,10 +127,12 @@ export function renderArchAnalysisReport(container, result, upperName, lowerName
           "Curve of Spee depth (L / R / Mean)",
           result.lower.speeMeanMm !== null
             ? `${result.lower.speeLeftMm.toFixed(2)} / ${result.lower.speeRightMm.toFixed(2)} / ${result.lower.speeMeanMm.toFixed(2)}`
-            : "—",
+            : "Not measured",
           "mm",
           "1.5–2.0 mm",
-          "Sagittal mandibular occlusal curvature (Andrews 1972)",
+          result.lower.speeReference
+            ? `Anatomical occlusal frame (${result.lower.speeReference})`
+            : "Place lower incisor, premolar, and molar cusps",
         ],
       },
     ],
@@ -125,21 +141,25 @@ export function renderArchAnalysisReport(container, result, upperName, lowerName
 
   const widthRows = UPPER_FDIS.map((uFdi, idx) => {
     const lFdi = LOWER_FDIS[idx];
+    const uSrc = result.provenanceStatus.widthSources[uFdi];
+    const lSrc = result.provenanceStatus.widthSources[lFdi];
     return {
       cells: [
         uFdi,
-        result.toothWidths[uFdi].toFixed(2),
+        fmtOpt(result.toothWidths[uFdi], 2),
+        uSrc,
         lFdi,
-        result.toothWidths[lFdi].toFixed(2),
+        fmtOpt(result.toothWidths[lFdi], 2),
+        lSrc,
       ],
     };
   });
   const widthsTable = makeTable(
     doc,
-    "Mesiodistal tooth widths (mm)",
-    ["Upper FDI", "Upper Width (mm)", "Lower FDI", "Lower Width (mm)"],
+    "Mesiodistal tooth widths (mm) & provenance",
+    ["Upper FDI", "Upper Width", "Source", "Lower FDI", "Lower Width", "Source"],
     widthRows,
-    { numeric: [1, 3] },
+    { numeric: [1, 4] },
   );
 
   const notes = doc.createElement("p");
