@@ -42,6 +42,7 @@ test('the prefilled issue asks for reproduction steps and welcomes a feature sug
   assert.match(body, /## What did you expect instead\?/);
   assert.match(body, /## Browser console output/);
   assert.match(body, /do not upload identifiable patient data/);
+  assert.match(body, /sensitive sample records/);
 });
 
 test('the prefilled issue carries the app, build and browser facts a maintainer needs', async () => {

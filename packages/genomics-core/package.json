@@ -1,0 +1,39 @@
+{
+  "name": "@neurodesk/genomics-core",
+  "version": "0.1.20261212",
+  "description": "Shared browser-local genomics IO, BGZF/gzip decompression, sequence/variant/table parsers, theme-aware canvas plots, reporting, and deterministic fixtures",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./io": "./src/io.js",
+    "./fastq": "./src/fastq.js",
+    "./vcf": "./src/vcf.js",
+    "./ab1": "./src/ab1.js",
+    "./genbank": "./src/genbank.js",
+    "./tables": "./src/tables.js",
+    "./plots": "./src/plots.js",
+    "./report": "./src/report.js",
+    "./runner": "./src/runner.js",
+    "./fixtures": "./src/fixtures.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/genomics-core"
+  }
+}

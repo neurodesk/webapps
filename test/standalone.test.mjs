@@ -179,8 +179,13 @@ test('each hosted offline workflow runs once, in its home catalogue suite, and e
   assert.deepEqual([...runs].sort(), ciWorkflowApps(registry).sort());
   assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw'], 'preclinical runs its home app workflows');
   for (const catalog of registry.site.catalogs) {
+    const hasModels = catalogApps(registry, catalog).some(app => sources.apps[app.id]?.some(source => source.kind === 'model'));
     const tested = modelWorkflowApps(registry, catalog, sources);
-    assert.ok(tested.length, `${catalog.id}: no hosted workflow reads its model pack`);
+    if (hasModels) {
+      assert.ok(tested.length, `${catalog.id}: no hosted workflow reads its model pack`);
+    } else {
+      assert.deepEqual(tested, [], `${catalog.id}: has no model pack`);
+    }
     for (const id of tested) assert.ok(catalogApps(registry, catalog).some(app => app.id === id), `${catalog.id} serves ${id}`);
   }
 });

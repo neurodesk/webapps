@@ -51,6 +51,13 @@
         "pageViews": 0
       },
       "countries": []
+    },
+    "genomics": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
     }
   },
   "apps": [
@@ -850,6 +857,182 @@
       "id": "third-molar",
       "path": "third-molar",
       "title": "Third Molar Risk",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-ceph",
+      "path": "cbct-ceph",
+      "title": "CBCT-to-Ceph",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "pa-ceph",
+      "path": "pa-ceph",
+      "title": "PA Ceph",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-superimpose",
+      "path": "ceph-superimpose",
+      "title": "Ceph Superimpose",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cvm-staging",
+      "path": "cvm-staging",
+      "title": "CVM Staging",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "soft-profile",
+      "path": "soft-profile",
+      "title": "Soft Profile",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-age",
+      "path": "dental-age",
+      "title": "Dental Age",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "arch-analysis",
+      "path": "arch-analysis",
+      "title": "Arch Analysis",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "occlusion-map",
+      "path": "occlusion-map",
+      "title": "Occlusion Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ios-superimpose",
+      "path": "ios-superimpose",
+      "title": "IOS Superimpose",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "prep-checker",
+      "path": "prep-checker",
+      "title": "Prep Checker",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-3d",
+      "path": "ceph-3d",
+      "title": "Ceph 3D",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-ios-fuse",
+      "path": "cbct-ios-fuse",
+      "title": "CBCT-IOS Fuse",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "periapical-cbct",
+      "path": "periapical-cbct",
+      "title": "Periapical CBCT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "root-resorption",
+      "path": "root-resorption",
+      "title": "Root Resorption",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "smile-design",
+      "path": "smile-design",
+      "title": "Smile Design",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-qa",
+      "path": "cbct-qa",
+      "title": "CBCT QA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "fastq-qc",
+      "path": "fastq-qc",
+      "title": "FASTQ QC",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "vcf-inspect",
+      "path": "vcf-inspect",
+      "title": "VCF Inspector",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "sanger-trace",
+      "path": "sanger-trace",
+      "title": "Sanger Trace",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "plasmid-map",
+      "path": "plasmid-map",
+      "title": "Plasmid Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "volcano",
+      "path": "volcano",
+      "title": "Volcano & MA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "gwas-view",
+      "path": "gwas-view",
+      "title": "GWAS View",
       "users": 0,
       "pageViews": 0,
       "countries": []

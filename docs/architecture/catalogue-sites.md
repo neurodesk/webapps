@@ -11,6 +11,7 @@ has one home catalogue and can also be served by others.
 | `preclinicalapps.sciget.org` | `preclinical` | Cloudflare Worker, assets only | Brainchomp; copies of dcm2niix, DICOM View, dicompare, MRI2vid, niimath, Degibbs, ANTs Denoise, dwidenoise, Denoise, elastix, QSMbly, ZARRo, Stitching, Structure Tensor, Calcium imaging, NeuroMorph |
 | `dermatologyapps.sciget.org` | `dermatology` | Cloudflare Worker, assets only | Dermoscope ABCD, Skin Chromophore, Wound Planimetry, DermCompare, DermViT |
 | `dentalapps.sciget.org` | `dental` | Cloudflare Worker, assets only | Ceph Tracer, Mandible Indices, Bone Level, Canal Curvature, Bitewing Contact Overlap, Dental Film Ruler; copies of dcm2niix, DICOM View, elastix, MedSAM2, MRI2VID and niimath |
+| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View |
 | `webapps.sciget.org` | hub | Cloudflare Worker, assets only | none: one card per catalogue |
 
 `neurodesk.org` DNS is on AWS Route 53, so the neuro catalogue stays on GitHub
@@ -224,7 +225,7 @@ Its model pack is tested with every app it serves that reads a model.
 `.github/workflows/deploy-pages.yml` builds once, then:
 
 - uploads `dist-sites/neuro` to GitHub Pages;
-- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental` and `dist-sites/hub` with
+- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics` and `dist-sites/hub` with
   `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets;
 - runs the deployed checks (`pnpm test:deployed`,

@@ -24,7 +24,7 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
   };
   const mounts = new Map();
   const server = createServer(async (request, response) => {
-    const shell = /^\/[^/?]+\/app-shell\.js(?:\?|$)/.test(request.url);
+    const shell = /^(?:\/[^/?]+)?\/app-shell\.js(?:\?|$)/.test(request.url);
     const record = (event, fields) => { if (shell) log(event, fields); };
     record('request');
     response.on('finish', () => record('response-finish', { status: response.statusCode }));

@@ -148,6 +148,12 @@ Paths in this table are relative to the repository root. Existing implementation
 | `dicomview` | No default batch equivalent | Interactive DICOM browsing. Its batch steps already ship as command lines: dcm2niix for conversion and dicompare for protocol summaries and checks. |
 | `pipeline-builder` | No default batch equivalent | Writes NeuroFlow workflows rather than processing images. `neuroflow-mcp` validates and runs exported workflows from the command line. |
 | `dcm2niix` | No default batch equivalent | Interactive BIDS curation: scan types, fieldmap targets and metadata are user decisions. Upstream dcm2niix already ships the converter command line. |
+| `fastq-qc` | No default batch equivalent | Interactive browser-local FASTQ quality, GC, and adapter QC workspace; shared streaming primitives live in `@neurodesk/genomics-core` (upstream batch QC uses FastQC/fastp). |
+| `vcf-inspect` | No default batch equivalent | Interactive browser-local VCF filtering and Ts/Tv inspection workspace; shared parsers live in `@neurodesk/genomics-core` (upstream batch CLI uses bcftools). |
+| `sanger-trace` | No default batch equivalent | Interactive four-channel AB1 Sanger chromatogram viewer, trimming, and reference alignment workspace; shared ABIF primitives live in `@neurodesk/genomics-core`. |
+| `plasmid-map` | No default batch equivalent | Interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank primitives live in `@neurodesk/genomics-core`. |
+| `volcano` | No default batch equivalent | Interactive Volcano and MA differential expression explorer; shared tabular plotting primitives live in `@neurodesk/genomics-core`. |
+| `gwas-view` | No default batch equivalent | Interactive pixel-binned Manhattan and QQ association explorer; shared GWAS plotting primitives live in `@neurodesk/genomics-core`. |
 
 ## Greedy release gates
 

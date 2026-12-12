@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sanger Trace — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input trace</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".ab1,.fa,.fasta,.fna,.gb,.gbk" aria-label="Choose AB1 trace and optional FASTA or GenBank reference" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop an .ab1 trace (and optional .fasta reference)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Trace analysis</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="trimCutoff">Mott cutoff
+                <span class="nd-info-icon" tabindex="0" aria-label="About Mott quality trimming">i<span class="nd-info-tooltip">Maximum base error probability for Mott's quality trimming algorithm (0.05 ≈ Q13, 0.01 = Q20).</span></span>
+              </label>
+              <input id="trimCutoff" type="number" min="0.001" max="0.25" step="0.005" value="0.05" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="secondaryRatio">Peak ratio</label>
+              <input id="secondaryRatio" type="number" min="0.1" max="0.9" step="0.05" value="0.33" inputmode="decimal" />
+            </div>
+          </div>
+          <div class="nd-field">
+            <label for="windowStart">Trace start <small>base</small></label>
+            <input id="windowStart" type="range" min="0" max="100" step="1" value="0" disabled />
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze trace</button>
+          <p class="nd-hint">Research use only. Chromatograms stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Sanger four-channel chromatogram"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop an .ab1 chromatogram anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Sanger trace calls and alignment report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Sanger Trace decodes Applied Biosystems ABIF (.ab1) chromatograms locally in a Web Worker, renders the four fluorescence channels with Phred quality bars, applies Mott's quality trimming algorithm, calls secondary heterozygous peaks, and aligns the trimmed sequence against an optional reference FASTA.</p>
+      <p><strong>Methods.</strong> Binary decoding follows the ABIF specification with checked bounds up to 8 MiB. Quality trimming implements Mott's algorithm; mixed-base secondary peak detection follows sangerseqR (Hill et al. 2014); optional reference verification uses semi-global affine-gap (Gotoh 1982) alignment on both strands. The bundled example is a deterministic synthetic AB1 chromatogram with a planted mixed peak and reference mismatch.</p>
+      <p>For research use only; not validated for clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Sanger chromatograms and reference sequences are decoded and aligned locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

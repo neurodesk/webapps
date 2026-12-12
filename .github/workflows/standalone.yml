@@ -45,6 +45,7 @@ jobs:
       release_date: ${{ steps.date.outputs.release_date }}
       desktop_version: ${{ steps.desktop-version.outputs.version }}
       suites: ${{ steps.suites.outputs.suites }}
+      model_suites: ${{ steps.suites.outputs.model_suites }}
       primary_catalog: ${{ steps.suites.outputs.primary }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -146,10 +147,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Build the platform-independent model pack
+        if: matrix.suite.has_models
         run: |
           node scripts/desktop/without-models.mjs
           node scripts/desktop/models-pack.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: matrix.suite.has_models
         with:
           name: desktop-${{ matrix.suite.catalog }}-models-pack
           path: packages/desktop/release/github/
@@ -285,7 +288,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.bundle.outputs.suites) }}
+        suite: ${{ fromJSON(needs.bundle.outputs.model_suites) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 100
     steps:
