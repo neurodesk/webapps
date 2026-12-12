@@ -1,7 +1,9 @@
+import packageJson from '../package.json' with { type: 'json' };
+
 export const APP = {
   id: 'cbct-ios-fuse',
   title: 'CBCT-IOS Fuse',
-  version: '0.0.20261212',
+  version: packageJson.version,
 };
 
 export const REGISTRATION_MODES = ['fiducial-plus-icp', 'fiducial-only', 'icp-only'];

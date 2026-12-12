@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   decodeNiftiVolume,
   generateCbctQaPhantom,
+  invertAffine4x4,
   sha256Hex,
 } from '@neurodesk/dental-core';
 import { isVerifiedCbctQaPhantom, validateQaOptions, VERIFIED_PHANTOM } from '../src/config.js';
@@ -10,9 +11,21 @@ import {
   analyzeCbctQa,
   buildCbctQaCsv,
   buildCbctQaReportJson,
+  computeContrastLinearity,
+  computeGeometricAccuracy,
+  computePresampledMtf,
+  validateQaProtocol,
 } from '../src/core/cbctQa.js';
 
-test('CBCT QA accurately recovers analytic Gaussian MTF50/MTF10, HU linearity R^2, cupping, noise SD, and 20 mm 3D beads', async () => {
+function erfApprox(x) {
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * ax);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+  return sign * y;
+}
+
+test('CBCT QA accurately recovers analytic Gaussian MTF50/MTF10, Pauwels CNR, HU linearity R^2, cupping, noise SD, and 20 mm 3D beads', async () => {
   const phantom = await generateCbctQaPhantom();
   const sha = await sha256Hex(phantom.niftiGzBytes);
   assert.equal(sha, VERIFIED_PHANTOM.sha256);
@@ -25,7 +38,7 @@ test('CBCT QA accurately recovers analytic Gaussian MTF50/MTF10, HU linearity R^
     beadThresholdHu: 1200,
   });
 
-  // 1. Presampled MTF vs analytic Gaussian sigma = 0.65 mm (MTF50 = 0.288, MTF10 = 0.525 lp/mm)
+  // 1. Presampled MTF vs analytic Gaussian sigma = 0.65 mm
   assert.ok(
     Math.abs(res.mtf.mtf50LpMm - phantom.groundTruth.analyticMtf50LpMm) <= 0.03,
     `MTF50 ${res.mtf.mtf50LpMm} vs analytic ${phantom.groundTruth.analyticMtf50LpMm}`,
@@ -35,17 +48,17 @@ test('CBCT QA accurately recovers analytic Gaussian MTF50/MTF10, HU linearity R^
     `MTF10 ${res.mtf.mtf10LpMm} vs analytic ${phantom.groundTruth.analyticMtf10LpMm}`,
   );
 
-  // 2. HU Linearity & CNR
+  // 2. HU Linearity & Pauwels average-SD CNR
   assert.ok(res.contrast.linearity.rSquared > 0.995, `R^2 ${res.contrast.linearity.rSquared}`);
   assert.equal(res.contrast.inserts.length, 4);
   const ptfe = res.contrast.inserts.find((i) => i.name === 'PTFE');
   assert.ok(ptfe.cnr > 30, `PTFE CNR ${ptfe.cnr}`);
 
-  // 3. Uniformity, Noise SD (~18 HU) & positive Cupping (rim > center)
+  // 3. Uniformity, Noise SD (~18 HU) & positive Cupping
   assert.ok(Math.abs(res.uniformity.noiseSdHu - 18) <= 4.5, `Noise SD ${res.uniformity.noiseSdHu} HU`);
   assert.ok(res.uniformity.cuppingHu > 3 && res.uniformity.cuppingHu < 20, `Cupping ${res.uniformity.cuppingHu} HU`);
 
-  // 4. 3D Geometric Accuracy: exact 20.0 mm orthogonal beads within 0.25 mm
+  // 4. 3D Geometric Accuracy
   assert.ok(res.geometry.maxAbsErrorMm < 0.25, `max geom err ${res.geometry.maxAbsErrorMm} mm`);
 
   const json = JSON.parse(buildCbctQaReportJson(res));
@@ -54,7 +67,82 @@ test('CBCT QA accurately recovers analytic Gaussian MTF50/MTF10, HU linearity R^
   assert.match(csv, /spatial_resolution,mtf50,/);
 });
 
-test('CBCT QA withholds metrics when no phantom ROI protocol is supplied and validates bounds', async () => {
+test('CBCT QA handles translated ROIs, broad sigma=2 mm MTF, 45-deg oblique affines, 0.2 mm fine beads, and Pauwels Eq.1 average-SD CNR', () => {
+  // 1. Broad PSF sigma = 2.0 mm AND translated edge (+12 mm along X): adaptive Hann window must stay within 10% of analytic MTF!
+  const dims = [64, 64, 6];
+  const data = new Int16Array(64 * 64 * 6);
+  const affine = [1, 0, 0, -20, 0, 1, 0, -32, 0, 0, 1, -2.5, 0, 0, 0, 1];
+  const invAffine = invertAffine4x4(affine);
+  const theta = (5 * Math.PI) / 180;
+  const sigma = 2.0;
+  for (let k = 0; k < 6; k++) {
+    for (let j = 0; j < 64; j++) {
+      const y = -32 + j;
+      for (let i = 0; i < 64; i++) {
+        const x = -20 + i;
+        const d = (x - 12) * Math.cos(theta) + y * Math.sin(theta);
+        data[i + j * 64 + k * 4096] = Math.round(600 * (1 + erfApprox(d / (Math.SQRT2 * sigma))));
+      }
+    }
+  }
+  const mtfBroad = computePresampledMtf(
+    { dims, affine, invAffine, data },
+    { xMin: -4, xMax: 28, yMin: -16, yMax: 16, zMin: -2, zMax: 2 },
+    0.1,
+  );
+  const true50 = Math.sqrt(Math.LN2 / 2) / (Math.PI * sigma); // 0.0937 lp/mm
+  const true10 = Math.sqrt(Math.LN10 / 2) / (Math.PI * sigma); // 0.1708 lp/mm
+  assert.ok(Math.abs(mtfBroad.mtf50LpMm - true50) / true50 < 0.08, `broad MTF50 ${mtfBroad.mtf50LpMm} vs ${true50}`);
+  assert.ok(Math.abs(mtfBroad.mtf10LpMm - true10) / true10 < 0.08, `broad MTF10 ${mtfBroad.mtf10LpMm} vs ${true10}`);
+
+  // 2. Oblique 45-deg yaw cylinder ROI must sample full voxel count (no 2-corner truncation!)
+  const s = 0.5;
+  const c45 = Math.SQRT1_2 * s;
+  const oblAff = [c45, -c45, 0, 0, c45, c45, 0, -20, 0, 0, s, -5, 0, 0, 0, 1];
+  const oblData = new Int16Array(80 * 80 * 24).fill(100);
+  const oblVol = { dims: [80, 80, 24], affine: oblAff, invAffine: invertAffine4x4(oblAff), data: oblData };
+  const oblRes = computeContrastLinearity(
+    oblVol,
+    [{ name: 'Test', center: [0, 0, 0], radius: 6, nominalHu: 100 }],
+    { center: [0, 0, 0], radius: 5, zHalfSpanMm: 3, nominalHu: null },
+  );
+  // Volume of cylinder r=5, h=6 at 0.5 mm isotropic = pi*25*6 / 0.125 = ~3770 voxels (must be > 3500, never 539!)
+  assert.ok(oblRes.background.voxelCount > 3500, `oblique bg voxels ${oblRes.background.voxelCount}`);
+
+  // 3. Fine-spacing 0.2 mm bead displaced by +0.4 mm to 20.4 mm MUST NOT be clipped by ±6 voxels!
+  const bDims = [140, 140, 140];
+  const bAff = [0.2, 0, 0, -4, 0, 0.2, 0, -4, 0, 0, 0.2, -4, 0, 0, 0, 1];
+  const bInv = invertAffine4x4(bAff);
+  const bData = new Int16Array(140 * 140 * 140).fill(0);
+  const paintBead = (ctr) => {
+    for (let k = 0; k < 140; k++) {
+      const z = -4 + k * 0.2;
+      if (Math.abs(z - ctr[2]) > 2.2) continue;
+      for (let j = 0; j < 140; j++) {
+        const y = -4 + j * 0.2;
+        if (Math.abs(y - ctr[1]) > 2.2) continue;
+        for (let i = 0; i < 140; i++) {
+          const x = -4 + i * 0.2;
+          if (Math.hypot(x - ctr[0], y - ctr[1], z - ctr[2]) <= 1.8) {
+            bData[i + j * 140 + k * 140 * 140] = 2500;
+          }
+        }
+      }
+    }
+  };
+  paintBead([0, 0, 0]);
+  paintBead([20.4, 0, 0]);
+  paintBead([0, 20.0, 0]);
+  paintBead([0, 0, 20.0]);
+  const geom = computeGeometricAccuracy(
+    { dims: bDims, affine: bAff, invAffine: bInv, data: bData },
+    { origin: [0, 0, 0], plusX: [20, 0, 0], plusY: [0, 20, 0], minusZ: [0, 0, 20], nominalSpacingMm: 20.0 },
+    1200,
+  );
+  assert.ok(Math.abs(geom.measuredXMm - 20.4) < 0.03, `fine bead X ${geom.measuredXMm} mm (expected ~20.40 mm)`);
+});
+
+test('CBCT QA withholds metrics without protocol, validates protocol bounds, and validates option bounds', async () => {
   const phantom = await generateCbctQaPhantom();
   const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
   const noProto = analyzeCbctQa(vol, null);
@@ -63,6 +151,8 @@ test('CBCT QA withholds metrics when no phantom ROI protocol is supplied and val
   assert.equal(noProto.geometry, null);
   assert.ok(noProto.warnings.length > 0);
 
+  assert.throws(() => validateQaProtocol({ mtfRoi: { xMin: 5, xMax: 5 } }), /mtfRoi/);
+  assert.throws(() => validateQaProtocol({ beads: { origin: [0, 0] } }), /beads/);
   assert.throws(() => validateQaOptions({ binWidthMm: 0.01 }), /binWidthMm/);
   assert.throws(() => validateQaOptions({ beadThresholdHu: 100 }), /beadThresholdHu/);
 });

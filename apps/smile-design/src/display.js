@@ -34,7 +34,7 @@ export function renderSmileDesignReport(container, result) {
   table.className = 'nd-table';
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Esthetic Parameter', 'Measured', 'Target Range']) {
+  for (const h of ['Esthetic Parameter', 'Measured', 'Reference / Note']) {
     const th = document.createElement('th');
     th.textContent = h;
     hr.append(th);
@@ -66,8 +66,13 @@ export function renderSmileDesignReport(container, result) {
           : 'Not measured',
       '< 1.0 mm',
     ],
-    ['Buccal corridor ratio', fmt(result.buccalCorridor.ratioPct, '%'), '10–15%'],
-    ['Sarver smile arc', fmt(result.smileArc.classification), 'Consonant convex'],
+    ['Anterior buccal corridor (13–23 vs commissures)', fmt(result.buccalCorridor.ratioPct, '%'), 'Canine-to-canine anterior proxy'],
+    ['Incisal vertical display proxy', fmt(result.incisalDisplayProxy.dropRatioPct, '%'), 'Vertical offset vs commissures (not Sarver arc)'],
+    [
+      'Sarver (2001) smile arc',
+      result.smileArc.sarverClassification || 'Not assessed (place 13/23 tips & lower lip)',
+      'Incisal arc vs lower-lip curvature',
+    ],
   ];
   for (const [k, v, ref] of rows) {
     const tr = document.createElement('tr');

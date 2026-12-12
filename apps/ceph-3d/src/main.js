@@ -83,6 +83,7 @@ const results = createResultList({
 
 let volState = null;
 let landmarks = {};
+let landmarkSource = "user-placed";
 let lastRun = null;
 let loading = null;
 let loadSeq = 0;
@@ -243,7 +244,8 @@ async function loadCbctFiles(rawFiles, signal) {
 
     const verified = isVerifiedCeph3dPhantom(primaryFile.name, digest);
     volState = { file: primaryFile, vol, sha256: digest, verified };
-    landmarks = verified ? (await generateCeph3dPhantom()).landmarks : {};
+    landmarks = verified ? structuredClone((await generateCeph3dPhantom()).landmarks) : {};
+    landmarkSource = verified ? "example-reference" : "user-placed";
 
     $("cbctFileInfo").hidden = false;
     $("cbctFileInfo").textContent = `${primaryFile.name} (${vol.dims.join("×")})`;
@@ -335,6 +337,7 @@ $("canvas").addEventListener("click", (e) => {
   const ras = voxelToWorld(volState.vol.affine, vi, vj, vk).map((v) => Number(v.toFixed(2)));
   const id = $("activeLandmark").value;
   landmarks[id] = ras;
+  landmarkSource = volState.verified ? "example-modified" : "user-placed";
   clearRunOutput();
   populateLandmarkSelect();
   renderSliceCanvas();
@@ -355,6 +358,7 @@ function runAnalysis(signal) {
       volumeMeta: { dims: volState.vol.dims, spacing: volState.vol.spacing },
       landmarks,
       isVerifiedPhantom: volState.verified,
+      landmarkSource,
     });
     renderSliceCanvas();
     const ctx = $("canvas").getContext("2d");
@@ -415,7 +419,23 @@ registerAppAutomation({
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       await loadCbctFiles(imageFiles(inputs, inputDetails, { image: "cbct" }), signal);
       if (parameters.landmarksJson) {
-        landmarks = { ...landmarks, ...JSON.parse(parameters.landmarksJson) };
+        const parsed = JSON.parse(parameters.landmarksJson);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("landmarksJson must be a JSON object mapping landmark IDs to [x, y, z] arrays.");
+        }
+        const allowedIds = new Set(LANDMARK_DEFS.map((d) => d.id));
+        const validated = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!allowedIds.has(k)) {
+            throw new Error(`Unrecognized 3D cephalometric landmark key "${k}".`);
+          }
+          if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) {
+            throw new Error(`Landmark "${k}" must be a finite [x, y, z] RAS mm coordinate array.`);
+          }
+          validated[k] = [v[0], v[1], v[2]];
+        }
+        landmarks = volState.verified ? { ...landmarks, ...validated } : validated;
+        landmarkSource = volState.verified ? "example-modified" : "user-placed";
         populateLandmarkSelect();
         renderSliceCanvas();
       }

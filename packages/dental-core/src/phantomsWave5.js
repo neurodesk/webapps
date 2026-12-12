@@ -133,7 +133,9 @@ export async function generateCeph3dPhantom() {
   const data = new Int16Array(dims[0] * dims[1] * dims[2]).fill(-1000);
 
   // Known anatomical 3D cephalometric landmarks in RAS mm:
-  // Class I sagittal geometry (SNA ~82 deg, SNB ~80 deg, ANB ~2 deg) + mild mandibular asymmetry
+  // Computed ground truth in Swennen frame: SNA ~77.38 deg, SNB ~76.81 deg, ANB ~0.57 deg,
+  // right/left ramal Euclidean diff ~2.97 mm (GoR z=-58 vs GoL z=-55), Menton shift -2.5 mm,
+  // signed occlusal roll cant -2.20 deg (U6L 2 mm superior to U6R).
   const landmarks = {
     S: [0, 0, 20],
     N: [0, 68, 28],

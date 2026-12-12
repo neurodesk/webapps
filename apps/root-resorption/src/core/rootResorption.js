@@ -19,38 +19,57 @@ function hasCompleteTooth(entry) {
 }
 
 /**
- * Malmgren et al. (1982) EARR severity grading:
- * - Grade 0: <= 0.1 mm (no visible resorption)
- * - Grade 1: < 0.5 mm (irregular root contour)
- * - Grade 2: < 2.0 mm (minor resorption)
- * - Grade 3: >= 2.0 mm and <= 1/3 root length (severe resorption)
- * - Grade 4: > 1/3 original root length (extreme resorption — scale-invariant!)
+ * Malmgren et al. (1982) EARR severity grading strictly from published thresholds:
+ * - Grade 4: > 1/3 original root length (scale-invariant!)
+ * - Grade 3: >= 2.0 mm up to 1/3 original root length (requires mm calibration)
+ * - Grades 0 / 1 / 2: Grade 1 is a qualitative irregular root contour (not a fixed length cut-off),
+ *   and Grade 2 is minor apical shortening < 2.0 mm. From linear length alone without contour scoring,
+ *   shortening < 2.0 mm is reported as a length band (not an invented 0.1/0.5 mm cut-off).
  */
 export function classifyMalmgrenGrade(shorteningMm, shorteningPct) {
   if (shorteningPct > (100 / 3)) {
     return {
       grade: 4,
+      gradeBand: '4',
       label: 'Grade 4 (Extreme, >1/3 root)',
       requiresCalibration: false,
+      requiresContourReview: false,
     };
   }
   if (shorteningMm === null) {
     return {
       grade: null,
+      gradeBand: null,
       label: 'Requires mm calibration (Grades 0–3 depend on 2 mm threshold)',
       requiresCalibration: true,
+      requiresContourReview: true,
     };
   }
-  if (shorteningMm <= 0.1) {
-    return { grade: 0, label: 'Grade 0 (None)', requiresCalibration: false };
+  if (shorteningMm >= 2.0) {
+    return {
+      grade: 3,
+      gradeBand: '3',
+      label: 'Grade 3 (Severe, ≥2 mm to 1/3 root)',
+      requiresCalibration: false,
+      requiresContourReview: false,
+    };
   }
-  if (shorteningMm < 0.5) {
-    return { grade: 1, label: 'Grade 1 (Irregular contour, <0.5 mm)', requiresCalibration: false };
+  if (shorteningMm > 0) {
+    return {
+      grade: null,
+      gradeBand: '0-2',
+      label: 'Linear shortening < 2 mm (Malmgren Grade 2 if apical loss; confirm contour for Grade 0/1)',
+      requiresCalibration: false,
+      requiresContourReview: true,
+    };
   }
-  if (shorteningMm < 2.0) {
-    return { grade: 2, label: 'Grade 2 (Minor, <2 mm)', requiresCalibration: false };
-  }
-  return { grade: 3, label: 'Grade 3 (Severe, ≥2 mm to 1/3 root)', requiresCalibration: false };
+  return {
+    grade: null,
+    gradeBand: '0-1',
+    label: 'No net shortening (Grade 0 if contour intact; confirm contour for Grade 1)',
+    requiresCalibration: false,
+    requiresContourReview: true,
+  };
 }
 
 /**
@@ -66,7 +85,7 @@ export function computeRootResorption(t1Landmarks = {}, t2Landmarks = {}, option
   const warnings = [];
 
   if (!calibrated) {
-    warnings.push('No T1 mm/px calibration supplied: millimeter shortening and Malmgren Grades 0–3 are withheld; scale-invariant % shortening is reported.');
+    warnings.push('No T1 mm/px calibration supplied: millimeter shortening and Malmgren Grade 3 threshold (2 mm) are withheld; scale-invariant % shortening and Grade 4 (>1/3) are reported.');
   }
 
   for (const toothId of toothIds) {
@@ -84,7 +103,6 @@ export function computeRootResorption(t1Landmarks = {}, t2Landmarks = {}, option
       continue;
     }
 
-    // Linge & Linge (1983): CF = C1 / C2, corrected R2 = R2 * CF, shortening = R1 - R2_corr
     const correctionFactor = c1Px / c2Px;
     const t2MagnificationRatio = c2Px / c1Px;
     const correctedR2Px = r2Px * correctionFactor;
@@ -98,6 +116,9 @@ export function computeRootResorption(t1Landmarks = {}, t2Landmarks = {}, option
 
     if (Math.abs(t2MagnificationRatio - 1) > 0.25) {
       warnings.push(`Tooth ${toothId}: large T2/T1 crown magnification ratio (${t2MagnificationRatio.toFixed(2)}×); verify CEJ/incisal placement.`);
+    }
+    if (shorteningPct < -3.0) {
+      warnings.push(`Tooth ${toothId}: negative corrected shortening (${shorteningPct.toFixed(1)}%, apparent lengthening) — check CEJ/apex landmark consistency or projection foreshortening.`);
     }
 
     teeth.push({
@@ -169,6 +190,7 @@ export function buildRootResorptionCsv(result) {
       'baseline_root_mm',
       'corrected_followup_root_mm',
       'malmgren_grade',
+      'malmgren_band',
       'malmgren_label',
     ],
   ];
@@ -182,6 +204,7 @@ export function buildRootResorptionCsv(result) {
       t.baselineRootMm ?? '',
       t.correctedFollowupRootMm ?? '',
       t.malmgren.grade ?? '',
+      t.malmgren.gradeBand ?? '',
       `"${t.malmgren.label}"`,
     ]);
   }

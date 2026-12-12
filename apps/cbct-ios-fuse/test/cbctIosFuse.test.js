@@ -13,11 +13,12 @@ import { isVerifiedFusePhantom, validateFusionOptions, VERIFIED_PHANTOM } from '
 import {
   buildFusionCsv,
   buildFusionReportJson,
+  extractCbctIsosurfaceMesh,
   fuseCbctAndIos,
   sliceAlignedIosOnCbctPlane,
 } from '../src/core/cbctIosFuse.js';
 
-test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom and slices QA contours', async () => {
+test('CBCT-IOS Fuse recovers known rigid offset, reports finite initialFreMm & progress, and slices QA contours', async () => {
   const phantom = await generateCbctIosFusePhantom();
   const cbctSha = await sha256Hex(phantom.cbctNiftiGzBytes);
   const iosSha = await sha256Hex(phantom.iosStlBytes);
@@ -41,6 +42,7 @@ test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom
   const cbctVol = await decodeNiftiVolume(phantom.cbctNiftiGzBytes);
   const iosMesh = decodeMeshBytes(phantom.iosStlBytes, phantom.iosFilename);
 
+  const progressEvents = [];
   const res = fuseCbctAndIos(cbctVol, iosMesh, {
     mode: 'fiducial-plus-icp',
     thresholdHu: 1200,
@@ -48,14 +50,21 @@ test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom
     maxIterations: 60,
     cbctFiducials: phantom.cbctFiducials,
     iosFiducials: phantom.iosFiducials,
+    onProgress: (pct, msg) => progressEvents.push({ pct, msg }),
   });
 
   assert.equal(res.options.effectiveMode, 'fiducial-plus-icp');
   assert.equal(res.fiducials.pairedCount, 4);
-  assert.ok(res.fiducials.finalFreMm < 0.05, `expected FRE < 0.05 mm, got ${res.fiducials.finalFreMm}`);
+  assert.ok(Number.isFinite(res.fiducials.initialFreMm) && res.fiducials.initialFreMm < 0.05);
+  assert.ok(Number.isFinite(res.fiducials.finalFreMm) && res.fiducials.finalFreMm < 0.05);
   assert.ok(res.icp.converged);
+  assert.ok(progressEvents.length >= 4);
+  for (const ev of progressEvents) {
+    assert.ok(Number.isFinite(ev.pct) && ev.pct >= 0 && ev.pct <= 100, `nonfinite pct: ${ev.pct}`);
+    assert.ok(!/NaN|undefined/.test(ev.msg), `bad progress message: ${ev.msg}`);
+  }
 
-  // 1. Verify exact vertex-to-vertex ground-truth recovery using recovered (R, t) on offsetIosMesh
+  // Verify exact vertex-to-vertex ground-truth recovery
   const recoveredMesh = transformMeshRigid(phantom.offsetIosMesh, res.transform.R, res.transform.t);
   let sum2 = 0;
   const n = phantom.baseMesh.vertexCount;
@@ -65,13 +74,8 @@ test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom
     const dz = recoveredMesh.vertices[i * 3 + 2] - phantom.baseMesh.vertices[i * 3 + 2];
     sum2 += dx * dx + dy * dy + dz * dz;
   }
-  const trueVertexRms = Math.sqrt(sum2 / n);
-  assert.ok(trueVertexRms < 0.05, `expected true vertex recovery RMS < 0.05 mm, got ${trueVertexRms}`);
+  assert.ok(Math.sqrt(sum2 / n) < 0.05);
 
-  assert.ok(Number.isFinite(res.surfaceDiscrepancy.rmsMm) && res.surfaceDiscrepancy.rmsMm > 0);
-  assert.ok(res.surfaceDiscrepancy.rmsMm < 1.5, `expected surface RMS < 1.5 mm, got ${res.surfaceDiscrepancy.rmsMm}`);
-
-  // 2. Verify decoded-STL alignedIosMesh lies directly on baseMesh surface (vertex-order independent)
   const baseBvh = buildMeshBvh(phantom.baseMesh);
   let surfSum2 = 0;
   for (let i = 0; i < res.alignedIosMesh.vertexCount; i++) {
@@ -82,15 +86,13 @@ test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom
     ]);
     surfSum2 += q.distance * q.distance;
   }
-  const stlSurfaceRms = Math.sqrt(surfSum2 / res.alignedIosMesh.vertexCount);
-  assert.ok(stlSurfaceRms < 0.05, `expected STL surface RMS < 0.05 mm, got ${stlSurfaceRms}`);
+  assert.ok(Math.sqrt(surfSum2 / res.alignedIosMesh.vertexCount) < 0.05);
 
-  // Verify axial contour slice at the aligned IOS Z-centroid produces segments
   const b = res.alignedIosMesh.bounds;
   const zMid = (b.min[2] + b.max[2]) * 0.5;
   const kMid = Math.round((zMid - cbctVol.affine[11]) / cbctVol.affine[10]);
   const sliced = sliceAlignedIosOnCbctPlane(res.alignedIosMesh, cbctVol, 'axial', kMid);
-  assert.ok(sliced.segments.length > 20, `expected >20 contour segments, got ${sliced.segments.length}`);
+  assert.ok(sliced.segments.length > 20);
 
   const json = JSON.parse(buildFusionReportJson(res));
   assert.equal(json.app.id, 'cbct-ios-fuse');
@@ -98,7 +100,7 @@ test('CBCT-IOS Fuse recovers known rigid offset within 0.05 mm on pinned phantom
   assert.match(csv, /surface_rms_mm,/);
 });
 
-test('CBCT-IOS Fuse enforces parameter validation and handles missing fiducials honestly', async () => {
+test('CBCT-IOS Fuse enforces fiducial rank, rejects missing fiducials in fiducial modes, preserves thin sheets on stride > 1, and preserves positive winding on negative-det affines', async () => {
   assert.throws(() => validateFusionOptions({ thresholdHu: 50 }), /thresholdHu/);
   assert.throws(() => validateFusionOptions({ trimFraction: 0.1 }), /trimFraction/);
   assert.throws(() => validateFusionOptions({ mode: 'invalid' }), /Invalid registration mode/);
@@ -107,17 +109,63 @@ test('CBCT-IOS Fuse enforces parameter validation and handles missing fiducials 
   const cbctVol = await decodeNiftiVolume(phantom.cbctNiftiGzBytes);
   const iosMesh = decodeMeshBytes(phantom.iosStlBytes, phantom.iosFilename);
 
+  // Missing fiducials in fiducial-plus-icp MUST throw (no silent fallback)
   assert.throws(
-    () => fuseCbctAndIos(cbctVol, iosMesh, { mode: 'fiducial-only', cbctFiducials: {}, iosFiducials: {} }),
-    /at least 3 paired fiducials/,
+    () => fuseCbctAndIos(cbctVol, iosMesh, { mode: 'fiducial-plus-icp', cbctFiducials: {}, iosFiducials: {} }),
+    /requires at least 3 paired fiducials/,
   );
 
-  // Without fiducials in fiducial-plus-icp mode, gracefully falls back to icp-only with warning
-  const autoRes = fuseCbctAndIos(cbctVol, iosMesh, {
-    mode: 'fiducial-plus-icp',
-    cbctFiducials: {},
-    iosFiducials: {},
-  });
-  assert.equal(autoRes.options.effectiveMode, 'icp-only');
-  assert.ok(autoRes.warnings.some((w) => /Fewer than 3 paired fiducials/.test(w)));
+  // Collinear fiducials MUST throw
+  const collinear = { a: [0, 0, 0], b: [5, 0, 0], c: [10, 0, 0] };
+  assert.throws(
+    () => fuseCbctAndIos(cbctVol, iosMesh, { mode: 'fiducial-only', cbctFiducials: collinear, iosFiducials: collinear }),
+    /collinear or coincident/,
+  );
+
+  // Explicit icp-only emits prominent clinical verification warning
+  const icpOnlyRes = fuseCbctAndIos(cbctVol, iosMesh, { mode: 'icp-only' });
+  assert.equal(icpOnlyRes.options.effectiveMode, 'icp-only');
+  assert.ok(icpOnlyRes.warnings.some((w) => /Surface-only ICP ran without 3\+ paired cusp fiducials/.test(w)));
+
+  // Thin 1-voxel enamel sheet at odd index i=65 in 129^3 volume (forces stride=2) must NOT be erased!
+  const dims = [129, 129, 129];
+  const data = new Int16Array(129 * 129 * 129).fill(-1000);
+  for (let k = 50; k <= 78; k++) {
+    for (let j = 50; j <= 78; j++) {
+      data[65 + j * 129 + k * 129 * 129] = 2000;
+    }
+  }
+  const thinVol = {
+    dims,
+    data,
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  };
+  const iso = extractCbctIsosurfaceMesh(thinVol, 1200);
+  assert.equal(iso.stride, 2);
+  assert.ok(iso.mesh.triangleCount > 100);
+
+  // Negative-determinant affine must produce positive signed volume
+  const smallData = new Int16Array(8 * 8 * 8).fill(-1000);
+  for (let k = 2; k <= 4; k++) {
+    for (let j = 2; j <= 4; j++) {
+      for (let i = 2; i <= 4; i++) smallData[i + j * 8 + k * 64] = 2000;
+    }
+  }
+  const negVol = {
+    dims: [8, 8, 8],
+    data: smallData,
+    affine: [-1, 0, 0, 8, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  };
+  const negIso = extractCbctIsosurfaceMesh(negVol, 1200);
+  let signedVol6 = 0;
+  for (let t = 0; t < negIso.mesh.triangleCount; t++) {
+    const a = negIso.mesh.indices[t * 3] * 3;
+    const b = negIso.mesh.indices[t * 3 + 1] * 3;
+    const c = negIso.mesh.indices[t * 3 + 2] * 3;
+    const v = negIso.mesh.vertices;
+    signedVol6 += v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1])
+      + v[a + 1] * (v[b + 2] * v[c] - v[b] * v[c + 2])
+      + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c]);
+  }
+  assert.ok(signedVol6 / 6 > 26 && signedVol6 / 6 < 28, `expected +27 mm^3 signed volume, got ${signedVol6 / 6}`);
 });

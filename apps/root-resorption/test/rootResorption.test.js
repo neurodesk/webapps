@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateRootResorptionPhantom, sha256Hex } from '@neurodesk/dental-core';
+import {
+  calibrationFromDicomMeta,
+  generateRootResorptionPhantom,
+  isCalibrated,
+  sha256Hex,
+} from '@neurodesk/dental-core';
 import { isVerifiedRootResorptionPair, validateT1MmPerPx, VERIFIED_PHANTOM } from '../src/config.js';
 import {
   buildRootResorptionCsv,
   buildRootResorptionReportJson,
+  classifyMalmgrenGrade,
   computeRootResorption,
 } from '../src/core/rootResorption.js';
 
-test('Root Resorption exactly cancels +12% T2 magnification (Linge & Linge 1983) and grades Malmgren 3 & 2', async () => {
+test('Root Resorption cancels +12% T2 magnification (Linge & Linge 1983) and applies strict published Malmgren thresholds', async () => {
   const phantom = generateRootResorptionPhantom();
   const sha1 = await sha256Hex(phantom.t1PngBytes);
   const sha2 = await sha256Hex(phantom.t2PngBytes);
@@ -45,9 +51,22 @@ test('Root Resorption exactly cancels +12% T2 magnification (Linge & Linge 1983)
   assert.ok(Math.abs(t11.shorteningPct - 16.67) < 0.05);
   assert.equal(t11.malmgren.grade, 3);
 
+  // Tooth 21 (-1.20 mm): < 2 mm linear band without invented Grade 0/1 cut-offs
   assert.ok(Math.abs(t21.shorteningMm - 1.2) < 0.02, `tooth 21 shortening ${t21.shorteningMm} mm`);
   assert.ok(Math.abs(t21.shorteningPct - 8.0) < 0.05);
-  assert.equal(t21.malmgren.grade, 2);
+  assert.equal(t21.malmgren.grade, null);
+  assert.equal(t21.malmgren.gradeBand, '0-2');
+
+  // 0.20 mm shortening must NOT be invented as "Grade 1 irregular contour"
+  const subMm = classifyMalmgrenGrade(0.2, 1.33);
+  assert.equal(subMm.grade, null);
+  assert.equal(subMm.gradeBand, '0-2');
+  assert.equal(subMm.requiresContourReview, true);
+
+  // Verify shared DICOM calibration tagged union extracts mmPerPixel accurately
+  const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.2] });
+  assert.equal(isCalibrated(dicomCal), true);
+  assert.equal(dicomCal.mmPerPixel, 0.2);
 
   const json = JSON.parse(buildRootResorptionReportJson(res));
   assert.equal(json.summary.worstMalmgrenGrade, 3);
@@ -55,7 +74,7 @@ test('Root Resorption exactly cancels +12% T2 magnification (Linge & Linge 1983)
   assert.match(csv, /^11,1\.12,/m);
 });
 
-test('Uncalibrated mode withholds mm and Malmgren 0-3 while preserving exact scale-invariant % and Grade 4', () => {
+test('Uncalibrated mode withholds mm and Grade 3 while preserving exact % and Grade 4; warns on apparent lengthening', () => {
   const phantom = generateRootResorptionPhantom();
   const uncal = computeRootResorption(phantom.t1Landmarks, phantom.t2Landmarks, { t1MmPerPx: null });
   assert.equal(uncal.calibrated, false);
@@ -73,7 +92,17 @@ test('Uncalibrated mode withholds mm and Malmgren 0-3 while preserving exact sca
   assert.equal(extreme.teeth[0].shorteningPct, 40);
   assert.equal(extreme.teeth[0].malmgren.grade, 4);
 
-  // Unplaced landmarks produce 0 measured teeth (never fabricated)
+  // Apparent lengthening (-6.67%) emits warning and no invented grade
+  const lengthen = computeRootResorption(
+    { '11': { incisal: { x: 0, y: 100 }, cej: { x: 0, y: 0 }, apex: { x: 0, y: -150 } } },
+    { '11': { incisal: { x: 0, y: 100 }, cej: { x: 0, y: 0 }, apex: { x: 0, y: -160 } } },
+    { t1MmPerPx: 0.1 },
+  );
+  assert.ok(lengthen.teeth[0].shorteningPct < -6);
+  assert.equal(lengthen.teeth[0].malmgren.grade, null);
+  assert.ok(lengthen.warnings.some((w) => /lengthening/i.test(w)));
+
+  // Unplaced landmarks produce 0 measured teeth
   const empty = computeRootResorption({}, {}, { t1MmPerPx: null });
   assert.equal(empty.measuredCount, 0);
   assert.equal(empty.summary.maxShorteningPct, null);

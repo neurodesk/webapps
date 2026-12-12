@@ -1,7 +1,9 @@
+import packageJson from '../package.json' with { type: 'json' };
+
 export const APP = {
   id: 'smile-design',
   title: 'Smile Design',
-  version: '0.0.20261212',
+  version: packageJson.version,
 };
 
 export const LIMITS = {
@@ -26,6 +28,9 @@ export const SMILE_LANDMARK_DEFS = [
   { id: 'tooth21Distal', label: 'Tooth 21 visible distal' },
   { id: 'tooth22Distal', label: 'Tooth 22 visible distal' },
   { id: 'tooth23Distal', label: 'Tooth 23 visible distal' },
+  { id: 'tooth13Incisal', label: 'Tooth 13 cusp tip (optional Sarver arc)' },
+  { id: 'tooth23Incisal', label: 'Tooth 23 cusp tip (optional Sarver arc)' },
+  { id: 'lowerLipMid', label: 'Lower lip superior border midline (optional Sarver arc)' },
 ];
 
 export const VERIFIED_PHANTOM = {

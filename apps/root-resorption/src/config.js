@@ -1,7 +1,9 @@
+import packageJson from '../package.json' with { type: 'json' };
+
 export const APP = {
   id: 'root-resorption',
   title: 'Root Resorption',
-  version: '0.0.20261212',
+  version: packageJson.version,
 };
 
 export const LIMITS = {

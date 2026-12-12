@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "app": "periapical-cbct",
   "title": "Periapical CBCT",
-  "description": "3D endodontic periapical radiolucent lesion volumetry, maximum 3D diameter, Estrela et al. (2008) CBCTPAI scoring (0–5 with cortical E/D screening), and serial T1→T2 healing assessment.",
+  "description": "3D endodontic periapical radiolucent lesion volumetry, exact 3D Feret diameter, Estrela et al. (2008) CBCTPAI diameter scoring (0–5), and serial T1→T2 healing assessment.",
   "defaultOperation": "analyze",
   "operations": {
     "analyze": {
@@ -56,7 +56,11 @@
         },
         "seedRasMm": {
           "type": "string",
-          "description": "Optional JSON array [x, y, z] specifying the baseline lesion seed in RAS mm."
+          "description": "Optional JSON array [x, y, z] specifying the baseline (T1) lesion seed in RAS mm."
+        },
+        "t2SeedRasMm": {
+          "type": "string",
+          "description": "Optional JSON array [x, y, z] specifying the independently confirmed follow-up (T2) lesion seed in RAS mm."
         }
       },
       "artifacts": {

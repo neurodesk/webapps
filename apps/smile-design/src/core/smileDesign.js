@@ -25,8 +25,33 @@ function norm(v) {
 }
 
 /**
+ * Orient perpendicular unit vector v to point anatomically inferior (toward mouth/chin),
+ * preventing upside-down vertical inversion on horizontally mirrored selfies.
+ */
+function orientInferiorAxis(u, lm) {
+  let v = { x: -u.y, y: u.x };
+  let refVec = null;
+  if (isPt(lm.facialMidTop) && isPt(lm.facialMidBot)) {
+    refVec = sub(lm.facialMidBot, lm.facialMidTop);
+  } else if (isPt(lm.tooth11Zenith) && isPt(lm.tooth11Incisal)) {
+    refVec = sub(lm.tooth11Incisal, lm.tooth11Zenith);
+  } else if (isPt(lm.pupilRight) && isPt(lm.pupilLeft) && isPt(lm.commissureRight) && isPt(lm.commissureLeft)) {
+    const pMid = { x: 0.5 * (lm.pupilRight.x + lm.pupilLeft.x), y: 0.5 * (lm.pupilRight.y + lm.pupilLeft.y) };
+    const cMid = { x: 0.5 * (lm.commissureRight.x + lm.commissureLeft.x), y: 0.5 * (lm.commissureRight.y + lm.commissureLeft.y) };
+    refVec = sub(cMid, pMid);
+  }
+  if (refVec) {
+    if (dot(v, refVec) < 0) v = { x: -v.x, y: -v.y };
+  } else if (v.y < 0) {
+    v = { x: -v.x, y: -v.y };
+  }
+  return v;
+}
+
+/**
  * Compute rotation-invariant & scale-invariant frontal dental esthetic measurements
- * (Ward 2001 RED proportion, central W/H, buccal corridor, cant, midline deviation, Sarver 2001 smile arc).
+ * (Ward 2001 RED proportion, central W/H, anterior buccal corridor, cant, midline deviation,
+ * and optional Sarver 2001 smile arc consonance when canine cusps + lower-lip border are placed).
  * Millimeter offsets are strictly withheld (null) unless mmPerPx is explicitly calibrated.
  */
 export function computeSmileDesign(landmarks = {}, options = {}) {
@@ -40,7 +65,6 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     warnings.push('No mm/px calibration supplied: millimeter offsets are withheld; rotation- and scale-invariant ratios & angles are reported.');
   }
 
-  // Construct anatomical horizontal unit vector u (pupilRight -> pupilLeft) and inferior vertical v = (-u.y, u.x)
   let u = null;
   let v = null;
   let referencePlane = null;
@@ -48,14 +72,14 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     const n = norm(sub(lm.pupilLeft, lm.pupilRight));
     if (n) {
       u = { x: n.x, y: n.y };
-      v = { x: -n.y, y: n.x };
+      v = orientInferiorAxis(u, lm);
       referencePlane = 'Interpupillary line';
     }
   } else if (isPt(lm.commissureRight) && isPt(lm.commissureLeft)) {
     const n = norm(sub(lm.commissureLeft, lm.commissureRight));
     if (n) {
       u = { x: n.x, y: n.y };
-      v = { x: -n.y, y: n.x };
+      v = orientInferiorAxis(u, lm);
       referencePlane = 'Intercommissural line (fallback)';
       warnings.push('Interpupillary landmarks not placed; using intercommissural line as horizontal reference (cant set to null).');
     }
@@ -79,15 +103,20 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
         visibleWidthsPx: null,
       },
       gingival: { zenithAsymmetryPx: null, zenithAsymmetryMm: null },
-      buccalCorridor: { smileWidthPx: null, teethSpanPx: null, ratioPct: null },
-      smileArc: { incisalDropRatioPct: null, classification: null },
+      buccalCorridor: { smileWidthPx: null, teethSpanPx: null, ratioPct: null, definition: 'Maxillary 13–23 visible span vs intercommissural width' },
+      incisalDisplayProxy: { dropRatioPct: null, note: 'Vertical incisal edge offset relative to intercommissural line (display proxy only).' },
+      smileArc: {
+        incisalCurvatureRatioPct: null,
+        lowerLipCurvatureRatioPct: null,
+        sarverClassification: null,
+      },
       warnings: placedCount === 0
         ? ['Not measured — place interpupillary and tooth landmarks on the photograph.']
         : [...warnings, 'Place both pupils (or commissures) to define the horizontal reference plane.'],
     };
   }
 
-  // 1. Intercommissural cant angle relative to interpupillary line (strictly rotation-invariant)
+  // 1. Intercommissural cant angle relative to interpupillary line (+ = patient left inferior, - = patient left superior)
   let commissureCantDeg = null;
   let smileWidthPx = null;
   if (isPt(lm.commissureRight) && isPt(lm.commissureLeft)) {
@@ -130,7 +159,7 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     ? round(0.5 * (redCanRight + redCanLeft), 2)
     : (redCanRight !== null ? round(redCanRight, 2) : redCanLeft !== null ? round(redCanLeft, 2) : null);
 
-  // 3. Facial midline vs dental midline signed deviation (strictly rotation-invariant)
+  // 3. Facial midline vs dental midline signed deviation (+ = toward patient left along +u)
   let shiftPx = null;
   let shiftPctCentralWidth = null;
   let shiftMm = null;
@@ -138,7 +167,6 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
   if (isPt(lm.facialMidTop) && isPt(lm.facialMidBot) && isPt(lm.dentalMidline)) {
     const fDir = norm(sub(lm.facialMidBot, lm.facialMidTop));
     if (fDir) {
-      // Unit normal to facial midline aligned with +u (patient left / image right)
       let fNorm = { x: fDir.y, y: -fDir.x };
       if (dot(fNorm, u) < 0) fNorm = { x: -fNorm.x, y: -fNorm.y };
       const signed = dot(sub(lm.dentalMidline, lm.facialMidTop), fNorm);
@@ -154,7 +182,7 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     }
   }
 
-  // 4. Gingival zenith vertical asymmetry (11 vs 21 perpendicular to interpupillary line)
+  // 4. Gingival zenith vertical asymmetry (11 vs 21 along anatomical inferior axis v)
   let zenithAsymmetryPx = null;
   let zenithAsymmetryMm = null;
   if (isPt(lm.tooth11Zenith) && isPt(lm.tooth21Zenith)) {
@@ -163,7 +191,7 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     if (calibrated) zenithAsymmetryMm = round(dz * mmPerPx, 2);
   }
 
-  // 5. Buccal corridor ratio (% of intercommissural smile width not occupied by maxillary anterior teeth 13–23)
+  // 5. Anterior buccal corridor ratio (visible 13–23 span vs intercommissural smile width)
   let teethSpanPx = null;
   let buccalCorridorPct = null;
   if (isPt(lm.tooth13Distal) && isPt(lm.tooth23Distal)) {
@@ -174,9 +202,8 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
     }
   }
 
-  // 6. Sarver (2001) Smile Arc consonance (central incisal edges inferior relative to commissures)
-  let incisalDropRatioPct = null;
-  let smileArcClass = null;
+  // 6a. Vertical incisal display proxy (central incisal edges relative to commissural line — NOT Sarver curvature)
+  let dropRatioPct = null;
   if (
     isPt(lm.commissureRight) && isPt(lm.commissureLeft)
     && isPt(lm.tooth11Incisal) && isPt(lm.tooth21Incisal)
@@ -190,11 +217,47 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
       x: 0.5 * (lm.tooth11Incisal.x + lm.tooth21Incisal.x),
       y: 0.5 * (lm.tooth11Incisal.y + lm.tooth21Incisal.y),
     };
-    const dropV = dot(sub(incMid, commMid), v);
-    incisalDropRatioPct = round((dropV / smileWidthPx) * 100, 2);
-    if (incisalDropRatioPct >= 2.0) smileArcClass = 'Consonant (convex incisal arc)';
-    else if (incisalDropRatioPct >= -1.0) smileArcClass = 'Flat smile arc';
-    else smileArcClass = 'Reverse smile arc';
+    dropRatioPct = round((dot(sub(incMid, commMid), v) / smileWidthPx) * 100, 2);
+  }
+
+  // 6b. True Sarver (2001) smile arc consonance: requires canine cusp tips (13/23) + central incisal edges + lower lip border
+  let incisalCurvatureRatioPct = null;
+  let lowerLipCurvatureRatioPct = null;
+  let sarverClassification = null;
+  if (
+    isPt(lm.tooth13Incisal) && isPt(lm.tooth23Incisal)
+    && isPt(lm.tooth11Incisal) && isPt(lm.tooth21Incisal)
+    && isPt(lm.commissureRight) && isPt(lm.commissureLeft)
+    && isPt(lm.lowerLipMid)
+  ) {
+    const canineSpan = projDistU(lm.tooth13Incisal, lm.tooth23Incisal);
+    const canineMid = {
+      x: 0.5 * (lm.tooth13Incisal.x + lm.tooth23Incisal.x),
+      y: 0.5 * (lm.tooth13Incisal.y + lm.tooth23Incisal.y),
+    };
+    const incMid = {
+      x: 0.5 * (lm.tooth11Incisal.x + lm.tooth21Incisal.x),
+      y: 0.5 * (lm.tooth11Incisal.y + lm.tooth21Incisal.y),
+    };
+    const commMid = {
+      x: 0.5 * (lm.commissureRight.x + lm.commissureLeft.x),
+      y: 0.5 * (lm.commissureRight.y + lm.commissureLeft.y),
+    };
+    if (canineSpan && canineSpan > 1 && smileWidthPx && smileWidthPx > 1) {
+      const incSagitta = dot(sub(incMid, canineMid), v) / canineSpan;
+      const lipSagitta = dot(sub(lm.lowerLipMid, commMid), v) / smileWidthPx;
+      incisalCurvatureRatioPct = round(incSagitta * 100, 2);
+      lowerLipCurvatureRatioPct = round(lipSagitta * 100, 2);
+      if (incisalCurvatureRatioPct < -1.0) {
+        sarverClassification = 'Reverse smile arc (incisal arc concave relative to canines)';
+      } else if (incisalCurvatureRatioPct < 1.5) {
+        sarverClassification = 'Flat smile arc';
+      } else if (lowerLipCurvatureRatioPct > 1.0 && Math.abs(incisalCurvatureRatioPct - lowerLipCurvatureRatioPct) <= 6.0) {
+        sarverClassification = 'Consonant smile arc (parallel to lower lip curvature)';
+      } else {
+        sarverClassification = 'Convex incisal arc (non-parallel to lower lip curvature)';
+      }
+    }
   }
 
   return {
@@ -225,10 +288,16 @@ export function computeSmileDesign(landmarks = {}, options = {}) {
       smileWidthPx: smileWidthPx !== null ? round(smileWidthPx, 2) : null,
       teethSpanPx: teethSpanPx !== null ? round(teethSpanPx, 2) : null,
       ratioPct: buccalCorridorPct,
+      definition: 'Maxillary 13–23 visible span vs intercommissural width',
+    },
+    incisalDisplayProxy: {
+      dropRatioPct,
+      note: 'Vertical incisal edge offset relative to intercommissural line (display proxy only; not a Sarver curvature grade).',
     },
     smileArc: {
-      incisalDropRatioPct,
-      classification: smileArcClass,
+      incisalCurvatureRatioPct,
+      lowerLipCurvatureRatioPct,
+      sarverClassification,
     },
     warnings,
   };
@@ -250,6 +319,7 @@ export function buildSmileDesignReportJson(result, provenance = {}) {
       proportions: result.proportions,
       gingival: result.gingival,
       buccalCorridor: result.buccalCorridor,
+      incisalDisplayProxy: result.incisalDisplayProxy,
       smileArc: result.smileArc,
       warnings: result.warnings,
     },
@@ -268,8 +338,9 @@ export function buildSmileDesignCsv(result) {
     ['midline_shift_pct_central', result.midline.shiftPctCentralWidth ?? '', '%', '< 25%'],
     ['midline_shift_mm', result.midline.shiftMm ?? '', 'mm', '0 ± 2.0 mm (calibrated)'],
     ['zenith_asymmetry_mm', result.gingival.zenithAsymmetryMm ?? '', 'mm', '< 1.0 mm (calibrated)'],
-    ['buccal_corridor_pct', result.buccalCorridor.ratioPct ?? '', '%', '10–15%'],
-    ['smile_arc_drop_pct', result.smileArc.incisalDropRatioPct ?? '', '%', 'Consonant (>=2%)'],
+    ['anterior_buccal_corridor_pct', result.buccalCorridor.ratioPct ?? '', '%', '13–23 span vs commissure width'],
+    ['incisal_display_proxy_pct', result.incisalDisplayProxy.dropRatioPct ?? '', '%', 'Vertical display proxy only'],
+    ['sarver_smile_arc', result.smileArc.sarverClassification ? `"${result.smileArc.sarverClassification}"` : '', '', 'Requires 13/23 tips + lower lip'],
   ];
   return `${rows.map((r) => r.join(',')).join('\n')}\n`;
 }

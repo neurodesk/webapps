@@ -27,14 +27,49 @@ function applyRigidPoint(R, t, p) {
   ];
 }
 
+function affineLinearDet(m) {
+  return (
+    m[0] * (m[5] * m[10] - m[6] * m[9])
+    - m[1] * (m[4] * m[10] - m[6] * m[8])
+    + m[2] * (m[4] * m[9] - m[5] * m[8])
+  );
+}
+
+function maxTriangleArea3d(points) {
+  let maxDoubleArea = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    for (let j = i + 1; j < points.length; j++) {
+      const b = points[j];
+      const abx = b[0] - a[0];
+      const aby = b[1] - a[1];
+      const abz = b[2] - a[2];
+      for (let k = j + 1; k < points.length; k++) {
+        const c = points[k];
+        const acx = c[0] - a[0];
+        const acy = c[1] - a[1];
+        const acz = c[2] - a[2];
+        const cx = aby * acz - abz * acy;
+        const cy = abz * acx - abx * acz;
+        const cz = abx * acy - aby * acx;
+        const mag = Math.hypot(cx, cy, cz);
+        if (mag > maxDoubleArea) maxDoubleArea = mag;
+      }
+    }
+  }
+  return 0.5 * maxDoubleArea;
+}
+
 /**
  * Extract oriented voxel-boundary isosurface mesh for CBCT voxels >= thresholdHu.
- * Automatically increases voxel stride on large volumes to stay within memory and triangle budgets.
+ * Uses block max-pooling when stride > 1 so thin 1-voxel enamel layers are preserved,
+ * and honors negative-determinant affines so outward winding remains consistent.
  */
 export function extractCbctIsosurfaceMesh(vol, thresholdHu, { maxQuads = MAX_CBCT_ISO_QUADS } = {}) {
   const [nx, ny, nz] = vol.dims;
   const data = vol.data;
   const xy = nx * ny;
+  const flipWinding = affineLinearDet(vol.affine) < 0;
 
   let stride = 1;
   while (Math.ceil(nx / stride) * Math.ceil(ny / stride) * Math.ceil(nz / stride) > 2_000_000) {
@@ -45,14 +80,32 @@ export function extractCbctIsosurfaceMesh(vol, thresholdHu, { maxQuads = MAX_CBC
     const sx = Math.ceil(nx / stride);
     const sy = Math.ceil(ny / stride);
     const sz = Math.ceil(nz / stride);
-    const half = 0.5 * stride;
+    const sxy = sx * sy;
+
+    // Build binary occupancy grid via block max-pooling when stride > 1 (never skips thin odd-index sheets)
+    let occ = null;
+    if (stride > 1) {
+      occ = new Uint8Array(sx * sy * sz);
+      for (let k = 0; k < nz; k++) {
+        const kk = Math.floor(k / stride);
+        const kOff = kk * sxy;
+        for (let j = 0; j < ny; j++) {
+          const jj = Math.floor(j / stride);
+          const rowDst = kOff + jj * sx;
+          const rowSrc = k * xy + j * nx;
+          for (let i = 0; i < nx; i++) {
+            if (data[rowSrc + i] >= thresholdHu) {
+              occ[rowDst + Math.floor(i / stride)] = 1;
+            }
+          }
+        }
+      }
+    }
 
     const isIn = (ii, jj, kk) => {
       if (ii < 0 || ii >= sx || jj < 0 || jj >= sy || kk < 0 || kk >= sz) return false;
-      const i = Math.min(nx - 1, ii * stride);
-      const j = Math.min(ny - 1, jj * stride);
-      const k = Math.min(nz - 1, kk * stride);
-      return data[i + j * nx + k * xy] >= thresholdHu;
+      if (occ) return occ[ii + jj * sx + kk * sxy] === 1;
+      return data[ii + jj * nx + kk * xy] >= thresholdHu;
     };
 
     const verts = [];
@@ -68,35 +121,42 @@ export function extractCbctIsosurfaceMesh(vol, thresholdHu, { maxQuads = MAX_CBC
       }
       const base = verts.length / 3;
       verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      if (flipWinding) {
+        indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      } else {
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
     };
 
     const w = (fi, fj, fk) => voxelToWorld(vol.affine, fi, fj, fk);
 
     for (let kk = 0; kk < sz && !exceeded; kk++) {
-      const k = kk * stride;
+      const k0 = kk * stride - 0.5;
+      const k1 = Math.min(nz, (kk + 1) * stride) - 0.5;
       for (let jj = 0; jj < sy && !exceeded; jj++) {
-        const j = jj * stride;
+        const j0 = jj * stride - 0.5;
+        const j1 = Math.min(ny, (jj + 1) * stride) - 0.5;
         for (let ii = 0; ii < sx && !exceeded; ii++) {
           if (!isIn(ii, jj, kk)) continue;
-          const i = ii * stride;
+          const i0 = ii * stride - 0.5;
+          const i1 = Math.min(nx, (ii + 1) * stride) - 0.5;
           if (!isIn(ii + 1, jj, kk)) {
-            addQuad(w(i + half, j - half, k - half), w(i + half, j + half, k - half), w(i + half, j + half, k + half), w(i + half, j - half, k + half));
+            addQuad(w(i1, j0, k0), w(i1, j1, k0), w(i1, j1, k1), w(i1, j0, k1));
           }
           if (!isIn(ii - 1, jj, kk)) {
-            addQuad(w(i - half, j - half, k - half), w(i - half, j - half, k + half), w(i - half, j + half, k + half), w(i - half, j + half, k - half));
+            addQuad(w(i0, j0, k0), w(i0, j0, k1), w(i0, j1, k1), w(i0, j1, k0));
           }
           if (!isIn(ii, jj + 1, kk)) {
-            addQuad(w(i - half, j + half, k - half), w(i - half, j + half, k + half), w(i + half, j + half, k + half), w(i + half, j + half, k - half));
+            addQuad(w(i0, j1, k0), w(i0, j1, k1), w(i1, j1, k1), w(i1, j1, k0));
           }
           if (!isIn(ii, jj - 1, kk)) {
-            addQuad(w(i - half, j - half, k - half), w(i + half, j - half, k - half), w(i + half, j - half, k + half), w(i - half, j - half, k + half));
+            addQuad(w(i0, j0, k0), w(i1, j0, k0), w(i1, j0, k1), w(i0, j0, k1));
           }
           if (!isIn(ii, jj, kk + 1)) {
-            addQuad(w(i - half, j - half, k + half), w(i + half, j - half, k + half), w(i + half, j + half, k + half), w(i - half, j + half, k + half));
+            addQuad(w(i0, j0, k1), w(i1, j0, k1), w(i1, j1, k1), w(i0, j1, k1));
           }
           if (!isIn(ii, jj, kk - 1)) {
-            addQuad(w(i - half, j - half, k - half), w(i - half, j + half, k - half), w(i + half, j + half, k - half), w(i + half, j - half, k - half));
+            addQuad(w(i0, j0, k0), w(i0, j1, k0), w(i1, j1, k0), w(i1, j0, k0));
           }
         }
       }
@@ -173,22 +233,27 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
   const warnings = [];
 
+  const paired = collectPairedFiducials(options.cbctFiducials, options.iosFiducials);
+  const effectiveMode = opts.mode;
+
+  if (effectiveMode === 'fiducial-only' || effectiveMode === 'fiducial-plus-icp') {
+    if (paired.length < 3) {
+      throw new Error(
+        `Registration mode "${effectiveMode}" requires at least 3 paired fiducials (currently ${paired.length}). Place 3+ non-collinear tooth cusps on both scans or select "icp-only".`,
+      );
+    }
+    const cbctArea = maxTriangleArea3d(paired.map((p) => p.cbct));
+    const iosArea = maxTriangleArea3d(paired.map((p) => p.ios));
+    if (cbctArea < 1.0 || iosArea < 1.0) {
+      throw new Error(
+        'Paired fiducials are collinear or coincident (triangle area < 1 mm²); place at least 3 well-separated non-collinear tooth cusps spanning the arch.',
+      );
+    }
+  }
+
   if (onProgress) onProgress(10, 'Extracting CBCT enamel/bone isosurface...');
   const { mesh: cbctIsoMesh, stride } = extractCbctIsosurfaceMesh(cbctVol, opts.thresholdHu);
   const cbctBvh = buildMeshBvh(cbctIsoMesh);
-
-  const paired = collectPairedFiducials(options.cbctFiducials, options.iosFiducials);
-  let effectiveMode = opts.mode;
-
-  if (effectiveMode === 'fiducial-only' && paired.length < 3) {
-    throw new Error(`Fiducial-only registration requires at least 3 paired fiducials (currently ${paired.length}).`);
-  }
-  if (effectiveMode === 'fiducial-plus-icp' && paired.length < 3) {
-    effectiveMode = 'icp-only';
-    warnings.push(
-      'Fewer than 3 paired fiducials placed; ran automatic surface-only ICP. Place 3+ cusp fiducials for clinical accuracy.',
-    );
-  }
 
   let R = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   let t = [0, 0, 0];
@@ -203,7 +268,7 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
     );
     R = kabsch.R;
     t = kabsch.t;
-    fiducialRmsMm = round(kabsch.rmsErrorMm, 3);
+    fiducialRmsMm = round(kabsch.rmsMm, 3);
   }
 
   if (effectiveMode === 'fiducial-plus-icp' || effectiveMode === 'icp-only') {
@@ -215,9 +280,10 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
       trimFraction: opts.trimFraction,
       maxIterations: opts.maxIterations,
       targetBvh: cbctBvh,
-      onProgress: (iter, total) => {
+      onProgress: (fraction) => {
         if (onProgress) {
-          onProgress(45 + Math.round((iter / Math.max(1, total)) * 40), `ICP iteration ${iter}/${total}...`);
+          const frac = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+          onProgress(45 + Math.round(frac * 40), `Trimmed ICP ${Math.round(frac * 100)}%...`);
         }
       },
     });
@@ -228,11 +294,16 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
     }
   }
 
+  if (effectiveMode === 'icp-only') {
+    warnings.push(
+      'Surface-only ICP ran without 3+ paired cusp fiducials. Global surface ICP can converge to an offset isosurface shell or alveolar bone even with low surface RMS; verify contour alignment across all MPR planes or use paired fiducials.',
+    );
+  }
+
   if (onProgress) onProgress(90, 'Transforming IOS surface and evaluating QA discrepancy...');
   const alignedIosMesh = transformMeshRigid(iosMesh, R, t);
   const surfaceStats = computeSurfaceDiscrepancy(alignedIosMesh, cbctBvh);
 
-  // Re-evaluate fiducial registration error after final rigid transform
   let finalFreMm = null;
   if (paired.length > 0) {
     let sum2 = 0;
@@ -301,7 +372,7 @@ export function fuseCbctAndIos(cbctVol, iosMesh, options = {}) {
 }
 
 /**
- * Slice the aligned IOS mesh with an orthogonal CBCT slice plane and return voxel-coordinate segments.
+ * Slice the aligned IOS mesh with an orthogonal CBCT slice plane and return world-space segments.
  */
 export function sliceAlignedIosOnCbctPlane(alignedIosMesh, cbctVol, plane, index) {
   const [nx, ny, nz] = cbctVol.dims;

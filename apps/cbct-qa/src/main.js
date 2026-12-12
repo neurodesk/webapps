@@ -32,7 +32,7 @@ import {
   validateQaOptions,
   VERIFIED_PHANTOM,
 } from './config.js';
-import { buildCbctQaCsv, buildCbctQaReportJson } from './core/cbctQa.js';
+import { buildCbctQaCsv, buildCbctQaReportJson, validateQaProtocol } from './core/cbctQa.js';
 import { renderCbctQaReport } from './display.js';
 import examples from '../examples.json';
 
@@ -87,9 +87,13 @@ const results = createResultList({
 
 let volState = null;
 let activeProtocol = null;
+let isVerifiedProtocol = false;
 let lastRun = null;
 let activeWorker = null;
 let activeWorkerCancel = null;
+let runSeq = 0;
+let lastSliceTransform = null;
+let lastSliceInfo = null;
 
 function status(message, error = false) {
   $('statusText').textContent = message;
@@ -235,6 +239,8 @@ function renderQaCanvas() {
     spacingY: slice.spacingY,
     pad: 24,
   });
+  lastSliceTransform = tr;
+  lastSliceInfo = { idx, slice };
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, tr.ox, tr.oy, tr.drawW, tr.drawH);
 
@@ -242,7 +248,7 @@ function renderQaCanvas() {
   ctx.fillStyle = colors.fg;
   ctx.font = '12px Inter, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`Axial slice ${idx + 1}/${slice.depth} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
+  ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
 
   // Right panel: MTF curve plot
   drawMtfCurvePlot(ctx, lastRun?.result?.mtf || null, leftW + 8, 12, w - leftW - 20, h - 24, colors);
@@ -255,16 +261,24 @@ function updateViewMode() {
   if (viewMode === 'report' && lastRun) renderCbctQaReport($('reportView'), lastRun.result);
 }
 
-$('canvas').addEventListener('click', () => {
-  if (!volState || activeProtocol) return;
-  const idx = Number($('sliceIndex').value) || 0;
-  const zWorld = voxelToWorld(volState.vol.affine, 0, 0, idx)[2];
+$('canvas').addEventListener('click', (e) => {
+  if (!volState || isVerifiedProtocol || !lastSliceTransform || !lastSliceInfo) return;
+  const rect = $('canvas').getBoundingClientRect();
+  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
+  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
+  const [col, row] = lastSliceTransform.toSlice(cx, cy);
+  const { idx, slice } = lastSliceInfo;
+  if (col < 0 || col > slice.width - 1 || row < 0 || row > slice.height - 1) return;
+  const pt = voxelToWorld(volState.vol.affine, col, slice.height - 1 - row, idx);
+  const wx = Number(pt[0].toFixed(2));
+  const wy = Number(pt[1].toFixed(2));
+  const wz = Number(pt[2].toFixed(2));
   activeProtocol = {
-    name: `Single-slice Uniformity ROI (Z = ${zWorld.toFixed(1)} mm)`,
-    uniformityRoi: { z: zWorld, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
+    name: `Single-slice Uniformity ROI (${wx}, ${wy}, ${wz} mm)`,
+    uniformityRoi: { centerXy: [wx, wy], z: wz, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
   };
   updateProtocolReadout();
-  status(`Set uniformity ROI at Z = ${zWorld.toFixed(1)} mm.`);
+  status(`Set uniformity ROI center at (${wx}, ${wy}, ${wz}) mm.`);
 });
 
 async function loadPhantomFiles(files, signal = null) {
@@ -288,6 +302,8 @@ async function loadPhantomFiles(files, signal = null) {
 
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
+  runSeq += 1;
+  activeWorkerCancel?.();
   volState = { vol, meta: { name, sha256, size: bytes.byteLength } };
   $('emptyState').hidden = true;
   lastRun = null;
@@ -295,9 +311,11 @@ async function loadPhantomFiles(files, signal = null) {
 
   if (isVerifiedCbctQaPhantom(volState.meta)) {
     activeProtocol = structuredClone(VERIFIED_PHANTOM.protocol);
+    isVerifiedProtocol = true;
     log.log('Verified synthetic SEDENTEXCT-style CBCT QA phantom detected (SHA-256 match); loaded full QA ROI protocol.');
   } else {
     activeProtocol = null;
+    isVerifiedProtocol = false;
   }
 
   const slider = $('sliceIndex');
@@ -317,13 +335,20 @@ function readOptionsFromUi() {
   });
 }
 
-function runWorkerQa(vol, protocol, options) {
+function runWorkerQa(vol, protocol, options, signal = null) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error('Operation cancelled');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     activeWorker = worker;
     updateRunButton();
 
     const cleanup = () => {
+      signal?.removeEventListener('abort', onCancel);
       if (activeWorker === worker) {
         activeWorker = null;
         activeWorkerCancel = null;
@@ -339,6 +364,7 @@ function runWorkerQa(vol, protocol, options) {
       reject(err);
     };
     activeWorkerCancel = onCancel;
+    signal?.addEventListener('abort', onCancel, { once: true });
     progress.begin('Running CBCT physics QA suite...');
 
     worker.onmessage = (e) => {
@@ -362,12 +388,19 @@ function runWorkerQa(vol, protocol, options) {
   });
 }
 
-async function runQa(overrideOptions = null) {
+async function runQa(overrideOptions = null, signal = null) {
   if (!volState) throw new Error('Load a 3D CBCT QA phantom volume first.');
   const opts = overrideOptions ? validateQaOptions(overrideOptions) : readOptionsFromUi();
+  const snapRunSeq = ++runSeq;
+  const snapVol = { vol: volState.vol, meta: { ...volState.meta } };
+  const snapProtocol = activeProtocol ? structuredClone(activeProtocol) : null;
 
   try {
-    const result = await runWorkerQa(volState.vol, activeProtocol, opts);
+    const result = await runWorkerQa(snapVol.vol, snapProtocol, opts, signal);
+    if (snapRunSeq !== runSeq || signal?.aborted) {
+      progress.reset('QA superseded');
+      return null;
+    }
     lastRun = { result };
 
     renderQaCanvas();
@@ -375,7 +408,7 @@ async function runQa(overrideOptions = null) {
     const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
     const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
-    const jsonText = buildCbctQaReportJson(result, { phantom: volState.meta });
+    const jsonText = buildCbctQaReportJson(result, { phantom: snapVol.meta });
     const csvText = buildCbctQaCsv(result);
 
     const files = {
@@ -480,7 +513,8 @@ registerAppAutomation({
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       await loadPhantomFiles(imageFiles(inputs, inputDetails, { image: 'phantom' }), signal);
       if (parameters.protocolJson) {
-        activeProtocol = JSON.parse(parameters.protocolJson);
+        activeProtocol = validateQaProtocol(JSON.parse(parameters.protocolJson));
+        isVerifiedProtocol = false;
         updateProtocolReadout();
       }
       const opts = validateQaOptions({
@@ -489,7 +523,7 @@ registerAppAutomation({
       });
       $('binWidthMm').value = String(opts.binWidthMm);
       $('beadThresholdHu').value = String(opts.beadThresholdHu);
-      const out = await runQa(opts);
+      const out = await runQa(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };
     },

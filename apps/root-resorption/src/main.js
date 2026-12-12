@@ -19,6 +19,7 @@ import {
   encodeRgbaToPng,
   generateRootResorptionPhantom,
   grayFloatToRgba,
+  isCalibrated,
   readImageFileChecked,
   sha256Hex,
 } from '@neurodesk/dental-core';
@@ -289,8 +290,9 @@ async function loadRadiograph(file, slot) {
     t1State = state;
     $('emptyState').hidden = true;
     t1Landmarks = {};
-    if (img.calibration?.calibrated && Number.isFinite(img.calibration.mmPerPx)) {
-      $('t1MmPerPx').value = String(Number(img.calibration.mmPerPx.toFixed(4)));
+    if (isCalibrated(img.calibration) && Number.isFinite(img.calibration.mmPerPixel)) {
+      $('t1MmPerPx').value = String(Number(img.calibration.mmPerPixel.toFixed(4)));
+      log.log(`Extracted T1 calibration (${img.calibration.kind}: ${img.calibration.mmPerPixel.toFixed(4)} mm/px).`);
     } else {
       $('t1MmPerPx').value = '';
     }

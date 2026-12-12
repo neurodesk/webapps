@@ -103,6 +103,7 @@ let lastRun = null;
 let activeWorker = null;
 let activeWorkerCancel = null;
 let loadSeq = 0;
+let runSeq = 0;
 let lastSliceTransform = null;
 let lastSliceInfo = null;
 
@@ -269,8 +270,9 @@ function renderMprCanvas() {
   ctx.fillStyle = fg;
   ctx.font = '12px Inter, sans-serif';
   ctx.textAlign = 'left';
+  const depth = cbctState.vol.dims[plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0];
   const contourLabel = lastRun ? ' · Fused IOS contour overlay active' : '';
-  ctx.fillText(`${plane.toUpperCase()} slice ${idx + 1}/${slice.depth}${contourLabel}`, 12, 18);
+  ctx.fillText(`${plane.toUpperCase()} slice ${idx + 1}/${depth}${contourLabel}`, 12, 18);
 }
 
 function updateViewMode() {
@@ -340,7 +342,8 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
   if (seq !== loadSeq) return;
-
+  runSeq += 1;
+  activeWorkerCancel?.();
   cbctState = { vol, meta: { name, sha256, size: bytes.byteLength } };
   $('emptyState').hidden = true;
   cbctFiducials = {};
@@ -360,6 +363,8 @@ async function loadIosFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = await sha256Hex(bytes);
   const mesh = decodeMeshBytes(bytes, file.name);
+  runSeq += 1;
+  activeWorkerCancel?.();
   iosState = { mesh, meta: { name: file.name, sha256, size: bytes.byteLength } };
   iosFiducials = {};
   lastRun = null;
@@ -380,13 +385,20 @@ function readOptionsFromUi() {
   });
 }
 
-function runWorkerFusion(cbctVol, iosMesh, options) {
+function runWorkerFusion(cbctVol, iosMesh, options, signal = null) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error('Operation cancelled');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     activeWorker = worker;
     updateRunButton();
 
     const cleanup = () => {
+      signal?.removeEventListener('abort', onCancel);
       if (activeWorker === worker) {
         activeWorker = null;
         activeWorkerCancel = null;
@@ -402,6 +414,7 @@ function runWorkerFusion(cbctVol, iosMesh, options) {
       reject(err);
     };
     activeWorkerCancel = onCancel;
+    signal?.addEventListener('abort', onCancel, { once: true });
     progress.begin('Fusing CBCT and IOS...');
 
     worker.onmessage = (e) => {
@@ -424,19 +437,48 @@ function runWorkerFusion(cbctVol, iosMesh, options) {
     worker.postMessage({
       cbctVol,
       iosMesh,
-      options: { ...options, cbctFiducials, iosFiducials },
+      options,
     });
   });
 }
 
-async function runFusion(overrideOptions = null) {
+function parseFiducialsParam(raw, label) {
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object mapping fiducial IDs to [x, y, z] arrays.`);
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) {
+      throw new Error(`${label}["${k}"] must be a finite [x, y, z] mm coordinate array.`);
+    }
+    out[k] = [v[0], v[1], v[2]];
+  }
+  return out;
+}
+
+async function runFusion(overrideOptions = null, signal = null) {
   if (!cbctState || !iosState) {
     throw new Error('Load both a CBCT volume and an IOS surface mesh first.');
   }
   const opts = overrideOptions ? validateFusionOptions(overrideOptions) : readOptionsFromUi();
+  const snapRunSeq = ++runSeq;
+  const snapCbct = { vol: cbctState.vol, meta: { ...cbctState.meta } };
+  const snapIos = { mesh: iosState.mesh, meta: { ...iosState.meta } };
+  const snapCbctFids = structuredClone(cbctFiducials);
+  const snapIosFids = structuredClone(iosFiducials);
 
   try {
-    const result = await runWorkerFusion(cbctState.vol, iosState.mesh, opts);
+    const result = await runWorkerFusion(
+      snapCbct.vol,
+      snapIos.mesh,
+      { ...opts, cbctFiducials: snapCbctFids, iosFiducials: snapIosFids },
+      signal,
+    );
+    if (snapRunSeq !== runSeq || signal?.aborted) {
+      progress.reset('Fusion superseded');
+      return null;
+    }
     lastRun = { result };
 
     // Center the axial QA slice on the aligned IOS mesh centroid so the contour overlay is immediately visible
@@ -447,10 +489,10 @@ async function runFusion(overrideOptions = null) {
         (bbox.min[1] + bbox.max[1]) * 0.5,
         (bbox.min[2] + bbox.max[2]) * 0.5,
       ];
-      const voxCenter = worldToVoxel(cbctState.vol.invAffine, centerWorld[0], centerWorld[1], centerWorld[2]);
+      const voxCenter = worldToVoxel(snapCbct.vol.invAffine, centerWorld[0], centerWorld[1], centerWorld[2]);
       const plane = $('slicePlane').value;
       const axisIdx = plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0;
-      const clamped = Math.max(0, Math.min(cbctState.vol.dims[axisIdx] - 1, Math.round(voxCenter[axisIdx])));
+      const clamped = Math.max(0, Math.min(snapCbct.vol.dims[axisIdx] - 1, Math.round(voxCenter[axisIdx])));
       $('sliceIndex').value = String(clamped);
     }
 
@@ -462,8 +504,8 @@ async function runFusion(overrideOptions = null) {
 
     const alignedStlBytes = encodeMeshToBinaryStl(result.alignedIosMesh, 'NeuroDesk CBCT-IOS Fused Surface (RAS mm)');
     const jsonText = buildFusionReportJson(result, {
-      cbct: cbctState.meta,
-      ios: iosState.meta,
+      cbct: snapCbct.meta,
+      ios: snapIos.meta,
     });
     const csvText = buildFusionCsv(result);
 
@@ -597,6 +639,13 @@ registerAppAutomation({
       await loadCbctFiles(imageFiles(inputs, inputDetails, { image: 'cbct' }), { signal });
       const iosFiles = inputs.ios ?? [];
       if (iosFiles.length) await loadIosFile(iosFiles[0]);
+      if (parameters.cbctFiducialsJson) {
+        cbctFiducials = parseFiducialsParam(parameters.cbctFiducialsJson, 'cbctFiducialsJson');
+      }
+      if (parameters.iosFiducialsJson) {
+        iosFiducials = parseFiducialsParam(parameters.iosFiducialsJson, 'iosFiducialsJson');
+      }
+      populateFiducialSelect();
       const opts = validateFusionOptions({
         mode: parameters.mode ?? DEFAULTS.mode,
         thresholdHu: parameters.thresholdHu ?? DEFAULTS.thresholdHu,
@@ -607,7 +656,7 @@ registerAppAutomation({
       $('thresholdHu').value = String(opts.thresholdHu);
       $('trimFraction').value = String(opts.trimFraction);
       $('maxIterations').value = String(opts.maxIterations);
-      const out = await runFusion(opts);
+      const out = await runFusion(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };
     },

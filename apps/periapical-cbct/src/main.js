@@ -31,6 +31,7 @@ import {
   APP,
   DEFAULTS,
   isVerifiedPeriapicalT1,
+  isVerifiedPeriapicalT2,
   validatePeriapicalOptions,
   VERIFIED_PHANTOM,
 } from './config.js';
@@ -91,9 +92,11 @@ const results = createResultList({
 let t1State = null;
 let t2State = null;
 let seedRasMm = null;
+let t2SeedRasMm = null;
 let lastRun = null;
 let activeWorker = null;
 let activeWorkerCancel = null;
+let runSeq = 0;
 let lastSliceTransform = null;
 let lastSliceInfo = null;
 
@@ -104,8 +107,12 @@ function status(message, error = false) {
 }
 
 function updateSeedReadout() {
+  const t1Txt = seedRasMm ? `T1 (${seedRasMm.map((v) => v.toFixed(1)).join(', ')})` : 'T1 unplaced';
+  const t2Txt = t2State
+    ? (t2SeedRasMm ? ` · T2 (${t2SeedRasMm.map((v) => v.toFixed(1)).join(', ')})` : ' · T2 unplaced')
+    : '';
   $('seedReadout').textContent = seedRasMm
-    ? `Apex seed: (${seedRasMm.map((v) => v.toFixed(1)).join(', ')}) mm`
+    ? `Seeds (mm): ${t1Txt}${t2Txt}`
     : 'Click inside the radiolucent lesion on MPR to place seed.';
 }
 
@@ -223,9 +230,10 @@ function renderMprCanvas() {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, transform.ox, transform.oy, transform.drawW, transform.drawH);
 
-  // Draw apex seed marker
-  if (seedRasMm) {
-    const vox = worldToVoxel(st.vol.invAffine, seedRasMm[0], seedRasMm[1], seedRasMm[2]);
+  // Draw active timepoint apex seed marker
+  const activeSeed = viewMode === 't2' && t2State ? t2SeedRasMm : seedRasMm;
+  if (activeSeed) {
+    const vox = worldToVoxel(st.vol.invAffine, activeSeed[0], activeSeed[1], activeSeed[2]);
     let col;
     let row;
     if (plane === 'axial') {
@@ -252,9 +260,10 @@ function renderMprCanvas() {
   ctx.fillStyle = fg;
   ctx.font = '12px Inter, sans-serif';
   ctx.textAlign = 'left';
+  const depth = st.vol.dims[plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0];
   const tp = viewMode === 't2' && t2State ? 'Follow-up T2' : 'Baseline T1';
   const scoreTag = segEntry ? ` · CBCTPAI ${segEntry.cbctpai.label} (${segEntry.volumeMm3} mm³)` : '';
-  ctx.fillText(`${tp} · ${plane.toUpperCase()} slice ${idx + 1}/${slice.depth}${scoreTag}`, 12, 18);
+  ctx.fillText(`${tp} · ${plane.toUpperCase()} slice ${idx + 1}/${depth}${scoreTag}`, 12, 18);
 }
 
 function updateViewMode() {
@@ -283,11 +292,17 @@ $('canvas').addEventListener('click', (e) => {
   else vox = [index, col, slice.height - 1 - row];
 
   const pt = voxelToWorld(st.vol.affine, vox[0], vox[1], vox[2]);
-  seedRasMm = [Number(pt[0].toFixed(2)), Number(pt[1].toFixed(2)), Number(pt[2].toFixed(2))];
+  const coords = [Number(pt[0].toFixed(2)), Number(pt[1].toFixed(2)), Number(pt[2].toFixed(2))];
+  if (viewMode === 't2' && t2State) {
+    t2SeedRasMm = coords;
+    status(`Placed follow-up T2 lesion seed at (${coords.join(', ')}) mm.`);
+  } else {
+    seedRasMm = coords;
+    status(`Placed baseline T1 lesion seed at (${coords.join(', ')}) mm.`);
+  }
   updateSeedReadout();
   updateRunButton();
   renderMprCanvas();
-  status(`Placed lesion seed at (${seedRasMm.join(', ')}) mm.`);
 });
 
 async function decodeCbctFiles(files, signal = null) {
@@ -316,6 +331,8 @@ async function decodeCbctFiles(files, signal = null) {
 async function loadT1Files(files, signal = null) {
   const loaded = await decodeCbctFiles(files, signal);
   if (!loaded) return;
+  runSeq += 1;
+  activeWorkerCancel?.();
   t1State = loaded;
   $('emptyState').hidden = true;
   lastRun = null;
@@ -338,9 +355,18 @@ async function loadT1Files(files, signal = null) {
 async function loadT2Files(files, signal = null) {
   const loaded = await decodeCbctFiles(files, signal);
   if (!loaded) return;
+  runSeq += 1;
+  activeWorkerCancel?.();
   t2State = loaded;
+  if (isVerifiedPeriapicalT2(t2State.meta)) {
+    t2SeedRasMm = [...VERIFIED_PHANTOM.seedRasMm];
+    log.log('Verified synthetic endodontic CBCT T2 phantom detected (SHA-256 match); loaded reference T2 apex seed.');
+  } else {
+    t2SeedRasMm = null;
+  }
   lastRun = null;
   results.render({});
+  updateSeedReadout();
   updateRunButton();
   renderMprCanvas();
   status(`Loaded follow-up T2 "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).`);
@@ -355,13 +381,20 @@ function readOptionsFromUi() {
   });
 }
 
-function runWorkerAnalysis(t1Vol, t2Vol, seed, options) {
+function runWorkerAnalysis(t1Vol, t2Vol, seed, t2Seed, options, signal = null) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error('Operation cancelled');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     activeWorker = worker;
     updateRunButton();
 
     const cleanup = () => {
+      signal?.removeEventListener('abort', onCancel);
       if (activeWorker === worker) {
         activeWorker = null;
         activeWorkerCancel = null;
@@ -377,6 +410,7 @@ function runWorkerAnalysis(t1Vol, t2Vol, seed, options) {
       reject(err);
     };
     activeWorkerCancel = onCancel;
+    signal?.addEventListener('abort', onCancel, { once: true });
     progress.begin('Segmenting 3D periapical lesion...');
 
     worker.onmessage = (e) => {
@@ -396,26 +430,36 @@ function runWorkerAnalysis(t1Vol, t2Vol, seed, options) {
       reject(new Error(err.message || 'Worker error during lesion segmentation'));
     };
 
-    worker.postMessage({ t1Vol, t2Vol, seedRasMm: seed, options });
+    worker.postMessage({ t1Vol, t2Vol, seedRasMm: seed, t2SeedRasMm: t2Seed, options });
   });
 }
 
-async function runAnalysis(overrideOptions = null) {
+async function runAnalysis(overrideOptions = null, signal = null) {
   if (!t1State) throw new Error('Load a baseline T1 CBCT volume first.');
   if (!seedRasMm) throw new Error('Click inside the radiolucent periapical lesion on the MPR slice to place a seed first.');
   const opts = overrideOptions ? validatePeriapicalOptions(overrideOptions) : readOptionsFromUi();
 
+  const snapRunSeq = ++runSeq;
+  const snapT1 = { vol: t1State.vol, meta: { ...t1State.meta } };
+  const snapT2 = t2State ? { vol: t2State.vol, meta: { ...t2State.meta } } : null;
+  const snapSeed1 = [...seedRasMm];
+  const snapSeed2 = t2SeedRasMm ? [...t2SeedRasMm] : null;
+
   try {
-    const result = await runWorkerAnalysis(t1State.vol, t2State?.vol || null, seedRasMm, opts);
+    const result = await runWorkerAnalysis(snapT1.vol, snapT2?.vol || null, snapSeed1, snapSeed2, opts, signal);
+    if (snapRunSeq !== runSeq || signal?.aborted) {
+      progress.reset('Analysis superseded');
+      return null;
+    }
     lastRun = { result };
 
     // Jump slice index to lesion centroid on baseline T1
     const c = result.t1.centroidRasMm;
     if (c && c.every(Number.isFinite)) {
-      const vox = worldToVoxel(t1State.vol.invAffine, c[0], c[1], c[2]);
+      const vox = worldToVoxel(snapT1.vol.invAffine, c[0], c[1], c[2]);
       const plane = $('slicePlane').value;
       const ax = plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0;
-      $('sliceIndex').value = String(Math.max(0, Math.min(t1State.vol.dims[ax] - 1, Math.round(vox[ax]))));
+      $('sliceIndex').value = String(Math.max(0, Math.min(snapT1.vol.dims[ax] - 1, Math.round(vox[ax]))));
     }
 
     viewMode = 't1';
@@ -427,12 +471,12 @@ async function runAnalysis(overrideOptions = null) {
     const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
     const stlBytes = result.t1.voxelCount > 0
-      ? maskToBinaryStl(result.t1.mask, t1State.vol, { headerText: 'NeuroDesk Periapical Lesion T1 (RAS mm)' })
+      ? maskToBinaryStl(result.t1.mask, snapT1.vol, { headerText: 'NeuroDesk Periapical Lesion T1 (RAS mm)' })
       : new Uint8Array(84);
 
     const jsonText = buildPeriapicalReportJson(result, {
-      baselineT1: t1State.meta,
-      followupT2: t2State?.meta || null,
+      baselineT1: snapT1.meta,
+      followupT2: snapT2?.meta || null,
     });
     const csvText = buildPeriapicalCsv(result);
 
@@ -458,7 +502,7 @@ async function runAnalysis(overrideOptions = null) {
     results.render(files);
     $('outputSection').open = true;
     renderPeriapicalReport($('reportView'), result);
-    const summary = result.comparison
+    const summary = result.comparison && !result.comparison.blocked && result.t2
       ? `CBCTPAI ${result.t1.cbctpai.label} → ${result.t2.cbctpai.label} · Healing ${result.comparison.healingReductionPct}%`
       : `CBCTPAI ${result.t1.cbctpai.label} · Vol ${result.t1.volumeMm3} mm³`;
     progress.end(summary);
@@ -558,6 +602,9 @@ registerAppAutomation({
       await loadT1Files(imageFiles(inputs, inputDetails, { image: 'baseline' }), signal);
       if (inputs.followup?.length) {
         await loadT2Files(imageFiles(inputs, inputDetails, { image: 'followup' }), signal);
+      } else {
+        t2State = null;
+        t2SeedRasMm = null;
       }
       if (parameters.seedRasMm) {
         const parsed = JSON.parse(parameters.seedRasMm);
@@ -565,8 +612,15 @@ registerAppAutomation({
           throw new Error('seedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
         }
         seedRasMm = parsed;
-        updateSeedReadout();
       }
+      if (parameters.t2SeedRasMm) {
+        const parsed = JSON.parse(parameters.t2SeedRasMm);
+        if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {
+          throw new Error('t2SeedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
+        }
+        t2SeedRasMm = parsed;
+      }
+      updateSeedReadout();
       const opts = validatePeriapicalOptions({
         lowerHu: parameters.lowerHu ?? DEFAULTS.lowerHu,
         upperHu: parameters.upperHu ?? DEFAULTS.upperHu,
@@ -577,7 +631,7 @@ registerAppAutomation({
       $('upperHu').value = String(opts.upperHu);
       $('maxRadiusMm').value = String(opts.maxRadiusMm);
       $('detachCanal').checked = opts.detachCanal;
-      const out = await runAnalysis(opts);
+      const out = await runAnalysis(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };
     },

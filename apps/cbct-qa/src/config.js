@@ -1,7 +1,9 @@
+import packageJson from '../package.json' with { type: 'json' };
+
 export const APP = {
   id: 'cbct-qa',
   title: 'CBCT QA',
-  version: '0.0.20261212',
+  version: packageJson.version,
 };
 
 export const DEFAULTS = {

@@ -54,6 +54,14 @@
           "maximum": 120,
           "default": 60,
           "description": "Maximum number of trimmed ICP iterations."
+        },
+        "cbctFiducialsJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping fiducial IDs to [x, y, z] CBCT RAS mm coordinates."
+        },
+        "iosFiducialsJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping fiducial IDs to [x, y, z] IOS mesh mm coordinates."
         }
       },
       "artifacts": {

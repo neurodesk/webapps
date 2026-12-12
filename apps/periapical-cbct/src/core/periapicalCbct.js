@@ -13,9 +13,10 @@ function round(v, dp = 2) {
 }
 
 /**
- * Estrela et al. (2008) CBCT Periapical Index (CBCTPAI) classification from maximum 3D lesion diameter (mm).
+ * Estrela et al. (2008) CBCT Periapical Index (CBCTPAI) diameter score (0–5).
+ * Cortical expansion (E) and destruction (D) modifiers are only applied when explicitly assessed.
  */
-export function classifyCbctpai(maxDiameterMm, { expansion = false, destruction = false } = {}) {
+export function classifyCbctpai(maxDiameterMm, { expansion = null, destruction = null } = {}) {
   let score = 0;
   let description = 'Intact periapical bone structures';
   if (maxDiameterMm > 8.0) {
@@ -35,56 +36,67 @@ export function classifyCbctpai(maxDiameterMm, { expansion = false, destruction 
     description = 'Diameter of periapical radiolucency > 0.5–1 mm';
   }
   const modifiers = [];
-  if (expansion) modifiers.push('E');
-  if (destruction) modifiers.push('D');
+  if (expansion === true) modifiers.push('E');
+  if (destruction === true) modifiers.push('D');
   const label = modifiers.length ? `${score}+${modifiers.join('+')}` : String(score);
   return { score, label, description, expansion, destruction };
 }
 
 /**
- * 1-voxel geodesic morphological opening (erode 6-connected -> keep seed-connected core -> dilate back inside mask)
- * to cleanly detach narrow root-canal lumina (< 2 voxels wide) from the periapical cavity.
+ * Tight-bounding-box 1-voxel geodesic morphological opening:
+ * 6-connected erosion -> seed-connected core -> 26-connected dilation restricted strictly to original mask.
+ * Preserves 100% of canal-free 3x3x3 and 4x4x4 cavities while detaching 1–2 voxel wide root canals,
+ * and allocates scratch memory only for the tight lesion bounding box (never the full volume).
  */
-function geodesicOpenMask(mask, dims, seedVox) {
+function geodesicOpenMaskInBbox(mask, dims, bbox, seedVox) {
   const [nx, ny, nz] = dims;
   const xy = nx * ny;
-  const total = nx * ny * nz;
-  const eroded = new Uint8Array(total);
+  const { x0, x1, y0, y1, z0, z1 } = bbox;
+  const bx = x1 - x0 + 1;
+  const by = y1 - y0 + 1;
+  const bz = z1 - z0 + 1;
+  const bxy = bx * by;
+  const bTotal = bx * by * bz;
 
-  for (let k = 1; k < nz - 1; k++) {
-    for (let j = 1; j < ny - 1; j++) {
-      const row = k * xy + j * nx;
-      for (let i = 1; i < nx - 1; i++) {
-        const idx = row + i;
+  const eroded = new Uint8Array(bTotal);
+  const inOrig = (i, j, k) => (
+    i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz
+    && mask[i + j * nx + k * xy] === 1
+  );
+
+  for (let lk = 0; lk < bz; lk++) {
+    const k = z0 + lk;
+    for (let lj = 0; lj < by; lj++) {
+      const j = y0 + lj;
+      const lRow = lk * bxy + lj * bx;
+      for (let li = 0; li < bx; li++) {
+        const i = x0 + li;
+        if (!inOrig(i, j, k)) continue;
         if (
-          mask[idx]
-          && mask[idx - 1]
-          && mask[idx + 1]
-          && mask[idx - nx]
-          && mask[idx + nx]
-          && mask[idx - xy]
-          && mask[idx + xy]
+          inOrig(i - 1, j, k) && inOrig(i + 1, j, k)
+          && inOrig(i, j - 1, k) && inOrig(i, j + 1, k)
+          && inOrig(i, j, k - 1) && inOrig(i, j, k + 1)
         ) {
-          eroded[idx] = 1;
+          eroded[lRow + li] = 1;
         }
       }
     }
   }
 
   // Locate nearest eroded core voxel within 2 voxels of seed
-  const si = Math.max(1, Math.min(nx - 2, Math.round(seedVox[0])));
-  const sj = Math.max(1, Math.min(ny - 2, Math.round(seedVox[1])));
-  const sk = Math.max(1, Math.min(nz - 2, Math.round(seedVox[2])));
+  const lsi = Math.max(0, Math.min(bx - 1, Math.round(seedVox[0]) - x0));
+  const lsj = Math.max(0, Math.min(by - 1, Math.round(seedVox[1]) - y0));
+  const lsk = Math.max(0, Math.min(bz - 1, Math.round(seedVox[2]) - z0));
   let startIdx = -1;
   let bestD2 = Infinity;
   for (let dk = -2; dk <= 2; dk++) {
     for (let dj = -2; dj <= 2; dj++) {
       for (let di = -2; di <= 2; di++) {
-        const i = si + di;
-        const j = sj + dj;
-        const k = sk + dk;
-        if (i < 1 || i >= nx - 1 || j < 1 || j >= ny - 1 || k < 1 || k >= nz - 1) continue;
-        const idx = i + j * nx + k * xy;
+        const li = lsi + di;
+        const lj = lsj + dj;
+        const lk = lsk + dk;
+        if (li < 0 || li >= bx || lj < 0 || lj >= by || lk < 0 || lk >= bz) continue;
+        const idx = li + lj * bx + lk * bxy;
         if (eroded[idx]) {
           const d2 = di * di + dj * dj + dk * dk;
           if (d2 < bestD2) {
@@ -95,29 +107,31 @@ function geodesicOpenMask(mask, dims, seedVox) {
       }
     }
   }
-  // Tiny lesion (< 3 voxels wide) cannot survive 1-voxel erosion; keep original mask untouched
-  if (startIdx < 0) return mask;
+
+  if (startIdx < 0) {
+    return { mask, skippedThinLesion: true };
+  }
 
   // Connected component of eroded core containing seed
-  const core = new Uint8Array(total);
-  const queue = new Int32Array(total);
+  const core = new Uint8Array(bTotal);
+  const queue = new Int32Array(bTotal);
   let head = 0;
   let tail = 0;
   core[startIdx] = 1;
   queue[tail++] = startIdx;
   while (head < tail) {
     const idx = queue[head++];
-    const k = Math.floor(idx / xy);
-    const rem = idx - k * xy;
-    const j = Math.floor(rem / nx);
-    const i = rem - j * nx;
+    const lk = Math.floor(idx / bxy);
+    const rem = idx - lk * bxy;
+    const lj = Math.floor(rem / bx);
+    const li = rem - lj * bx;
     const nbrs = [
-      i > 0 ? idx - 1 : -1,
-      i + 1 < nx ? idx + 1 : -1,
-      j > 0 ? idx - nx : -1,
-      j + 1 < ny ? idx + nx : -1,
-      k > 0 ? idx - xy : -1,
-      k + 1 < nz ? idx + xy : -1,
+      li > 0 ? idx - 1 : -1,
+      li + 1 < bx ? idx + 1 : -1,
+      lj > 0 ? idx - bx : -1,
+      lj + 1 < by ? idx + bx : -1,
+      lk > 0 ? idx - bxy : -1,
+      lk + 1 < bz ? idx + bxy : -1,
     ];
     for (const nIdx of nbrs) {
       if (nIdx >= 0 && eroded[nIdx] && !core[nIdx]) {
@@ -127,22 +141,183 @@ function geodesicOpenMask(mask, dims, seedVox) {
     }
   }
 
-  // Dilate 1 voxel (6-connected) restricted strictly to original mask
-  const opened = new Uint8Array(core);
+  // 26-connected 1-voxel dilation restricted strictly to original mask (preserves cube/box corners & edges)
+  const opened = new Uint8Array(nx * ny * nz);
   for (let q = 0; q < tail; q++) {
     const idx = queue[q];
-    const k = Math.floor(idx / xy);
-    const rem = idx - k * xy;
-    const j = Math.floor(rem / nx);
-    const i = rem - j * nx;
-    if (i > 0 && mask[idx - 1]) opened[idx - 1] = 1;
-    if (i + 1 < nx && mask[idx + 1]) opened[idx + 1] = 1;
-    if (j > 0 && mask[idx - nx]) opened[idx - nx] = 1;
-    if (j + 1 < ny && mask[idx + nx]) opened[idx + nx] = 1;
-    if (k > 0 && mask[idx - xy]) opened[idx - xy] = 1;
-    if (k + 1 < nz && mask[idx + xy]) opened[idx + xy] = 1;
+    const lk = Math.floor(idx / bxy);
+    const rem = idx - lk * bxy;
+    const lj = Math.floor(rem / bx);
+    const li = rem - lj * bx;
+    const ci = x0 + li;
+    const cj = y0 + lj;
+    const ck = z0 + lk;
+    for (let dk = -1; dk <= 1; dk++) {
+      const k = ck + dk;
+      if (k < z0 || k > z1) continue;
+      for (let dj = -1; dj <= 1; dj++) {
+        const j = cj + dj;
+        if (j < y0 || j > y1) continue;
+        const row = k * xy + j * nx;
+        for (let di = -1; di <= 1; di++) {
+          const i = ci + di;
+          if (i < x0 || i > x1) continue;
+          const gIdx = row + i;
+          if (mask[gIdx]) opened[gIdx] = 1;
+        }
+      }
+    }
   }
-  return opened;
+  return { mask: opened, skippedThinLesion: false };
+}
+
+/**
+ * Build exterior-connected air map inside an expanded ROI box to distinguish true volume-exterior
+ * air from isolated internal air voxels.
+ */
+function buildExteriorAirMapInBox(vol, box, airThresholdHu = -850) {
+  const [nx, ny, nz] = vol.dims;
+  const xy = nx * ny;
+  const x0 = Math.max(0, box.x0 - 2);
+  const x1 = Math.min(nx - 1, box.x1 + 2);
+  const y0 = Math.max(0, box.y0 - 2);
+  const y1 = Math.min(ny - 1, box.y1 + 2);
+  const z0 = Math.max(0, box.z0 - 2);
+  const z1 = Math.min(nz - 1, box.z1 + 2);
+  const bx = x1 - x0 + 1;
+  const by = y1 - y0 + 1;
+  const bz = z1 - z0 + 1;
+  const bxy = bx * by;
+  const extAir = new Uint8Array(bx * by * bz);
+  const queue = new Int32Array(bx * by * bz);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = (li, lj, lk) => {
+    const lIdx = li + lj * bx + lk * bxy;
+    if (extAir[lIdx]) return;
+    const gIdx = (x0 + li) + (y0 + lj) * nx + (z0 + lk) * xy;
+    if (vol.data[gIdx] <= airThresholdHu) {
+      extAir[lIdx] = 1;
+      queue[tail++] = lIdx;
+    }
+  };
+
+  for (let lk = 0; lk < bz; lk++) {
+    for (let lj = 0; lj < by; lj++) {
+      for (let li = 0; li < bx; li++) {
+        const onBoxFace = li === 0 || li === bx - 1 || lj === 0 || lj === by - 1 || lk === 0 || lk === bz - 1;
+        if (onBoxFace) trySeed(li, lj, lk);
+      }
+    }
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const lk = Math.floor(idx / bxy);
+    const rem = idx - lk * bxy;
+    const lj = Math.floor(rem / bx);
+    const li = rem - lj * bx;
+    if (li > 0) trySeed(li - 1, lj, lk);
+    if (li + 1 < bx) trySeed(li + 1, lj, lk);
+    if (lj > 0) trySeed(li, lj - 1, lk);
+    if (lj + 1 < by) trySeed(li, lj + 1, lk);
+    if (lk > 0) trySeed(li, lj, lk - 1);
+    if (lk + 1 < bz) trySeed(li, lj, lk + 1);
+  }
+
+  return {
+    isExteriorAir(i, j, k) {
+      if (i < x0 || i > x1 || j < y0 || j > y1 || k < z0 || k > z1) return false;
+      return extAir[(i - x0) + (j - y0) * bx + (k - z0) * bxy] === 1;
+    },
+  };
+}
+
+// Deterministic 258-direction Fibonacci unit sphere for exact extremal boundary extraction on huge masks
+const SPHERE_DIRS = (() => {
+  const dirs = [];
+  const n = 258;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = golden * i;
+    dirs.push([Math.cos(theta) * r, y, Math.sin(theta) * r]);
+  }
+  return dirs;
+})();
+
+/**
+ * Exact rotation-invariant 3D voxel-union Feret maximum diameter across affine parallelepiped voxels.
+ * For any two boundary voxel centers (pa, pb) with d = pb - pa, the maximum corner-to-corner distance
+ * between voxel a and voxel b is max_{s in {-1,+1}^3} ||d + s0*a0 + s1*a1 + s2*a2||.
+ */
+function computeExactVoxelUnionFeretMm(boundaryPts, affine) {
+  if (boundaryPts.length === 0) return 0;
+  const a0 = [affine[0], affine[4], affine[8]];
+  const a1 = [affine[1], affine[5], affine[9]];
+  const a2 = [affine[2], affine[6], affine[10]];
+
+  // Precompute all 8 affine diagonal shifts (±a0 ± a1 ± a2)
+  const shifts = [];
+  for (const s0 of [-1, 1]) {
+    for (const s1 of [-1, 1]) {
+      for (const s2 of [-1, 1]) {
+        shifts.push([
+          s0 * a0[0] + s1 * a1[0] + s2 * a2[0],
+          s0 * a0[1] + s1 * a1[1] + s2 * a2[1],
+          s0 * a0[2] + s1 * a1[2] + s2 * a2[2],
+        ]);
+      }
+    }
+  }
+
+  let candidates = boundaryPts;
+  if (boundaryPts.length > 1200) {
+    const picked = new Set();
+    for (const dir of SPHERE_DIRS) {
+      let bestIdx = 0;
+      let bestProj = -Infinity;
+      for (let i = 0; i < boundaryPts.length; i++) {
+        const p = boundaryPts[i];
+        const proj = p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2];
+        if (proj > bestProj) {
+          bestProj = proj;
+          bestIdx = i;
+        }
+      }
+      picked.add(bestIdx);
+    }
+    candidates = Array.from(picked, (idx) => boundaryPts[idx]);
+  }
+
+  let maxD2 = 0;
+  // Include single-voxel diagonal (a === b)
+  for (const sh of shifts) {
+    const d2 = sh[0] * sh[0] + sh[1] * sh[1] + sh[2] * sh[2];
+    if (d2 > maxD2) maxD2 = d2;
+  }
+
+  const m = candidates.length;
+  for (let i = 0; i < m; i++) {
+    const pa = candidates[i];
+    for (let j = i + 1; j < m; j++) {
+      const pb = candidates[j];
+      const dx = pb[0] - pa[0];
+      const dy = pb[1] - pa[1];
+      const dz = pb[2] - pa[2];
+      for (let s = 0; s < 8; s++) {
+        const sh = shifts[s];
+        const vx = dx + sh[0];
+        const vy = dy + sh[1];
+        const vz = dz + sh[2];
+        const d2 = vx * vx + vy * vy + vz * vz;
+        if (d2 > maxD2) maxD2 = d2;
+      }
+    }
+  }
+  return Math.sqrt(maxD2);
 }
 
 /**
@@ -165,16 +340,34 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
     throw new Error('Placed seed lies outside the CBCT volume bounds.');
   }
 
-  const rx = Math.ceil(opts.maxRadiusMm / Math.max(1e-3, spacing[0]));
-  const ry = Math.ceil(opts.maxRadiusMm / Math.max(1e-3, spacing[1]));
-  const rz = Math.ceil(opts.maxRadiusMm / Math.max(1e-3, spacing[2]));
+  // Exact 8-corner world-box voxel bounds so oblique affines never clip the leak-guard radius
+  const r = opts.maxRadiusMm;
+  let bx0 = nx - 1;
+  let bx1 = 0;
+  let by0 = ny - 1;
+  let by1 = 0;
+  let bz0 = nz - 1;
+  let bz1 = 0;
+  for (const dx of [-r, r]) {
+    for (const dy of [-r, r]) {
+      for (const dz of [-r, r]) {
+        const c = worldToVoxel(vol.invAffine, seedRasMm[0] + dx, seedRasMm[1] + dy, seedRasMm[2] + dz);
+        bx0 = Math.min(bx0, Math.floor(c[0]));
+        bx1 = Math.max(bx1, Math.ceil(c[0]));
+        by0 = Math.min(by0, Math.floor(c[1]));
+        by1 = Math.max(by1, Math.ceil(c[1]));
+        bz0 = Math.min(bz0, Math.floor(c[2]));
+        bz1 = Math.max(bz1, Math.ceil(c[2]));
+      }
+    }
+  }
   const boundsVox = {
-    x0: Math.max(0, si - rx),
-    x1: Math.min(nx - 1, si + rx),
-    y0: Math.max(0, sj - ry),
-    y1: Math.min(ny - 1, sj + ry),
-    z0: Math.max(0, sk - rz),
-    z1: Math.min(nz - 1, sk + rz),
+    x0: Math.max(0, bx0),
+    x1: Math.min(nx - 1, bx1),
+    y0: Math.max(0, by0),
+    y1: Math.min(ny - 1, by1),
+    z0: Math.max(0, bz0),
+    z1: Math.min(nz - 1, bz1),
   };
 
   const grown = regionGrow3d(vol, [si, sj, sk], {
@@ -194,13 +387,59 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
       extentsMm: { x: 0, y: 0, z: 0 },
       centroidRasMm: seedRasMm,
       meanHu: round(grown.seedIntensity, 1),
+      seedOutsideRange: true,
       cbctpai: classifyCbctpai(0),
-      cortical: { destruction: false, expansion: false, airContactVoxels: 0 },
+      cortical: {
+        destruction: null,
+        expansion: null,
+        exteriorAirContactVoxels: 0,
+        assessmentNote: 'Cortical expansion (E) and destruction (D) require visual cortical-plate review on MPR.',
+      },
       warnings: [`Seed voxel intensity (${Math.round(grown.seedIntensity)} HU) is outside [${opts.lowerHu}, ${opts.upperHu}] HU.`],
     };
   }
 
-  const mask = opts.detachCanal ? geodesicOpenMask(grown.mask, vol.dims, [si, sj, sk]) : grown.mask;
+  // Find tight bounding box of grown mask before opening
+  let gx0 = boundsVox.x1;
+  let gx1 = boundsVox.x0;
+  let gy0 = boundsVox.y1;
+  let gy1 = boundsVox.y0;
+  let gz0 = boundsVox.z1;
+  let gz1 = boundsVox.z0;
+  for (let k = boundsVox.z0; k <= boundsVox.z1; k++) {
+    for (let j = boundsVox.y0; j <= boundsVox.y1; j++) {
+      const row = k * xy + j * nx;
+      for (let i = boundsVox.x0; i <= boundsVox.x1; i++) {
+        if (grown.mask[row + i]) {
+          if (i < gx0) gx0 = i;
+          if (i > gx1) gx1 = i;
+          if (j < gy0) gy0 = j;
+          if (j > gy1) gy1 = j;
+          if (k < gz0) gz0 = k;
+          if (k > gz1) gz1 = k;
+        }
+      }
+    }
+  }
+
+  let mask = grown.mask;
+  if (opts.detachCanal) {
+    const opened = geodesicOpenMaskInBbox(grown.mask, vol.dims, {
+      x0: gx0, x1: gx1, y0: gy0, y1: gy1, z0: gz0, z1: gz1,
+    }, [si, sj, sk]);
+    mask = opened.mask;
+    if (opened.skippedThinLesion) {
+      warnings.push('Canal detachment skipped: lesion is thinner than 3 voxels along at least one axis; inspect MPR for possible root-canal inclusion.');
+    }
+  }
+
+  const extAir = buildExteriorAirMapInBox(vol, { x0: gx0, x1: gx1, y0: gy0, y1: gy1, z0: gz0, z1: gz1 }, -850);
+
+  // Half-edge vectors of an affine voxel for exact world-corner bounding extents
+  const m = vol.affine;
+  const halfExX = 0.5 * (Math.abs(m[0]) + Math.abs(m[1]) + Math.abs(m[2]));
+  const halfExY = 0.5 * (Math.abs(m[4]) + Math.abs(m[5]) + Math.abs(m[6]));
+  const halfExZ = 0.5 * (Math.abs(m[8]) + Math.abs(m[9]) + Math.abs(m[10]));
 
   let voxelCount = 0;
   let huSum = 0;
@@ -214,13 +453,13 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
   let minZ = Infinity;
   let maxZ = -Infinity;
   let touchedRoiBox = false;
-  let airContactVoxels = 0;
+  let exteriorAirContactVoxels = 0;
   const boundaryPts = [];
 
-  for (let k = boundsVox.z0; k <= boundsVox.z1; k++) {
-    for (let j = boundsVox.y0; j <= boundsVox.y1; j++) {
+  for (let k = gz0; k <= gz1; k++) {
+    for (let j = gy0; j <= gy1; j++) {
       const row = k * xy + j * nx;
-      for (let i = boundsVox.x0; i <= boundsVox.x1; i++) {
+      for (let i = gx0; i <= gx1; i++) {
         const idx = row + i;
         if (!mask[idx]) continue;
         voxelCount += 1;
@@ -229,12 +468,12 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
         cx += w[0];
         cy += w[1];
         cz += w[2];
-        if (w[0] < minX) minX = w[0];
-        if (w[0] > maxX) maxX = w[0];
-        if (w[1] < minY) minY = w[1];
-        if (w[1] > maxY) maxY = w[1];
-        if (w[2] < minZ) minZ = w[2];
-        if (w[2] > maxZ) maxZ = w[2];
+        if (w[0] - halfExX < minX) minX = w[0] - halfExX;
+        if (w[0] + halfExX > maxX) maxX = w[0] + halfExX;
+        if (w[1] - halfExY < minY) minY = w[1] - halfExY;
+        if (w[1] + halfExY > maxY) maxY = w[1] + halfExY;
+        if (w[2] - halfExZ < minZ) minZ = w[2] - halfExZ;
+        if (w[2] + halfExZ > maxZ) maxZ = w[2] + halfExZ;
 
         if (
           i === boundsVox.x0 || i === boundsVox.x1
@@ -251,66 +490,34 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
         );
         if (isBoundary) {
           boundaryPts.push(w);
-          // Check cortical destruction (D): boundary voxel adjacent to exterior air (<= -850 HU)
-          const nbrAir = (
-            (i > 0 && vol.data[idx - 1] <= -850)
-            || (i + 1 < nx && vol.data[idx + 1] <= -850)
-            || (j > 0 && vol.data[idx - nx] <= -850)
-            || (j + 1 < ny && vol.data[idx + nx] <= -850)
-            || (k > 0 && vol.data[idx - xy] <= -850)
-            || (k + 1 < nz && vol.data[idx + xy] <= -850)
+          const touchesExtAir = (
+            extAir.isExteriorAir(i - 1, j, k) || extAir.isExteriorAir(i + 1, j, k)
+            || extAir.isExteriorAir(i, j - 1, k) || extAir.isExteriorAir(i, j + 1, k)
+            || extAir.isExteriorAir(i, j, k - 1) || extAir.isExteriorAir(i, j, k + 1)
           );
-          if (nbrAir) airContactVoxels += 1;
+          if (touchesExtAir) exteriorAirContactVoxels += 1;
         }
       }
     }
   }
 
   if (grown.touchedBoundary || touchedRoiBox || grown.truncatedByBudget) {
-    warnings.push('Lesion segmentation reached the leak-guard or volume boundary; tighten HU threshold or inspect MPR.');
+    warnings.push('Lesion segmentation reached the leak-guard or volume boundary; tighten HU threshold or inspect MPR for soft-tissue/cortical breach.');
+  }
+  if (exteriorAirContactVoxels >= 3) {
+    warnings.push(
+      `Lesion boundary contacts exterior-connected air (${exteriorAirContactVoxels} voxels) — visually inspect cortical plates on MPR for possible Estrela +D cortical destruction.`,
+    );
   }
 
   const volumeMm3 = voxelCount * vol.voxelVolumeMm3;
-  const extentX = voxelCount > 0 ? (maxX - minX) + spacing[0] : 0;
-  const extentY = voxelCount > 0 ? (maxY - minY) + spacing[1] : 0;
-  const extentZ = voxelCount > 0 ? (maxZ - minZ) + spacing[2] : 0;
+  const extentX = voxelCount > 0 ? maxX - minX : 0;
+  const extentY = voxelCount > 0 ? maxY - minY : 0;
+  const extentZ = voxelCount > 0 ? maxZ - minZ : 0;
 
-  // Exact 3D maximum diameter across boundary voxels (stride-capped for huge masks)
-  const stride = Math.max(1, Math.floor(boundaryPts.length / 1200));
-  let maxPairD2 = 0;
-  let bestDx = spacing[0];
-  let bestDy = 0;
-  let bestDz = 0;
-  for (let a = 0; a < boundaryPts.length; a += stride) {
-    const pa = boundaryPts[a];
-    for (let b = a + stride; b < boundaryPts.length; b += stride) {
-      const pb = boundaryPts[b];
-      const dx = pb[0] - pa[0];
-      const dy = pb[1] - pa[1];
-      const dz = pb[2] - pa[2];
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > maxPairD2) {
-        maxPairD2 = d2;
-        bestDx = dx;
-        bestDy = dy;
-        bestDz = dz;
-      }
-    }
-  }
-  const pairDist = Math.sqrt(maxPairD2);
-  let voxelSpanAlongDir = (spacing[0] + spacing[1] + spacing[2]) / 3;
-  if (pairDist > 1e-6) {
-    const ux = Math.abs(bestDx) / pairDist;
-    const uy = Math.abs(bestDy) / pairDist;
-    const uz = Math.abs(bestDz) / pairDist;
-    voxelSpanAlongDir = Math.hypot(ux * spacing[0], uy * spacing[1], uz * spacing[2]);
-  }
-  const maxDiameterMm = Math.max(extentX, extentY, extentZ, pairDist + voxelSpanAlongDir);
-
-  const destruction = airContactVoxels >= 3;
-  // Automated cortical expansion screening is conservatively false unless explicit cortical bulge is detected
-  const expansion = false;
-  const cbctpai = classifyCbctpai(maxDiameterMm, { expansion, destruction });
+  const maxDiameterMm = computeExactVoxelUnionFeretMm(boundaryPts, vol.affine);
+  // Estrela 0–5 diameter score; E and D modifiers remain null (not automatically certified)
+  const cbctpai = classifyCbctpai(maxDiameterMm, { expansion: null, destruction: null });
 
   return {
     mask,
@@ -322,24 +529,33 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
       y: round(extentY, 2),
       z: round(extentZ, 2),
     },
+    spacingMm: spacing.map((s) => round(s, 3)),
     centroidRasMm: [
       round(cx / voxelCount, 2),
       round(cy / voxelCount, 2),
       round(cz / voxelCount, 2),
     ],
     meanHu: round(huSum / voxelCount, 1),
+    seedOutsideRange: false,
     cbctpai,
-    cortical: { destruction, expansion, airContactVoxels },
+    cortical: {
+      destruction: null,
+      expansion: null,
+      exteriorAirContactVoxels,
+      assessmentNote: 'Cortical expansion (E) and destruction (D) require visual cortical-plate review on MPR.',
+    },
     warnings,
   };
 }
 
 /**
  * Analyze baseline T1 CBCT and optional follow-up T2 CBCT for Estrela CBCTPAI & longitudinal healing.
+ * Follow-up T2 requires an independently confirmed t2SeedRasMm — T1 coordinates are NEVER silently reused.
  */
 export function analyzePeriapicalCbct(t1Vol, seedRasMm, options = {}) {
   const opts = validatePeriapicalOptions(options);
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+  const warnings = [];
 
   if (onProgress) onProgress(20, 'Segmenting baseline (T1) periapical lesion...');
   const t1 = segmentPeriapicalLesion(t1Vol, seedRasMm, opts);
@@ -347,26 +563,53 @@ export function analyzePeriapicalCbct(t1Vol, seedRasMm, options = {}) {
   let t2 = null;
   let comparison = null;
   if (options.t2Vol) {
-    if (onProgress) onProgress(65, 'Segmenting follow-up (T2) periapical lesion...');
-    const t2Seed = options.t2SeedRasMm || seedRasMm;
-    t2 = segmentPeriapicalLesion(options.t2Vol, t2Seed, opts);
-    const volDelta = t2.volumeMm3 - t1.volumeMm3;
-    const reductionPct = t1.volumeMm3 > 0 ? ((t1.volumeMm3 - t2.volumeMm3) / t1.volumeMm3) * 100 : null;
-    const diamDelta = t2.maxDiameterMm - t1.maxDiameterMm;
-    const scoreDelta = t2.cbctpai.score - t1.cbctpai.score;
-    let healingCategory = 'Stable';
-    if (t2.voxelCount === 0 && t1.voxelCount > 0) healingCategory = 'Complete resolution';
-    else if (reductionPct !== null && reductionPct >= 50) healingCategory = 'Significant healing (>=50% volume reduction)';
-    else if (reductionPct !== null && reductionPct >= 15) healingCategory = 'Partial healing';
-    else if (reductionPct !== null && reductionPct <= -15) healingCategory = 'Enlarging lesion';
+    const t2Seed = options.t2SeedRasMm ?? null;
+    if (!Array.isArray(t2Seed) || t2Seed.length !== 3 || !t2Seed.every(Number.isFinite)) {
+      warnings.push(
+        'Follow-up T2 CBCT loaded without an independently confirmed T2 seed; T1 scanner coordinates are not reused across unregistered scans. Switch to Follow-up T2 view and click the apex site to compare.',
+      );
+      comparison = {
+        blocked: true,
+        reason: 'Missing confirmed T2 seed',
+        volumeDeltaMm3: null,
+        healingReductionPct: null,
+        diameterDeltaMm: null,
+        cbctpaiDelta: null,
+        healingCategory: 'Not compared — place a confirmed T2 seed on Follow-up T2',
+      };
+    } else {
+      if (onProgress) onProgress(65, 'Segmenting follow-up (T2) periapical lesion...');
+      t2 = segmentPeriapicalLesion(options.t2Vol, t2Seed, opts);
+      if (t2.seedOutsideRange) {
+        comparison = {
+          blocked: true,
+          reason: 'T2 seed outside radiolucent HU threshold',
+          volumeDeltaMm3: null,
+          healingReductionPct: null,
+          diameterDeltaMm: null,
+          cbctpaiDelta: null,
+          healingCategory: 'Unconfirmed — T2 seed hit non-radiolucent tissue (verify T2 seed or confirm bone fill on MPR)',
+        };
+      } else {
+        const volDelta = t2.volumeMm3 - t1.volumeMm3;
+        const reductionPct = t1.volumeMm3 > 0 ? ((t1.volumeMm3 - t2.volumeMm3) / t1.volumeMm3) * 100 : null;
+        const diamDelta = t2.maxDiameterMm - t1.maxDiameterMm;
+        const scoreDelta = t2.cbctpai.score - t1.cbctpai.score;
+        let healingCategory = 'Stable';
+        if (reductionPct !== null && reductionPct >= 50) healingCategory = 'Significant healing (>=50% volume reduction)';
+        else if (reductionPct !== null && reductionPct >= 15) healingCategory = 'Partial healing';
+        else if (reductionPct !== null && reductionPct <= -15) healingCategory = 'Enlarging lesion';
 
-    comparison = {
-      volumeDeltaMm3: round(volDelta, 2),
-      healingReductionPct: round(reductionPct, 1),
-      diameterDeltaMm: round(diamDelta, 2),
-      cbctpaiDelta: scoreDelta,
-      healingCategory,
-    };
+        comparison = {
+          blocked: false,
+          volumeDeltaMm3: round(volDelta, 2),
+          healingReductionPct: round(reductionPct, 1),
+          diameterDeltaMm: round(diamDelta, 2),
+          cbctpaiDelta: scoreDelta,
+          healingCategory,
+        };
+      }
+    }
   }
 
   if (onProgress) onProgress(100, 'Periapical CBCT analysis complete.');
@@ -374,9 +617,11 @@ export function analyzePeriapicalCbct(t1Vol, seedRasMm, options = {}) {
     app: APP,
     options: opts,
     seedRasMm,
+    t2SeedRasMm: options.t2SeedRasMm ?? null,
     t1,
     t2,
     comparison,
+    warnings,
   };
 }
 
@@ -394,9 +639,11 @@ export function buildPeriapicalReportJson(result, provenance = {}) {
       provenance,
       options: result.options,
       seedRasMm: result.seedRasMm,
+      t2SeedRasMm: result.t2SeedRasMm,
       baselineT1: stripMask(result.t1),
       followupT2: stripMask(result.t2),
       longitudinalComparison: result.comparison,
+      warnings: result.warnings,
     },
     null,
     2,
@@ -413,7 +660,7 @@ export function buildPeriapicalCsv(result) {
     ['T1', 'extent_y_mm', result.t1.extentsMm.y, 'mm'],
     ['T1', 'extent_z_mm', result.t1.extentsMm.z, 'mm'],
     ['T1', 'mean_hu', result.t1.meanHu ?? '', 'HU'],
-    ['T1', 'cortical_destruction_flag', String(result.t1.cortical.destruction), 'bool'],
+    ['T1', 'exterior_air_contact_voxels', result.t1.cortical.exteriorAirContactVoxels, 'voxels'],
   ];
   if (result.t2 && result.comparison) {
     rows.push(
@@ -421,11 +668,11 @@ export function buildPeriapicalCsv(result) {
       ['T2', 'max_diameter_mm', result.t2.maxDiameterMm, 'mm'],
       ['T2', 'volume_mm3', result.t2.volumeMm3, 'mm^3'],
       ['T2', 'mean_hu', result.t2.meanHu ?? '', 'HU'],
-      ['T1_to_T2', 'volume_delta_mm3', result.comparison.volumeDeltaMm3, 'mm^3'],
+      ['T1_to_T2', 'volume_delta_mm3', result.comparison.volumeDeltaMm3 ?? '', 'mm^3'],
       ['T1_to_T2', 'healing_reduction_pct', result.comparison.healingReductionPct ?? '', '%'],
-      ['T1_to_T2', 'diameter_delta_mm', result.comparison.diameterDeltaMm, 'mm'],
-      ['T1_to_T2', 'cbctpai_delta', result.comparison.cbctpaiDelta, 'score'],
-      ['T1_to_T2', 'healing_category', result.comparison.healingCategory, ''],
+      ['T1_to_T2', 'diameter_delta_mm', result.comparison.diameterDeltaMm ?? '', 'mm'],
+      ['T1_to_T2', 'cbctpai_delta', result.comparison.cbctpaiDelta ?? '', 'score'],
+      ['T1_to_T2', 'healing_category', `"${result.comparison.healingCategory}"`, ''],
     );
   }
   return `${rows.map((r) => r.join(',')).join('\n')}\n`;

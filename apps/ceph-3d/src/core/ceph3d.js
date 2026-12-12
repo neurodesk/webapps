@@ -89,20 +89,17 @@ export function buildAnatomicalFrame3d(landmarks) {
   const eAnterior = norm(snProj);
   if (!eAnterior) return null;
 
-  // Right axis = eAnterior x eSuperior (check sign against PoR - PoL)
-  let eRight = norm(cross(eAnterior, eSuperior));
+  // Right axis = eAnterior x eSuperior (strictly right-handed with superior pointing toward Nasion)
+  const eRight = norm(cross(eAnterior, eSuperior));
   if (!eRight) return null;
-  if (dot(eRight, vPoL2R) < 0) {
-    eRight = [-eRight[0], -eRight[1], -eRight[2]];
-    // Keep right-handed triad by flipping eSuperior if PoR/PoL were reversed
-    eSuperior = norm(cross(eRight, eAnterior));
-  }
+  const porionOpposesRightHanded = dot(eRight, vPoL2R) < 0;
 
   return {
     origin: N,
     eRight,
     eAnterior,
     eSuperior,
+    porionOpposesRightHanded,
     project: (pt) => {
       const d = sub(pt, N);
       return [dot(d, eRight), dot(d, eAnterior), dot(d, eSuperior)];
@@ -140,7 +137,12 @@ function bilateralComparison(rA, rB, lA, lB) {
 /**
  * Run complete 3D CBCT cephalometric analysis.
  */
-export function computeCeph3dAnalysis({ volumeMeta, landmarks = {}, isVerifiedPhantom = false }) {
+export function computeCeph3dAnalysis({
+  volumeMeta,
+  landmarks = {},
+  isVerifiedPhantom = false,
+  landmarkSource = null,
+}) {
   if (!volumeMeta || !Array.isArray(volumeMeta.dims)) {
     throw new Error("A decoded 3D CBCT volume is required.");
   }
@@ -163,7 +165,11 @@ export function computeCeph3dAnalysis({ volumeMeta, landmarks = {}, isVerifiedPh
   if (frame && isPoint3(landmarks.GoR) && isPoint3(landmarks.GoL) && isPoint3(landmarks.Me)) {
     const goMid = mid(landmarks.GoR, landmarks.GoL);
     const mp = sub(landmarks.Me, goMid);
-    fmaDeg = Number((Math.atan2(-dot(mp, frame.eSuperior), dot(mp, frame.eAnterior)) * RAD_TO_DEG).toFixed(2));
+    const mpAnt = dot(mp, frame.eAnterior);
+    const mpSup = dot(mp, frame.eSuperior);
+    if (Math.hypot(mpAnt, mpSup) >= 1e-3) {
+      fmaDeg = Number((Math.atan2(-mpSup, mpAnt) * RAD_TO_DEG).toFixed(2));
+    }
   }
 
   // 2. Bilateral 3D skeletal lengths & asymmetry
@@ -189,16 +195,24 @@ export function computeCeph3dAnalysis({ volumeMeta, landmarks = {}, isVerifiedPh
   const pogonionDeviationMm = mspDeviation(landmarks.Pg);
   const dentalMidlineDeviationMm = mspDeviation(landmarks.U1);
 
-  // 4. Roll / Pitch / Yaw cants relative to anatomical frame
+  // 4. Roll / Pitch / Yaw cants relative to anatomical frame (null on degenerate/coincident landmarks)
   let occlusalRollCantDeg = null;
   let occlusalPitchDeg = null;
   if (frame && isPoint3(landmarks.U6R) && isPoint3(landmarks.U6L)) {
     const u6Vec = sub(landmarks.U6R, landmarks.U6L);
-    occlusalRollCantDeg = Number((Math.atan2(dot(u6Vec, frame.eSuperior), dot(u6Vec, frame.eRight)) * RAD_TO_DEG).toFixed(2));
+    const u6R = dot(u6Vec, frame.eRight);
+    const u6S = dot(u6Vec, frame.eSuperior);
+    if (Math.hypot(u6R, u6S) >= 1e-3) {
+      occlusalRollCantDeg = Number((Math.atan2(u6S, u6R) * RAD_TO_DEG).toFixed(2));
+    }
     if (isPoint3(landmarks.U1)) {
       const u6Mid = mid(landmarks.U6R, landmarks.U6L);
       const occAp = sub(landmarks.U1, u6Mid);
-      occlusalPitchDeg = Number((Math.atan2(-dot(occAp, frame.eSuperior), dot(occAp, frame.eAnterior)) * RAD_TO_DEG).toFixed(2));
+      const occA = dot(occAp, frame.eAnterior);
+      const occS = dot(occAp, frame.eSuperior);
+      if (Math.hypot(occA, occS) >= 1e-3) {
+        occlusalPitchDeg = Number((Math.atan2(-occS, occA) * RAD_TO_DEG).toFixed(2));
+      }
     }
   }
 
@@ -206,14 +220,23 @@ export function computeCeph3dAnalysis({ volumeMeta, landmarks = {}, isVerifiedPh
   let bigonialYawDeg = null;
   if (frame && isPoint3(landmarks.GoR) && isPoint3(landmarks.GoL)) {
     const goVec = sub(landmarks.GoR, landmarks.GoL);
-    bigonialRollCantDeg = Number((Math.atan2(dot(goVec, frame.eSuperior), dot(goVec, frame.eRight)) * RAD_TO_DEG).toFixed(2));
-    bigonialYawDeg = Number((Math.atan2(dot(goVec, frame.eAnterior), dot(goVec, frame.eRight)) * RAD_TO_DEG).toFixed(2));
+    const goR = dot(goVec, frame.eRight);
+    const goS = dot(goVec, frame.eSuperior);
+    const goA = dot(goVec, frame.eAnterior);
+    if (Math.hypot(goR, goS) >= 1e-3) {
+      bigonialRollCantDeg = Number((Math.atan2(goS, goR) * RAD_TO_DEG).toFixed(2));
+    }
+    if (Math.hypot(goR, goA) >= 1e-3) {
+      bigonialYawDeg = Number((Math.atan2(goA, goR) * RAD_TO_DEG).toFixed(2));
+    }
   }
 
   const placedCount = Object.values(landmarks).filter(isPoint3).length;
   const warnings = [];
   if (!frame) {
     warnings.push("Place S, N, bilateral Porion (PoR/PoL), and at least one Orbitale (OrR/OrL) to establish the 3D anatomical reference frame.");
+  } else if (frame.porionOpposesRightHanded) {
+    warnings.push("PoR→PoL vector opposes the anatomical right-handed triad (scan may be mirrored or PoR/PoL swapped); kept superior axis pointing toward Nasion.");
   }
   if (mentonDeviationMm !== null && Math.abs(mentonDeviationMm) >= 2.0) {
     warnings.push(
@@ -226,16 +249,23 @@ export function computeCeph3dAnalysis({ volumeMeta, landmarks = {}, isVerifiedPh
     );
   }
 
+  const resolvedSource = landmarkSource || (isVerifiedPhantom ? "example-reference" : "user-placed");
+  const recordedLandmarks = {};
+  for (const [k, v] of Object.entries(landmarks)) {
+    if (isPoint3(v)) recordedLandmarks[k] = [v[0], v[1], v[2]];
+  }
+
   return {
     app: APP.id,
     version: APP.version,
     disclaimer: DENTAL_DISCLAIMER,
     isVerifiedPhantom,
     provenanceStatus: {
-      landmarkSource: isVerifiedPhantom ? "example-reference" : "user-placed",
+      landmarkSource: resolvedSource,
       placedCount,
       frameEstablished: Boolean(frame),
     },
+    landmarks: recordedLandmarks,
     volume: {
       dims: volumeMeta.dims,
       spacingMm: volumeMeta.spacing,

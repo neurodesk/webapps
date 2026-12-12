@@ -22,20 +22,101 @@ function statsOfValues(values) {
   return { count: n, mean, sd };
 }
 
-function sampleCylinderRoi(vol, centerMm, radiusMm, zHalfSpanMm = 1.5) {
+/**
+ * Exact 8-corner world-box to voxel-index bounding box (prevents truncation under oblique affines).
+ */
+function worldBoxToVoxelBounds(vol, xMin, xMax, yMin, yMax, zMin, zMax) {
   const [nx, ny, nz] = vol.dims;
+  let i0 = nx - 1;
+  let i1 = 0;
+  let j0 = ny - 1;
+  let j1 = 0;
+  let k0 = nz - 1;
+  let k1 = 0;
+  for (const x of [xMin, xMax]) {
+    for (const y of [yMin, yMax]) {
+      for (const z of [zMin, zMax]) {
+        const c = worldToVoxel(vol.invAffine, x, y, z);
+        if (c[0] < i0) i0 = c[0];
+        if (c[0] > i1) i1 = c[0];
+        if (c[1] < j0) j0 = c[1];
+        if (c[1] > j1) j1 = c[1];
+        if (c[2] < k0) k0 = c[2];
+        if (c[2] > k1) k1 = c[2];
+      }
+    }
+  }
+  return {
+    i0: Math.max(0, Math.floor(i0) - 1),
+    i1: Math.min(nx - 1, Math.ceil(i1) + 1),
+    j0: Math.max(0, Math.floor(j0) - 1),
+    j1: Math.min(ny - 1, Math.ceil(j1) + 1),
+    k0: Math.max(0, Math.floor(k0) - 1),
+    k1: Math.min(nz - 1, Math.ceil(k1) + 1),
+  };
+}
+
+/**
+ * Validate user-supplied QA ROI protocol schema strictly so missing/non-finite bounds fail closed.
+ */
+export function validateQaProtocol(protocol) {
+  if (protocol === null || protocol === undefined) return null;
+  if (typeof protocol !== 'object' || Array.isArray(protocol)) {
+    throw new Error('QA protocol must be a JSON object.');
+  }
+  const isVec3 = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  if (protocol.mtfRoi !== undefined && protocol.mtfRoi !== null) {
+    const r = protocol.mtfRoi;
+    const nums = [r.xMin, r.xMax, r.yMin, r.yMax, r.zMin, r.zMax];
+    if (!nums.every(Number.isFinite) || r.xMin >= r.xMax || r.yMin >= r.yMax || r.zMin > r.zMax) {
+      throw new Error('protocol.mtfRoi must declare finite bounds xMin < xMax, yMin < yMax, zMin <= zMax.');
+    }
+  }
+  if (protocol.inserts !== undefined && protocol.inserts !== null) {
+    if (!Array.isArray(protocol.inserts)) throw new Error('protocol.inserts must be an array.');
+    for (const ins of protocol.inserts) {
+      if (!ins || typeof ins.name !== 'string' || !isVec3(ins.center) || !Number.isFinite(ins.radius) || ins.radius <= 0) {
+        throw new Error('Each insert in protocol.inserts must have name, finite [x,y,z] center, and positive radius.');
+      }
+    }
+  }
+  if (protocol.backgroundRoi !== undefined && protocol.backgroundRoi !== null) {
+    const b = protocol.backgroundRoi;
+    if (!isVec3(b.center) || !Number.isFinite(b.radius) || b.radius <= 0) {
+      throw new Error('protocol.backgroundRoi must declare finite [x,y,z] center and positive radius.');
+    }
+  }
+  if (protocol.uniformityRoi !== undefined && protocol.uniformityRoi !== null) {
+    const u = protocol.uniformityRoi;
+    if (!Number.isFinite(u.z)) {
+      throw new Error('protocol.uniformityRoi must declare a finite z coordinate.');
+    }
+    if (u.centerXy !== undefined && (!Array.isArray(u.centerXy) || u.centerXy.length !== 2 || !u.centerXy.every(Number.isFinite))) {
+      throw new Error('protocol.uniformityRoi.centerXy must be a finite [x, y] coordinate pair.');
+    }
+  }
+  if (protocol.beads !== undefined && protocol.beads !== null) {
+    const b = protocol.beads;
+    if (!isVec3(b.origin) || !isVec3(b.plusX) || !isVec3(b.plusY) || !isVec3(b.minusZ)) {
+      throw new Error('protocol.beads must declare finite [x,y,z] coordinates for origin, plusX, plusY, and minusZ.');
+    }
+  }
+  return protocol;
+}
+
+function sampleCylinderRoi(vol, centerMm, radiusMm, zHalfSpanMm = 1.5) {
+  const [nx, ny] = vol.dims;
   const xy = nx * ny;
   const values = [];
-  const corners = [
-    worldToVoxel(vol.invAffine, centerMm[0] - radiusMm, centerMm[1] - radiusMm, centerMm[2] - zHalfSpanMm),
-    worldToVoxel(vol.invAffine, centerMm[0] + radiusMm, centerMm[1] + radiusMm, centerMm[2] + zHalfSpanMm),
-  ];
-  const i0 = Math.max(0, Math.floor(Math.min(corners[0][0], corners[1][0])) - 1);
-  const i1 = Math.min(nx - 1, Math.ceil(Math.max(corners[0][0], corners[1][0])) + 1);
-  const j0 = Math.max(0, Math.floor(Math.min(corners[0][1], corners[1][1])) - 1);
-  const j1 = Math.min(ny - 1, Math.ceil(Math.max(corners[0][1], corners[1][1])) + 1);
-  const k0 = Math.max(0, Math.floor(Math.min(corners[0][2], corners[1][2])) - 1);
-  const k1 = Math.min(nz - 1, Math.ceil(Math.max(corners[0][2], corners[1][2])) + 1);
+  const { i0, i1, j0, j1, k0, k1 } = worldBoxToVoxelBounds(
+    vol,
+    centerMm[0] - radiusMm,
+    centerMm[0] + radiusMm,
+    centerMm[1] - radiusMm,
+    centerMm[1] + radiusMm,
+    centerMm[2] - zHalfSpanMm,
+    centerMm[2] + zHalfSpanMm,
+  );
   const r2 = radiusMm * radiusMm;
 
   for (let k = k0; k <= k1; k++) {
@@ -56,43 +137,198 @@ function sampleCylinderRoi(vol, centerMm, radiusMm, zHalfSpanMm = 1.5) {
 }
 
 /**
+ * Estimate edge normal (cos theta, sin theta) and edge position offset d0 directly from ROI samples
+ * (Samei et al. 1998: data-driven edge location & angle estimation, invariant to ROI translation).
+ */
+function estimateEdgeLine(samples, cx, cy, lowHu, highHu) {
+  const midHu = 0.5 * (lowHu + highHu);
+  // 1. Coarse normal direction from intensity-weighted dipole moment inside ROI
+  let gx = 0;
+  let gy = 0;
+  for (const s of samples) {
+    const w = s.val - midHu;
+    gx += (s.x - cx) * w;
+    gy += (s.y - cy) * w;
+  }
+  const gLen = Math.hypot(gx, gy);
+  if (gLen < 1e-6) return null;
+  const nx0 = gx / gLen;
+  const ny0 = gy / gLen;
+  const tx0 = -ny0;
+  const ty0 = nx0;
+
+  // Project onto coarse (s = normal, t = tangent) frame centered at ROI center (cx, cy)
+  let tMin = Infinity;
+  let tMax = -Infinity;
+  let sMin = Infinity;
+  let sMax = -Infinity;
+  const proj = new Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const dx = samples[i].x - cx;
+    const dy = samples[i].y - cy;
+    const sv = dx * nx0 + dy * ny0;
+    const tv = dx * tx0 + dy * ty0;
+    proj[i] = { s: sv, t: tv, val: samples[i].val };
+    if (tv < tMin) tMin = tv;
+    if (tv > tMax) tMax = tv;
+    if (sv < sMin) sMin = sv;
+    if (sv > sMax) sMax = sv;
+  }
+
+  // 2. Partition tangent coordinate into strips and estimate exact 50%-contrast crossing s_50(t_k)
+  const nStrips = 16;
+  const tSpan = Math.max(1e-3, tMax - tMin);
+  const stripWidth = tSpan / nStrips;
+  const crossings = [];
+
+  for (let b = 0; b < nStrips; b++) {
+    const loT = tMin + b * stripWidth;
+    const hiT = loT + stripWidth;
+    const strip = proj.filter((p) => p.t >= loT && p.t < hiT);
+    if (strip.length < 6) continue;
+    strip.sort((a, c) => a.s - c.s);
+
+    // Compute edge crossing by exact integral of (val - lowHu)/(highHu - lowHu) across symmetric s range
+    // or weighted centroid of transition points within [15%, 85%] contrast
+    const bandLo = lowHu + 0.15 * (highHu - lowHu);
+    const bandHi = lowHu + 0.85 * (highHu - lowHu);
+    let swSum = 0;
+    let stSum = 0;
+    let wSum = 0;
+    for (let i = 1; i < strip.length; i++) {
+      const a = strip[i - 1];
+      const c = strip[i];
+      if ((a.val <= midHu && c.val >= midHu) || (a.val >= midHu && c.val <= midHu)) {
+        const dv = c.val - a.val;
+        const frac = Math.abs(dv) > 1e-6 ? (midHu - a.val) / dv : 0.5;
+        const sCross = a.s + frac * (c.s - a.s);
+        const tCross = a.t + frac * (c.t - a.t);
+        const weight = Math.abs(dv) + 1;
+        swSum += sCross * weight;
+        stSum += tCross * weight;
+        wSum += weight;
+      } else if (c.val >= bandLo && c.val <= bandHi) {
+        const distMid = 1 - Math.abs(c.val - midHu) / Math.max(1, 0.5 * (highHu - lowHu));
+        const weight = Math.max(0.05, distMid) * 0.25;
+        swSum += c.s * weight;
+        stSum += c.t * weight;
+        wSum += weight;
+      }
+    }
+    if (wSum > 0) {
+      crossings.push({ t: stSum / wSum, s: swSum / wSum });
+    }
+  }
+
+  // Fit linear model s_50(t) = intercept + slope * t
+  let nx = nx0;
+  let ny = ny0;
+  let d0 = 0;
+  if (crossings.length >= 4) {
+    let mt = 0;
+    let ms = 0;
+    for (const p of crossings) {
+      mt += p.t;
+      ms += p.s;
+    }
+    mt /= crossings.length;
+    ms /= crossings.length;
+    let stt = 0;
+    let sts = 0;
+    for (const p of crossings) {
+      const dt = p.t - mt;
+      stt += dt * dt;
+      sts += dt * (p.s - ms);
+    }
+    const slope = stt > 1e-6 ? sts / stt : 0;
+    const intercept = ms - slope * mt;
+    // Edge equation: s - slope * t = intercept  =>  normal proportional to n0 - slope * t0
+    const rx = nx0 - slope * tx0;
+    const ry = ny0 - slope * ty0;
+    const rLen = Math.hypot(rx, ry);
+    nx = rx / rLen;
+    ny = ry / rLen;
+    d0 = (cx * nx + cy * ny) + (intercept / rLen);
+  } else {
+    d0 = cx * nx + cy * ny;
+  }
+
+  return {
+    nx,
+    ny,
+    d0,
+    estimatedAngleDeg: round((Math.atan2(ny, nx) * 180) / Math.PI, 2),
+  };
+}
+
+/**
  * Samei et al. (1998) presampled slanted-edge MTF computation from 3D CBCT edge ROI.
+ * - Uses exact 8-corner voxel bounds (oblique-safe)
+ * - Estimates edge angle and edge center d0 directly from ROI intensities (translation & angle invariant)
+ * - Uses an adaptive Hann window sized from measured LSF FWHM so broad PSFs (e.g. sigma = 2 mm) are unclipped
  */
 export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
   if (!mtfRoi) return null;
-  const [nx, ny, nz] = vol.dims;
-  const xy = nx * ny;
-  const angleRad = ((mtfRoi.edgeAngleDeg ?? 5) * Math.PI) / 180;
-  const cosE = Math.cos(angleRad);
-  const sinE = Math.sin(angleRad);
+  const [nxDim, nyDim] = vol.dims;
+  const xy = nxDim * nyDim;
+  const { i0, i1, j0, j1, k0, k1 } = worldBoxToVoxelBounds(
+    vol,
+    mtfRoi.xMin,
+    mtfRoi.xMax,
+    mtfRoi.yMin,
+    mtfRoi.yMax,
+    mtfRoi.zMin,
+    mtfRoi.zMax,
+  );
 
   const samples = [];
-  for (let k = 0; k < nz; k++) {
-    const zCheck = voxelToWorld(vol.affine, Math.floor(nx / 2), Math.floor(ny / 2), k)[2];
-    if (zCheck < mtfRoi.zMin - 2 || zCheck > mtfRoi.zMax + 2) continue;
-    for (let j = 0; j < ny; j++) {
-      const row = k * xy + j * nx;
-      for (let i = 0; i < nx; i++) {
+  for (let k = k0; k <= k1; k++) {
+    for (let j = j0; j <= j1; j++) {
+      const row = k * xy + j * nxDim;
+      for (let i = i0; i <= i1; i++) {
         const w = voxelToWorld(vol.affine, i, j, k);
         if (
           w[2] < mtfRoi.zMin || w[2] > mtfRoi.zMax
           || w[0] < mtfRoi.xMin || w[0] > mtfRoi.xMax
           || w[1] < mtfRoi.yMin || w[1] > mtfRoi.yMax
         ) continue;
-        const d = w[0] * cosE + w[1] * sinE;
-        samples.push({ d, val: vol.data[row + i] });
+        samples.push({ x: w[0], y: w[1], val: vol.data[row + i] });
       }
     }
   }
   if (samples.length < 50) return null;
 
-  // Oversample ESF onto uniform sub-voxel grid [-8, +8] mm
-  const halfSpanMm = 8.0;
+  // Check contrast via 5th and 95th percentiles
+  const sortedVals = samples.map((s) => s.val).sort((a, b) => a - b);
+  const lowHu = sortedVals[Math.floor(sortedVals.length * 0.05)];
+  const highHu = sortedVals[Math.min(sortedVals.length - 1, Math.floor(sortedVals.length * 0.95))];
+  if (highHu - lowHu < 100) return null;
+
+  const cx = 0.5 * (mtfRoi.xMin + mtfRoi.xMax);
+  const cy = 0.5 * (mtfRoi.yMin + mtfRoi.yMax);
+  const edge = estimateEdgeLine(samples, cx, cy, lowHu, highHu);
+  if (!edge) return null;
+
+  // Compute perpendicular distances centered at the estimated edge d0
+  let minD = Infinity;
+  let maxD = -Infinity;
+  const dSamples = new Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const d = samples[i].x * edge.nx + samples[i].y * edge.ny - edge.d0;
+    dSamples[i] = { d, val: samples[i].val };
+    if (d < minD) minD = d;
+    if (d > maxD) maxD = d;
+  }
+
+  // Require both sides of the edge inside the ROI
+  const halfSpanMm = Math.min(18.0, Math.min(Math.abs(minD), Math.abs(maxD)));
+  if (halfSpanMm < 2.0) return null;
+
   const nBins = Math.floor((2 * halfSpanMm) / binWidthMm) + 1;
   const binSums = new Float64Array(nBins);
   const binCounts = new Int32Array(nBins);
 
-  for (const s of samples) {
+  for (const s of dSamples) {
     const idx = Math.round((s.d + halfSpanMm) / binWidthMm);
     if (idx >= 0 && idx < nBins) {
       binSums[idx] += s.val;
@@ -102,12 +338,16 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
 
   const esf = new Float64Array(nBins);
   const filled = new Uint8Array(nBins);
+  let occupiedCount = 0;
   for (let i = 0; i < nBins; i++) {
     if (binCounts[i] > 0) {
       esf[i] = binSums[i] / binCounts[i];
       filled[i] = 1;
+      occupiedCount += 1;
     }
   }
+  if (occupiedCount < Math.max(8, nBins * 0.08)) return null;
+
   // Linearly interpolate any empty oversampled bins
   for (let i = 0; i < nBins; i++) {
     if (filled[i]) continue;
@@ -127,18 +367,38 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
 
   // Central-difference LSF
   const lsf = new Float64Array(nBins);
-  let peakIdx = Math.floor(nBins / 2);
-  let peakVal = -Infinity;
   for (let i = 1; i < nBins - 1; i++) {
     lsf[i] = (esf[i + 1] - esf[i - 1]) / (2 * binWidthMm);
-    if (Math.abs(lsf[i]) > peakVal) {
-      peakVal = Math.abs(lsf[i]);
+  }
+
+  // Find LSF peak & smoothed FWHM for adaptive Hann window sizing
+  const smoothLsf = new Float64Array(nBins);
+  let peakIdx = Math.floor(nBins / 2);
+  let peakVal = -Infinity;
+  for (let i = 2; i < nBins - 2; i++) {
+    const sm = 0.2 * (lsf[i - 2] + lsf[i - 1] + lsf[i] + lsf[i + 1] + lsf[i + 2]);
+    smoothLsf[i] = sm;
+    if (Math.abs(sm) > peakVal) {
+      peakVal = Math.abs(sm);
       peakIdx = i;
     }
   }
+  if (peakVal < 1e-6) return null;
 
-  // Apply Hann window (±4.5 mm around LSF peak) to suppress edge-tail noise
-  const winHalfBins = Math.max(8, Math.round(4.5 / binWidthMm));
+  const halfPeak = peakVal * 0.5;
+  let leftHalf = peakIdx;
+  while (leftHalf > 1 && Math.abs(smoothLsf[leftHalf]) >= halfPeak) leftHalf -= 1;
+  let rightHalf = peakIdx;
+  while (rightHalf < nBins - 2 && Math.abs(smoothLsf[rightHalf]) >= halfPeak) rightHalf += 1;
+  const fwhmMm = Math.max(0.5, (rightHalf - leftHalf) * binWidthMm);
+
+  // Adaptive Hann window: wide enough (±4.5 * FWHM, min ±4.5 mm) to preserve broad PSFs (sigma up to 2+ mm)
+  const availLeftMm = peakIdx * binWidthMm;
+  const availRightMm = (nBins - 1 - peakIdx) * binWidthMm;
+  const maxSafeHalfMm = Math.max(2.0, Math.min(availLeftMm, availRightMm));
+  const winHalfMm = Math.min(maxSafeHalfMm, Math.max(4.5, 4.5 * fwhmMm));
+  const winHalfBins = Math.max(8, Math.round(winHalfMm / binWidthMm));
+
   const windowed = new Float64Array(nBins);
   for (let i = 0; i < nBins; i++) {
     const off = i - peakIdx;
@@ -148,7 +408,7 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
     }
   }
 
-  // Evaluate DFT magnitudes for f in [0, 1.5] lp/mm and correct for finite central-difference sinc(2 * f * dx)
+  // DFT magnitudes for f in [0, 1.5] lp/mm with central-difference sinc correction
   const curve = [];
   const fMax = 1.5;
   const df = 0.01;
@@ -166,7 +426,6 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
       im += val * Math.sin(phase);
     }
     let mag = Math.hypot(re, im);
-    // Finite difference correction: divide by sin(2*pi*f*dx)/(2*pi*f*dx) when safe
     const arg = 2 * Math.PI * f * binWidthMm;
     if (arg > 1e-6 && arg < 2.2) {
       mag /= Math.sin(arg) / arg;
@@ -190,6 +449,9 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
   return {
     binWidthMm,
     sampleCount: samples.length,
+    estimatedEdgeAngleDeg: edge.estimatedAngleDeg,
+    fwhmMm: round(fwhmMm, 2),
+    windowHalfMm: round(winHalfMm, 2),
     mtf50LpMm: findCrossing(0.5),
     mtf10LpMm: findCrossing(0.1),
     curve,
@@ -197,7 +459,8 @@ export function computePresampledMtf(vol, mtfRoi, binWidthMm = 0.1) {
 }
 
 /**
- * Pauwels et al. (2011) SEDENTEXCT CNR and HU linearity across reference material inserts.
+ * Pauwels et al. (2011) SEDENTEXCT CNR (Eq. 1 average-SD denominator: |mean_ins - mean_bg| / ((sd_ins + sd_bg)/2))
+ * and HU linearity across reference material inserts.
  */
 export function computeContrastLinearity(vol, inserts, backgroundRoi) {
   if (!Array.isArray(inserts) || inserts.length === 0 || !backgroundRoi) return null;
@@ -205,14 +468,21 @@ export function computeContrastLinearity(vol, inserts, backgroundRoi) {
   if (bg.count === 0) return null;
 
   const measuredInserts = [];
-  const xs = [0]; // water background nominal 0 HU
-  const ys = [bg.mean];
+  const xs = [];
+  const ys = [];
+  // Include background in linearity regression only when a finite nominalHu is declared (default 0 for water; null omits)
+  const bgNominal = backgroundRoi.nominalHu === undefined ? 0 : backgroundRoi.nominalHu;
+  if (bgNominal !== null && Number.isFinite(bgNominal)) {
+    xs.push(bgNominal);
+    ys.push(bg.mean);
+  }
 
   for (const ins of inserts) {
     const innerR = Math.max(1.5, ins.radius - 1.5);
     const st = sampleCylinderRoi(vol, ins.center, innerR, 3.0);
-    const pooledSd = st.count > 0 ? Math.sqrt(0.5 * (st.sd * st.sd + bg.sd * bg.sd)) : null;
-    const cnr = pooledSd && pooledSd > 1e-6 ? Math.abs(st.mean - bg.mean) / pooledSd : null;
+    // Pauwels et al. (2011) Eq. 1: average SD of insert and background
+    const avgSd = st.count > 0 ? 0.5 * (st.sd + bg.sd) : null;
+    const cnr = avgSd && avgSd > 1e-6 ? Math.abs(st.mean - bg.mean) / avgSd : null;
     measuredInserts.push({
       name: ins.name,
       nominalHu: ins.nominalHu,
@@ -227,32 +497,37 @@ export function computeContrastLinearity(vol, inserts, backgroundRoi) {
     }
   }
 
-  // Ordinary least-squares regression: measuredHu = slope * nominalHu + intercept
   const n = xs.length;
-  let sx = 0;
-  let sy = 0;
-  for (let i = 0; i < n; i++) {
-    sx += xs[i];
-    sy += ys[i];
+  let slope = null;
+  let intercept = null;
+  let rSquared = null;
+  if (n >= 2) {
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < n; i++) {
+      sx += xs[i];
+      sy += ys[i];
+    }
+    const mx = sx / n;
+    const my = sy / n;
+    let sxx = 0;
+    let syy = 0;
+    let sxy = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i] - mx;
+      const dy = ys[i] - my;
+      sxx += dx * dx;
+      syy += dy * dy;
+      sxy += dx * dy;
+    }
+    slope = sxx > 1e-9 ? sxy / sxx : null;
+    intercept = slope !== null ? my - slope * mx : null;
+    rSquared = sxx > 1e-9 && syy > 1e-9 ? (sxy * sxy) / (sxx * syy) : null;
   }
-  const mx = sx / n;
-  const my = sy / n;
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  for (let i = 0; i < n; i++) {
-    const dx = xs[i] - mx;
-    const dy = ys[i] - my;
-    sxx += dx * dx;
-    syy += dy * dy;
-    sxy += dx * dy;
-  }
-  const slope = sxx > 1e-9 ? sxy / sxx : null;
-  const intercept = slope !== null ? my - slope * mx : null;
-  const rSquared = sxx > 1e-9 && syy > 1e-9 ? (sxy * sxy) / (sxx * syy) : null;
 
   return {
-    background: { meanHu: round(bg.mean, 1), sdHu: round(bg.sd, 1), voxelCount: bg.count },
+    cnrDefinition: 'Pauwels et al. (2011) Eq. 1: |mean_insert - mean_bg| / ((sd_insert + sd_bg) / 2)',
+    background: { nominalHu: bgNominal, meanHu: round(bg.mean, 1), sdHu: round(bg.sd, 1), voxelCount: bg.count },
     inserts: measuredInserts,
     linearity: {
       slope: round(slope, 4),
@@ -263,21 +538,22 @@ export function computeContrastLinearity(vol, inserts, backgroundRoi) {
 }
 
 /**
- * Water uniformity, noise SD, and radial cupping artifact (rim minus center HU).
+ * Water uniformity, noise SD, and radial cupping artifact (rim minus center HU) centered at centerXy (default [0, 0]).
  */
 export function computeUniformityCupping(vol, uniformityRoi) {
   if (!uniformityRoi) return null;
   const z = uniformityRoi.z;
-  const center = sampleCylinderRoi(vol, [0, 0, z], uniformityRoi.centerRadiusMm ?? 6, 1.5);
+  const [cx, cy] = Array.isArray(uniformityRoi.centerXy) ? uniformityRoi.centerXy : [0, 0];
+  const center = sampleCylinderRoi(vol, [cx, cy, z], uniformityRoi.centerRadiusMm ?? 6, 1.5);
   if (center.count === 0) return null;
 
   const off = uniformityRoi.rimOffsetMm ?? 22;
   const rr = uniformityRoi.rimRadiusMm ?? 5;
   const rimPositions = [
-    { label: '+X (Right)', center: [off, 0, z] },
-    { label: '-X (Left)', center: [-off, 0, z] },
-    { label: '+Y (Anterior)', center: [0, off, z] },
-    { label: '-Y (Posterior)', center: [0, -off, z] },
+    { label: '+X (Right)', center: [cx + off, cy, z] },
+    { label: '-X (Left)', center: [cx - off, cy, z] },
+    { label: '+Y (Anterior)', center: [cx, cy + off, z] },
+    { label: '-Y (Posterior)', center: [cx, cy - off, z] },
   ];
   const rims = rimPositions.map((rp) => {
     const st = sampleCylinderRoi(vol, rp.center, rr, 1.5);
@@ -286,6 +562,8 @@ export function computeUniformityCupping(vol, uniformityRoi) {
   const validRims = rims.filter((r) => r.count > 0);
   if (!validRims.length) {
     return {
+      centerXy: [round(cx, 2), round(cy, 2)],
+      z: round(z, 2),
       centerMeanHu: round(center.mean, 1),
       noiseSdHu: round(center.sd, 1),
       rimMeanHu: null,
@@ -300,6 +578,8 @@ export function computeUniformityCupping(vol, uniformityRoi) {
   const cuppingHu = rimMeanHu - center.mean;
 
   return {
+    centerXy: [round(cx, 2), round(cy, 2)],
+    z: round(z, 2),
     centerMeanHu: round(center.mean, 1),
     noiseSdHu: round(center.sd, 1),
     rimMeanHu: round(rimMeanHu, 1),
@@ -311,21 +591,26 @@ export function computeUniformityCupping(vol, uniformityRoi) {
 
 /**
  * 3D geometric accuracy via intensity-weighted sub-voxel fiducial bead centroids.
+ * Uses exact 8-corner affine voxel bounds for the physical search sphere (works identically at 0.2 mm or 1.0 mm spacing).
  */
 export function computeGeometricAccuracy(vol, beads, beadThresholdHu = 1200) {
   if (!beads || !beads.origin || !beads.plusX || !beads.plusY || !beads.minusZ) return null;
-  const [nx, ny, nz] = vol.dims;
+  const [nx, ny] = vol.dims;
   const xy = nx * ny;
-  const searchRadiusMm = 4.5;
+  const searchRadiusMm = Number.isFinite(beads.searchRadiusMm) && beads.searchRadiusMm > 0
+    ? beads.searchRadiusMm
+    : 5.0;
 
   const findCentroid = (approxMm) => {
-    const cVox = worldToVoxel(vol.invAffine, approxMm[0], approxMm[1], approxMm[2]);
-    const i0 = Math.max(0, Math.floor(cVox[0]) - 6);
-    const i1 = Math.min(nx - 1, Math.ceil(cVox[0]) + 6);
-    const j0 = Math.max(0, Math.floor(cVox[1]) - 6);
-    const j1 = Math.min(ny - 1, Math.ceil(cVox[1]) + 6);
-    const k0 = Math.max(0, Math.floor(cVox[2]) - 6);
-    const k1 = Math.min(nz - 1, Math.ceil(cVox[2]) + 6);
+    const { i0, i1, j0, j1, k0, k1 } = worldBoxToVoxelBounds(
+      vol,
+      approxMm[0] - searchRadiusMm,
+      approxMm[0] + searchRadiusMm,
+      approxMm[1] - searchRadiusMm,
+      approxMm[1] + searchRadiusMm,
+      approxMm[2] - searchRadiusMm,
+      approxMm[2] + searchRadiusMm,
+    );
 
     let wSum = 0;
     let sx = 0;
@@ -386,14 +671,15 @@ export function computeGeometricAccuracy(vol, beads, beadThresholdHu = 1200) {
 }
 
 /**
- * Run complete CBCT physics QA suite against a volume and ROI protocol (or single-slice uniformity ROI).
+ * Run complete CBCT physics QA suite against a volume and validated ROI protocol.
  */
 export function analyzeCbctQa(vol, protocol = null, options = {}) {
   const opts = validateQaOptions(options);
+  const validProtocol = validateQaProtocol(protocol);
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
   const warnings = [];
 
-  if (!protocol) {
+  if (!validProtocol) {
     warnings.push('No phantom ROI protocol supplied: MTF, CNR, and 3D bead geometry are withheld. Load the verified QA phantom, supply protocolJson, or click a uniform slice for noise QA.');
     return {
       app: APP,
@@ -408,22 +694,25 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
   }
 
   if (onProgress) onProgress(25, 'Computing Samei (1998) presampled slanted-edge MTF...');
-  const mtf = protocol.mtfRoi ? computePresampledMtf(vol, protocol.mtfRoi, opts.binWidthMm) : null;
+  const mtf = validProtocol.mtfRoi ? computePresampledMtf(vol, validProtocol.mtfRoi, opts.binWidthMm) : null;
+  if (validProtocol.mtfRoi && !mtf) {
+    warnings.push('MTF ROI did not contain a valid high-contrast slanted edge; MTF withheld.');
+  }
 
   if (onProgress) onProgress(50, 'Evaluating SEDENTEXCT insert CNR & HU linearity...');
-  const contrast = computeContrastLinearity(vol, protocol.inserts, protocol.backgroundRoi);
+  const contrast = computeContrastLinearity(vol, validProtocol.inserts, validProtocol.backgroundRoi);
 
   if (onProgress) onProgress(75, 'Measuring water uniformity, cupping & noise SD...');
-  const uniformity = computeUniformityCupping(vol, protocol.uniformityRoi);
+  const uniformity = computeUniformityCupping(vol, validProtocol.uniformityRoi);
 
   if (onProgress) onProgress(90, 'Measuring 3D geometric fiducial bead accuracy...');
-  const geometry = computeGeometricAccuracy(vol, protocol.beads, opts.beadThresholdHu);
+  const geometry = computeGeometricAccuracy(vol, validProtocol.beads, opts.beadThresholdHu);
 
   if (onProgress) onProgress(100, 'CBCT physics QA complete.');
   return {
     app: APP,
     options: opts,
-    protocolName: protocol.name || 'Custom QA Protocol',
+    protocolName: validProtocol.name || 'Custom QA Protocol',
     mtf,
     contrast,
     uniformity,

@@ -13,15 +13,12 @@ import {
 } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
-import { decode as decodePng } from 'fast-png';
 import {
   computeSliceTransform,
+  decodeRadiographBytes,
   encodeRgbaToPng,
   generateSmileDesignPhantom,
-  MAX_RASTER_PIXELS,
   readImageFileChecked,
-  readJpegDimensions,
-  readPngIhdr,
   sha256Hex,
 } from '@neurodesk/dental-core';
 import {
@@ -116,58 +113,17 @@ function populateLandmarkSelect() {
 async function decodeColorPhoto(bytes, filename) {
   const isPng = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
   const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-
-  if (isPng) {
-    const ihdr = readPngIhdr(bytes);
-    if (ihdr.width * ihdr.height > MAX_RASTER_PIXELS) {
-      throw new Error(`Image dimensions (${ihdr.width}×${ihdr.height}) exceed safety limit.`);
-    }
-    const decoded = decodePng(ihdr.sanitized || bytes);
-    const { width, height, channels, data } = decoded;
-    const rgba = new Uint8ClampedArray(width * height * 4);
-    const scale = decoded.depth === 16 ? (1 / 257) : 1;
-    for (let i = 0; i < width * height; i++) {
-      if (channels === 4) {
-        rgba[i * 4] = Math.round(data[i * 4] * scale);
-        rgba[i * 4 + 1] = Math.round(data[i * 4 + 1] * scale);
-        rgba[i * 4 + 2] = Math.round(data[i * 4 + 2] * scale);
-        rgba[i * 4 + 3] = Math.round(data[i * 4 + 3] * scale);
-      } else if (channels === 3) {
-        rgba[i * 4] = Math.round(data[i * 3] * scale);
-        rgba[i * 4 + 1] = Math.round(data[i * 3 + 1] * scale);
-        rgba[i * 4 + 2] = Math.round(data[i * 3 + 2] * scale);
-        rgba[i * 4 + 3] = 255;
-      } else {
-        const g = Math.round(data[i * channels] * scale);
-        rgba[i * 4] = g;
-        rgba[i * 4 + 1] = g;
-        rgba[i * 4 + 2] = g;
-        rgba[i * 4 + 3] = 255;
-      }
-    }
-    const off = document.createElement('canvas');
-    off.width = width;
-    off.height = height;
-    off.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
-    return { width, height, offscreen: off };
+  if (!isPng && !isJpeg) {
+    throw new Error(`Unsupported photo format for "${filename}". Supply a PNG or JPEG frontal smile photograph.`);
   }
-
-  if (isJpeg) {
-    const dims = readJpegDimensions(bytes);
-    if (dims.width * dims.height > MAX_RASTER_PIXELS) {
-      throw new Error(`JPEG dimensions (${dims.width}×${dims.height}) exceed safety limit.`);
-    }
-    const blob = new Blob([bytes], { type: 'image/jpeg' });
-    const bitmap = await createImageBitmap(blob);
-    const off = document.createElement('canvas');
-    off.width = bitmap.width;
-    off.height = bitmap.height;
-    off.getContext('2d').drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return { width: off.width, height: off.height, offscreen: off };
-  }
-
-  throw new Error(`Unsupported photo format for "${filename}". Supply a PNG or JPEG frontal smile photograph.`);
+  // Use shared hardened decoder: enforces PNG IDAT inflation budget, expands indexed/palette & low-bit PNGs,
+  // preserves 16-bit & alpha channels, and applies JPEG EXIF orientation via createImageBitmap.
+  const decoded = await decodeRadiographBytes(bytes, filename);
+  const off = document.createElement('canvas');
+  off.width = decoded.width;
+  off.height = decoded.height;
+  off.getContext('2d').putImageData(new ImageData(decoded.rgba, decoded.width, decoded.height), 0, 0);
+  return { width: decoded.width, height: decoded.height, offscreen: off };
 }
 
 function renderPhotoCanvas() {
