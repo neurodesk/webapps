@@ -174,15 +174,10 @@ export function resizeRgbaPillowBilinear(input, width, height, outWidth, outHeig
     return verticalRgba(input, width, outHeight, verticalKernel);
   }
   const horizontalKernel = pillowBilinearCoefficients(width, outWidth);
-  const horizontalFirst = !(height - outHeight > 0 && height - outHeight > (width - outWidth) * 2);
-  if (horizontalFirst) {
-    const first = verticalKernel.bounds[0];
-    const last = verticalKernel.bounds[outHeight * 2 - 2] + verticalKernel.bounds[outHeight * 2 - 1];
-    const rows = horizontalRgba(input, width, last - first, first, outWidth, horizontalKernel);
-    return verticalRgba(rows, outWidth, outHeight, verticalKernel, first);
-  }
-  const columns = verticalRgba(input, width, outHeight, verticalKernel);
-  return horizontalRgba(columns, width, outHeight, 0, outWidth, horizontalKernel);
+  const first = verticalKernel.bounds[0];
+  const last = verticalKernel.bounds[outHeight * 2 - 2] + verticalKernel.bounds[outHeight * 2 - 1];
+  const rows = horizontalRgba(input, width, last - first, first, outWidth, horizontalKernel);
+  return verticalRgba(rows, outWidth, outHeight, verticalKernel, first);
 }
 
 function flipRgbaHorizontal(rgba, width, height) {

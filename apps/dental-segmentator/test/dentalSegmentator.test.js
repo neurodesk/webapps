@@ -155,6 +155,18 @@ test('DentalSegmentator SVD polar orientation, nnU-Net resampling/order, zero-pa
   const center1 = resampleVolumeNnUnet(new Float32Array([10, 20, 30, 40, 50]), [1, 1, 5], [1, 1, 1], { order: 3 });
   assert.ok(Math.abs(center1[0] - 30) < 1e-4, `expected center 30, got ${center1[0]}`);
 
+  // Cubic B-spline with nearest-edge spline extension & skimage [min, max] output clipping:
+  // [0, 0, 10, 10] resized 4 -> 9 matches scipy.ndimage.zoom(order=3, mode='nearest', grid_mode=True) clipped to [0, 10]
+  const stepCubic = resampleVolumeNnUnet(new Float32Array([0, 0, 10, 10]), [1, 1, 4], [1, 1, 9], { order: 3 });
+  const expectedStep = [0.2715, 0, 0, 0.3848, 5, 9.6152, 10, 10, 9.7285];
+  for (let i = 0; i < expectedStep.length; i++) {
+    assert.ok(
+      Math.abs(stepCubic[i] - expectedStep[i]) < 1e-3,
+      `cubic step[${i}]: got ${stepCubic[i]}, expected ${expectedStep[i]}`,
+    );
+    assert.ok(stepCubic[i] >= 0 && stepCubic[i] <= 10, `cubic step[${i}] overshot [0,10]: ${stepCubic[i]}`);
+  }
+
   // Anisotropy detection (> 3x)
   assert.equal(detectAnisotropicAxis([0.5, 0.5, 2.5]), 2);
   assert.equal(detectAnisotropicAxis([0.43, 0.31, 0.43]), -1);

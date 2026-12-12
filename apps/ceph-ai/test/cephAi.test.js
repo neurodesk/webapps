@@ -186,6 +186,20 @@ test('Ceph AI Pillow-equivalent antialiased resize, anisotropic DICOM angles, na
   for (let i = 0; i < 16; i++) {
     assert.ok(down[i * 4] >= 110 && down[i * 4] <= 145, `expected antialiased gray, got ${down[i * 4]}`);
   }
+  // Tall image (height reduction > 2x width reduction) keeps horizontal-then-vertical Pillow pass order
+  const tallW = 10;
+  const tallH = 30;
+  const tallImg = new Uint8ClampedArray(tallW * tallH * 4);
+  for (let i = 0; i < tallW * tallH; i++) {
+    tallImg[i * 4] = (i * 37) % 256;
+    tallImg[i * 4 + 1] = (i * 73) % 256;
+    tallImg[i * 4 + 2] = (i * 19) % 256;
+    tallImg[i * 4 + 3] = 255;
+  }
+  const tallOut = resizeRgbaPillowBilinear(tallImg, tallW, tallH, 8, 8);
+  const hOnly = resizeRgbaPillowBilinear(tallImg, tallW, tallH, 8, tallH);
+  const hvRef = resizeRgbaPillowBilinear(hOnly, 8, tallH, 8, 8);
+  assert.deepEqual(Array.from(tallOut), Array.from(hvRef));
 
   // 2. Anisotropic DICOM PixelSpacing [row=0.2, col=0.1]: S=(-10,0), N=(0,0), A=(-2,10) -> physical SNA = 84.3 deg (not 78.7 deg)
   const spacingXY = extractDicomPixelSpacingXY({ pixelSpacing: [0.2, 0.1] });

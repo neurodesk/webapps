@@ -13,6 +13,7 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardw
 let cachedModelBytes = null;
 let cachedSession = null;
 let cachedBackend = null;
+let webGpuRuntimeFailed = false;
 
 const progress = (pct, message) => self.postMessage({ type: 'progress', pct, message });
 const log = (message) => self.postMessage({ type: 'log', message });
@@ -49,7 +50,7 @@ async function ensureModelBytes() {
 async function ensureSession(requestedBackend) {
   let backend = requestedBackend;
   if (backend === 'auto') {
-    backend = (await hasWebGpu()) ? 'webgpu' : 'wasm';
+    backend = !webGpuRuntimeFailed && (await hasWebGpu()) ? 'webgpu' : 'wasm';
   }
   if (cachedSession && cachedBackend === backend) {
     return { session: cachedSession, backend };
@@ -114,6 +115,7 @@ self.onmessage = async (event) => {
         return await runOnce(session);
       } catch (err) {
         if (requestedBackend === 'auto' && backend === 'webgpu') {
+          webGpuRuntimeFailed = true;
           log(`WebGPU patch execution failed (${err?.message || err}); falling back to WebAssembly.`);
           const fb = await ensureSession('wasm');
           session = fb.session;

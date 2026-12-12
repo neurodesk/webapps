@@ -11,7 +11,7 @@
     "normalization": "CTNormalization applied BEFORE resampling: clip [-208, 3070] HU, z-score with mean 1178.261474609375 and std 611.7098999023438",
     "resampling": "nnU-Net v2 skimage-equivalent voxel-center resampling (mode='edge'): order=3 cubic B-spline (order=0 on anisotropic axis > 3x) to model spacing [0.431641, 0.312, 0.431641] mm; continuous weight-normalized class logits linearly resampled (order=1) back to input grid before argmax",
     "layout": "NCDHW; canonical NIfTI [S, A, R] transposed with transpose_forward [1, 0, 2] to [A, S, R]; small volumes symmetrically constant-zero padded to patch size",
-    "prediction": "nnU-Net v2 sliding window with centered Gaussian importance weighting (sigma = patch/8, fold_0, 6 classes, test-time mirroring disabled in browser for latency)"
+    "prediction": "nnU-Net v2 sliding window with centered Gaussian importance weighting (sigma = patch/8, fold_0, 6 classes; UI default stepSize=0.75 for browser latency, stepSize=0.5 matches standard nnU-Net overlap; test-time mirroring disabled in browser for latency)"
   },
   "assets": [
     {

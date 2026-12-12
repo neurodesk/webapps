@@ -13,6 +13,8 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardw
 let cachedModelBytes = null;
 let cachedSession = null;
 let cachedBackend = null;
+let webGpuRuntimeFailed = false;
+const AUTO_ORIENT_LOW_THRESH = 0.25;
 
 const progress = (pct, message) => self.postMessage({ type: 'progress', pct, message });
 const log = (message) => self.postMessage({ type: 'log', message });
@@ -49,7 +51,7 @@ async function ensureModelBytes() {
 async function ensureSession(requestedBackend) {
   let backend = requestedBackend;
   if (backend === 'auto') {
-    backend = (await hasWebGpu()) ? 'webgpu' : 'wasm';
+    backend = !webGpuRuntimeFailed && (await hasWebGpu()) ? 'webgpu' : 'wasm';
   }
   if (cachedSession && cachedBackend === backend) {
     return { session: cachedSession, backend };
@@ -124,6 +126,7 @@ self.onmessage = async (event) => {
         heatmaps = await execute(session);
       } catch (err) {
         if (requestedBackend === 'auto' && backend === 'webgpu') {
+          webGpuRuntimeFailed = true;
           log(`WebGPU execution failed (${err?.message || err}); falling back to WebAssembly.`);
           const fb = await ensureSession('wasm');
           session = fb.session;
@@ -148,21 +151,25 @@ self.onmessage = async (event) => {
     let autoFlipped = false;
     let effectiveFlipHorizontal = explicitFlip;
 
-    // Auto-detect left-facing radiographs when flipHorizontal is unchecked and initial pass has low confidence
-    if (!explicitFlip && (decoded.lowConfidenceSymbols.length >= 8 || decoded.meanConfidence < 0.55)) {
+    const countLowFixed = (dec) => dec.landmarkList.filter((lm) => lm.confidence < AUTO_ORIENT_LOW_THRESH).length;
+
+    // Auto-detect left-facing radiographs independently of the UI reporting threshold
+    const origLowFixed = countLowFixed(decoded);
+    if (!explicitFlip && (origLowFixed >= 8 || decoded.meanConfidence < 0.55)) {
       log(
-        `Low initial confidence (mean ${decoded.meanConfidence}, ${decoded.lowConfidenceSymbols.length} low landmarks); testing mirrored left-facing orientation...`,
+        `Low initial confidence (mean ${decoded.meanConfidence}, ${origLowFixed} landmarks < ${AUTO_ORIENT_LOW_THRESH}); testing mirrored left-facing orientation...`,
       );
       const flipped = await runSingleOrientation(true, 'flipped');
+      const flippedLowFixed = countLowFixed(flipped);
       if (
         flipped.meanConfidence > decoded.meanConfidence + 0.10
-        && flipped.lowConfidenceSymbols.length < decoded.lowConfidenceSymbols.length
+        && flippedLowFixed <= origLowFixed
       ) {
         decoded = flipped;
         autoFlipped = true;
         effectiveFlipHorizontal = true;
         log(
-          `Adopted mirrored left-facing pass (mean confidence ${flipped.meanConfidence}, ${flipped.lowConfidenceSymbols.length} low landmarks).`,
+          `Adopted mirrored left-facing pass (mean confidence ${flipped.meanConfidence}, ${flippedLowFixed} landmarks < ${AUTO_ORIENT_LOW_THRESH}).`,
         );
       }
     }

@@ -393,7 +393,9 @@ function resampleAxis1d(src, shape, axis, newSize, order) {
   const evalW2 = new Float64Array(newSize);
   const evalW3 = new Float64Array(newSize);
   for (let o = 0; o < newSize; o++) {
-    const t = Math.max(0, Math.min(oldSize - 1, (o + 0.5) * scale - 0.5)) + SPLINE_NPAD;
+    // Preserve nearest-edge spline extension (no pre-clamp of coordinate t), matching
+    // scipy.ndimage.zoom(order=3, mode='nearest', grid_mode=True) / skimage.transform.resize.
+    const t = Math.max(1, Math.min(m - 3, (o + 0.5) * scale - 0.5 + SPLINE_NPAD));
     const k = Math.floor(t);
     const f = t - k;
     const omf = 1.0 - f;
@@ -463,10 +465,75 @@ export function resampleVolumeNnUnet(src, inShape, outShape, {
   let lowResAxis = detectAnisotropicAxis(inSpacing, anisotropyThreshold);
   if (lowResAxis < 0) lowResAxis = detectAnisotropicAxis(outSpacing, anisotropyThreshold);
 
+  if (lowResAxis >= 0 && order > 1 && orderZ === 0) {
+    // Separate-Z path: resize in-plane axes with order=3 and clip per slice to that slice's input [min, max],
+    // then resample along the anisotropic axis with orderZ=0 (matching nnU-Net default_resampling.py + skimage clip=True).
+    const sliceMins = new Float32Array(inShape[lowResAxis]);
+    const sliceMaxs = new Float32Array(inShape[lowResAxis]);
+    sliceMins.fill(Infinity);
+    sliceMaxs.fill(-Infinity);
+    const inStrides = [inShape[1] * inShape[2], inShape[2], 1];
+    const [p, q] = [0, 1, 2].filter((a) => a !== lowResAxis);
+    for (let s = 0; s < inShape[lowResAxis]; s++) {
+      let mn = Infinity;
+      let mx = -Infinity;
+      const sOff = s * inStrides[lowResAxis];
+      for (let i = 0; i < inShape[p]; i++) {
+        const ip = sOff + i * inStrides[p];
+        for (let j = 0; j < inShape[q]; j++) {
+          const v = src[ip + j * inStrides[q]];
+          if (v < mn) mn = v;
+          if (v > mx) mx = v;
+        }
+      }
+      sliceMins[s] = mn;
+      sliceMaxs[s] = mx;
+    }
+
+    let current = { data: src, shape: [...inShape] };
+    for (const axis of [p, q]) {
+      current = resampleAxis1d(current.data, current.shape, axis, outShape[axis], order);
+    }
+    const midStrides = [current.shape[1] * current.shape[2], current.shape[2], 1];
+    for (let s = 0; s < current.shape[lowResAxis]; s++) {
+      const mn = sliceMins[s];
+      const mx = sliceMaxs[s];
+      const sOff = s * midStrides[lowResAxis];
+      for (let i = 0; i < current.shape[p]; i++) {
+        const ip = sOff + i * midStrides[p];
+        for (let j = 0; j < current.shape[q]; j++) {
+          const idx = ip + j * midStrides[q];
+          const v = current.data[idx];
+          if (v < mn) current.data[idx] = mn;
+          else if (v > mx) current.data[idx] = mx;
+        }
+      }
+    }
+    current = resampleAxis1d(current.data, current.shape, lowResAxis, outShape[lowResAxis], orderZ);
+    return current.data;
+  }
+
+  let inMin = Infinity;
+  let inMax = -Infinity;
+  if (order > 1) {
+    for (let i = 0; i < src.length; i++) {
+      const v = src[i];
+      if (v < inMin) inMin = v;
+      if (v > inMax) inMax = v;
+    }
+  }
+
   let current = { data: src, shape: [...inShape] };
   for (let axis = 0; axis < 3; axis++) {
     const axisOrder = axis === lowResAxis ? orderZ : order;
     current = resampleAxis1d(current.data, current.shape, axis, outShape[axis], axisOrder);
+  }
+  if (order > 1 && Number.isFinite(inMin) && Number.isFinite(inMax)) {
+    const data = current.data;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] < inMin) data[i] = inMin;
+      else if (data[i] > inMax) data[i] = inMax;
+    }
   }
   return current.data;
 }

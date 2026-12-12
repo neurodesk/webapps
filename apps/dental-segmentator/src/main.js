@@ -540,7 +540,8 @@ registerAppAutomation({
   },
   operations: {
     segment: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      await loadCbctFiles(imageFiles(inputs, inputDetails, { image: 'cbct' }), signal);
+      const loaded = await loadCbctFiles(imageFiles(inputs, inputDetails, { image: 'cbct' }), signal);
+      if (!loaded || signal?.aborted) return { artifacts: [], provenance: { cancelled: true } };
       const opts = validateDentalSegOptions({
         stepSize: parameters.stepSize ?? DEFAULTS.stepSize,
         exportStlClass: parameters.exportStlClass ?? DEFAULTS.exportStlClass,
