@@ -109,18 +109,19 @@ function renderReportHtml(result) {
   const rows = result.hasTargets ? result.perTarget : result.perContig;
   const tableTitle = result.hasTargets ? "Per-Target BED Coverage" : "Per-Contig Coverage";
   const table = renderDataTable(
-    ["Region", "Chrom", "Length (bp)", "Mean depth", "Median", "≥1× (%)", "≥10× (%)", "≥20× (%)"],
+    ["Region", "Chrom", "Length (bp)", "Reads", "Mean depth", "Median", "≥1× (%)", "≥10× (%)", "≥20× (%)"],
     rows.slice(0, 200).map((r) => [
       r.name,
       r.chrom,
       r.length.toLocaleString(),
+      (r.reads ?? 0).toLocaleString(),
       r.meanDepth.toFixed(2),
       String(r.medianDepth),
       r.breadth1x.toFixed(1),
       r.breadth10x.toFixed(1),
       r.breadth20x.toFixed(1),
     ]),
-    { numericColumns: new Set([2, 3, 4, 5, 6, 7]) },
+    { numericColumns: new Set([2, 3, 4, 5, 6, 7, 8]) },
   );
   return `${warningsHtml}${cards}<h3>${tableTitle}</h3>${table}<p class="nd-hint">For research use only; not validated for clinical diagnostic sequencing QA.</p>`;
 }
@@ -227,9 +228,9 @@ async function runAnalysis(externalSignal, overrideParams) {
 
     const rows = result.hasTargets ? result.perTarget : result.perContig;
     const csvText = serializeDelimited(
-      ["name", "chrom", "start", "end", "length", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x"],
+      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x"],
       rows.map((r) => [
-        r.name, r.chrom, r.start, r.end, r.length,
+        r.name, r.chrom, r.start, r.end, r.length, r.reads ?? 0,
         r.meanDepth.toFixed(4), r.medianDepth,
         r.breadth1x.toFixed(2), r.breadth10x.toFixed(2), r.breadth20x.toFixed(2), r.breadth30x.toFixed(2),
       ]),
@@ -319,6 +320,19 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
+  const isTargetFile = (f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name || "");
+  const droppedTarget = files.find(isTargetFile) ?? null;
+  const bamFiles = files.filter((f) => !isTargetFile(f));
+  if (droppedTarget && bamFiles.length > 0) {
+    setInputs(bamFiles, droppedTarget, { announcePrimary: true, announceSecondary: true, fromExample: false });
+    status(`Loaded ${bamFiles.map((f) => f.name).join(", ")} + ${droppedTarget.name}`, false, "technical");
+    return;
+  }
+  if (droppedTarget && bamFiles.length === 0 && currentFiles.length > 0) {
+    setInputs(currentFiles, droppedTarget, { announcePrimary: false, announceSecondary: true, fromExample: false });
+    status(`Attached targets ${droppedTarget.name}`, false, "technical");
+    return;
+  }
   const clearExTarget = targetFromExample;
   const keepTarget = clearExTarget ? null : currentTargetFile;
   setInputs(files, keepTarget, { announcePrimary: true, announceSecondary: clearExTarget, restoreSecondaryWithUndo: clearExTarget });
@@ -391,8 +405,9 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
-  runner.terminate();
 });

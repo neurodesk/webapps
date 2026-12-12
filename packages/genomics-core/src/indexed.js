@@ -1,15 +1,18 @@
-import { deflateSync, inflateSync, unzlibSync, zlibSync } from 'fflate';
+import { Unzlib, deflateSync, zlibSync } from 'fflate';
 import {
   GenomicsFormatError,
   GenomicsLimitError,
+  inflateBgzfBytes,
   streamDecodedChunks,
 } from './io.js';
-import { parseIntervalFile } from './intervals.js';
+import { mergeIntervals, parseIntervalFile } from './intervals.js';
 
 const BGZF_MAX_BLOCK = 65536;
 const BIGWIG_MAGIC_LE = 0x888ffc26;
 const BPTREE_MAGIC_LE = 0x78ca8c91;
 const RTREE_MAGIC_LE = 0x2468ace0;
+const MAX_BIGWIG_BLOCK_COMPRESSED = 16 * 1024 * 1024;
+const MAX_BIGWIG_BLOCK_UNCOMPRESSED = 32 * 1024 * 1024;
 
 const CRC32_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -26,40 +29,43 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+function makeSingleBgzfBlock(slice) {
+  const cdata = deflateSync(slice);
+  const total = 18 + cdata.byteLength + 8;
+  if (total > BGZF_MAX_BLOCK) {
+    throw new GenomicsFormatError(`BGZF block compressed size (${total}) exceeds 65536 bytes.`);
+  }
+  const buf = new Uint8Array(total);
+  const dv = new DataView(buf.buffer);
+  buf[0] = 0x1f;
+  buf[1] = 0x8b;
+  buf[2] = 8;
+  buf[3] = 4; // FEXTRA
+  buf[9] = 0xff; // OS unknown
+  dv.setUint16(10, 6, true); // XLEN = 6
+  buf[12] = 66; // 'B'
+  buf[13] = 67; // 'C'
+  dv.setUint16(14, 2, true); // SLEN = 2
+  dv.setUint16(16, total - 1, true); // BSIZE = block_size - 1
+  buf.set(cdata, 18);
+  dv.setUint32(18 + cdata.byteLength, crc32(slice), true);
+  dv.setUint32(22 + cdata.byteLength, slice.byteLength >>> 0, true);
+  return buf;
+}
+
 /** Encode raw bytes into spec-compliant HTSlib BGZF blocks with a trailing 28-byte EOF marker. */
 export function encodeBgzf(rawBytes, { blockSize = 60_000 } = {}) {
   const input = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
+  const maxChunk = Math.min(60_000, Math.max(1024, blockSize));
   const blocks = [];
   let totalLen = 0;
 
-  function makeBlock(slice) {
-    const cdata = deflateSync(slice);
-    const total = 18 + cdata.byteLength + 8;
-    const buf = new Uint8Array(total);
-    const dv = new DataView(buf.buffer);
-    buf[0] = 0x1f;
-    buf[1] = 0x8b;
-    buf[2] = 8;
-    buf[3] = 4; // FEXTRA
-    buf[9] = 0xff; // OS unknown
-    dv.setUint16(10, 6, true); // XLEN = 6
-    buf[12] = 66; // 'B'
-    buf[13] = 67; // 'C'
-    dv.setUint16(14, 2, true); // SLEN = 2
-    dv.setUint16(16, total - 1, true); // BSIZE = block_size - 1
-    buf.set(cdata, 18);
-    dv.setUint32(18 + cdata.byteLength, crc32(slice), true);
-    dv.setUint32(22 + cdata.byteLength, slice.byteLength >>> 0, true);
-    return buf;
-  }
-
-  for (let off = 0; off < input.byteLength; off += blockSize) {
-    const b = makeBlock(input.subarray(off, Math.min(input.byteLength, off + blockSize)));
+  for (let off = 0; off < input.byteLength; off += maxChunk) {
+    const b = makeSingleBgzfBlock(input.subarray(off, Math.min(input.byteLength, off + maxChunk)));
     blocks.push(b);
     totalLen += b.byteLength;
   }
-  // Trailing empty BGZF EOF block (28 bytes)
-  const eof = makeBlock(new Uint8Array(0));
+  const eof = makeSingleBgzfBlock(new Uint8Array(0));
   blocks.push(eof);
   totalLen += eof.byteLength;
 
@@ -70,6 +76,64 @@ export function encodeBgzf(rawBytes, { blockSize = 60_000 } = {}) {
     pos += b.byteLength;
   }
   return out;
+}
+
+/**
+ * Multi-block BGZF stream writer that tracks exact 64-bit HTSlib virtual offsets `(coffset << 16 | uoffset)`
+ * across arbitrary record lengths (including records > 60 KiB spanning multiple BGZF blocks).
+ */
+class BgzfStreamWriter {
+  constructor(maxBlockRaw = 32_768) {
+    this.maxBlockRaw = Math.min(60_000, Math.max(1024, maxBlockRaw));
+    this.parts = [];
+    this.coffset = 0;
+    this.pending = new Uint8Array(this.maxBlockRaw);
+    this.pendingLen = 0;
+  }
+
+  flushBlock() {
+    if (this.pendingLen === 0) return;
+    const block = makeSingleBgzfBlock(this.pending.subarray(0, this.pendingLen));
+    this.parts.push(block);
+    this.coffset += block.byteLength;
+    this.pendingLen = 0;
+  }
+
+  /** Write a byte record and return exact `{ vBeg, vEnd }` virtual offsets spanning 1+ BGZF blocks. */
+  writeRecord(bytes) {
+    const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (this.pendingLen > 0 && this.pendingLen + src.byteLength > this.maxBlockRaw) {
+      this.flushBlock();
+    }
+    const vBeg = makeVirtualOffset(this.coffset, this.pendingLen);
+    let srcPos = 0;
+    while (srcPos < src.byteLength) {
+      const space = this.maxBlockRaw - this.pendingLen;
+      const take = Math.min(space, src.byteLength - srcPos);
+      this.pending.set(src.subarray(srcPos, srcPos + take), this.pendingLen);
+      this.pendingLen += take;
+      srcPos += take;
+      if (this.pendingLen === this.maxBlockRaw) {
+        this.flushBlock();
+      }
+    }
+    const vEnd = makeVirtualOffset(this.coffset, this.pendingLen);
+    return { vBeg, vEnd };
+  }
+
+  finish() {
+    this.flushBlock();
+    const eof = makeSingleBgzfBlock(new Uint8Array(0));
+    this.parts.push(eof);
+    this.coffset += eof.byteLength;
+    const out = new Uint8Array(this.coffset);
+    let pos = 0;
+    for (const p of this.parts) {
+      out.set(p, pos);
+      pos += p.byteLength;
+    }
+    return out;
+  }
 }
 
 function getSourceSize(source) {
@@ -99,6 +163,32 @@ async function readAllRawBytes(source, maxBytes = 64 * 1024 * 1024) {
   return readSourceSlice(source, 0, size);
 }
 
+/** Bounded streaming zlib decompression for BigWig blocks (rejects zip bombs before full allocation). */
+function unzlibBounded(compressedBytes, maxOutBytes) {
+  const chunks = [];
+  let total = 0;
+  const inflator = new Unzlib((chunk) => {
+    total += chunk.byteLength;
+    if (total > maxOutBytes) {
+      throw new GenomicsLimitError(`BigWig block decompressed size exceeds ${maxOutBytes.toLocaleString()} B limit.`);
+    }
+    chunks.push(chunk);
+  });
+  try {
+    inflator.push(compressedBytes, true);
+  } catch (err) {
+    if (err instanceof GenomicsLimitError) throw err;
+    throw new GenomicsFormatError(`Corrupt BigWig zlib data block: ${err?.message || err}`);
+  }
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.byteLength;
+  }
+  return out;
+}
+
 /** Decompose a 64-bit HTSlib virtual file offset (`BigInt`) into `{ coffset, uoffset }`. */
 export function splitVirtualOffset(voffset) {
   const v = typeof voffset === 'bigint' ? voffset : BigInt(voffset);
@@ -113,7 +203,7 @@ export function makeVirtualOffset(coffset, uoffset) {
   return (BigInt(coffset) << 16n) | BigInt(uoffset & 0xffff);
 }
 
-/** Read and inflate a single BGZF block starting at compressed byte offset `coffset`. */
+/** Read and bounded-inflate a single BGZF block starting at compressed byte offset `coffset`. */
 export async function readBgzfBlockAt(source, coffset) {
   const total = getSourceSize(source);
   if (coffset >= total) return null;
@@ -149,31 +239,26 @@ export async function readBgzfBlockAt(source, coffset) {
   if (blockSize > slice.byteLength || blockSize < extraEnd + 8) {
     throw new GenomicsFormatError(`Invalid BGZF BSIZE (${bsize}) at offset ${coffset}.`);
   }
-  const cdata = slice.subarray(extraEnd, blockSize - 8);
-  const expectedCrc = view.getUint32(blockSize - 8, true);
   const expectedIsize = view.getUint32(blockSize - 4, true);
-  let data;
-  try {
-    data = inflateSync(cdata);
-  } catch (err) {
-    throw new GenomicsFormatError(`Corrupt BGZF deflate payload at offset ${coffset}: ${err?.message || err}`);
+  if (expectedIsize > BGZF_MAX_BLOCK) {
+    throw new GenomicsFormatError(`BGZF ISIZE (${expectedIsize}) exceeds 65536 byte block limit at offset ${coffset}.`);
   }
-  if (data.byteLength !== expectedIsize) {
-    throw new GenomicsFormatError(`BGZF ISIZE mismatch at offset ${coffset} (expected ${expectedIsize}, got ${data.byteLength}).`);
-  }
-  if (crc32(data) !== expectedCrc) {
-    throw new GenomicsFormatError(`BGZF CRC32 mismatch at offset ${coffset}.`);
-  }
+  const blockSlice = slice.subarray(0, blockSize);
+  const data = inflateBgzfBytes(blockSlice, { maxBytes: BGZF_MAX_BLOCK });
   return {
     data,
     coffset,
     blockSize,
     nextCoffset: coffset + blockSize,
-    isEof: data.byteLength === 0,
+    isEmpty: data.byteLength === 0,
+    isAtFileEnd: coffset + blockSize >= total,
   };
 }
 
-/** Read decompressed bytes covering `[startVoffset, endVoffset)` from a BGZF file via `File.slice()`. */
+/**
+ * Read decompressed bytes covering `[startVoffset, endVoffset)` from a BGZF file via `File.slice()`.
+ * Honors SAMv1 §4.1.2 by skipping embedded empty BGZF blocks until `endVoffset` or true file EOF.
+ */
 export async function readBgzfVirtualSpan(source, startVoffset, endVoffset, {
   maxBytes = 32 * 1024 * 1024,
   signal,
@@ -190,18 +275,19 @@ export async function readBgzfVirtualSpan(source, startVoffset, endVoffset, {
     const block = await readBgzfBlockAt(source, coff);
     if (!block) break;
     bytesRead += block.blockSize;
-    if (block.isEof) break;
-    const sliceStart = coff === start.coffset ? start.uoffset : 0;
-    const sliceEnd = coff === end.coffset ? end.uoffset : block.data.byteLength;
-    if (sliceEnd > sliceStart) {
-      const part = block.data.subarray(sliceStart, Math.min(sliceEnd, block.data.byteLength));
-      totalOut += part.byteLength;
-      if (totalOut > maxBytes) {
-        throw new GenomicsLimitError(`BGZF query exceeded ${maxBytes.toLocaleString()} B decompressed budget.`);
+    if (!block.isEmpty) {
+      const sliceStart = coff === start.coffset ? start.uoffset : 0;
+      const sliceEnd = coff === end.coffset ? end.uoffset : block.data.byteLength;
+      if (sliceEnd > sliceStart) {
+        const part = block.data.subarray(sliceStart, Math.min(sliceEnd, block.data.byteLength));
+        totalOut += part.byteLength;
+        if (totalOut > maxBytes) {
+          throw new GenomicsLimitError(`BGZF query exceeded ${maxBytes.toLocaleString()} B decompressed budget.`);
+        }
+        chunks.push(part);
       }
-      chunks.push(part);
     }
-    if (coff === end.coffset) break;
+    if (coff === end.coffset || block.isAtFileEnd) break;
     coff = block.nextCoffset;
   }
 
@@ -246,7 +332,6 @@ function mergeVirtualChunks(chunks, minOffset = 0n) {
     const cur = filtered[i];
     const beg = cur.beg < minOffset ? minOffset : cur.beg;
     const prev = merged[merged.length - 1];
-    // Merge if adjacent or within the same BGZF compressed block
     if (beg <= prev.end || splitVirtualOffset(beg).coffset === splitVirtualOffset(prev.end).coffset) {
       if (cur.end > prev.end) prev.end = cur.end;
     } else {
@@ -254,6 +339,15 @@ function mergeVirtualChunks(chunks, minOffset = 0n) {
     }
   }
   return merged;
+}
+
+/** Match chromosome names across exact and `chr`-prefix aliases (`chr1` <-> `1`). */
+export function sameChromName(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const na = a.startsWith('chr') ? a.slice(3) : a;
+  const nb = b.startsWith('chr') ? b.slice(3) : b;
+  return na === nb;
 }
 
 function resolveRefIndex(names, targetChrom) {
@@ -322,7 +416,6 @@ function collectOverlappingChunks(refIndex, start, end) {
   if (refIndex.ioff.length > 0) {
     const clampedIdx = Math.min(linIdx, refIndex.ioff.length - 1);
     minOffset = refIndex.ioff[clampedIdx] || 0n;
-    // If the exact 16 kb bucket is 0, walk backward to find the preceding non-zero linear offset
     if (minOffset === 0n) {
       for (let k = clampedIdx - 1; k >= 0; k--) {
         if (refIndex.ioff[k] > 0n) {
@@ -338,6 +431,50 @@ function collectOverlappingChunks(refIndex, start, end) {
 // ============================================================================
 // TABIX (.tbi) + BGZF VCF INDEXED READER & BUILDER
 // ============================================================================
+
+function parseVcfInfoEnd(infoStr, pos1) {
+  if (!infoStr || infoStr === '.') return null;
+  const m = /(?:^|;)END=(\d+)(?:;|$)/.exec(infoStr);
+  if (!m) return null;
+  const val = Number.parseInt(m[1], 10);
+  return Number.isSafeInteger(val) && val >= pos1 ? val : null;
+}
+
+/**
+ * Extract `##contig=<ID=...,length=...>` bounds from the header blocks of a local BGZF `.vcf.gz` file
+ * without decompressing the variant body.
+ */
+export async function parseVcfContigLengths(vcfSource, { signal } = {}) {
+  const bounds = Object.create(null);
+  const decoder = new TextDecoder('utf-8');
+  let coff = 0;
+  let carry = '';
+  for (let b = 0; b < 64; b++) {
+    signal?.throwIfAborted();
+    const blk = await readBgzfBlockAt(vcfSource, coff);
+    if (!blk) break;
+    coff = blk.nextCoffset;
+    if (!blk.isEmpty) {
+      carry += decoder.decode(blk.data, { stream: true });
+      const lines = carry.split(/\r?\n/);
+      carry = lines.pop() ?? '';
+      for (const line of lines) {
+        if (line.startsWith('##contig=<')) {
+          const idM = /\bID=([^,>]+)/.exec(line);
+          const lenM = /\blength=(\d+)/.exec(line);
+          if (idM && lenM) {
+            const len = Number.parseInt(lenM[1], 10);
+            if (Number.isSafeInteger(len) && len > 0) bounds[idM[1]] = len;
+          }
+        } else if (line.startsWith('#CHROM') || (line.length > 0 && !line.startsWith('#'))) {
+          return { ...bounds };
+        }
+      }
+    }
+    if (blk.isAtFileEnd) break;
+  }
+  return { ...bounds };
+}
 
 /** Parse a binary Tabix (`.tbi`) index file (BGZF/gzip compressed). */
 export async function parseTabixIndex(tbiSource, { signal } = {}) {
@@ -374,7 +511,10 @@ export async function parseTabixIndex(tbiSource, { signal } = {}) {
   return { nRef, format, colSeq, colBeg, colEnd, meta, skip, names, refs };
 }
 
-/** Query a local BGZF-compressed VCF file via its `.tbi` index using `File.slice()` random access. */
+/**
+ * Query a local BGZF-compressed VCF file via its `.tbi` index using `File.slice()` random access.
+ * Honors symbolic variant `INFO/END`, stops cleanly at `maxRecords`, and reports `truncated`.
+ */
 export async function queryTabixVcf(vcfSource, tbiSource, {
   chrom,
   start,
@@ -394,30 +534,35 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
   let truncated = false;
   let bytesRead = 0;
   const targetName = index.names[refIdx];
+  const seqCol = Math.max(0, (index.colSeq || 1) - 1);
+  const begCol = Math.max(0, (index.colBeg || 2) - 1);
+  const metaChar = index.meta > 0 ? String.fromCharCode(index.meta) : '#';
 
   for (const ch of chunks) {
+    if (truncated) break;
     signal?.throwIfAborted();
     const span = await readBgzfVirtualSpan(vcfSource, ch.beg, ch.end, { signal });
     bytesRead += span.bytesRead;
     const text = decoder.decode(span.data);
     const lines = text.split(/\r?\n/);
     for (const line of lines) {
-      if (!line || line.startsWith('#')) continue;
+      if (!line || line.startsWith(metaChar)) continue;
       const cols = line.split('\t');
       if (cols.length < 8) continue;
-      if (cols[0] !== targetName) continue;
-      const pos1 = Number.parseInt(cols[1], 10);
+      if (cols[seqCol] !== targetName) continue;
+      const pos1 = Number.parseInt(cols[begCol], 10);
       if (!Number.isFinite(pos1) || pos1 < 1) continue;
       const ref = cols[3];
       const pos0 = pos1 - 1;
-      const refEnd = pos0 + Math.max(1, ref.length);
+      const infoEnd = parseVcfInfoEnd(cols[7], pos1);
+      const refEnd = Math.max(pos0 + Math.max(1, ref.length), infoEnd ?? 0);
       if (pos0 >= end) break;
       if (refEnd <= start) continue;
       totalInWindow += 1;
       if (variants.length < maxRecords) {
         const qualNum = cols[5] === '.' ? null : Number(cols[5]);
         variants.push({
-          chrom: cols[0],
+          chrom: cols[seqCol],
           start: pos0,
           end: refEnd,
           pos: pos1,
@@ -427,11 +572,12 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
           qual: Number.isFinite(qualNum) ? qualNum : null,
           filter: cols[6],
           info: cols[7],
-          name: `${cols[2] !== '.' ? cols[2] : `${cols[0]}:${pos1}`} ${ref}>${cols[4]}`,
+          name: `${cols[2] !== '.' ? cols[2] : `${cols[seqCol]}:${pos1}`} ${ref}>${cols[4]}`,
           strand: '.',
         });
       } else {
         truncated = true;
+        break;
       }
     }
   }
@@ -440,13 +586,12 @@ export async function queryTabixVcf(vcfSource, tbiSource, {
 
 /**
  * Build a spec-compliant BGZF-compressed `.vcf.gz` and matching binary `.tbi` index
- * from sorted VCF text (for deterministic fixtures & unit tests).
+ * from sorted VCF text, accurately tracking multi-block virtual offsets and `INFO/END`.
  */
 export function buildTabixVcfAndIndex(vcfText, { blockBytes = 16384 } = {}) {
   const encoder = new TextEncoder();
   const lines = String(vcfText).split(/\r?\n/);
-  let curBytes = [];
-  let curLen = 0;
+  const writer = new BgzfStreamWriter(blockBytes);
 
   const headerLines = [];
   const dataLines = [];
@@ -456,92 +601,44 @@ export function buildTabixVcfAndIndex(vcfText, { blockBytes = 16384 } = {}) {
     else dataLines.push(`${raw}\n`);
   }
 
-  // Encode header in its own BGZF block(s)
-  const headerBytes = encoder.encode(headerLines.join(''));
-  const bgzfParts = [];
-  let coffset = 0;
-
-  function emitBgzfChunk(rawPayload) {
-    const startOff = coffset;
-    const encoded = encodeBgzf(rawPayload, { blockSize: 60000 });
-    // Strip trailing 28-byte EOF marker so we emit exactly one EOF marker at the very end
-    const withoutEof = encoded.subarray(0, encoded.byteLength - 28);
-    bgzfParts.push(withoutEof);
-    coffset += withoutEof.byteLength;
-    return startOff;
+  if (headerLines.length > 0) {
+    writer.writeRecord(encoder.encode(headerLines.join('')));
+    writer.flushBlock();
   }
 
-  if (headerBytes.byteLength > 0) emitBgzfChunk(headerBytes);
-
-  // Track exact virtual offsets per VCF record by flushing data in blocks
   const refOrder = [];
   const refRecords = new Map();
-
-  function flushDataBlock() {
-    if (!curBytes.length) return;
-    const raw = new Uint8Array(curLen);
-    let p = 0;
-    const localRecs = [];
-    for (const item of curBytes) {
-      const uStart = p;
-      raw.set(item.bytes, p);
-      p += item.bytes.byteLength;
-      localRecs.push({ ...item.meta, uStart, uEnd: p });
-    }
-    const blockCoff = emitBgzfChunk(raw);
-    for (const rec of localRecs) {
-      if (!refRecords.has(rec.chrom)) {
-        refOrder.push(rec.chrom);
-        refRecords.set(rec.chrom, []);
-      }
-      refRecords.get(rec.chrom).push({
-        beg: rec.beg,
-        end: rec.end,
-        vBeg: makeVirtualOffset(blockCoff, rec.uStart),
-        vEnd: makeVirtualOffset(blockCoff, rec.uEnd),
-      });
-    }
-    curBytes = [];
-    curLen = 0;
-  }
 
   for (const line of dataLines) {
     const cols = line.trimEnd().split('\t');
     const chrom = cols[0];
-    const pos0 = Number.parseInt(cols[1], 10) - 1;
-    const end = pos0 + Math.max(1, (cols[3] || 'N').length);
-    const b = encoder.encode(line);
-    if (curLen + b.byteLength > blockBytes && curLen > 0) flushDataBlock();
-    curBytes.push({ bytes: b, meta: { chrom, beg: pos0, end } });
-    curLen += b.byteLength;
-  }
-  flushDataBlock();
-
-  // Append empty BGZF EOF block (28 bytes)
-  const eofBlock = encodeBgzf(new Uint8Array(0));
-  bgzfParts.push(eofBlock);
-  coffset += eofBlock.byteLength;
-  const vcfGzBytes = new Uint8Array(coffset);
-  let wp = 0;
-  for (const part of bgzfParts) {
-    vcfGzBytes.set(part, wp);
-    wp += part.byteLength;
+    const pos1 = Number.parseInt(cols[1], 10);
+    const pos0 = pos1 - 1;
+    const infoEnd = parseVcfInfoEnd(cols[7], pos1);
+    const end = Math.max(pos0 + Math.max(1, (cols[3] || 'N').length), infoEnd ?? 0);
+    const { vBeg, vEnd } = writer.writeRecord(encoder.encode(line));
+    if (!refRecords.has(chrom)) {
+      refOrder.push(chrom);
+      refRecords.set(chrom, []);
+    }
+    refRecords.get(chrom).push({ beg: pos0, end, vBeg, vEnd });
   }
 
-  // Build uncompressed TBI binary
+  const vcfGzBytes = writer.finish();
+
   const nameRaw = encoder.encode(`${refOrder.join('\0')}\0`);
   const parts = [];
   const hdr = new ArrayBuffer(36);
   const hv = new DataView(hdr);
-  hv.setUint8(0, 84); // T
-  hv.setUint8(1, 66); // B
-  hv.setUint8(2, 73); // I
+  hv.setUint8(0, 84);
+  hv.setUint8(1, 66);
+  hv.setUint8(2, 73);
   hv.setUint8(3, 1);
   hv.setInt32(4, refOrder.length, true);
   hv.setInt32(8, 2, true); // VCF format = 2
   hv.setInt32(12, 1, true); // col_seq = 1
   hv.setInt32(16, 2, true); // col_beg = 2
-  hv.setInt32(20, 0, true); // col_end = 0 (VCF uses REF length)
+  hv.setInt32(20, 0, true); // col_end = 0
   hv.setInt32(24, 35, true); // '#'
   hv.setInt32(28, 0, true); // skip = 0
   hv.setInt32(32, nameRaw.byteLength, true);
@@ -634,6 +731,9 @@ export async function parseBigWigHeader(bwSource, { signal } = {}) {
   const fullIndexOffset = Number(hv.getBigUint64(24, littleEndian));
   const totalSummaryOffset = Number(hv.getBigUint64(44, littleEndian));
   const uncompressBufSize = hv.getUint32(52, littleEndian);
+  if (uncompressBufSize > MAX_BIGWIG_BLOCK_UNCOMPRESSED) {
+    throw new GenomicsLimitError(`BigWig uncompressBufSize (${uncompressBufSize.toLocaleString()} B) exceeds safety limit.`);
+  }
 
   let totalSummary = null;
   if (totalSummaryOffset > 0) {
@@ -650,7 +750,6 @@ export async function parseBigWigHeader(bwSource, { signal } = {}) {
     }
   }
 
-  // Parse B+ tree chromosome index iteratively
   const bpHdrBytes = await readSourceSlice(bwSource, chromosomeTreeOffset, chromosomeTreeOffset + 32);
   if (bpHdrBytes.byteLength < 32) {
     throw new GenomicsFormatError('Truncated BigWig B+ tree header.');
@@ -661,6 +760,9 @@ export async function parseBigWigHeader(bwSource, { signal } = {}) {
   }
   const keySize = bpv.getUint32(8, littleEndian);
   const valSize = bpv.getUint32(12, littleEndian);
+  if (keySize === 0 || keySize > 4096 || valSize < 8 || valSize > 64) {
+    throw new GenomicsFormatError(`Invalid BigWig B+ tree keySize (${keySize}) or valSize (${valSize}).`);
+  }
   const chromMap = Object.create(null);
   const chromBounds = Object.create(null);
   const chroms = [];
@@ -678,6 +780,7 @@ export async function parseBigWigHeader(bwSource, { signal } = {}) {
     const count = new DataView(nh.buffer, nh.byteOffset, 4).getUint16(2, littleEndian);
     const itemSize = isLeaf ? (keySize + valSize) : (keySize + 8);
     const body = await readSourceSlice(bwSource, nodeOff + 4, nodeOff + 4 + count * itemSize);
+    if (body.byteLength < count * itemSize) throw new GenomicsFormatError('Truncated BigWig B+ tree node body.');
     const bv = new DataView(body.buffer, body.byteOffset, body.byteLength);
     for (let i = 0; i < count; i++) {
       const base = i * itemSize;
@@ -719,7 +822,7 @@ function rtreeOverlaps(startChrom, startBase, endChrom, endBase, targetId, qStar
   return true;
 }
 
-/** Query a local BigWig (`.bw`/`.bigwig`) file over `[start, end)` via R-tree `File.slice()` random access. */
+/** Query a local BigWig (`.bw`/`.bigwig`) file over `[start, end)` via bounded R-tree `File.slice()` random access. */
 export async function queryBigWig(bwSource, {
   chrom,
   start,
@@ -736,11 +839,10 @@ export async function queryBigWig(bwSource, {
       ? (chrom.startsWith('chr') ? chrom.slice(3) : `chr${chrom}`)
       : null);
   if (!resolvedName) {
-    return { chrom, start, end, intervals: [], minVal: 0, maxVal: 0, totalSummary: hdr.totalSummary, chromBounds: hdr.chromBounds, bytesRead: 0 };
+    return { chrom, start, end, intervals: [], minVal: 0, maxVal: 0, totalSummary: hdr.totalSummary, chromBounds: hdr.chromBounds, truncated: false, bytesRead: 0 };
   }
   const { id: targetId } = hdr.chromMap[resolvedName];
 
-  // Read R-tree header (48 bytes)
   const rtHdr = await readSourceSlice(bwSource, hdr.fullIndexOffset, hdr.fullIndexOffset + 48);
   if (rtHdr.byteLength < 48) throw new GenomicsFormatError('Truncated BigWig R-tree header.');
   const rtv = new DataView(rtHdr.buffer, rtHdr.byteOffset, rtHdr.byteLength);
@@ -758,11 +860,13 @@ export async function queryBigWig(bwSource, {
     if (++visited > 20_000) throw new GenomicsFormatError('BigWig R-tree traversal exceeded node limit.');
     const nodeOff = stack.pop();
     const nh = await readSourceSlice(bwSource, nodeOff, nodeOff + 4);
+    if (nh.byteLength < 4) throw new GenomicsFormatError('Truncated BigWig R-tree node.');
     bytesRead += nh.byteLength;
     const isLeaf = nh[0] !== 0;
     const count = new DataView(nh.buffer, nh.byteOffset, 4).getUint16(2, le);
     const entrySize = isLeaf ? 32 : 24;
     const body = await readSourceSlice(bwSource, nodeOff + 4, nodeOff + 4 + count * entrySize);
+    if (body.byteLength < count * entrySize) throw new GenomicsFormatError('Truncated BigWig R-tree body.');
     bytesRead += body.byteLength;
     const bv = new DataView(body.buffer, body.byteOffset, body.byteLength);
     for (let i = 0; i < count; i++) {
@@ -775,6 +879,9 @@ export async function queryBigWig(bwSource, {
       if (isLeaf) {
         const dataOffset = Number(bv.getBigUint64(b + 16, le));
         const dataSize = Number(bv.getBigUint64(b + 24, le));
+        if (dataSize > MAX_BIGWIG_BLOCK_COMPRESSED) {
+          throw new GenomicsLimitError(`BigWig data block (${dataSize.toLocaleString()} B) exceeds safety limit.`);
+        }
         dataBlocks.push({ dataOffset, dataSize });
       } else {
         stack.push(Number(bv.getBigUint64(b + 16, le)));
@@ -787,12 +894,14 @@ export async function queryBigWig(bwSource, {
   let minVal = Infinity;
   let maxVal = -Infinity;
   let truncated = false;
+  const maxBlockOut = Math.min(MAX_BIGWIG_BLOCK_UNCOMPRESSED, Math.max(hdr.uncompressBufSize || 0, 16 * 1024 * 1024));
 
   for (const blk of dataBlocks) {
+    if (truncated) break;
     signal?.throwIfAborted();
     const raw = await readSourceSlice(bwSource, blk.dataOffset, blk.dataOffset + blk.dataSize);
     bytesRead += raw.byteLength;
-    const payload = hdr.uncompressBufSize > 0 ? unzlibSync(raw) : raw;
+    const payload = hdr.uncompressBufSize > 0 ? unzlibBounded(raw, maxBlockOut) : raw;
     if (payload.byteLength < 24) continue;
     const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
     const secChromId = pv.getUint32(0, le);
@@ -836,6 +945,7 @@ export async function queryBigWig(bwSource, {
         intervals.push({ chrom: resolvedName, start: s, end: e, value: val });
       } else {
         truncated = true;
+        break;
       }
     }
   }
@@ -856,7 +966,8 @@ export async function queryBigWig(bwSource, {
 }
 
 /**
- * Build a spec-compliant little-endian UCSC BigWig v4 binary file from chromosome sizes and bedGraph intervals.
+ * Build a spec-compliant little-endian UCSC BigWig v4 binary file (8-byte section count + trailing magic)
+ * from chromosome sizes and bedGraph intervals.
  */
 export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } = {}) {
   const encoder = new TextEncoder();
@@ -864,13 +975,11 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
   const chromIdMap = new Map(chromEntries.map(([name], idx) => [name, idx]));
   const keySize = Math.max(8, ...chromEntries.map(([name]) => encoder.encode(name).byteLength + 1));
 
-  // Group and sort intervals by (chromId, start)
   const sorted = intervals
     .filter((iv) => chromIdMap.has(iv.chrom) && iv.end > iv.start && Number.isFinite(iv.value))
     .map((iv) => ({ chromId: chromIdMap.get(iv.chrom), start: iv.start, end: iv.end, value: iv.value }))
     .sort((a, b) => a.chromId - b.chromId || a.start - b.start);
 
-  // Compute totalSummary
   let basesCovered = 0;
   let minVal = Infinity;
   let maxVal = -Infinity;
@@ -886,11 +995,9 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
   }
   if (!sorted.length) { minVal = 0; maxVal = 0; }
 
-  // Section 1: 64-byte header + 40-byte totalSummary
   const totalSummaryOffset = 64;
   const chromosomeTreeOffset = 104;
 
-  // Section 2: B+ tree (32-byte header + 4-byte leaf header + entries * (keySize + 8))
   const bpSize = 32 + 4 + chromEntries.length * (keySize + 8);
   const bpBuf = new Uint8Array(bpSize);
   const bpv = new DataView(bpBuf.buffer);
@@ -899,7 +1006,7 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
   bpv.setUint32(8, keySize, true);
   bpv.setUint32(12, 8, true);
   bpv.setBigUint64(16, BigInt(chromEntries.length), true);
-  bpBuf[32] = 1; // isLeaf = true
+  bpBuf[32] = 1;
   bpv.setUint16(34, chromEntries.length, true);
   let bpPos = 36;
   for (const [name, size] of chromEntries) {
@@ -910,11 +1017,11 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
     bpPos += keySize + 8;
   }
 
-  // Section 3: Data blocks (4-byte dataCount prefix + zlib-compressed bedGraph sections)
+  // UCSC bwgCreate.c writes an 8-byte uint64 section count before the compressed data blocks
   const fullDataOffset = chromosomeTreeOffset + bpSize;
   const compressedSections = [];
   let maxUncompressed = 0;
-  let curOffset = fullDataOffset + 4;
+  let curOffset = fullDataOffset + 8;
   let i = 0;
   while (i < sorted.length) {
     const cid = sorted[i].chromId;
@@ -931,9 +1038,9 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
     rv.setUint32(0, cid, true);
     rv.setUint32(4, secStart, true);
     rv.setUint32(8, secEnd, true);
-    rv.setUint32(12, 0, true); // itemStep
-    rv.setUint32(16, 0, true); // itemSpan
-    raw[20] = 1; // bedGraph
+    rv.setUint32(12, 0, true);
+    rv.setUint32(16, 0, true);
+    raw[20] = 1;
     raw[21] = 0;
     rv.setUint16(22, chunk.length, true);
     let p = 24;
@@ -955,7 +1062,6 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
     curOffset += comp.byteLength;
   }
 
-  // Section 4: R-tree (48-byte header + 4-byte leaf header + sections * 32)
   const fullIndexOffset = curOffset;
   const rtSize = 48 + 4 + compressedSections.length * 32;
   const rtBuf = new Uint8Array(rtSize);
@@ -971,7 +1077,7 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
   }
   rtv.setBigUint64(32, BigInt(fullIndexOffset), true);
   rtv.setUint32(40, itemsPerBlock, true);
-  rtBuf[48] = 1; // isLeaf
+  rtBuf[48] = 1;
   rtv.setUint16(50, compressedSections.length, true);
   let rp = 52;
   for (const sec of compressedSections) {
@@ -984,13 +1090,13 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
     rp += 32;
   }
 
-  const totalBytes = fullIndexOffset + rtSize;
+  // Reserve 4 bytes at EOF for the trailing UCSC BigWig magic signature
+  const totalBytes = fullIndexOffset + rtSize + 4;
   const out = new Uint8Array(totalBytes);
   const ov = new DataView(out.buffer);
-  // Header
   ov.setUint32(0, BIGWIG_MAGIC_LE, true);
-  ov.setUint16(4, 4, true); // version 4
-  ov.setUint16(6, 0, true); // zoomLevels
+  ov.setUint16(4, 4, true);
+  ov.setUint16(6, 0, true);
   ov.setBigUint64(8, BigInt(chromosomeTreeOffset), true);
   ov.setBigUint64(16, BigInt(fullDataOffset), true);
   ov.setBigUint64(24, BigInt(fullIndexOffset), true);
@@ -1000,19 +1106,16 @@ export function buildBigWigBytes(chromSizes, intervals, { itemsPerBlock = 256 } 
   ov.setBigUint64(44, BigInt(totalSummaryOffset), true);
   ov.setUint32(52, maxUncompressed, true);
   ov.setBigUint64(56, 0n, true);
-  // Total summary
   ov.setBigUint64(64, BigInt(basesCovered), true);
   ov.setFloat64(72, minVal, true);
   ov.setFloat64(80, maxVal, true);
   ov.setFloat64(88, sumData, true);
   ov.setFloat64(96, sumSquares, true);
-  // B+ tree
   out.set(bpBuf, chromosomeTreeOffset);
-  // Data count + blocks
-  ov.setUint32(fullDataOffset, compressedSections.length, true);
+  ov.setBigUint64(fullDataOffset, BigInt(compressedSections.length), true);
   for (const sec of compressedSections) out.set(sec.bytes, sec.offset);
-  // R-tree
   out.set(rtBuf, fullIndexOffset);
+  ov.setUint32(totalBytes - 4, BIGWIG_MAGIC_LE, true);
   return out;
 }
 
@@ -1032,14 +1135,19 @@ export async function parseBamHeader(bamSource, { signal } = {}) {
   async function ensureBytes(needed) {
     while (buf.byteLength < needed) {
       signal?.throwIfAborted();
-      if (++blocksRead > 512) throw new GenomicsFormatError('BAM header exceeds 512 BGZF blocks.');
+      if (++blocksRead > 1024) throw new GenomicsFormatError('BAM header exceeds 1024 BGZF blocks.');
       const blk = await readBgzfBlockAt(bamSource, coff);
-      if (!blk || blk.isEof) throw new GenomicsFormatError('Truncated BAM header.');
-      const merged = new Uint8Array(buf.byteLength + blk.data.byteLength);
-      merged.set(buf, 0);
-      merged.set(blk.data, buf.byteLength);
-      buf = merged;
+      if (!blk) throw new GenomicsFormatError('Truncated BAM header.');
       coff = blk.nextCoffset;
+      if (!blk.isEmpty) {
+        const merged = new Uint8Array(buf.byteLength + blk.data.byteLength);
+        merged.set(buf, 0);
+        merged.set(blk.data, buf.byteLength);
+        buf = merged;
+      }
+      if (blk.isAtFileEnd && buf.byteLength < needed) {
+        throw new GenomicsFormatError('Truncated BAM header.');
+      }
     }
   }
 
@@ -1048,6 +1156,7 @@ export async function parseBamHeader(bamSource, { signal } = {}) {
     throw new GenomicsFormatError('Invalid BAM magic header (expected BAM\\1).');
   }
   const lText = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(4, true);
+  if (lText > 32 * 1024 * 1024) throw new GenomicsLimitError('BAM SAM header exceeds 32 MiB limit.');
   await ensureBytes(8 + lText + 4);
   const headerText = decoder.decode(buf.subarray(8, 8 + lText));
   let pos = 8 + lText;
@@ -1100,7 +1209,10 @@ export async function parseBaiIndex(baiSource) {
 function decodeBamRecordFromView(bytes, view, offset, refs) {
   if (offset + 4 > bytes.byteLength) return null;
   const blockSize = view.getUint32(offset, true);
-  if (blockSize < 32 || offset + 4 + blockSize > bytes.byteLength) return null;
+  if (blockSize < 32) {
+    throw new GenomicsFormatError(`Invalid BAM record block_size (${blockSize} < 32).`);
+  }
+  if (offset + 4 + blockSize > bytes.byteLength) return null;
   const base = offset + 4;
   const refId = view.getInt32(base, true);
   const pos = view.getInt32(base + 4, true);
@@ -1113,6 +1225,14 @@ function decodeBamRecordFromView(bytes, view, offset, refs) {
   const nextPos = view.getInt32(base + 24, true);
   const tlen = view.getInt32(base + 28, true);
 
+  if (lReadName < 1 || lSeq < 0) {
+    throw new GenomicsFormatError(`Malformed BAM record header (l_read_name=${lReadName}, l_seq=${lSeq}).`);
+  }
+  const minRequired = 32 + lReadName + nCigarOp * 4 + Math.ceil(lSeq / 2) + lSeq;
+  if (minRequired > blockSize) {
+    throw new GenomicsFormatError(`Malformed BAM record: CIGAR/SEQ payload (${minRequired} B) exceeds block_size (${blockSize} B).`);
+  }
+
   let p = base + 32;
   const readName = new TextDecoder('ascii').decode(bytes.subarray(p, p + Math.max(0, lReadName - 1)));
   p += lReadName;
@@ -1124,12 +1244,10 @@ function decodeBamRecordFromView(bytes, view, offset, refs) {
     p += 4;
     const op = word & 0x0f;
     const len = word >>> 4;
-    // M(0), =(7), X(8) consume reference AND count toward aligned coverage
     if (op === 0 || op === 7 || op === 8) {
       if (len > 0) alignedBlocks.push([refCursor, refCursor + len]);
       refCursor += len;
     } else if (op === 2 || op === 3) {
-      // D(2) and N(3) consume reference without base coverage (samtools depth semantics)
       refCursor += len;
     }
   }
@@ -1168,12 +1286,30 @@ async function* iterateAllBamRecords(bamSource, header, { signal } = {}) {
     }
     carry = carry.subarray(offset);
     const blk = await readBgzfBlockAt(bamSource, coff);
-    if (!blk || blk.isEof) break;
+    if (!blk) break;
     coff = blk.nextCoffset;
-    const merged = new Uint8Array(carry.byteLength + blk.data.byteLength);
-    merged.set(carry, 0);
-    merged.set(blk.data, carry.byteLength);
-    carry = merged;
+    if (!blk.isEmpty) {
+      const merged = new Uint8Array(carry.byteLength + blk.data.byteLength);
+      merged.set(carry, 0);
+      merged.set(blk.data, carry.byteLength);
+      carry = merged;
+    }
+    if (blk.isAtFileEnd) {
+      // Drain any remaining complete records from the final block
+      let finalOffset = 0;
+      const finalView = new DataView(carry.buffer, carry.byteOffset, carry.byteLength);
+      while (finalOffset + 4 <= carry.byteLength) {
+        const rec = decodeBamRecordFromView(carry, finalView, finalOffset, header.refs);
+        if (!rec) break;
+        yield rec;
+        finalOffset = rec.nextOffset;
+      }
+      carry = carry.subarray(finalOffset);
+      break;
+    }
+  }
+  if (carry.byteLength > 0) {
+    throw new GenomicsFormatError(`Truncated BAM alignment record at end of stream (${carry.byteLength} trailing bytes).`);
   }
 }
 
@@ -1185,14 +1321,15 @@ export async function queryBamRegion(bamSource, baiSource, {
   minMapq = 0,
   excludeFlags = 0x704,
   maxReads = 50_000,
+  header = null,
   signal,
 } = {}) {
-  const header = await parseBamHeader(bamSource, { signal });
-  const refIdx = resolveRefIndex(header.refNames, chrom);
+  const hdr = header || await parseBamHeader(bamSource, { signal });
+  const refIdx = resolveRefIndex(hdr.refNames, chrom);
   if (refIdx < 0) {
-    return { chrom, start, end, reads: [], totalMatching: 0, truncated: false, bytesRead: 0, refs: header.refs, chromBounds: header.chromBounds };
+    return { chrom, start, end, reads: [], totalMatching: 0, truncated: false, bytesRead: 0, refs: hdr.refs, chromBounds: hdr.chromBounds };
   }
-  const targetName = header.refs[refIdx].name;
+  const targetName = hdr.refs[refIdx].name;
   const reads = [];
   let totalMatching = 0;
   let truncated = false;
@@ -1202,13 +1339,14 @@ export async function queryBamRegion(bamSource, baiSource, {
     const bai = typeof baiSource?.refs === 'object' ? baiSource : await parseBaiIndex(baiSource);
     const chunks = collectOverlappingChunks(bai.refs[refIdx], start, end);
     for (const ch of chunks) {
+      if (truncated) break;
       signal?.throwIfAborted();
       const span = await readBgzfVirtualSpan(bamSource, ch.beg, ch.end, { signal });
       bytesRead += span.bytesRead;
       const view = new DataView(span.data.buffer, span.data.byteOffset, span.data.byteLength);
       let offset = 0;
       while (offset + 4 <= span.data.byteLength) {
-        const rec = decodeBamRecordFromView(span.data, view, offset, header.refs);
+        const rec = decodeBamRecordFromView(span.data, view, offset, hdr.refs);
         if (!rec) break;
         offset = rec.nextOffset;
         if (rec.refId !== refIdx) continue;
@@ -1216,19 +1354,27 @@ export async function queryBamRegion(bamSource, baiSource, {
         if (rec.end <= start) continue;
         if ((rec.flag & excludeFlags) !== 0 || rec.mapq < minMapq) continue;
         totalMatching += 1;
-        if (reads.length < maxReads) reads.push(rec);
-        else truncated = true;
+        if (reads.length < maxReads) {
+          reads.push(rec);
+        } else {
+          truncated = true;
+          break;
+        }
       }
     }
   } else {
-    for await (const rec of iterateAllBamRecords(bamSource, header, { signal })) {
+    for await (const rec of iterateAllBamRecords(bamSource, hdr, { signal })) {
       if (rec.refId !== refIdx) continue;
       if (rec.start >= end) break;
       if (rec.end <= start) continue;
       if ((rec.flag & excludeFlags) !== 0 || rec.mapq < minMapq) continue;
       totalMatching += 1;
-      if (reads.length < maxReads) reads.push(rec);
-      else truncated = true;
+      if (reads.length < maxReads) {
+        reads.push(rec);
+      } else {
+        truncated = true;
+        break;
+      }
     }
   }
 
@@ -1240,8 +1386,8 @@ export async function queryBamRegion(bamSource, baiSource, {
     totalMatching,
     truncated,
     bytesRead,
-    refs: header.refs,
-    chromBounds: header.chromBounds,
+    refs: hdr.refs,
+    chromBounds: hdr.chromBounds,
   };
 }
 
@@ -1294,7 +1440,6 @@ function summarizeDepthHistogram(hist, totalBases) {
     return maxDepth;
   }
 
-  // Cumulative breadth curve up to max(50, min(maxDepth, 200))
   const curveCap = Math.min(Math.max(50, maxDepth), 250);
   const step = curveCap > 100 ? Math.ceil(curveCap / 100) : 1;
   const breadthCurve = [];
@@ -1323,37 +1468,6 @@ function summarizeDepthHistogram(hist, totalBases) {
   };
 }
 
-function accumulateExactSweep(events, regionStart, regionEnd, hist, profileBins = null) {
-  const len = Math.max(0, regionEnd - regionStart);
-  if (len <= 0) return;
-  events.sort((a, b) => a[0] - b[0]);
-  let depth = 0;
-  let cursor = regionStart;
-  let idx = 0;
-  while (idx < events.length) {
-    const pos = Math.max(regionStart, Math.min(regionEnd, events[idx][0]));
-    if (pos > cursor) {
-      const span = pos - cursor;
-      hist.set(depth, (hist.get(depth) || 0) + span);
-      if (profileBins) {
-        fillProfileBins(profileBins, regionStart, len, cursor, pos, depth);
-      }
-      cursor = pos;
-    }
-    while (idx < events.length && events[idx][0] <= pos) {
-      depth += events[idx][1];
-      idx += 1;
-    }
-  }
-  if (cursor < regionEnd) {
-    const span = regionEnd - cursor;
-    hist.set(depth, (hist.get(depth) || 0) + span);
-    if (profileBins) {
-      fillProfileBins(profileBins, regionStart, len, cursor, regionEnd, depth);
-    }
-  }
-}
-
 function fillProfileBins(bins, regionStart, regionLen, segStart, segEnd, depth) {
   const n = bins.length;
   const binW = regionLen / n;
@@ -1372,9 +1486,147 @@ function fillProfileBins(bins, regionStart, regionLen, segStart, segEnd, depth) 
 }
 
 /**
+ * Exact O(N log N) sweep-line coverage accumulation over `[regionStart, regionEnd)`.
+ * Strictly advances past `regionStart` and stops at `regionEnd`, so events overhanging contig ends
+ * can never cause an infinite loop.
+ */
+function accumulateExactSweep(events, regionStart, regionEnd, hist, profileBins = null) {
+  const len = Math.max(0, regionEnd - regionStart);
+  if (len <= 0) return;
+  events.sort((a, b) => a[0] - b[0]);
+  let depth = 0;
+  let idx = 0;
+  while (idx < events.length && events[idx][0] <= regionStart) {
+    depth += events[idx][1];
+    idx += 1;
+  }
+  let cursor = regionStart;
+  while (idx < events.length && events[idx][0] < regionEnd) {
+    const pos = events[idx][0];
+    if (pos > cursor) {
+      const span = pos - cursor;
+      hist.set(depth, (hist.get(depth) || 0) + span);
+      if (profileBins) fillProfileBins(profileBins, regionStart, len, cursor, pos, depth);
+      cursor = pos;
+    }
+    while (idx < events.length && events[idx][0] === pos) {
+      depth += events[idx][1];
+      idx += 1;
+    }
+  }
+  if (cursor < regionEnd) {
+    const span = regionEnd - cursor;
+    hist.set(depth, (hist.get(depth) || 0) + span);
+    if (profileBins) fillProfileBins(profileBins, regionStart, len, cursor, regionEnd, depth);
+  }
+}
+
+function upperBound(sortedArr, val) {
+  let lo = 0;
+  let hi = sortedArr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sortedArr[mid] <= val) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function lowerBound(sortedArr, val) {
+  let lo = 0;
+  let hi = sortedArr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sortedArr[mid] < val) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Single O((E + T) log(E + T)) sweep computing exact per-target depth histograms AND exact per-target
+ * overlapping read counts across all targets on one contig (scales smoothly to exome-scale BEDs).
+ */
+function sweepTargetsOnContig(events, readStarts, readEnds, targetsOnRef, refLength) {
+  events.sort((a, b) => a[0] - b[0]);
+  readStarts.sort((a, b) => a - b);
+  readEnds.sort((a, b) => a - b);
+
+  // Build ordered target list + coordinate sweep endpoints
+  const clipped = targetsOnRef
+    .map((iv, idx) => ({
+      idx,
+      name: iv.name,
+      start: Math.max(0, Math.min(refLength, iv.start)),
+      end: Math.max(0, Math.min(refLength, iv.end)),
+      hist: new Map(),
+      reads: 0,
+    }))
+    .filter((t) => t.end > t.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  // Exact overlapping read count for each target [tS, tE):
+  // count(rS < tE) - count(rE <= tS)
+  for (const t of clipped) {
+    const startedBeforeEnd = lowerBound(readStarts, t.end);
+    const endedAtOrBeforeStart = upperBound(readEnds, t.start);
+    t.reads = Math.max(0, startedBeforeEnd - endedAtOrBeforeStart);
+  }
+
+  // Merge sorted depth-change events with target start/end boundaries
+  let evIdx = 0;
+  let tIdx = 0;
+  let depth = 0;
+  let prevPos = 0;
+  const active = [];
+
+  function flushActiveSpan(fromPos, toPos) {
+    const span = toPos - fromPos;
+    if (span <= 0 || !active.length) return;
+    for (let i = 0; i < active.length; i++) {
+      const h = active[i].hist;
+      h.set(depth, (h.get(depth) || 0) + span);
+    }
+  }
+
+  while (evIdx < events.length || tIdx < clipped.length || active.length > 0) {
+    let nextPos = Infinity;
+    if (evIdx < events.length && events[evIdx][0] < nextPos) nextPos = events[evIdx][0];
+    if (tIdx < clipped.length && clipped[tIdx].start < nextPos) nextPos = clipped[tIdx].start;
+    for (let i = 0; i < active.length; i++) {
+      if (active[i].end < nextPos) nextPos = active[i].end;
+    }
+    if (!Number.isFinite(nextPos)) break;
+
+    if (nextPos > prevPos) {
+      flushActiveSpan(prevPos, nextPos);
+      prevPos = nextPos;
+    }
+    // Remove targets ending at nextPos
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].end <= nextPos) active.splice(i, 1);
+    }
+    // Add targets starting at nextPos
+    while (tIdx < clipped.length && clipped[tIdx].start === nextPos) {
+      active.push(clipped[tIdx]);
+      tIdx += 1;
+    }
+    // Apply all depth deltas at nextPos
+    while (evIdx < events.length && events[evIdx][0] === nextPos) {
+      depth += events[evIdx][1];
+      evIdx += 1;
+    }
+  }
+
+  return clipped;
+}
+
+/**
  * Full BAM + optional BAI + optional BED target coverage QC pipeline.
- * Computes exact per-base depth distributions via sweep-line events (independent of contig length),
- * breadth of coverage (1x..50x), MAPQ & flag breakdowns, insert-size median, and binned depth profile.
+ * - Uses BAI random-access when both `.bai` and BED targets are provided (no read-order cap distortion).
+ * - Merges overlapping BED targets for exact global target-base/mean/breadth statistics (zero double-counting).
+ * - Computes O((E + T) log(E + T)) per-target histograms and exact per-target overlapping read counts.
+ * - Streams whole-BAM scans per contig without silently fabricating 0x coverage for unread contigs.
  */
 export async function analyzeBamCoverage(bamSource, {
   baiSource = null,
@@ -1382,7 +1634,7 @@ export async function analyzeBamCoverage(bamSource, {
   minMapq = 0,
   excludeFlags = 0x704,
   targetDepth = 20,
-  maxReads = 500_000,
+  maxReads = 5_000_000,
   signal,
 } = {}) {
   const header = await parseBamHeader(bamSource, { signal });
@@ -1395,12 +1647,33 @@ export async function analyzeBamCoverage(bamSource, {
     if (!targets.length) warnings.push('Target BED contained 0 valid intervals; computed whole-contig coverage.');
   }
 
-  let bai = null;
-  if (baiSource) {
-    bai = await parseBaiIndex(baiSource);
+  const bai = baiSource ? (typeof baiSource?.refs === 'object' ? baiSource : await parseBaiIndex(baiSource)) : null;
+
+  // Map BED targets onto BAM references and warn on unknown contigs
+  const targetsByRef = new Map();
+  const unknownTargetChroms = new Set();
+  if (targets && targets.length) {
+    for (const iv of targets) {
+      const rId = resolveRefIndex(header.refNames, iv.chrom);
+      if (rId < 0) {
+        unknownTargetChroms.add(iv.chrom);
+        continue;
+      }
+      if (!targetsByRef.has(rId)) targetsByRef.set(rId, []);
+      targetsByRef.get(rId).push({ ...iv, chrom: header.refs[rId].name });
+    }
+    if (unknownTargetChroms.size > 0) {
+      warnings.push(`Ignored BED targets on contig(s) absent from BAM: ${[...unknownTargetChroms].slice(0, 8).join(', ')}.`);
+      if (targetsByRef.size === 0) {
+        warnings.push('No BED targets matched any BAM contig; computed whole-contig coverage.');
+      }
+    }
   }
+  const hasActiveTargets = targetsByRef.size > 0;
 
   const eventsByRef = new Map();
+  const readStartsByRef = new Map();
+  const readEndsByRef = new Map();
   const readCountByRef = new Map();
   let totalReads = 0;
   let mappedReads = 0;
@@ -1412,20 +1685,19 @@ export async function analyzeBamCoverage(bamSource, {
   let properlyPairedReads = 0;
   let mapqSum = 0;
   let mapqCount = 0;
-  let truncated = false;
-  const mapqBins = [0, 0, 0, 0, 0, 0, 0]; // 0, 1-9, 10-19, 20-29, 30-39, 40-49, 50+
+  const mapqBins = [0, 0, 0, 0, 0, 0, 0];
   const insertSizes = [];
 
-  for await (const rec of iterateAllBamRecords(bamSource, header, { signal })) {
+  function ingestRead(rec) {
     totalReads += 1;
     if (totalReads > maxReads) {
-      truncated = true;
-      warnings.push(`Read limit (${maxReads.toLocaleString()}) reached; statistics reflect the first ${maxReads.toLocaleString()} records.`);
-      break;
+      throw new GenomicsLimitError(
+        `BAM exceeded ${maxReads.toLocaleString()} read limit before completion. Attach a .bai index and BED target file to compute exact regional coverage.`,
+      );
     }
-    if ((rec.flag & 0x04) !== 0 || rec.refId < 0) {
+    if ((rec.flag & 0x04) !== 0 || rec.refId < 0 || rec.refId >= header.refs.length) {
       unmappedReads += 1;
-      continue;
+      return;
     }
     mappedReads += 1;
     if (rec.flag & 0x400) duplicateReads += 1;
@@ -1435,7 +1707,7 @@ export async function analyzeBamCoverage(bamSource, {
 
     if ((rec.flag & excludeFlags) !== 0 || rec.mapq < minMapq) {
       filteredOutReads += 1;
-      continue;
+      return;
     }
     mapqSum += rec.mapq;
     mapqCount += 1;
@@ -1445,14 +1717,103 @@ export async function analyzeBamCoverage(bamSource, {
       insertSizes.push(rec.tlen);
     }
 
+    const refLen = header.refs[rec.refId].length;
     readCountByRef.set(rec.refId, (readCountByRef.get(rec.refId) || 0) + 1);
     let evs = eventsByRef.get(rec.refId);
+    let rStarts = readStartsByRef.get(rec.refId);
+    let rEnds = readEndsByRef.get(rec.refId);
     if (!evs) {
       evs = [];
+      rStarts = [];
+      rEnds = [];
       eventsByRef.set(rec.refId, evs);
+      readStartsByRef.set(rec.refId, rStarts);
+      readEndsByRef.set(rec.refId, rEnds);
     }
-    for (const [s, e] of rec.alignedBlocks) {
-      evs.push([s, 1], [e, -1]);
+    let clippedMin = refLen;
+    let clippedMax = 0;
+    for (const [bs, be] of rec.alignedBlocks) {
+      const s = Math.max(0, Math.min(refLen, bs));
+      const e = Math.max(0, Math.min(refLen, be));
+      if (e > s) {
+        evs.push([s, 1], [e, -1]);
+        if (s < clippedMin) clippedMin = s;
+        if (e > clippedMax) clippedMax = e;
+      }
+    }
+    if (clippedMax > clippedMin) {
+      rStarts.push(clippedMin);
+      rEnds.push(clippedMax);
+    }
+  }
+
+  // When BOTH .bai and BED targets are provided, use BAI random-access on merged target spans
+  // so targets anywhere in a large BAM are covered without scanning unrelated contigs.
+  let usedBaiTargetedScan = false;
+  if (bai && hasActiveTargets) {
+    usedBaiTargetedScan = true;
+    for (const [rId, ivList] of targetsByRef.entries()) {
+      const ref = header.refs[rId];
+      const mergedSpans = mergeIntervals(ivList, { mergeDistance: 16_384, strandSpecific: false })
+        .map((sp) => ({
+          start: Math.max(0, Math.min(ref.length, sp.start)),
+          end: Math.max(0, Math.min(ref.length, sp.end)),
+        }))
+        .filter((sp) => sp.end > sp.start);
+      if (!mergedSpans.length || !bai.refs[rId]) continue;
+
+      const rawChunks = [];
+      for (const sp of mergedSpans) {
+        const chs = collectOverlappingChunks(bai.refs[rId], sp.start, sp.end);
+        for (const c of chs) rawChunks.push(c);
+      }
+      const chunks = mergeVirtualChunks(rawChunks, 0n);
+      const lastSpanEnd = mergedSpans[mergedSpans.length - 1].end;
+      let spanCursor = 0;
+
+      for (const ch of chunks) {
+        signal?.throwIfAborted();
+        const span = await readBgzfVirtualSpan(bamSource, ch.beg, ch.end, { maxBytes: 64 * 1024 * 1024, signal });
+        const view = new DataView(span.data.buffer, span.data.byteOffset, span.data.byteLength);
+        let offset = 0;
+        while (offset + 4 <= span.data.byteLength) {
+          const rec = decodeBamRecordFromView(span.data, view, offset, header.refs);
+          if (!rec) break;
+          offset = rec.nextOffset;
+          if (rec.refId !== rId) continue;
+          if (rec.start >= lastSpanEnd) break;
+          while (spanCursor < mergedSpans.length && mergedSpans[spanCursor].end <= rec.start) {
+            spanCursor += 1;
+          }
+          if (spanCursor >= mergedSpans.length) break;
+          if (rec.end <= mergedSpans[spanCursor].start) continue;
+          ingestRead(rec);
+        }
+      }
+    }
+
+    // Use exact whole-BAM mapped/unmapped counts from BAI pseudo-bin 37450 + n_no_coor when available
+    const hasPseudoCounts = bai.refs.some((r) => r.pseudoStats !== null) || bai.unplacedUnmapped !== null;
+    if (hasPseudoCounts) {
+      let baiMapped = 0;
+      let baiUnmapped = bai.unplacedUnmapped ?? 0;
+      for (const r of bai.refs) {
+        if (r.pseudoStats) {
+          baiMapped += r.pseudoStats.mapped;
+          baiUnmapped += r.pseudoStats.unmapped;
+        }
+      }
+      if (baiMapped >= mappedReads) {
+        mappedReads = baiMapped;
+        unmappedReads = baiUnmapped;
+        totalReads = baiMapped + baiUnmapped;
+      }
+    } else {
+      warnings.push('Read totals reflect target-overlapping reads fetched via .bai (index lacks whole-BAM pseudo-bin counts).');
+    }
+  } else {
+    for await (const rec of iterateAllBamRecords(bamSource, header, { signal })) {
+      ingestRead(rec);
     }
   }
 
@@ -1462,56 +1823,48 @@ export async function analyzeBamCoverage(bamSource, {
   const globalHist = new Map();
   let totalTargetBases = 0;
   const regionSummaries = [];
-  let profileContig = null;
-  let profileBins = null;
 
-  if (targets && targets.length) {
-    // Evaluate exact coverage over each BED target interval
-    const targetsByRef = new Map();
-    for (const iv of targets) {
-      const rId = resolveRefIndex(header.refNames, iv.chrom);
-      if (rId < 0) continue;
-      if (!targetsByRef.has(rId)) targetsByRef.set(rId, []);
-      targetsByRef.get(rId).push(iv);
-    }
+  if (hasActiveTargets) {
     for (const [rId, ivList] of targetsByRef.entries()) {
       const ref = header.refs[rId];
-      const allEvs = eventsByRef.get(rId) || [];
-      for (const iv of ivList) {
-        const s = Math.max(0, Math.min(ref.length, iv.start));
-        const e = Math.max(s, Math.min(ref.length, iv.end));
-        if (e <= s) continue;
-        const localEvs = [];
-        let carryDepth = 0;
-        for (const [pos, delta] of allEvs) {
-          if (pos <= s) carryDepth += delta;
-          else if (pos < e) localEvs.push([pos, delta]);
-        }
-        if (carryDepth !== 0) localEvs.push([s, carryDepth]);
-        const localHist = new Map();
-        accumulateExactSweep(localEvs, s, e, localHist);
-        for (const [d, c] of localHist.entries()) {
-          globalHist.set(d, (globalHist.get(d) || 0) + c);
-        }
-        const len = e - s;
-        totalTargetBases += len;
-        const st = summarizeDepthHistogram(localHist, len);
+      const evs = eventsByRef.get(rId) || [];
+      const rStarts = readStartsByRef.get(rId) || [];
+      const rEnds = readEndsByRef.get(rId) || [];
+
+      // Per-target exact coverage & exact overlapping read counts (O((E + T) log(E + T)))
+      const perTargetSwept = sweepTargetsOnContig(evs, rStarts, rEnds, ivList, ref.length);
+      for (const t of perTargetSwept) {
+        const len = t.end - t.start;
+        const st = summarizeDepthHistogram(t.hist, len);
         regionSummaries.push({
-          name: iv.name || `${ref.name}:${s + 1}-${e}`,
+          name: t.name || `${ref.name}:${t.start + 1}-${t.end}`,
           chrom: ref.name,
-          start: s,
-          end: e,
+          start: t.start,
+          end: t.end,
           length: len,
-          reads: readCountByRef.get(rId) || 0,
+          reads: t.reads,
           ...st,
         });
+      }
+
+      // Global aggregate stats over DISJOINT MERGED UNION of targets (zero overlap double-counting!)
+      const mergedTargets = mergeIntervals(ivList, { mergeDistance: 0, strandSpecific: false });
+      const mergedSwept = sweepTargetsOnContig(evs, rStarts, rEnds, mergedTargets, ref.length);
+      for (const m of mergedSwept) {
+        totalTargetBases += (m.end - m.start);
+        for (const [d, c] of m.hist.entries()) {
+          globalHist.set(d, (globalHist.get(d) || 0) + c);
+        }
       }
     }
   }
 
-  // Always compute per-contig summary + binned profile on primary covered contig
+  // Per-contig summaries + binned profile on primary covered contig
   const contigSummaries = [];
   const primaryRef = header.refs.find((r) => (readCountByRef.get(r.id) || 0) > 0) || header.refs[0];
+  let profileContig = null;
+  let profileBins = null;
+
   for (const ref of header.refs) {
     const evs = (eventsByRef.get(ref.id) || []).slice();
     const localHist = new Map();
@@ -1530,7 +1883,7 @@ export async function analyzeBamCoverage(bamSource, {
       profileBins = bins;
     }
     accumulateExactSweep(evs, 0, ref.length, localHist, bins);
-    if (!targets || !targets.length) {
+    if (!hasActiveTargets) {
       for (const [d, c] of localHist.entries()) {
         globalHist.set(d, (globalHist.get(d) || 0) + c);
       }
@@ -1560,7 +1913,8 @@ export async function analyzeBamCoverage(bamSource, {
   return {
     refs: header.refs,
     hasIndex: Boolean(bai),
-    hasTargets: Boolean(targets && targets.length),
+    hasTargets: hasActiveTargets,
+    usedBaiTargetedScan,
     targetDepth,
     totalReads,
     mappedReads,
@@ -1588,14 +1942,14 @@ export async function analyzeBamCoverage(bamSource, {
     profile,
     perContig: contigSummaries,
     perTarget: regionSummaries,
-    truncated,
+    truncated: false,
     warnings,
   };
 }
 
 /**
- * Build a spec-compliant BGZF-compressed `.bam` and matching binary `.bai` index
- * from reference definitions `[{ name, length }]` and coordinate-sorted read descriptors.
+ * Build a spec-compliant BGZF-compressed `.bam` (coordinate-sorted with unplaced reads LAST)
+ * and matching binary `.bai` index with exact multi-block virtual offsets.
  */
 export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
   const encoder = new TextEncoder();
@@ -1603,7 +1957,6 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
   for (const r of refs) samHeaderLines.push(`@SQ\tSN:${r.name}\tLN:${r.length}`);
   const headerTextBytes = encoder.encode(`${samHeaderLines.join('\n')}\n`);
 
-  // Header binary
   const refParts = [];
   let refBytesTotal = 0;
   for (const r of refs) {
@@ -1618,7 +1971,7 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
   }
   const hdrRaw = new Uint8Array(12 + headerTextBytes.byteLength + refBytesTotal);
   const hv = new DataView(hdrRaw.buffer);
-  hdrRaw[0] = 66; hdrRaw[1] = 65; hdrRaw[2] = 77; hdrRaw[3] = 1; // BAM\1
+  hdrRaw[0] = 66; hdrRaw[1] = 65; hdrRaw[2] = 77; hdrRaw[3] = 1;
   hv.setUint32(4, headerTextBytes.byteLength, true);
   hdrRaw.set(headerTextBytes, 8);
   hv.setInt32(8 + headerTextBytes.byteLength, refs.length, true);
@@ -1628,30 +1981,25 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
     hp += rp.byteLength;
   }
 
-  const bgzfParts = [];
-  let coffset = 0;
-  function emitBgzfChunk(rawPayload) {
-    const startOff = coffset;
-    const encoded = encodeBgzf(rawPayload, { blockSize: 60000 });
-    const withoutEof = encoded.subarray(0, encoded.byteLength - 28);
-    bgzfParts.push(withoutEof);
-    coffset += withoutEof.byteLength;
-    return startOff;
-  }
+  const writer = new BgzfStreamWriter(blockBytes);
+  writer.writeRecord(hdrRaw);
+  writer.flushBlock();
 
-  emitBgzfChunk(hdrRaw);
+  // SAMv1 coordinate sort order places unplaced reads (refId < 0) LAST
+  const sortedReads = [...reads].sort((a, b) => {
+    const ra = a.refId < 0 ? 0x7fffffff : a.refId;
+    const rb = b.refId < 0 ? 0x7fffffff : b.refId;
+    return (ra - rb) || (a.pos - b.pos);
+  });
 
-  const sortedReads = [...reads].sort((a, b) => (a.refId - b.refId) || (a.pos - b.pos));
   const refRecords = refs.map(() => []);
   const mappedCounts = new Array(refs.length).fill(0);
   const unmappedCounts = new Array(refs.length).fill(0);
-
-  let curRecs = [];
-  let curLen = 0;
+  let unplacedUnmapped = 0;
 
   function encodeRead(r) {
     const nameBytes = encoder.encode(`${r.name || 'read'}\0`);
-    const cigarOps = r.cigar || [[0, r.seq ? r.seq.length : 100]]; // [opCode, len]
+    const cigarOps = r.cigar || [[0, r.seq ? r.seq.length : 100]];
     const seqStr = (r.seq || 'A'.repeat(cigarOps.reduce((s, [op, l]) => s + ((op === 0 || op === 1 || op === 4 || op === 7 || op === 8) ? l : 0), 0))).toUpperCase();
     const lSeq = seqStr.length;
     const seqByteLen = Math.ceil(lSeq / 2);
@@ -1692,59 +2040,26 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
     return { bytes: buf, refId: r.refId, beg: r.pos, end: endPos, flag: r.flag ?? 0 };
   }
 
-  function flushReads() {
-    if (!curRecs.length) return;
-    const raw = new Uint8Array(curLen);
-    let p = 0;
-    const local = [];
-    for (const rec of curRecs) {
-      const uStart = p;
-      raw.set(rec.bytes, p);
-      p += rec.bytes.byteLength;
-      local.push({ ...rec, uStart, uEnd: p });
-    }
-    const blockCoff = emitBgzfChunk(raw);
-    for (const rec of local) {
-      if (rec.refId >= 0 && rec.refId < refs.length) {
-        if ((rec.flag & 0x04) === 0) {
-          mappedCounts[rec.refId] += 1;
-          refRecords[rec.refId].push({
-            beg: rec.beg,
-            end: rec.end,
-            vBeg: makeVirtualOffset(blockCoff, rec.uStart),
-            vEnd: makeVirtualOffset(blockCoff, rec.uEnd),
-          });
-        } else {
-          unmappedCounts[rec.refId] += 1;
-        }
-      }
-    }
-    curRecs = [];
-    curLen = 0;
-  }
-
   for (const r of sortedReads) {
     const enc = encodeRead(r);
-    if (curLen + enc.bytes.byteLength > blockBytes && curLen > 0) flushReads();
-    curRecs.push(enc);
-    curLen += enc.bytes.byteLength;
-  }
-  flushReads();
-
-  const eofBlock = encodeBgzf(new Uint8Array(0));
-  bgzfParts.push(eofBlock);
-  coffset += eofBlock.byteLength;
-  const bamBytes = new Uint8Array(coffset);
-  let wp = 0;
-  for (const part of bgzfParts) {
-    bamBytes.set(part, wp);
-    wp += part.byteLength;
+    const { vBeg, vEnd } = writer.writeRecord(enc.bytes);
+    if (enc.refId >= 0 && enc.refId < refs.length) {
+      if ((enc.flag & 0x04) === 0) {
+        mappedCounts[enc.refId] += 1;
+        refRecords[enc.refId].push({ beg: enc.beg, end: enc.end, vBeg, vEnd });
+      } else {
+        unmappedCounts[enc.refId] += 1;
+      }
+    } else {
+      unplacedUnmapped += 1;
+    }
   }
 
-  // Build uncompressed BAI binary
+  const bamBytes = writer.finish();
+
   const baiParts = [];
   const baiHdr = new Uint8Array(8);
-  baiHdr[0] = 66; baiHdr[1] = 65; baiHdr[2] = 73; baiHdr[3] = 1; // BAI\1
+  baiHdr[0] = 66; baiHdr[1] = 65; baiHdr[2] = 73; baiHdr[3] = 1;
   new DataView(baiHdr.buffer).setInt32(4, refs.length, true);
   baiParts.push(baiHdr);
 
@@ -1770,7 +2085,6 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
     for (const [binId, chs] of binMap.entries()) {
       mergedBins.push([binId, mergeVirtualChunks(chs, 0n)]);
     }
-    // Pseudo-bin 37450 with mapped/unmapped counts
     if (recs.length > 0) {
       mergedBins.push([37450, [
         { beg: recs[0].vBeg, end: recs[recs.length - 1].vEnd },
@@ -1801,6 +2115,11 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
     }
     baiParts.push(new Uint8Array(refBuf));
   }
+
+  // Optional 8-byte n_no_coor count per SAMv1 BAI spec
+  const noCoorBuf = new Uint8Array(8);
+  new DataView(noCoorBuf.buffer).setBigUint64(0, BigInt(unplacedUnmapped), true);
+  baiParts.push(noCoorBuf);
 
   let baiTotal = 0;
   for (const p of baiParts) baiTotal += p.byteLength;

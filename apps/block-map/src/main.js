@@ -339,8 +339,9 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
-  runner.terminate();
 });

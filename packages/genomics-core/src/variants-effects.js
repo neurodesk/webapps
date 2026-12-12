@@ -13,39 +13,68 @@ const DEFAULT_SNPEFF_FIELDS = [
   'Feature_Type', 'Feature_ID', 'Transcript_BioType', 'Rank', 'HGVS.c', 'HGVS.p',
 ];
 
+// Ensembl VEP + SnpEff Sequence Ontology severity order (unknown terms default to 44.5, above intergenic_variant)
 const SO_SEVERITY = new Map([
   ['transcript_ablation', 1],
-  ['splice_acceptor_variant', 2],
-  ['splice_donor_variant', 3],
-  ['stop_gained', 4],
-  ['frameshift_variant', 5],
-  ['stop_lost', 6],
-  ['start_lost', 7],
-  ['inframe_insertion', 8],
-  ['inframe_deletion', 9],
-  ['missense_variant', 10],
-  ['protein_altering_variant', 11],
-  ['splice_region_variant', 12],
-  ['incomplete_terminal_codon_variant', 13],
-  ['start_retained_variant', 14],
-  ['stop_retained_variant', 15],
-  ['synonymous_variant', 16],
-  ['coding_sequence_variant', 17],
-  ['5_prime_UTR_variant', 18],
-  ['3_prime_UTR_variant', 19],
-  ['non_coding_transcript_exon_variant', 20],
-  ['intron_variant', 21],
-  ['upstream_gene_variant', 22],
-  ['downstream_gene_variant', 23],
-  ['regulatory_region_variant', 24],
-  ['intergenic_variant', 25],
+  ['exon_loss_variant', 2],
+  ['splice_acceptor_variant', 3],
+  ['splice_donor_variant', 4],
+  ['stop_gained', 5],
+  ['frameshift_variant', 6],
+  ['stop_lost', 7],
+  ['start_lost', 8],
+  ['transcript_amplification', 9],
+  ['feature_elongation', 10],
+  ['feature_truncation', 11],
+  ['gene_fusion', 12],
+  ['bidirectional_gene_fusion', 13],
+  ['disruptive_inframe_insertion', 14],
+  ['disruptive_inframe_deletion', 15],
+  ['inframe_insertion', 16],
+  ['inframe_deletion', 17],
+  ['conservative_inframe_insertion', 18],
+  ['conservative_inframe_deletion', 19],
+  ['missense_variant', 20],
+  ['protein_altering_variant', 21],
+  ['splice_donor_5th_base_variant', 22],
+  ['splice_region_variant', 23],
+  ['splice_donor_region_variant', 24],
+  ['splice_polypyrimidine_tract_variant', 25],
+  ['incomplete_terminal_codon_variant', 26],
+  ['initiator_codon_variant', 27],
+  ['start_retained_variant', 28],
+  ['stop_retained_variant', 29],
+  ['synonymous_variant', 30],
+  ['coding_sequence_variant', 31],
+  ['mature_miRNA_variant', 32],
+  ['5_prime_UTR_variant', 33],
+  ['3_prime_UTR_variant', 34],
+  ['non_coding_transcript_exon_variant', 35],
+  ['intron_variant', 36],
+  ['NMD_transcript_variant', 37],
+  ['non_coding_transcript_variant', 38],
+  ['upstream_gene_variant', 39],
+  ['downstream_gene_variant', 40],
+  ['TFBS_ablation', 41],
+  ['TFBS_amplification', 42],
+  ['TF_binding_site_variant', 43],
+  ['regulatory_region_ablation', 44],
+  ['regulatory_region_amplification', 45],
+  ['regulatory_region_variant', 46],
+  ['intragenic_variant', 47],
+  ['sequence_feature', 48],
+  ['intergenic_variant', 50],
 ]);
+
+const UNKNOWN_SO_RANK = 49;
 
 function soRank(consequence) {
   const terms = String(consequence || '').split('&');
   let best = 999;
   for (const t of terms) {
-    const r = SO_SEVERITY.get(t.trim()) ?? 500;
+    const trimmed = t.trim();
+    if (!trimmed) continue;
+    const r = SO_SEVERITY.get(trimmed) ?? UNKNOWN_SO_RANK;
     if (r < best) best = r;
   }
   return best;
@@ -54,7 +83,7 @@ function soRank(consequence) {
 function primaryConsequence(consequence) {
   const terms = String(consequence || 'unknown').split('&').map((s) => s.trim()).filter(Boolean);
   if (!terms.length) return 'unknown';
-  terms.sort((a, b) => (SO_SEVERITY.get(a) ?? 500) - (SO_SEVERITY.get(b) ?? 500));
+  terms.sort((a, b) => (SO_SEVERITY.get(a) ?? UNKNOWN_SO_RANK) - (SO_SEVERITY.get(b) ?? UNKNOWN_SO_RANK));
   return terms[0];
 }
 
@@ -67,6 +96,37 @@ function parseInfoField(infoStr) {
     else if (part) map[part] = true;
   }
   return map;
+}
+
+/**
+ * Resolve an annotation's allele string (VCF raw ALT or VEP minimal trimmed allele) to its 0-based
+ * index in `alts`. Returns -1 if unmatched or ambiguous on a multi-allelic record.
+ */
+function resolveAltIndex(ref, alts, annAllele) {
+  if (!alts.length) return -1;
+  const raw = String(annAllele ?? '').trim();
+  if (!raw) return alts.length === 1 ? 0 : -1;
+  const target = raw.toUpperCase();
+  const refUp = String(ref ?? '').toUpperCase();
+
+  // 1. Exact VCF ALT allele match
+  const exactMatches = [];
+  for (let i = 0; i < alts.length; i++) {
+    if (alts[i].toUpperCase() === target) exactMatches.push(i);
+  }
+  if (exactMatches.length === 1) return exactMatches[0];
+
+  // 2. VEP minimal allele match (strips shared leading anchor base; deletions become '-')
+  const vepMatches = [];
+  for (let i = 0; i < alts.length; i++) {
+    const altUp = alts[i].toUpperCase();
+    if (refUp.length > 0 && altUp.length > 0 && refUp[0] === altUp[0] && (refUp.length > 1 || altUp.length > 1)) {
+      const trimmed = altUp.slice(1) || '-';
+      if (trimmed === target) vepMatches.push(i);
+    }
+  }
+  if (vepMatches.length === 1) return vepMatches[0];
+  return -1;
 }
 
 /** Parse VEP `CSQ` or SnpEff `ANN` field schema from VCF `##INFO` header lines. */
@@ -88,7 +148,8 @@ export function parseAnnotationHeaderFormats(headerLines) {
 
 function extractAnnotations(infoMap, csqFields, annFields) {
   const out = [];
-  if (typeof infoMap.CSQ === 'string') {
+  const rawCsq = typeof infoMap.CSQ === 'string' ? infoMap.CSQ.trim() : '';
+  if (rawCsq && rawCsq !== '.') {
     const fields = csqFields || DEFAULT_VEP_FIELDS;
     const idxConseq = fields.findIndex((f) => /^consequence$/i.test(f));
     const idxImpact = fields.findIndex((f) => /^impact$/i.test(f));
@@ -101,13 +162,15 @@ function extractAnnotations(infoMap, csqFields, annFields) {
     const idxAllele = fields.findIndex((f) => /^allele$/i.test(f));
     const idxAf = fields.findIndex((f) => /^(?:max_af|gnomad_?af|af)$/i.test(f));
 
-    for (const entry of infoMap.CSQ.split(',')) {
-      const cols = entry.split('|');
+    for (const entry of rawCsq.split(',')) {
+      const trimmed = entry.trim();
+      if (!trimmed || trimmed === '.' || !trimmed.includes('|')) continue;
+      const cols = trimmed.split('|');
       const impactRaw = (idxImpact >= 0 ? cols[idxImpact] : '') || 'MODIFIER';
       const impact = IMPACT_ORDER.includes(impactRaw.toUpperCase()) ? impactRaw.toUpperCase() : 'MODIFIER';
       const conseq = (idxConseq >= 0 ? cols[idxConseq] : '') || 'unknown';
       const afStr = idxAf >= 0 ? cols[idxAf] : '';
-      const afVal = afStr && Number.isFinite(Number(afStr)) ? Number(afStr) : null;
+      const afVal = afStr && afStr !== '.' && Number.isFinite(Number(afStr)) ? Number(afStr) : null;
       out.push({
         source: 'VEP',
         allele: idxAllele >= 0 ? cols[idxAllele] || '' : '',
@@ -124,7 +187,8 @@ function extractAnnotations(infoMap, csqFields, annFields) {
     }
   }
 
-  if (typeof infoMap.ANN === 'string' && out.length === 0) {
+  const rawAnn = typeof infoMap.ANN === 'string' ? infoMap.ANN.trim() : '';
+  if (rawAnn && rawAnn !== '.' && out.length === 0) {
     const fields = annFields || DEFAULT_SNPEFF_FIELDS;
     const idxConseq = fields.findIndex((f) => /^annotation$/i.test(f));
     const idxImpact = fields.findIndex((f) => /^(?:annotation_impact|impact)$/i.test(f));
@@ -136,8 +200,10 @@ function extractAnnotations(infoMap, csqFields, annFields) {
     const idxHgvsp = fields.findIndex((f) => /^hgvs\.?p$/i.test(f));
     const idxAllele = fields.findIndex((f) => /^allele$/i.test(f));
 
-    for (const entry of infoMap.ANN.split(',')) {
-      const cols = entry.split('|');
+    for (const entry of rawAnn.split(',')) {
+      const trimmed = entry.trim();
+      if (!trimmed || trimmed === '.' || !trimmed.includes('|')) continue;
+      const cols = trimmed.split('|');
       const impactRaw = (idxImpact >= 0 ? cols[idxImpact] : '') || 'MODIFIER';
       const impact = IMPACT_ORDER.includes(impactRaw.toUpperCase()) ? impactRaw.toUpperCase() : 'MODIFIER';
       const conseq = (idxConseq >= 0 ? cols[idxConseq] : '') || 'unknown';
@@ -189,8 +255,8 @@ export async function analyzeVariantEffects(vcfSource, {
   const warnings = [];
 
   const impactCounts = { HIGH: 0, MODERATE: 0, LOW: 0, MODIFIER: 0 };
-  const consequenceCounts = new Map(); // term -> { consequence, total, HIGH, MODERATE, LOW, MODIFIER }
-  const geneCounts = new Map(); // gene -> { gene, total, HIGH, MODERATE, LOW, MODIFIER, topConsequence }
+  const consequenceCounts = new Map();
+  const geneCounts = new Map();
   const biotypeCounts = new Map();
   const records = [];
 
@@ -238,20 +304,35 @@ export async function analyzeVariantEffects(vcfSource, {
     annotatedVariants += 1;
     if (!detectedSource) detectedSource = anns[0].source;
 
-    // Sort annotations from most severe to least severe
-    anns.sort((a, b) => (IMPACT_RANK[a.impact] - IMPACT_RANK[b.impact]) || (soRank(a.rawConsequence) - soRank(b.rawConsequence)));
-    const selected = pickWorst ? [anns[0]] : anns;
+    // Filter BEFORE pickWorst so gene/impact/consequence queries find matching transcripts even when
+    // another overlapping gene/transcript on the same variant has higher severity.
+    const matching = anns.filter((ann) => {
+      if (!matchesImpact(ann.impact)) return false;
+      if (geneFilter && !ann.gene.toLowerCase().includes(geneFilter)) return false;
+      if (conseqFilter && !ann.rawConsequence.toLowerCase().includes(conseqFilter)) return false;
+      return true;
+    });
+    if (!matching.length) continue;
+
+    matching.sort((a, b) => (IMPACT_RANK[a.impact] - IMPACT_RANK[b.impact]) || (soRank(a.rawConsequence) - soRank(b.rawConsequence)));
+    const selected = pickWorst ? [matching[0]] : matching;
 
     const pos = Number.parseInt(cols[1], 10);
     const qual = cols[5] === '.' ? null : Number(cols[5]);
-    const infoAf = infoMap.AF !== undefined && Number.isFinite(Number(String(infoMap.AF).split(',')[0]))
-      ? Number(String(infoMap.AF).split(',')[0])
+    const ref = cols[3];
+    const alts = cols[4].split(',');
+    const infoAfList = typeof infoMap.AF === 'string' && infoMap.AF !== '.'
+      ? infoMap.AF.split(',').map((s) => (s && s !== '.' && Number.isFinite(Number(s)) ? Number(s) : null))
       : null;
 
     for (const ann of selected) {
-      if (!matchesImpact(ann.impact)) continue;
-      if (geneFilter && !ann.gene.toLowerCase().includes(geneFilter)) continue;
-      if (conseqFilter && !ann.rawConsequence.toLowerCase().includes(conseqFilter)) continue;
+      let resolvedAf = ann.af;
+      if (resolvedAf === null && infoAfList) {
+        const altIdx = resolveAltIndex(ref, alts, ann.allele);
+        if (altIdx >= 0 && altIdx < infoAfList.length) {
+          resolvedAf = infoAfList[altIdx];
+        }
+      }
 
       impactCounts[ann.impact] += 1;
       let cEntry = consequenceCounts.get(ann.consequence);
@@ -286,8 +367,9 @@ export async function analyzeVariantEffects(vcfSource, {
           chrom: cols[0],
           pos,
           id: cols[2] === '.' ? '' : cols[2],
-          ref: cols[3],
+          ref,
           alt: cols[4],
+          allele: ann.allele,
           qual: Number.isFinite(qual) ? qual : null,
           filter,
           source: ann.source,
@@ -298,7 +380,7 @@ export async function analyzeVariantEffects(vcfSource, {
           biotype: ann.biotype,
           hgvsc: ann.hgvsc,
           hgvsp: ann.hgvsp,
-          af: ann.af ?? infoAf,
+          af: resolvedAf,
         });
       }
     }

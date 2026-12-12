@@ -37,9 +37,9 @@
       {
         "role": "dataset",
         "name": "synthetic-chip.bw",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-chip.bw",
-        "sha256": "2acd4c4f7bca4561f8c6545fbc24df0537d310ba571113b05811c12b2660aec1",
-        "bytes": 556
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-chip.bw",
+        "sha256": "1615b1ff71cfc7c0d3b74dc5f6d849d18b6948b669ebdde427814a57ac3bc84a",
+        "bytes": 564
       },
       {
         "role": "dataset",

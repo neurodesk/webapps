@@ -74,8 +74,11 @@ export function drawCoveragePlot(canvas, result, { mode = 'profile', palette = r
     ctx.lineTo(lastX, pad.top + plotH);
     ctx.lineTo(pad.left, pad.top + plotH);
     ctx.closePath();
-    ctx.fillStyle = `${palette.strandFwd}33`;
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = palette.strandFwd;
     ctx.fill();
+    ctx.restore();
 
     // Curve stroke
     ctx.strokeStyle = palette.strandFwd;
@@ -141,8 +144,11 @@ export function drawCoveragePlot(canvas, result, { mode = 'profile', palette = r
     const x = pad.left + i * binW;
     const meanH = (b.meanDepth / maxD) * plotH;
     const maxH = (b.maxDepth / maxD) * plotH;
-    ctx.fillStyle = `${palette.strandFwd}44`;
+    ctx.save();
+    ctx.globalAlpha = 0.27;
+    ctx.fillStyle = palette.strandFwd;
     ctx.fillRect(x, pad.top + plotH - maxH, Math.max(1, binW - 0.5), maxH);
+    ctx.restore();
     ctx.fillStyle = b.meanDepth >= (result.targetDepth || 20) ? palette.qualityHigh : palette.strandFwd;
     ctx.fillRect(x, pad.top + plotH - meanH, Math.max(1, binW - 0.5), meanH);
   }
@@ -195,7 +201,8 @@ export function drawSingleCellPlot(canvas, result, {
     ctx.fillStyle = palette.text;
     ctx.font = '600 13px Inter, system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('Marker Gene Dotplot (size = % expressing · color = mean log1p CP10K)', pad.left, 22);
+    const units = result.expressionUnits || 'log1p CP10K';
+    ctx.fillText(`Marker Gene Dotplot (size = % expressing · color = mean ${units})`, pad.left, 22);
 
     const nC = dp.clusters.length;
     const nG = dp.genes.length;
@@ -284,8 +291,9 @@ export function drawSingleCellPlot(canvas, result, {
   ctx.fillStyle = palette.text;
   ctx.font = '600 13px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
+  const units = result.expressionUnits || 'log1p CP10K';
   const title = colorBy === 'gene'
-    ? `Cell Embedding · ${result.selectedGene} expression (log1p CP10K)`
+    ? `Cell Embedding · ${result.selectedGene} expression (${units})`
     : `Cell Embedding · ${result.clusters.length} cluster(s) (${result.nCells.toLocaleString()} cells)`;
   ctx.fillText(title, pad.left, 20);
 
@@ -455,7 +463,6 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
       const qx2 = pad.left + ((qc.offset + (b.strand === '-' ? b.qStart : b.qEnd)) / totalQ) * plotW;
       const midY = (yTop + barH + yBot) / 2;
 
-      ctx.fillStyle = b.strand === '-' ? `${palette.sigUp}55` : `${palette.strandFwd}55`;
       ctx.strokeStyle = b.strand === '-' ? palette.sigUp : palette.strandFwd;
       ctx.lineWidth = 0.8;
       ctx.beginPath();
@@ -464,7 +471,11 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
       ctx.lineTo(qx2, yBot);
       ctx.bezierCurveTo(qx2, midY, tx2, midY, tx2, yTop + barH);
       ctx.closePath();
+      ctx.save();
+      ctx.globalAlpha = 0.33;
+      ctx.fillStyle = b.strand === '-' ? palette.sigUp : palette.strandFwd;
       ctx.fill();
+      ctx.restore();
       ctx.stroke();
     }
 

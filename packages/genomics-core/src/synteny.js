@@ -4,6 +4,12 @@ function naturalCompare(a, b) {
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
+function parseStrictNonNegInt(raw) {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return Number.NaN;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : Number.NaN;
+}
+
 /**
  * Stream and analyze a minimap2/Li-2018 PAF alignment file (`.paf` or `.paf.gz`)
  * for comparative genomic synteny dotplots and chromosome-to-chromosome ribbons.
@@ -34,27 +40,30 @@ export async function analyzePafSynteny(pafSource, {
       continue;
     }
     const qName = cols[0];
-    const qLen = Number.parseInt(cols[1], 10);
-    const qStart = Number.parseInt(cols[2], 10);
-    const qEnd = Number.parseInt(cols[3], 10);
+    const qLen = parseStrictNonNegInt(cols[1]);
+    const qStart = parseStrictNonNegInt(cols[2]);
+    const qEnd = parseStrictNonNegInt(cols[3]);
     const strand = cols[4];
     const tName = cols[5];
-    const tLen = Number.parseInt(cols[6], 10);
-    const tStart = Number.parseInt(cols[7], 10);
-    const tEnd = Number.parseInt(cols[8], 10);
-    const nMatch = Number.parseInt(cols[9], 10);
-    const blockLen = Number.parseInt(cols[10], 10);
-    const mapq = Number.parseInt(cols[11], 10);
+    const tLen = parseStrictNonNegInt(cols[6]);
+    const tStart = parseStrictNonNegInt(cols[7]);
+    const tEnd = parseStrictNonNegInt(cols[8]);
+    const nMatch = parseStrictNonNegInt(cols[9]);
+    const blockLen = parseStrictNonNegInt(cols[10]);
+    const mapq = parseStrictNonNegInt(cols[11]);
 
     if (
       !qName || !tName
       || (strand !== '+' && strand !== '-')
-      || !Number.isFinite(qLen) || !Number.isFinite(tLen)
+      || !Number.isSafeInteger(qLen) || !Number.isSafeInteger(tLen)
+      || !Number.isSafeInteger(qStart) || !Number.isSafeInteger(qEnd)
+      || !Number.isSafeInteger(tStart) || !Number.isSafeInteger(tEnd)
+      || !Number.isSafeInteger(nMatch) || !Number.isSafeInteger(blockLen) || !Number.isSafeInteger(mapq)
       || qLen <= 0 || tLen <= 0
       || qStart < 0 || qEnd <= qStart || qEnd > qLen
       || tStart < 0 || tEnd <= tStart || tEnd > tLen
-      || !Number.isFinite(nMatch) || !Number.isFinite(blockLen) || blockLen <= 0
-      || !Number.isFinite(mapq) || mapq < 0
+      || blockLen <= 0 || nMatch < 0 || nMatch > blockLen
+      || mapq < 0
     ) {
       skippedLines += 1;
       continue;

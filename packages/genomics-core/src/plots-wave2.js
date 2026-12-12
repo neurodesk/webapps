@@ -1,5 +1,6 @@
 import { prepareCanvas, readGenomicsPalette } from './plots.js';
 import { packIntervalRows } from './intervals.js';
+import { sameChromName } from './indexed.js';
 
 function seriesColors(palette) {
   return [
@@ -125,7 +126,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
     ctx.clip();
 
     if (track.format === 'bedgraph' || track.format === 'bigwig') {
-      const visible = (track.bins || []).filter((b) => b.chrom === chrom && b.end > start && b.start < end);
+      const visible = (track.bins || []).filter((b) => sameChromName(b.chrom, chrom) && b.end > start && b.start < end);
       let lo = 0;
       let hi = 1;
       for (const b of visible) {
@@ -153,7 +154,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
       ctx.textAlign = 'left';
       ctx.fillText(`[${lo.toFixed(1)}, ${hi.toFixed(1)}]`, pad.left + 6, top + 12);
     } else if (track.format === 'fasta') {
-      const rec = (track.records || []).find((r) => r.chrom === chrom);
+      const rec = (track.records || []).find((r) => sameChromName(r.chrom, chrom));
       if (rec) {
         const sub = rec.sequence.slice(start, Math.min(rec.length, end));
         if (span <= 140) {
@@ -179,7 +180,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         }
       }
     } else if (track.format === 'vcf') {
-      const visible = (track.variants || []).filter((v) => v.chrom === chrom && v.end > start && v.start < end);
+      const visible = (track.variants || []).filter((v) => sameChromName(v.chrom, chrom) && v.end > start && v.start < end);
       const midY = top + bodyH * 0.65;
       ctx.strokeStyle = palette.border;
       ctx.beginPath();
@@ -215,7 +216,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.fillText('No variants in this window.', pad.left + 8, top + bodyH / 2 + 4);
       }
     } else if (track.format === 'bam') {
-      const visible = (track.reads || []).filter((r) => r.chrom === chrom && r.end > start && r.start < end);
+      const visible = (track.reads || []).filter((r) => sameChromName(r.chrom, chrom) && r.end > start && r.start < end);
       const packed = packIntervalRows(visible, { minGapBp: Math.max(1, Math.ceil(span * 0.004)), maxRows: Math.max(3, Math.floor((bodyH - 8) / 8)) });
       const rowH = Math.min(8, Math.max(3, Math.floor((bodyH - 8) / Math.max(1, packed.rows))));
       for (const r of packed.placed) {
@@ -238,7 +239,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
       }
     } else {
       const rawItems = (track.format === 'gff' ? track.features : track.intervals) || [];
-      const visible = rawItems.filter((iv) => iv.chrom === chrom && iv.end > start && iv.start < end);
+      const visible = rawItems.filter((iv) => sameChromName(iv.chrom, chrom) && iv.end > start && iv.start < end);
       const packed = packIntervalRows(visible, { minGapBp: Math.ceil(span * 0.01), maxRows: Math.max(2, Math.floor((bodyH - 8) / 16)) });
       const rowH = Math.min(16, Math.max(8, Math.floor((bodyH - 8) / Math.max(1, packed.rows))));
       for (const iv of packed.placed) {

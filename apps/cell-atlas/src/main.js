@@ -121,7 +121,7 @@ function renderReportHtml(result) {
       m.meanIn.toFixed(3),
       m.meanOut.toFixed(3),
       `${m.pctIn.toFixed(1)}%`,
-      m.tStat.toFixed(2),
+      Number.isFinite(m.tStat) ? m.tStat.toFixed(2) : "—",
     ]),
     { numericColumns: new Set([2, 3, 4, 5]) },
   );
@@ -220,7 +220,14 @@ async function runAnalysis(externalSignal, overrideParams) {
     );
     const markersCsvText = serializeDelimited(
       ["cluster", "gene", "meanIn", "meanOut", "pctExpressing", "welchT"],
-      result.markers.map((m) => [m.cluster, m.gene, m.meanIn.toFixed(4), m.meanOut.toFixed(4), m.pctIn.toFixed(2), m.tStat.toFixed(3)]),
+      result.markers.map((m) => [
+        m.cluster,
+        m.gene,
+        m.meanIn.toFixed(4),
+        m.meanOut.toFixed(4),
+        m.pctIn.toFixed(2),
+        Number.isFinite(m.tStat) ? m.tStat.toFixed(3) : "",
+      ]),
       ",",
     );
     const clustersCsv = new File([clustersCsvText], "cell_atlas_clusters.csv", { type: "text/csv" });
@@ -356,8 +363,9 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
-  runner.terminate();
 });

@@ -8,16 +8,16 @@
       {
         "role": "dataset",
         "name": "synthetic-panel.bam",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-panel.bam",
-        "sha256": "191f804068ea024bfb439477b6d19abfeab20eed62cb8a05d5e85c4ff6d273cb",
-        "bytes": 3002
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",
+        "sha256": "4064f80ee8d0a8fdee6ac203fb5e0c4221a3bd4986e65974af7827d15bff4458",
+        "bytes": 3008
       },
       {
         "role": "dataset",
         "name": "synthetic-panel.bam.bai",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-panel.bam.bai",
-        "sha256": "6730f014eef4a8b05caf36c8bc30edf07a35f93f01e9c6700cb785e428888bd1",
-        "bytes": 264
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam.bai",
+        "sha256": "5e21f6c3d13ee6ae066c64d0fdb43aed8507931b40bf0337724920ab74a82f96",
+        "bytes": 272
       },
       {
         "role": "mask",

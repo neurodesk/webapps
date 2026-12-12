@@ -201,9 +201,9 @@ async function runAnalysis(externalSignal, overrideParams) {
 
     const stem = runFile.name.replace(/\.vcf(?:\.gz)?$/i, "") || "variants";
     const csvText = serializeDelimited(
-      ["chrom", "pos", "id", "ref", "alt", "filter", "source", "impact", "consequence", "gene", "feature", "biotype", "hgvsc", "hgvsp", "af"],
+      ["chrom", "pos", "id", "ref", "alt", "allele", "filter", "source", "impact", "consequence", "gene", "feature", "biotype", "hgvsc", "hgvsp", "af"],
       result.records.map((r) => [
-        r.chrom, r.pos, r.id, r.ref, r.alt, r.filter, r.source,
+        r.chrom, r.pos, r.id, r.ref, r.alt, r.allele ?? "", r.filter, r.source,
         r.impact, r.consequence, r.gene, r.feature, r.biotype, r.hgvsc, r.hgvsp, r.af ?? "",
       ]),
       ",",
@@ -339,8 +339,9 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
-  runner.terminate();
 });

@@ -1,4 +1,4 @@
-import { GenomicsFormatError, readBoundedText } from './io.js';
+import { GenomicsFormatError, GenomicsLimitError, readBoundedText } from './io.js';
 
 const HDF5_MAGIC = [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -51,9 +51,14 @@ function detectSep(headerLine) {
 
 /**
  * Parse a MatrixMarket coordinate file (`matrix.mtx` / `matrix.mtx.gz`) into 0-based typed arrays.
- * Supports `integer`, `real`, and `pattern` formats (10x Genomics sparse count matrices).
+ * Supports `integer`, `real`, and `pattern` formats (10x Genomics sparse count matrices), enforces
+ * dimension bounds before allocation, and aggregates duplicate `(row, col)` coordinates by summing.
  */
-export function parseMatrixMarket(text, { maxEntries = 5_000_000 } = {}) {
+export function parseMatrixMarket(text, {
+  maxEntries = 5_000_000,
+  maxRows = 100_000,
+  maxCols = 100_000,
+} = {}) {
   const lines = String(text ?? '').split(/\r?\n/);
   let headerFound = false;
   let fieldType = 'real';
@@ -87,14 +92,23 @@ export function parseMatrixMarket(text, { maxEntries = 5_000_000 } = {}) {
   if (!Number.isInteger(nRows) || !Number.isInteger(nCols) || !Number.isInteger(declaredNnz) || nRows <= 0 || nCols <= 0 || declaredNnz < 0) {
     throw new GenomicsFormatError('MatrixMarket dimensions must be positive integers.');
   }
+  if (nRows > maxRows) {
+    throw new GenomicsLimitError(`MatrixMarket row count (${nRows.toLocaleString()}) exceeds ${maxRows.toLocaleString()} limit.`);
+  }
+  if (nCols > maxCols) {
+    throw new GenomicsLimitError(`MatrixMarket column count (${nCols.toLocaleString()}) exceeds ${maxCols.toLocaleString()} limit.`);
+  }
   if (declaredNnz > maxEntries) {
-    throw new GenomicsFormatError(`MatrixMarket non-zero count (${declaredNnz.toLocaleString()}) exceeds ${maxEntries.toLocaleString()} limit.`);
+    throw new GenomicsLimitError(`MatrixMarket non-zero count (${declaredNnz.toLocaleString()}) exceeds ${maxEntries.toLocaleString()} limit.`);
   }
 
-  const rowIdx = new Int32Array(declaredNnz);
-  const colIdx = new Int32Array(declaredNnz);
-  const values = new Float32Array(declaredNnz);
-  let count = 0;
+  const rawRowIdx = new Int32Array(declaredNnz);
+  const rawColIdx = new Int32Array(declaredNnz);
+  const rawValues = new Float32Array(declaredNnz);
+  const rowCounts = new Int32Array(nRows);
+  let rawCount = 0;
+  let extraLines = 0;
+  const warnings = [];
 
   for (let i = dimsLineIdx + 1; i < lines.length; i++) {
     const t = lines[i].trim();
@@ -105,20 +119,111 @@ export function parseMatrixMarket(text, { maxEntries = 5_000_000 } = {}) {
     const c = Number.parseInt(parts[1], 10) - 1;
     const v = fieldType === 'pattern' ? 1 : Number(parts[2]);
     if (r < 0 || r >= nRows || c < 0 || c >= nCols || !Number.isFinite(v)) continue;
-    if (count >= declaredNnz) break;
-    rowIdx[count] = r;
-    colIdx[count] = c;
-    values[count] = v;
-    count += 1;
+    if (rawCount >= declaredNnz) {
+      extraLines += 1;
+      continue;
+    }
+    rawRowIdx[rawCount] = r;
+    rawColIdx[rawCount] = c;
+    rawValues[rawCount] = v;
+    rowCounts[r] += 1;
+    rawCount += 1;
+  }
+
+  if (rawCount < declaredNnz) {
+    warnings.push(`MatrixMarket header declared ${declaredNnz.toLocaleString()} entries, but parsed ${rawCount.toLocaleString()}.`);
+  } else if (extraLines > 0) {
+    warnings.push(`MatrixMarket file contained ${extraLines.toLocaleString()} extra entry line(s) beyond declared nnz (${declaredNnz.toLocaleString()}).`);
+  }
+
+  // Bucket entries by row and aggregate any duplicate (row, col) coordinates by summing values
+  const rowPtr = new Int32Array(nRows + 1);
+  for (let r = 0; r < nRows; r++) rowPtr[r + 1] = rowPtr[r] + rowCounts[r];
+  const bCols = new Int32Array(rawCount);
+  const bVals = new Float32Array(rawCount);
+  const cursor = new Int32Array(rowPtr.subarray(0, nRows));
+  for (let k = 0; k < rawCount; k++) {
+    const r = rawRowIdx[k];
+    const pos = cursor[r]++;
+    bCols[pos] = rawColIdx[k];
+    bVals[pos] = rawValues[k];
+  }
+
+  const outRowIdx = new Int32Array(rawCount);
+  const outColIdx = new Int32Array(rawCount);
+  const outValues = new Float32Array(rawCount);
+  let outCount = 0;
+  let duplicateMerged = 0;
+
+  for (let r = 0; r < nRows; r++) {
+    const start = rowPtr[r];
+    const end = rowPtr[r + 1];
+    const len = end - start;
+    if (len === 0) continue;
+    if (len === 1) {
+      outRowIdx[outCount] = r;
+      outColIdx[outCount] = bCols[start];
+      outValues[outCount] = bVals[start];
+      outCount += 1;
+      continue;
+    }
+    // Fast check: strictly increasing columns (zero duplicates)
+    let strictlySorted = true;
+    for (let p = start + 1; p < end; p++) {
+      if (bCols[p] <= bCols[p - 1]) {
+        strictlySorted = false;
+        break;
+      }
+    }
+    if (strictlySorted) {
+      for (let p = start; p < end; p++) {
+        outRowIdx[outCount] = r;
+        outColIdx[outCount] = bCols[p];
+        outValues[outCount] = bVals[p];
+        outCount += 1;
+      }
+    } else {
+      const order = new Int32Array(len);
+      for (let i = 0; i < len; i++) order[i] = start + i;
+      order.sort((a, b) => bCols[a] - bCols[b]);
+      let curCol = bCols[order[0]];
+      let curVal = bVals[order[0]];
+      for (let i = 1; i < len; i++) {
+        const idx = order[i];
+        if (bCols[idx] === curCol) {
+          curVal += bVals[idx];
+          duplicateMerged += 1;
+        } else {
+          outRowIdx[outCount] = r;
+          outColIdx[outCount] = curCol;
+          outValues[outCount] = curVal;
+          outCount += 1;
+          curCol = bCols[idx];
+          curVal = bVals[idx];
+        }
+      }
+      outRowIdx[outCount] = r;
+      outColIdx[outCount] = curCol;
+      outValues[outCount] = curVal;
+      outCount += 1;
+    }
+  }
+
+  if (duplicateMerged > 0) {
+    warnings.push(`Aggregated ${duplicateMerged.toLocaleString()} duplicate (row, col) MatrixMarket coordinate(s) by summing.`);
   }
 
   return {
     nRows,
     nCols,
-    nnz: count,
-    rowIdx: count === declaredNnz ? rowIdx : rowIdx.subarray(0, count),
-    colIdx: count === declaredNnz ? colIdx : colIdx.subarray(0, count),
-    values: count === declaredNnz ? values : values.subarray(0, count),
+    nnz: outCount,
+    declaredNnz,
+    rawEntries: rawCount,
+    duplicateMerged,
+    rowIdx: outCount === rawCount ? outRowIdx : outRowIdx.subarray(0, outCount),
+    colIdx: outCount === rawCount ? outColIdx : outColIdx.subarray(0, outCount),
+    values: outCount === rawCount ? outValues : outValues.subarray(0, outCount),
+    warnings,
   };
 }
 
@@ -134,7 +239,7 @@ function parseListFile(text, colIndex = 0) {
   return out;
 }
 
-function parseEmbeddingsTable(text) {
+function parseEmbeddingsTable(text, { rejectDuplicateIds = false } = {}) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) throw new GenomicsFormatError('Embeddings/metadata table must contain a header and data rows.');
   const sep = detectSep(lines[0]);
@@ -145,7 +250,6 @@ function parseEmbeddingsTable(text) {
   const clusterIdx = headers.findIndex((h) => /^(?:cluster|cell_?type|annotation|domain|region|group|leiden|louvain|label)$/i.test(h));
   const tissueIdx = headers.findIndex((h) => /^(?:in_tissue|tissue)$/i.test(h));
   if (xIdx < 0 || yIdx < 0) {
-    // Fallback to first two numeric columns after ID
     const firstCols = splitDelimited(lines[1], sep);
     const numCols = [];
     for (let c = 0; c < headers.length; c++) {
@@ -167,6 +271,12 @@ function parseEmbeddingsTable(text) {
     const x = Number(cols[xIdx]);
     const y = Number(cols[yIdx]);
     if (!id || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (byId.has(id)) {
+      if (rejectDuplicateIds) {
+        throw new GenomicsFormatError(`Duplicate spot/cell ID "${id}" found in coordinate table.`);
+      }
+      continue;
+    }
     const inTissue = tissueIdx >= 0 ? Number(cols[tissueIdx]) !== 0 : true;
     const cluster = clusterIdx >= 0 && cols[clusterIdx] ? cols[clusterIdx] : 'Cluster_1';
     const rec = { id, x, y, cluster, inTissue };
@@ -175,6 +285,11 @@ function parseEmbeddingsTable(text) {
   }
   return {
     headers,
+    idIdx,
+    xIdx,
+    yIdx,
+    clusterIdx,
+    tissueIdx,
     xColumn: headers[xIdx],
     yColumn: headers[yIdx],
     clusterColumn: clusterIdx >= 0 ? headers[clusterIdx] : null,
@@ -211,8 +326,7 @@ export async function analyzeSingleCellDataset({
   let totalUmi;
   let detectedGenes;
   let mitoPct;
-  // Dense per-gene normalized expression accessor: gene -> Float32Array(nCells)
-  // For MatrixMarket, build CSR per-gene index for fast O(nnz) marker computation
+  let expressionUnits = 'log1p CP10K';
   let genePtr;
   let geneCellIdx;
   let geneNormVal;
@@ -220,7 +334,8 @@ export async function analyzeSingleCellDataset({
 
   if (mtxFile) {
     const mtxText = await readBoundedText(mtxFile, { maxDecompressedBytes: 64 * 1024 * 1024, signal });
-    const mtx = parseMatrixMarket(mtxText);
+    const mtx = parseMatrixMarket(mtxText, { maxCols: Math.max(100_000, maxCells) });
+    warnings.push(...mtx.warnings);
     nnz = mtx.nnz;
     const nGenes = mtx.nRows;
     const nCells = Math.min(mtx.nCols, maxCells);
@@ -239,7 +354,18 @@ export async function analyzeSingleCellDataset({
     }
     while (genes.length < nGenes) genes.push(`Gene_${genes.length + 1}`);
 
-    // Compute per-cell UMI totals, detected genes, mito UMI, and row counts
+    // Determine whether MatrixMarket values are non-negative counts vs pre-normalized/negative values
+    let hasNegativeOrFractional = false;
+    for (let k = 0; k < mtx.nnz; k++) {
+      const v = mtx.values[k];
+      if (v < 0 || Math.abs(v - Math.round(v)) > 1e-4) {
+        hasNegativeOrFractional = true;
+        break;
+      }
+    }
+    const needsNorm = !hasNegativeOrFractional;
+    expressionUnits = needsNorm ? 'log1p CP10K' : 'Input values';
+
     totalUmi = new Float64Array(nCells);
     detectedGenes = new Int32Array(nCells);
     const mitoUmi = new Float64Array(nCells);
@@ -250,10 +376,14 @@ export async function analyzeSingleCellDataset({
       const c = mtx.colIdx[k];
       const r = mtx.rowIdx[k];
       const v = mtx.values[k];
-      if (c >= nCells || v <= 0) continue;
-      totalUmi[c] += v;
-      detectedGenes[c] += 1;
-      if (isMito[r]) mitoUmi[c] += v;
+      if (c >= nCells) continue;
+      if (needsNorm && v <= 0) continue;
+      if (!needsNorm && v === 0) continue;
+      if (v > 0) {
+        totalUmi[c] += v;
+        detectedGenes[c] += 1;
+        if (isMito[r]) mitoUmi[c] += v;
+      }
       rowCounts[r] += 1;
     }
     mitoPct = new Float32Array(nCells);
@@ -261,7 +391,6 @@ export async function analyzeSingleCellDataset({
       mitoPct[c] = totalUmi[c] > 0 ? (mitoUmi[c] / totalUmi[c]) * 100 : 0;
     }
 
-    // Build CSR by gene with log1p-CP10K normalized values
     genePtr = new Int32Array(nGenes + 1);
     for (let g = 0; g < nGenes; g++) genePtr[g + 1] = genePtr[g] + rowCounts[g];
     const totalKept = genePtr[nGenes];
@@ -272,10 +401,12 @@ export async function analyzeSingleCellDataset({
       const c = mtx.colIdx[k];
       const r = mtx.rowIdx[k];
       const v = mtx.values[k];
-      if (c >= nCells || v <= 0) continue;
+      if (c >= nCells) continue;
+      if (needsNorm && v <= 0) continue;
+      if (!needsNorm && v === 0) continue;
       const pos = cursor[r]++;
       geneCellIdx[pos] = c;
-      geneNormVal[pos] = totalUmi[c] > 0 ? Math.log1p((v / totalUmi[c]) * 10_000) : 0;
+      geneNormVal[pos] = needsNorm && totalUmi[c] > 0 ? Math.log1p((v / totalUmi[c]) * 10_000) : v;
     }
 
     coordsX = new Float32Array(nCells);
@@ -324,8 +455,11 @@ export async function analyzeSingleCellDataset({
     }
     if (!geneCols.length) throw new GenomicsFormatError('No gene expression columns found in single-cell table.');
     genes = geneCols.map((c) => headers[c]);
+    const isMito = genes.map((g) => /^MT-/i.test(g));
 
     const parsedRows = [];
+    let maxRaw = 0;
+    let hasNegativeOrFractional = false;
     for (let r = 1; r < lines.length && parsedRows.length < maxCells; r++) {
       const cols = splitDelimited(lines[r], sep);
       const id = cols[idIdx];
@@ -334,16 +468,31 @@ export async function analyzeSingleCellDataset({
       if (!id || !Number.isFinite(x) || !Number.isFinite(y)) continue;
       const vals = new Float32Array(geneCols.length);
       let sum = 0;
+      let mitoSum = 0;
       let det = 0;
       for (let g = 0; g < geneCols.length; g++) {
         const v = Number(cols[geneCols[g]]);
-        if (Number.isFinite(v) && v > 0) {
+        if (Number.isFinite(v) && v !== 0) {
           vals[g] = v;
-          sum += v;
-          det += 1;
+          if (v > maxRaw) maxRaw = v;
+          if (v < 0 || Math.abs(v - Math.round(v)) > 1e-4) hasNegativeOrFractional = true;
+          if (v > 0) {
+            sum += v;
+            det += 1;
+            if (isMito[g]) mitoSum += v;
+          }
         }
       }
-      parsedRows.push({ id, x, y, cluster: clIdx >= 0 && cols[clIdx] ? cols[clIdx] : 'Cluster_1', vals, sum, det });
+      parsedRows.push({
+        id,
+        x,
+        y,
+        cluster: clIdx >= 0 && cols[clIdx] ? cols[clIdx] : 'Cluster_1',
+        vals,
+        sum,
+        mitoPct: sum > 0 ? (mitoSum / sum) * 100 : 0,
+        det,
+      });
     }
     const nCells = parsedRows.length;
     const nGenes = genes.length;
@@ -353,15 +502,16 @@ export async function analyzeSingleCellDataset({
     clusterLabels = parsedRows.map((r) => r.cluster);
     totalUmi = Float64Array.from(parsedRows, (r) => r.sum);
     detectedGenes = Int32Array.from(parsedRows, (r) => r.det);
-    mitoPct = new Float32Array(nCells);
+    mitoPct = Float32Array.from(parsedRows, (r) => r.mitoPct);
 
-    // Build CSR by gene (normalize if raw-looking counts, else keep)
-    const maxRaw = parsedRows.reduce((m, r) => Math.max(m, ...r.vals), 0);
-    const needsNorm = maxRaw > 20;
+    // Normalize only when values look like raw non-negative integer counts (>20); otherwise preserve input scale
+    const needsNorm = !hasNegativeOrFractional && maxRaw > 20;
+    expressionUnits = needsNorm ? 'log1p CP10K' : 'Input values';
     const rowCounts = new Int32Array(nGenes);
     for (let c = 0; c < nCells; c++) {
       for (let g = 0; g < nGenes; g++) {
-        if (parsedRows[c].vals[g] > 0) rowCounts[g] += 1;
+        const v = parsedRows[c].vals[g];
+        if (needsNorm ? v > 0 : v !== 0) rowCounts[g] += 1;
       }
     }
     genePtr = new Int32Array(nGenes + 1);
@@ -373,7 +523,7 @@ export async function analyzeSingleCellDataset({
     for (let c = 0; c < nCells; c++) {
       for (let g = 0; g < nGenes; g++) {
         const v = parsedRows[c].vals[g];
-        if (v <= 0) continue;
+        if (needsNorm ? v <= 0 : v === 0) continue;
         const pos = cursor[g]++;
         geneCellIdx[pos] = c;
         geneNormVal[pos] = needsNorm && totalUmi[c] > 0 ? Math.log1p((v / totalUmi[c]) * 10_000) : v;
@@ -385,14 +535,20 @@ export async function analyzeSingleCellDataset({
   const nGenes = genes.length;
   if (nCells === 0 || nGenes === 0) throw new GenomicsFormatError('Single-cell dataset contains 0 cells or 0 genes.');
 
-  // Cluster index mapping
   const clusterOrder = [...new Set(clusterLabels)].sort((a, b) => a.localeCompare(b));
+  const nClusters = clusterOrder.length;
+  if (nGenes * nClusters > 20_000_000) {
+    throw new GenomicsLimitError(
+      `Marker matrix size (${nGenes.toLocaleString()} genes × ${nClusters.toLocaleString()} clusters) exceeds 20,000,000-cell safety limit.`,
+    );
+  }
+
   const clusterIndexMap = new Map(clusterOrder.map((name, idx) => [name, idx]));
   const cellClusterIdx = new Int32Array(nCells);
-  const clusterSizes = new Int32Array(clusterOrder.length);
-  const clusterUmiSums = new Float64Array(clusterOrder.length);
-  const clusterDetSums = new Float64Array(clusterOrder.length);
-  const clusterMitoSums = new Float64Array(clusterOrder.length);
+  const clusterSizes = new Int32Array(nClusters);
+  const clusterUmiSums = new Float64Array(nClusters);
+  const clusterDetSums = new Float64Array(nClusters);
+  const clusterMitoSums = new Float64Array(nClusters);
 
   for (let c = 0; c < nCells; c++) {
     const ci = clusterIndexMap.get(clusterLabels[c]);
@@ -403,12 +559,12 @@ export async function analyzeSingleCellDataset({
     clusterMitoSums[ci] += mitoPct[c];
   }
 
-  // Compute per-cluster gene means & fraction expressing in one O(nnz) pass
-  const nClusters = clusterOrder.length;
+  // Compute per-cluster gene sums, sums of squares, and % expressing in one O(nnz) pass
   const sumByGeneCluster = new Float64Array(nGenes * nClusters);
   const sumSqByGeneCluster = new Float64Array(nGenes * nClusters);
   const exprCountByGeneCluster = new Int32Array(nGenes * nClusters);
   const totalSumByGene = new Float64Array(nGenes);
+  const totalSumSqByGene = new Float64Array(nGenes);
 
   for (let g = 0; g < nGenes; g++) {
     const start = genePtr[g];
@@ -420,12 +576,13 @@ export async function analyzeSingleCellDataset({
       const ci = cellClusterIdx[c];
       sumByGeneCluster[rowOff + ci] += v;
       sumSqByGeneCluster[rowOff + ci] += v * v;
-      exprCountByGeneCluster[rowOff + ci] += 1;
+      if (v > 0) exprCountByGeneCluster[rowOff + ci] += 1;
       totalSumByGene[g] += v;
+      totalSumSqByGene[g] += v * v;
     }
   }
 
-  // Top markers per cluster ranked by (mean_in - mean_out) * pct_in with Welch t-statistic
+  // Top markers per cluster ranked by (mean_in - mean_out) * pct_in with exact two-sample Welch's t-statistic
   const markers = [];
   const topDotplotGenes = [];
   const seenDot = new Set();
@@ -436,14 +593,24 @@ export async function analyzeSingleCellDataset({
     for (let g = 0; g < nGenes; g++) {
       const idx = g * nClusters + ci;
       const sumIn = sumByGeneCluster[idx];
+      const sumSqIn = sumSqByGeneCluster[idx];
       const meanIn = nIn > 0 ? sumIn / nIn : 0;
-      const pctIn = nIn > 0 ? (exprCountByGeneCluster[idx] / nIn) * 100 : 0;
+      const pctIn = nIn > 0 ? Math.min(100, (exprCountByGeneCluster[idx] / nIn) * 100) : 0;
       const sumOut = totalSumByGene[g] - sumIn;
+      const sumSqOut = totalSumSqByGene[g] - sumSqIn;
       const meanOut = nOut > 0 ? sumOut / nOut : 0;
       const diff = meanIn - meanOut;
-      const varIn = nIn > 1 ? Math.max(0, (sumSqByGeneCluster[idx] - nIn * meanIn * meanIn) / (nIn - 1)) : 0;
-      const se = Math.sqrt(varIn / Math.max(1, nIn) + 1e-4);
-      const tStat = diff / se;
+
+      let tStat = null;
+      if (nIn >= 2 && nOut >= 2) {
+        const varIn = Math.max(0, (sumSqIn - nIn * meanIn * meanIn) / (nIn - 1));
+        const varOut = Math.max(0, (sumSqOut - nOut * meanOut * meanOut) / (nOut - 1));
+        const se = Math.sqrt(varIn / nIn + varOut / nOut);
+        if (se > 0) tStat = diff / se;
+        else if (diff === 0) tStat = 0;
+        else tStat = null;
+      }
+
       scored.push({
         cluster: clusterOrder[ci],
         gene: genes[g],
@@ -456,7 +623,7 @@ export async function analyzeSingleCellDataset({
         score: diff * (pctIn / 100),
       });
     }
-    scored.sort((a, b) => b.score - a.score || b.tStat - a.tStat);
+    scored.sort((a, b) => (b.score - a.score) || ((b.tStat ?? -Infinity) - (a.tStat ?? -Infinity)));
     for (const m of scored.slice(0, 5)) {
       markers.push(m);
       if (topDotplotGenes.length < 16 && !seenDot.has(m.geneIndex)) {
@@ -466,7 +633,6 @@ export async function analyzeSingleCellDataset({
     }
   }
 
-  // Resolve selected gene (exact, case-insensitive, or top marker)
   const reqGene = String(selectedGene ?? '').trim();
   let selectedIdx = reqGene
     ? genes.findIndex((g) => g.toLowerCase() === reqGene.toLowerCase())
@@ -489,7 +655,7 @@ export async function analyzeSingleCellDataset({
       clusterSizes[ci] > 0 ? sumByGeneCluster[g * nClusters + ci] / clusterSizes[ci] : 0
     ))),
     pctMatrix: topDotplotGenes.map((g) => clusterOrder.map((_, ci) => (
-      clusterSizes[ci] > 0 ? (exprCountByGeneCluster[g * nClusters + ci] / clusterSizes[ci]) * 100 : 0
+      clusterSizes[ci] > 0 ? Math.min(100, (exprCountByGeneCluster[g * nClusters + ci] / clusterSizes[ci]) * 100) : 0
     ))),
   };
 
@@ -502,7 +668,6 @@ export async function analyzeSingleCellDataset({
     topMarker: markers.find((m) => m.cluster === name)?.gene || '—',
   }));
 
-  // Subsample cell coordinates for canvas if > 50,000, preserving deterministic stride
   const cells = new Array(nCells);
   for (let c = 0; c < nCells; c++) {
     cells[c] = {
@@ -521,6 +686,7 @@ export async function analyzeSingleCellDataset({
     nGenes,
     nnz,
     genes,
+    expressionUnits,
     selectedGene: resolvedGene,
     cells,
     clusters,
@@ -539,29 +705,19 @@ function medianOfTyped(arr) {
 }
 
 /**
- * Compute spatial autocorrelation Moran's I using symmetric k-nearest neighbors in 2D Euclidean space.
+ * Build an exact undirected symmetric binary k-nearest-neighbor graph in 2D Euclidean space.
+ * Edge `(i, j)` exists whenever `j` is among `i`'s k-NN OR `i` is among `j`'s k-NN.
+ * Precomputes Cliff-Ord weight invariants (`S0`, `S1 = 2*S0`, `S2 = 4*sum(d_i^2)`) so the graph
+ * can be reused across hundreds of genes in O(E) per gene.
  */
-export function computeMoransI(xs, ys, values, { k = 6 } = {}) {
-  const n = values.length;
-  if (n < 4) return { moransI: 0, expectedI: 0, zScore: 0, kUsed: 0 };
-  const kUse = Math.min(Math.max(1, k), n - 1);
-
-  let mean = 0;
-  for (let i = 0; i < n; i++) mean += values[i];
-  mean /= n;
-
-  const dev = new Float64Array(n);
-  let denom = 0;
-  for (let i = 0; i < n; i++) {
-    dev[i] = values[i] - mean;
-    denom += dev[i] * dev[i];
+export function buildSymmetricKnnGraph(xs, ys, { k = 6 } = {}) {
+  const n = xs.length;
+  if (n < 2) {
+    return { n, kUsed: 0, adj: [], s0: 0, s1: 0, s2: 0 };
   }
-  if (denom <= 1e-12) {
-    return { moransI: 0, expectedI: -1 / (n - 1), zScore: 0, kUsed: kUse };
-  }
+  const kUse = Math.min(Math.max(1, Math.round(k)), n - 1);
+  const directed = new Array(n);
 
-  // Exact k-NN per spot (for large n > 3000, grid-accelerated; for <= 3000, direct O(n^2) takes < 15 ms)
-  const neighbors = new Array(n);
   if (n <= 3000) {
     for (let i = 0; i < n; i++) {
       const xi = xs[i];
@@ -583,10 +739,10 @@ export function computeMoransI(xs, ys, values, { k = 6 } = {}) {
         bestDist[p] = d2;
         bestIdx[p] = j;
       }
-      neighbors[i] = bestIdx;
+      directed[i] = bestIdx;
     }
   } else {
-    // Spatial hash grid for > 3000 spots
+    // Exact expanding-ring spatial hash grid (stops only when ring lower bound >= kth neighbor distance)
     let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
     for (let i = 0; i < n; i++) {
       if (xs[i] < minX) minX = xs[i];
@@ -595,64 +751,170 @@ export function computeMoransI(xs, ys, values, { k = 6 } = {}) {
       if (ys[i] > maxY) maxY = ys[i];
     }
     const gSide = Math.max(8, Math.round(Math.sqrt(n / 8)));
-    const stepX = Math.max(1e-6, (maxX - minX) / gSide);
-    const stepY = Math.max(1e-6, (maxY - minY) / gSide);
+    const span = Math.max(1e-6, maxX - minX, maxY - minY);
+    const step = span / gSide;
+    const maxGx = Math.floor((maxX - minX) / step);
+    const maxGy = Math.floor((maxY - minY) / step);
+    const maxRad = Math.max(maxGx, maxGy) + 1;
     const grid = new Map();
+    const cellX = new Int32Array(n);
+    const cellY = new Int32Array(n);
     for (let i = 0; i < n; i++) {
-      const gx = Math.min(gSide - 1, Math.floor((xs[i] - minX) / stepX));
-      const gy = Math.min(gSide - 1, Math.floor((ys[i] - minY) / stepY));
-      const key = `${gx},${gy}`;
+      const gx = Math.floor((xs[i] - minX) / step);
+      const gy = Math.floor((ys[i] - minY) / step);
+      cellX[i] = gx;
+      cellY[i] = gy;
+      const key = gx * 65536 + gy;
       let bucket = grid.get(key);
       if (!bucket) { bucket = []; grid.set(key, bucket); }
       bucket.push(i);
     }
+
     for (let i = 0; i < n; i++) {
-      const gx = Math.min(gSide - 1, Math.floor((xs[i] - minX) / stepX));
-      const gy = Math.min(gSide - 1, Math.floor((ys[i] - minY) / stepY));
-      const cands = [];
-      for (let rad = 1; rad <= 4 && cands.length < kUse * 3; rad++) {
-        cands.length = 0;
-        for (let dx = -rad; dx <= rad; dx++) {
-          for (let dy = -rad; dy <= rad; dy++) {
-            const b = grid.get(`${gx + dx},${gy + dy}`);
-            if (b) for (const idx of b) if (idx !== i) cands.push(idx);
+      const xi = xs[i];
+      const yi = ys[i];
+      const gx = cellX[i];
+      const gy = cellY[i];
+      const bestDist = new Float64Array(kUse).fill(Infinity);
+      const bestIdx = new Int32Array(kUse).fill(-1);
+      let found = 0;
+
+      const considerBucket = (bx, by) => {
+        if (bx < 0 || bx > maxGx || by < 0 || by > maxGy) return;
+        const b = grid.get(bx * 65536 + by);
+        if (!b) return;
+        for (let bi = 0; bi < b.length; bi++) {
+          const j = b[bi];
+          if (j === i) continue;
+          const dx = xs[j] - xi;
+          const dy = ys[j] - yi;
+          const d2 = dx * dx + dy * dy;
+          if (found < kUse || d2 < bestDist[kUse - 1]) {
+            let p = kUse - 1;
+            while (p > 0 && d2 < bestDist[p - 1]) {
+              bestDist[p] = bestDist[p - 1];
+              bestIdx[p] = bestIdx[p - 1];
+              p -= 1;
+            }
+            bestDist[p] = d2;
+            bestIdx[p] = j;
+            if (found < kUse) found += 1;
           }
         }
+      };
+
+      considerBucket(gx, gy);
+      for (let rad = 1; rad <= maxRad; rad++) {
+        // Exact Euclidean lower bound from (xi, yi) to any cell outside ring rad-1:
+        // At least (rad - 1) full cells separate (gx, gy) from ring rad
+        const minOutsideDist = Math.max(0, (rad - 1) * step);
+        if (found >= kUse && minOutsideDist * minOutsideDist >= bestDist[kUse - 1]) break;
+        for (let dx = -rad; dx <= rad; dx++) {
+          considerBucket(gx + dx, gy - rad);
+          considerBucket(gx + dx, gy + rad);
+        }
+        for (let dy = -rad + 1; dy <= rad - 1; dy++) {
+          considerBucket(gx - rad, gy + dy);
+          considerBucket(gx + rad, gy + dy);
+        }
       }
-      cands.sort((a, b) => ((xs[a] - xs[i]) ** 2 + (ys[a] - ys[i]) ** 2) - ((xs[b] - xs[i]) ** 2 + (ys[b] - ys[i]) ** 2));
-      neighbors[i] = Int32Array.from(cands.slice(0, kUse));
+      directed[i] = bestIdx;
     }
+  }
+
+  // Symmetrize into undirected binary union graph
+  const adjSets = Array.from({ length: n }, () => new Set());
+  for (let i = 0; i < n; i++) {
+    const nb = directed[i];
+    for (let t = 0; t < nb.length; t++) {
+      const j = nb[t];
+      if (j >= 0 && j !== i) {
+        adjSets[i].add(j);
+        adjSets[j].add(i);
+      }
+    }
+  }
+
+  const adj = new Array(n);
+  let s0 = 0;
+  let sumDegSq = 0;
+  for (let i = 0; i < n; i++) {
+    const arr = Int32Array.from(adjSets[i]);
+    adj[i] = arr;
+    s0 += arr.length;
+    sumDegSq += arr.length * arr.length;
+  }
+  const s1 = 2 * s0;
+  const s2 = 4 * sumDegSq;
+  return { n, kUsed: kUse, adj, s0, s1, s2 };
+}
+
+/**
+ * Compute global Moran's I spatial autocorrelation and exact Cliff-Ord (1981) randomization
+ * expectation, variance, and z-score over an undirected symmetric binary k-NN graph.
+ */
+export function computeMoransI(xs, ys, values, { k = 6, graph = null } = {}) {
+  const n = values.length;
+  if (n < 4) return { moransI: 0, expectedI: 0, zScore: 0, kUsed: 0 };
+
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += values[i];
+  mean /= n;
+
+  const dev = new Float64Array(n);
+  let denom = 0;
+  let sum4 = 0;
+  for (let i = 0; i < n; i++) {
+    const d = values[i] - mean;
+    dev[i] = d;
+    const d2 = d * d;
+    denom += d2;
+    sum4 += d2 * d2;
+  }
+  const g = graph || buildSymmetricKnnGraph(xs, ys, { k });
+  const expectedI = -1 / (n - 1);
+  if (denom <= 1e-12 || g.s0 <= 0) {
+    return { moransI: 0, expectedI, zScore: 0, kUsed: g.kUsed };
   }
 
   let numer = 0;
-  let wSum = 0;
   for (let i = 0; i < n; i++) {
-    const nb = neighbors[i];
+    const nb = g.adj[i];
+    const di = dev[i];
     for (let t = 0; t < nb.length; t++) {
-      const j = nb[t];
-      if (j < 0) continue;
-      numer += dev[i] * dev[j];
-      wSum += 1;
+      numer += di * dev[nb[t]];
     }
   }
 
-  const moransI = wSum > 0 ? (n / wSum) * (numer / denom) : 0;
-  const expectedI = -1 / (n - 1);
-  // Variance under normality approximation for k-regular row weights
-  const approxVar = Math.max(1e-9, (2 / Math.max(1, wSum)) * (1 - 1 / n));
-  const zScore = (moransI - expectedI) / Math.sqrt(approxVar);
-  return { moransI, expectedI, zScore, kUsed: kUse };
+  const s0 = g.s0;
+  const s1 = g.s1;
+  const s2 = g.s2;
+  const moransI = (n / s0) * (numer / denom);
+
+  // Exact Cliff-Ord randomization variance matching PySAL esda.Moran
+  const b2 = (n * sum4) / (denom * denom);
+  const s0Sq = s0 * s0;
+  const num1 = n * ((n * n - 3 * n + 3) * s1 - n * s2 + 3 * s0Sq);
+  const num2 = b2 * ((n * n - n) * s1 - 2 * n * s2 + 6 * s0Sq);
+  const den = (n - 1) * (n - 2) * (n - 3) * s0Sq;
+  const eI2 = den > 0 ? (num1 - num2) / den : expectedI * expectedI;
+  const varI = eI2 - expectedI * expectedI;
+  const zScore = varI > 1e-15 ? (moransI - expectedI) / Math.sqrt(varI) : 0;
+
+  return { moransI, expectedI, zScore, kUsed: g.kUsed };
 }
 
 /**
  * Spatial transcriptomics pipeline: parses spot coordinates + gene expression (paired or combined TSV/CSV),
- * computes Moran's I spatial autocorrelation and per-domain summaries.
+ * rejects duplicate spot IDs and zero-match joins, computes exact symmetric Cliff-Ord Moran's I across
+ * genes, and summarizes expression per tissue domain.
  */
 export async function analyzeSpatialDataset({
   coordsFile,
   countsFile = null,
   selectedGene = '',
   kNeighbors = 6,
+  maxRankedGenes = 500,
   signal,
 } = {}) {
   if (!coordsFile) throw new GenomicsFormatError('Load a spatial coordinates TSV/CSV file first.');
@@ -661,8 +923,8 @@ export async function analyzeSpatialDataset({
 
   const warnings = [];
   const coordsText = typeof coordsFile === 'string' ? coordsFile : await readBoundedText(coordsFile, { signal });
-  const coordsParsed = parseEmbeddingsTable(coordsText);
-  const inTissueRows = coordsParsed.rows.filter((r) => r.inTissue);
+  const coordsParsed = parseEmbeddingsTable(coordsText, { rejectDuplicateIds: true });
+  let inTissueRows = coordsParsed.rows.filter((r) => r.inTissue);
   const filteredOffTissue = coordsParsed.rows.length - inTissueRows.length;
   if (filteredOffTissue > 0) {
     warnings.push(`Filtered ${filteredOffTissue} off-tissue spot(s) (in_tissue = 0).`);
@@ -670,7 +932,7 @@ export async function analyzeSpatialDataset({
   if (inTissueRows.length < 2) throw new GenomicsFormatError('Spatial file contains fewer than 2 in-tissue spots.');
 
   let genes = [];
-  let spotGeneValues = []; // spotIdx -> Float32Array(genes.length)
+  let spotGeneValues = []; // matchedSpotIdx -> Float32Array(genes.length)
 
   if (countsFile) {
     const countsText = typeof countsFile === 'string' ? countsFile : await readBoundedText(countsFile, { signal });
@@ -678,16 +940,22 @@ export async function analyzeSpatialDataset({
     if (lines.length < 2) throw new GenomicsFormatError('Spatial expression table is empty.');
     const sep = detectSep(lines[0]);
     const headers = splitDelimited(lines[0], sep);
-    // Support both spot-by-gene (first column matches spot IDs) and gene-by-spot (header columns match spot IDs)
     const spotIdSet = new Set(inTissueRows.map((r) => r.id));
     const headerSpotHits = headers.slice(1).filter((h) => spotIdSet.has(h)).length;
     const rowSpotHits = lines.slice(1, 25).filter((l) => spotIdSet.has(splitDelimited(l, sep)[0])).length;
 
     if (headerSpotHits >= rowSpotHits && headerSpotHits > 0) {
-      // Gene-by-spot orientation (standard expression matrix)
+      // Gene-by-spot orientation
+      const seenCols = new Set();
       const spotColIdx = new Map();
       for (let c = 1; c < headers.length; c++) {
-        if (spotIdSet.has(headers[c])) spotColIdx.set(headers[c], c);
+        const h = headers[c];
+        if (!h) continue;
+        if (seenCols.has(h)) {
+          throw new GenomicsFormatError(`Duplicate spot ID "${h}" in spatial expression header.`);
+        }
+        seenCols.add(h);
+        if (spotIdSet.has(h)) spotColIdx.set(h, c);
       }
       const parsedGenes = [];
       const geneRows = [];
@@ -698,43 +966,87 @@ export async function analyzeSpatialDataset({
         geneRows.push(cols);
       }
       genes = parsedGenes;
-      spotGeneValues = inTissueRows.map((spot) => {
+
+      const matchedRows = [];
+      const matchedVals = [];
+      for (const spot of inTissueRows) {
         const colIdx = spotColIdx.get(spot.id);
+        if (colIdx === undefined) continue;
         const arr = new Float32Array(genes.length);
-        if (colIdx !== undefined) {
-          for (let g = 0; g < genes.length; g++) {
-            const v = Number(geneRows[g][colIdx]);
-            if (Number.isFinite(v)) arr[g] = v;
-          }
+        for (let g = 0; g < genes.length; g++) {
+          const v = Number(geneRows[g][colIdx]);
+          if (Number.isFinite(v)) arr[g] = v;
         }
-        return arr;
-      });
+        matchedRows.push(spot);
+        matchedVals.push(arr);
+      }
+      if (matchedRows.length === 0) {
+        throw new GenomicsFormatError('No spot IDs matched between the spatial coordinates file and expression matrix.');
+      }
+      if (matchedRows.length < inTissueRows.length) {
+        warnings.push(
+          `Matched ${matchedRows.length} of ${inTissueRows.length} in-tissue spots with expression data; excluded ${inTissueRows.length - matchedRows.length} unmatched spot(s).`,
+        );
+      }
+      inTissueRows = matchedRows;
+      spotGeneValues = matchedVals;
     } else {
       // Spot-by-gene orientation
       genes = headers.slice(1);
       const bySpot = new Map();
       for (let r = 1; r < lines.length; r++) {
         const cols = splitDelimited(lines[r], sep);
-        if (!cols[0]) continue;
+        const sid = cols[0];
+        if (!sid) continue;
+        if (bySpot.has(sid)) {
+          throw new GenomicsFormatError(`Duplicate spot ID "${sid}" in spatial expression table.`);
+        }
         const arr = new Float32Array(genes.length);
         for (let g = 0; g < genes.length; g++) {
           const v = Number(cols[g + 1]);
           if (Number.isFinite(v)) arr[g] = v;
         }
-        bySpot.set(cols[0], arr);
+        bySpot.set(sid, arr);
       }
-      spotGeneValues = inTissueRows.map((spot) => bySpot.get(spot.id) || new Float32Array(genes.length));
+      const matchedRows = [];
+      const matchedVals = [];
+      for (const spot of inTissueRows) {
+        const vals = bySpot.get(spot.id);
+        if (!vals) continue;
+        matchedRows.push(spot);
+        matchedVals.push(vals);
+      }
+      if (matchedRows.length === 0) {
+        throw new GenomicsFormatError('No spot IDs matched between the spatial coordinates file and expression matrix.');
+      }
+      if (matchedRows.length < inTissueRows.length) {
+        warnings.push(
+          `Matched ${matchedRows.length} of ${inTissueRows.length} in-tissue spots with expression data; excluded ${inTissueRows.length - matchedRows.length} unmatched spot(s).`,
+        );
+      }
+      inTissueRows = matchedRows;
+      spotGeneValues = matchedVals;
+    }
+    if (inTissueRows.length < 2) {
+      throw new GenomicsFormatError('Fewer than 2 in-tissue spots matched the expression matrix.');
     }
   } else {
     // Combined table: gene columns inside coordsFile itself
     const lines = coordsText.split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
     const sep = detectSep(lines[0]);
     const headers = splitDelimited(lines[0], sep);
-    const skipCols = new Set(
-      headers
-        .map((h, i) => (/^(?:barcode|spot|spot_id|cell|cell_id|id|name|x|y|pxl_col|pxl_row|array_col|array_row|coord_x|coord_y|in_tissue|tissue|cluster|domain|region|group|label)$/i.test(h) ? i : -1))
-        .filter((i) => i >= 0),
-    );
+    const skipCols = new Set([
+      coordsParsed.idIdx,
+      coordsParsed.xIdx,
+      coordsParsed.yIdx,
+      coordsParsed.clusterIdx,
+      coordsParsed.tissueIdx,
+    ].filter((i) => i >= 0));
+    headers.forEach((h, i) => {
+      if (/^(?:barcode|spot|spot_id|cell|cell_id|id|name|x|y|pxl_col|pxl_row|array_col|array_row|coord_x|coord_y|in_tissue|tissue|cluster|domain|region|group|label)$/i.test(h)) {
+        skipCols.add(i);
+      }
+    });
     const geneCols = headers.map((_, i) => i).filter((i) => !skipCols.has(i));
     if (!geneCols.length) {
       throw new GenomicsFormatError('No gene expression columns found. Attach an expression matrix TSV/CSV or include gene columns in the spatial file.');
@@ -743,13 +1055,14 @@ export async function analyzeSpatialDataset({
     const rowById = new Map();
     for (let r = 1; r < lines.length; r++) {
       const cols = splitDelimited(lines[r], sep);
-      if (!cols[0]) continue;
+      const sid = cols[coordsParsed.idIdx];
+      if (!sid) continue;
       const arr = new Float32Array(genes.length);
       for (let g = 0; g < geneCols.length; g++) {
         const v = Number(cols[geneCols[g]]);
         if (Number.isFinite(v)) arr[g] = v;
       }
-      rowById.set(cols[0], arr);
+      rowById.set(sid, arr);
     }
     spotGeneValues = inTissueRows.map((spot) => rowById.get(spot.id) || new Float32Array(genes.length));
   }
@@ -766,22 +1079,33 @@ export async function analyzeSpatialDataset({
   const nSpots = inTissueRows.length;
   const xs = Float64Array.from(inTissueRows, (r) => r.x);
   const ys = Float64Array.from(inTissueRows, (r) => r.y);
-  const exprVals = Float64Array.from(spotGeneValues, (arr) => arr[selectedIdx] || 0);
-  const moran = computeMoransI(xs, ys, exprVals, { k: kNeighbors });
+  const graph = buildSymmetricKnnGraph(xs, ys, { k: kNeighbors });
 
-  // Compute Moran's I across up to 20 genes to rank spatially variable genes
+  const exprVals = Float64Array.from(spotGeneValues, (arr) => arr[selectedIdx] || 0);
+  const moran = computeMoransI(xs, ys, exprVals, { k: kNeighbors, graph });
+
+  // Reuse single symmetric k-NN graph to rank up to maxRankedGenes (default 500) genes
   const spatialGenes = [];
-  const geneLimit = Math.min(genes.length, 30);
-  for (let g = 0; g < geneLimit; g++) {
-    const vals = Float64Array.from(spotGeneValues, (arr) => arr[g] || 0);
+  const geneLimit = Math.min(genes.length, maxRankedGenes);
+  if (genes.length > maxRankedGenes) {
+    warnings.push(`Ranked Moran's I for the first ${maxRankedGenes.toLocaleString()} of ${genes.length.toLocaleString()} genes.`);
+  }
+  const indicesToScore = new Set();
+  for (let g = 0; g < geneLimit; g++) indicesToScore.add(g);
+  indicesToScore.add(selectedIdx);
+
+  const valsBuf = new Float64Array(nSpots);
+  for (const g of indicesToScore) {
     let mean = 0;
     let posCount = 0;
     for (let i = 0; i < nSpots; i++) {
-      mean += vals[i];
-      if (vals[i] > 0) posCount += 1;
+      const v = spotGeneValues[i][g] || 0;
+      valsBuf[i] = v;
+      mean += v;
+      if (v > 0) posCount += 1;
     }
     mean /= nSpots;
-    const mi = g === selectedIdx ? moran : computeMoransI(xs, ys, vals, { k: kNeighbors });
+    const mi = g === selectedIdx ? moran : computeMoransI(xs, ys, valsBuf, { k: kNeighbors, graph });
     spatialGenes.push({
       gene: genes[g],
       meanExpr: mean,
@@ -792,7 +1116,6 @@ export async function analyzeSpatialDataset({
   }
   spatialGenes.sort((a, b) => b.moransI - a.moransI);
 
-  // Per-domain summaries
   const domainNames = [...new Set(inTissueRows.map((r) => r.cluster))].sort((a, b) => a.localeCompare(b));
   const domains = domainNames.map((name) => {
     const vals = [];

@@ -327,6 +327,17 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
+  if (files.length >= 2) {
+    const looksLikeCounts = (f) => /(?:expr|count|matrix|gene)/i.test(f.name || "");
+    const looksLikeCoords = (f) => /(?:coord|spot|pos|tissue)/i.test(f.name || "");
+    let coords = files.find((f) => looksLikeCoords(f) && !looksLikeCounts(f)) ?? null;
+    let counts = files.find((f) => looksLikeCounts(f) && f !== coords) ?? null;
+    if (!coords) coords = files.find((f) => f !== counts) ?? files[0];
+    if (!counts) counts = files.find((f) => f !== coords) ?? null;
+    setInputs(coords, counts, { announcePrimary: true, announceSecondary: true, fromExample: false });
+    status(`Loaded ${coords.name}${counts ? ` + ${counts.name}` : ""}`, false, "technical");
+    return;
+  }
   const clearExCounts = countsFromExample;
   const keepCounts = clearExCounts ? null : currentCountsFile;
   setInputs(files[0], keepCounts, { announcePrimary: true, announceSecondary: clearExCounts, restoreSecondaryWithUndo: clearExCounts });
@@ -397,8 +408,9 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
+  exampleControl.destroy();
+  runner.supersedeActive();
   stopThemeWatch();
   resizeObserver?.disconnect();
-  runner.terminate();
 });

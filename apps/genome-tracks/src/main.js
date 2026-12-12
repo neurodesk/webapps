@@ -12,6 +12,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { serializeBed } from "@neurodesk/genomics-core/intervals";
+import { sameChromName } from "@neurodesk/genomics-core/indexed";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
@@ -97,7 +98,7 @@ function regionFeatures(result, region) {
             ? track.reads
             : [];
     for (const iv of items || []) {
-      if (iv.chrom === region.chrom && iv.end > region.start && iv.start < region.end) {
+      if (sameChromName(iv.chrom, region.chrom) && iv.end > region.start && iv.start < region.end) {
         out.push({ ...iv, track: track.name, format: track.format });
       }
     }

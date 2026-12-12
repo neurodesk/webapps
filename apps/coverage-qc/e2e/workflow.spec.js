@@ -20,5 +20,5 @@ test("pinned synthetic BAM+BAI+BED computes exact target coverage and downloads 
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Coverage table (CSV)" }).getByRole("button", { name: "Download", exact: true }).click();
   const dl = await pending;
   const csv = readFileSync(await dl.path(), "utf8");
-  expect(csv).toContain("SYN1_exon1,chr1,400,1200,800,30.0000");
+  expect(csv).toContain("SYN1_exon1,chr1,400,1200,800,240,30.0000");
 });
