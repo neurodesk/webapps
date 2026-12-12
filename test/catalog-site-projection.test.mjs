@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
-import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
+import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, useSharedSiteAssets, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
+import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
@@ -194,4 +195,37 @@ test('an app copy takes the URL and brand of the host that serves it', () => {
   assert.equal(copy.siteTitle, 'Microscopy Webapps');
   assert.equal(home.canonical, 'https://webapps.neurodesk.org/elastix/', 'the home page is its own canonical');
   assert.equal(copy.canonical, 'https://webapps.neurodesk.org/elastix/', 'a copy names its home page as canonical');
+});
+
+test('composite assembly redirects baked standalone shell assets to the site root', () => {
+  const app = findApp(full, 'fastq-qc');
+  const standaloneHtml = injectCompositeTheme(page(''), {
+    appId: app.id,
+    shell: app.shell,
+    title: app.title,
+    description: app.description,
+    version: '0.1.20261212',
+    measurementId: full.site.analytics.measurement_id,
+    href: './app-theme.css',
+    themeHref: './theme.js',
+    shellHref: './app-shell.js',
+    analyticsHref: './analytics.js',
+    moreAppsHref: '../',
+    iconHref: './neurodesk-logo.svg',
+  });
+  const hosted = useSharedSiteAssets(injectCompositeTheme(standaloneHtml, hostedThemeOptions({
+    registry: full, information, app, version: '0.1.20261212',
+  })));
+  assert.match(hosted, /<link rel="stylesheet" href="\.\.\/app-theme\.css" data-neurodesk-app-theme>/);
+  assert.match(hosted, /<script src="\.\.\/theme\.js" data-neurodesk-theme-controller><\/script>/);
+  assert.match(hosted, /<script type="module" src="\.\.\/app-shell\.js" data-neurodesk-app-shell/);
+  assert.match(hosted, /data-analytics-href="\.\.\/analytics\.js"/);
+  assert.match(hosted, /data-standalone-href="\.\/standalone\.json"/);
+  assert.match(hosted, /data-components-href="\.\/shell-adapters\/components\/"/);
+  assert.doesNotMatch(hosted, /"\.\/(?:app-theme\.css|theme\.js|app-shell\.js|analytics\.js)"/);
+  assert.equal(useSharedSiteAssets(hosted), hosted, 'redirection is idempotent');
+  // Resolving standalone/components against ../app-shell.js reaches the site root even under a subpath host.
+  const shellUrl = new URL('../app-shell.js', 'https://example.org/subpath/fastq-qc/');
+  assert.equal(new URL('./standalone.json', shellUrl).href, 'https://example.org/subpath/standalone.json');
+  assert.equal(new URL('./shell-adapters/components/', shellUrl).href, 'https://example.org/subpath/shell-adapters/components/');
 });

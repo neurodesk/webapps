@@ -85,9 +85,31 @@ export function hostedThemeOptions({ registry, information, app, version, siteAp
     moreAppsLabel: catalog.brand.more_apps,
     iconHref: `../${catalog.brand.icon}`,
     information: appInformationPayload(information, app.id, siteAppIds),
-    standaloneHref: '../standalone.json',
-    componentsHref: '../shell-adapters/components/',
+    // app-shell.js itself is loaded from the site root (`../app-shell.js`), so
+    // these URLs resolve relative to it without climbing above a subpath host.
+    standaloneHref: './standalone.json',
+    componentsHref: './shell-adapters/components/',
   };
+}
+
+/**
+ * Redirect a standalone-themed app page's shell assets (`./app-theme.css`,
+ * `./theme.js`, `./app-shell.js`, `./analytics.js`) to the site root's shared
+ * copies (`../...`) so composite assembly can drop each app's baked duplicates.
+ */
+export function useSharedSiteAssets(html) {
+  return html
+    .replace(/<link\b[^>]*\bdata-neurodesk-app-theme(?:\s|=|>)[^>]*>/i, (tag) => (
+      tag.replace(/\bhref="\.\/app-theme\.css"/i, 'href="../app-theme.css"')
+    ))
+    .replace(/<script\b[^>]*\bdata-neurodesk-theme-controller(?:\s|=|>)[^>]*>/i, (tag) => (
+      tag.replace(/\bsrc="\.\/theme\.js"/i, 'src="../theme.js"')
+    ))
+    .replace(/<script\b[^>]*\bdata-neurodesk-app-shell(?:\s|=|>)[^>]*>/i, (tag) => (
+      tag
+        .replace(/\bsrc="\.\/app-shell\.js"/i, 'src="../app-shell.js"')
+        .replace(/\bdata-analytics-href="\.\/analytics\.js"/i, 'data-analytics-href="../analytics.js"')
+    ));
 }
 
 /**
@@ -201,11 +223,11 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
     const indexPath = join(destination, app.path, 'index.html');
     const version = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8')).version;
     // Only a catalogue site, hosted or in its desktop suite, names its catalogue; the all-app assembly has none.
-    await writeFile(indexPath, injectCompositeTheme(await readFile(indexPath, 'utf8'), {
+    await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(await readFile(indexPath, 'utf8'), {
       ...hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog }),
       catalogId: catalog.id,
       originTrial: catalog.webmcp_origin_trial ?? '',
-    }));
+    })));
   }
 
   // Read the references from the copies, then take the families from the full assembly.
