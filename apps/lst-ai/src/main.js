@@ -19,7 +19,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { describeNiftiFile } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
 import { handoffId, takeHandoff } from "@neurodesk/webapp-components/handoff";
-import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { outputNames } from "@neurodesk/lst-ai/results";
 import {
   APP,
@@ -510,11 +510,15 @@ function runSegmentation(overrideParams = {}) {
       end(current, `Done · ${summary}`, {
         success: true,
         result: {
-          mask: outputs.mask.file,
-          ...(outputs.annotated ? { annotated: outputs.annotated.file } : {}),
-          probability: outputs.probability.file,
-          stats: outputs.stats.file,
-          table: outputs.table.file,
+          artifacts: [
+            { role: "mask", file: outputs.mask.file },
+            ...(outputs.annotated ? [{ role: "annotated", file: outputs.annotated.file }] : []),
+            { role: "probability", file: outputs.probability.file },
+            { role: "stats", file: outputs.stats.file },
+            { role: "table", file: outputs.table.file },
+          ],
+          measurements: data.summary,
+          provenance: data.provenance,
         },
       });
     } else if (data.type === "error") {
@@ -551,6 +555,7 @@ $("cancelButton").addEventListener("click", () => {
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs: autoInputs, parameters = {}, signal }) => runAbortable(signal, async () => {
       if (autoInputs?.flair?.[0]) await queueLoad("flair", autoInputs.flair);
