@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-articulated-arches",
+    "label": "Synthetic articulated upper & lower 3D arches",
+    "description": "Synthetic articulated maxillary and mandibular parabolic dental arch meshes (binary STL) positioned with bilateral posterior occlusal contacts within 0.25 mm. Synthetic software demonstration data only — not a patient intraoral scan.",
+    "expectedResult": "Loads both upper and lower STL arches, computes exact BVH signed interocclusal clearance, renders the clearance heatmap, reports bilateral left/right contact area balance, and exports heatmap PNG, colored PLY, JSON report, and CSV metrics.",
+    "files": [
+      {
+        "role": "upper",
+        "name": "synthetic-upper-arch.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-upper-arch.stl",
+        "sha256": "6340b194c3f1e927ceca40d33a826c51ce1f96d8fcfd605c04d09b236e5e2e67",
+        "bytes": 80484
+      },
+      {
+        "role": "lower",
+        "name": "synthetic-lower-arch.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-lower-arch.stl",
+        "sha256": "5bf427d8233102f67cfe90b8785e895046e8a3955ac348415a47eb5c44e5442f",
+        "bytes": 80484
+      }
+    ]
+  }
+]

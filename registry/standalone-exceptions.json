@@ -44,5 +44,9 @@
   "ceph-superimpose": "interactive serial T1/T2 cephalogram cranial-base superimposition and Pancherz sagittal growth workspace requiring visual landmark verification; shared primitives live in @neurodesk/dental-core",
   "cvm-staging": "interactive cervical vertebral maturation (Baccetti CS1–CS6 and Mito CVBA) workspace requiring visual C2–C4 border landmark placement and clinician confirmation; shared primitives live in @neurodesk/dental-core",
   "soft-profile": "interactive lateral soft-tissue facial profile analysis workspace (Holdaway, Ricketts E-line, Steiner S-line, Merrifield Z-angle) requiring visual landmark placement; shared primitives live in @neurodesk/dental-core",
-  "dental-age": "interactive pediatric and forensic panoramic dental age workspace (Demirjian/Willems staging, Cameriere open-apex calipers and Mincer third-molar reference) requiring visual radiograph staging; shared primitives live in @neurodesk/dental-core"
+  "dental-age": "interactive pediatric and forensic panoramic dental age workspace (Demirjian/Willems staging, Cameriere open-apex calipers and Mincer third-molar reference) requiring visual radiograph staging; shared primitives live in @neurodesk/dental-core",
+  "arch-analysis": "interactive 3D intraoral scan Bolton, Little irregularity, arch width, and Curve of Spee study-model workspace requiring visual landmark confirmation; shared 3D mesh primitives live in @neurodesk/dental-core",
+  "occlusion-map": "interactive 3D articulated intraoral scan occlusal contact and clearance heatmap workspace requiring visual inspection; shared BVH distance primitives live in @neurodesk/dental-core",
+  "ios-superimpose": "interactive longitudinal T1/T2 3D intraoral scan trimmed-ICP registration and tooth-wear deviation workspace; shared 3D ICP primitives live in @neurodesk/dental-core",
+  "prep-checker": "interactive 3D crown preparation path-of-insertion taper, undercut, and occlusal clearance QA workspace; shared 3D mesh geometry primitives live in @neurodesk/dental-core"
 }

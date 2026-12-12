@@ -4438,3 +4438,63 @@ apps:
         title: A.B.F.O. third molar mineralization study (Mincer)
         reference: "Mincer HH, Harris EF, Berryman HE. The A.B.F.O. study of third molar development and its use as an estimator of chronological age. Journal of Forensic Sciences. 1993;38(2):379–390."
         doi: 10.1520/jfs13418j
+
+  arch-analysis:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "STL/PLY/OBJ mesh I/O, BVH picking, 3D software mesh viewer and reporting" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "3D occlusal view PNG export" }
+    citations:
+      - group: Tooth-size discrepancy analysis
+        title: Bolton anterior and overall tooth-size ratios
+        reference: "Bolton WA. Disharmony in tooth size and its relation to the analysis and treatment of malocclusion. The Angle Orthodontist. 1958;28(3):113–130."
+        url: https://scholar.google.com/scholar?q=Bolton+1958+Disharmony+in+tooth+size+Angle+Orthodontist
+      - group: Mandibular anterior irregularity
+        title: Little's Irregularity Index
+        reference: "Little RM. The Irregularity Index: a quantitative score of mandibular anterior alignment. American Journal of Orthodontics. 1975;68(5):554–563."
+        doi: 10.1016/0002-9416(75)90086-x
+      - group: Occlusal curvature
+        title: The six keys to normal occlusion (Curve of Spee)
+        reference: "Andrews LF. The six keys to normal occlusion. American Journal of Orthodontics. 1972;62(3):296–309."
+        doi: 10.1016/0002-9416(72)90268-0
+
+  occlusion-map:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "BVH Voronoi closest-point signed distance field, PLY export and 3D viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "occlusal clearance heatmap PNG export" }
+    citations:
+      - group: Digital occlusal contact mapping & virtual articulation
+        title: Evaluation methods and influencing factors on accuracy for static virtual articulation obtained by intraoral scanners
+        reference: "Zheng J, Zhang L, Liu Y, Pradíes G, et al. Evaluation Methods and Influencing Factors on Accuracy for Static Virtual Articulation Obtained by Intraoral Scanners: A Critical Review of the Literature. Journal of Esthetic and Restorative Dentistry. 2024."
+        doi: 10.1111/jerd.13312
+      - group: Closest-point triangle geometry
+        title: Real-Time Collision Detection (closest point on triangle and BVH queries)
+        reference: "Ericson C. Real-Time Collision Detection. Morgan Kaufmann. 2004."
+        doi: 10.1201/b14581
+
+  ios-superimpose:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "Horn 3D proper rigid registration, trimmed BVH ICP, STL/PLY I/O and viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "deviation heatmap PNG export" }
+    citations:
+      - group: Sequential 3D intraoral scan wear alignment
+        title: Accuracy and measurement methods of sequential 3D dental scan alignment
+        reference: "O'Toole S, Osnes C, Bartlett D, Keeling A. Investigation into the accuracy and measurement methods of sequential 3D dental scan alignment. Dental Materials. 2019;35(3):495–500."
+        doi: 10.1016/j.dental.2019.01.012
+      - group: Closed-form 3D proper rigid registration
+        title: Closed-form solution of absolute orientation using unit quaternions
+        reference: "Horn BKP. Closed-form solution of absolute orientation using unit quaternions. Journal of the Optical Society of America A. 1987;4(4):629–642."
+        doi: 10.1364/josaa.4.000629
+      - group: Iterative Closest Point surface registration
+        title: A method for registration of 3-D shapes (ICP)
+        reference: "Besl PJ, McKay ND. A method for registration of 3-D shapes. IEEE Transactions on Pattern Analysis and Machine Intelligence. 1992;14(2):239–256."
+        doi: 10.1109/34.121791
+
+  prep-checker:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "3D surface normal draft-angle analysis, BVH occlusal clearance and PLY export" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "taper and undercut heatmap PNG export" }
+    citations:
+      - group: Complete-coverage crown preparation guidelines
+        title: Tooth preparations for complete crowns (Total Occlusal Convergence)
+        reference: "Goodacre CJ, Campagni WV, Aquilino SA. Tooth preparations for complete crowns: an art form based on scientific principles. Journal of Prosthetic Dentistry. 2001;85(4):363–376."
+        doi: 10.1067/mpr.2001.114685

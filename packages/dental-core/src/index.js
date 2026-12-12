@@ -11,3 +11,7 @@ export * from './mprViewer.js';
 export * from './phantoms3d.js';
 export * from './drr.js';
 export * from './phantomsWave3.js';
+export * from './mesh3d.js';
+export * from './meshGeometry.js';
+export * from './meshViewer.js';
+export * from './phantomsWave4.js';
