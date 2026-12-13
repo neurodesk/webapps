@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "reliability-analysis",
+  "title": "Reliability Analysis",
+  "description": "Check rater agreement and internal consistency.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Estimate reliability",
+      "description": "Compute the two-way random single-measure absolute-agreement ICC, unweighted Cohen’s kappa for two categorical ratings, or raw Cronbach alpha across selected numeric items.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "method": {
+          "type": "string",
+          "default": "ICC",
+          "enum": [
+            "ICC",
+            "Cohen kappa",
+            "Cronbach alpha"
+          ],
+          "description": "Measure."
+        },
+        "first": {
+          "type": "string",
+          "description": "First rating."
+        },
+        "second": {
+          "type": "string",
+          "description": "Second rating."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Two or more numeric items for Cronbach alpha only."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

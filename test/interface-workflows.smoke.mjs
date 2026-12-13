@@ -163,27 +163,41 @@ try {
       }
     });
   }
-  for (const id of [
+  const tableWorkflows = [
     'table-profile', 'table-cleaner', 'feature-scaling', 'group-summary', 'histogram',
     'outlier-check', 'correlation-matrix', 'linear-regression', 'pca-explorer', 'k-means',
-  ]) {
+    'table-join', 'table-stack', 'data-wrangler', 'pivot-tables', 'missing-data',
+    'scatter-explorer', 'distribution-plots', 'chart-studio', 'synthetic-data',
+  ];
+  for (const { id } of apps.filter(app => app.catalog === 'datascience')) {
     await check(id, async page => {
-      await page.locator('#datasetInput').setInputFiles({
+      const file = {
         name: 'observations.csv',
         mimeType: 'text/csv',
         buffer: Buffer.from('group,x,y\nA,1,3\nA,2,5\nB,3,6\nB,4,10\nC,5,11\n'),
-      });
+      };
+      const files = [file];
+      if (['table-join', 'table-stack'].includes(id)) files.push({ ...file, name: 'more.csv' });
+      await page.locator('#datasetInput').setInputFiles(files);
       const run = page.locator('#runButton');
+      await expect(page.locator('#fileInfo')).toHaveText(files.map(item => item.name).join(' · '));
       await expect(run).toBeEnabled();
       const input = page.locator('#inputSection > summary');
       await input.tap();
       await expect(page.locator('#fileInfo')).toBeHidden();
       await input.tap();
-      await expect(page.locator('#fileInfo')).toHaveText('observations.csv');
+      await expect(page.locator('#fileInfo')).toHaveText(files.map(item => item.name).join(' · '));
       const task = page.locator('#taskSection > summary');
       await task.tap();
       await expect(run).toBeHidden();
       await task.tap();
+      await expect(run).toBeEnabled();
+      const settings = page.locator('#settingsSection > summary');
+      await settings.tap();
+      await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible();
+      await settings.tap();
+      // The app e2e suites run the larger scientific runtimes with their pinned datasets.
+      if (!tableWorkflows.includes(id)) return;
       await run.tap();
       await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
       await expect(page.locator('#resultList .nd-download-btn')).toHaveCount(2);

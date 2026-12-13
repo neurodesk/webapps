@@ -28,5 +28,20 @@
         "bytes": 4986
       }
     ]
+  },
+  {
+    "id": "measurement-analysis",
+    "label": "Measurement analysis",
+    "description": "Clean and scale a table, regress the second numeric measurement on the first and profile the fitted data.",
+    "expectedResult": "Validate four steps and export the workflow with predictions, model summary and column profile.",
+    "files": [
+      {
+        "role": "workflow",
+        "name": "measurement-analysis.workflow.json",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/pipeline-builder/examples/measurement-analysis.workflow.json",
+        "sha256": "69fb852f90fe2c15732aa3c62b7ca971be7c1edde75003163311618c91b6d13b",
+        "bytes": 1384
+      }
+    ]
   }
 ]

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-wave",
+    "label": "Synthetic · Two-tone signal",
+    "description": "256 samples at 128 Hz combining frequencies of 8 and 32 Hz. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Find the 8 Hz peak and filter the 32 Hz component.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "wave.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv",
+        "sha256": "8b0e84a43352bc33b53dd2b997164ac4c6833f17150fcb05bab74de2982b6e8a",
+        "bytes": 3436
+      }
+    ]
+  }
+]
