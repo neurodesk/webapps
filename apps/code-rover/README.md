@@ -40,6 +40,12 @@ A correct prediction earns 10 XP and a passing program earns 50 XP once each wee
 
 The optional microscope exercise reuses synthetic tissue spot coordinates to practise path length on a different scale. A simple CSV or TSV with numeric x and y columns also works. It accepts 2–1000 rows with a header and no quoted delimiters. It contributes no XP.
 
+## Course website
+
+Share [Code Rover](https://engg1001.sciget.org/) or a week link such as [week 9](https://engg1001.sciget.org/?week=9). Only the week travels with the link. Python, the notebook editor and lesson checks run in the browser. Page analytics are disabled for this classroom deployment.
+
+The deploy/engg1001 branch publishes only this app. A push to that branch triggers the Deploy ENGG1001 workflow. It builds with WEBAPPS_BASE_PATH=/, stages the site with apps/code-rover/scripts/course-site.mjs and deploys the static files to Cloudflare. The deployment checks the course page and compares the served Python WebAssembly binary with the build. The regular catalogue build keeps its /code-rover/ path.
+
 ## Running locally
 
 Use the Node and pnpm versions pinned by the repository. From its root run
