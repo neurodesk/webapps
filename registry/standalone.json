@@ -3727,6 +3727,139 @@
       "downloads": [],
       "containers": []
     },
+    "fastq-qc": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "vcf-inspect": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "sanger-trace": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "plasmid-map": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "volcano": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "gwas-view": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "ceph-ai": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "dental-segmentator": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "genome-tracks": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "expression-map": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "tree-view": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "interval-tools": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "primer-check": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "seq-align": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "coverage-qc": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "cell-atlas": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "variant-effects": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "block-map": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "spatial-map": {
+      "desktop": true,
+      "profile": "batch",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
     "mask-compare": {
       "desktop": true,
       "profile": "interactive",

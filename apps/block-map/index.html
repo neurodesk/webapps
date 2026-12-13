@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Block Map — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">PAF alignment</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".paf,.gz" aria-label="Choose minimap2 PAF alignment file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop PAF alignment (.paf or .paf.gz)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Block filters</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="minMapq">Min MAPQ
+                <span class="nd-info-icon" tabindex="0" aria-label="About PAF MAPQ filter">i<span class="nd-info-tooltip">Minimum Phred mapping quality (PAF column 12) required to plot and export an alignment block.</span></span>
+              </label>
+              <input id="minMapq" type="number" min="0" max="60" step="1" value="0" inputmode="numeric" />
+            </div>
+            <div class="nd-field">
+              <label for="minBlockLen">Min block <small>bp</small></label>
+              <input id="minBlockLen" type="number" min="1" max="10000000" step="500" value="1000" inputmode="numeric" />
+            </div>
+          </div>
+          <label class="nd-checkbox"><input id="primaryOnly" type="checkbox" checked /><span>Primary alignments only (tp:A:P)</span></label>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Plot synteny</button>
+          <p class="nd-hint">Research use only. Alignment files stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Comparative genomic synteny dotplot and ribbon diagram"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a minimap2 PAF file (.paf or .paf.gz) anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Synteny blocks summary table" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Block Map visualizes comparative genomic synteny blocks directly from local minimap2 PAF alignment files (.paf or .paf.gz), rendering interactive 2D target-vs-query dotplots, chromosome-to-chromosome synteny ribbons, inversion ratios, and filtered block exports.</p>
+      <p><strong>Methods.</strong> Streams 12-column Li (2018) PAF records plus optional tp:A / dv:f tags in a Web Worker, naturally orders target and query contigs, and computes length-weighted alignment identity and inversion percentage.</p>
+      <p>For research use only; comparative genomics visualization only.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All PAF alignment files are parsed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

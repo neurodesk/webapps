@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GWAS View — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input summary stats</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".tsv,.csv,.txt,.gz" aria-label="Choose GWAS summary statistics file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a GWAS summary TSV or CSV file</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Association thresholds</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="genomeWideP">Genome-wide p</label>
+              <input id="genomeWideP" type="text" value="5e-8" />
+            </div>
+            <div class="nd-field">
+              <label for="suggestiveP">Suggestive p</label>
+              <input id="suggestiveP" type="text" value="1e-5" />
+            </div>
+          </div>
+          <label class="nd-check">
+            <input id="showLabels" type="checkbox" checked />
+            Label lead SNPs
+          </label>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Plot Manhattan &amp; QQ</button>
+          <p class="nd-hint">Research use only. Summary statistics stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="GWAS Manhattan and QQ plot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a GWAS summary statistics file anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="GWAS lead hits report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>GWAS View plots genome-wide association study (GWAS) summary statistics locally inside a Web Worker, rendering pixel-binned Manhattan plots, Quantile-Quantile (QQ) plots, genomic inflation factor (λGC), and lead-variant hit tables.</p>
+      <p><strong>Methods &amp; scale.</strong> Follows standard Manhattan/QQ coordinate conventions (Turner 2018, qqman) and computes λGC = median(χ²1) / 0.454936 (Devlin &amp; Roeder 1999). Pixel-binning renders up to 1,000,000 variants smoothly on CPU canvas without dropping genome-wide significant peaks. The bundled example is a deterministic synthetic 3,000-SNP GWAS table across 6 chromosomes with 2 planted peaks.</p>
+      <p>For research use only; does not generate clinical or polygenic risk reports.</p>
+    </template>
+    <template id="privacyContent">
+      <p>GWAS summary statistics are parsed and plotted locally inside your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

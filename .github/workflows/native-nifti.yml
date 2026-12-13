@@ -7,6 +7,7 @@ on:
       - '.github/workflows/native-nifti.yml'
       - '.github/actions/setup-wasm-opt/**'
       - 'exes/nifti/**'
+      - 'exes/synth-common/**'
       - 'exes/synthsr/src/nifti.rs'
       - 'exes/synthsr/src/volume.rs'
       - 'exes/synthsr/Cargo.*'
@@ -24,6 +25,7 @@ on:
       - '.github/workflows/native-nifti.yml'
       - '.github/actions/setup-wasm-opt/**'
       - 'exes/nifti/**'
+      - 'exes/synth-common/**'
       - 'exes/synthsr/src/nifti.rs'
       - 'exes/synthsr/src/volume.rs'
       - 'exes/synthsr/Cargo.*'
@@ -76,11 +78,14 @@ jobs:
       - name: Check formatting
         run: |
           cargo fmt --manifest-path exes/nifti/Cargo.toml --check
+          cargo fmt --manifest-path exes/synth-common/Cargo.toml --check
           cargo fmt --manifest-path test-utils/native-nifti/Cargo.toml --check
       - name: Test header decoding and actual readers without models
         run: |
           cargo test --locked --manifest-path exes/nifti/Cargo.toml
           cargo test --locked --release --manifest-path exes/nifti/Cargo.toml
+          cargo test --locked --manifest-path exes/synth-common/Cargo.toml --all-features
+          cargo test --locked --release --manifest-path exes/synth-common/Cargo.toml --all-features
           cargo test --locked --manifest-path test-utils/native-nifti/Cargo.toml
           cargo test --locked --release --manifest-path test-utils/native-nifti/Cargo.toml
 

@@ -4108,6 +4108,10 @@ apps:
         title: Jarabak and Fizzell facial height and saddle-angle norms
         reference: "Jarabak JR, Fizzell JA. Technique and Treatment with Light-Wire Edgewise Appliances. 2nd ed. St. Louis: C.V. Mosby; 1972."
         url: https://search.worldcat.org/title/599155
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   mandible-indices:
     packages:
@@ -4207,6 +4211,10 @@ apps:
         title: Cone-beam computed tomography principles and multiplanar reformation
         reference: "Scarfe WC, Farman AG. Cone-Beam Computed Tomography. In: White SC, Pharoah MJ, eds. Oral Radiology: Principles and Interpretation. 7th ed. Mosby; 2014:185–198."
         doi: 10.1016/b978-0-323-09633-1.00011-0
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   canal-tracer:
     packages:
@@ -4251,6 +4259,10 @@ apps:
         title: Influence of facial cortical bone thickness on marginal bone response
         reference: "Spray JR, Black CG, Morris HF, Ochi S. The influence of bone thickness on facial marginal bone response: stage 1 placement through stage 2 uncovering. Annals of Periodontology. 2000;5(1):119–128."
         doi: 10.1902/annals.2000.5.1.119
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   dental-airway:
     packages:
@@ -4392,6 +4404,10 @@ apps:
         title: Cervical vertebral bone age regression in females
         reference: "Mito T, Sato K, Mitani H. Cervical vertebral bone age in girls. American Journal of Orthodontics and Dentofacial Orthopedics. 2002;122(4):380–385."
         doi: 10.1067/mod.2002.126896
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   soft-profile:
     packages:
@@ -4415,6 +4431,10 @@ apps:
         title: Merrifield profile line and Z-angle
         reference: "Merrifield LL. The profile line as an aid in critically evaluating facial esthetics. American Journal of Orthodontics. 1966;52(11):804–822."
         doi: 10.1016/0002-9416(66)90250-8
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
 
   dental-age:
     packages:
@@ -4438,6 +4458,10 @@ apps:
         title: A.B.F.O. third molar mineralization study (Mincer)
         reference: "Mincer HH, Harris EF, Berryman HE. The A.B.F.O. study of third molar development and its use as an estimator of chronological age. Journal of Forensic Sciences. 1993;38(2):379–390."
         doi: 10.1520/jfs13418j
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
 
   arch-analysis:
     packages:
@@ -4578,6 +4602,297 @@ apps:
         title: A method for measuring the presampled MTF of digital radiographic systems using an edge test device
         reference: "Samei E, Flynn MJ, Reimann DA. A method for measuring the presampled MTF of digital radiographic systems using an edge test device. Med Phys. 1998;25(1):102-113."
         doi: 10.1118/1.598165
+
+  fastq-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming multi-member gzip/BGZF decoding, FASTQ QC metrics, and canvas plots" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive quality, base-composition, and GC distribution rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Sequencing quality control
+        title: FastQC quality control modules
+        reference: "Andrews S. FastQC: a quality control tool for high throughput sequence data [Computer software]. Babraham Bioinformatics; 2010."
+        url: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+      - group: Adapter screening
+        title: fastp ultra-fast FASTQ preprocessor
+        reference: "Chen S, Zhou Y, Chen Y, Gu J. fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics. 2018;34(17):i884–i890."
+        doi: 10.1093/bioinformatics/bty560
+      - group: Long-read metrics
+        title: NanoPack read-length and N50 summary
+        reference: "De Coster W, D'Hert S, Schultz DT, Cruts M, Van Broeckhoven C. NanoPack: visualizing and processing long-read sequencing data. Bioinformatics. 2018;34(15):2666–2669."
+        doi: 10.1093/bioinformatics/bty149
+
+  vcf-inspect:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming BGZF/VCF parser, Ts/Tv and genotype summaries, and filtered VCF export" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "QUAL, read-depth, and chromosome distribution charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Variant Call Format and statistics
+        title: SAMtools and BCFtools twelve years on
+        reference: "Danecek P, Bonfield JK, Liddle J, Marshall J, Ohan V, Pollard MO, Whitwham A, Keane T, McCarthy SA, Davies RM, Li H. Twelve years of SAMtools and BCFtools. GigaScience. 2021;10(2):giab008."
+        doi: 10.1093/gigascience/giab008
+
+  sanger-trace:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "ABIF binary parser, Mott quality trimming, secondary peak calling, Gotoh alignment, and trace renderer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "four-channel Sanger chromatogram and Phred quality visualization" }
+    citations:
+      - group: Sanger secondary peak calling
+        title: sangerseqR tools for Sanger sequencing heterozygotes
+        reference: "Hill JT, Demarest BL, Bisgrove BW, Su YC, Smith M, Yost HJ. Poly peak parser: method and software for identification of unknown indels using Sanger sequencing of polymerase chain reaction products. Developmental Dynamics. 2014;243(12):1632–1636."
+        doi: 10.1002/dvdy.24183
+      - group: Sequence alignment
+        title: Affine-gap optimal sequence alignment
+        reference: "Gotoh O. An improved algorithm for matching biological sequences. Journal of Molecular Biology. 1982;162(3):705–708."
+        doi: 10.1016/0022-2836(82)90398-9
+
+  plasmid-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "GenBank/FASTA parsing, ORF finding, restriction digest simulation, and plasmid map rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "circular and linear annotated plasmid map rendering" }
+    citations:
+      - group: Restriction enzymes
+        title: REBASE restriction enzyme database
+        reference: "Roberts RJ, Vincze T, Posfai J, Macelis D. REBASE: a database for DNA restriction and modification: enzymes, genes and genomes. Nucleic Acids Research. 2023;51(D1):D629–D630."
+        doi: 10.1093/nar/gkac975
+
+  volcano:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "delimited table parsing, differential expression classification, and Volcano/MA canvas rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive Volcano and MA scatter plotting" }
+    citations:
+      - group: Differential expression visualization
+        title: Volcano plot statistical framework
+        reference: "Cui X, Churchill GA. Statistical tests for differential expression in cDNA microarray experiments. Genome Biology. 2003;4(4):210."
+        doi: 10.1186/gb-2003-4-4-210
+      - group: RNA-seq differential expression
+        title: DESeq2 moderated estimation of fold change and dispersion
+        reference: "Love MI, Huber W, Anders S. Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology. 2014;15(12):550."
+        doi: 10.1186/s13059-014-0550-8
+
+  gwas-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "pixel-binned Manhattan and QQ canvas plotting and genomic inflation calculation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "pixel-binned Manhattan and Quantile-Quantile scatter rendering" }
+    citations:
+      - group: Association visualization
+        title: qqman R package for visualizing GWAS results
+        reference: "Turner SD. qqman: an R package for visualizing GWAS results using Q-Q and manhattan plots. Journal of Open Source Software. 2018;3(25):731."
+        doi: 10.21105/joss.00731
+      - group: Genomic control
+        title: Genomic control for association studies
+        reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
+        doi: 10.1111/j.0006-341x.1999.00997.x
+
+  ceph-ai:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly HRNet-W32 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "bounded radiograph decoding, DICOM calibration, and PNG export" }
+    citations:
+      - group: Aariz CEPHA29 cephalometric benchmark dataset
+        title: A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+      - group: High-Resolution Network (HRNet) architecture
+        title: Deep High-Resolution Representation Learning for Visual Recognition
+        reference: "Wang J, Sun K, Cheng T, et al. Deep High-Resolution Representation Learning for Visual Recognition. IEEE Trans Pattern Anal Mach Intell. 2021;43(10):3349-3364."
+        doi: 10.1109/TPAMI.2020.2983686
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
+
+  dental-segmentator:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly 3D nnU-Net v2 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, 3-plane MPR rendering, and binary STL surface export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "DICOM CBCT series conversion to NIfTI" }
+    citations:
+      - group: DentalSegmentator 3D CT/CBCT segmentation model
+        title: "DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation"
+        reference: "Dot G, Chaurasia A, Dubois G, et al. DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation. J Dent. 2024;147:105130."
+        doi: 10.1016/j.jdent.2024.105130
+      - group: nnU-Net self-configuring segmentation framework
+        title: "nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation"
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nat Methods. 2021;18(2):203-211."
+        doi: 10.1038/s41592-020-01008-z
+
+  genome-tracks:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, FASTA, BigWig, Tabix VCF, and BAM+BAI random-access parsing and track rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "synchronized genomic coordinate ruler, gene model, signal, variant, and alignment track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip, zlib, and BGZF random-access decompression for indexed tracks" }
+    citations:
+      - group: Genome visualization
+        title: Integrative Genomics Viewer (IGV) track browser concepts
+        reference: "Robinson JT, Thorvaldsdóttir H, Winckler W, et al. Integrative genomics viewer. Nature Biotechnology. 2011;29(1):24–26."
+        doi: 10.1038/nbt.1754
+      - group: Indexed BigWig format
+        title: BigWig and BigBed binary indexed genomic data formats
+        reference: "Kent WJ, Zweig AS, Barber G, Hinrichs AS, Karolchik D. BigWig and BigBed: enabling browsing of large distributed datasets. Bioinformatics. 2010;26(17):2204–2207."
+        doi: 10.1093/bioinformatics/btq351
+      - group: Tabix BGZF indexing
+        title: Tabix fast retrieval of sequence features from generic TAB-delimited files
+        reference: "Li H. Tabix: fast retrieval of sequence features from generic TAB-delimited files. Bioinformatics. 2011;27(5):718–719."
+        doi: 10.1093/bioinformatics/btq671
+
+  expression-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "CPM/log2 normalization, UPGMA/complete hierarchical clustering, and Jacobi sample PCA" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "clustered expression heatmap, dendrograms, and PC1/PC2 scatter rendering" }
+    citations:
+      - group: Expression clustering
+        title: Cluster analysis and display of genome-wide expression patterns
+        reference: "Eisen MB, Spellman PT, Brown PO, Botstein D. Cluster analysis and display of genome-wide expression patterns. PNAS. 1998;95(25):14863–14868."
+        doi: 10.1073/pnas.95.25.14863
+      - group: Principal component analysis
+        title: Principal component analysis in high-dimensional expression data
+        reference: "Jolliffe IT, Cadima J. Principal component analysis: a review and recent developments. Phil Trans R Soc A. 2016;374(2065):20150202."
+        doi: 10.1098/rsta.2015.0202
+
+  tree-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "Newick parsing, midpoint and outgroup rerooting, metadata joins, and tree layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "rectangular phylogram and radial phylogenetic tree rendering" }
+    citations:
+      - group: Phylogenetic visualization
+        title: Interactive Tree Of Life (iTOL) annotation conventions
+        reference: "Letunic I, Bork P. Interactive Tree Of Life (iTOL) v5: an online tool for phylogenetic tree display and annotation. Nucleic Acids Research. 2021;49(W1):W293–W296."
+        doi: 10.1093/nar/gkab301
+
+  interval-tools:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "sweep-line BED/GFF3 intersect, merge, subtract, complement, and Jaccard algebra" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "per-chromosome coverage comparison and interval length histogram rendering" }
+    citations:
+      - group: Genomic interval arithmetic
+        title: BEDTools flexible suite of utilities for comparing genomic features
+        reference: "Quinlan AR, Hall IM. BEDTools: a flexible suite of utilities for comparing genomic features. Bioinformatics. 2010;26(6):841–842."
+        doi: 10.1093/bioinformatics/btq033
+      - group: Interval similarity
+        title: GenometriCorr / bedtools Jaccard interval overlap statistics
+        reference: "Favorov A, Mularoni L, Cope LM, et al. Exploring massive, genome scale datasets with the GenometriCorr package. PLoS Computational Biology. 2012;8(5):e1002529."
+        doi: 10.1371/journal.pcbi.1002529
+
+  primer-check:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "SantaLucia nearest-neighbor Tm, Owczarzy salt correction, dimer/hairpin screening, and in-silico PCR" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-silico PCR amplicon map, Tm gauges, and dimer structure diagrams" }
+    citations:
+      - group: DNA nearest-neighbor thermodynamics
+        title: Unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics
+        reference: "SantaLucia J Jr. A unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics. PNAS. 1998;95(4):1460–1465."
+        doi: 10.1073/pnas.95.4.1460
+      - group: Salt-dependent melting temperature
+        title: Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations
+        reference: "Owczarzy R, Moreira BG, You Y, Behlke MA, Walder JA. Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations. Biochemistry. 2008;47(19):5336–5353."
+        doi: 10.1021/bi702363u
+      - group: DNA secondary structure loops
+        title: The thermodynamics of DNA structural motifs
+        reference: "SantaLucia J Jr, Hicks D. The thermodynamics of DNA structural motifs. Annual Review of Biophysics and Biomolecular Structure. 2004;33:415–440."
+        doi: 10.1146/annurev.biophys.32.110601.141800
+
+  seq-align:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "aligned FASTA and Clustal parsing, Shannon conservation, consensus calling, and pairwise identity" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "multiple sequence alignment grid, conservation sparkline, and identity matrix rendering" }
+    citations:
+      - group: Multiple sequence alignment visualization
+        title: Jalview multiple sequence alignment editor and analysis workbench
+        reference: "Waterhouse AM, Procter JB, Martin DMA, Clamp M, Barton GJ. Jalview Version 2—a multiple sequence alignment editor and analysis workbench. Bioinformatics. 2009;25(9):1189–1191."
+        doi: 10.1093/bioinformatics/btp033
+      - group: Sequence conservation scoring
+        title: Scoring residue conservation
+        reference: "Valdar WSJ. Scoring residue conservation. Proteins: Structure, Function, and Bioinformatics. 2002;48(2):227–241."
+        doi: 10.1002/prot.10146
+
+  coverage-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BGZF BAM+BAI decoding, CIGAR alignment coverage sweep-line, and BED target depth aggregation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "depth profile and cumulative breadth-of-coverage curve rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "BGZF block decompression for local BAM alignments" }
+    citations:
+      - group: SAM/BAM alignment format
+        title: The Sequence Alignment/Map format and SAMtools
+        reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
+        doi: 10.1093/bioinformatics/btp352
+      - group: Fast genomic depth calculation
+        title: mosdepth quick coverage calculation for genomes and exomes
+        reference: "Pedersen BS, Quinlan AR. Mosdepth: quick coverage calculation for genomes and exomes. Bioinformatics. 2018;34(5):867–868."
+        doi: 10.1093/bioinformatics/btx699
+
+  cell-atlas:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
+    citations:
+      - group: Single-cell transcriptomics workflows
+        title: SCANPY large-scale single-cell gene expression data analysis
+        reference: "Wolf FA, Angerer P, Theis FJ. SCANPY: large-scale single-cell gene expression data analysis. Genome Biology. 2018;19(1):15."
+        doi: 10.1186/s13059-017-1382-0
+
+  variant-effects:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming VCF parsing, VEP CSQ and SnpEff ANN schema decoding, and Sequence Ontology severity ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "impact-tiered Sequence Ontology consequence and top-gene bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression for annotated VCF.GZ files" }
+    citations:
+      - group: Ensembl Variant Effect Predictor (VEP)
+        title: The Ensembl Variant Effect Predictor
+        reference: "McLaren W, Gil L, Hunt SE, et al. The Ensembl Variant Effect Predictor. Genome Biology. 2016;17(1):122."
+        doi: 10.1186/s13059-016-0974-4
+      - group: SnpEff functional annotation
+        title: A program for annotating and predicting the effects of single nucleotide polymorphisms (SnpEff)
+        reference: "Cingolani P, Platts A, Wang LL, et al. A program for annotating and predicting the effects of single nucleotide polymorphisms, SnpEff. Fly. 2012;6(2):80–92."
+        doi: 10.4161/fly.19695
+
+  block-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming minimap2 PAF parsing, contig ordering, identity weighting, and synteny block layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "2D comparative dotplot and chromosome-to-chromosome synteny ribbon rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed PAF files" }
+    citations:
+      - group: PAF pairwise alignment format
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+
+  spatial-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "spatial spot/expression joining, per-domain summaries, and k-nearest-neighbor Moran's I autocorrelation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "1:1 aspect-ratio spatial tissue map and per-domain expression bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed spatial tables" }
+    citations:
+      - group: Spatial autocorrelation
+        title: Notes on continuous stochastic phenomena (Moran's I)
+        reference: "Moran PAP. Notes on continuous stochastic phenomena. Biometrika. 1950;37(1/2):17–23."
+        doi: 10.1093/biomet/37.1-2.17
+      - group: Spatial transcriptomics analysis
+        title: Squidpy a scalable framework for spatial omics analysis
+        reference: "Palla G, Spitzer H, Klein M, et al. Squidpy: a scalable framework for spatial omics analysis. Nature Methods. 2022;19(2):171–178."
+        doi: 10.1038/s41592-021-01358-2
 
   mask-compare:
     packages:

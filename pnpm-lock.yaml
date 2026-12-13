@@ -331,6 +331,22 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/block-map:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/bone-level:
     dependencies:
       '@neurodesk/dental-core':
@@ -744,6 +760,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/cell-atlas:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/cell-tracker:
     dependencies:
       '@neurodesk/analysis-workspace':
@@ -802,6 +834,25 @@ importers:
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/ceph-ai:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -888,6 +939,22 @@ importers:
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/coverage-qc:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -1109,6 +1176,28 @@ importers:
       vite:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/dental-segmentator:
+    dependencies:
+      '@neurodesk/dental-core':
+        specifier: workspace:*
+        version: link:../../packages/dental-core
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
   apps/derm-compare:
     dependencies:
@@ -1521,6 +1610,22 @@ importers:
         specifier: 0.7.5
         version: 0.7.5
 
+  apps/expression-map:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/fastprep:
     dependencies:
       '@brainchop/core':
@@ -1567,6 +1672,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/fastq-qc:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/fireants:
     dependencies:
       '@brainchop/core':
@@ -1594,6 +1715,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/genome-tracks:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/gliomoda:
     dependencies:
@@ -1647,6 +1784,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/gwas-view:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/hippunfold:
     dependencies:
@@ -1783,6 +1936,22 @@ importers:
       onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/interval-tools:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -2451,6 +2620,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/plasmid-map:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/prep-checker:
     dependencies:
       '@neurodesk/dental-core':
@@ -2469,6 +2654,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/primer-check:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/qsmbly:
     dependencies:
@@ -2612,6 +2813,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/sanger-trace:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/sdc:
     dependencies:
       '@neurodesk/ants-denoise':
@@ -2655,6 +2872,22 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
+
+  apps/seq-align:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/simcortex:
     dependencies:
@@ -2746,6 +2979,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/spatial-map:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/spinalcordtoolbox:
     dependencies:
@@ -3169,6 +3418,22 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/tree-view:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/tumour-report:
     dependencies:
       '@neurodesk/greedy':
@@ -3197,6 +3462,38 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
       playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/variant-effects:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/vcf-inspect:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
       vite:
@@ -3237,6 +3534,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/volcano:
+    dependencies:
+      '@neurodesk/genomics-core':
+        specifier: workspace:*
+        version: link:../../packages/genomics-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/white-matter-lesions:
     dependencies:
@@ -3834,6 +4147,12 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
+
+  packages/genomics-core:
+    dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   packages/gliomoda:
     dependencies:

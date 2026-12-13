@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-cortex-spatial",
+    "label": "Synthetic cortical tissue section (144 spots × 6 genes, 3 domains)",
+    "description": "Synthetic 12x12 hexagonal tissue section across 3 cortical/white-matter domains with spatially structured markers (MBP, MOBP, SLC17A7, GFAP) and uniform control (GAD1).",
+    "expectedResult": "Renders 144 tissue spots at 1:1 aspect ratio, computes strong positive Moran's I (>0.75) for patterned markers, and exports domain CSV, spatial genes CSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-tissue-spots.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-spots.tsv",
+        "sha256": "8536920d952064fc53ea281a36798c82c1b9a839e9dfe2cf08e093f7e161a4bf",
+        "bytes": 4895
+      },
+      {
+        "role": "mask",
+        "name": "synthetic-tissue-expr.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+        "sha256": "ea6608b11617b616f817bde91bd378fc4a936e001415bb042fe0315cdeb67558",
+        "bytes": 6522
+      }
+    ]
+  }
+]

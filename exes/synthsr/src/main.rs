@@ -5,16 +5,14 @@ mod nifti;
 mod volume;
 
 use neurodesk_native_publish::publish;
+use neurodesk_synth_common::cli::{
+    check_output_paths, default_output, default_threads, encode_nifti, probe_device,
+    self_check_devices, strip_nii, Timings,
+};
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
 use sha2::Digest;
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    process::exit,
-    time::Instant,
-};
+use std::{fs, path::PathBuf, process::exit};
 
 const MODEL: &[u8] = include_bytes!(env!("SYNTHSR_MODEL_PATH"));
 const MODEL_SHA256: &str = env!("SYNTHSR_MODEL_SHA256");
@@ -64,14 +62,6 @@ const DEFAULT_DEVICE: &str = if cfg!(target_os = "macos") {
 } else {
     "cpu"
 };
-
-fn default_threads() -> usize {
-    std::env::var("SLURM_CPUS_PER_TASK")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
-}
 
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
@@ -214,59 +204,17 @@ fn self_check() -> ! {
         MODEL.len(),
         ort_version()
     );
-    let exe = std::env::current_exe().expect("current executable");
-    let mut cpu_ok = false;
-    for device in DEVICES {
-        let out = std::process::Command::new(&exe)
-            .args(["--probe", device])
-            .output();
-        let status = match out {
-            Ok(o) if o.status.success() => "ok".to_string(),
-            Ok(o) => format!(
-                "FAILED {}",
-                String::from_utf8_lossy(&o.stderr)
-                    .trim()
-                    .lines()
-                    .last()
-                    .unwrap_or("aborted")
-            ),
-            Err(e) => format!("FAILED {e}"),
-        };
-        cpu_ok |= *device == "cpu" && status == "ok";
-        println!("{device}: {status}");
-    }
-    exit(if cpu_ok { 0 } else { 1 })
+    exit(self_check_devices(DEVICES))
 }
 
 fn probe(device: &str) -> ! {
-    if !DEVICES.contains(&device) {
-        eprintln!("unknown device {device}");
-        exit(2)
-    }
-    match create_session(1, device, [32, 32, 32]) {
-        Ok(_) => exit(0),
-        Err(e) => {
-            eprintln!("{e}");
-            exit(1)
-        }
-    }
+    probe_device(device, DEVICES, |d| {
+        create_session(1, d, [32, 32, 32]).map(|_| ())
+    })
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", sha2::Sha256::digest(bytes))
-}
-
-fn strip_nii(p: &Path) -> Option<String> {
-    let s = p.to_str()?;
-    let lower = s.to_ascii_lowercase();
-    [".nii.gz", ".nii"]
-        .iter()
-        .find(|e| lower.ends_with(*e))
-        .map(|e| s[..s.len() - e.len()].to_string())
-}
-
-fn same_file(a: &Path, canonical: &Path) -> bool {
-    fs::canonicalize(a).ok().as_deref() == Some(canonical)
 }
 
 fn ort_run(session: &mut Session, input: &[f32], dims: &[usize; 3]) -> Result<Vec<f32>, String> {
@@ -290,56 +238,33 @@ fn run(a: &Args) -> Result<(), String> {
         .map_err(|e| format!("Cannot read {}: {e}", a.input.display()))?;
     let output = match &a.output {
         Some(o) => o.clone(),
-        None => PathBuf::from(
-            strip_nii(&input).unwrap_or_else(|| input.to_string_lossy().into_owned())
-                + "_synthsr.nii.gz",
-        ),
+        None => default_output(&input, "_synthsr.nii.gz"),
     };
     let stem = strip_nii(&output).ok_or("Output must end with .nii or .nii.gz.")?;
     let report = PathBuf::from(stem + ".json");
-    for path in [&output, &report] {
-        if same_file(path, &input) {
-            return Err("Output must not overwrite the input image.".into());
-        }
-        if path.exists() && !a.force {
-            return Err(format!(
-                "Output already exists: {}. Use --force to replace results.",
-                path.display()
-            ));
-        }
-    }
+    check_output_paths([output.as_path(), report.as_path()], &input, a.force)?;
     let progress = |m: &str| {
         if !a.quiet {
             eprintln!("{m}")
         }
     };
-    let started = Instant::now();
-    let mut timings = serde_json::Map::new();
-    let mut previous = Instant::now();
-    let mut mark = |name: &str| {
-        let now = Instant::now();
-        timings.insert(
-            name.into(),
-            now.duration_since(previous).as_secs_f64().into(),
-        );
-        previous = now;
-    };
+    let mut timings = Timings::new();
 
     progress("Reading NIfTI…");
     let bytes = fs::read(&input).map_err(|e| e.to_string())?;
     let vol = nifti::read(&bytes)?;
-    mark("read");
+    timings.mark("read");
     progress("Resampling to 1 mm and preparing intensities…");
     let prep = volume::prepare(&vol, a.ct)?;
-    mark("preprocess");
+    timings.mark("preprocess");
     progress(&format!(
         "Prepared {} × {} × {} voxels",
         prep.padded[0], prep.padded[1], prep.padded[2]
     ));
-    mark("model");
+    timings.mark("model");
     progress("Initializing inference…");
     let mut session = create_session(a.threads, &a.device, prep.padded)?;
-    mark("initialize");
+    timings.mark("initialize");
     progress("Synthesizing volume… this can take several minutes");
     let mut result = session.run(&prep.input, &prep.padded)?;
     if a.flip {
@@ -354,24 +279,13 @@ fn run(a: &Args) -> Result<(), String> {
             }
         }
     }
-    mark("inference");
+    timings.mark("inference");
     drop(session);
-    mark("release");
+    timings.mark("release");
     progress("Restoring orientation and saving synthetic T1…");
     let out = volume::finish(&result, &prep, a.sharpen);
-    let mut image = nifti::write(&out);
-    if output
-        .to_string_lossy()
-        .to_ascii_lowercase()
-        .ends_with(".gz")
-    {
-        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&image)
-            .and_then(|_| enc.finish())
-            .map(|v| image = v)
-            .map_err(|e| e.to_string())?;
-    }
-    mark("postprocess");
+    let image = encode_nifti(&output, nifti::write(&out))?;
+    timings.mark("postprocess");
 
     let exe_hash = std::env::current_exe()
         .and_then(fs::read)
@@ -383,7 +297,7 @@ fn run(a: &Args) -> Result<(), String> {
         "executionProvider": a.device, "target": format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
         "threads": a.threads, "ct": a.ct, "tiled": false, "flip": a.flip, "sharpen": a.sharpen, "backend": a.device,
         "inputShape": vol.dims, "outputShape": out.dims, "outputAffine": out.affine, "spacingMm": [1, 1, 1],
-        "seconds": started.elapsed().as_secs_f64(), "timings": timings, "synthetic": true,
+        "seconds": timings.elapsed_secs(), "timings": timings.into_map(), "synthetic": true,
         "input": input, "output": output,
     });
     publish(

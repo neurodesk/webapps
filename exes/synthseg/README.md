@@ -123,8 +123,8 @@ Engineering parity on named hardware, not clinical validation.
   `get_flip_indices()` and `synthseg_topological_classes_2.0.npy[unique_idx]`,
   verified by numpy recomputation.
 - Metal pads conv output channels to a multiple of 4 (33 → 36); Softmax reads
-  only the logical 33. `--features metal-f16` changed 188 voxels for no
-  speedup and stays off.
+  only the logical 33. Intermediate activations stay FP32 (earlier FP16 testing
+  changed 188 voxels for no speedup).
 - Output header mirrors nibabel: input `qform_code`/`sform_code`/`xyzt_units`
   carried through; a resampled input gets codes (0, 2); units 0 becomes mm; a
   qform-only input gets `sform_code` 1; the quaternion is always written; both

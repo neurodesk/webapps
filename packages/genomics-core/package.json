@@ -1,0 +1,52 @@
+{
+  "name": "@neurodesk/genomics-core",
+  "version": "0.1.20261212",
+  "description": "Shared browser-local genomics IO, BGZF/gzip decompression, sequence/variant/table parsers, theme-aware canvas plots, reporting, and deterministic fixtures",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./io": "./src/io.js",
+    "./fastq": "./src/fastq.js",
+    "./vcf": "./src/vcf.js",
+    "./ab1": "./src/ab1.js",
+    "./genbank": "./src/genbank.js",
+    "./tables": "./src/tables.js",
+    "./plots": "./src/plots.js",
+    "./plots-wave2": "./src/plots-wave2.js",
+    "./plots-wave3": "./src/plots-wave3.js",
+    "./intervals": "./src/intervals.js",
+    "./expression": "./src/expression.js",
+    "./newick": "./src/newick.js",
+    "./primers": "./src/primers.js",
+    "./msa": "./src/msa.js",
+    "./indexed": "./src/indexed.js",
+    "./singlecell": "./src/singlecell.js",
+    "./variants-effects": "./src/variants-effects.js",
+    "./synteny": "./src/synteny.js",
+    "./report": "./src/report.js",
+    "./runner": "./src/runner.js",
+    "./fixtures": "./src/fixtures.js",
+    "./fixtures-wave2": "./src/fixtures-wave2.js",
+    "./fixtures-wave3": "./src/fixtures-wave3.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/genomics-core"
+  }
+}

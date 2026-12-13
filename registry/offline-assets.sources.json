@@ -10252,6 +10252,12 @@
         "sha256": "79d6db09e4875e0a54865a174203b379ac453abc75268bd94f9acae92b972400",
         "bytes": 234344,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730,
+        "kind": "example"
       }
     ],
     "mandible-indices": [
@@ -10320,6 +10326,12 @@
         "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
         "bytes": 605873,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+        "bytes": 3570108,
+        "kind": "example"
       }
     ],
     "canal-tracer": [
@@ -10335,6 +10347,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
         "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
         "bytes": 605873,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+        "bytes": 3570108,
         "kind": "example"
       }
     ],
@@ -10398,6 +10416,12 @@
         "sha256": "daf1597be6c88dc9cd0da5a3bbccbf00b9c7331b67a7e35513b227d0e26003b5",
         "bytes": 236341,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730,
+        "kind": "example"
       }
     ],
     "soft-profile": [
@@ -10406,6 +10430,12 @@
         "sha256": "098cc3427256cb86fb03cd411ff0276856372b41f6fcdc4b86e6a9a053294e3f",
         "bytes": 358113,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730,
+        "kind": "example"
       }
     ],
     "dental-age": [
@@ -10413,6 +10443,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png",
         "sha256": "b3e2b9b512c1f5a4b3a6a26d8eff26954b60f04fc8076c20780113eae52650fa",
         "bytes": 310228,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png",
+        "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+        "bytes": 97180,
         "kind": "example"
       }
     ],
@@ -10624,6 +10660,270 @@
         "sha256": "b5f4fbf850320c7ee7179bbd2ff005ce0bd9179acd0e87f6eb7e7c68df7d5e86",
         "bytes": 204818,
         "kind": "example"
+      }
+    ],
+    "fastq-qc": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a2bec0ee96b8c63a4ca3b3ed634e5762252c0868/genomics/wave-1/synthetic-reads.fastq.gz",
+        "sha256": "4a303a660deb8df75ddb6aca2a94fb759206f823befc32060b0e523573e47cfe",
+        "bytes": 7884,
+        "kind": "example"
+      }
+    ],
+    "vcf-inspect": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz",
+        "sha256": "d1213c67dd3d25114d2b4ca48a3138be6eaab006b85ab021e472ebfe4f886399",
+        "bytes": 663,
+        "kind": "example"
+      }
+    ],
+    "sanger-trace": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger.ab1",
+        "sha256": "9bcf63719de77354fba1b5554e4f2a6c17e8f6a032a5002de51e433a3e624608",
+        "bytes": 10916,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger-ref.fasta",
+        "sha256": "e96ec62c2a43de0b2dfc21258e6c72c97f34e1081416e5941288f6aaf7745ddc",
+        "bytes": 131,
+        "kind": "example"
+      }
+    ],
+    "plasmid-map": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/pSYN19.gb",
+        "sha256": "930949b787957c814e08ca69072815613abc5450df2b641b09bdddeebd337262",
+        "bytes": 3543,
+        "kind": "example"
+      }
+    ],
+    "volcano": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+        "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
+        "bytes": 12881,
+        "kind": "example"
+      }
+    ],
+    "gwas-view": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-gwas-summary.tsv",
+        "sha256": "43ae386e95fc93c65718f0119c4e92062942cfad313e84f04704f4e2c882dafb",
+        "bytes": 83703,
+        "kind": "example"
+      }
+    ],
+    "ceph-ai": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/landmarks-cepha29-fp16w.onnx",
+        "sha256": "03f681010690b4a6de7eb4e41b51ae0be651f7179a49755c563d95adc81a85fc",
+        "bytes": 57288103,
+        "kind": "model",
+        "license": "CC-BY-4.0"
+      }
+    ],
+    "dental-segmentator": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+        "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54",
+        "bytes": 3570108,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/wave6/dental-segmentator-v100.onnx",
+        "sha256": "1314cf1d5cc3b208450fb2280a814c5ef93fc3f691fa31fa7abfcc025fcef29b",
+        "bytes": 61642833,
+        "kind": "model",
+        "license": "CC-BY-4.0"
+      }
+    ],
+    "genome-tracks": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-genes.gff3",
+        "kind": "example",
+        "sha256": "933d8dc35ac98ddb4cbb49aa2d5fb8217cec630095dacf56256666dcb32aa0bf",
+        "bytes": 504
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-peaks.bed",
+        "kind": "example",
+        "sha256": "41fcfb9f7848ee54917b79dcfc3a23dd976073a6df60a10e3cfdc678f6540950",
+        "bytes": 198
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-signal.bedgraph",
+        "kind": "example",
+        "sha256": "60c04ffa6f6b744beb9f04f4c1bffff797f7c1f60d7c942860d30fadc34ecf45",
+        "bytes": 947
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-chip.bw",
+        "kind": "example",
+        "sha256": "1615b1ff71cfc7c0d3b74dc5f6d849d18b6948b669ebdde427814a57ac3bc84a",
+        "bytes": 564
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz",
+        "kind": "example",
+        "sha256": "c28dd950c2a6a59090021a39433846cd0e31c0754ed48deb9dbdb3021c5f9dc6",
+        "bytes": 269
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz.tbi",
+        "kind": "example",
+        "sha256": "420eef131943bac4d1ba1873f07e061c996cea741bfe1cf92034c834491fa439",
+        "bytes": 94
+      }
+    ],
+    "expression-map": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-counts.tsv",
+        "kind": "example",
+        "contentType": "text/tab-separated-values",
+        "sha256": "970b4a89ed60f96e578d16f4c02a303401f3a0c1bd5cd08ab88d4da6fea824a7",
+        "bytes": 2398
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-samples.tsv",
+        "kind": "example",
+        "contentType": "text/tab-separated-values",
+        "sha256": "b9d6e32325f5422bc606a8299244e55a9e0fd919020e6705973b076743396627",
+        "bytes": 171
+      }
+    ],
+    "tree-view": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-vertebrates.nwk",
+        "kind": "example",
+        "contentType": "text/plain",
+        "sha256": "1f80259daec1552d33e035161b7a1c6b774286b1edd2deaa5da971b0972daaad",
+        "bytes": 196
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-taxa.tsv",
+        "kind": "example",
+        "contentType": "text/tab-separated-values",
+        "sha256": "b93daac9436ae2f50c99028a7103d0186c6ace3797e04c33ec0578fe60edba57",
+        "bytes": 293
+      }
+    ],
+    "interval-tools": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-a.bed",
+        "kind": "example",
+        "contentType": "text/tab-separated-values",
+        "sha256": "116ac22f2019cbd1abb8ae1b0f64ec4840f1168101310d6dc8e466f84f163659",
+        "bytes": 86
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-b.bed",
+        "kind": "example",
+        "contentType": "text/tab-separated-values",
+        "sha256": "39cfa202e5ae5be9ca2c9cff15d87f7fb5555023788ff35c04e692cf8e3ea2ed",
+        "bytes": 67
+      }
+    ],
+    "primer-check": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-pcr-template.fasta",
+        "kind": "example",
+        "contentType": "text/plain",
+        "sha256": "af3847452b85c41016829b9ab55e123719b16e61eb9ae66bdbc4d9af3d064f41",
+        "bytes": 966
+      }
+    ],
+    "seq-align": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-kinase-msa.afa",
+        "kind": "example",
+        "contentType": "text/plain",
+        "sha256": "39b5efde9e3098061d2158464c6bb1d1a74b8d85bc332da2f1833c49c9171027",
+        "bytes": 445
+      }
+    ],
+    "coverage-qc": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",
+        "kind": "example",
+        "sha256": "4064f80ee8d0a8fdee6ac203fb5e0c4221a3bd4986e65974af7827d15bff4458",
+        "bytes": 3008
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam.bai",
+        "kind": "example",
+        "sha256": "5e21f6c3d13ee6ae066c64d0fdb43aed8507931b40bf0337724920ab74a82f96",
+        "bytes": 272
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-targets.bed",
+        "kind": "example",
+        "sha256": "994d9ef16b1e51fbba496eaca3c2c044b68af1ebdc976193c396f7ab85a2994d",
+        "bytes": 97
+      }
+    ],
+    "cell-atlas": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/matrix.mtx.gz",
+        "kind": "example",
+        "sha256": "d1c96e5248685ba6ca88f6d4224c378e6e552e67026c75c925eed4f0094b8c0d",
+        "bytes": 5504
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/barcodes.tsv",
+        "kind": "example",
+        "sha256": "96261ba22add7904ea0bdd8289dd7a76ca9fb92ff3a53853eaaeaf228a6ff17e",
+        "bytes": 1440
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/features.tsv",
+        "kind": "example",
+        "sha256": "5aa83b69dba5ce5c12a8849a11d58188112b7e36fe530ac7abc794b8da23cad8",
+        "bytes": 908
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+        "kind": "example",
+        "sha256": "72f79506670f92da4b215e66c387da5a6d0a040e1d1e095d0b3daf064d813d3d",
+        "bytes": 4280
+      }
+    ],
+    "variant-effects": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-vep.vcf.gz",
+        "kind": "example",
+        "sha256": "459fffe7f5c00204ce35e4362b3fdf9b706d1f614e4ef3ef1830c22d8bb9c98b",
+        "bytes": 1155
+      }
+    ],
+    "block-map": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-synteny.paf",
+        "kind": "example",
+        "sha256": "d08255e40571060b5d631b822cb266495564645d4584950da21682106e447e6b",
+        "bytes": 710
+      }
+    ],
+    "spatial-map": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-spots.tsv",
+        "kind": "example",
+        "sha256": "8536920d952064fc53ea281a36798c82c1b9a839e9dfe2cf08e093f7e161a4bf",
+        "bytes": 4895
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+        "kind": "example",
+        "sha256": "ea6608b11617b616f817bde91bd378fc4a936e001415bb042fe0315cdeb67558",
+        "bytes": 6522
       }
     ],
     "mask-compare": [

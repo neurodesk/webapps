@@ -1,13 +1,11 @@
+import { sha256File } from '../file-io/hash.js';
+
 async function describeFile(file, signal) {
-  signal.throwIfAborted();
-  const bytes = await file.arrayBuffer();
-  signal.throwIfAborted();
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
   signal.throwIfAborted();
   return {
     filename: file.name,
     bytes: file.size,
-    sha256: Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join(''),
+    sha256: await sha256File(file, signal),
   };
 }
 

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-de-volcano",
+    "label": "Synthetic differential expression table (400 genes, 5 up / 4 down)",
+    "description": "Synthetic 400-gene differential expression TSV with baseMean, log2FoldChange, and padj columns and 9 planted significant genes (5 up-regulated, 4 down-regulated); synthetic fixture.",
+    "expectedResult": "Classifies 5 up-regulated and 4 down-regulated genes at |log2FC| >= 1 and padj <= 0.05 with FKBP5 as top hit, renders Volcano and MA plots, and exports significant hits CSV and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-de-results.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+        "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
+        "bytes": 12881
+      }
+    ]
+  }
+]

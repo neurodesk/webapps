@@ -141,6 +141,26 @@ site:
         app_id: org.sciget.dental
         release: dental-webapps
         executable: dental-webapps
+    - id: genomics
+      host: genomicsapps.sciget.org
+      # Chrome's WebMCP origin trial token for this host; empty until one is registered.
+      webmcp_origin_trial: ''
+      hosting: worker
+      title: Genomics Webapps
+      heading: Run Genomics Tools in Your Browser
+      description: Check sequencing reads, filter variants, inspect Sanger traces and plasmid maps, and explore expression and GWAS results locally in your browser without uploading your data.
+      brand:
+        name: SciGet
+        logo: sciget-logo.svg
+        icon: sciget-icon.svg
+        theme: sciget
+        home: https://sciget.org/
+        more_apps: More genomics web apps
+      desktop:
+        product_name: Genomics Webapps
+        app_id: org.sciget.genomics
+        release: genomics-webapps
+        executable: genomics-webapps
   analytics:
     measurement_id: G-4Z9774J59Y
     period_days: 30
@@ -210,10 +230,22 @@ site:
       description: Correct motion, extract cell signals and infer activity from calcium imaging.
     - id: visualization
       title: Visualization
-      description: Explore large volumes and surfaces and make slice videos.
+      description: Explore large datasets, volumes, surfaces and genomic tracks and plots.
     - id: quality-control
       title: Quality Control
-      description: Check image quality and compare acquisition protocols.
+      description: Check data and sequencing quality and compare acquisition protocols.
+    - id: sequence-analysis
+      title: Sequence Analysis
+      description: Inspect Sanger traces, plasmid maps, open reading frames and sequence features.
+    - id: variants
+      title: Variants
+      description: Filter, summarize and inspect genetic variants from VCF files.
+    - id: expression
+      title: Expression & Transcriptomics
+      description: Visualize differential expression tables, heatmaps and sample relationships.
+    - id: association-studies
+      title: Association Studies
+      description: Plot genome-wide association summary statistics, Manhattan and QQ plots.
     - id: pipelines
       title: Workflows
       description: Run preprocessing pipelines or compose workflows for the desktop suite.
@@ -3249,6 +3281,503 @@ apps:
     modalities: [cbct]
     inputs: [dicom, nifti]
     handoff: nifti
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: fastq-qc
+    path: fastq-qc
+    catalog: genomics
+    title: FASTQ QC
+    description: Check read quality, GC and adapter content in FASTQ.
+    categories: [quality-control]
+    keywords: [FASTQ, QC, FastQC, Phred, N50, adapters, GC content, Illumina, Nanopore, sequencing]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [fastq]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: vcf-inspect
+    path: vcf-inspect
+    catalog: genomics
+    title: VCF Inspector
+    description: Filter, summarize Ts/Tv and inspect variants from VCF.
+    categories: [variants]
+    keywords: [VCF, BGZF, variants, SNV, indel, Ts/Tv, bcftools, genotypes, genetics]
+    anatomy: [any]
+    modalities: [variants]
+    inputs: [vcf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: sanger-trace
+    path: sanger-trace
+    catalog: genomics
+    title: Sanger Trace
+    description: Inspect, trim and align Sanger AB1 chromatograms.
+    categories: [sequence-analysis, quality-control]
+    keywords: [Sanger, AB1, ABIF, chromatogram, Mott trimming, heterozygous peak, alignment]
+    anatomy: [any]
+    modalities: [sanger]
+    inputs: [ab1, fasta]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: plasmid-map
+    path: plasmid-map
+    catalog: genomics
+    title: Plasmid Map
+    description: View circular and linear plasmid maps, ORFs and digests.
+    categories: [sequence-analysis, visualization]
+    keywords: [plasmid, GenBank, FASTA, ORF, restriction enzyme, REBASE, cloning, vector]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [genbank, fasta]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: volcano
+    path: volcano
+    catalog: genomics
+    title: Volcano & MA
+    description: Explore differential expression results with Volcano and MA.
+    categories: [expression, visualization]
+    keywords: [volcano plot, MA plot, RNA-seq, differential expression, DESeq2, log2FC, FDR]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: gwas-view
+    path: gwas-view
+    catalog: genomics
+    title: GWAS View
+    description: Plot association results with Manhattan and QQ plots.
+    categories: [association-studies, visualization]
+    keywords: [GWAS, Manhattan plot, QQ plot, lambda GC, summary statistics, genetics, SNP]
+    anatomy: [any]
+    modalities: [genetic-association]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+
+  - id: ceph-ai
+    path: ceph-ai
+    catalog: dental
+    title: Ceph AI
+    description: Detect 29 cephalometric landmarks with HRNet-W32.
+    categories: [morphometry, segmentation]
+    keywords: [cephalometry, HRNet, CEPHA29, Aariz, ONNX, landmarks, Steiner, Tweed, McNamara, Wits, orthodontics, dental]
+    anatomy: [teeth, jaws, face]
+    modalities: [cephalogram]
+    inputs: [png, jpeg, dicom]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/ceph-ai.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: none
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dental-segmentator
+    path: dental-segmentator
+    catalog: dental
+    title: DentalSegmentator
+    description: Segment jaws, teeth, and mandibular canal in 3D CBCT.
+    categories: [segmentation]
+    keywords: [DentalSegmentator, CBCT, CT, nnU-Net, 3D segmentation, teeth, mandible, maxilla, mandibular canal, ONNX, dental]
+    anatomy: [teeth, jaws]
+    modalities: [cbct, ct]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/dental-segmentator.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+
+  - id: genome-tracks
+    path: genome-tracks
+    catalog: genomics
+    title: Genome Tracks
+    description: Browse genomic intervals, annotations and signal tracks.
+    categories: [visualization, sequence-analysis]
+    keywords: [BED, bedGraph, GFF3, GTF, FASTA, genome browser, tracks, genomics]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [fasta, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: expression-map
+    path: expression-map
+    catalog: genomics
+    title: Expression Map
+    description: Explore expression heatmaps and sample variation.
+    categories: [expression, visualization]
+    keywords: [RNA-seq, heatmap, PCA, clustering, UPGMA, CPM, Z-score, transcriptomics]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: tree-view
+    path: tree-view
+    catalog: genomics
+    title: Tree View
+    description: Explore, reroot and export annotated Newick trees.
+    categories: [sequence-analysis, visualization]
+    keywords: [Newick, phylogeny, phylogenetic tree, midpoint rooting, outgroup, clades]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: interval-tools
+    path: interval-tools
+    catalog: genomics
+    title: Interval Tools
+    description: Compare, intersect and summarize genomic intervals.
+    categories: [sequence-analysis]
+    keywords: [BED, GFF3, bedtools, intersect, merge, subtract, complement, Jaccard, intervals]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: primer-check
+    path: primer-check
+    catalog: genomics
+    title: Primer Check
+    description: Check primer Tm, hairpins, dimers and in-silico PCR.
+    categories: [sequence-analysis]
+    keywords: [PCR, primers, Tm, SantaLucia, Owczarzy, hairpin, dimer, amplicon]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [fasta, genbank]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: seq-align
+    path: seq-align
+    catalog: genomics
+    title: Seq Align
+    description: Inspect and export existing sequence alignments.
+    categories: [sequence-analysis, visualization]
+    keywords: [MSA, multiple sequence alignment, FASTA, Clustal, conservation, Shannon entropy, consensus]
+    anatomy: [any]
+    modalities: [molecular-biology]
+    inputs: [fasta]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: coverage-qc
+    path: coverage-qc
+    catalog: genomics
+    title: Coverage QC
+    description: Explore sequencing depth and coverage distributions.
+    categories: [quality-control, visualization]
+    keywords: [BAM, BAI, coverage, depth, breadth, MAPQ, BED targets, samtools, mosdepth]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: cell-atlas
+    path: cell-atlas
+    catalog: genomics
+    title: Cell Atlas
+    description: Explore single-cell embeddings and marker genes.
+    categories: [expression, visualization]
+    keywords: [single-cell, scRNA-seq, MatrixMarket, MTX, UMAP, dotplot, markers, 10x]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: variant-effects
+    path: variant-effects
+    catalog: genomics
+    title: Variant Effects
+    description: Explore existing functional variant annotations.
+    categories: [variants, visualization]
+    keywords: [VCF, VEP, CSQ, SnpEff, ANN, Sequence Ontology, impact, functional annotation]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [vcf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: block-map
+    path: block-map
+    catalog: genomics
+    title: Block Map
+    description: Visualize comparative genomic alignment blocks.
+    categories: [sequence-analysis, visualization]
+    keywords: [PAF, minimap2, synteny, dotplot, ribbons, inversions, comparative genomics]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: spatial-map
+    path: spatial-map
+    catalog: genomics
+    title: Spatial Map
+    description: Explore spatial expression and tissue coordinates.
+    categories: [expression, visualization]
+    keywords: [spatial transcriptomics, Moran I, tissue, spots, domains, gene expression]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm

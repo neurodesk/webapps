@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 neurodesk-nifti = { path = "../../../exes/nifti" }
+neurodesk-synth-common = { path = "../../../exes/synth-common", default-features = false }
 flate2 = "1"
 
 [profile.release]

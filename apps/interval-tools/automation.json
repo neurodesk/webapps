@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "interval-tools",
+  "title": "Interval Tools",
+  "description": "Perform sweep-line genomic interval algebra (intersect, merge, subtract, complement, Jaccard) on local BED or GFF3/GTF tracks.",
+  "defaultOperation": "compute",
+  "operations": {
+    "compute": {
+      "title": "Run interval algebra",
+      "description": "Compare or transform BED/GFF3 interval tracks with bedtools-equivalent sweep-line algebra and export resulting BED, per-chromosome CSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:bed",
+          "formats": ["bed", "gff", "gff3", "gtf", "gz"],
+          "description": "Primary Track A BED or GFF3/GTF interval file.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:bed",
+          "formats": ["bed", "gff", "gff3", "gtf", "genome", "fai", "sizes", "txt", "gz"],
+          "description": "Optional Track B BED/GFF3 file (required for intersect, subtract, and jaccard) or 2-column .genome/.sizes / 5-column .fai chromosome sizes file for full-chromosome complement.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "operation": {
+          "type": "string",
+          "enum": ["intersect", "jaccard", "subtract", "merge", "complement"],
+          "default": "intersect",
+          "description": "Interval algebra operation to run. Complement computes uncovered gaps using a .genome/.sizes/.fai file when supplied in mask, or falls back to observed contig spans (0 to max feature end)."
+        },
+        "mergeDistance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0,
+          "description": "Maximum distance in bp to merge adjacent intervals."
+        },
+        "minOverlapBp": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "default": 1,
+          "description": "Minimum overlap length in bp for intersect."
+        },
+        "strandSpecific": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require matching strand (+/-) during interval operations."
+        }
+      },
+      "artifacts": {
+        "resultBed": {
+          "type": "file:bed",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "chromSummary": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

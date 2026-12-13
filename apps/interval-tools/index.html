@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Interval Tools — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input intervals</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".bed,.gff,.gff3,.gtf,.gz" aria-label="Choose Track A BED or GFF3 file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop Track A (.bed or .gff3)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="trackBDropZone">
+            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".bed,.gff,.gff3,.gtf,.genome,.fai,.sizes,.txt,.gz" aria-label="Optional Track B BED, GFF3, or genome sizes file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Track B (.bed/.gff3) or .genome/.fai for complement</span>
+          </label>
+          <p id="trackBInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Interval algebra</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="opSelect">Operation
+                <span class="nd-info-icon" tabindex="0" aria-label="About interval operations">i<span class="nd-info-tooltip">Sweep-line BED/GFF3 operations matching bedtools semantics: intersect, merge, subtract, complement, and Jaccard similarity.</span></span>
+              </label>
+              <select id="opSelect">
+                <option value="intersect" selected>Intersect (A ∩ B)</option>
+                <option value="jaccard">Jaccard (A vs B)</option>
+                <option value="subtract">Subtract (A \ B)</option>
+                <option value="merge">Merge (A)</option>
+                <option value="complement">Complement (A)</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="mergeDist">Merge gap <small>bp</small></label>
+              <input id="mergeDist" type="number" min="0" max="1000000" step="10" value="0" inputmode="numeric" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="minOverlap">Min overlap <small>bp</small></label>
+              <input id="minOverlap" type="number" min="1" max="1000000" step="1" value="1" inputmode="numeric" />
+            </div>
+            <label class="nd-checkbox"><input id="strandSpecific" type="checkbox" /><span>Strand-specific</span></label>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run operation</button>
+          <p class="nd-hint">Research use only. Interval files stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Per-chromosome interval coverage and length distribution"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop BED or GFF3 interval files anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Interval operation summary and resulting BED table" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Interval Tools performs browser-local genomic interval arithmetic on BED and GFF3/GTF tracks: sweep-line intersect, merge with configurable gap distance, subtract, genomic complement, and exact Jaccard overlap statistics.</p>
+      <p><strong>Methods.</strong> All operations use 0-based half-open coordinates matching bedtools (Quinlan &amp; Hall 2010) and bedtools jaccard (Favorov et al. 2012), with optional strand specificity and per-chromosome coverage summaries. Complement uses full chromosome lengths when a 2-column .genome or .fai file is supplied in the secondary input, or falls back to the observed span (0 to each contig's maximum feature end) with a notice.</p>
+      <p>For research use only; not validated for clinical reporting.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Genomic interval tracks are processed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

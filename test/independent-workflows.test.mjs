@@ -155,16 +155,29 @@ async function packagesWithReleaseSpec() {
 test('the desktop workflow builds, tests and publishes one suite per catalogue from one build', async () => {
   const flow = await workflow('standalone');
   const registry = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const { suiteHasModels } = await import('../scripts/desktop/suite.mjs');
   const outputs = Object.fromEntries(execFileSync(process.execPath, ['scripts/desktop/suite.mjs'], { cwd: repoRoot, encoding: 'utf8' })
     .trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-  assert.deepEqual(JSON.parse(outputs.suites), registry.site.catalogs.map(catalog => ({ catalog: catalog.id, release: catalog.desktop.release })));
+  const expectedSuites = registry.site.catalogs.map(catalog => ({
+    catalog: catalog.id,
+    release: catalog.desktop.release,
+    has_models: suiteHasModels(registry, catalog, sources),
+  }));
+  assert.deepEqual(JSON.parse(outputs.suites), expectedSuites);
+  assert.deepEqual(JSON.parse(outputs.model_suites), expectedSuites.filter(suite => suite.has_models));
   assert.equal(outputs.primary, 'neuro');
   assert.equal(flow.jobs.bundle.outputs.suites, '${{ steps.suites.outputs.suites }}');
-  for (const name of ['assemble', 'desktop', 'models-offline', 'publish']) {
+  assert.equal(flow.jobs.bundle.outputs.model_suites, '${{ steps.suites.outputs.model_suites }}');
+  for (const name of ['assemble', 'desktop', 'publish']) {
     assert.equal(flow.jobs[name].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}', name);
   }
+  assert.equal(flow.jobs['models-offline'].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.model_suites) }}');
   const run = (job, pattern) => flow.jobs[job].steps.find(step => pattern.test(step.run || ''));
   assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
+  assert.equal(run('assemble', /models-pack\.mjs/).if, 'matrix.suite.has_models');
+  const modelsUpload = flow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ matrix.suite.catalog }}-models-pack');
+  assert.equal(modelsUpload.if, 'matrix.suite.has_models');
   assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
   assert.equal(run('desktop', /ci-apps\.mjs --catalog "\$CATALOG"\)/).env.CATALOG, '${{ matrix.suite.catalog }}');
   assert.equal(run('models-offline', /ci-apps\.mjs --catalog "\$CATALOG" --models/).env.CATALOG, '${{ matrix.suite.catalog }}');

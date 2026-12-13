@@ -8,6 +8,7 @@ import { findApp } from '../scripts/lib/apps-registry.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+import { generateSyntheticAb1, generateSyntheticFastq } from '../packages/genomics-core/src/fixtures.js';
 
 function niftiUpload(name, dims) {
   return {
@@ -198,6 +199,26 @@ const checks = [
     await expect(page.locator('#fileInfo')).toContainText('lesion.png');
     await expect(page.locator('#runButton')).toBeEnabled();
   }, { files: () => syntheticPng(), label: 'imports a PNG dental radiograph' }],
+  ['fastq-qc', '#datasetInput', async page => {
+    await expect(page.locator('#fileInfo')).toContainText('synthetic-reads.fastq.gz');
+    await expect(page.locator('#runButton')).toBeEnabled();
+  }, {
+    files: () => {
+      const fx = generateSyntheticFastq();
+      return { name: fx.name, mimeType: 'application/gzip', buffer: Buffer.from(fx.gzipped) };
+    },
+    label: 'imports a multi-member gzipped FASTQ file',
+  }],
+  ['sanger-trace', '#datasetInput', async page => {
+    await expect(page.locator('#fileInfo')).toContainText('synthetic-sanger.ab1');
+    await expect(page.locator('#runButton')).toBeEnabled();
+  }, {
+    files: () => {
+      const fx = generateSyntheticAb1();
+      return { name: fx.name, mimeType: 'application/octet-stream', buffer: Buffer.from(fx.bytes) };
+    },
+    label: 'imports an ABIF (.ab1) Sanger chromatogram',
+  }],
 ];
 try {
   for (const [id, selector, verify, options = {}] of checks) {

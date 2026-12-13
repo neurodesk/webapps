@@ -57,6 +57,18 @@
   --nd-color-primary-glow: rgb(107 164 66 / 16%);
   --nd-color-success: var(--nd-brand-success);
   --nd-color-accent: var(--nd-brand-selected);
+  --nd-color-base-a: #4ade80;
+  --nd-color-base-c: #60a5fa;
+  --nd-color-base-g: #fbbf24;
+  --nd-color-base-t: #f87171;
+  --nd-color-sig-up: #f87171;
+  --nd-color-sig-down: #60a5fa;
+  --nd-color-sig-ns: #9ca3af;
+  --nd-color-quality-high: #4ade80;
+  --nd-color-quality-mid: #fbbf24;
+  --nd-color-quality-low: #f87171;
+  --nd-color-strand-fwd: #38bdf8;
+  --nd-color-strand-rev: #c084fc;
 
   /* Compact single-page app tokens. */
   --bg: var(--nd-brand-pale);
@@ -102,6 +114,18 @@
   --nd-brand-success: #217738;
   --nd-brand-focus: #467d25;
   --nd-color-primary-glow: rgb(70 125 37 / 12%);
+  --nd-color-base-a: #15803d;
+  --nd-color-base-c: #1d4ed8;
+  --nd-color-base-g: #a16207;
+  --nd-color-base-t: #b91c1c;
+  --nd-color-sig-up: #b91c1c;
+  --nd-color-sig-down: #1d4ed8;
+  --nd-color-sig-ns: #525866;
+  --nd-color-quality-high: #15803d;
+  --nd-color-quality-mid: #a16207;
+  --nd-color-quality-low: #b91c1c;
+  --nd-color-strand-fwd: #0369a1;
+  --nd-color-strand-rev: #7e22ce;
 }
 
 /* SciGet's catalogues follow sciget.org (Astro Starlight): its greys, its

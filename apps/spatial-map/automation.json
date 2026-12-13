@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "app": "spatial-map",
+  "title": "Spatial Map",
+  "description": "Visualize 2D spatial transcriptomics tissue coordinates, gene expression overlays, domain statistics, and Moran's I spatial autocorrelation.",
+  "defaultOperation": "map",
+  "operations": {
+    "map": {
+      "title": "Map spatial transcriptomics expression",
+      "description": "Load spatial spot coordinates (+ optional expression matrix TSV/CSV), compute Moran's I spatial autocorrelation and domain summaries, and export domain CSV, spatial genes CSV, tissue PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Spatial spot coordinates TSV/CSV (spot_id, x, y, optional in_tissue, domain, or inline gene columns).",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Optional paired spot-by-gene or gene-by-spot expression matrix TSV/CSV.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "colorBy": {
+          "type": "string",
+          "enum": ["gene", "domain"],
+          "default": "gene",
+          "description": "Color tissue spots by selected gene expression or tissue domain."
+        },
+        "selectedGene": {
+          "type": "string",
+          "default": "",
+          "description": "Optional gene symbol to display (blank picks first gene)."
+        },
+        "kNeighbors": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 6,
+          "description": "Number of nearest spatial neighbors (k) for Moran's I autocorrelation."
+        }
+      },
+      "artifacts": {
+        "domainsCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "genesCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

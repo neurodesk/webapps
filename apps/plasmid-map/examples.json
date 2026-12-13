@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-psyn19-plasmid",
+    "label": "Synthetic pSYN19 circular vector (2,400 bp GenBank)",
+    "description": "Synthetic 2,400 bp circular cloning vector in GenBank format with annotated MCS, lacZ_syn, ampR_syn CDS features, and unique EcoRI, BamHI, and HindIII restriction sites; synthetic fixture.",
+    "expectedResult": "Renders circular and linear plasmid maps for pSYN19 (2,400 bp), detects 3 annotated features, >=2 long ORFs, and unique EcoRI (202), BamHI (217), and HindIII (247) cuts.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "pSYN19.gb",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/pSYN19.gb",
+        "sha256": "930949b787957c814e08ca69072815613abc5450df2b641b09bdddeebd337262",
+        "bytes": 3543
+      }
+    ]
+  }
+]

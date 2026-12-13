@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-gwas-summary",
+    "label": "Synthetic GWAS summary stats (3,000 SNPs, 6 chromosomes, 2 peaks)",
+    "description": "Synthetic 3,000-variant GWAS summary TSV across 6 chromosomes with 8 genome-wide significant SNPs (lead rs100751 on chr2, p = 2.4e-14); synthetic fixture.",
+    "expectedResult": "Renders pixel-binned Manhattan and QQ plots with genomic inflation lambda_GC near 1.0, highlights 8 genome-wide significant hits led by rs100751, and exports hits CSV and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-gwas-summary.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-gwas-summary.tsv",
+        "sha256": "43ae386e95fc93c65718f0119c4e92062942cfad313e84f04704f4e2c882dafb",
+        "bytes": 83703
+      }
+    ]
+  }
+]

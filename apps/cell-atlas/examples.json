@@ -1,0 +1,38 @@
+[
+  {
+    "id": "synthetic-pbmc-mtx",
+    "label": "Synthetic PBMC-like 10x MatrixMarket (120 cells × 24 genes)",
+    "description": "Synthetic 10x Genomics MatrixMarket bundle with 3 clusters (T_cells, B_cells, Monocytes) and canonical lineage markers (CD3D, MS4A1, LYZ); synthetic fixture, not real donor data.",
+    "expectedResult": "Renders 3 clusters in UMAP space, identifies lineage markers in the dotplot, and exports cluster CSV, marker CSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "matrix.mtx.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/matrix.mtx.gz",
+        "sha256": "d1c96e5248685ba6ca88f6d4224c378e6e552e67026c75c925eed4f0094b8c0d",
+        "bytes": 5504
+      },
+      {
+        "role": "dataset",
+        "name": "barcodes.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/barcodes.tsv",
+        "sha256": "96261ba22add7904ea0bdd8289dd7a76ca9fb92ff3a53853eaaeaf228a6ff17e",
+        "bytes": 1440
+      },
+      {
+        "role": "dataset",
+        "name": "features.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/features.tsv",
+        "sha256": "5aa83b69dba5ce5c12a8849a11d58188112b7e36fe530ac7abc794b8da23cad8",
+        "bytes": 908
+      },
+      {
+        "role": "dataset",
+        "name": "embeddings.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+        "sha256": "72f79506670f92da4b215e66c387da5a6d0a040e1d1e095d0b3daf064d813d3d",
+        "bytes": 4280
+      }
+    ]
+  }
+]

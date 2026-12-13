@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "plasmid-map",
+  "title": "Plasmid Map",
+  "description": "Visualize circular and linear annotated plasmid maps from GenBank or FASTA files, detect open reading frames (NCBI genetic codes 1 and 11), and locate Type II restriction enzyme cut sites.",
+  "defaultOperation": "map",
+  "operations": {
+    "map": {
+      "title": "Map plasmid features, ORFs, and restriction sites",
+      "description": "Parse one GenBank or FASTA construct locally and export annotated GenBank, restriction/ORF TSV, map PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:genbank",
+          "formats": ["gb", "gbk", "genbank", "fa", "fasta", "fna"],
+          "description": "One GenBank or FASTA plasmid sequence (up to 5 MiB).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "minOrfAa": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000,
+          "default": 100,
+          "description": "Minimum ORF length in amino acids."
+        },
+        "geneticCode": {
+          "type": "integer",
+          "enum": [1, 11],
+          "default": 11,
+          "description": "NCBI genetic code (1 = Standard, 11 = Bacterial/Archaeal/Plant Plastid)."
+        },
+        "uniqueCuttersOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show only single-cutting restriction enzymes."
+        }
+      },
+      "artifacts": {
+        "genbank": {
+          "type": "file:genbank",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "features": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

@@ -30,22 +30,24 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
-| `ortho-progress` | Orthodontic Progress | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `photo-followup` | Photo Follow-up | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `tooth-segmentation` | Tooth Segmentation | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `rodent-atlas` | Rodent Atlas | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `msk-measures` | MSK Measures | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `pet-suvr` | PET SUVR | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `t2-mapping` | T2 Mapping | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `asl-perfusion` | ASL Perfusion | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `colocalisation` | Colocalisation | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `cell-tracker` | Cell Tracker | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `radiomics` | Radiomics | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `connectome-studio` | Connectome Studio | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `cohort-explorer` | Cohort Explorer | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `transform-studio` | Transform Studio | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `roi-statistics` | ROI Statistics | Run the synthetic example and verify the measurements CSV in the desktop suite. |
-| `mask-compare` | Mask Compare | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `dental-segmentator` | 3D dental CT/CBCT 5-class nnU-Net v2 segmentation (NIfTI mask, binary STL, volumetric report) | Core nnU-Net v2 preprocessing, sliding-window ONNX Runtime Web inference, and STL/NIfTI export live in `apps/dental-segmentator/src/`. The offline desktop bundle includes the pinned `dental-segmentator-v100.onnx` checkpoint and clinical example, and `apps/dental-segmentator/test/offline.mjs` verifies full offline inference and downloads; upstream Python/Slicer CLI is provided by `gaudot/SlicerDentalSegmentator`. |
+| `ceph-ai` | Automatic 29-landmark HRNet-W32 lateral cephalometry (Steiner, Downs, Tweed, Wits, McNamara, Ricketts) | Core Pillow-equivalent preprocessing, ONNX Runtime Web HRNet-W32 inference, and cephalometric reporting live in `apps/ceph-ai/src/`. The offline desktop bundle includes the pinned `landmarks-cepha29-fp16w.onnx` checkpoint and Aariz clinical example, and `apps/ceph-ai/test/offline.mjs` verifies full offline inference and downloads; no separate native CLI is packaged. |
+| `ortho-progress` | Orthodontic Progress | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `photo-followup` | Photo Follow-up | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `tooth-segmentation` | Tooth Segmentation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `rodent-atlas` | Rodent Atlas | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `msk-measures` | MSK Measures | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cell-tracker` | Cell Tracker | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `radiomics` | Radiomics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `connectome-studio` | Connectome Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cohort-explorer` | Cohort Explorer | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `transform-studio` | Transform Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `roi-statistics` | ROI Statistics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `mask-compare` | Mask Compare | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |
@@ -162,6 +164,23 @@ Paths in this table are relative to the repository root. Existing implementation
 | `dicomview` | No default batch equivalent | Interactive DICOM browsing. Its batch steps already ship as command lines: dcm2niix for conversion and dicompare for protocol summaries and checks. |
 | `pipeline-builder` | No default batch equivalent | Writes NeuroFlow workflows rather than processing images. `neuroflow-mcp` validates and runs exported workflows from the command line. |
 | `dcm2niix` | No default batch equivalent | Interactive BIDS curation: scan types, fieldmap targets and metadata are user decisions. Upstream dcm2niix already ships the converter command line. |
+| `fastq-qc` | No default batch equivalent | Interactive browser-local FASTQ quality, GC, and adapter QC workspace; shared streaming primitives live in `@neurodesk/genomics-core` (upstream batch QC uses FastQC/fastp). |
+| `vcf-inspect` | No default batch equivalent | Interactive browser-local VCF filtering and Ts/Tv inspection workspace; shared parsers live in `@neurodesk/genomics-core` (upstream batch CLI uses bcftools). |
+| `sanger-trace` | No default batch equivalent | Interactive four-channel AB1 Sanger chromatogram viewer, trimming, and reference alignment workspace; shared ABIF primitives live in `@neurodesk/genomics-core`. |
+| `plasmid-map` | No default batch equivalent | Interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank primitives live in `@neurodesk/genomics-core`. |
+| `volcano` | No default batch equivalent | Interactive Volcano and MA differential expression explorer; shared tabular plotting primitives live in `@neurodesk/genomics-core`. |
+| `gwas-view` | No default batch equivalent | Interactive pixel-binned Manhattan and QQ association explorer; shared GWAS plotting primitives live in `@neurodesk/genomics-core`. |
+| `genome-tracks` | No default batch equivalent | Interactive multi-track BED, bedGraph, GFF3, and FASTA genome browser; shared track parsers live in `@neurodesk/genomics-core`. |
+| `expression-map` | No default batch equivalent | Interactive clustered expression heatmap and sample PCA workspace; shared clustering and PCA primitives live in `@neurodesk/genomics-core`. |
+| `tree-view` | No default batch equivalent | Interactive Newick phylogenetic tree viewer with midpoint/outgroup rerooting and metadata coloring; shared tree primitives live in `@neurodesk/genomics-core`. |
+| `interval-tools` | No default batch equivalent | Interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace with visual chromosome coverage summaries; shared sweep-line algebra lives in `@neurodesk/genomics-core`. |
+| `primer-check` | No default batch equivalent | Interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamics live in `@neurodesk/genomics-core`. |
+| `seq-align` | No default batch equivalent | Interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity viewer; shared MSA primitives live in `@neurodesk/genomics-core`. |
+| `coverage-qc` | No default batch equivalent | Interactive BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC workspace; shared binary BAM/BAI primitives live in `@neurodesk/genomics-core` (upstream batch CLI uses samtools/mosdepth). |
+| `cell-atlas` | No default batch equivalent | Interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in `@neurodesk/genomics-core`. |
+| `variant-effects` | No default batch equivalent | Interactive VEP (`CSQ`) and SnpEff (`ANN`) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in `@neurodesk/genomics-core`. |
+| `block-map` | No default batch equivalent | Interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in `@neurodesk/genomics-core`. |
+| `spatial-map` | No default batch equivalent | Interactive 2D spatial transcriptomics tissue expression map and Moran's I autocorrelation explorer; shared spatial primitives live in `@neurodesk/genomics-core`. |
 
 ## Greedy release gates
 

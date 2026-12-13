@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 2,
+  "app": "volcano",
+  "title": "Volcano & MA",
+  "description": "Explore precomputed differential expression CSV/TSV result tables with interactive Volcano and MA plots, adjustable fold-change and adjusted p-value cutoffs, and hit table export.",
+  "defaultOperation": "plot",
+  "operations": {
+    "plot": {
+      "title": "Plot differential expression results",
+      "description": "Classify up- and down-regulated features from a precomputed DE table and export significant hits CSV, plot PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "One precomputed differential expression CSV or TSV table.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "fcThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 1,
+          "description": "Absolute log2 fold-change threshold."
+        },
+        "pThreshold": {
+          "type": "number",
+          "minimum": 1e-12,
+          "maximum": 1,
+          "default": 0.05,
+          "description": "Maximum adjusted p-value / FDR threshold."
+        }
+      },
+      "artifacts": {
+        "hits": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}
