@@ -307,6 +307,7 @@ async function checkCase(page, { input, reference, mode, limit, pinned }) {
 test('records the WebGPU adapter and planned buffer limits', async ({ page }) => {
   await page.goto('./');
   await adapterEvidence(page);
+  console.log(`SYNTHSEG_ADAPTER_PROBE ${JSON.stringify({ adapter: evidence.adapter, bufferProbe: evidence.bufferProbe })}`);
   expect(evidence.bufferProbe[1].fitsValidatedLimit).toBe(false);
 });
 
