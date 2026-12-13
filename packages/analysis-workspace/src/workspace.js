@@ -266,13 +266,6 @@ export function createAnalysis({
     sync();
     progress.begin("Analysing…");
     try {
-      if (request.inputs) {
-        for (const [role, spec] of Object.entries(operation.inputs)) {
-          if (spec.type === "neuro:volume" && inputs[role]?.length) {
-            inputs[role] = await readScan(inputs[role], signal);
-          }
-        }
-      }
       const parameters = Object.fromEntries(
         Object.entries(operation.parameters).map(([key, spec]) => [
           key,
@@ -319,7 +312,11 @@ export function createAnalysis({
     cancelImports();
     exampleControl.cancel();
   });
-  registerAppAutomation({ app: app.id, operations: { analyze: run } });
+  registerAppAutomation({
+    app: app.id,
+    convertDicom: readImageFiles,
+    operations: { analyze: run },
+  });
   sync();
   if (receive) {
     const initial = generation;

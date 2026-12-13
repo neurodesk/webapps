@@ -119,6 +119,8 @@ export function analysisBrowserTests(test, id, example) {
   test("cancel, retry and download verified example measurements", async ({ page }) => {
     test.setTimeout(360000);
     await page.goto("./");
+    const contract = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("describe"));
+    expect(contract).toMatchObject({ app: id, defaultOperation: "analyze" });
     const picker = page.locator("select[data-neurodesk-example]");
     const state = page.locator("[data-neurodesk-examples]");
     const glob = new URL(".", example.files[0].url).href + "*";
