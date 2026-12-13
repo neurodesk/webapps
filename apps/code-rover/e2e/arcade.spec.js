@@ -113,3 +113,34 @@ test('timed paper freezes when the clock expires and phone layouts fit', async (
     await shot(page, 'phone-' + tab);
   }
 });
+
+test('an unfinished paper resumes after reload with its deadline, supports cancellation and clears on hand-in', async ({ page }) => {
+  await page.goto('./?arcade=exam');
+  await page.locator('#paperSelect').selectOption('1');
+  await click(page, 'startExam');
+  await page.locator('#response5').fill('8 7');
+  const deadline = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('engg1001:paper:v1'))?.deadline);
+  const due = await deadline();
+  expect(due).toBeGreaterThan(0);
+  page.on('dialog', d => d.accept());
+  await page.reload();
+  await expect(page.locator('#paperRecovery')).toContainText('Recovered');
+  await expect(page.locator('#response5')).toHaveValue('8 7');
+  expect(await deadline()).toBe(due);
+  await click(page, 'handIn');
+  await click(page, 'keepWriting');
+  await expect(page.locator('#response6')).toBeEditable();
+  await expect(page.locator('#examItems')).not.toContainText('Worked answer');
+  await click(page, 'handIn');
+  await click(page, 'submitNow');
+  await expect(page.locator('#examItems')).toContainText('Worked answer');
+  expect(await deadline()).toBeUndefined();
+  await click(page, 'anotherPaper');
+  await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#remember').uncheck();
+  await click(page, 'startExam');
+  await page.locator('#response5').fill('8 7');
+  expect(await deadline()).toBeUndefined();
+  await click(page, 'examEnd');
+  await click(page, 'submitNow');
+});

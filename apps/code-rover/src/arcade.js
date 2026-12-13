@@ -83,6 +83,7 @@ export function arcade({ player, view, select, current, notebook, awards, toolba
       piece.setAttribute('aria-label', 'Line ' + (i + 1) + (spaces ? ', ' + spaces + ' spaces, ' : ', ') + code.textContent);
       piece.setAttribute('aria-pressed', 'false');
       piece.onclick = () => {
+        piece.focus({ preventScroll: true });
         if (selected != null && selected !== i) return move(selected, i, true);
         selected = selected === i ? null : i;
         piece.setAttribute('aria-pressed', String(selected === i));
@@ -180,6 +181,7 @@ export function arcade({ player, view, select, current, notebook, awards, toolba
       $('garageMessage').textContent = $('puzzleResult').textContent = '';
     },
     onView(id) {
+      $('answerButton').disabled = Boolean(current()?.custom && !(id === 'arcade' && mode === 'scramble'));
       if (id !== 'arcade') return stop();
       $('arcadeNote').textContent = '';
       names.forEach((name, i) => {
@@ -190,6 +192,9 @@ export function arcade({ player, view, select, current, notebook, awards, toolba
       if (mode === 'scramble' && !order) choose(current().week || 1);
     },
     init(params) {
+      // Open the view before the simulator locks navigation. Restore never
+      // executes an answer, including when its original deadline has elapsed.
+      if (exam.restore(() => open('exam'))) return;
       const start = params.get('arcade');
       if (names.includes(start)) open(start, current().week);
     },

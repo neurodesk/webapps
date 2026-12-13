@@ -139,7 +139,8 @@ function poll(s, send, changed) {
     root.replaceChildren();
     if (s.comparison) {
       const { n, before, after } = s.comparison;
-      root.append(node('strong', n ? 'Correct answers · ' + n + (n === 1 ? ' student voted twice' : ' students voted twice') : 'No one voted both times.'));
+      root.append(node('strong', n ? 'Correct answers · ' + n + ' students voted twice'
+        : 'The public comparison needs at least three students who voted twice.'));
       if (n) for (const [label, value] of [['Before', before], ['After', after]]) {
         const row = node('div', '', 'nd-metric-row');
         const bar = document.createElement('progress');
@@ -586,6 +587,7 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   $('goLive').onclick = $('showRoom').onclick = () => view('live');
 
   return {
+    clearDraft() { if (custom) delete custom.draft; },
     init() {
       show('classForms', hosted);
       show('externalLive', !hosted);

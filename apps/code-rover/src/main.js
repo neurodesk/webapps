@@ -115,7 +115,6 @@ function awards() {
     ? record.solved ? '✓ Bug repaired' : '★ +30 XP' : record.solved ? '✓ Mission complete' : '★ +50 XP';
   $('swapHunt').hidden = !current.week;
   $('openScramble').hidden = !current.week;
-  $('answerButton').disabled = Boolean(current.custom);
   $('predictionPanel').hidden = Boolean(current.custom);
   $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
   $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
@@ -225,7 +224,7 @@ function clearResult() {
 function openMission(mission) {
   attempt?.abort();
   current = mission;
-  record = mission.week ? player.data[mission.id] ??= {} : {};
+  record = mission.week ? player.data[mission.id] ??= {} : mission.custom ? mission.draft ??= {} : {};
   hints = 0;
   const caption = (mission.week ? 'Week ' + mission.week : mission.custom ? 'Live' : 'Bonus lab') + ' · ' + mission.site;
   $('location').textContent = caption;
@@ -449,6 +448,7 @@ $('erase').onclick = () => {
   player.clear();
   games.reset();
   author.clear();
+  live.clearDraft();
   $('confirm').hidden = true;
   $('fileInfo').hidden = true;
   $('fileInfo').textContent = '';

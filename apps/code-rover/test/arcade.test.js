@@ -88,7 +88,9 @@ test('paired polls keep answers and correctness private, compare matched voters 
   assert.ok(send(c, 'vote', { choice: 0 }));
   concealed();
   assert.ok(send(null, 'reveal'));
-  assert.deepEqual(report().stage.comparison, { n: 1, before: 0, after: 1 });
+  assert.deepEqual(report().stage.comparison, { limited: true });
+  assert.deepEqual(report().student(b).comparison, { limited: true });
+  assert.deepEqual(report().host.history[0].comparison, { n: 1, before: 0, after: 1 });
   assert.equal(report().student(b).me.score, 0);
   assert.equal(report().student(a).me.score, 10);
   assert.equal(report().student(c).me.score, 10);

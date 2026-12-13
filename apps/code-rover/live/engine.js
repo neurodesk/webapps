@@ -254,13 +254,15 @@ export function summary(room, seats, online, now) {
     voted: rows.filter(r => r.voted).length, solved: rows.filter(r => r.passed).length,
     finishes: rows.filter(r => r.won).length,
   };
+  const comparison = history.at(-1)?.comparison;
   const shared = {
     ...totals, now, expires: room.expires, phase: room.phase, week, round, deadline: room.deadline, minutes: room.minutes,
     hunt, teams: standings(teams),
     pair: Boolean(pair), boss: Boolean(boss), hp, custom: Boolean(lesson),
     ...(lesson ? { title: lesson.title } : {}),
     ...(lesson && revealed ? { assignment: brief(lesson) } : {}),
-    ...(pair && revealed ? { comparison: history.at(-1).comparison } : {}),
+    // The dashboard keeps the exact, matched cohort in its private history.
+    ...(comparison ? { comparison: comparison.n >= 3 ? comparison : { limited: true } } : {}),
     question: poll?.[0], choices: poll?.[1],
     ...(revealed ? { counts, answer: poll[2], reason: poll[3] } : {}),
     leaders: teams.length ? [] : rows.filter(r => r.score > 0).slice(0, 10).map(({ name, rank, score }) => ({ name, rank, score })),

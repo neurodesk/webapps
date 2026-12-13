@@ -47,6 +47,8 @@ async function solve(p) {
 }
 const host = await visit('?builder=1');
 try {
+  await expect(host.locator('#task-solution')).toBeHidden();
+  await click(host, 'showEditor');
   await host.locator('#task-title').fill('Solar sprint');
   await host.locator('#task-solution').fill('x + 3');
   await click(host, 'checkLesson');
@@ -72,6 +74,7 @@ try {
   await expect(host.locator('#answerButton')).toBeDisabled();
   await host.locator('[data-view="tutor"]').click();
   await click(host, 'buildLabel');
+  await expect(host.locator('#task-correct')).toBeHidden();
   await click(host, 'useLesson');
   await click(host, 'createRoom');
   await see(host, 'classCode', 'Room ');
@@ -88,9 +91,13 @@ try {
   await see(a, 'classTitle', 'Solar sprint');
   await vote(a, 2);
   await vote(b, 0);
-  await see(host, 'classGoal', '2 of 3');
+  await vote(c, 1);
+  await see(host, 'classGoal', '3 of 3');
   await click(host, 'roundControl');
   await see(c, 'roundLabel', 'Pair discussion');
+  await b.reload();
+  await see(b, 'roundLabel', 'Pair discussion');
+  await expect(b.locator('#voteList button').first()).toHaveAttribute('aria-pressed', 'true');
   await expect(b.locator('#voteList button').first()).toBeDisabled();
   await expect(host.locator('#voteList progress:visible')).toHaveCount(0);
   await capture(c, 'discuss');
@@ -105,8 +112,8 @@ try {
     if (f.teams) assert.ok(f.teams.every(t => t.score === 0));
   }
   await click(host, 'roundControl');
-  await see(c, 'comparison', '1 / 2');
-  await see(c, 'comparison', '2 / 2');
+  await see(c, 'comparison', '1 / 3');
+  await see(c, 'comparison', '2 / 3');
   await see(host, 'bossHealth', '2 / 2 HP');
   await see(b, 'myRank', '10 pts');
   await capture(host, 'reveal');
@@ -115,6 +122,12 @@ try {
   console.log('Lecturer JSON, numerical checks, private first vote, discussion, revote and matched results passed');
   await solve(a);
   await see(host, 'bossHealth', '1 / 2 HP');
+  await a.locator('[data-view="arcade"]').click();
+  await expect(a.locator('#answerButton')).toBeEnabled();
+  await click(a, 'puzzleMission');
+  await a.locator('[data-view="live"]').click();
+  await click(a, 'playRound');
+  await expect(a.locator('#editor')).toContainText('private draft');
   await click(a, 'quickRun');
   await see(a, 'bossStrip', 'Your hit landed');
   await a.locator('#finishNumber').fill('34');
@@ -133,7 +146,7 @@ try {
   const csvDownload = host.waitForEvent('download');
   await click(host, 'saveClass');
   const text = readFileSync(await (await csvDownload).path(), 'utf8');
-  assert.ok(text.includes('Lecturer mission,2,1,2,2'));
+  assert.ok(text.includes('Lecturer mission,3,1,2,2'));
   assert.doesNotMatch(text, /Solar sprint|private draft/);
   await a.locator('[data-view="arcade"]').click();
   await click(a, 'playGarage');

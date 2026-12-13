@@ -6,6 +6,17 @@ export function builder({ view, select, busy, notebook }) {
   let prepared, trial, version = 0;
   const controls = {};
   const message = $('builderResult');
+  function reveal(open) {
+    $('buildForm').hidden = !open;
+    $('showEditor').setAttribute('aria-expanded', String(open));
+    $('showEditor').textContent = open ? 'Hide editor and answers' : 'Show private editor and answers';
+    if (!open) {
+      trial?.abort();
+      message.textContent = prepared ? 'Mission prepared. Ready to preview or use in Live.' : '';
+    }
+  }
+  $('showEditor').onclick = () => reveal($('buildForm').hidden);
+  $('builder').ontoggle = () => { if (!$('builder').open) reveal(false); };
   function field(group, name, label, limit, number = false) {
     const row = document.createElement('div');
     row.className = 'nd-field';
@@ -102,7 +113,8 @@ export function builder({ view, select, busy, notebook }) {
       populate(validateLesson(data.lesson), formula(data.solution));
       message.textContent = 'Loaded. Check the sample, then test it before opening the vote.';
     } catch (error) {
-      if (version === snapshot) message.textContent = 'Could not load this file. ' + error.message;
+      if (version === snapshot) message.textContent = 'Could not load this file. ' +
+        (error instanceof SyntaxError ? 'Choose a valid mission JSON file.' : error.message);
     }
   };
   $('saveLesson').onclick = () => {
@@ -169,7 +181,7 @@ export function builder({ view, select, busy, notebook }) {
     lesson: () => prepared,
     open,
     close() {
-      trial?.abort();
+      reveal(false);
       $('builder').open = false;
     },
     clear() {

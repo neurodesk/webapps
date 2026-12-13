@@ -224,13 +224,21 @@
                     </select>
                   </div>
                 </div>
-                <p class="rover-meta">Practice only. Your answers stay in this tab and disappear on reload. Handing in or starting again never runs your code.</p>
+                <p class="rover-meta">Practice only. With saving on, this tab can recover an unfinished paper and its original deadline after reload. Handing in removes the recovery copy and never runs your code.</p>
                 <button id="startExam" class="nd-btn nd-btn-secondary">Start practice paper</button>
               </section>
               <div id="examActions" class="rover-choices" hidden>
                 <button id="handIn" class="nd-btn nd-btn-secondary">Hand in and review</button>
                 <button id="anotherPaper" class="nd-btn nd-btn-secondary" hidden>Clear answers and choose a paper</button>
               </div>
+              <div id="confirmExam" class="rover-badge" hidden>
+                <strong>Some answers are blank. Handing in freezes all responses.</strong>
+                <div class="rover-choices">
+                  <button class="nd-btn nd-btn-secondary" id="keepWriting">Keep writing</button>
+                  <button class="nd-btn nd-btn-secondary" id="submitNow">Hand in anyway</button>
+                </div>
+              </div>
+              <div id="paperRecovery" class="rover-meta" role="status" hidden></div>
               <div id="examSummary" class="rover-goal" role="status"></div>
               <div id="examItems" class="rover-stack"></div>
               <button id="examEnd" class="nd-btn nd-btn-secondary" hidden>Hand in and review</button>
@@ -303,7 +311,7 @@
                 </section>
               </div>
               <a id="externalLive" href="https://engg1001.sciget.org/?live=1" hidden>Open the online classroom at engg1001.sciget.org</a>
-              <p>Earn 10 points for a correct vote and 50 for passing the code checks and solving your own finish question. No speed bonus.</p>
+              <p>Earn 10 points for a correct final vote and 50 for passing the code checks and solving the finish question. No speed bonus.</p>
               <div class="rover-meta">Joining shares a rover name, vote, check results, finish answers and help requests with this room service. Your lecturer sees progress by rover. The class sees totals and leading scores. Optional pace feedback is shown to the lecturer in groups of three or more. Code stays on your device. Rooms expire in three hours.</div>
             </div>
             <div id="arena" class="rover-stack" hidden>
@@ -385,7 +393,7 @@
                           </select></div>
                           <label class="nd-check"><input type="checkbox" id="pairMode" /> Think–Pair–Share · vote twice</label>
                           <label class="nd-check"><input type="checkbox" id="bossMode" /> Class boss battle</label>
-                          <button id="editRound" class="nd-btn nd-btn-secondary" type="button">Mission builder</button>
+                          <button id="editRound" class="nd-btn nd-btn-secondary" type="button">Mission builder · Private screen</button>
                           <span id="customReady" class="rover-meta" role="status" hidden></span>
                         </div>
                         <span id="modeHint" class="rover-meta" hidden></span>
@@ -482,12 +490,13 @@
                   <div class="rover-header">
                     <strong class="rover-title">Build a classroom mission</strong>
                     <label class="nd-file">
-                      <input id="importLesson" type="file" accept=".json,application/json" aria-label="Load a lecturer mission" />
+                      <input id="importLesson" type="file" data-neurodesk-input="metadata" accept=".json,application/json" aria-label="Load a lecturer mission" />
                       <span>Load mission JSON</span>
                     </label>
                   </div>
-                  <p class="rover-meta">Start with the sample or load a saved mission. Keep the answer key private. The prepared mission stays in this tab. Download the file to reuse it later.</p>
-                  <form id="buildForm" class="rover-stack">
+                  <p class="rover-meta">The sample is a public demo. Change the question, values and answers before class. The prepared mission stays in this tab. Keep your downloaded file private.</p>
+                  <button id="showEditor" type="button" aria-controls="buildForm" aria-expanded="false" class="nd-btn nd-btn-secondary">Show private editor and answers</button>
+                  <form id="buildForm" class="rover-stack" hidden>
                     <div class="rover-grid">
                       <section class="rover-cell rover-block" id="buildPoll">
                         <strong>1 · Class vote</strong>
@@ -510,11 +519,13 @@
                       <button class="nd-btn nd-btn-secondary" id="checkLesson" type="submit">Test and prepare in JupyterLite</button>
                       <button class="nd-btn nd-btn-secondary" id="stopLesson" type="button" hidden>Stop check</button>
                       <button class="nd-btn nd-btn-secondary" id="saveLesson" type="button">Download mission JSON</button>
-                      <button class="nd-btn nd-btn-secondary" id="previewLesson" type="button" disabled>Try as a student</button>
-                      <button class="nd-btn nd-btn-secondary" id="useLesson" type="button" disabled>Use in Live →</button>
                     </div>
                   </form>
                   <div id="builderResult" role="status" class="rover-code"></div>
+                  <div class="rover-choices">
+                    <button class="nd-btn nd-btn-secondary" id="previewLesson" type="button" disabled>Try as a student</button>
+                    <button class="nd-btn nd-btn-secondary" id="useLesson" type="button" disabled>Use in Live →</button>
+                  </div>
                 </div>
               </div>
             </details>
@@ -556,7 +567,7 @@
     <template id="privacyContent">
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
       <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see totals with at least three responses. A change in totals can reveal a choice in a small group. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
-      <p>Student code, replays and practice exam answers stay in the browser. Exam answers clear on reload. Starting a lecturer mission shares the prompt, starter formula, checks, vote and finish keys with the service. The private solution stays in the lecturer tab and any downloaded mission file. Keep that file private.</p>
+      <p>Student code, replays and practice exam answers stay in the browser. With saving enabled, an unfinished exam and its deadline use this tab’s session storage until hand-in. Starting a lecturer mission shares the prompt, starter formula, checks, vote and finish keys with the service. The private solution stays in the lecturer tab and any downloaded mission file. Keep that file private.</p>
       <p>The optional example downloads a synthetic table. Imported coordinates stay in memory and are included in a bonus notebook if you download one. Only run code you trust. Avoid personal data.</p>
     </template>
     <script type="module" src="/src/main.js"></script>
