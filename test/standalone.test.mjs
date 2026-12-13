@@ -341,8 +341,9 @@ test('local copies of the external release match their pins and layout', { skip:
     const bytes = await readFile(path);
     assert.equal(bytes.length, target.bytes, target.asset);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), target.sha256, target.asset);
-    // bsdtar lists zip and tar.gz alike.
-    const entries = execFileSync('tar', ['-tf', path], { encoding: 'utf8' }).split(/\r?\n/);
+    // GNU tar on Linux cannot list the Windows ZIP. Windows and macOS ship bsdtar.
+    const zip = target.archive === 'zip' && process.platform === 'linux';
+    const entries = execFileSync(zip ? 'unzip' : 'tar', [zip ? '-Z1' : '-tf', path], { encoding: 'utf8' }).split(/\r?\n/);
     assert.ok(entries.includes(`${target.asset.replace(/\.(?:zip|tar\.gz)$/, '')}/${target.executable}`), target.asset);
   }
 });

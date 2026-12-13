@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
-import { T1, downloaded } from "./fixtures.mjs";
+import { FLAIR, T1, downloaded } from "./fixtures.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -13,6 +13,57 @@ const examples = JSON.parse(await readFile(new URL("../examples.json", import.me
 const reportMemory = (page, gigabytes) => page.addInitScript((value) => {
   Object.defineProperty(Navigator.prototype, "deviceMemory", { configurable: true, get: () => value });
 }, gigabytes);
+
+async function dropImage(page, image) {
+  await page.evaluate(({ name, bytes }) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], name, { type: "application/gzip" }));
+    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  }, { name: image.name, bytes: Array.from(image.buffer) });
+}
+
+test("Undo clears the first dropped image and releases the T1 slot", async ({ page }) => {
+  await page.goto("./");
+  await dropImage(page, T1);
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator("#emptyState")).toBeVisible();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#fileInfo")).toBeHidden();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
+  await dropImage(page, T1);
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+});
+
+test("Undo removes a dropped FLAIR without removing T1", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(T1);
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+  await dropImage(page, FLAIR);
+  await expect(page.locator("#flairInfo")).toContainText(FLAIR.name);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator("#flairInfo")).toBeHidden();
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+  await expect(page.locator("#modeHint")).toContainText("BISON: 8 tissue classes");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});
+
+test("Undo of a T1 replacement restores its original FLAIR and segmentation mode", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(T1);
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+  await page.locator("#flairInput").setInputFiles(FLAIR);
+  await expect(page.locator("#flairInfo")).toContainText(FLAIR.name);
+  await dropImage(page, { ...T1, name: "replacement.nii.gz" });
+  await expect(page.locator("#fileInfo")).toContainText("replacement.nii.gz");
+  await expect(page.locator("#flairInfo")).toBeHidden();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator("#fileInfo")).toContainText(T1.name);
+  await expect(page.locator("#flairInfo")).toContainText(FLAIR.name);
+  await expect(page.locator("#modeHint")).toContainText("BISON-WMH: 9 classes");
+  await expect(page.locator("#runButton")).toBeEnabled();
+});
 
 test("T1 and FLAIR inputs convert extensionless DICOM series", async ({ page }) => {
   await page.goto("./");

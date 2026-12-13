@@ -2,7 +2,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
-  bindFileDrop,
+  bindFileInputDrop,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -59,7 +59,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = 'mpr';
 const toolbar = createViewerToolbar({
   views: [
-    { id: 'mpr', label: 'MPR Overlay' },
+    { active: true, id: 'mpr', label: 'MPR Overlay' },
     { id: 'mesh', label: 'IOS 3D' },
     { id: 'report', label: 'Report' },
   ],
@@ -69,10 +69,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener('nd-view-change', ({ detail }) => {
+  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $('viewer').prepend(toolbar);
 
@@ -317,6 +318,17 @@ async function tryPopulateVerifiedPhantomFiducials() {
   }
 }
 
+function clearRunOutput() {
+  lastRun = null;
+  results.render({});
+  $('reportView').replaceChildren();
+  if (viewMode === 'report') {
+    viewMode = 'mpr';
+    toolbar.setActive(viewMode);
+    updateViewMode();
+  }
+}
+
 async function loadCbctFiles(files, { signal = null } = {}) {
   const list = Array.from(files || []);
   if (!list.length) return;
@@ -347,8 +359,7 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   cbctState = { vol, meta: { name, sha256, size: bytes.byteLength } };
   $('emptyState').hidden = true;
   cbctFiducials = {};
-  lastRun = null;
-  results.render({});
+  clearRunOutput();
   updateSliceSliderBounds();
   $('sliceIndex').value = String(Math.floor(vol.dims[2] / 2));
   await tryPopulateVerifiedPhantomFiducials();
@@ -367,8 +378,7 @@ async function loadIosFile(file) {
   activeWorkerCancel?.();
   iosState = { mesh, meta: { name: file.name, sha256, size: bytes.byteLength } };
   iosFiducials = {};
-  lastRun = null;
-  results.render({});
+  clearRunOutput();
   await tryPopulateVerifiedPhantomFiducials();
   populateFiducialSelect();
   refreshMeshViewer();
@@ -585,8 +595,8 @@ $('runBtn').addEventListener('click', () => {
   runFusion().catch(() => {});
 });
 
-bindFileDrop($('cbctField'), (files) => loadCbctFiles(files).catch((err) => status(err.message, true)));
-bindFileDrop($('iosField'), (files) => loadIosFile(files?.[0]).catch((err) => status(err.message, true)));
+bindFileInputDrop($('cbctInput'), (err) => status(err.message, true));
+bindFileInputDrop($('iosInput'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,

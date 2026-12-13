@@ -103,6 +103,7 @@ const legend = new LabelLegend({ element: $("classLegend") });
 
 // The loaded images: { file, summary } each; the FLAIR is optional.
 const inputs = { t1: null, flair: null };
+const pickers = { t1: $("imageInput"), flair: flairField.input };
 // The Output rows: the inputs, then the run's files once it ends.
 let outputs = {};
 // The last run's mode, class volumes and files.
@@ -176,6 +177,11 @@ function renderInputs() {
   $("emptyState").hidden = Boolean(inputs.t1 || inputs.flair);
 }
 
+function reportInput(role, restoreWithUndo = false) {
+  const files = inputs[role] ? [inputs[role].file] : [];
+  pickers[role].dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, restoreWithUndo } }));
+}
+
 function renderOutputs() {
   results.render(outputs);
   const done = Boolean(result);
@@ -241,7 +247,13 @@ function show() {
   viewQueue = viewQueue.then(async () => {
     if (revision !== viewRevision) return;
     const base = outputs[view.base]?.file;
-    if (!base) return;
+    if (!base) {
+      shownBase = null;
+      if (viewer) await viewer.loadVolumes([]);
+      $("location").textContent = "";
+      $("viewerNotice").hidden = true;
+      return;
+    }
     const nv = await ensureViewer();
     const layers = [{ url: base, name: base.name }];
     const overlay = view.overlay && overlayLayer(view.overlay);
@@ -296,22 +308,24 @@ async function load(request, signal) {
     signal?.throwIfAborted();
     const next = { ...inputs };
     if (request.t1) {
-      if (inputs.t1 && !request.flair) next.flair = null;
+      if (request.t1.length && inputs.t1 && !request.flair) next.flair = null;
       next.t1 = request.t1.length ? await readImage(request.t1, "t1", current.controller.signal) : null;
     }
     current.controller.signal.throwIfAborted();
     if (request.flair) next.flair = request.flair.length ? await readImage(request.flair, "flair", current.controller.signal) : null;
     current.controller.signal.throwIfAborted();
     Object.assign(inputs, next);
-    for (const [role, input] of [["t1", $("imageInput")], ["flair", flairField.input]]) {
-      input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: inputs[role] ? [inputs[role].file] : [] } }));
-    }
+    reportInput("t1");
+    reportInput("flair");
     renderInputs();
     clearResults();
     const loaded = [inputs.t1, inputs.flair].filter(Boolean).map(({ summary }) => summary);
-    end(current, inputs.t1 ? `${loaded.join(" · ")} · ready` : `${loaded.join(" · ")} · load a T1 image`);
+    const message = inputs.t1 ? "ready" : "load a T1 image";
+    end(current, loaded.length ? `${loaded.join(" · ")} · ${message}` : "Drag and drop files");
     await show();
   } catch (error) {
+    reportInput("t1");
+    reportInput("flair");
     const cancelled = error.name === "AbortError";
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
     if (signal) throw error;
@@ -334,7 +348,26 @@ function importFiles(role, filesPromise) {
     .catch((error) => status(error.message, { error: true }));
 }
 
-$("imageInput").addEventListener("change", (event) => {
+// The shell sends nd-replace immediately before change. Save the paired FLAIR
+// before a new T1 clears it, even if Undo arrives while that T1 is still loading.
+pickers.t1.addEventListener("nd-replace", () => {
+  if (inputs.flair) reportInput("flair", true);
+});
+for (const [role, input] of Object.entries(pickers)) {
+  input.addEventListener("nd-replace", () => {
+    // Normal pickers ignore empty selections. Undo can restore an empty slot,
+    // or replay a FLAIR while its file field is disabled by the previous read.
+    input.addEventListener("change", () => {
+      if (!input.files.length) void importFiles(role, []);
+      else if (role === "flair" && input.disabled) {
+        const files = Array.from(input.files);
+        input.value = "";
+        void importFiles(role, files);
+      }
+    }, { capture: true, once: true });
+  });
+}
+pickers.t1.addEventListener("change", (event) => {
   const files = Array.from(event.target.files);
   event.target.value = "";
   if (files.length) void importFiles("t1", files);

@@ -2,7 +2,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
-  bindFileDrop,
+  bindFileInputDrop,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -50,7 +50,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = 'photo';
 const toolbar = createViewerToolbar({
   views: [
-    { id: 'photo', label: 'Smile Overlay' },
+    { active: true, id: 'photo', label: 'Smile Overlay' },
     { id: 'report', label: 'Report' },
   ],
   contrast: false,
@@ -59,10 +59,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener('nd-view-change', ({ detail }) => {
+  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $('viewer').prepend(toolbar);
 
@@ -230,6 +231,12 @@ async function loadPhotoFile(file) {
   landmarks = {};
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
+  if (viewMode === 'report') {
+    viewMode = 'photo';
+    toolbar.setActive(viewMode);
+    updateViewMode();
+  }
 
   if (isVerifiedSmilePhantom(photoState.meta)) {
     const phantom = generateSmileDesignPhantom();
@@ -320,7 +327,7 @@ $('runBtn').addEventListener('click', () => {
   try { runAnalysis(); } catch { /* reported */ }
 });
 
-bindFileDrop($('photoField'), (files) => loadPhotoFile(files?.[0]).catch((err) => status(err.message, true)));
+bindFileInputDrop($('photoInput'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,

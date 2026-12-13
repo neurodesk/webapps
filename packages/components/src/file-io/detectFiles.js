@@ -72,18 +72,18 @@ export function categorizeNeuroFile(file, metadata) {
 
 export async function filesFromDataTransferItems(items) {
   if (!items) return [];
-  const entries = [];
-  const directFiles = [];
-  for (const item of Array.from(items)) {
+  // Capture every handle before the drop event ends. Keep the transfer order
+  // even when only some items expose filesystem entries.
+  const sources = Array.from(items, item => {
     const entry = item.webkitGetAsEntry?.();
-    if (entry) entries.push(entry);
-    else {
-      const file = item.getAsFile?.();
-      if (file) directFiles.push(file);
-    }
+    return entry ? { entry } : { file: item.getAsFile?.() };
+  });
+  const files = [];
+  for (const { entry, file } of sources) {
+    if (entry) {
+      for (const child of await traverseEntry(entry, '')) files.push(child);
+    } else if (file) files.push(file);
   }
-  const files = [...directFiles];
-  for (const entry of entries) await traverseEntry(entry, '', files);
   return files;
 }
 
@@ -110,31 +110,21 @@ function getName(fileOrName) {
   return typeof fileOrName === 'string' ? fileOrName : fileOrName?.name || '';
 }
 
-function traverseEntry(entry, path, files) {
-  return new Promise(/** @param {(value?: void) => void} resolve */ resolve => {
-    if (entry.isFile) {
-      entry.file(file => {
-        file._webkitRelativePath = path + file.name;
-        files.push(file);
-        resolve();
-      });
-      return;
+async function traverseEntry(entry, path) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    file._webkitRelativePath = path + file.name;
+    return [file];
+  }
+  if (!entry.isDirectory) return [];
+  const reader = entry.createReader();
+  const files = [];
+  for (;;) {
+    const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    if (!entries.length) return files;
+    const batch = await Promise.all(entries.map(child => traverseEntry(child, `${path}${entry.name}/`)));
+    for (const group of batch) {
+      for (const file of group) files.push(file);
     }
-    if (!entry.isDirectory) {
-      resolve();
-      return;
-    }
-    const reader = entry.createReader();
-    const readBatch = () => {
-      reader.readEntries(async entries => {
-        if (!entries.length) {
-          resolve();
-          return;
-        }
-        await Promise.all(entries.map(child => traverseEntry(child, `${path}${entry.name}/`, files)));
-        readBatch();
-      });
-    };
-    readBatch();
-  });
+  }
 }

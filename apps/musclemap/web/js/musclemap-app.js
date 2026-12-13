@@ -598,10 +598,14 @@ class MuscleMapApp {
   // ==================== File Handling ====================
 
   async onFileLoaded(file) {
-    await this.maskEditor.cancel();
+    // The input set calls onFilesChanged in the same turn. Mark this file
+    // immediately so the list refresh does not start a second preview.
     this.inputFile = file;
+    await this.maskEditor.cancel();
+    if (this.inputFile !== file) return;
     if (this.isViewerAvailable()) {
       const loaded = await this.viewerController.loadBaseVolume(file);
+      if (this.inputFile !== file) return;
       if (loaded) {
         this.fallbackPreview?.clear?.();
       } else {
@@ -612,8 +616,9 @@ class MuscleMapApp {
       await this.renderFallbackPreview(file, { stageName: 'Input image' });
     }
 
+    if (this.inputFile !== file) return;
     const runBtn = document.getElementById('runSegmentation');
-    if (runBtn) runBtn.disabled = false;
+    if (runBtn) runBtn.disabled = this.fileIOController.getSegmentEntries().length === 0;
 
     this.currentResultTab = 'input';
     const overlayControl = document.getElementById('overlayControl');

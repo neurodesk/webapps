@@ -475,3 +475,68 @@ The BISON model files are published at a pinned dataset revision, with the
 permission of the BISON authors (2026-10-24). Both complete model tests are
 untagged and need no data gate, so they run in the PR suite, and the examples
 complete processing and downloads.
+
+## File imports and dental reports, 12 December 2026
+
+The shared importer preserves the order of dropped files, including mixed file
+and folder drops. An unreadable entry now ends the import with an error. Clearing
+the input cancels a pending folder selection. A failed or cancelled example no
+longer loses the previous file selection, and Undo frees an emptied image slot
+for the next drop.
+
+In SimCortex a slow replacement could exhaust the eight-second Undo interval
+before the new filename appeared. The shared control stays available while a
+running import disables its input and restarts the interval when the app
+reports the replacement. A phone workflow restored the original MRI after
+the replacement preview finished.
+
+MuscleMap used to start the same preview twice when the first file arrived.
+It now marks the selected file before waiting for the mask editor to close.
+Browser checks count one preview, clear the input during editor shutdown and
+during preview rendering, and verify segmentation stays disabled after Clear.
+The phone layout test waits for the selected image before measuring the canvas.
+
+In BISON, Undo clears a first scan, removes a newly added FLAIR or restores the
+original T1 and FLAIR after replacing T1. Browser tests check that the restored
+inputs select the original segmentation mode.
+
+CBCT QA, CBCT–IOS Fusion, Periapical CBCT, Root Resorption and Smile Design now
+wait for files dropped onto individual fields. Periapical CBCT and Root
+Resorption also clear a newly filled baseline on Undo. Tests process the
+synthetic examples, download the results and check that replacing an image
+removes the old report.
+
+Those five apps and Arch Analysis, Ceph 3D, IOS Superimpose, Occlusion Map and
+Prep Checker now respond to the shared toolbar's view changes. The browser
+checks switch from the image to the report and back, then reopen the report
+from the result list. They check visibility because hidden reports also
+contained the expected text before the fix.
+
+On phones the CBCT QA graph used to overlap the phantom slice and crop its
+labels. It now sits below the slice when the canvas is narrow. Its title and
+MTF values use separate lines when needed. The browser test measures the
+rendered labels before and after analysis. PNG downloads from 320, 390 and
+1440 pixel viewports were inspected with the synthetic QA phantom.
+
+The production audit covered all 116 apps at 1440 and 390 pixels, using the
+checksum-verified cache for the first example in each app that offers one.
+Mobile layout and navigation passed across the catalogue, including focused
+reruns. All 56 workflow checks and 20 upload checks passed. TractStudio's
+phone screenshot needed a longer capture timeout on this host. The interface
+checks also passed separately with the standard timeouts. The audit covers
+the workspace and selected workflows. Scientific validation requires separate
+reference tests.
+
+## File picker follow-up, 13 December 2026
+
+The input menu clears its format hint when the underlying field becomes
+unavailable and restores it with the file actions. If the browser blocks
+the picker, the file box reappears and the menu describes how to use it.
+This also clears the old hint from the menu's accessible description.
+
+On the 149-app build, Chromium checks simulated a blocked picker in Table
+Profile and CBCT QA at 390 and 1440 pixels. Both showed the fallback and
+exposed the instruction to assistive technology. Table Profile then accepted
+a CSV and finished the analysis. All 16 selected workflows passed, including
+the ten Data Science apps. The interface audit covered eight apps at both widths,
+and the mobile checks covered nine apps and the catalogue.
