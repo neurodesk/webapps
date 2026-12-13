@@ -49,10 +49,10 @@ const lock = (version) => JSON.stringify({
 });
 
 test('shared filters are the root manifests, whole root trees and globs into the shared packages', () => {
-  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
+  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'registry/offline-assets.sources.json', 'registry/offline-assets.lock.json', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
     assert.equal(isSharedFilter(filter), true, filter);
   }
-  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml', 'registry/offline-assets.sources.json']) {
+  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml']) {
     assert.equal(isSharedFilter(filter), false, filter);
   }
 });

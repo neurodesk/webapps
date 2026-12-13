@@ -6,7 +6,9 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '23 3 * * *'
+    # On Sundays compare owner-tagged tests on both platforms.
+    - cron: '23 3 * * 1-6'
+    - cron: '23 3 * * 0'
   workflow_dispatch:
     inputs:
       scope:
@@ -90,6 +92,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/app-plan.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --scope "$SCOPE"
 
+      - name: Whole catalogue selected
+        if: steps.plan.outputs.all_apps == 'true'
+        run: echo "The plan selects every registered app."
+
   full-plan:
     # Marks a ready pull request's run that tests its complete plan where the
     # draft plan would test less: the planner's budget counts these runs.
@@ -116,6 +122,9 @@ jobs:
 
   workspace-contracts:
     if: github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -126,7 +135,17 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
+        id: draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_REUSE: ${{ vars.CI_DRAFT_REUSE }}
+        run: node scripts/verify-draft.mjs
+      - name: Recheck required jobs on promotion
+        if: steps.draft.outputs.reuse == 'true'
+        run: node --test test/ci-required-jobs.test.mjs
       - name: Run every repository contract test
+        if: steps.draft.outputs.reuse != 'true'
         # The app catalog, generated plans, date releases, scaffolding, the design
         # system and the shared shell. The file list is the directory, so a new
         # test cannot be left out. Two files run in other jobs: the runtime store
@@ -136,6 +155,7 @@ jobs:
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: pnpm lint:correctness
       - name: Lint every workspace package
+        if: steps.draft.outputs.reuse != 'true'
         # code-quality owns correctness lint on pull requests and pushes.
         run: node scripts/lint-workspaces.mjs
 
@@ -145,8 +165,17 @@ jobs:
     # and dispatch. A draft skips it only when app-plan succeeded and proved every
     # changed path lies in a doc, changeset or easter-egg tree outside shared packages.
     if: ${{ !cancelled() && github.event.action != 'converted_to_draft' && inputs.scope != 'gpu' && inputs.scope != 'site' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || needs.app-plan.result != 'success' || needs.app-plan.outputs.package_tests != 'skip') }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [general, numerical]
+    env:
+      CI_PACKAGE_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -156,13 +185,22 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Ensure Ubuntu apt sources and retries
+        if: matrix.shard == 'general'
         uses: ./.github/actions/setup-apt
       - name: Check native tract conversion
+        if: matrix.shard == 'general'
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y zlib1g-dev
           make -C exes/nii2tvx test
+      - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
+        id: draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_REUSE: ${{ vars.CI_DRAFT_REUSE }}
+        run: node scripts/verify-draft.mjs
       - name: Test the shared packages every app is built from
+        if: steps.draft.outputs.reuse != 'true'
         # Build nii2tvx first so its package suite exercises native/WebAssembly parity.
         # The components' browser checks run in site-catalog.
         run: pnpm test:packages
@@ -354,6 +392,22 @@ jobs:
             exit 0
           fi
           echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+  publish:
+    # app-plan has passed the integration checks. composite-site has verified
+    # the assembly, runtime store, catalogue projections and size budgets.
+    needs: composite-site
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets:
+      GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
+      GA4_SERVICE_ACCOUNT_KEY: ${{ secrets.GA4_SERVICE_ACCOUNT_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   turbo-cache-retention:
     needs: composite-site
@@ -746,7 +800,8 @@ jobs:
         if: matrix.python_reference
         with:
           python-version: '3.13'
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Install Python reference dependencies
         if: matrix.python_reference
         run: pip install --retries 5 --timeout 60 -r apps/${{ matrix.app }}/requirements.txt nibabel
@@ -758,10 +813,15 @@ jobs:
       # get theirs on the macOS job: SwiftShader cannot finish those workloads.
       # Here they get only their CPU subset (--cpu), if they declare one.
       # Scope cache keys per app so editing one app's examples does not evict every other app's data.
+      - name: Fingerprint browser data
+        id: data
+        env:
+          APP: ${{ matrix.app }}
+        run: node scripts/e2e-data-key.mjs "$APP" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         with:
           path: ~/.cache/neurodesk-e2e-test-data
-          key: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('registry/offline-assets.lock.json', format('apps/{0}/examples.json', matrix.app), format('models/{0}.manifest.json', matrix.app), format('packages/{0}/model.manifest.json', matrix.app), 'scripts/lib/e2e-test-data.mjs') }}
+          key: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-${{ steps.data.outputs.pins }}-${{ hashFiles('scripts/lib/e2e-test-data.mjs', 'scripts/e2e-data-key.mjs', 'scripts/lib/offline-inputs.mjs') }}
           restore-keys: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-
       - name: Download ${{ matrix.app }} test data
         shell: bash
@@ -781,8 +841,15 @@ jobs:
           NEURODESK_E2E_SKIP_HEAVY: ${{ !matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
           # A hardware-GPU app's @gpu-owned @heavy tests run on macOS Metal in the same run
           # (unless a whole-catalogue pull request defers the GPU matrix).
-          NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
+          NEURODESK_E2E_SKIP_GPU_OWNED: ${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
+      # Run last so unit tests cannot change the production build or browser data.
+      # A browser or build failure still reports the unit result independently.
+      - name: Run paired unit tests
+        if: ${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}
+        env:
+          APP: ${{ matrix.app }}
+        run: pnpm --filter "$APP" run test
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
       - uses: actions/upload-artifact@v7
@@ -859,13 +926,18 @@ jobs:
           with-deps: 'false'
       - name: Check that Chromium reaches the Metal GPU
         run: node scripts/probe-hardware-gpu.mjs
+      - name: Fingerprint browser data
+        id: data
+        env:
+          APP: ${{ matrix.app }}
+        run: node scripts/e2e-data-key.mjs "$APP" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/neurodesk-e2e-test-data
             exes/synthseg/models
             exes/synthsr/models
-          key: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('registry/offline-assets.lock.json', format('apps/{0}/examples.json', matrix.app), format('models/{0}.manifest.json', matrix.app), format('packages/{0}/model.manifest.json', matrix.app), 'scripts/lib/e2e-test-data.mjs') }}
+          key: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-${{ steps.data.outputs.pins }}-${{ hashFiles('scripts/lib/e2e-test-data.mjs', 'scripts/e2e-data-key.mjs', 'scripts/lib/offline-inputs.mjs') }}
           restore-keys: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-
       - name: Download ${{ matrix.app }} models and fixtures
         # Explicit bash adds pipefail, so a failed download fails the step.
@@ -879,7 +951,7 @@ jobs:
         env:
           NEURODESK_E2E_PREBUILT: '1'
           # Pure-CPU @heavy tests already run in browser-e2e on Linux when this app was edited.
-          NEURODESK_E2E_SKIP_CPU_OWNED: ${{ matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
+          NEURODESK_E2E_SKIP_CPU_OWNED: ${{ matrix.heavy_tests && (github.event.schedule == '23 3 * * 1-6' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()

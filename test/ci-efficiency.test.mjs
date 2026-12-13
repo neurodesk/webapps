@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { parse } from 'yaml';
+import { dataKey } from '../scripts/e2e-data-key.mjs';
+import { identity, passingDraft } from '../scripts/verify-draft.mjs';
+import { createAppPlan, pairLinuxTests, PAIRED_APPS } from '../scripts/lib/app-plan.mjs';
+import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { captureInterface } from '../scripts/lib/audit-capture.mjs';
+import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
+import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from '../scripts/lib/offline-impact.mjs';
+import { decideWorkflow, mainWorkflow } from '../scripts/lib/workflow-gate.mjs';
+
+const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
+const flow = (name) => parse(read(`.github/workflows/${name}.yml`));
+const registry = await loadAppsRegistry();
+const graph = { root: repoRoot, offlineReaders: new Set(), edges: new Map(), jobScripts: new Map() };
+const diff = (before, after) => ({ before: JSON.stringify(before), after: JSON.stringify(after) });
+const sources = { schemaVersion: 1, apps: { bison: [{ url: 'shared', sha256: 'v1' }], hmc: [{ url: 'shared', sha256: 'v1' }] }, python: {}, exclusions: [] };
+const ci = flow('ci');
+
+test('source membership stays local, shared pins reach all readers and uncertain changes widen', () => {
+  const impact = (after) => offlineImpact(OFFLINE_SOURCES, diff(sources, after), graph, registry);
+  assert.deepEqual(impact({ ...sources, apps: { hmc: sources.apps.hmc } }).owners, new Set(['bison']));
+  const updated = { ...sources, apps: { ...sources.apps, hmc: [{ url: 'shared', sha256: 'v2' }] } };
+  assert.deepEqual(impact(updated).owners, new Set(['bison', 'hmc']));
+  for (const change of [{ python: { wheels: ['new'] } }, { exclusions: ['file'] }, { future: {} }, { apps: { bison: [{ url: 'u', future: true }] } }, { apps: null }, { apps: { unregistered: [] } }]) {
+    assert.ok(impact({ ...sources, ...change }).shared);
+  }
+  const comparison = diff(sources, updated);
+  assert.ok(offlineImpact(OFFLINE_SOURCES, comparison, { ...graph, offlineReaders: ['packages/new/read.js'] }, registry).shared);
+  assert.ok(offlineImpact(OFFLINE_SOURCES, { ...comparison, before: '{' }, graph, registry).shared);
+  assert.ok(offlineImpact(OFFLINE_LOCK, undefined, graph, registry).shared);
+  const plan = createAppPlan(registry, [OFFLINE_SOURCES], graph, new Map([[OFFLINE_SOURCES, comparison]]));
+  assert.deepEqual(new Set(plan.selected.map((app) => app.id)), new Set(['bison', 'hmc']));
+  assert.equal(plan.site, true);
+  assert.equal(plan.siteCode, false);
+});
+
+test('transitive lock deletions and model hashes affect readers, unknown pin ownership runs everything', () => {
+  const digest = JSON.parse(read('models/syncro.manifest.json')).assets.find((asset) => asset.sha256).sha256;
+  const old = { schemaVersion: 1, apps: { bison: ['a'] }, assets: { a: { sha256: 'root', dependencies: ['b'] }, b: { sha256: digest } } };
+  const next = { ...old, assets: { a: old.assets.a } };
+  const affected = offlineImpact(OFFLINE_LOCK, diff(old, next), graph, registry);
+  for (const pin of [{ sha256: digest, kind: 'python-wheel' }, { sha256: digest, kind: 'python-runtime' }, { sha256: digest, dependencies: [null] }, { sha256: digest, future: 'value' }, {}, null]) {
+    const after = { ...old, assets: { ...old.assets, b: pin } };
+    assert.ok(offlineImpact(OFFLINE_LOCK, diff(old, after), graph, registry).shared);
+  }
+  assert.ok(affected.owners.has('bison'));
+  assert.ok(affected.owners.has('syncro'));
+  assert.ok(offlineImpact(OFFLINE_LOCK, diff(old, { ...old, assets: { ...old.assets, unknown: {} } }), graph, registry).shared);
+});
+
+test('HMC reads NODDI by URL, BISON stays independent and both caches follow content', () => {
+  const lock = JSON.parse(read(OFFLINE_LOCK));
+  const url = JSON.parse(read('packages/hmc/validation/browser-reference.json')).cases[0].inputs.dwi.url;
+  assert.ok(JSON.parse(read('apps/noddi/examples.json')).some((example) => example.files.some((file) => file.url === url)));
+  const changed = structuredClone(lock);
+  changed.assets[url].sha256 = 'f'.repeat(64);
+  const args = { changedPaths: [OFFLINE_LOCK], registry, graph, root: repoRoot, manifests: new Map([[OFFLINE_LOCK, diff(lock, changed)]]) };
+  for (const [name, run] of [['hmc', true], ['bison', false]]) {
+    const config = flow(`${name}-native`);
+    assert.equal(decideWorkflow({ flow: config, ...args }).run, run, name);
+    assert.equal(mainWorkflow({ flow: config, ...args, event: 'schedule' }).run, run, name);
+    assert.equal(dataKey(repoRoot, name, lock) !== dataKey(repoRoot, name, changed), run, name);
+  }
+  assert.equal(decideWorkflow({ flow: flow('bison-native'), ...args, manifests: new Map() }).run, true);
+  assert.equal(decideWorkflow({ flow: flow('bison-native'), ...args, changedPaths: [OFFLINE_LOCK, 'packages/bison/bin/bison.js'] }).run, true);
+  const unrelated = new Map([[OFFLINE_SOURCES, diff(sources, { ...sources, apps: { bison: sources.apps.bison } })]]);
+  const python = new Map([[OFFLINE_SOURCES, diff(sources, { ...sources, python: { base: 'changed' } })]]);
+  for (const [manifests, run] of [[unrelated, false], [python, true]]) {
+    const options = { flow: flow('dicompare-native'), ...args, changedPaths: [OFFLINE_SOURCES], manifests };
+    assert.equal(decideWorkflow(options).run, run);
+    assert.equal(mainWorkflow({ ...options, event: 'schedule' }).run, run);
+  }
+});
+
+test('only single-lane, simple apps share an install and a prebuilt production bundle', () => {
+  const plan = createAppPlan(registry);
+  const paired = pairLinuxTests(plan);
+  const moved = paired.browserApps.include.filter((entry) => entry.run_unit);
+  assert.deepEqual(moved.map((entry) => entry.app).sort(), [...PAIRED_APPS].sort());
+  assert.deepEqual([...paired.apps.include, ...moved].map((entry) => entry.app).sort(), plan.apps.include.map((entry) => entry.app).sort());
+  assert.equal(paired.browserApps.include.length, plan.browserApps.include.length);
+  for (const { app } of moved) {
+    const scripts = JSON.parse(read(`apps/${app}/package.json`)).scripts;
+    assert.equal(scripts.test, 'node --test test/*.test.js');
+    assert.equal(scripts.build, `vite build && node ../../scripts/theme-app-dist.mjs --app ${app}`);
+    assert.equal(scripts['test:e2e'], 'playwright test');
+    assert.match(read(`apps/${app}/playwright.config.js`), /command: withBrowserBuild\(/);
+  }
+  for (const change of [{ hardware_gpu: true }, { rust_wasm: true }, { python_reference: true }, { app_scoped_runtime: true }, { shard: '1/2' }, { release_test: 'test:other' }]) {
+    const entry = { ...moved[0], run_unit: undefined, ...change };
+    assert.equal(pairLinuxTests({ apps: { include: [entry] }, browserApps: { include: [entry] } }).apps.include.length, 1);
+  }
+  const steps = ci.jobs['browser-e2e'].steps;
+  assert.ok(steps.findIndex((step) => step.name === 'Run paired unit tests') > steps.findIndex((step) => step.env?.NEURODESK_E2E_PREBUILT === '1'));
+});
+
+test('promotion requires an identical, trusted, recent draft and positive evidence of every test step', async () => {
+  const repository = 'org/repo';
+  const repo = { full_name: repository };
+  const pr = { number: 8, author_association: 'MEMBER', head: { repo, sha: 'a'.repeat(40) }, base: { repo, ref: 'main', sha: 'b'.repeat(40) } };
+  const event = { action: 'ready_for_review', pull_request: pr };
+  const env = {
+    GITHUB_EVENT_NAME: 'pull_request', GITHUB_RUN_ATTEMPT: '1', GITHUB_REF: 'refs/pull/8/merge',
+    GITHUB_REPOSITORY: repository, GITHUB_SHA: 'c'.repeat(40), GITHUB_WORKFLOW_SHA: 'd'.repeat(40),
+    GITHUB_JOB: 'workspace-contracts', ImageOS: 'ubuntu', ImageVersion: '1', RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64',
+  };
+  const input = identity(event, env, ['22.1']);
+  assert.ok(input.key);
+  assert.equal(identity({ action: 'synchronize', pull_request: { ...pr, draft: true } }, env, ['22.1']).key, input.key);
+  for (const change of [{ ImageVersion: undefined }, { GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF: 'refs/heads/main' }]) {
+    assert.equal(identity(event, { ...env, ...change }, ['22.1']), null);
+  }
+  for (const change of [{ author_association: 'NONE' }, { head: { ...pr.head, repo: { full_name: 'fork' } } }, { labels: [{ name: 'full-ci' }] }]) {
+    assert.equal(identity({ ...event, pull_request: { ...pr, ...change } }, env, ['22.1']), null);
+  }
+  assert.equal(identity({ ...event, action: 'synchronize' }, env, ['22.1']), null);
+  for (const change of [{ GITHUB_SHA: 'e'.repeat(40) }, { GITHUB_WORKFLOW_SHA: 'f'.repeat(40) }, { ImageVersion: '2' }, { GITHUB_JOB: 'package-tests', CI_PACKAGE_SHARD: 'general' }]) {
+    assert.notEqual(identity(event, { ...env, ...change }, ['22.1']).key, input.key);
+  }
+  assert.notEqual(identity(event, env, ['22.2']).key, input.key);
+  const run = {
+    id: 90, event: 'pull_request', conclusion: 'success', status: 'completed', run_attempt: 1, path: '.github/workflows/ci.yml',
+    head_sha: pr.head.sha, head_repository: repo, repository: repo, pull_requests: [pr], created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T01:00:00Z',
+  };
+  const job = { run_id: 90, id: 10, name: 'workspace-contracts', conclusion: 'success', runner_name: 'hosted', steps: [
+    `Check draft validation (draft, ${input.merge})`, 'Run every repository contract test', 'Lint every workspace package',
+  ].map((name) => ({ name, conclusion: 'success' })) };
+  const marker = `2026-11-11T00:00:10.1234567Z Validated draft inputs ${input.key}`;
+  const check = (record = run, entries = [job], log = marker) => passingDraft(input, async (path) => {
+    if (path.startsWith('workflows/ci.yml/runs?')) return { workflow_runs: [record] };
+    if (path === 'runs/90/attempts/1/jobs?per_page=30') return { jobs: entries };
+    assert.equal(path, 'jobs/10/logs');
+    return log;
+  }, Date.parse('2026-11-11T02:00:00Z'));
+  assert.equal(await check(), run.id);
+  for (const name of ['Check draft validation', `Check draft validation (fresh, ${input.merge})`, 'Check draft validation (draft, other)']) {
+    const steps = [{ name, conclusion: 'success' }, ...job.steps.slice(1)];
+    assert.equal(await check(run, [{ ...job, steps }]), null);
+  }
+  for (const change of [{ pull_requests: [] }, { pull_requests: [{ ...pr, number: 9 }] }, { head_repository: null }, { conclusion: 'failure' }, { run_attempt: 2 }, { created_at: '2026-11-08T00:00:00Z' }]) {
+    assert.equal(await check({ ...run, ...change }), null);
+  }
+  for (const entries of [[], [job, job], [{ ...job, conclusion: 'skipped' }], [{ ...job, steps: job.steps.slice(0, 2) }]]) assert.equal(await check(run, entries), null);
+  for (const log of ['', marker + '\n' + marker, marker.replace(input.key, '1'.repeat(64))]) assert.equal(await check(run, [job], log), null);
+});
+
+test('only one capture timeout is retried and traced, with no retry for other failures', async () => {
+  const run = async (errors, expected, deadline = {}) => {
+    const calls = [];
+    const diagnostics = { app: 'a', width: 390 };
+    const page = {
+      isClosed: () => false,
+      context: () => ({ tracing: { start: async () => calls.push('start'), stop: async ({ path }) => calls.push(path) } }),
+      screenshot: async () => {
+        calls.push('shot');
+        if (errors.length) throw errors.shift();
+      },
+    };
+    const attempt = captureInterface(page, 'a.png', diagnostics, deadline, { ready: async () => ({ fonts: 'loaded' }) });
+    if (expected) await assert.rejects(attempt, expected);
+    else await attempt;
+    return { calls, diagnostics };
+  };
+  const timeout = Object.assign(new Error('slow'), { name: 'TimeoutError' });
+  assert.deepEqual((await run([])).calls, ['shot']);
+  const retry = await run([timeout]);
+  assert.equal(retry.diagnostics.capture.recovered, true);
+  assert.equal(retry.diagnostics.capture.retryTimeoutMs, 300_000);
+  assert.equal((await run([timeout], null, { remainingMs: 19_000 })).diagnostics.capture.retryTimeoutMs, 14_000);
+  assert.deepEqual(retry.calls, ['shot', 'start', 'shot', 'a-retry.zip']);
+  assert.deepEqual((await run([timeout, timeout], /slow/)).calls, retry.calls);
+  assert.deepEqual((await run([new Error('disk')], /disk/)).calls, ['shot']);
+  assert.deepEqual((await run([timeout], /slow/, { failure: 'expired' })).calls, ['shot']);
+});
+
+test('only a main push consumes the verified caller artifact and publication waits for release checks', () => {
+  const publish = ci.jobs.publish;
+  assert.equal(publish.needs, 'composite-site');
+  assert.equal(publish.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.equal(publish.uses, './.github/workflows/deploy-pages.yml');
+  const deploy = flow('deploy-pages');
+  assert.equal(deploy.on.push, undefined);
+  assert.ok(deploy.on.workflow_call);
+  assert.match(deploy.jobs.build.if, /github.ref == 'refs\/heads\/main'/);
+  const steps = deploy.jobs.build.steps;
+  const restore = steps.findIndex((step) => step.uses === './.github/actions/composite-site');
+  const projection = steps.findIndex((step) => step.run === 'node scripts/build-site.mjs --project-only');
+  assert.ok(restore > 0 && projection > restore);
+  assert.equal(steps[restore].if, "github.event_name == 'push'");
+  assert.equal(steps[projection].if, steps[restore].if);
+  assert.equal(steps.find((step) => step.run === 'pnpm build').if, "github.event_name != 'push'");
+  const upload = steps.findIndex((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
+  for (const cmd of ['pnpm test:runtime-startup', 'pnpm audit:artifacts', 'node --test test/catalog-sites.test.mjs', 'pnpm test:smoke', 'git ls-remote']) {
+    const check = steps.findIndex((step) => step.run?.includes(cmd));
+    assert.ok(check > projection && check < upload && !steps[check].if, cmd);
+  }
+  assert.equal(deploy.jobs['deploy-workers'].if, "needs.build.outputs.current == 'true'");
+  assert.deepEqual(deploy.jobs.deploy.needs, ['build', 'deploy-workers']);
+  const push = { name: 'ci', event: 'push', head_branch: 'main', head_sha: 'a', created_at: '2026-11-11T00:00:00Z', id: 1, conclusion: 'failure' };
+  const jobs = ['deploy', 'verify-workers (msk, https://example.com)'].map((name) => ({ name: `publish / ${name}`, conclusion: 'success', completed_at: '2026-11-11T00:15:00Z' }));
+  assert.equal(mergeToLive([push], [], new Map([[1, jobs]])).median, 15);
+  assert.equal(mergeToLive([push], [], new Map([[1, jobs.slice(0, 1)]])).count, 0);
+  const later = { ...push, head_sha: 'b', id: 2, created_at: '2026-11-11T00:05:00Z' };
+  const afterMidnight = mergeToLive([push], [], new Map([[2, jobs]]), [later]);
+  assert.equal(afterMidnight.pushes, 1);
+  assert.equal(afterMidnight.median, 15);
+  const stale = { ...push, name: 'deploy-github-pages', conclusion: 'success', updated_at: '2026-11-11T00:10:00Z' };
+  assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'deploy', conclusion: 'skipped' }]]])).count, 0);
+});

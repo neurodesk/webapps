@@ -1,3 +1,4 @@
+import { packageSuites } from '../scripts/test-packages.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -235,7 +236,18 @@ test('correctness lint runs on every CI event with no duplicate routine gate', a
   }
   const workspace = ci.jobs['workspace-contracts'].steps.find((step) => step.run === 'node scripts/lint-workspaces.mjs');
   assert.ok(workspace);
-  assert.equal(workspace.if, undefined);
+  assert.equal(workspace.if, "steps.draft.outputs.reuse != 'true'");
+  for (const id of ['workspace-contracts', 'package-tests']) {
+    const job = ci.jobs[id];
+    const proof = job.steps.find((step) => step.id === 'draft');
+    assert.equal(proof.run, 'node scripts/verify-draft.mjs');
+    assert.equal(job.permissions.actions, 'read');
+    assert.equal(proof.if, undefined);
+    for (const step of job.steps.filter((step) => ['pnpm test:packages', 'pnpm test:contracts', 'node scripts/lint-workspaces.mjs'].includes(step.run))) {
+      assert.ok(job.steps.indexOf(step) > job.steps.indexOf(proof));
+      assert.equal(step.if, "steps.draft.outputs.reuse != 'true'");
+    }
+  }
 });
 
 test('each quality job runs on exactly the events its former workflow ran on', async () => {
@@ -317,14 +329,23 @@ test('contract and correctness owners replace duplicate invocations without losi
       assert.ok(!pkg.scripts['test:contracts'].includes(`/${file.slice('test/'.length)}`), `${name}: ${file} is covered by contracts`);
     }
   }
-  const packageTest = pkg.scripts['test:packages'].split(' && ')[0];
-  assert.match(packageTest, /^pnpm (?:--filter '[^']+' )+run test$/);
-  const filters = [...packageTest.matchAll(/--filter '([^']+)'/g)].flatMap((match) => ['--filter', match[1]]);
-  const selected = JSON.parse(execFileSync('pnpm', [...filters, 'list', '--depth', '-1', '--json'], {
-    cwd: new URL('../', import.meta.url),
-    encoding: 'utf8',
-  }));
-  assert.ok(selected.some((entry) => entry.name === '@neurodesk/nii2tvx'), 'shared package tests include native/WASM parity');
+  assert.equal(pkg.scripts['test:packages'], 'node scripts/test-packages.mjs');
+  const packageJob = ci.jobs['package-tests'];
+  assert.deepEqual(packageJob.strategy.matrix.shard, ['general', 'numerical']);
+  assert.equal(packageJob.strategy['fail-fast'], false);
+  assert.equal(packageJob.env.CI_PACKAGE_SHARD, '${{ matrix.shard }}');
+  const list = (filters) => JSON.parse(execFileSync('pnpm', [...filters.flatMap((name) => ['--filter', name]), 'list', '--depth', '-1', '--json'], {
+    cwd: new URL('../', import.meta.url), encoding: 'utf8',
+  })).map((item) => item.name);
+  const expected = list(['./packages/*']).map((name) => name + (name === '@neurodesk/webapp-components' ? '/test:unit' : '/test')).sort();
+  const suites = (shard) => packageSuites(shard).flatMap(({ filters, script }) => list(filters).map((name) => name + '/' + script));
+  const general = suites('general');
+  const numerical = suites('numerical');
+  assert.deepEqual([...general, ...numerical].sort(), expected);
+  assert.deepEqual(suites('all').sort(), expected);
+  assert.ok(general.includes('@neurodesk/nii2tvx/test'), 'native parity runs where the binary is built');
+  assert.ok(general.includes('@neurodesk/hmc-registration/test') && numerical.includes('@neurodesk/sdc/test'));
+  assert.throws(() => packageSuites('typo'));
   for (const file of ['deployed-isolation', 'runtime-assets-rewrite', 'runtime-worker-scope', 'agentic-catalog', 'agentic-provider', 'chromium-cdp', 'playwright-discovery', 'lint-coverage', 'dependency-quality', 'unused-code', 'mutation-quality']) {
     assert.ok(!pkg.scripts['test:contracts'].includes(`/${file}.test.mjs`), `${file} is not excluded from contracts`);
     for (const name of ['ci', 'quality']) {

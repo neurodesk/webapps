@@ -8,7 +8,7 @@
 // shows up instead of counting as zero. test/ci-measures.test.mjs requires an
 // entry for every workflow file and every job of ci.yml.
 import { percentile } from './ci-minutes.mjs';
-import { LARGE_RUN_JOBS, ofPullRequest } from './ci-usage.mjs';
+import { catalogueSelected, LARGE_RUN_JOBS, ofPullRequest } from './ci-usage.mjs';
 import { isDispatcher } from './native-dispatcher.mjs';
 
 // What a job spends its runner on.
@@ -38,6 +38,7 @@ const CI_JOBS = Object.freeze({
   'browser-e2e': 'app',
   'browser-e2e-gpu': 'app',
   'composite-site': 'site',
+  publish: 'deliver',
   'site-runtime': 'site',
   'site-audit': 'site',
   'site-e2e': 'site',
@@ -188,6 +189,7 @@ export function workflowRole(workflow) {
 }
 
 export function jobRole(workflow, jobName) {
+  if (workflow === 'ci' && jobName.startsWith('publish / ')) return CI_JOBS.publish;
   const entry = workflowRole(workflow);
   if (entry === undefined) return 'unclassified';
   if (typeof entry === 'object') return Object.hasOwn(entry, jobKind(jobName)) ? entry[jobKind(jobName)] : 'unclassified';
@@ -195,14 +197,14 @@ export function jobRole(workflow, jobName) {
   return entry;
 }
 
-const ran = (jobs = []) => jobs.filter((job) => job.conclusion !== 'skipped' && job.started_at);
+const ran = (jobs = []) => jobs.filter((job) => tookRunner(job) && job.started_at);
 // GitHub gives a job it cancelled before a runner took it a start time too;
 // only a runner shows that the job ran.
 const tookRunner = (job) => job.conclusion !== 'skipped' && Boolean(job.runner_name);
 
 // A job's runner minutes; one still running counts up to `now`.
 function jobMinutes(job, now) {
-  if (job.conclusion === 'skipped' || !job.started_at) return 0;
+  if (!tookRunner(job) || !job.started_at) return 0;
   const end = job.completed_at ? Date.parse(job.completed_at) : Date.parse(now);
   const minutes = (end - Date.parse(job.started_at)) / 60000;
   return Number.isFinite(minutes) && minutes > 0 ? minutes : 0;
@@ -219,7 +221,9 @@ const stats = (values) => ({ count: values.length, median: round(percentile(valu
 // a run cancelled while planning cancels them whatever its plan.
 export function ciPullRequestTier(jobs = [], conclusion = 'success') {
   const listed = jobs.filter((job) => job.conclusion !== 'skipped');
-  if (listed.length >= LARGE_RUN_JOBS) return 'whole';
+  const counts = new Map();
+  for (const job of listed) counts.set(job.run_attempt, (counts.get(job.run_attempt) ?? 0) + 1);
+  if (catalogueSelected(listed) ?? [...counts.values()].some((count) => count >= LARGE_RUN_JOBS)) return 'whole';
   const markers = listed.filter((job) => READY_ONLY_CI_JOBS.includes(jobKind(job.name)));
   if (markers.some(tookRunner)) return 'ready';
   return conclusion === 'cancelled' && markers.length ? 'unknown' : 'draft';
@@ -245,14 +249,29 @@ export function fixedJobShare(runs, jobs, now) {
 // Minutes from the start of the latest attempt to completion of the ready
 // pull request ci runs that finished green, apart for runs that tested most
 // of the catalogue. A re-run hours later counts from the re-run.
-export function readyToGreen(runs, jobs) {
+export function readyToGreen(runs, jobs, { includeRetries = false } = {}) {
   const walls = { ready: [], whole: [] };
   for (const run of ciPullRequestRuns(runs)) {
     if (run.conclusion !== 'success') continue;
     const tier = ciPullRequestTier(jobs.get(run.id), run.conclusion);
-    if (Object.hasOwn(walls, tier)) walls[tier].push(minutesBetween(run.run_started_at ?? run.created_at, run.updated_at));
+    if (Object.hasOwn(walls, tier)) walls[tier].push(minutesBetween(includeRetries ? run.created_at : run.run_started_at ?? run.created_at, run.updated_at));
   }
   return { ready: stats(walls.ready), whole: stats(walls.whole) };
+}
+
+// Include failed attempts even when the latest attempt went green.
+export function ciFailures(runs, jobs) {
+  const counts = new Map();
+  for (const run of runs.filter((each) => each.name === 'ci')) {
+    for (const job of ran(jobs.get(run.id))) {
+      if (!['failure', 'timed_out', 'success'].includes(job.conclusion)) continue;
+      const row = counts.get(job.name) ?? { name: job.name, failures: 0, attempts: 0 };
+      row.attempts++;
+      if (job.conclusion !== 'success') row.failures++;
+      counts.set(row.name, row);
+    }
+  }
+  return [...counts.values()].filter((row) => row.failures).sort((a, b) => b.failures - a.failures);
 }
 
 // Minutes from each push to main to the completion of the first successful
@@ -261,7 +280,7 @@ export function readyToGreen(runs, jobs) {
 // reach past the window. A deploy on main runs main's head when it is
 // created, so a deploy of a commit the pushes do not name covers the pushes
 // created before it; one created in the same second may not have seen the push.
-export function mergeToLive(runs, deploys) {
+export function mergeToLive(runs, deploys, jobs = new Map(), lateRuns = []) {
   const pushes = new Map();
   for (const run of runs) {
     if (run.event !== 'push' || run.head_branch !== 'main') continue;
@@ -269,7 +288,21 @@ export function mergeToLive(runs, deploys) {
   }
   const order = [...pushes].sort((a, b) => a[1].localeCompare(b[1]));
   const index = new Map(order.map(([sha], position) => [sha, position]));
-  const live = deploys.filter((run) => run.name === DEPLOY_WORKFLOW.name && run.head_branch === 'main' && run.conclusion === 'success');
+  const live = deploys.filter((run) => run.name === DEPLOY_WORKFLOW.name && run.head_branch === 'main'
+    && run.conclusion === 'success' && !jobs.get(run.id)?.some((job) => job.name === 'deploy' && job.conclusion === 'skipped'));
+  // A failed GPU job can finish after a successful publication. Use the
+  // completion of the actual Pages and Workers probes, not the parent run.
+  for (const run of [...runs, ...lateRuns]) {
+    if (run.name !== 'ci' || run.event !== 'push' || run.head_branch !== 'main') continue;
+    const checks = (jobs.get(run.id) ?? []).filter((job) => /^publish \/ (?:deploy$|verify-workers \()/.test(job.name));
+    const completed = new Map();
+    for (const job of checks) {
+      if (job.conclusion !== 'success' || !job.completed_at) continue;
+      if (!completed.has(job.name) || job.completed_at < completed.get(job.name)) completed.set(job.name, job.completed_at);
+    }
+    if (!completed.has('publish / deploy') || completed.size < 2 || checks.some((job) => !completed.has(job.name))) continue;
+    live.push({ ...run, updated_at: [...completed.values()].sort().at(-1) });
+  }
   const covers = (deploy, position, pushedAt) => (index.has(deploy.head_sha) ? index.get(deploy.head_sha) >= position : deploy.created_at > pushedAt);
   const minutes = [];
   const pending = [];
@@ -415,17 +448,19 @@ export function checkRecords(kind, records) {
 // request cap.
 const SOURCES = Object.freeze({
   minutes: ['jobs'],
-  perMergedPullRequest: ['jobs', 'pullRequests'],
+  perMergedPullRequest: ['jobs', 'pullRequests', 'lateRuns'],
   fixedShare: ['jobs'],
   readyToGreen: ['jobs'],
-  mergeToLive: ['deploys'],
+  includingRetries: ['jobs'],
+  failures: ['jobs'],
+  mergeToLive: ['deploys', 'jobs', 'lateRuns'],
   idle: ['jobs'],
   cancelled: ['jobs'],
 });
 
 // `runs` are the window's runs, `earlierRuns` the runs before it of the pull
-// requests merged in it, `lateRuns` the push runs of their merge commits
-// created after it, and `deploys` the deploy runs from the window's start to
+// requests merged in it, `lateRuns` the later main CI runs and push runs
+// of those merge commits, and `deploys` the deploy runs from the window's start to
 // the report. `unavailable` maps a source the report could not read to why: a
 // measure that reads it is `{ unavailable: reason }`, never a zero.
 export function summarizeMeasures({ runs, earlierRuns = [], lateRuns = [], jobs, pullRequests, deploys, now, unavailable = {} }) {
@@ -434,7 +469,9 @@ export function summarizeMeasures({ runs, earlierRuns = [], lateRuns = [], jobs,
     perMergedPullRequest: () => minutesPerMergedPullRequest(pullRequests, [...earlierRuns, ...runs, ...lateRuns], jobs, now),
     fixedShare: () => fixedJobShare(runs, jobs, now),
     readyToGreen: () => readyToGreen(runs, jobs),
-    mergeToLive: () => mergeToLive(runs, deploys),
+    includingRetries: () => readyToGreen(runs, jobs, { includeRetries: true }),
+    failures: () => ciFailures(runs, jobs),
+    mergeToLive: () => mergeToLive(runs, deploys, jobs, lateRuns),
     idle: () => idleRuns(runs, jobs),
     cancelled: () => cancelledMinutes(runs, jobs, now),
   };
@@ -465,6 +502,13 @@ export function measuresMarkdown(measures, targets = TARGETS) {
     return [`${value(median)} and ${value(green.ready.p90)} min over ${green.ready.count} runs`, against(median === null ? null : median < targets.readyToGreenMedianMinutes, `under ${targets.readyToGreenMedianMinutes} min`)];
   });
   row('Ready to green of whole-catalogue runs, median and 90th percentile', green, () => [`${value(green.whole.median)} and ${value(green.whole.p90)} min over ${green.whole.count} runs`, '-']);
+  const { includingRetries, failures } = measures;
+  for (const tier of ['ready', 'whole']) {
+    row(`Creation to green including retries (${tier}), median and 90th percentile`, includingRetries, () => [
+      `${value(includingRetries[tier].median)} and ${value(includingRetries[tier].p90)} min over ${includingRetries[tier].count} runs`, '-',
+    ]);
+  }
+  row('CI job failures / completed attempts, top ten', failures, () => [failures.slice(0, 10).map(({ name, failures, attempts }) => `${name} ${failures}/${attempts}`).join(', ') || 'None', '-']);
   row('Merge to live, median and maximum', live, () => [`${value(live.median)} and ${value(live.max)} min over ${live.count} of ${live.pushes} pushes`, live.pending.length ? `not live yet: ${live.pending.join(', ')}` : '-']);
   row('Runs that tested nothing', idle, () => [`${idle.idle} of ${idle.runs} (${percent(idle.share)}): ${Object.entries(idle.reasons).map(([reason, count]) => `${count} ${reason}`).join(', ')}`, '-']);
   row('Job minutes of cancelled runs', cancelled, () => [`${cancelled.minutes} in ${cancelled.runs} runs, ${cancelled.pullRequestCiMinutes} of them in pull request ci runs`, '-']);
