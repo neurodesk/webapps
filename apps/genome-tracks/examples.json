@@ -59,9 +59,9 @@
   },
   {
     "id": "real-tp53-grch38-gff3",
-    "label": "Real human TP53 gene locus (Ensembl GRCh38 GFF3, 818 features)",
-    "description": "Authentic GRCh38 gene, transcript, exon, and CDS annotations for human tumor suppressor TP53 (ENSG00000141510, chr17) from EMBL-EBI Ensembl (Open Access).",
-    "expectedResult": "Renders synchronized multi-transcript exon and CDS structures across human TP53 on chromosome 17 (818 GFF3 features) and exports region BED, PNG, and JSON summary.",
+    "label": "Real human TP53 / WRAP53 locus (Ensembl GRCh38 GFF3, 818 features)",
+    "description": "EMBL-EBI Ensembl GRCh38 overlap GFF3 retrieved for human TP53 (ENSG00000141510, chr17), spanning TP53 and overlapping adjacent WRAP53 annotations up to 17:7,703,505 (Ensembl Open Access data terms).",
+    "expectedResult": "Auto-focuses 17:7,661,000-7,704,000, renders 818 multi-transcript gene/exon/CDS features across TP53 and WRAP53, and exports region BED, PNG, and JSON summary.",
     "automation": {
       "parameters": {
         "region": "17:7661000-7704000"
@@ -71,7 +71,7 @@
       {
         "role": "dataset",
         "name": "tp53-grch38-ensembl.gff3",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-grch38-ensembl.gff3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3",
         "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
         "bytes": 153484
       }

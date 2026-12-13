@@ -16,16 +16,16 @@
   },
   {
     "id": "real-tp53-ensembl-vep",
-    "label": "Real human TP53 Ensembl VEP variants (447 rsIDs, 21 SO terms)",
-    "description": "447 real human population variants in TP53 (ENSG00000141510, GRCh38 chr17) annotated with Ensembl VEP INFO/CSQ Sequence Ontology consequences (Open Access; research use only).",
-    "expectedResult": "Summarizes 447 real TP53 variants across HIGH (152), MODERATE (80), LOW (60), and MODIFIER (155) Sequence Ontology impact classes and exports CSV, PNG, and JSON.",
+    "label": "Real human TP53 Ensembl VEP variants (195 SNVs, 12 SO terms)",
+    "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; FILTER=.) annotated directly via live Ensembl REST VEP with exact allele-specific multi-transcript CSQ entries (Ensembl Open Access data terms).",
+    "expectedResult": "Decodes VEP CSQ consequences across 195 TP53 SNVs and 12 Sequence Ontology terms (HIGH: 48, MODERATE: 39, LOW: 60, MODIFIER: 48 in this stratified sample) and exports TSV, PNG, and JSON summary.",
     "files": [
       {
         "role": "dataset",
-        "name": "tp53-ensembl-grch38-vep.vcf",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
-        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
-        "bytes": 63877
+        "name": "tp53-ensembl-grch38-vep.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712
       }
     ]
   }

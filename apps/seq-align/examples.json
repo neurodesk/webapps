@@ -15,15 +15,15 @@
     ]
   },
   {
-    "id": "real-opuntia-chloroplast-msa",
-    "label": "Real Opuntia chloroplast trnL-trnF alignment (Biopython ClustalW, 7 taxa)",
-    "description": "Authentic 7-taxon ClustalW nucleotide multiple sequence alignment of prickly pear cactus (Opuntia) chloroplast trnL-trnF intergenic spacers from Biopython (BSD-3-Clause).",
-    "expectedResult": "Detects DNA alphabet and Clustal format across 7 Opuntia species, renders alignment conservation sparkline and 7×7 pairwise identity matrix, and exports consensus FASTA and CSV.",
+    "id": "real-opuntia-rpl16-msa",
+    "label": "Real Opuntia chloroplast rpl16 intron MSA (Biopython ClustalW, 7 taxa)",
+    "description": "Unmodified Biopython Tests/Clustalw/opuntia.aln shortened 156-column ClustalW alignment excerpt of 7 Opuntia chloroplast rpl16 intron accessions (AF191659–AF191665; Biopython License Agreement).",
+    "expectedResult": "Displays the 7-taxon × 156-column DNA alignment with Shannon conservation profile, consensus sequence, pairwise identity matrix, and FASTA/TSV/PNG exports.",
     "files": [
       {
         "role": "dataset",
-        "name": "opuntia-trnl-trnf.aln",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/opuntia-trnl-trnf.aln",
+        "name": "opuntia-rpl16-intron.aln",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
         "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
         "bytes": 2482
       }

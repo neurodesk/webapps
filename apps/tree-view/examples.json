@@ -22,15 +22,15 @@
     ]
   },
   {
-    "id": "real-tp53-vertebrate-ensembl",
-    "label": "Real vertebrate TP53 gene family tree (Ensembl Compara, 663 tips)",
-    "description": "Authentic Ensembl Compara phylogenetic gene tree for the vertebrate TP53/TP63/TP73 family rooted on human TP53 (ENSG00000141510, 663 tips with evolutionary branch lengths, Open Access).",
-    "expectedResult": "Renders 663 vertebrate gene-family tips with branch lengths, supports midpoint rerooting and rectangular/radial layouts, and exports Newick, tip CSV, and PNG.",
+    "id": "real-tp53-compara-ensembl",
+    "label": "Real TP53 gene family tree (Ensembl Compara, 663 tips)",
+    "description": "EMBL-EBI Ensembl Compara gene tree retrieved using human TP53 (ENSG00000141510), spanning 663 chordate tips rooted on a Drosophila p53 outgroup with evolutionary branch lengths (Ensembl Open Access data terms).",
+    "expectedResult": "Renders the 663-tip phylogram with midpoint or outgroup rerooting, human TP53 nested within vertebrate clades, and Newick/PNG/JSON exports.",
     "files": [
       {
         "role": "dataset",
-        "name": "tp53-vertebrate-ensembl.nwk",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-vertebrate-ensembl.nwk",
+        "name": "tp53-compara-ensembl.nwk",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk",
         "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
         "bytes": 30887
       }

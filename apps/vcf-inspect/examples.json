@@ -16,16 +16,22 @@
   },
   {
     "id": "real-tp53-grch38-ensembl",
-    "label": "Real human TP53 variants (Ensembl GRCh38, 447 rsIDs)",
-    "description": "447 real human population variants across TP53 (ENSG00000141510, GRCh38 chr17) retrieved from the EMBL-EBI Ensembl REST API with rsIDs and VEP CSQ annotations (Open Access).",
-    "expectedResult": "Reports 447 PASS variants on chr17 (Ts/Tv ~0.81), variant class and allele summaries, and exports filtered VCF, TSV, PNG, and JSON summary.",
+    "label": "Real human TP53 variants (Ensembl GRCh38, 195 SNVs)",
+    "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; unfiltered FILTER=.) annotated via live Ensembl REST VEP (EMBL-EBI Ensembl Open Access data terms).",
+    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with QUAL/chromosome summary and filtered VCF, TSV, and JSON export.",
+    "automation": {
+      "parameters": {
+        "passOnly": false,
+        "chrom": ""
+      }
+    },
     "files": [
       {
         "role": "dataset",
-        "name": "tp53-ensembl-grch38-vep.vcf",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
-        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
-        "bytes": 63877
+        "name": "tp53-ensembl-grch38-vep.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712
       }
     ]
   }

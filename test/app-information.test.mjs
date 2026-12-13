@@ -315,7 +315,7 @@ const REQUIRED_METHODS = {
     'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
     '10.1093/bioinformatics/bty560',
     '10.1093/bioinformatics/bty149',
-    '10.1038/s41586-020-2008-3',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
   ],
   'vcf-inspect': [
     '10.1093/gigascience/giab008',
@@ -416,6 +416,7 @@ const REQUIRED_METHODS = {
     '10.1093/bioinformatics/bty191',
     '10.1093/bioinformatics/btp352',
     '10.1038/s41586-020-2008-3',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
   ],
   'plasmid-verify': [
     '10.1093/bioinformatics/bty191',

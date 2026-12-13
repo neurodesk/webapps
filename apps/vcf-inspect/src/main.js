@@ -369,6 +369,9 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
+    const params = example.automation?.parameters;
+    $("passOnly").checked = params?.passOnly !== undefined ? Boolean(params.passOnly) : true;
+    $("chromFilter").value = params?.chrom !== undefined ? String(params.chrom) : "";
     setFile(files[0]);
     status(`Ready · ${files[0].name}`, false, "technical");
   },

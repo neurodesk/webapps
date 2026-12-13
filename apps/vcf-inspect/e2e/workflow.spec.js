@@ -27,3 +27,19 @@ test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and do
   const dataLines = text.trim().split("\n").filter((line) => !line.startsWith("#"));
   expect(dataLines.length).toBe(11);
 });
+
+test("real Ensembl GRCh38 TP53 VCF toggles passOnly off, inspects 195 SNVs, and resets on switch back", async ({ page }) => {
+  const realExample = examples.find((e) => e.id === "real-tp53-grch38-ensembl");
+  await page.goto("./");
+  await page.locator("#chromFilter").fill("chr20");
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("tp53-ensembl-grch38-vep.vcf.gz", { timeout: 60000 });
+  await expect(page.locator("#passOnly")).not.toBeChecked();
+  await expect(page.locator("#chromFilter")).toHaveValue("");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("VCF ready · 195 variants · Ts/Tv 0.88", { timeout: 60000 });
+
+  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, { timeout: 60000 });
+  await expect(page.locator("#passOnly")).toBeChecked();
+});

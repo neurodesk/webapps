@@ -4622,9 +4622,9 @@ apps:
         reference: "De Coster W, D'Hert S, Schultz DT, Cruts M, Van Broeckhoven C. NanoPack: visualizing and processing long-read sequencing data. Bioinformatics. 2018;34(15):2666–2669."
         doi: 10.1093/bioinformatics/bty149
       - group: Example data
-        title: SARS-CoV-2 reference genome and SRA sequencing example (SRR11140744)
-        reference: "Wu F, Zhao S, Yu B, et al. A new coronavirus associated with human respiratory disease in China. Nature. 2020;579(7798):265–269."
-        doi: 10.1038/s41586-020-2008-3
+        title: SARS-CoV-2 USA-WI1/2020 Illumina MiSeq sequencing run (SRR11140744, PRJNA607948)
+        reference: "University of Wisconsin–Madison. Severe acute respiratory syndrome coronavirus 2 isolate 2019-nCoV/USA-WI1/2020 Vero STAT-1 KO cell-culture WGS (NCBI BioProject PRJNA607948, SRA run SRR11140744); 2020."
+        url: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948
 
   vcf-inspect:
     packages:
@@ -4777,7 +4777,7 @@ apps:
         reference: "Li H. Tabix: fast retrieval of sequence features from generic TAB-delimited files. Bioinformatics. 2011;27(5):718–719."
         doi: 10.1093/bioinformatics/btq671
       - group: Example data
-        title: Ensembl GRCh38 TP53 transcript annotation (GFF3)
+        title: Ensembl GRCh38 TP53 / WRAP53 locus annotation (GFF3)
         reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
         doi: 10.1093/nar/gkad1049
 
@@ -4809,7 +4809,7 @@ apps:
         reference: "Letunic I, Bork P. Interactive Tree Of Life (iTOL) v5: an online tool for phylogenetic tree display and annotation. Nucleic Acids Research. 2021;49(W1):W293–W296."
         doi: 10.1093/nar/gkab301
       - group: Example data
-        title: Ensembl Compara vertebrate TP53 gene tree
+        title: Ensembl Compara TP53 gene tree (chordates and Drosophila outgroup)
         reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
         doi: 10.1093/nar/gkad1049
 
@@ -4867,7 +4867,7 @@ apps:
         reference: "Valdar WSJ. Scoring residue conservation. Proteins: Structure, Function, and Bioinformatics. 2002;48(2):227–241."
         doi: 10.1002/prot.10146
       - group: Example data
-        title: Biopython Opuntia trnL-trnF Clustal alignment example
+        title: Biopython Opuntia chloroplast rpl16 intron Clustal alignment example
         reference: "Cock PJA, Antao T, Chang JT, et al. Biopython: freely available Python tools for computational molecular biology and bioinformatics. Bioinformatics. 2009;25(11):1422–1423."
         doi: 10.1093/bioinformatics/btp163
 
@@ -5005,9 +5005,13 @@ apps:
         reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
         doi: 10.1093/bioinformatics/btp352
       - group: Example data
-        title: SARS-CoV-2 reference genome (NC_045512.2) and SRA sequencing example (SRR11140744)
+        title: SARS-CoV-2 Wuhan-Hu-1 reference genome (NC_045512.2)
         reference: "Wu F, Zhao S, Yu B, et al. A new coronavirus associated with human respiratory disease in China. Nature. 2020;579(7798):265–269."
         doi: 10.1038/s41586-020-2008-3
+      - group: Example data
+        title: SARS-CoV-2 USA-WI1/2020 Illumina MiSeq sequencing run (SRR11140744, PRJNA607948)
+        reference: "University of Wisconsin–Madison. Severe acute respiratory syndrome coronavirus 2 isolate 2019-nCoV/USA-WI1/2020 Vero STAT-1 KO cell-culture WGS (NCBI BioProject PRJNA607948, SRA run SRR11140744); 2020."
+        url: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948
 
   plasmid-verify:
     packages:

@@ -17,22 +17,22 @@
   {
     "id": "real-puc19-m13-primers",
     "label": "Real pUC19 vector with M13-F / M13-R primers (103 bp MCS amplicon)",
-    "description": "Authentic pUC19 circular cloning vector (NCBI GenBank M77789.2, 2,686 bp, Public Domain) paired with universal M13-F (GTAAAACGACGGCCAGT) and M13-R (CAGGAAACAGCTATGAC) sequencing primers.",
-    "expectedResult": "Computes SantaLucia/Owczarzy Tm (M13-F 57.3 °C, M13-R 51.6 °C), predicts the exact 103 bp multiple cloning site amplicon (203–306), and exports amplicon FASTA, QC CSV, and PNG.",
-    "files": [
-      {
-        "role": "dataset",
-        "name": "puc19-M77789.gb",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/puc19-M77789.gb",
-        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
-        "bytes": 5801
-      }
-    ],
+    "description": "Authentic pUC19 GenBank vector (M77789.2, 2,686 bp; NCBI GenBank open public repository) paired with classic universal sequencing primers M13-F (GTAAAACGACGGCCAGT) and M13-R (CAGGAAACAGCTATGAC).",
+    "expectedResult": "Computes nearest-neighbor Tm (M13-F ~57.3°C, M13-R ~51.6°C), predicts a single 103 bp in-silico PCR amplicon spanning the pUC19 MCS (1-based 204–306), and exports amplicon FASTA, PNG, and JSON summary.",
     "automation": {
       "parameters": {
         "forwardPrimer": "GTAAAACGACGGCCAGT",
         "reversePrimer": "CAGGAAACAGCTATGAC"
       }
-    }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "puc19-M77789.gb",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801
+      }
+    ]
   }
 ]

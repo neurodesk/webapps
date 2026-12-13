@@ -23,23 +23,23 @@
   },
   {
     "id": "real-tp53-exons-vs-cds",
-    "label": "Real human TP53 exons vs CDS intervals (Ensembl GRCh38 BED)",
-    "description": "Authentic GRCh38 BED6 interval tracks for human TP53 unique exons (Track A, 73 intervals) and coding sequences (Track B, 376 intervals) derived from Ensembl ENSG00000141510 (Open Access).",
-    "expectedResult": "Computes exact exon-CDS overlap and Jaccard index (or subtracts CDS from exons to extract all 52 UTR intervals) and exports BED, CSV, PNG, and JSON summary.",
+    "label": "Real human TP53 unique exons vs CDS (Ensembl GRCh38 BED)",
+    "description": "53 unique TP53 exon coordinate spans (Track A) and 24 unique TP53 CDS coordinate spans (Track B) extracted strictly from ENSG00000141510 minus-strand transcripts in Ensembl GRCh38 (WRAP53 excluded; Ensembl Open Access data terms).",
+    "expectedResult": "Computes sweep-line overlap and Jaccard statistics between TP53 exons and CDS (80 intersect fragments; subtract yields 43 TP53 UTR intervals) and exports BED, PNG, and JSON summary.",
     "files": [
       {
         "role": "dataset",
         "name": "tp53-exons-grch38.bed",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-exons-grch38.bed",
-        "sha256": "54d86a7ddde1fa2f16b316a64bd1c9eb5100b7fdfeb8db1c7fd8e1eb8caf9496",
-        "bytes": 3066
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-exons-grch38.bed",
+        "sha256": "fef82105c256043a95b8502be59dbec11c353abef2ae7bfedba47bac15318820",
+        "bytes": 2347
       },
       {
         "role": "mask",
         "name": "tp53-cds-grch38.bed",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-cds-grch38.bed",
-        "sha256": "9ddcabb431aed61edecf14d83434a3be6cb1d1b2781219783120cdf5b5b58bd8",
-        "bytes": 17296
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-cds-grch38.bed",
+        "sha256": "8f79bdea094833df1fd9af45b99b878a1f202bbf5585023a314a67afa9dc13fa",
+        "bytes": 1128
       }
     ]
   }
