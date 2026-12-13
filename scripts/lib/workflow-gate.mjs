@@ -5,6 +5,7 @@ import { parse } from 'yaml';
 import { createAppPlan, selectAffectedApps, standaloneImpact, WORKSPACE_MANIFESTS } from './app-plan.mjs';
 import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { moduleClosure, onlyAddsExports, packageSources } from './module-closure.mjs';
+import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
 import { releaseBookkeeping } from './release-bookkeeping.mjs';
 import { reachableFrom } from './workspace-graph.mjs';
 
@@ -47,7 +48,7 @@ const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_MANIFEST = /^(?:packages|exes)\/[^/]+\/package\.json$/;
 
 export function isSharedFilter(filter) {
-  if (ROOT_MANIFESTS.includes(filter) || SHARED_TREE.test(filter) || SHARED_NODE_DRIVER.test(filter)) return true;
+  if (filter === OFFLINE_LOCK || filter === OFFLINE_SOURCES || ROOT_MANIFESTS.includes(filter) || SHARED_TREE.test(filter) || SHARED_NODE_DRIVER.test(filter)) return true;
   return SHARED_PACKAGES.some((directory) => filter === `${directory}/package.json`
     || (filter.startsWith(`${directory}/`) && filter.includes('*')));
 }
@@ -246,6 +247,16 @@ const UNFOLLOWED_SCRIPT = /^(?:scripts|test-utils|test)\/.*\.(?:py|sh|ps1)$/;
 const PACKAGER = 'node-cli-portable';
 const RELEASE_SPEC = /^packages\/[^/]+\/release\.json$/;
 
+// Only workflows whose file reads are covered by the inventory index may
+// discard a match. Unrelated paths in the same diff still reach their gates.
+export const usesOfflineAssets = (name) => ['bison-native', 'dicompare-native', 'hmc-native', 'lst-ai-native'].includes(name);
+function unrelatedAsset(flow, path, manifests, graph, registry) {
+  if (path !== OFFLINE_LOCK && path !== OFFLINE_SOURCES) return false;
+  if (!usesOfflineAssets(flow.name)) return false;
+  const impact = offlineImpact(path, manifests.get(path), graph, registry);
+  return impact.owners && !impact.owners.has(flow.name.slice(0, -'-native'.length));
+}
+
 export function decideWorkflow({ flow, calledFlows = [], changedPaths: allPaths, registry, graph, manifests = new Map(), root }) {
   const run = (reason) => ({ run: true, reason });
   const filters = pullRequestFilters(flow);
@@ -258,9 +269,15 @@ export function decideWorkflow({ flow, calledFlows = [], changedPaths: allPaths,
     return run('no changed path matches a filter, so the diff GitHub matched is not the one read here');
   }
   // A release's changelogs and version bumps change nothing a workflow tests.
-  const changedPaths = allPaths.filter((path) => !releaseBookkeeping(path, manifests));
+  const changes = allPaths.filter((path) => !releaseBookkeeping(path, manifests));
+  const changedPaths = changes.filter((path) => !unrelatedAsset(flow, path, manifests, graph, registry));
   const matched = changedPaths.filter((path) => patterns.some(({ glob }) => glob.test(path)));
-  if (!matched.length) return { run: false, reason: 'only release bookkeeping (changelogs and version bumps) matches its filters' };
+  if (!matched.length) {
+    const reason = changes.length === changedPaths.length
+      ? 'only release bookkeeping (changelogs and version bumps) matches its filters'
+      : 'no relevant offline asset changed under its filters';
+    return { run: false, reason };
+  }
   for (const path of matched) {
     const own = patterns.find(({ shared, glob }) => !shared && glob.test(path));
     if (own) {
@@ -520,14 +537,16 @@ export function pushWorkflow({ flow, changedPaths, manifests = new Map(), regist
 // its push filters is not one the reading explains, so it runs.
 // A workflow gated only so that release bookkeeping does not start it has no
 // shared pull request filter: its schedule is a plain nightly run, not a sweep.
-export function mainWorkflow({ flow, changedPaths, manifests = new Map(), registry, event }) {
+export function mainWorkflow({ flow, changedPaths, manifests = new Map(), registry, graph, event }) {
   const pulls = pullRequestFilters(flow);
   if (event === 'schedule' && Array.isArray(pulls) && !pulls.some(isSharedFilter)) {
     return { run: true, reason: 'its schedule is a nightly run of everything, not a sweep: it has no shared pull request filter' };
   }
   const own = pushWorkflow({ flow, changedPaths, manifests, registry });
   if (own.run && (own.known || event === 'push')) return { run: true, reason: own.reason };
-  const shared = sweepWorkflow({ flow, changedPaths, manifests, registry });
+  const paths = changedPaths.filter((path) => !unrelatedAsset(flow, path, manifests, graph, registry));
+  if (paths.length < changedPaths.length && !paths.length) return { run: false, reason: 'only unrelated offline assets changed' };
+  const shared = sweepWorkflow({ flow, changedPaths: paths, manifests, registry });
   if (shared.run) return shared;
   return { run: false, reason: own.known ? `${own.reason}; ${shared.reason}` : shared.reason };
 }

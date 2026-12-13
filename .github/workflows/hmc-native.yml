@@ -58,6 +58,7 @@ jobs:
         apps/hmc/package.json
         apps/noddi/examples.json
       shared_paths: |
+        registry/offline-assets.lock.json
         packages/components/**
         packages/runtime-support/**
         package.json
