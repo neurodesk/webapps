@@ -75,11 +75,11 @@
 
     <template id="aboutContent">
       <p>Volcano &amp; MA visualizes precomputed differential expression result tables (such as DESeq2, edgeR, or limma CSV/TSV outputs) locally inside a Web Worker, classifying up- and down-regulated features by effect size and adjusted p-value.</p>
-      <p><strong>Methods &amp; conventions.</strong> Auto-detects gene, log2 fold-change, adjusted/raw p-value, and optional baseMean/AveExpr columns for paired Volcano (-log10 p vs log2FC) and MA (log2FC vs log10 mean expression) plots (Cui &amp; Churchill 2003; Love et al. 2014). CSV exports neutralize leading spreadsheet formula characters. The bundled example is a deterministic synthetic 400-gene table with 5 up-regulated and 4 down-regulated genes.</p>
+      <p><strong>Methods &amp; conventions.</strong> Auto-detects gene, log2 fold-change, adjusted/raw p-value, and optional baseMean/AveExpr columns for paired Volcano (-log10 p vs log2FC) and MA (log2FC vs log10 mean expression) plots (Cui &amp; Churchill 2003; Love et al. 2014). CSV exports neutralize leading spreadsheet formula characters. Bundled examples include a deterministic synthetic 400-gene table and a real 800-gene airway smooth muscle Dexamethasone DE panel (GSE52778).</p>
       <p>For research use only.</p>
     </template>
     <template id="privacyContent">
-      <p>Result tables are parsed and plotted locally inside your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>Result tables are parsed and plotted locally inside your browser Web Worker and are never uploaded. Only optional synthetic and public biological examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

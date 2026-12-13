@@ -77,11 +77,11 @@
 
     <template id="aboutContent">
       <p>Sanger Trace decodes Applied Biosystems ABIF (.ab1) chromatograms locally in a Web Worker, renders the four fluorescence channels with Phred quality bars, applies Mott's quality trimming algorithm, calls secondary heterozygous peaks, and aligns the trimmed sequence against an optional reference FASTA.</p>
-      <p><strong>Methods.</strong> Binary decoding follows the ABIF specification with checked bounds up to 8 MiB. Quality trimming implements Mott's algorithm; mixed-base secondary peak detection follows sangerseqR (Hill et al. 2014); optional reference verification uses semi-global affine-gap (Gotoh 1982) alignment on both strands. The bundled example is a deterministic synthetic AB1 chromatogram with a planted mixed peak and reference mismatch.</p>
+      <p><strong>Methods.</strong> Binary decoding follows the ABIF specification with checked bounds up to 8 MiB. Quality trimming implements Mott's algorithm; mixed-base secondary peak detection follows sangerseqR (Hill et al. 2014); optional reference verification uses semi-global affine-gap (Gotoh 1982) alignment on both strands. Bundled examples include a synthetic AB1 chromatogram with a planted mixed peak and reference mismatch plus a real Biopython ABI 3730 chromatogram.</p>
       <p>For research use only; not validated for clinical diagnosis.</p>
     </template>
     <template id="privacyContent">
-      <p>Sanger chromatograms and reference sequences are decoded and aligned locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>Sanger chromatograms and reference sequences are decoded and aligned locally in your browser Web Worker and are never uploaded. Only optional synthetic and public biological examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

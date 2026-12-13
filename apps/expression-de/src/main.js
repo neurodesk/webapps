@@ -425,6 +425,9 @@ const exampleControl = createExampleSelector({
     if (files.length < 2) throw new Error("Example requires both counts and sample design files.");
     const counts = files.find((_, i) => example.files[i]?.role === "dataset") ?? files[0];
     const design = files.find((_, i) => example.files[i]?.role === "mask") ?? files[1];
+    $("groupColumn").value = example.automation?.parameters?.groupColumn ?? "";
+    $("controlGroup").value = example.automation?.parameters?.controlGroup ?? "";
+    $("treatedGroup").value = example.automation?.parameters?.treatedGroup ?? "";
     setInputs(counts, design, { announcePrimary: true, announceSecondary: true, fromExample: true });
     status(`Ready · ${counts.name}`, false, "technical");
   },

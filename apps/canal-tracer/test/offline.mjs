@@ -1,5 +1,4 @@
-// Offline verification helper for Mandibular Canal Tracer: generates the
-// deterministic synthetic CBCT mandible phantom locally and validates UI & exports.
+import examples from "../examples.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { decode } from "fast-png";
@@ -22,13 +21,12 @@ export async function syntheticMandibleNifti() {
 }
 
 export async function verifyOffline(page, { download }) {
-  const sample = await syntheticMandibleNifti();
-  await page.locator("#imageInput").setInputFiles({
-    name: sample.name,
-    mimeType: sample.mimeType,
-    buffer: sample.buffer,
+  const [example] = examples;
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
   });
-  await expect(page.locator("#fileInfo")).toContainText(VERIFIED_PHANTOM.filename, {
+  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();

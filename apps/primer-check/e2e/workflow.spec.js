@@ -23,3 +23,21 @@ test("pinned synthetic PCR template predicts 420 bp amplicon, shows structures, 
   const seqLine = fasta.trim().split("\n")[1] ?? "";
   expect(seqLine.length).toBe(420);
 });
+
+test("real pUC19 M77789.2 example auto-populates M13 primers and predicts 103 bp MCS amplicon", async ({ page }) => {
+  const realExample = examples[1];
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("puc19-M77789.gb", { timeout: 60000 });
+  await expect(page.locator("#fwdPrimer")).toHaveValue("GTAAAACGACGGCCAGT");
+  await expect(page.locator("#revPrimer")).toHaveValue("CAGGAAACAGCTATGAC");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("1 amplicon(s) · 103 bp", { timeout: 60000 });
+
+  // Switching back to the synthetic example restores default synthetic primers cleanly
+  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, { timeout: 60000 });
+  await expect(page.locator("#fwdPrimer")).not.toHaveValue("GTAAAACGACGGCCAGT");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("1 amplicon(s) · 420 bp", { timeout: 60000 });
+});
