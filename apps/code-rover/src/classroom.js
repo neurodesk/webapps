@@ -1,6 +1,8 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { missions } from './missions.js';
-import { landscape } from './landscape.js';
+import { activity } from './bugs.js';
+import { landscape, crewIcon } from './landscape.js';
+import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
 
 const $ = id => document.getElementById(id);
@@ -27,12 +29,13 @@ function table(headers, rows, name) {
   return el;
 }
 
-const columns = ['Rover', 'Online', 'Voted', 'Runs', 'Checks', 'Help', 'Rounds solved', 'Correct votes', 'Finishes', 'Points'];
-const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished'];
-const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes];
+const paceLabels = ['Slow down', 'Following along', 'Ready for more'];
+const columns = ['Rover', 'Crew', 'Online', 'Voted', 'Runs', 'Checks', 'Help', 'Rounds solved', 'Correct votes', 'Finishes', 'Points'];
+const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished', 'Activity'];
+const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes, h.hunt ? 'Bug Hunt' : 'Mission'];
 const yes = value => value ? 'Yes' : '–';
 const rosterRow = (r, total) => [
-  r.name, yes(r.online), yes(r.voted), r.runs, r.passed ? 'Passed' : total ? r.checks + '/' + total : '–',
+  r.name, r.crew || '–', yes(r.online), yes(r.voted), r.runs, r.passed ? 'Passed' : total ? r.checks + '/' + total : '–',
   yes(r.help), r.solved, r.correct, r.finishes, r.score,
 ];
 
@@ -48,7 +51,17 @@ function dashboard(s) {
   $('deskHands').textContent = s.hands + ' asking for help';
   $('deskTally').replaceChildren(...(s.phase === 'vote' ? s.counts.map((n, i) =>
     node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
-  const checks = missions[s.week - 1]?.checks || [];
+  const pace = s.pace;
+  $('paceTotals').replaceChildren(...(pace ? paceLabels.map((label, i) => {
+    const card = node('div', '', 'rover-badge');
+    const bar = document.createElement('progress');
+    bar.max = pace.reduce((a, b) => a + b, 0);
+    bar.value = pace[i];
+    bar.setAttribute('aria-label', label);
+    card.append(node('span', label + ' · ' + pace[i]), bar);
+    return card;
+  }) : [node('span', 'Waiting for three responses. No individual signals are shown.', 'rover-meta')]));
+  const checks = activity(s.week, s.hunt)?.checks || [];
   $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
   const search = $('findRover').value.toLowerCase().trim();
   const rows = s.rows.filter(r => (!$('showHelp').checked || r.help) && r.name.toLowerCase().includes(search))
@@ -68,8 +81,24 @@ function dashboard(s) {
 function exportProgress(s) {
   // All cells are controlled numeric values, fixed labels or server-assigned names.
   const rows = [columns, ...s.rows.map(r => rosterRow(r, s.misses.length)), [], historyColumns, ...s.history.map(historyRow)];
+  if (s.teams?.length) rows.push([], ['Crew', 'Rank', 'Members', 'Points'], ...s.teams.map(t => [t.name, t.rank, t.size, t.score]));
   const csv = rows.map(row => row.join(',')).join('\r\n');
   downloadFile(new File([csv], 'engg1001-round-' + s.round + '.csv', { type: 'text/csv;charset=utf-8' }));
+}
+
+function crewRow(t, s) {
+  const row = node('div', '', 'nd-metric-row rover-team');
+  const body = node('div', '', 'rover-stack');
+  const label = t.name + (s.me?.crew === t.name ? ' · You' : '');
+  const bar = document.createElement('progress');
+  bar.setAttribute('aria-label', t.name + ' points');
+  bar.max = s.round * 60;
+  bar.value = t.score;
+  const winner = t.rank === 1 && t.score > 0 && s.phase === 'results';
+  body.append(node('strong', (winner ? '★ ' : '#' + t.rank + ' ') + label), bar,
+    node('span', t.solved + ' / ' + t.size + ' passed this round', 'rover-meta'));
+  row.append(crewIcon(t.index), body, node('strong', t.score + ' pts', 'rover-reward'));
+  return row;
 }
 
 function stats(s) {
@@ -79,10 +108,16 @@ function stats(s) {
     card.append(node('span', label, 'nd-stat-label'), node('strong', value, 'nd-stat-value'));
     return card;
   }));
-  $('leaders').replaceChildren(s.leaders.length
+  const crews = s.teams?.length;
+  $('leaderTitle').textContent = crews ? 'Crew standings' : 'Live leaderboard';
+  $('leaderNote').textContent = crews ? 'Round averages' : 'Top 10';
+  if (crews) $('leaders').replaceChildren(...s.teams.map(t => crewRow(t, s)),
+    node('span', 'Each round adds the average points of crew members who voted or ran code.', 'rover-meta'));
+  else $('leaders').replaceChildren(s.leaders.length
     ? table(['Rank', 'Rover', 'Points'], s.leaders.map(r => [r.rank, r.name, r.score]), 'Rally standings')
     : node('span', 'Scores appear after the vote closes.', 'rover-meta'));
-  $('myRank').textContent = s.me ? s.me.name + ' · ' + s.me.score + ' pts' + (s.me.score ? ' · Rank ' + s.me.rank : '') : '';
+  $('myRank').textContent = s.me ? s.me.name + ' · ' + s.me.score + ' pts' +
+    (crews ? ' · Crew ' + s.me.crew : s.me.score ? ' · Rank ' + s.me.rank : '') : '';
 }
 
 function poll(s, send, changed) {
@@ -134,6 +169,36 @@ export function classroom({ view, select, current, notebook }) {
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const client = roomClient({ update, status, exit });
+  const matching = () => state?.week && current() === activity(state.week, state.hunt);
+  const inviteLink = () => {
+    const url = new URL(location.pathname, location.origin);
+    url.searchParams.set('room', room);
+    return url.href;
+  };
+  function project(open) {
+    show('joinPanel', open);
+    $('showQr').setAttribute('aria-expanded', String(open));
+    $('showQr').textContent = open ? 'Hide QR' : 'Show QR';
+    if (!open) {
+      $('joinQr').removeAttribute('src');
+      return;
+    }
+    $('desk').open = false;
+    const qr = qrcode(0, 'M');
+    qr.addData(inviteLink());
+    qr.make();
+    $('joinQr').src = qr.createDataURL(8, 32);
+    $('qrCode').textContent = room;
+    $('qrHint').textContent = 'Or open ' + location.host + ' → Live and enter';
+    $('live').scrollTop = 0;
+  }
+  $('showQr').onclick = () => project($('joinPanel').hidden);
+  $('teamCount').onchange = () => show('teamHint', $('teamCount').value !== '0');
+  $('paceButtons').replaceChildren(...paceLabels.map((label, i) => {
+    const choice = node('button', label, 'nd-btn nd-btn-secondary');
+    choice.onclick = () => send({ type: 'pace', value: state.me.pace === i ? null : i });
+    return choice;
+  }));
   const busy = on => {
     $('createRoom').disabled = $('joinRoom').disabled = $('lecturerKey').disabled = on;
   };
@@ -142,7 +207,7 @@ export function classroom({ view, select, current, notebook }) {
     clearTimeout(warmup);
     show('pythonReady', !s.host && s.phase !== 'results');
     if (s.host || s.phase === 'results') return;
-    const imports = missions[s.week - 1]?.imports || [];
+    const imports = activity(s.week, s.hunt)?.imports || [];
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
     const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
@@ -161,10 +226,15 @@ export function classroom({ view, select, current, notebook }) {
     $('arena').inert = !online;
     $('finishQuestion').inert = !online;
     $('askLive').disabled = !online;
+    $('pace').inert = !online;
     if (!online && state) $('runLive').textContent = 'Offline · rerun after reconnecting';
   }
 
   function exit(message) {
+    project(false);
+    $('pace').open = false;
+    show('missionPace', false);
+    show('roomPace', false);
     room = state = playing = null;
     clearTimeout(warmup);
     clearTimeout(finishGuard);
@@ -178,7 +248,7 @@ export function classroom({ view, select, current, notebook }) {
     page = 0;
     $('finishSlot').append($('finishQuestion'));
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
-    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands']) $(id).replaceChildren();
+    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     $('classTitle').textContent = 'Rover rally';
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
@@ -207,8 +277,13 @@ export function classroom({ view, select, current, notebook }) {
   function missionView() {
     const me = state?.me;
     show('liveStrip', Boolean(me));
-    const competing = me && state.phase === 'code' && playing === state.round && current()?.week === state.week;
+    const competing = me && state.phase === 'code' && playing === state.round && matching();
     show('askLive', Boolean(competing));
+    const inMission = !$('mission').hidden;
+    const destination = $(inMission ? 'missionPace' : 'roomPace');
+    if (me && $('pace').parentElement !== destination) destination.append($('pace'));
+    show('missionPace', Boolean(me && inMission));
+    show('roomPace', Boolean(me && !inMission));
     if (!me) return;
     if (state.phase !== 'code') playing = null;
     $('showRoom').textContent = 'Live · ' + ({ lobby: 'Lobby', vote: 'Vote now', code: 'Rally', results: 'Results' })[state.phase];
@@ -244,8 +319,10 @@ export function classroom({ view, select, current, notebook }) {
         ? 'Class goal · ' + total + ' of ' + s.active + (votes ? ' voted' : ' finished') : 'Rovers ready · ' + s.online;
     }
     show('codeGoal', s.phase === 'code');
-    $('codeGoal').textContent = s.phase === 'code' ? missions[s.week - 1].goal : '';
+    const task = activity(s.week, s.hunt);
+    $('codeGoal').textContent = s.phase === 'code' ? task.goal : '';
     if (changed) {
+      project(false);
       preheat(s);
       clearTimeout(finishGuard);
       // The same button advances each phase. Ignore a second tap or key repeat.
@@ -271,9 +348,13 @@ export function classroom({ view, select, current, notebook }) {
     show('hostControls', s.host);
     show('roomTools', s.host);
     show('copyInvite', s.host);
+    show('showQr', s.host);
+    $('qrOnline').textContent = s.locked ? 'Joining locked · Unlock joining to admit students' : s.online + ' online';
     show('studentActions', !s.host && s.phase === 'code');
-    $('classIdentity').textContent = (s.host ? 'Lecturer' : s.me.name) + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
-    $('classTitle').textContent = s.week ? 'Week ' + s.week + ' · ' + missions[s.week - 1].title : 'Rover rally';
+    const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
+    $('classIdentity').textContent = who + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
+    $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + task.title : 'Rover rally';
+    $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: 'Class vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
@@ -284,6 +365,8 @@ export function classroom({ view, select, current, notebook }) {
       $('joinLock').textContent = s.locked ? 'Unlock joining' : 'Lock joining';
       $('joinLock').setAttribute('aria-pressed', String(s.locked));
       const setup = ['lobby', 'results'].includes(s.phase);
+      show('teamSetup', s.phase === 'lobby');
+      show('teamHint', s.phase === 'lobby' && $('teamCount').value !== '0');
       show('roundSetup', setup && s.round < 28);
       $('roundControl').disabled = guarded || (setup && s.round >= 28);
       $('roundControl').textContent = setup && s.round === 28 ? 'Rally complete' : ({
@@ -291,6 +374,11 @@ export function classroom({ view, select, current, notebook }) {
       })[s.phase];
       dashboard(s);
     } else {
+      const signal = s.me.pace;
+      const picked = Number.isInteger(signal);
+      $('paceLabel').textContent = 'Class pace · ' + (picked ? paceLabels[signal] : 'How are you going?');
+      announce('paceNote', picked ? 'Signal sent · ' + paceLabels[signal] : 'Optional · Choose the pace that would help you.');
+      [...$('paceButtons').children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === signal)));
       for (const id of ['askLive', 'raiseHand']) {
         $(id).textContent = s.me.help ? 'Hand raised · Lower' : 'Ask for help';
         $(id).setAttribute('aria-pressed', String(s.me.help));
@@ -350,14 +438,13 @@ export function classroom({ view, select, current, notebook }) {
     client.leave('Disconnected. You can continue in solo mode.');
   };
   $('copyInvite').onclick = async () => {
-    const url = new URL(location.pathname, location.origin);
-    url.searchParams.set('room', room);
+    const url = inviteLink();
     try {
-      await navigator.clipboard.writeText(url.href);
+      await navigator.clipboard.writeText(url);
       $('copyInvite').textContent = 'Join link copied';
       setTimeout(() => { $('copyInvite').textContent = 'Copy join link'; }, 2200);
     } catch {
-      $('inviteText').value = url.href;
+      $('inviteText').value = url;
       show('inviteText', true);
       $('inviteText').select();
     }
@@ -370,7 +457,8 @@ export function classroom({ view, select, current, notebook }) {
   $('keepClass').onclick = () => show('endPrompt', false);
   $('roundControl').onclick = () => {
     const type = ({ lobby: 'start', results: 'start', vote: 'reveal', code: 'finish' })[state.phase];
-    if (send({ type, week: Number($('liveWeek').value), minutes: Number($('liveMinutes').value) })) {
+    const teams = state.phase === 'lobby' ? Number($('teamCount').value) : state.teams?.length || 0;
+    if (send({ type, teams, hunt: $('roundActivity').value === 'hunt', week: Number($('liveWeek').value), minutes: Number($('liveMinutes').value) })) {
       $('roundControl').disabled = true;
     }
   };
@@ -388,9 +476,12 @@ export function classroom({ view, select, current, notebook }) {
   $('desk').ontoggle = () => {
     const open = $('desk').open;
     if (state?.host) send({ type: 'dashboard', open });
-    if (open) refreshDesk(0);
+    if (open) {
+      project(false);
+      refreshDesk(0);
+    }
     else {
-      for (const id of ['roster', 'historyTable', 'misses', 'deskTally', 'deskHands']) $(id).replaceChildren();
+      for (const id of ['roster', 'historyTable', 'misses', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     }
   };
   $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);
@@ -399,8 +490,8 @@ export function classroom({ view, select, current, notebook }) {
   $('saveClass').onclick = () => { if (state?.host && state.rows) exportProgress(state); };
   $('playRound').onclick = () => {
     playing = state.round;
-    if (current()?.week === state.week) view('mission');
-    else select(missions[state.week - 1]);
+    if (matching()) view('mission');
+    else select(activity(state.week, state.hunt));
     $('mission').scrollTop = 0;
     missionView();
     if (matchMedia('(max-width: 780px)').matches) $('viewer').scrollIntoView({ block: 'start' });
@@ -418,18 +509,18 @@ export function classroom({ view, select, current, notebook }) {
       if (resume || invite || new URL(location.href).searchParams.has('live')) view('live');
     },
     onView(id) {
-      if (current()?.week !== state?.week) playing = null;
+      if (!matching()) playing = null;
       if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
       missionView();
     },
     capture() {
-      return connected && playing && state?.phase === 'code' && current().week === state.week
-        ? { room, round: state.round, week: state.week } : null;
+      return connected && playing && state?.phase === 'code' && matching()
+        ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt) } : null;
     },
     report(ticket, checks) {
       if (!ticket || !connected || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
       const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
-      if (send({ type: 'run', week: ticket.week, mask, attempt: runNumber + 1 })) runNumber++;
+      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, mask, attempt: runNumber + 1 })) runNumber++;
     },
 
   };

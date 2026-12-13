@@ -9,7 +9,7 @@ export function journal(remember, label) {
       const parsed = JSON.parse(raw);
       if (Number.isInteger(parsed.paint)) data.paint = parsed.paint;
       for (const [id, saved] of Object.entries(parsed)) {
-        if (!/^week-\d+$/.test(id) || !saved) continue;
+        if (!/^(week|bug)-\d+$/.test(id) || !saved) continue;
         data[id] = {
           code: typeof saved.code === 'string' ? saved.code : undefined,
           notes: typeof saved.notes === 'string' ? saved.notes : '',

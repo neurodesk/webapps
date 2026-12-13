@@ -35,7 +35,7 @@ jobs:
         run: |
           pnpm --filter code-rover build
           node apps/code-rover/scripts/course-site.mjs
-      - name: Test the staged Worker and three browser sessions
+      - name: Test staged individual and crew classrooms
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
@@ -45,6 +45,7 @@ jobs:
           trap 'kill "$worker" 2>/dev/null || true' EXIT
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
           node apps/code-rover/test/live.mjs
+          node apps/code-rover/test/crew.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: engg1001-site
@@ -93,7 +94,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Verify a temporary room, run Python and close the room
+      - name: Verify temporary individual and crew rooms, Python and QR joining
         env:
           COURSE_TEST_URL: https://engg1001.sciget.org/
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -101,3 +102,4 @@ jobs:
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
           node apps/code-rover/test/live.mjs
+          node apps/code-rover/test/crew.mjs

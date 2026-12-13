@@ -1,4 +1,5 @@
 import { PyodideRemoteKernel } from '@jupyterlite/pyodide-kernel/lib/worker';
+import traceProgram from './trace.py?raw';
 
 // Keep the interpreter off the UI thread. The host can terminate this worker
 // even when a first attempt at a while loop never finishes.
@@ -33,7 +34,7 @@ function start(indexUrl) {
   });
 }
 
-async function cell(code) {
+async function cell(code, limit = 12000) {
   let text = '';
   let image = '';
   kernel.registerWorkerMessageCallback(({ type, bundle }) => {
@@ -46,7 +47,7 @@ async function cell(code) {
       text = '';
       image = '';
     }
-    if (text.length > 12000) text = text.slice(0, 12000) + '…';
+    if (text.length > limit) text = text.slice(0, limit) + '…';
   });
   const result = await kernel.execute({ code }, {
     header: { msg_id: String(++counter), msg_type: 'execute_request', session: 'rover' },
@@ -81,7 +82,7 @@ except Exception:
 print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}])))`;
 }
 
-async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload }) {
+async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload, trace }) {
   ready ??= start(indexUrl);
   await ready;
   await kernel.prepare(imports, stdin);
@@ -89,6 +90,14 @@ async function run({ indexUrl, code, setup, checks, position, imports, stdin, pr
   const reset = await cell('%reset -f\n' + (setup || ''));
   if (reset.error) throw new Error(reset.error);
   self.postMessage({ type: 'running' });
+  if (trace) {
+    const initial = setup ? '{"points": points}' : '{}';
+    const result = await cell(traceProgram + '\n_rover_report = _rover_trace(' + JSON.stringify(code) + ', ' + initial + ')');
+    if (result.error) throw new Error(result.error);
+    const report = await cell('print(_rover_report)', 2400000);
+    if (report.error) throw new Error(report.error);
+    return JSON.parse(report.text);
+  }
   const output = await cell(code);
   if (output.error) return output;
   const report = await cell(probes(checks, position));

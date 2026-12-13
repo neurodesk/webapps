@@ -4,8 +4,12 @@ export const ranks = ['Cadet', 'Navigator', 'Pilot', 'Commander'];
 export const score = progress => {
   const solved = missions.filter(m => progress[m.id]?.solved).length;
   const predicted = missions.filter(m => progress[m.id]?.predicted).length;
+  const huntXp = missions.reduce((total, mission) => {
+    const entry = progress['bug-' + mission.week];
+    return total + (entry?.solved ? 30 : 0) + (entry?.predicted ? 10 : 0);
+  }, 0);
   return {
-    solved, predicted, xp: 50 * solved + 10 * predicted,
+    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp,
     rank: ranks[Number(solved >= 3) + Number(solved >= 8) + Number(solved === missions.length)],
   };
 };

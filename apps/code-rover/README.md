@@ -18,6 +18,20 @@ Any visitor may host a separate practice room. The join link contains just the r
 
 Each tab keeps its seat key in session storage to resume after a reload or connection loss. Closing the tab can lose the seat. Only runs made after opening the active coding mission are shared. If disconnected, rerun when connected. Points are formative. The server controls timing, vote locks, answer validation and scores, but a student browser reports its own check results. Students can join under more than one alias. Use university assessment systems for marks.
 
+## Try a crew Bug Hunt
+
+1. In the lecturer lobby use **Show QR**. Students scan it and choose **Join rally**. The QR is generated in the lecturer’s browser and contains the same student link as **Copy join link**. Displaying it closes the private dashboard.
+2. Choose **Week 5**, **Bug Hunt** and **2 crews** before opening the first vote. Pick the crew count once per room. New seats alternate between crews. A reconnect keeps the same seat. The activity and week can change every round.
+3. Ask which expression makes a shallow copy. Reveal the vote and let students open **The phantom detour**. In pairs, predict which line breaks the route. Use **Visualise** to inspect the two names. The shared object number explains why changing the backup changes the original. Try a slice, then use **Run** to test the repair.
+4. Invite students to open **Class pace** in the notebook or Live view. They can change their choice or tap it again to withdraw. Open the dashboard privately to read the totals. With three or more responses, you can see how many would like a slower explanation, are following along or are ready for more. Signals are held on open connections and reset on disconnect or a new round. They never appear in the roster, leaderboard or CSV.
+5. Each round contributes the average points of crew members who voted or ran code. For example, 60 and 10 points give a crew 35. Later arrivals leave earlier rounds unchanged. All crews tied for first share the win. Individual competition remains the default.
+
+## Practise debugging
+
+Select **Bug Hunt** beside any mission title, or choose a number in the **Map** repair bay. Each of the 14 cases has a faulty starter and two checks. Identifying the faulty line earns 10 XP. Repairing the program earns 30 XP. Each award is available once per hunt. Hunt drafts and XP are separate from the weekly mission. These awards do not affect live points.
+
+**Visualise** runs the current Python once in the browser, using the current input. Step through the captured execution, play, pause or drag the slider. The active line is about to execute. Return and exception events show the state when the function exited or the exception occurred. The replay shows up to 200 events, 12 names per scope, short value previews and recent printed text. Lines beyond 1,000 are omitted from the source panel. Use standard Python in this view. Use **Run** for notebook display, plots, points and checks. Replays stay on the device, clear on edits and do not count as competition attempts. The execution time limit still applies.
+
 ## Personal practice
 
 The **Map** suggests a next step using this browser's record. A missed prediction or two failed runs offer a guided question. After three unsuccessful runs the map can suggest an earlier prerequisite. Successful students get a harder transfer question and can choose a smaller step if they need it. All 14 weeks stay open. The 28 new questions do not change a student's XP or classroom score. Disable saving or clear solo work to remove the local history.
@@ -62,7 +76,7 @@ The optional microscope exercise reuses synthetic tissue spot coordinates to pra
 
 ## Course website
 
-Share [Code Rover](https://engg1001.sciget.org/) or a week link such as [week 9](https://engg1001.sciget.org/?week=9). Only the week travels with the link. Python, the notebook editor and lesson checks run in the browser. Page analytics are disabled for this classroom deployment.
+Share [Code Rover](https://engg1001.sciget.org/), [week 9](https://engg1001.sciget.org/?week=9) or [the week 5 Bug Hunt](https://engg1001.sciget.org/?week=5&hunt=1). Class links include the week and optional hunt flag. Python, the notebook editor and lesson checks run in the browser. Page analytics are disabled for this classroom deployment.
 
 The deploy/engg1001 branch publishes only this app. A push to that branch triggers the Deploy ENGG1001 workflow. It builds with WEBAPPS_BASE_PATH=/, stages the site with apps/code-rover/scripts/course-site.mjs and deploys the course assets and WebSocket service to Cloudflare. A SQLite-backed Durable Object coordinates each room. The deployment checks the course page and compares the served Python WebAssembly binary with the build. The regular catalogue build keeps its /code-rover/ path.
 
@@ -86,7 +100,7 @@ The first build downloads checksum-verified wheels into ignored build storage. T
 
 The lab uses a purpose-built CodeMirror interface over JupyterLite’s browser kernel. It renders plain text and PNG plots. The Python input box supplies one line per `input()` call. Each run resets the user namespace. A worker handles execution and can be stopped from the bottom bar. The 12-second execution limit guards against accidental infinite loops. A restart discards kernel state and keeps the editor. The worker is not a security sandbox. Only run trusted code.
 
-Weekly drafts, paper notes, XP and paint choices use this browser’s local storage. Disable saving or clear all weeks on shared machines. Input lines, imported tables, bonus edits and execution output are transient. A bonus notebook includes the numeric coordinates. Class links include only the week number.
+Weekly drafts, hunt drafts, paper notes, XP and paint choices use this browser’s local storage. Disable saving or clear all weeks on shared machines. Input lines, imported tables, bonus edits and execution output are transient. A bonus notebook includes the numeric coordinates. Practice links include a week number and optional hunt flag.
 
 ## Maintaining a mission
 
@@ -100,17 +114,18 @@ pnpm --filter code-rover test:e2e
 
 The browser suite uses Playwright Chromium and includes a network check for the pinned example.
 
-For local multiplayer testing, set `WEBAPPS_BASE_PATH=/` for the build only. From the repository root run the following commands. The last command runs in another terminal once the Worker is listening.
+For local multiplayer testing, set `WEBAPPS_BASE_PATH=/` for the build only. From the repository root run the following commands. Run the two tests in another terminal once the Worker is listening.
 
 ```sh
 WEBAPPS_BASE_PATH=/ pnpm --filter code-rover build
 node apps/code-rover/scripts/course-site.mjs
 npx --yes wrangler@3.114.17 dev --local --ip 127.0.0.1 --port 49771 --config dist-sites/engg1001.wrangler.json
 node apps/code-rover/test/live.mjs
+node apps/code-rover/test/crew.mjs
 ```
 
 The test creates a room, connects independent browsers, runs Python, recovers the lecturer seat, closes the room and checks that rejoining fails. The ordinary catalogue and offline builds link to the online classroom. Solo practice stays local.
 
 Run `node apps/code-rover/test/local-class.mjs` to test 360 concurrent student connections on the local Worker. This checks message delivery and scoring. The students share four test browsers, so this does not measure a lecture hall's wireless capacity or hundreds of Python downloads.
 
-The dedicated deployment checks the staged Worker before publishing and repeats the browser test in one temporary room on the public site. For a rollback, keep the Classroom binding and migration in the Worker configuration. Restore a previously verified compatible Worker and assets together. To return to the original solo interface, use the earlier static assets with the current Worker and configuration so existing rooms can expire. Test the staged combination locally before release. Avoid removing the Durable Object class or applying a deletion migration.
+The dedicated deployment checks the staged Worker before publishing and repeats the browser tests in two temporary rooms on the public site. For a rollback, keep the Classroom binding and migration in the Worker configuration. Restore a previously verified compatible Worker and assets together. To return to the original solo interface, use the earlier static assets with the current Worker and configuration so existing rooms can expire. Test the staged combination locally before release. Avoid removing the Durable Object class or applying a deletion migration.

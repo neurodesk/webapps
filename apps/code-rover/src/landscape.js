@@ -41,6 +41,22 @@ const skies = [
   ['#180f35', '#4b2770', '#9e5599', '#ffc28e', '#803d88', '#452656', '#894367', '#ea7b74', '#512446'],
 ];
 
+export function crewIcon(index) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'nd-plot-canvas';
+  canvas.width = 24;
+  canvas.height = rover.length;
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  const colour = [paint.c, paint.o, paint.y, paints[3].body, paint.W, paint.r][index];
+  rover.forEach((line, y) => [...line].forEach((key, x) => {
+    if (key === ' ') return;
+    ctx.fillStyle = key === 'W' || key === 'c' ? colour : paint[key];
+    ctx.fillRect(x, y, 1, 1);
+  }));
+  return canvas;
+}
+
 export function landscape(canvas) {
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');

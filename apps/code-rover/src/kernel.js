@@ -12,7 +12,7 @@ export class Notebook {
     return this.warming;
   }
 
-  async run(mission, code, signal, onRunning, stdin = mission.stdin || '') {
+  async run(mission, code, signal, onRunning, stdin = mission.stdin || '', trace = false) {
     // Never replace the worker callbacks of a preload that is still in flight.
     while (this.warming) {
       signal.throwIfAborted();
@@ -21,10 +21,10 @@ export class Notebook {
       await this.warming;
       signal.removeEventListener('abort', stop);
     }
-    return this.request(mission, code, signal, onRunning, stdin, false);
+    return this.request(mission, code, signal, onRunning, stdin, false, trace);
   }
 
-  request(mission, code, signal, onRunning, stdin, preload) {
+  request(mission, code, signal, onRunning, stdin, preload, trace = false) {
     signal.throwIfAborted();
     const worker = this.worker ??= new Worker(new URL('./kernel.worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
@@ -53,7 +53,7 @@ export class Notebook {
       const imports = ['numpy', 'matplotlib'].filter(name => code.includes(name) || mission.imports?.includes(name));
       worker.postMessage({
         indexUrl: new URL('kernel/', document.baseURI).href,
-        preload, code, imports, stdin, setup: mission.setup, position: mission.position,
+        preload, trace, code, imports, stdin, setup: mission.setup, position: mission.position,
         checks: mission.checks.map(([, expression]) => expression),
       });
     });

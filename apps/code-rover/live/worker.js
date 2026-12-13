@@ -1,4 +1,4 @@
-import { capacity, change, expireTurn, newRoom, newSeat, personal, summary } from './engine.js';
+import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -179,21 +179,26 @@ export class Classroom {
     const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
       .map(s => [s, s.deserializeAttachment()]).filter(([, auth]) => auth);
     const report = summary(this.room, [...this.seats.values()], new Set(clients.map(([, a]) => a.id)), now);
-    const { round, phase, leaders } = report.stage;
+    const { round, phase, leaders, teams } = report.stage;
     const turn = round + '-' + phase;
     const totals = JSON.stringify(report.totals);
-    const scores = JSON.stringify(leaders);
+    const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
-    if (scores !== this.lastScores) patch.leaders = leaders;
+    if (scores !== this.lastScores) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
       if (fresh) {
         auth.fresh = false;
         ws.serializeAttachment(auth);
       }
-      if (id === 0) send(ws, auth.dashboard ? report.host : report.stage);
-      else if (fresh || turn !== this.lastTurn) send(ws, report.student(this.seats.get(id)));
-      else if (totals !== this.lastTotals || scores !== this.lastScores) send(ws, { ...patch, me: report.standing(id) });
+      if (id === 0) {
+        if (auth.dashboard) report.host.pace = paceTotals(clients.map(([, a]) => a), round);
+        send(ws, auth.dashboard ? report.host : report.stage);
+      } else if (fresh || turn !== this.lastTurn) {
+        const data = report.student(this.seats.get(id));
+        data.me.pace = paceOf(auth, round);
+        send(ws, data);
+      } else if (totals !== this.lastTotals || scores !== this.lastScores) send(ws, { ...patch, me: report.standing(id) });
     }
     this.lastTurn = turn;
     this.lastTotals = totals;
@@ -229,6 +234,13 @@ export class Classroom {
     try { msg = JSON.parse(text); } catch { return; }
     if (this.advance(now)) this.broadcast();
     if (auth.id === 0 && msg?.type === 'end') return this.end();
+    if (msg?.type === 'pace') {
+      if (!setPace(this.room, auth, msg)) return;
+      ws.serializeAttachment(auth);
+      send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: { pace: msg.value } });
+      this.queue();
+      return;
+    }
     if (auth.id === 0 && msg?.type === 'dashboard' && typeof msg.open === 'boolean') {
       auth.dashboard = msg.open;
       ws.serializeAttachment(auth);

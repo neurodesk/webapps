@@ -21,10 +21,12 @@
     "@jupyterlite/pyodide-kernel": "0.8.8",
     "@lezer/highlight": "1.2.3",
     "@neurodesk/webapp-components": "workspace:*",
-    "pyodide": "314.0.8"
+    "pyodide": "314.0.8",
+    "qrcode-generator": "1.4.4"
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",
+    "jsqr": "1.4.0",
     "vite": "^5.0.0"
   }
 }

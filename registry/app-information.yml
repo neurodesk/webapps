@@ -4896,11 +4896,12 @@ apps:
 
   code-rover:
     execution: Python runs in your browser. Optional live rooms on the ENGG1001 site use Cloudflare to coordinate the class and score rounds.
-    privacy: Solo work stays on this device. Joining a room shares an assigned rover name, votes, check results, finish answers and help requests. Lecturers can save the progress table. Closing a room or reaching its three-hour limit removes results from the live service.
+    privacy: Solo work and Python replays stay on this device. Joining a room shares an assigned rover name, votes, check results, finish answers and help requests. Lecturers can save progress by rover and crew. Optional pace feedback stays on the current connection and only totals with three or more responses reach the lecturer. Closing a room or reaching its three-hour limit removes results from the live service.
     packages:
       - { name: JupyterLite, url: https://github.com/jupyterlite/pyodide-kernel, role: Python notebook kernel }
       - { name: Pyodide, url: https://pyodide.org/, role: Python on WebAssembly }
       - { name: CodeMirror, url: https://codemirror.net/, role: Python editor }
+      - { name: QR Code Generator, url: https://github.com/kazuhikoarase/qrcode-generator, role: Generates room invitations locally }
       - { name: NumPy, url: https://numpy.org/, role: array calculations }
       - { name: Matplotlib, url: https://matplotlib.org/, role: data visualisation }
     citations:

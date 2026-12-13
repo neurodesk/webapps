@@ -16,6 +16,17 @@ function dom(html = '<!doctype html><body></body>') {
   return instance.window.document;
 }
 
+test('execution traces, QR panels and progress rows fit narrow reports', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-trace-lines\s*\{[^}]*overflow: auto/);
+  assert.match(css, /\.nd-trace-lines \[aria-current="step"\]\s*\{[^}]*outline:/);
+  assert.match(css, /\.nd-trace-slider\s*\{[^}]*width: 100%/);
+  assert.match(css, /\.nd-stat-card\[data-changed="true"\]\s*\{[^}]*border-color:/);
+  assert.match(css, /\.nd-qr-panel img\s*\{[^}]*image-rendering: pixelated;[^}]*width: min\(100%,/);
+  assert.match(css, /\.nd-qr-code\s*\{[^}]*clamp\(/);
+  assert.match(css, /\.nd-metric-row\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto/);
+});
+
 test('sidebar grids let long result labels shrink within their available width', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-imaging-controls \.nd-section-content\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);

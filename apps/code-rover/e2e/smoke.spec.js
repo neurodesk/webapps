@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { missions } from '../src/missions.js';
+import { hunts } from '../src/bugs.js';
 import examples from '../examples.json' with { type: 'json' };
 
 const input = page => page.locator('#editor .cm-content');
@@ -83,6 +84,77 @@ test('all starters and solutions run locally, including NumPy and real Matplotli
   }
   await expect(page.locator('#xp')).toContainText('700 XP · Commander');
   expect([...hosts].filter(h => /pyodide|jsdelivr|pythonhosted|pypi/.test(h))).toEqual([]);
+});
+
+test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('./');
+  await edit(page, 'print("my draft")');
+  await page.locator('#swapHunt').click();
+  for (const m of hunts) {
+    await page.locator('#week').selectOption('week-' + m.week);
+    await expect(page.locator('#title')).toHaveText(m.title);
+    await page.locator('#choices button').nth(m.predict[2]).click();
+    await execute(page);
+    await expect(page.locator('#checks')).toContainText('↻');
+    await edit(page, m.solution);
+    await execute(page);
+    await expect(page.locator('#reward')).toContainText('Bug repaired');
+  }
+  await execute(page);
+  await expect(page.locator('#xp')).toContainText('560 XP');
+  await page.reload();
+  await expect(page.locator('#title')).toHaveText(hunts[13].title);
+  await page.locator('[data-view="map"]').click();
+  await expect(page.locator('#huntTotal')).toContainText('Chief mechanic');
+  await expect(page.locator('#total')).toContainText('0 of 14 missions');
+  await page.locator('#huntMap button').first().click();
+  await expect(input(page)).toContainText('crates + tools');
+  await page.locator('#swapHunt').click();
+  await expect(input(page)).toContainText('my draft');
+  await expect(page.locator('#xp')).toContainText('560 XP');
+});
+
+test('Visualise replays actual memory, calls, errors and a bounded loop without scoring', async ({ page }) => {
+  test.setTimeout(135000);
+  await page.goto('./?week=5&hunt=1');
+  const trace = async () => {
+    await page.locator('#visualise').click();
+    await expect(page.locator('#trace')).toBeVisible({ timeout: 95000 });
+  };
+  const last = () => page.locator('#traceSlider').press('End');
+  await trace();
+  await page.locator('#traceNext').click();
+  await expect(page.locator('#traceVars')).toContainText('[2, 5, 8]');
+  await page.locator('#tracePlay').click();
+  await expect(page.locator('#tracePlay')).toHaveText('Pause');
+  await page.locator('#tracePlay').click();
+  await last();
+  await expect(page.locator('#traceVars .nd-stat-card')).toHaveCount(2);
+  await expect(page.locator('#traceVars')).toContainText('#1 [9, 5, 8]');
+  await expect(page.locator('#traceOutput')).toContainText('[9, 5, 8] [9, 5, 8]');
+  await page.locator('#tracePrev').click();
+  await expect(page.locator('#traceOutput')).toHaveText('—');
+  await page.locator('#traceBack').click();
+  await edit(page, 'def add(x):\n    y = x + 4\n    return y\nresult = add(3)\nprint(result)');
+  await trace();
+  await page.locator('#traceNext').click();
+  await page.locator('#traceNext').click();
+  await expect(page.locator('#traceStack')).toContainText('Cell → add');
+  await expect(page.locator('#traceVars')).toContainText('Local names');
+  await last();
+  await expect(page.locator('#traceOutput')).toHaveText('7');
+  await edit(page, 'a = 1\nprint(a / 0)');
+  await trace();
+  await expect(page.locator('#traceNote')).toContainText('Line 2 · ZeroDivisionError');
+  await edit(page, 'for i in range(500):\n    x = i');
+  await trace();
+  await expect(page.locator('#traceNote')).toContainText('first 200 steps');
+  await expect(page.locator('#xp')).toContainText('0 XP');
+  await edit(page, hunts[4].solution);
+  await expect(page.locator('#trace')).toBeHidden();
+  await execute(page);
+  await expect(page.locator('#reward')).toContainText('Bug repaired');
 });
 
 test('Python errors, stale names, cancellation and restart', async ({ page }) => {

@@ -1,15 +1,16 @@
 import { rounds } from './rounds.js';
-import { missions } from '../src/missions.js';
+import { activity } from '../src/bugs.js';
 
 export const duration = 3 * 60 * 60 * 1000;
 export const capacity = 1200;
 const validWeek = n => Number.isInteger(n) && n > 0 && n <= rounds.length;
-const maskFor = week => (1 << missions[week - 1].checks.length) - 1;
+const maskFor = (week, hunt) => (1 << activity(week, hunt).checks.length) - 1;
 const count = mask => mask.toString(2).replaceAll('0', '').length;
 const names = ['Nova', 'Comet', 'Luna', 'Orbit', 'Ridge', 'Solar', 'Dust', 'Vega', 'Aster', 'Halo'];
+const crews = ['Aurora', 'Phobos', 'Zenith', 'Eclipse', 'Solstice', 'Pioneer'];
 
 export function newRoom(host, now) {
-  return { host, expires: now + duration, phase: 'lobby', weeks: [], deadline: 0, locked: false };
+  return { host, expires: now + duration, phase: 'lobby', weeks: [], hunts: [], teams: 0, deadline: 0, locked: false };
 }
 
 export function newSeat(id) {
@@ -41,6 +42,12 @@ export function change(room, seat, msg, now) {
     }
     if (msg.type === 'start' && ['lobby', 'results'].includes(phase) && room.weeks.length < 28
         && validWeek(msg.week) && [0, 2, 5, 10, 15].includes(msg.minutes)) {
+      const teams = msg.teams ?? room.teams ?? 0;
+      if (![0, 2, 3, 4, 5, 6].includes(teams) || (phase !== 'lobby' && teams !== (room.teams || 0))) return false;
+      if (msg.hunt !== undefined && typeof msg.hunt !== 'boolean') return false;
+      room.teams = teams;
+      room.hunts ??= [];
+      room.hunts[room.weeks.length] = Boolean(msg.hunt);
       room.weeks.push(msg.week);
       room.minutes = msg.minutes;
       room.phase = 'vote';
@@ -65,10 +72,11 @@ export function change(room, seat, msg, now) {
   } else if (phase === 'code' && msg.type === 'help' && typeof msg.value === 'boolean' && turn.help !== msg.value) {
     turn.help = msg.value;
   } else if (phase === 'code' && msg.type === 'run' && msg.week === weekOf(room)
-      && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(msg.week) && msg.attempt === turn.runs + 1) {
+      && (msg.hunt ?? false) === Boolean(room.hunts?.[i])
+      && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(msg.week, msg.hunt) && msg.attempt === turn.runs + 1) {
     turn.runs++;
     turn.mask = msg.mask;
-    turn.passed ||= msg.mask === maskFor(msg.week);
+    turn.passed ||= msg.mask === maskFor(msg.week, msg.hunt);
     if (turn.passed) turn.help = false;
   } else if (phase === 'code' && msg.type === 'answer' && turn.passed && !turn.won && turn.tries < 3
       && msg.attempt === turn.tries + 1 && Number.isSafeInteger(msg.answer)) {
@@ -94,16 +102,64 @@ export function personal(room, seat) {
   return me;
 }
 
+// A pace signal exists only on the open socket. Never attach it to a roster row.
+export function paceOf(auth, round) {
+  return auth.id && auth.signal?.round === round ? auth.signal.value : null;
+}
+
+export function setPace(room, auth, msg) {
+  if (!auth.id || msg.round !== room.weeks.length || msg.phase !== room.phase
+      || ![null, 0, 1, 2].includes(msg.value)) return false;
+  auth.signal = msg.value === null ? null : { round: msg.round, value: msg.value };
+  return true;
+}
+
+export function paceTotals(clients, round) {
+  const tally = [0, 0, 0];
+  let n = 0;
+  for (const auth of clients) {
+    const value = paceOf(auth, round);
+    if (value !== null) {
+      tally[value]++;
+      n++;
+    }
+  }
+  return n >= 3 ? tally : null;
+}
+
+// Add the mean score of each round, counting everyone who voted or ran code.
+// Late arrivals cannot dilute previous rounds. Ties share a place.
+function standings(teams) {
+  const board = teams.map(({ name, size, solved, rounds }, index) => {
+    const points = rounds.reduce((sum, r) => sum + r.points / Math.max(1, r.players), 0);
+    return { index, name, size, solved, score: Math.round(points * 10) / 10 };
+  });
+  board.sort((a, b) => b.score - a.score);
+  board.forEach((t, i) => {
+    t.rank = i && board[i - 1].score === t.score ? board[i - 1].rank : i + 1;
+  });
+  return board;
+}
+
 export function summary(room, seats, online, now) {
   const round = room.weeks.length;
   const week = weekOf(room);
   const poll = rounds[week - 1];
   const revealed = room.phase === 'code' || room.phase === 'results';
   const counts = [0, 0, 0];
-  const misses = week ? missions[week-1].checks.map(() => 0) : [];
-  const history = room.weeks.map((w, i) => ({ round: i + 1, week: w, votes: 0, correct: 0, solved: 0, finishes: 0 }));
+  const hunt = Boolean(room.hunts?.[round - 1]);
+  const misses = week ? activity(week, hunt).checks.map(() => 0) : [];
+  const history = room.weeks.map((w, i) => ({ round: i + 1, week: w, hunt: Boolean(room.hunts?.[i]), votes: 0, correct: 0, solved: 0, finishes: 0 }));
+  const teams = crews.slice(0, room.teams || 0).map(name => ({
+    name, size: 0, solved: 0, rounds: room.weeks.map(() => ({ players: 0, points: 0 })),
+  }));
   const rows = seats.map(seat => {
     const turn = seat.turns[round - 1] || fresh();
+    const team = teams.length ? teams[(seat.id - 1) % teams.length] : null;
+    if (team) {
+      team.size++;
+      if (turn.passed) team.solved++;
+    }
     if (turn.vote !== null) counts[turn.vote]++;
     if (turn.runs && !turn.passed) misses.forEach((_, i) => { if (!(turn.mask & (1 << i))) misses[i]++; });
     let correct = 0, solved = 0, finishes = 0;
@@ -111,7 +167,12 @@ export function summary(room, seats, online, now) {
       if (!item) return;
       const entry = history[i];
       if (item.vote !== null) entry.votes++;
-      if ((revealed || i < round - 1) && item.vote === rounds[entry.week-1][2]) {
+      const right = (revealed || i < round - 1) && item.vote === rounds[entry.week-1][2];
+      if (team && (item.vote !== null || item.runs > 0)) {
+        team.rounds[i].players++;
+        team.rounds[i].points += (right ? 10 : 0) + (item.won ? 50 : 0);
+      }
+      if (right) {
         correct++;
         entry.correct++;
       }
@@ -119,7 +180,7 @@ export function summary(room, seats, online, now) {
       if (item.won) { finishes++; entry.finishes++; }
     });
     return {
-      id: seat.id, name: seat.name, online: online.has(seat.id), voted: turn.vote !== null,
+      id: seat.id, name: seat.name, crew: team?.name, online: online.has(seat.id), voted: turn.vote !== null,
       runs: turn.runs, checks: count(turn.mask), passed: turn.passed, won: turn.won, help: turn.help,
       solved, correct, finishes, score: correct * 10 + finishes * 50,
     };
@@ -138,9 +199,10 @@ export function summary(room, seats, online, now) {
   };
   const shared = {
     ...totals, now, expires: room.expires, phase: room.phase, week, round, deadline: room.deadline, minutes: room.minutes,
+    hunt, teams: standings(teams),
     question: poll?.[0], choices: poll?.[1],
     ...(revealed ? { counts, answer: poll[2], reason: poll[3] } : {}),
-    leaders: rows.filter(r => r.score > 0).slice(0, 10).map(({ name, rank, score }) => ({ name, rank, score })),
+    leaders: teams.length ? [] : rows.filter(r => r.score > 0).slice(0, 10).map(({ name, rank, score }) => ({ name, rank, score })),
   };
   const roster = new Map(rows.map(r => [r.id, r]));
   const stage = { ...shared, host: true, locked: room.locked };

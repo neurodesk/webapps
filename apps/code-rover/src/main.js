@@ -5,6 +5,7 @@ import { createConsole, createViewerToolbar, createInfoDialog, ProgressManager }
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { APP } from './config.js';
 import { missions } from './missions.js';
+import { activity, hunts } from './bugs.js';
 import { completion, score, explainError } from './flight.js';
 import { bindRoutes, exportFile } from './routes.js';
 import { landscape, paints } from './landscape.js';
@@ -13,6 +14,7 @@ import { createEditor } from './editor.js';
 import { journal } from './journal.js';
 import { classroom } from './classroom.js';
 import { tutor } from './coaching.js';
+import { visualiser } from './visualiser.js';
 
 const $ = id => document.getElementById(id);
 function element(tag, text, className = '') {
@@ -43,6 +45,7 @@ $('viewer').prepend(toolbar);
 $('viewer').append(log);
 const player = journal($('remember'), $('saveLabel'));
 const notebook = new Notebook();
+const replay = visualiser();
 const render = landscape($('landscape'));
 const drive = (week, fraction, passed, animate) => render(week, fraction, passed, animate, player.data.paint);
 const compact = matchMedia('(max-width: 780px)');
@@ -78,6 +81,7 @@ const editor = createEditor($('editor'), run, code => {
 });
 
 function view(id) {
+  if (id !== 'mission') replay.pause();
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
@@ -89,18 +93,32 @@ toolbar.addEventListener('nd-view-change', e => view(e.detail.value));
 function awards() {
   const { xp: points, rank } = score(player.data);
   xp.textContent = '★ ' + points + ' XP · ' + rank;
-  $('reward').textContent = !current.week ? 'Bonus' : record.solved ? '✓ Mission complete' : '★ +50 XP';
+  $('reward').textContent = !current.week ? 'Bonus' : current.hunt
+    ? record.solved ? '✓ Bug repaired' : '★ +30 XP' : record.solved ? '✓ Mission complete' : '★ +50 XP';
+  $('swapHunt').hidden = !current.week;
+  $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
+  $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
   $('predictPoints').textContent = !current.week ? '' : record.predicted ? '✓ +10 XP' : '+10 XP';
   $('week').replaceChildren(...missions.map(m => new Option(
-    (player.data[m.id]?.solved ? '✓ ' : '') + 'Week ' + m.week + ' · ' + m.topic, m.id,
+    (player.data[activity(m.week, current.hunt).id]?.solved ? '✓ ' : '') + 'Week ' + m.week + ' · ' + m.topic, m.id,
   )));
   if (bonus) $('week').add(new Option('Bonus · Microscope route', bonus.id));
-  $('week').value = current.id;
+  $('week').value = current.week ? 'week-' + current.week : current.id;
+  $('next').textContent = current.hunt ? 'Next hunt →' : 'Next mission →';
 }
 
 function drawMap() {
   coach.path();
   const totals = score(player.data);
+  const fixed = hunts.filter(m => player.data[m.id]?.solved).length;
+  $('huntTotal').textContent = fixed === hunts.length ? '★ Chief mechanic · 14/14' : fixed + ' of 14 repaired';
+  $('huntMap').replaceChildren(...hunts.map(m => {
+    const option = button((player.data[m.id]?.solved ? '✓ ' : '') + m.week);
+    option.title = m.title;
+    option.setAttribute('aria-label', 'Bug Hunt ' + m.week + ' · ' + m.title);
+    option.onclick = () => select(m);
+    return option;
+  }));
   $('total').textContent = totals.solved + ' of 14 missions · ' + totals.predicted + ' predictions';
   $('badges').replaceChildren(...completion(player.data).map(([label, goal, earned]) => {
     const badge = element('div', '', 'rover-badge');
@@ -169,6 +187,7 @@ function checks(results) {
 }
 
 function clearResult() {
+  replay.clear();
   $('output').textContent = '';
   $('plot').hidden = true;
   $('plot').removeAttribute('src');
@@ -218,13 +237,15 @@ function openMission(mission) {
   predict(record.predicted ? mission.predict[2] : undefined);
   coach.render();
   clearResult();
-  $('meter').textContent = mission.week === 1 ? '0 / 12 m' : '';
+  $('meter').textContent = mission.target ? '0 / 12 m' : '';
   drive(mission.week || 1, 0);
   view('mission');
   $('mission').scrollTop = 0;
   const url = new URL(location.href);
   if (mission.week) url.searchParams.set('week', mission.week);
   else url.searchParams.delete('week');
+  if (mission.hunt) url.searchParams.set('hunt', '1');
+  else url.searchParams.delete('hunt');
   history.replaceState(null, '', url);
   if (mission.week) progress.reset();
 }
@@ -234,9 +255,13 @@ function select(mission) {
   openMission(mission);
   if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
 }
-$('week').onchange = () => select(missions.find(m => m.id === $('week').value) || bonus);
-$('next').onclick = () => select(missions[current.week || 0]);
-$('previous').onclick = () => select(missions[current.week ? current.week - 2 : 0]);
+$('swapHunt').onclick = () => select(activity(current.week, !current.hunt));
+$('week').onchange = () => {
+  const m = missions.find(m => m.id === $('week').value);
+  select(m ? activity(m.week, current.hunt) : bonus);
+};
+$('next').onclick = () => select(activity((current.week || 0) + 1, current.hunt));
+$('previous').onclick = () => select(activity(current.week ? current.week - 1 : 1, current.hunt));
 $('advance').onclick = () => current.week && current.week < missions.length ? $('next').click() : view('map');
 $('back').onclick = () => view('mission');
 $('notes').oninput = () => {
@@ -264,7 +289,7 @@ function displayResult(result) {
   const count = result.checks.filter(Boolean).length;
   const fraction = current.target ? result.position / current.target : count / result.checks.length;
   drive(current.week || 1, fraction, passed, true);
-  $('meter').textContent = current.week === 1 ? result.position + ' / 12 m' : count + ' / ' + result.checks.length + ' checks';
+  $('meter').textContent = current.target ? result.position + ' / 12 m' : count + ' / ' + result.checks.length + ' checks';
   checks(result.checks);
   const first = !record.solved;
   if (passed) {
@@ -272,10 +297,11 @@ function displayResult(result) {
     if (current.week) player.save();
     awards();
     $('advance').hidden = false;
-    $('advance').textContent = current.week && current.week < missions.length ? 'Next mission →' : 'View mission map';
+    $('advance').textContent = current.week && current.week < missions.length ? $('next').textContent : 'View mission map';
   }
-  const unlock = first && passed && current.week && paints.find(p => p.missions === score(player.data).solved);
-  const message = passed ? (first && current.week ? 'Beacon reached! +50 XP' : 'All checks passed!') : 'Try another run';
+  const unlock = first && passed && current.week && !current.hunt && paints.find(p => p.missions === score(player.data).solved);
+  const reward = current.hunt ? 'Bug fixed! +30 XP' : 'Beacon reached! +50 XP';
+  const message = passed ? (first && current.week ? reward : 'All checks passed!') : 'Try another run';
   let advice = 'Try this next · ' + current.checks[result.checks.indexOf(false)]?.[0];
   if (!passed && current.target && result.checks[0]) {
     const miss = current.target - result.position;
@@ -291,23 +317,31 @@ function displayResult(result) {
   progress.end(message, { success: passed });
 }
 
-async function run() {
+async function run(trace = false) {
   if (attempt) return;
   routes.cancel();
   view('mission');
   clearResult();
-  const ticket = live.capture();
+  const ticket = !trace && live.capture();
   const job = new AbortController();
   attempt = job;
-  $('runButton').disabled = $('quickRun').disabled = true;
+  $('visualise').disabled = $('runButton').disabled = $('quickRun').disabled = true;
   $('routeInput').disabled = true;
   routes.disable(true);
   $('feedback').textContent = '';
   if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
   progress.begin(notebook.worker ? 'Preparing cell…' : 'Starting JupyterLite · the first run takes a moment…');
   try {
-    const result = await notebook.run(current, editor.read(), job.signal, () => progress.setIndeterminate('Running Python…'), $('stdin').value);
+    const code = editor.read();
+    const result = await notebook.run(current, code, job.signal,
+      () => progress.setIndeterminate(trace ? 'Recording Python steps…' : 'Running Python…'), $('stdin').value, trace);
     if (job.signal.aborted) return;
+    if (trace) {
+      replay.show(code, result);
+      $('feedback').textContent = 'Use Run for mission checks.';
+      progress.end(result.error || 'Python replay ready', { success: !result.error });
+      return;
+    }
     displayResult(result);
     coach.attempted(!result.error && result.checks.every(Boolean));
     live.report(ticket, result.checks || []);
@@ -325,10 +359,10 @@ async function run() {
     }
   } finally {
     attempt = null;
-    $('runButton').disabled = $('quickRun').disabled = false;
+    $('visualise').disabled = $('runButton').disabled = $('quickRun').disabled = false;
     $('routeInput').disabled = false;
     routes.disable(false);
-    if (!job.signal.aborted && !$('mission').hidden) $('feedback').scrollIntoView({ block: 'nearest' });
+    if (!job.signal.aborted && !$('mission').hidden && $('trace').hidden) $('feedback').scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -336,14 +370,15 @@ $('stdin').oninput = () => {
   attempt?.abort();
   clearResult();
 };
-$('runButton').onclick = $('quickRun').onclick = run;
+$('runButton').onclick = $('quickRun').onclick = () => run();
+$('visualise').onclick = () => run(true);
 $('cancelButton').onclick = () => attempt?.abort();
 $('reset').onclick = () => {
   $('stdin').value = current.stdin || '';
   editor.reset(current.starter);
   clearResult();
   drive(current.week || 1, 0);
-  $('meter').textContent = current.week === 1 ? '0 / 12 m' : '';
+  $('meter').textContent = current.target ? '0 / 12 m' : '';
   if (!attempt) progress.reset('Starter restored · Undo to recover your edit');
 };
 $('download').onclick = () => downloadFile(exportFile(current, editor.read()));
@@ -367,6 +402,7 @@ $('answerButton').onclick = () => {
 $('copyLink').onclick = async () => {
   const link = new URL(location.pathname, location.origin);
   link.searchParams.set('week', current.week);
+  if (current.hunt) link.searchParams.set('hunt', '1');
   try {
     await navigator.clipboard.writeText(link.href);
     if (!attempt) progress.setText('Class link copied · week only');
@@ -410,7 +446,7 @@ $('timerButton').onclick = () => {
 
 $('emptyState').hidden = true;
 const week = Number(new URL(location.href).searchParams.get('week'));
-openMission(missions[week - 1] || missions[0]);
+openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
 live.init();
 window.addEventListener('pagehide', () => {
   attempt?.abort();

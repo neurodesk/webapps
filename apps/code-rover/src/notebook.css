@@ -17,6 +17,7 @@
 .rover-block { padding: var(--nd-space-md); overflow-wrap: anywhere; }
 .rover-choices > button { flex: 1 1 auto; min-height: 36px; }
 .rover-code, .rover-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.94rem/1.55 Consolas, monospace; }
+.rover-team canvas { image-rendering: pixelated; width: 42px; height: auto; }
 .rover-plot { max-width: 100%; height: auto; }
 .rover-notes { box-sizing: border-box; width: 100%; color: inherit; background: var(--nd-color-surface); padding: var(--nd-space-md); border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); }
 .rover-routes { display: grid; gap: var(--nd-space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
