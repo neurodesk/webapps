@@ -14,7 +14,7 @@ passed `NEURODESK_OFFLINE=1 ./sdc self-check` with bundled Node v22.22.0,
 MindGrab 0.1.20260925 and a local prior directory.
 
 All three receipts report browser agreement on the synthetic MindGrab run with
-the prior disabled. This comparison covers the corrected DWI, masks, fieldmaps
+the prior disabled. This comparison covers the corrected DWI, brain mask, fieldmaps
 and transform. It leaves prior-assisted correction and newer registration options
 outside the evidence from that run. The macOS receipt also records notarization.
 Only the Linux self-check was repeated during this audit.
