@@ -234,16 +234,26 @@ to project the sites. A scheduled or manual refresh builds from main itself.
 
 Publication requires the artifact audit, threaded runtime startup, catalogue
 integrity checks and shell smoke tests. GPU and full model suites run separately.
-An older commit is skipped if main has advanced before upload. The workflow
-then takes these steps.
+Builds and checks can overlap across runs. If `main` still points to the
+checked commit, the build uploads its Pages and Worker artifacts within that
+run and calls [publish-sites.yml](../../.github/workflows/publish-sites.yml).
 
-- uploads `dist-sites/neuro` to GitHub Pages;
-- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics`, `dist-sites/datascience` and `dist-sites/hub` with
-  `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
-  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets;
-- runs the deployed checks (`pnpm test:deployed`,
-  `test/standalone-downloads.smoke.mjs`, `pnpm test:image-uploads`) once per host,
-  with `SITE_CATALOG=<catalogue>` limiting them to that host's apps.
+Only publication takes the `neurodesk-webapps-pages` lock. A refresh can
+rebuild without blocking a push, and [queueing pending publications](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+keeps a later refresh from replacing a waiting push. Once the lock is held,
+the workflow reads `main` again. A stale commit skips all hosts. A failed
+lookup fails the job. If a push arrives during publication, it waits for the
+current release and its checks to finish.
+
+1. Deploy the Worker sites and hub with
+   `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. Check each
+   domain and the hub's catalogue links.
+2. Publish `dist-sites/neuro` to GitHub Pages once the Workers are live.
+   The neuro site's 404 page can then redirect to the new Worker sites.
+3. Run the deployed checks (`pnpm test:deployed`,
+   `test/standalone-downloads.smoke.mjs`, `pnpm test:image-uploads`) once per
+   catalogue. The Worker checks run in parallel with the Pages deployment.
 
 The Cloudflare API token needs Workers Scripts edit on the account, plus
 Workers Routes and DNS edit on the `sciget.org` zone. Wrangler needs these to
@@ -255,6 +265,9 @@ attach the custom domains.
    icon to `site/` (and to `sharedSiteAssets` in `scripts/build-site.mjs`) if it
    has a new brand.
 2. Set `catalog:` on its apps.
-3. Add its site to the `worker-sites` artifact, the `deploy-workers` and `verify-workers` matrices and the hub check in `deploy-pages.yml` (`test/catalog-site-projection.test.mjs` holds all four to the registry). The Pages deploy waits for `deploy-workers`, so the neuro 404 page never redirects to a host that is not live yet.
+3. Add its site to the `worker-sites` artifact in `deploy-pages.yml` and to the
+   `deploy-workers` and `verify-workers` matrices and the hub check in
+   `publish-sites.yml`. `test/catalog-site-projection.test.mjs` checks all four
+   against the registry.
 4. Build, then run `node --test test/catalog-sites.test.mjs` and
    `pnpm audit:artifacts`.

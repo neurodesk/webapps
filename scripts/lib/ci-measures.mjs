@@ -162,6 +162,7 @@ export const WORKFLOWS = Object.freeze({
   'windows-signing-policy': TEST,
   'wound-planimetry-native': TEST,
   'deploy-github-pages': 'deliver',
+  'publish-sites': 'deliver',
   'deploy-vessel-surfer-leaderboard': 'deliver',
   'release-apps': 'deliver',
   renovate: Object.freeze({ validate: TEST, renovate: 'deliver' }),
@@ -289,19 +290,23 @@ export function mergeToLive(runs, deploys, jobs = new Map(), lateRuns = []) {
   }
   const order = [...pushes].sort((a, b) => a[1].localeCompare(b[1]));
   const index = new Map(order.map(([sha], position) => [sha, position]));
+  // A refresh can skip the entire release before upload or skip just its
+  // publishing jobs after waiting for the lock. Older runs deployed directly.
   const live = deploys.filter((run) => run.name === DEPLOY_WORKFLOW.name && run.head_branch === 'main'
-    && run.conclusion === 'success' && !jobs.get(run.id)?.some((job) => job.name === 'deploy' && job.conclusion === 'skipped'));
+    && run.conclusion === 'success' && (!jobs.has(run.id) || jobs.get(run.id).some((job) =>
+      (job.name === 'deploy' || job.name === 'release / deploy') && job.conclusion === 'success')));
   // A failed GPU job can finish after a successful publication. Use the
   // completion of the actual Pages and Workers probes, not the parent run.
   for (const run of [...runs, ...lateRuns]) {
     if (run.name !== 'ci' || run.event !== 'push' || run.head_branch !== 'main') continue;
-    const checks = (jobs.get(run.id) ?? []).filter((job) => /^publish \/ (?:deploy$|verify-workers \()/.test(job.name));
+    const checks = (jobs.get(run.id) ?? []).filter((job) => /^publish \/ (?:release \/ )?(?:deploy$|verify-workers \()/.test(job.name));
     const completed = new Map();
     for (const job of checks) {
       if (job.conclusion !== 'success' || !job.completed_at) continue;
       if (!completed.has(job.name) || job.completed_at < completed.get(job.name)) completed.set(job.name, job.completed_at);
     }
-    if (!completed.has('publish / deploy') || completed.size < 2 || checks.some((job) => !completed.has(job.name))) continue;
+    const pages = completed.has('publish / deploy') || completed.has('publish / release / deploy');
+    if (!pages || completed.size < 2 || checks.some((job) => !completed.has(job.name))) continue;
     live.push({ ...run, updated_at: [...completed.values()].sort().at(-1) });
   }
   const covers = (deploy, position, pushedAt) => (index.has(deploy.head_sha) ? index.get(deploy.head_sha) >= position : deploy.created_at > pushedAt);

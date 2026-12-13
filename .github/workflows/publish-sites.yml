@@ -1,0 +1,195 @@
+name: publish-sites
+
+on:
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+
+permissions:
+  contents: read
+
+# A late refresh must neither replace a pending push nor interrupt a release
+# between Workers and Pages. Keep the same lock as earlier workflow revisions.
+concurrency:
+  group: neurodesk-webapps-pages
+  queue: max
+  cancel-in-progress: false
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+jobs:
+  check-main:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.main.outputs.current }}
+    steps:
+      # The commit may have changed since the pre-upload check. Decide once
+      # for all hosts so a push during publication cannot split the release.
+      - name: Check main after acquiring the deployment lock
+        id: main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ ! "$current" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not determine the current main commit."
+            exit 1
+          fi
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::A newer main commit superseded this deployment."
+          fi
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The neuro site's 404 page redirects moved apps to the Worker hosts, so
+    # Pages deploys only once those hosts are live.
+    needs: deploy-workers
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy composite site
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          # Pages sometimes needs more than the default ten minutes to sync the site.
+          timeout: 1200000
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
+        with:
+          browsers: chromium
+      - name: Verify deployed cross-origin isolation
+        run: pnpm test:deployed
+        env:
+          BASE_URL: ${{ steps.deployment.outputs.page_url }}
+          SITE_CATALOG: neuro
+      - name: Verify standalone downloads in every deployed application
+        run: node test/standalone-downloads.smoke.mjs
+        env:
+          BASE_URL: ${{ steps.deployment.outputs.page_url }}
+          SITE_CATALOG: neuro
+      - name: Verify deployed NIfTI and DICOM scan pickers
+        run: pnpm test:image-uploads
+        env:
+          BASE_URL: ${{ steps.deployment.outputs.page_url }}
+          SITE_CATALOG: neuro
+
+  # mskapps.sciget.org, microscopyapps.sciget.org, preclinicalapps.sciget.org, dermatologyapps.sciget.org, dentalapps.sciget.org, genomicsapps.sciget.org, datascienceapps.sciget.org and the webapps.sciget.org hub are assets-only Cloudflare
+  # Workers on custom domains (dist-sites/<site>.wrangler.json, written by the build).
+  deploy-workers:
+    needs: check-main
+    if: needs.check-main.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - site: msk
+            url: https://mskapps.sciget.org/
+          - site: microscopy
+            url: https://microscopyapps.sciget.org/
+          - site: preclinical
+            url: https://preclinicalapps.sciget.org/
+          - site: dermatology
+            url: https://dermatologyapps.sciget.org/
+          - site: dental
+            url: https://dentalapps.sciget.org/
+          - site: genomics
+            url: https://genomicsapps.sciget.org/
+          - site: datascience
+            url: https://datascienceapps.sciget.org/
+          - site: hub
+            url: https://webapps.sciget.org/
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/download-artifact@v8
+        with:
+          name: worker-sites
+          path: dist-sites
+      - name: Deploy the ${{ matrix.site }} site
+        run: pnpm dlx wrangler@3.114.17 deploy --config dist-sites/${{ matrix.site }}.wrangler.json
+      - name: Check the ${{ matrix.site }} site answers on its custom domain
+        run: curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 15 --output /dev/null ${{ matrix.url }}
+      - name: Check the hub lists every catalogue
+        if: matrix.site == 'hub'
+        run: |
+          page="$(curl --fail --silent --show-error --retry 5 --retry-all-errors ${{ matrix.url }})"
+          for host in webapps.neurodesk.org mskapps.sciget.org microscopyapps.sciget.org preclinicalapps.sciget.org dermatologyapps.sciget.org dentalapps.sciget.org genomicsapps.sciget.org datascienceapps.sciget.org; do
+            grep -q "href=\"https://$host/\"" <<< "$page" || { echo "hub does not link $host"; exit 1; }
+          done
+
+  # Browser checks run apart from the deploy so a flaky check cannot hold back
+  # the Pages deploy.
+  verify-workers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: deploy-workers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - site: msk
+            url: https://mskapps.sciget.org/
+          - site: microscopy
+            url: https://microscopyapps.sciget.org/
+          - site: preclinical
+            url: https://preclinicalapps.sciget.org/
+          - site: dermatology
+            url: https://dermatologyapps.sciget.org/
+          - site: dental
+            url: https://dentalapps.sciget.org/
+          - site: genomics
+            url: https://genomicsapps.sciget.org/
+          - site: datascience
+            url: https://datascienceapps.sciget.org/
+    env:
+      BASE_URL: ${{ matrix.url }}
+      SITE_CATALOG: ${{ matrix.site }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
+        with:
+          browsers: chromium
+      - name: Verify deployed cross-origin isolation
+        run: pnpm test:deployed
+      - name: Verify standalone downloads in every deployed application
+        run: node test/standalone-downloads.smoke.mjs
+      - name: Verify deployed NIfTI and DICOM scan pickers
+        run: pnpm test:image-uploads

@@ -218,16 +218,30 @@ test('desktop builds run on the daily schedule or by hand, and publish only on s
 });
 
 test('web releases and deployments do not wait for the desktop suite', async () => {
-  for (const name of ['release', 'deploy-pages']) {
+  for (const name of ['release', 'deploy-pages', 'publish-sites']) {
     const flow = await workflow(name);
     assert.doesNotMatch(JSON.stringify(flow), /scripts\/desktop\/|standalone\.yml/);
   }
 });
 
-test('a site deploy finishes instead of being cancelled by the next push', async () => {
-  const flow = await workflow('deploy-pages');
-  assert.equal(flow.concurrency.group, 'neurodesk-webapps-pages');
-  assert.equal(flow.concurrency['cancel-in-progress'], false);
+test('refresh builds leave the deployment lock free and cannot displace a waiting push', async () => {
+  const prepare = await workflow('deploy-pages');
+  assert.equal(prepare.concurrency, undefined);
+  assert.equal(prepare.jobs.build.concurrency, undefined);
+  assert.equal(prepare.jobs.release.needs, 'build');
+  assert.equal(prepare.jobs.release.if, "needs.build.outputs.current == 'true'");
+  assert.equal(prepare.jobs.release.uses, './.github/workflows/publish-sites.yml');
+  const publish = await workflow('publish-sites');
+  assert.deepEqual(Object.keys(publish.on), ['workflow_call']);
+  assert.deepEqual(publish.concurrency, {
+    group: 'neurodesk-webapps-pages',
+    queue: 'max',
+    'cancel-in-progress': false,
+  });
+  assert.equal(publish.jobs['deploy-workers'].needs, 'check-main');
+  assert.equal(publish.jobs['deploy-workers'].if, "needs.check-main.outputs.current == 'true'");
+  assert.equal(publish.jobs.deploy.needs, 'deploy-workers');
+  assert.equal(publish.jobs['verify-workers'].needs, 'deploy-workers');
 });
 
 test('Standalone link checks run nightly and on main, never as a pull request gate', async () => {
