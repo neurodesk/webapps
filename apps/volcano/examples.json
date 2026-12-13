@@ -13,5 +13,20 @@
         "bytes": 12881
       }
     ]
+  },
+  {
+    "id": "real-airway-gse52778-de",
+    "label": "Real airway smooth muscle Dexamethasone DE (GSE52778, 800 genes)",
+    "description": "Real differential expression statistics (Dexamethasone vs Untreated human airway smooth muscle cells, 800 protein-coding genes) derived from Himes et al. (PLOS ONE 2014, GEO GSE52778, CC-BY-4.0).",
+    "expectedResult": "Classifies 53 up-regulated and 13 down-regulated genes at FDR <= 0.05 and |log2FC| >= 1, highlighting classic glucocorticoid targets SPARCL1, DUSP1, PER1, MAOA, and FKBP5.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gse52778-airway-de.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-de.csv",
+        "sha256": "ed68bb8b9cd074aba5468735b8a85ba086415532c5e6c9cbf00006643fb9eccf",
+        "bytes": 57446
+      }
+    ]
   }
 ]

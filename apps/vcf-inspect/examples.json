@@ -13,5 +13,20 @@
         "bytes": 663
       }
     ]
+  },
+  {
+    "id": "real-tp53-grch38-ensembl",
+    "label": "Real human TP53 variants (Ensembl GRCh38, 447 rsIDs)",
+    "description": "447 real human population variants across TP53 (ENSG00000141510, GRCh38 chr17) retrieved from the EMBL-EBI Ensembl REST API with rsIDs and VEP CSQ annotations (Open Access).",
+    "expectedResult": "Reports 447 PASS variants on chr17 (Ts/Tv ~0.81), variant class and allele summaries, and exports filtered VCF, TSV, PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-ensembl-grch38-vep.vcf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
+        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
+        "bytes": 63877
+      }
+    ]
   }
 ]

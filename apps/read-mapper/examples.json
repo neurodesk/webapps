@@ -20,5 +20,27 @@
         "bytes": 3704
       }
     ]
+  },
+  {
+    "id": "real-sars2-srr11140744-mapping",
+    "label": "Real SARS-CoV-2 Illumina MiSeq reads → Wuhan-Hu-1 RefSeq (NC_045512.2)",
+    "description": "400 genuine Illumina MiSeq reads from ENA/NCBI SRA SRR11140744 paired with the complete 29,903 bp SARS-CoV-2 Wuhan-Hu-1 reference genome (NCBI RefSeq NC_045512.2, Public Domain).",
+    "expectedResult": "Maps 356 of 400 real MiSeq reads (89.0%) onto NC_045512.2 at 98.6% mean identity and exports coordinate-sorted BGZF BAM, BAI index, SAM, depth PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "srr11140744-sars2-400reads.fastq",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+        "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+        "bytes": 216994
+      },
+      {
+        "role": "mask",
+        "name": "sars2-NC_045512.2.fasta",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/sars2-NC_045512.2.fasta",
+        "sha256": "0891c00cc2d503f58e0c600ce5ee64e9c64b939525c70d5486bc46cbc7cb073e",
+        "bytes": 30429
+      }
+    ]
   }
 ]

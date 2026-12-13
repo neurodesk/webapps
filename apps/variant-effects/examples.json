@@ -13,5 +13,20 @@
         "bytes": 1155
       }
     ]
+  },
+  {
+    "id": "real-tp53-ensembl-vep",
+    "label": "Real human TP53 Ensembl VEP variants (447 rsIDs, 21 SO terms)",
+    "description": "447 real human population variants in TP53 (ENSG00000141510, GRCh38 chr17) annotated with Ensembl VEP INFO/CSQ Sequence Ontology consequences (Open Access; research use only).",
+    "expectedResult": "Summarizes 447 real TP53 variants across HIGH (152), MODERATE (80), LOW (60), and MODIFIER (155) Sequence Ontology impact classes and exports CSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-ensembl-grch38-vep.vcf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
+        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
+        "bytes": 63877
+      }
+    ]
   }
 ]

@@ -13,5 +13,20 @@
         "bytes": 445
       }
     ]
+  },
+  {
+    "id": "real-opuntia-chloroplast-msa",
+    "label": "Real Opuntia chloroplast trnL-trnF alignment (Biopython ClustalW, 7 taxa)",
+    "description": "Authentic 7-taxon ClustalW nucleotide multiple sequence alignment of prickly pear cactus (Opuntia) chloroplast trnL-trnF intergenic spacers from Biopython (BSD-3-Clause).",
+    "expectedResult": "Detects DNA alphabet and Clustal format across 7 Opuntia species, renders alignment conservation sparkline and 7×7 pairwise identity matrix, and exports consensus FASTA and CSV.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "opuntia-trnl-trnf.aln",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/opuntia-trnl-trnf.aln",
+        "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
+        "bytes": 2482
+      }
+    ]
   }
 ]

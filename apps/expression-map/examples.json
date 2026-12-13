@@ -20,5 +20,27 @@
         "bytes": 171
       }
     ]
+  },
+  {
+    "id": "real-airway-gse52778-counts",
+    "label": "Real airway smooth muscle RNA-seq (GSE52778, 800 genes × 8 samples)",
+    "description": "Official NCBI GEO GRCh38.p13 raw integer RNA-seq counts (800 expressed protein-coding genes × 4 Untreated and 4 Dexamethasone-treated human airway smooth muscle samples, Himes et al. 2014, CC-BY-4.0).",
+    "expectedResult": "Normalizes counts via log2(CPM+1), clusters samples and genes across donor cell lines and dexamethasone treatment (PC1 ~64% variance), and exports PCA CSV, clustered TSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gse52778-airway-counts.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-counts.tsv",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344
+      },
+      {
+        "role": "metadata",
+        "name": "gse52778-airway-design.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-design.tsv",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405
+      }
+    ]
   }
 ]

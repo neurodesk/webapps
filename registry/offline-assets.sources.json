@@ -10662,6 +10662,12 @@
         "sha256": "4a303a660deb8df75ddb6aca2a94fb759206f823befc32060b0e523573e47cfe",
         "bytes": 7884,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+        "kind": "example",
+        "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+        "bytes": 216994
       }
     ],
     "vcf-inspect": [
@@ -10670,6 +10676,12 @@
         "sha256": "d1213c67dd3d25114d2b4ca48a3138be6eaab006b85ab021e472ebfe4f886399",
         "bytes": 663,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
+        "kind": "example",
+        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
+        "bytes": 63877
       }
     ],
     "sanger-trace": [
@@ -10684,6 +10696,12 @@
         "sha256": "e96ec62c2a43de0b2dfc21258e6c72c97f34e1081416e5941288f6aaf7745ddc",
         "bytes": 131,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/abi3730-biopython.ab1",
+        "kind": "example",
+        "sha256": "e4663e4db40232576ccdda5b878dddb01ef80a3d1b032941ba053146ce53f77b",
+        "bytes": 299987
       }
     ],
     "plasmid-map": [
@@ -10692,6 +10710,12 @@
         "sha256": "930949b787957c814e08ca69072815613abc5450df2b641b09bdddeebd337262",
         "bytes": 3543,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/puc19-M77789.gb",
+        "kind": "example",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801
       }
     ],
     "volcano": [
@@ -10700,6 +10724,12 @@
         "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
         "bytes": 12881,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-de.csv",
+        "kind": "example",
+        "sha256": "ed68bb8b9cd074aba5468735b8a85ba086415532c5e6c9cbf00006643fb9eccf",
+        "bytes": 57446
       }
     ],
     "gwas-view": [
@@ -10776,6 +10806,12 @@
         "kind": "example",
         "sha256": "420eef131943bac4d1ba1873f07e061c996cea741bfe1cf92034c834491fa439",
         "bytes": 94
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-grch38-ensembl.gff3",
+        "kind": "example",
+        "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
+        "bytes": 153484
       }
     ],
     "expression-map": [
@@ -10792,6 +10828,18 @@
         "contentType": "text/tab-separated-values",
         "sha256": "b9d6e32325f5422bc606a8299244e55a9e0fd919020e6705973b076743396627",
         "bytes": 171
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-counts.tsv",
+        "kind": "example",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-design.tsv",
+        "kind": "example",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405
       }
     ],
     "tree-view": [
@@ -10808,6 +10856,12 @@
         "contentType": "text/tab-separated-values",
         "sha256": "b93daac9436ae2f50c99028a7103d0186c6ace3797e04c33ec0578fe60edba57",
         "bytes": 293
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-vertebrate-ensembl.nwk",
+        "kind": "example",
+        "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
+        "bytes": 30887
       }
     ],
     "interval-tools": [
@@ -10824,6 +10878,18 @@
         "contentType": "text/tab-separated-values",
         "sha256": "39cfa202e5ae5be9ca2c9cff15d87f7fb5555023788ff35c04e692cf8e3ea2ed",
         "bytes": 67
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-exons-grch38.bed",
+        "kind": "example",
+        "sha256": "54d86a7ddde1fa2f16b316a64bd1c9eb5100b7fdfeb8db1c7fd8e1eb8caf9496",
+        "bytes": 3066
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-cds-grch38.bed",
+        "kind": "example",
+        "sha256": "9ddcabb431aed61edecf14d83434a3be6cb1d1b2781219783120cdf5b5b58bd8",
+        "bytes": 17296
       }
     ],
     "primer-check": [
@@ -10833,6 +10899,12 @@
         "contentType": "text/plain",
         "sha256": "af3847452b85c41016829b9ab55e123719b16e61eb9ae66bdbc4d9af3d064f41",
         "bytes": 966
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/puc19-M77789.gb",
+        "kind": "example",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801
       }
     ],
     "seq-align": [
@@ -10842,6 +10914,12 @@
         "contentType": "text/plain",
         "sha256": "39b5efde9e3098061d2158464c6bb1d1a74b8d85bc332da2f1833c49c9171027",
         "bytes": 445
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/opuntia-trnl-trnf.aln",
+        "kind": "example",
+        "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
+        "bytes": 2482
       }
     ],
     "coverage-qc": [
@@ -10896,6 +10974,12 @@
         "kind": "example",
         "sha256": "459fffe7f5c00204ce35e4362b3fdf9b706d1f614e4ef3ef1830c22d8bb9c98b",
         "bytes": 1155
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/tp53-ensembl-grch38-vep.vcf",
+        "kind": "example",
+        "sha256": "8423290c9797e7e3bcdd87c76f89b46e4bc3d897cba3182ea6549ae11ad3993b",
+        "bytes": 63877
       }
     ],
     "block-map": [
@@ -10992,6 +11076,18 @@
         "kind": "example",
         "sha256": "35bd19ef6f6c627ae7151b6f73e54f32c158307f7ebbb93c2324d002d2d4db4d",
         "bytes": 3704
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+        "kind": "example",
+        "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+        "bytes": 216994
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/sars2-NC_045512.2.fasta",
+        "kind": "example",
+        "sha256": "0891c00cc2d503f58e0c600ce5ee64e9c64b939525c70d5486bc46cbc7cb073e",
+        "bytes": 30429
       }
     ],
     "plasmid-verify": [
@@ -11020,6 +11116,18 @@
         "kind": "example",
         "sha256": "f050a3c96eac22a7f963ff23f931ee16bfbe020d63008d0daf583df9e8775c52",
         "bytes": 140
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-counts.tsv",
+        "kind": "example",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3a0bb609fd19bc2b55c40819fde878d8e9ea7430/genomics/real-examples/gse52778-airway-design.tsv",
+        "kind": "example",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405
       }
     ]
   },
