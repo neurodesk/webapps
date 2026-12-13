@@ -73,5 +73,6 @@
   "cell-atlas": "interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in @neurodesk/genomics-core",
   "variant-effects": "interactive VEP (CSQ) and SnpEff (ANN) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in @neurodesk/genomics-core",
   "block-map": "interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in @neurodesk/genomics-core",
-  "spatial-map": "interactive 2D spatial transcriptomics tissue expression map and Moran I autocorrelation explorer; shared spatial primitives live in @neurodesk/genomics-core"
+  "spatial-map": "interactive 2D spatial transcriptomics tissue expression map and Moran I autocorrelation explorer; shared spatial primitives live in @neurodesk/genomics-core",
+  "code-rover": "Interactive Python lessons use a browser editor and a JupyterLite kernel. Students can export a notebook for other Jupyter environments."
 }

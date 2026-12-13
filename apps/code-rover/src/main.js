@@ -1,0 +1,403 @@
+import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import './notebook.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
+import { createConsole, createViewerToolbar, createInfoDialog, ProgressManager } from '@neurodesk/webapp-components/ui';
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { APP } from './config.js';
+import { missions } from './missions.js';
+import { completion, score, explainError } from './flight.js';
+import { bindRoutes, exportFile } from './routes.js';
+import { landscape, paints } from './landscape.js';
+import { Notebook } from './kernel.js';
+import { createEditor } from './editor.js';
+import { journal } from './journal.js';
+
+const $ = id => document.getElementById(id);
+function element(tag, text, className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+const button = text => element('button', text, 'nd-btn nd-btn-secondary');
+
+mountImagingWorkspace({
+  controls: '#controls', viewer: '#viewer', status: '#status',
+  title: APP.title, controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+});
+const info = createInfoDialog();
+$('aboutBtn').onclick = () => info.open('About ' + APP.title, $('aboutContent'));
+$('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
+const progress = new ProgressManager();
+const log = createConsole({ id: 'technicalLog', resizable: true });
+const xp = element('strong', '', 'rover-reward');
+xp.id = 'xp';
+const views = ['mission', 'map', 'paper', 'tutor'];
+const toolbar = createViewerToolbar({
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
+});
+$('viewer').prepend(toolbar);
+$('viewer').append(log);
+const player = journal($('remember'), $('saveLabel'));
+const notebook = new Notebook();
+const render = landscape($('landscape'));
+const drive = (week, fraction, passed, animate) => render(week, fraction, passed, animate, player.data.paint);
+const compact = matchMedia('(max-width: 780px)');
+$('pairs').open = !compact.matches;
+$('paging').hidden = compact.matches;
+compact.addEventListener('change', () => { $('paging').hidden = compact.matches; });
+let current;
+let record;
+let bonus;
+let attempt;
+let hints;
+let runs = 0;
+let timer;
+
+const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error) => {
+  if (error) progress.setError(message);
+  else progress.setText(message);
+}, (lesson, name) => {
+  bonus = lesson;
+  $('fileInfo').textContent = name;
+  $('fileInfo').hidden = false;
+  openMission(bonus);
+});
+const editor = createEditor($('editor'), run, code => {
+  $('standardInput').hidden = !/\binput\s*\(/.test(code);
+  record.code = code;
+  if (current.week) player.save();
+  if (attempt) attempt.abort();
+  clearResult();
+  if (!attempt) progress.reset('Ready to run');
+});
+
+function view(id) {
+  for (const name of views) $(name).hidden = id !== name;
+  toolbar.setActive(id);
+  if (id === 'map') drawMap();
+  if (id !== 'tutor') resetTimer();
+}
+toolbar.addEventListener('nd-view-change', e => view(e.detail.value));
+
+function awards() {
+  const { xp: points, rank } = score(player.data);
+  xp.textContent = '★ ' + points + ' XP · ' + rank;
+  $('reward').textContent = !current.week ? 'Bonus' : record.solved ? '✓ Mission complete' : '★ +50 XP';
+  $('predictPoints').textContent = !current.week ? '' : record.predicted ? '✓ +10 XP' : '+10 XP';
+  $('week').replaceChildren(...missions.map(m => new Option(
+    (player.data[m.id]?.solved ? '✓ ' : '') + 'Week ' + m.week + ' · ' + m.topic, m.id,
+  )));
+  if (bonus) $('week').add(new Option('Bonus · Microscope route', bonus.id));
+  $('week').value = current.id;
+}
+
+function drawMap() {
+  const totals = score(player.data);
+  $('total').textContent = totals.solved + ' of 14 missions · ' + totals.predicted + ' predictions';
+  $('badges').replaceChildren(...completion(player.data).map(([label, goal, earned]) => {
+    const badge = element('div', '', 'rover-badge');
+    badge.append(element('strong', (earned ? '★ ' : '☆ ') + label, earned ? 'rover-reward' : ''), element('small', goal));
+    return badge;
+  }));
+  $('paint').replaceChildren(...paints.map((paint, i) => {
+    const unlocked = totals.solved >= paint.missions;
+    const option = button(paint.name + (unlocked ? '' : ' · ' + paint.missions + ' wins'));
+    option.disabled = !unlocked;
+    option.setAttribute('aria-pressed', String(i === (player.data.paint || 0)));
+    option.onclick = () => {
+      player.data.paint = i;
+      player.save();
+      view('mission');
+      $('mission').scrollTop = 0;
+      drive(current.week || 1, 0);
+      $('meter').textContent = '';
+      if (!attempt) progress.setText('Rover paint · ' + paint.name);
+    };
+    return option;
+  }));
+  $('routes').replaceChildren(...missions.map(m => {
+    const entry = player.data[m.id];
+    const item = button('');
+    item.append(element('strong', 'Week ' + m.week + ' · ' + m.title), element('span', m.topic),
+      element('small', (entry?.solved ? '✓ Solved' : 'Open') + (entry?.predicted ? ' · Predicted' : '')));
+    item.setAttribute('aria-pressed', String(m === current));
+    item.onclick = () => select(m);
+    return item;
+  }));
+}
+
+function predict(selected) {
+  const [question, options, correct, reason] = current.predict;
+  $('question').textContent = question;
+  const right = selected === correct;
+  if (right && !record.predicted) {
+    record.predicted = true;
+    if (current.week) player.save();
+    awards();
+  }
+  $('choices').replaceChildren(...options.map((value, i) => {
+    const choice = button((i === selected ? (right ? '✓ ' : '↻ ') : '') + value);
+    choice.onclick = () => {
+      predict(i);
+      $('choices').children[i].focus();
+    };
+    choice.setAttribute('aria-pressed', String(selected === i));
+    return choice;
+  }));
+  $('reason').hidden = selected === undefined;
+  $('reason').textContent = right ? reason : 'Try again. ' + current.idea;
+}
+
+function checks(results) {
+  $('checks').replaceChildren(...current.checks.map(([label], i) => {
+    const mark = !results ? '○ ' : results[i] ? '✓ ' : '↻ ';
+    return element('div', mark + label, results?.[i] ? 'rover-success' : '');
+  }));
+}
+
+function clearResult() {
+  $('output').textContent = '';
+  $('plot').hidden = true;
+  $('plot').removeAttribute('src');
+  $('feedback').textContent = 'Run the cell to test your idea.';
+  $('feedback').className = 'rover-meta';
+  $('advance').hidden = true;
+  $('cellNumber').textContent = '[ ]';
+  $('meter').textContent = '';
+  checks();
+}
+
+function openMission(mission) {
+  attempt?.abort();
+  current = mission;
+  record = mission.week ? player.data[mission.id] ??= {} : {};
+  hints = 0;
+  const caption = (mission.week ? 'Week ' + mission.week : 'Bonus lab') + ' · ' + mission.site;
+  $('location').textContent = caption;
+  $('title').textContent = mission.title;
+  $('goal').textContent = mission.goal;
+  $('concept').textContent = mission.idea;
+  $('pair').textContent = mission.pair;
+  $('previous').disabled = mission.week === 1;
+  $('next').disabled = mission.week === missions.length;
+  $('copyLink').disabled = !mission.week;
+  $('link').hidden = true;
+  $('notes').value = record.notes || '';
+  $('reveal').open = false;
+  $('debrief').open = false;
+  $('paperWeek').textContent = caption + ' · ' + mission.topic;
+  $('paperPrompt').textContent = mission.paper[0];
+  $('paperAnswer').textContent = mission.paper[1];
+  $('tutorWeek').textContent = 'ENGG1001 · ' + caption;
+  $('tutorTitle').textContent = mission.title;
+  $('tutorGoal').textContent = mission.goal;
+  $('project').textContent = (mission.stdin ? '# Use ' + mission.stdin + ' for the input\n' : '') + mission.starter;
+  $('poll').textContent = mission.predict[0];
+  $('pollOptions').replaceChildren(...mission.predict[1].map((value, i) =>
+    element('span', 'ABC'[i] + ' · ' + value, 'rover-choice')));
+  $('tutorAnswer').textContent = mission.predict[3];
+  $('partner').textContent = 'Discuss in pairs. ' + mission.pair;
+  editor.open(record.code ?? mission.starter);
+  $('stdin').value = mission.stdin || '';
+  $('standardInput').hidden = !/\binput\s*\(/.test(editor.read());
+  awards();
+  predict(record.predicted ? mission.predict[2] : undefined);
+  clearResult();
+  $('meter').textContent = mission.week === 1 ? '0 / 12 m' : '';
+  drive(mission.week || 1, 0);
+  view('mission');
+  $('mission').scrollTop = 0;
+  const url = new URL(location.href);
+  if (mission.week) url.searchParams.set('week', mission.week);
+  else url.searchParams.delete('week');
+  history.replaceState(null, '', url);
+  if (mission.week) progress.reset();
+}
+
+function select(mission) {
+  routes.cancel();
+  openMission(mission);
+  if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
+}
+$('week').onchange = () => select(missions.find(m => m.id === $('week').value) || bonus);
+$('next').onclick = () => select(missions[current.week || 0]);
+$('previous').onclick = () => select(missions[current.week ? current.week - 2 : 0]);
+$('advance').onclick = () => current.week && current.week < missions.length ? $('next').click() : view('map');
+$('back').onclick = () => view('mission');
+$('notes').oninput = () => {
+  record.notes = $('notes').value;
+  if (current.week) player.save();
+};
+
+function displayResult(result) {
+  $('cellNumber').textContent = '[' + (++runs) + ']';
+  $('output').textContent = result.text.trimEnd();
+  if (result.image) {
+    $('plot').alt = 'Matplotlib output from your Python cell';
+    $('plot').src = 'data:image/png;base64,' + result.image;
+    $('plot').hidden = false;
+  }
+  if (result.error) {
+    log.log(result.traceback || result.error, 'error');
+    const line = result.traceback.match(/line (\d+)/)?.[1];
+    $('output').textContent += (result.text ? '\n' : '') + (line ? 'Line ' + line + ' · ' : '') + result.error;
+    $('feedback').textContent = explainError(result.error);
+    progress.end('Check your Python', { success: false });
+    return;
+  }
+  const passed = result.checks.every(Boolean);
+  const count = result.checks.filter(Boolean).length;
+  const fraction = current.target ? result.position / current.target : count / result.checks.length;
+  drive(current.week || 1, fraction, passed, true);
+  $('meter').textContent = current.week === 1 ? result.position + ' / 12 m' : count + ' / ' + result.checks.length + ' checks';
+  checks(result.checks);
+  const first = !record.solved;
+  if (passed) {
+    record.solved = true;
+    if (current.week) player.save();
+    awards();
+    $('advance').hidden = false;
+    $('advance').textContent = current.week && current.week < missions.length ? 'Next mission →' : 'View mission map';
+  }
+  const unlock = first && passed && current.week && paints.find(p => p.missions === score(player.data).solved);
+  const message = passed ? (first && current.week ? 'Beacon reached! +50 XP' : 'All checks passed!') : 'Try another run';
+  let advice = 'Try this next · ' + current.checks[result.checks.indexOf(false)]?.[0];
+  if (!passed && current.target && result.checks[0]) {
+    const miss = current.target - result.position;
+    advice = Math.abs(miss) + (miss > 0 ? ' m short.' : ' m past the beacon.') + ' How many groups of 4 m do you need?';
+  }
+  $('feedback').textContent = passed ? message + ' · ' + current.why : advice;
+  if (unlock) {
+    const paint = button('New paint · ' + unlock.name + ' →');
+    paint.onclick = () => view('map');
+    $('feedback').append(document.createElement('br'), paint);
+  }
+  $('feedback').classList.toggle('rover-success', passed);
+  progress.end(message, { success: passed });
+}
+
+async function run() {
+  if (attempt) return;
+  routes.cancel();
+  view('mission');
+  clearResult();
+  const job = new AbortController();
+  attempt = job;
+  $('runButton').disabled = $('quickRun').disabled = true;
+  $('routeInput').disabled = true;
+  routes.disable(true);
+  $('feedback').textContent = '';
+  if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
+  progress.begin(notebook.worker ? 'Preparing cell…' : 'Starting JupyterLite · the first run takes a moment…');
+  try {
+    const result = await notebook.run(current, editor.read(), job.signal, () => progress.setIndeterminate('Running Python…'), $('stdin').value);
+    if (job.signal.aborted) return;
+    displayResult(result);
+    // Wait for the plot to take up space before scrolling to the feedback.
+    if (result.image) await $('plot').decode().catch(() => {
+      if (!job.signal.aborted) $('plot').alt = 'Plot unavailable. Try running the cell again.';
+    });
+  } catch (error) {
+    if (job.signal.aborted) {
+      progress.reset('Run stopped');
+    } else {
+      log.log(error.message, 'error');
+      progress.end('Run interrupted', { success: false });
+      $('feedback').textContent = error.message.includes('Time limit') ? error.message : 'Python could not finish. Run again to restart the kernel. Details are in the console.';
+    }
+  } finally {
+    attempt = null;
+    $('runButton').disabled = $('quickRun').disabled = false;
+    $('routeInput').disabled = false;
+    routes.disable(false);
+    if (!job.signal.aborted && !$('mission').hidden) $('feedback').scrollIntoView({ block: 'nearest' });
+  }
+}
+
+$('stdin').oninput = () => {
+  attempt?.abort();
+  clearResult();
+};
+$('runButton').onclick = $('quickRun').onclick = run;
+$('cancelButton').onclick = () => attempt?.abort();
+$('reset').onclick = () => {
+  $('stdin').value = current.stdin || '';
+  editor.reset(current.starter);
+  clearResult();
+  drive(current.week || 1, 0);
+  $('meter').textContent = current.week === 1 ? '0 / 12 m' : '';
+  if (!attempt) progress.reset('Starter restored · Undo to recover your edit');
+};
+$('download').onclick = () => downloadFile(exportFile(current, editor.read()));
+$('hintButton').onclick = () => {
+  const body = element('div', '', 'rover-stack');
+  hints = Math.min(hints + 1, current.hints.length);
+  for (const hint of current.hints.slice(0, hints)) body.append(element('p', hint));
+  if (hints < current.hints.length) {
+    const more = button('Another hint');
+    more.onclick = () => $('hintButton').click();
+    body.append(more);
+  }
+  info.open('Hint · ' + current.title, body);
+};
+$('answerButton').onclick = () => {
+  const body = element('div', '', 'rover-block');
+  body.append(element('pre', current.solution, 'rover-code'), element('p', current.why));
+  info.open('Worked solution · ' + current.title, body);
+};
+
+$('copyLink').onclick = async () => {
+  const link = new URL(location.pathname, location.origin);
+  link.searchParams.set('week', current.week);
+  try {
+    await navigator.clipboard.writeText(link.href);
+    if (!attempt) progress.setText('Class link copied · week only');
+  } catch {
+    $('link').value = link.href;
+    $('link').hidden = false;
+    $('link').select();
+  }
+};
+$('forget').onclick = () => { $('confirm').hidden = false; };
+$('keep').onclick = () => { $('confirm').hidden = true; };
+$('erase').onclick = () => {
+  player.clear();
+  $('confirm').hidden = true;
+  $('fileInfo').hidden = true;
+  $('fileInfo').textContent = '';
+  bonus = null;
+  select(missions[0]);
+  notebook.dispose();
+  log.clear();
+};
+function resetTimer() {
+  clearInterval(timer);
+  $('timer').textContent = '';
+  $('stopTimer').hidden = true;
+  $('timerButton').disabled = false;
+}
+$('stopTimer').onclick = resetTimer;
+$('timerButton').onclick = () => {
+  const end = Date.now() + 120000;
+  $('stopTimer').hidden = false;
+  $('timerButton').disabled = true;
+  const refresh = () => {
+    const secs = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    $('timer').textContent = secs ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : 'Swap roles!';
+    if (!secs) clearInterval(timer);
+  };
+  refresh();
+  timer = setInterval(refresh, 250);
+};
+
+$('emptyState').hidden = true;
+const week = Number(new URL(location.href).searchParams.get('week'));
+openMission(missions[week - 1] || missions[0]);
+window.addEventListener('pagehide', () => {
+  attempt?.abort();
+  notebook.dispose();
+  routes.destroy();
+  resetTimer();
+});

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 2,
+  "app": "code-rover",
+  "title": "Code Rover",
+  "description": "Build a practice notebook for a rover following a series of coordinates.",
+  "defaultOperation": "notebook",
+  "operations": {
+    "notebook": {
+      "title": "Create route notebook",
+      "description": "Prepare an ENGG1001 notebook from x and y waypoints. Code is never run by this operation.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "A table with numeric x and y columns in the same units.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {},
+      "artifacts": {
+        "notebook": {
+          "type": "file:json",
+          "mediaType": "application/x-ipynb+json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

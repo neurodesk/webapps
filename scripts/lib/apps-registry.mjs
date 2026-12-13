@@ -39,6 +39,7 @@ export const MODALITIES = new Map([
   ['pet', 'PET'],
   ['mrs', 'MRS'],
   ['microscopy', 'Microscopy'],
+  ['simulation', 'Simulation'],
   ['dermoscopy', 'Dermoscopy'],
   ['photography', 'Clinical photography'],
   ['cbct', 'CBCT'],

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "slide",
+    "label": "Synthetic microscope route (144 points)",
+    "description": "Use synthetic tissue spot coordinates to plan the motion of a microscope stage. These points are for coding practice only.",
+    "expectedResult": "Calculate the travel distance between successive spots and download a runnable notebook.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-tissue-spots.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-spots.tsv",
+        "sha256": "8536920d952064fc53ea281a36798c82c1b9a839e9dfe2cf08e093f7e161a4bf",
+        "bytes": 4895
+      }
+    ]
+  }
+]

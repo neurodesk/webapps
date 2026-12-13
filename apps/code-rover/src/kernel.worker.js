@@ -1,0 +1,105 @@
+import { PyodideRemoteKernel } from '@jupyterlite/pyodide-kernel/lib/worker';
+
+// Keep the interpreter off the UI thread. The host can terminate this worker
+// even when a first attempt at a while loop never finishes.
+class RoverKernel extends PyodideRemoteKernel {
+  // Pre-entered lines keep input() usable without SharedArrayBuffer or a
+  // service worker. Python still receives a string for each call.
+  sendInputRequest(_prompt, password) {
+    if (password) throw new Error('Passwords are not supported in this lab.');
+    if (!this.lines.length) throw new Error('Add a line in Python input for each input() call.');
+    return this.lines.shift();
+  }
+
+  async prepare(imports, stdin) {
+    this.lines = stdin.split('\n');
+    if (imports.length) await this._pyodide.loadPackage(imports);
+  }
+}
+const kernel = new RoverKernel();
+const packages = ['micropip', 'piplite', 'ipykernel', 'comm', 'pyodide-kernel', 'jedi', 'ipython'];
+let ready;
+let counter = 0;
+
+function start(indexUrl) {
+  return kernel.initialize({
+    location: '',
+    mountDrive: false,
+    indexUrl,
+    pyodideUrl: indexUrl + 'pyodide.mjs',
+    pipliteUrls: [],
+    disablePyPIFallback: true,
+    loadPyodideOptions: { packages, jsglobals: Object.create(null) },
+  });
+}
+
+async function cell(code) {
+  let text = '';
+  let image = '';
+  kernel.registerWorkerMessageCallback(({ type, bundle }) => {
+    if (type === 'stream') text += bundle.text;
+    if (type === 'execute_result' || type === 'display_data') {
+      if (bundle.data['image/png']) image = bundle.data['image/png'];
+      else text += bundle.data['text/plain'] ?? '';
+    }
+    if (type === 'clear_output') {
+      text = '';
+      image = '';
+    }
+    if (text.length > 12000) text = text.slice(0, 12000) + '…';
+  });
+  const result = await kernel.execute({ code }, {
+    header: { msg_id: String(++counter), msg_type: 'execute_request', session: 'rover' },
+    metadata: {}, content: { code }, parent_header: {},
+  });
+  if (result.status === 'error') {
+    const traceback = (result.traceback || []).join('\n').split('\x1b').map(s => s.replace(/^\[[\d;]*m/, '')).join('');
+    return { text, error: result.ename.replace(/^<class '(.+)'>$/, '$1') + ': ' + result.evalue, traceback };
+  }
+  return { text, image };
+}
+
+// A second cell probes behaviour, including novel inputs, without matching
+// the student's source to the worked example. A failed check is recoverable.
+function probes(checks, position) {
+  return `import json as _json
+from contextlib import redirect_stdout as _quiet
+from io import StringIO as _buffer
+def _probe(expression):
+    try:
+        with _quiet(_buffer()):
+            return bool(eval(expression, globals()))
+    except Exception:
+        return False
+
+try:
+    _position = float(${position || '0'})
+    if not -1e6 <= _position <= 1e6:
+        _position = 0
+except Exception:
+    _position = 0
+print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}])))`;
+}
+
+async function run({ indexUrl, code, setup, checks, position, imports, stdin }) {
+  ready ??= start(indexUrl);
+  await ready;
+  await kernel.prepare(imports, stdin);
+  const reset = await cell('%reset -f\n' + (setup || ''));
+  if (reset.error) throw new Error(reset.error);
+  self.postMessage({ type: 'running' });
+  const output = await cell(code);
+  if (output.error) return output;
+  const report = await cell(probes(checks, position));
+  if (report.error) throw new Error(report.error);
+  return { ...output, ...JSON.parse(report.text) };
+}
+
+self.onmessage = async ({ data }) => {
+  try {
+    const output = await run(data);
+    self.postMessage({ type: 'result', output });
+  } catch (error) {
+    self.postMessage({ type: 'failure', message: String(error) });
+  }
+};

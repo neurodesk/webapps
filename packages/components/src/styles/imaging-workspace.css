@@ -912,6 +912,13 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .nd-imaging-status { grid-column: 1; grid-row: 4; flex-wrap: wrap; }
   .nd-imaging-status progress { width: 100%; max-width: none; order: 10; }
   .nd-viewer-toolbar, .nd-mask-editor { gap: var(--nd-space-xs); padding: var(--nd-space-xs) var(--nd-space-sm); }
+  /* Opt-in for text and notebook reports. Keep long, editable content in the
+     page scroll on phones and keep the stop action within reach. */
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) { grid-template-rows: auto auto auto auto; height: auto; overflow: visible; }
+  .nd-imaging-workspace:has(.nd-viewer-canvas-wrapper > .nd-report-flow) .nd-imaging-status { position: sticky; bottom: 0; z-index: 10; }
+  .nd-viewer-canvas-wrapper:has(> .nd-report-flow) { flex: none; }
+  .nd-viewer-report.nd-report-flow { position: relative; overflow: visible; }
+
   /* Three NiiVue panels need more height than a phone's share of 100vh, and the canvases
      swallow touch gestures, so the page scrolls instead of the grid: square panels stacked
      in portrait, side by side in landscape; the status bar stays pinned. The :has() chains

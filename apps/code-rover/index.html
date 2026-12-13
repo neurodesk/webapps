@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Code Rover · ENGG1001</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">ENGG1001 · Missions</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="week">Choose a week</label>
+            <select id="week"></select>
+          </div>
+          <div class="nd-row" id="paging">
+            <button id="previous" class="nd-btn nd-btn-secondary" type="button">← Previous</button>
+            <button id="next" class="nd-btn nd-btn-secondary" type="button">Next mission →</button>
+          </div>
+          <div class="nd-field">
+            <label for="routeInput">Bonus route <small>Optional CSV or TSV</small></label>
+            <div id="exampleControl"></div>
+            <label class="nd-file" id="dropZone">
+              <input id="routeInput" type="file" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose a waypoint table" />
+              <span>Choose a table with x and y columns</span>
+            </label>
+            <p id="fileInfo" class="nd-file-info" hidden></p>
+          </div>
+        </div>
+      </details>
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Python lab</summary>
+        <div class="nd-section-content">
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" aria-keyshortcuts="Shift+Enter">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1 15 8 3 15Z"/></svg>
+            Run code
+          </button>
+          <div class="nd-row">
+            <button id="hintButton" class="nd-btn nd-btn-secondary" type="button">Get a hint</button>
+            <button id="answerButton" class="nd-btn nd-btn-secondary" type="button">Worked solution</button>
+          </div>
+          <button id="download" class="nd-btn nd-btn-secondary" type="button">Download notebook (.ipynb)</button>
+        </div>
+      </details>
+      <details class="nd-sidebar-section" id="pairs" open>
+        <summary class="nd-section-title">Pair challenge</summary>
+        <div class="nd-section-content">
+          <p class="nd-hint">One person types, the other explains. Swap roles after a run.</p>
+          <p id="pair" class="nd-hint"></p>
+          <button id="copyLink" class="nd-btn nd-btn-secondary" type="button">Copy class link</button>
+          <input id="link" aria-label="Class link" readonly hidden />
+        </div>
+      </details>
+      <details class="nd-sidebar-section">
+        <summary class="nd-section-title">Saved on this device</summary>
+        <div class="nd-section-content">
+          <label class="nd-check"><input id="remember" type="checkbox" /> Remember drafts and awards</label>
+          <button id="forget" class="nd-btn nd-btn-secondary" type="button">Clear my work</button>
+          <div class="nd-row" id="confirm" hidden>
+            <button id="erase" class="nd-btn nd-btn-danger" type="button">Clear all weeks</button>
+            <button id="keep" class="nd-btn nd-btn-secondary" type="button">Keep work</button>
+          </div>
+        </div>
+      </details>
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p id="emptyState" class="nd-viewer-empty">Opening the mission notebook…</p>
+        <section id="mission" class="nd-viewer-report nd-report-flow" aria-label="Mission notebook" hidden>
+          <div class="rover-lab">
+            <div class="rover-header">
+              <div>
+                <div class="rover-meta" id="location"></div>
+                <strong class="rover-title" id="title" role="heading" aria-level="1"></strong>
+              </div>
+              <span class="rover-reward" id="reward"></span>
+            </div>
+            <canvas id="landscape" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover and beacon on Mars"></canvas>
+            <div class="rover-header">
+              <div class="rover-goal" id="goal"></div>
+              <strong class="rover-meter" id="meter"></strong>
+            </div>
+            <div class="rover-grid">
+              <section class="rover-cell" aria-label="Python editor">
+                <div class="rover-bar nd-report-form">
+                  <strong>Python</strong>
+                  <span class="rover-meta" id="cellNumber">[ ]</span>
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="reset">Reset cell</button>
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="quickRun" title="Shift + Enter">▶ Run</button>
+                </div>
+                <div id="editor"></div>
+                <div class="rover-block nd-report-form" id="standardInput" hidden>
+                  <div class="nd-field">
+                    <label for="stdin">Python input · one line per input() call</label>
+                    <textarea id="stdin" rows="2" maxlength="2048" spellcheck="false"></textarea>
+                  </div>
+                </div>
+                <div class="rover-bar"><strong>Output</strong><span id="shortcut" class="rover-meta">Shift + Enter to run</span></div>
+                <div class="rover-block" aria-live="polite">
+                  <pre id="output" class="rover-code"></pre>
+                  <img id="plot" class="rover-plot" alt="Matplotlib output from your Python cell" hidden />
+                  <div class="rover-meta" id="feedback"></div>
+                  <button class="nd-btn nd-btn-secondary" id="advance" type="button" hidden>Next mission →</button>
+                </div>
+              </section>
+              <div class="rover-stack">
+                <section class="rover-cell">
+                  <div class="rover-bar"><strong>Predict first</strong><span class="rover-reward" id="predictPoints"></span></div>
+                  <div class="rover-block">
+                    <div id="question"></div>
+                    <div id="choices" class="rover-choices"></div>
+                    <div class="rover-meta" id="reason" aria-live="polite" hidden></div>
+                  </div>
+                </section>
+                <section class="rover-cell">
+                  <div class="rover-bar"><strong>Mission checks</strong></div>
+                  <div id="checks" class="rover-block"></div>
+                </section>
+                <div class="rover-block" id="concept"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="map" class="nd-viewer-report nd-report-flow" aria-label="Mission map" hidden>
+          <div class="rover-lab">
+            <div class="rover-header"><strong class="rover-title">Mission map</strong><span id="total"></span></div>
+            <div id="badges" class="rover-choices"></div>
+            <strong>Rover paint shop</strong>
+            <div id="paint" class="rover-choices" role="group" aria-label="Choose rover colours"></div>
+            <div id="routes" class="rover-routes"></div>
+          </div>
+        </section>
+        <section id="paper" class="nd-viewer-report nd-report-flow" aria-label="Paper practice" hidden>
+          <div class="rover-lab">
+            <div class="rover-meta" id="paperWeek"></div>
+            <strong class="rover-title">Try it on paper</strong>
+            <div class="rover-goal" id="paperPrompt"></div>
+            <p>Write your steps first. Compare with a partner before revealing the answer.</p>
+            <div class="nd-field">
+              <label for="notes">Optional working space</label>
+              <textarea id="notes" class="rover-notes" rows="7" maxlength="5000" spellcheck="false"></textarea>
+            </div>
+            <details class="nd-sidebar-section" id="reveal">
+              <summary class="nd-section-title">Reveal worked answer</summary>
+              <div class="nd-section-content"><pre class="rover-code" id="paperAnswer"></pre></div>
+            </details>
+            <button id="back" class="nd-btn nd-btn-secondary" type="button">Back to Python</button>
+          </div>
+        </section>
+        <section id="tutor" class="nd-viewer-report nd-report-flow" aria-label="Tutor view" hidden>
+          <div class="rover-lab">
+            <div class="rover-meta" id="tutorWeek"></div>
+            <strong class="rover-title" id="tutorTitle"></strong>
+            <div class="rover-goal" id="tutorGoal"></div>
+            <pre class="rover-code rover-block" id="project"></pre>
+            <div class="rover-goal" id="poll"></div>
+            <div class="rover-choices" id="pollOptions"></div>
+            <details class="nd-sidebar-section" id="debrief">
+              <summary class="nd-section-title">Reveal the prediction and discuss</summary>
+              <div class="nd-section-content" id="tutorAnswer"></div>
+            </details>
+            <div id="partner"></div>
+            <div class="rover-choices">
+              <button id="timerButton" class="nd-btn nd-btn-secondary" type="button">Start 2-minute pair round</button>
+              <button id="stopTimer" class="nd-btn nd-btn-secondary" type="button" hidden>Reset timer</button>
+              <strong id="timer" class="rover-title" role="timer"></strong>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="engine">JupyterLite · Python 3</span>
+        <span id="saveLabel"></span>
+      </div>
+    </main>
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Run progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Stop running" aria-label="Stop running" hidden>×</button>
+    </footer>
+    <template id="aboutContent">
+      <p>Code Rover is an ENGG1001 practice lab. Predict, change one thing, run the Python cell and explain the result. Every week is open. Earn 10 XP per prediction and 50 per mission. Retry as often as you like. The bonus route is unscored.</p>
+      <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Code Rover runs Python in this browser. It does not submit your answers, files or score. Weekly code, notes and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
+      <p>The optional example downloads a synthetic table. Imported coordinates stay in memory and are included in a bonus notebook if you download one. Only run code you trust. Avoid personal data.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

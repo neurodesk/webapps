@@ -21,6 +21,12 @@ test('sidebar grids let long result labels shrink within their available width',
   assert.match(css, /\.nd-imaging-controls \.nd-section-content\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
+test('flowing reports use the page scroll on phones and keep status actions accessible', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-viewer-report\.nd-report-flow\s*\{[^}]*position:\s*relative/);
+  assert.match(css, /\.nd-report-flow\) \.nd-imaging-status\s*\{[^}]*position:\s*sticky/);
+});
+
 test('numeric table cells keep each number on one line and scroll instead', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-data-table \.nd-numeric \{[^}]*white-space: nowrap/);

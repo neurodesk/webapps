@@ -4893,3 +4893,24 @@ apps:
         title: Squidpy a scalable framework for spatial omics analysis
         reference: "Palla G, Spitzer H, Klein M, et al. Squidpy: a scalable framework for spatial omics analysis. Nature Methods. 2022;19(2):171–178."
         doi: 10.1038/s41592-021-01358-2
+
+  code-rover:
+    packages:
+      - { name: JupyterLite, url: https://github.com/jupyterlite/pyodide-kernel, role: Python notebook kernel }
+      - { name: Pyodide, url: https://pyodide.org/, role: Python on WebAssembly }
+      - { name: CodeMirror, url: https://codemirror.net/, role: Python editor }
+      - { name: NumPy, url: https://numpy.org/, role: array calculations }
+      - { name: Matplotlib, url: https://matplotlib.org/, role: data visualisation }
+    citations:
+      - group: Interactive computing
+        title: JupyterLite
+        reference: "Jupyter Development Team. JupyterLite Pyodide kernel [Computer software]."
+        url: https://github.com/jupyterlite/pyodide-kernel
+      - group: Numerical computing
+        title: NumPy
+        reference: "Harris et al. Array programming with NumPy. Nature (2020)."
+        url: https://doi.org/10.1038/s41586-020-2649-2
+      - group: Visualization
+        title: Matplotlib
+        reference: "Hunter JD. Matplotlib: A 2D Graphics Environment. Computing in Science & Engineering (2007)."
+        url: https://doi.org/10.1109/MCSE.2007.55

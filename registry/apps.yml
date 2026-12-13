@@ -3791,3 +3791,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: code-rover
+    path: code-rover
+    catalog: neuro
+    title: Code Rover
+    description: Learn Python by driving a Mars rover in ENGG1001.
+    categories: [visualization]
+    keywords: [ENGG1001, Python, JupyterLite, NumPy, Matplotlib, engineering, education]
+    anatomy: [any]
+    modalities: [simulation, microscopy]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

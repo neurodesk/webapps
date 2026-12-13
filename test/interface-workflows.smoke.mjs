@@ -133,6 +133,22 @@ async function check(id, workflow) {
   finally { await page.close(); }
 }
 try {
+  await check('code-rover', async page => {
+    await page.locator('#week').selectOption('week-3');
+    const input = page.locator('#inputSection > summary');
+    await input.tap();
+    await expect(page.locator('#week')).toBeHidden();
+    await input.tap();
+    await expect(page.locator('#week')).toHaveValue('week-3');
+    await page.locator('[data-view="paper"]').tap();
+    await page.locator('#notes').fill('The inner function returns 6.');
+    await page.locator('#reveal > summary').tap();
+    await expect(page.locator('#paperAnswer')).toContainText('12');
+    await page.locator('#back').tap();
+    await expect(page.locator('#editor')).toContainText('def area');
+    await page.locator('[data-view="paper"]').tap();
+    await expect(page.locator('#notes')).toHaveValue('The inner function returns 6.');
+  });
   await check('bison', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('t1.nii'));
     await expect(page.locator('#fileInfo')).toContainText('t1.nii');

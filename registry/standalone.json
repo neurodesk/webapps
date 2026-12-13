@@ -3859,6 +3859,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "code-rover": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

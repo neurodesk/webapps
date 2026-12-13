@@ -1,0 +1,30 @@
+{
+  "name": "code-rover",
+  "version": "0.0.20261213",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node scripts/runtime.mjs && vite",
+    "build": "node scripts/runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app code-rover",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.10.4",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.6",
+    "@jupyterlite/pyodide-kernel": "0.8.8",
+    "@lezer/highlight": "1.2.3",
+    "@neurodesk/webapp-components": "workspace:*",
+    "pyodide": "314.0.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0",
+    "vite": "^5.0.0"
+  }
+}
