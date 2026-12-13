@@ -22,12 +22,16 @@ export function trackPendingRequests(context, now = Date.now) {
  * The caller reports `failure` instead of the rejection it then catches.
  */
 export function startDeadline(ms, { pending, close }) {
+  const end = performance.now() + ms;
   let failure = null;
   const timer = setTimeout(() => {
     failure = `No result within the ${Math.round(ms / 1000)} s deadline for one app and width; ${pending.describe() || 'no request was open'}`;
     Promise.resolve().then(close).catch(() => {});
   }, ms);
   return {
+    get remainingMs() {
+      return Math.max(0, Math.floor(end - performance.now()));
+    },
     get failure() {
       return failure;
     },

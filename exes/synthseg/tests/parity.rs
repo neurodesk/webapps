@@ -407,7 +407,7 @@ fn write_real_report(
 }
 
 // Both benchmark volumes and modes use every available device by default. Hosted CI requests
-// CPU explicitly through SYNTHSEG_REAL_DEVICES; small-fixture coverage still uses all devices.
+// `cpu,metal` explicitly through SYNTHSEG_REAL_DEVICES; small-fixture coverage uses all devices.
 #[test]
 #[ignore]
 fn real_volumes() {

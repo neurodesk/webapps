@@ -58,6 +58,7 @@ jobs:
         apps/lst-ai/examples.json
         apps/lst-ai/package.json
       shared_paths: |
+        registry/offline-assets.lock.json
         packages/components/package.json
         packages/components/src/automation/**
         packages/components/src/file-io/**

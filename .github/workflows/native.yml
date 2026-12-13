@@ -39,6 +39,8 @@ on:
       - 'packages/runtime-support/src/niimath/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
+      - 'registry/offline-assets.lock.json'
+      - 'registry/offline-assets.sources.json'
   schedule:
     - cron: '5 13 * * *'
 
@@ -82,6 +84,7 @@ jobs:
         derm-compare-native
         dermoscope-native
         dermvit-native
+        dicompare-native
         dwi-native
         dwi2trx-native
         dwidenoise-native
@@ -102,7 +105,6 @@ jobs:
         niimath-native
         noddi-native
         node-drivers
-        omezarr-convert-native
       sweeps: >-
         ants-native
         bison-native
@@ -123,6 +125,7 @@ jobs:
         derm-compare-native
         dermoscope-native
         dermvit-native
+        dicompare-native
         dwi-native
         dwi2trx-native
         dwidenoise-native
@@ -143,7 +146,6 @@ jobs:
         niimath-native
         noddi-native
         node-drivers
-        omezarr-convert-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -365,6 +367,17 @@ jobs:
       pull-requests: read
     secrets: inherit
 
+  dicompare-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dicompare-native"')) }}
+    uses: ./.github/workflows/dicompare-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
   dwi-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dwi-native"')) }}
@@ -578,16 +591,5 @@ jobs:
     permissions:
       actions: read
       contents: read
-      pull-requests: read
-    secrets: inherit
-
-  omezarr-convert-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"omezarr-convert-native"')) }}
-    uses: ./.github/workflows/omezarr-convert-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
       pull-requests: read
     secrets: inherit

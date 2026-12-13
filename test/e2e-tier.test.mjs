@@ -180,14 +180,15 @@ function collectTestIds(app, extraEnv = {}) {
 
 test('heavy tests in hardware-GPU apps have one PR lane owner and CPU+GPU lanes cover the full suite', async () => {
   const ci = YAML.parse(await readFile(join(repoRoot, '.github/workflows/ci.yml'), 'utf8'));
+  assert.deepEqual(ci.on.schedule, [{ cron: '23 3 * * 1-6' }, { cron: '23 3 * * 0' }]);
   const step = (job) => ci.jobs[job].steps.find((entry) => entry.run === 'pnpm --filter ${{ matrix.app }} test:e2e');
   assert.equal(
     step('browser-e2e').env.NEURODESK_E2E_SKIP_GPU_OWNED,
-    "${{ matrix.hardware_gpu && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}",
+    "${{ matrix.hardware_gpu && (github.event.schedule == '23 3 * * 1-6' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.app-plan.outputs.all_apps != 'true')) && '1' || '' }}",
   );
   assert.equal(
     step('browser-e2e-gpu').env.NEURODESK_E2E_SKIP_CPU_OWNED,
-    "${{ matrix.heavy_tests && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}",
+    "${{ matrix.heavy_tests && (github.event.schedule == '23 3 * * 1-6' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}",
   );
   assert.match(ci.jobs['browser-e2e-gpu'].if, /needs\.app-plan\.outputs\.all_apps != 'true'/, 'CPU @gpu-owned skip mirrors GPU deferral on whole-catalogue PRs');
   const release = await readFile(join(repoRoot, '.github/workflows/release.yml'), 'utf8');

@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 // - the packages pnpm itself lists for it from the lockfile
 //   (`pnpm list --lockfile-only --depth Infinity --parseable`),
 // - its registry/apps.yml entry, its registry/app-information.yml entry and
-//   its offline asset lock entries.
+//   its offline source and lock entries.
 // Root files (scripts/, test-utils/, ci.yml, root package.json) have no
 // independent owner; the oracle reports them but never expects an app for them.
 // Package tests and Markdown in packages reach an app only when the app reads
@@ -142,8 +142,8 @@ const sample = (list, count = 3) => (list.length > count ? `${list.slice(0, coun
 // - workspace: { before, after } maps from workspaceClosures
 // - lockClosures: null when the lockfile did not change, else
 //   { before: Map(id -> Set), after: Map(id -> Set), republished: [...] }
-// - registry, information, offlineLock: { before, after } texts when they changed
-export function expectedApps({ apps, changedPaths, workspace, lockClosures = null, registry = null, information = null, offlineLock = null }) {
+// - registry, information, offlineSources, offlineLock: { before, after } texts when they changed
+export function expectedApps({ apps, changedPaths, workspace, lockClosures = null, registry = null, information = null, offlineSources = null, offlineLock = null }) {
   const expected = new Map();
   const exempt = [];
   const add = (id, reason) => expected.set(id, [...(expected.get(id) ?? []), reason]);
@@ -193,6 +193,26 @@ export function expectedApps({ apps, changedPaths, workspace, lockClosures = nul
         changed = true;
       }
       if (changed) add(app.id, 'registry/app-information.yml: its entry changed');
+    }
+  }
+  if (offlineSources) {
+    const path = 'registry/offline-assets.sources.json';
+    owned.add(path);
+    // Independent comparison of the source JSON, including shared URLs.
+    try {
+      const [{ apps: old, ...a }, { apps: now, ...b }] = [offlineSources.before, offlineSources.after].map((text) => JSON.parse(text));
+      const changed = new Set();
+      const records = (apps) => new Set(Object.values(apps).flat().map((pin) => JSON.stringify(pin)));
+      const before = records(old);
+      const after = records(now);
+      for (const record of new Set([...before, ...after])) {
+        if (before.has(record) !== after.has(record)) changed.add(JSON.parse(record).url);
+      }
+      for (const { id } of apps) {
+        if (!same(a, b) || !same(old[id], now[id]) || [...(old[id] ?? []), ...(now[id] ?? [])].some(({ url }) => changed.has(url))) add(id, path);
+      }
+    } catch {
+      for (const { id } of apps) add(id, path);
     }
   }
   if (offlineLock) {
@@ -246,7 +266,7 @@ export function compareSelection({ catalog, plan, oracle }) {
     selected: [...selected],
     full: catalog.apps.length,
     jobs: {
-      planned: { app: plan.selected.length, browser: plannedBrowser, gpu: gpuJobs(plan.selected) },
+      planned: { app: plan.apps?.include?.length ?? plan.selected.length, browser: plannedBrowser, gpu: gpuJobs(plan.selected) },
       full: { app: catalog.apps.length, browser: browserJobs(catalog.apps), gpu: gpuJobs(catalog.apps) },
     },
     misses,

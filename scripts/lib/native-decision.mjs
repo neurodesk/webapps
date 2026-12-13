@@ -139,7 +139,7 @@ export async function sweepSelection({ eligible, readRegistry, readFlow, readBas
         open(`the changed paths are unknown (${range?.reason ?? 'no answer'})`, [name]);
         continue;
       }
-      const decision = decide({ flow, changedPaths: range.paths, manifests: range.manifests, registry, event: 'schedule' });
+      const decision = await decide({ flow, changedPaths: range.paths, manifests: range.manifests, registry, event: 'schedule' });
       if (typeof decision?.run !== 'boolean') throw new Error(`no decision (${JSON.stringify(decision)})`);
       decisions.set(name, decision);
     } catch (error) {
