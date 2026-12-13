@@ -55,13 +55,6 @@ function send(socket, data) {
   try { socket.send(JSON.stringify(data)); } catch { /* A seat can reconnect. */ }
 }
 
-function reject(reason, status = 4404) {
-  const [client, socket] = Object.values(new globalThis.WebSocketPair());
-  socket.accept();
-  socket.close(status, reason);
-  return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
-}
-
 // A single SQLite-backed Durable Object serialises a class. Persist a row per
 // seat so a vote does not rewrite everyone else's work. Hibernating sockets
 // retain a seat number and delivery state. Keys stay out of URLs and broadcasts.
@@ -97,6 +90,14 @@ export class Classroom {
     this.ctx.waitUntil(this.ctx.storage.setAlarm(this.room.deadline || this.room.expires));
   }
 
+  reject(reason, status = 4404) {
+    // Use the same close handshake as admitted seats, without attaching a seat.
+    const [client, socket] = Object.values(new globalThis.WebSocketPair());
+    this.ctx.acceptWebSocket(socket);
+    socket.close(status, reason);
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
+  }
+
   reclaim(now) {
     for (const [id, seat] of this.seats) {
       if (!seat.offline || now - seat.offline < 60000 || seat.turns.length) continue;
@@ -127,19 +128,19 @@ export class Classroom {
       this.schedule();
       return new Response(this.room.host);
     }
-    if (!this.room || this.closed || now >= this.room.expires) return reject('Room closed or code not found.');
+    if (!this.room || this.closed || now >= this.room.expires) return this.reject('Room closed or code not found.');
     const protocols = req.headers.get('Sec-WebSocket-Protocol') || '';
     const [, role, key] = /^rover-v1,\s*(seat|host)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols) || [];
-    if (!key) return reject('Invalid session.');
-    if ((role === 'host') !== (key === this.room.host)) return reject('Invalid lecturer key.');
+    if (!key) return this.reject('Invalid session.');
+    if ((role === 'host') !== (key === this.room.host)) return this.reject('Invalid lecturer key.');
     let id = role === 'host' ? 0 : this.keys.get(key);
     if (id === undefined) {
-      if (this.room.locked) return reject('Joining is locked. Ask your lecturer to unlock the room.');
+      if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
       if (!admit(this.joins, networkGroup(req.headers.get('CF-Connecting-IP')), now)) {
-        return reject('Many students are joining. Retrying shortly.', 4013);
+        return this.reject('Many students are joining. Retrying shortly.', 4013);
       }
       this.reclaim(now);
-      if (this.seats.size >= capacity) return reject('This room is full.');
+      if (this.seats.size >= capacity) return this.reject('This room is full.');
       id = 1;
       while (this.seats.has(id)) id++;
       this.add(key, newSeat(id));
@@ -253,7 +254,9 @@ export class Classroom {
   webSocketClose(ws) {
     try { ws.close(); } catch { /* Already disconnected. */ }
     if (!this.room || this.closed) return;
-    const seat = this.seats.get(ws.deserializeAttachment()?.id);
+    const auth = ws.deserializeAttachment();
+    if (!auth) return;
+    const seat = this.seats.get(auth.id);
     if (seat && !seat.turns.length) {
       seat.offline = Date.now();
       this.save(seat.key, seat);
