@@ -3791,3 +3791,81 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: read-mapper
+    path: read-mapper
+    catalog: genomics
+    title: Read Mapper
+    description: Map sequencing reads to small references and export BAM/BAI.
+    categories: [sequence-analysis]
+    keywords: [fastq, fasta, bam, bai, sam, alignment, mapping, minimizer, genomics]
+    anatomy: [any]
+    modalities: [sequencing]
+    inputs: [fastq, fasta, ab1, genbank]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: plasmid-verify
+    path: plasmid-verify
+    catalog: genomics
+    title: Plasmid Verify
+    description: Verify circular plasmids against Sanger or sequencing reads.
+    categories: [sequence-analysis]
+    keywords: [plasmid, genbank, sanger, ab1, fastq, consensus, verification, genomics]
+    anatomy: [any]
+    modalities: [molecular-biology, sanger, sequencing]
+    inputs: [fastq, fasta, ab1, genbank]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: expression-de
+    path: expression-de
+    catalog: genomics
+    title: Expression DE
+    description: Compute empirical Bayes differential expression from counts.
+    categories: [expression]
+    keywords: [rnaseq, counts, differential-expression, volcano, ma-plot, fdr, genomics]
+    anatomy: [any]
+    modalities: [transcriptomics]
+    inputs: [tsv, csv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

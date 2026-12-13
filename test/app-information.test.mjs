@@ -391,6 +391,21 @@ const REQUIRED_METHODS = {
     '10.1093/biomet/37.1-2.17',
     '10.1038/s41592-021-01358-2',
   ],
+  'read-mapper': [
+    '10.1093/bioinformatics/bty191',
+    '10.1093/bioinformatics/btp352',
+  ],
+  'plasmid-verify': [
+    '10.1093/bioinformatics/bty191',
+    '10.1016/0022-2836(82)90398-9',
+    '10.1093/bioinformatics/btr330',
+  ],
+  'expression-de': [
+    '10.2202/1544-6115.1027',
+    '10.1186/gb-2014-15-2-r29',
+    '10.1186/gb-2010-11-10-r106',
+    '10.1111/j.2517-6161.1995.tb02031.x',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Expression DE — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Counts &amp; design</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".tsv,.csv,.txt,.gz" aria-label="Choose gene count matrix TSV or CSV file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop count matrix (.tsv or .csv)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="designDropZone">
+            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".tsv,.csv,.txt,.gz" aria-label="Choose sample design metadata TSV or CSV file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Sample design table (.tsv or .csv)</span>
+          </label>
+          <p id="designInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Differential model</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="normalization">Normalization
+              <span class="nd-info-icon" tabindex="0" aria-label="About count normalization">i<span class="nd-info-tooltip">Median-of-ratios (DESeq2 size factors) adjusts for library size and composition before voom log2-CPM empirical Bayes moderated t-testing.</span></span>
+            </label>
+            <select id="normalization">
+              <option value="median-of-ratios" selected>Median-of-ratios (DESeq2-style)</option>
+              <option value="cpm">Library size (CPM)</option>
+            </select>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="fdrThreshold">FDR cutoff</label>
+              <input id="fdrThreshold" type="number" min="0.0001" max="0.5" step="0.01" value="0.05" inputmode="decimal" />
+            </div>
+            <div class="nd-field">
+              <label for="lfcThreshold">|log2FC|</label>
+              <input id="lfcThreshold" type="number" min="0" max="10" step="0.25" value="1" inputmode="decimal" />
+            </div>
+          </div>
+          <div class="nd-field">
+            <label for="minTotalCount">Min total count</label>
+            <input id="minTotalCount" type="number" min="0" max="10000" step="5" value="10" inputmode="numeric" />
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run DE analysis</button>
+          <p class="nd-hint">Research use only. Count tables stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="contrastSection">
+        <summary class="nd-section-title">Contrast options</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="controlGroup">Control group (optional)</label>
+            <input id="controlGroup" type="text" placeholder="Auto-detect (e.g. Control)" />
+          </div>
+          <div class="nd-field">
+            <label for="treatedGroup">Treated group (optional)</label>
+            <input id="treatedGroup" type="text" placeholder="Auto-detect (e.g. Treated)" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Differential expression volcano and MA plot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a raw gene count matrix and a sample design table (.tsv/.csv), or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Differential expression results table" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Expression DE runs two-group differential gene expression directly from raw count matrices and sample design tables in your browser, producing volcano plots, MA plots, and Volcano-ready DE CSV tables.</p>
+      <p><strong>Methods.</strong> Computes DESeq2-style median-of-ratios size factors (or CPM), transforms counts to voom-style log2-CPM, applies Smyth (2004) empirical Bayes moderated variance shrinkage and two-sided Student t-tests, and adjusts p-values via Benjamini-Hochberg FDR in a Web Worker.</p>
+      <p>For research use only; not validated for clinical diagnostic use.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All gene count matrices and sample design tables are analyzed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
