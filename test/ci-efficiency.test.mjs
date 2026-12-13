@@ -52,14 +52,14 @@ test('transitive lock deletions and model hashes affect readers, unknown pin own
   assert.ok(offlineImpact(OFFLINE_LOCK, diff(old, { ...old, assets: { ...old.assets, unknown: {} } }), graph, registry).shared);
 });
 
-test('HMC reads NODDI by URL, BISON stays independent and both caches follow content', () => {
+test('the NODDI slab reaches HMC but leaves BISON and LST-AI jobs and caches alone', () => {
   const lock = JSON.parse(read(OFFLINE_LOCK));
   const url = JSON.parse(read('packages/hmc/validation/browser-reference.json')).cases[0].inputs.dwi.url;
   assert.ok(JSON.parse(read('apps/noddi/examples.json')).some((example) => example.files.some((file) => file.url === url)));
   const changed = structuredClone(lock);
   changed.assets[url].sha256 = 'f'.repeat(64);
   const args = { changedPaths: [OFFLINE_LOCK], registry, graph, root: repoRoot, manifests: new Map([[OFFLINE_LOCK, diff(lock, changed)]]) };
-  for (const [name, run] of [['hmc', true], ['bison', false]]) {
+  for (const [name, run] of [['hmc', true], ['bison', false], ['lst-ai', false]]) {
     const config = flow(`${name}-native`);
     assert.equal(decideWorkflow({ flow: config, ...args }).run, run, name);
     assert.equal(mainWorkflow({ flow: config, ...args, event: 'schedule' }).run, run, name);
@@ -73,6 +73,22 @@ test('HMC reads NODDI by URL, BISON stays independent and both caches follow con
     const options = { flow: flow('dicompare-native'), ...args, changedPaths: [OFFLINE_SOURCES], manifests };
     assert.equal(decideWorkflow(options).run, run);
     assert.equal(mainWorkflow({ ...options, event: 'schedule' }).run, run);
+  }
+});
+
+test('both the shared FLAIR and the app-specific T1 pin reach LST-AI validation', () => {
+  const lock = JSON.parse(read(OFFLINE_LOCK));
+  const { files } = JSON.parse(read('apps/lst-ai/examples.json'))[0];
+  const config = flow('lst-ai-native');
+  for (const role of ['flair', 't1']) {
+    const { url } = files.find(file => file.role === role);
+    const changed = structuredClone(lock);
+    changed.assets[url].sha256 = 'f'.repeat(64);
+    const manifests = new Map([[OFFLINE_LOCK, diff(lock, changed)]]);
+    const args = { flow: config, changedPaths: [OFFLINE_LOCK], registry, graph, root: repoRoot, manifests };
+    assert.equal(decideWorkflow(args).run, true, role);
+    assert.equal(mainWorkflow({ ...args, event: 'schedule' }).run, true, role);
+    assert.notEqual(dataKey(repoRoot, 'lst-ai', lock), dataKey(repoRoot, 'lst-ai', changed), role);
   }
 });
 

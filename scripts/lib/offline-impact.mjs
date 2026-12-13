@@ -21,6 +21,7 @@ const readers = new Set([
   'packages/dicompare/scripts/sync-python-manifest.mjs',
   'packages/dicompare/validation/example.mjs',
   'packages/lcmodel/validation/reference.mjs',
+  'packages/lst-ai/validation/cli-check.mjs',
   'packages/nesvor/src/registration/verify-pipeline.mjs',
   'packages/synthstrip/test/model.test.js',
   'packages/totalsegmentator/validation/cli-check.mjs',

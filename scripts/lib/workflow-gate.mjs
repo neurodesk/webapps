@@ -249,7 +249,7 @@ const RELEASE_SPEC = /^packages\/[^/]+\/release\.json$/;
 
 // Only workflows whose file reads are covered by the inventory index may
 // discard a match. Unrelated paths in the same diff still reach their gates.
-export const usesOfflineAssets = (name) => ['bison-native', 'hmc-native', 'dicompare-native'].includes(name);
+export const usesOfflineAssets = (name) => ['bison-native', 'dicompare-native', 'hmc-native', 'lst-ai-native'].includes(name);
 function unrelatedAsset(flow, path, manifests, graph, registry) {
   if (path !== OFFLINE_LOCK && path !== OFFLINE_SOURCES) return false;
   if (!usesOfflineAssets(flow.name)) return false;
