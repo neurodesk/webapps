@@ -7,13 +7,15 @@ remain unchanged.
 
 ## Discovery and authorization
 
-Use [protocol v1 transport](remote-compute-protocol.md#transport), including TLS
-on the hospital network, allowed origins, bearer credentials, owner-scoped
+Use [protocol v1 transport](remote-compute-protocol.md#transport), including
+allowed origins, bearer credentials, owner-scoped
 404 responses, error envelopes and no-store responses. Start with a dedicated
 single-user installation. An operator explicitly grants a paired owner operations
 on named nodes and restricts the studies they can access. Pairing alone grants
 no archive rights. A shared installation must first bind each owner to a hospital
-principal and enforce site policy. An exact patient identifier is a search filter.
+principal and enforce site policy. Require trusted TLS on the hospital network. Patient filters never grant access.
+Every app on an allowed origin shares that origin's trust boundary. Use an
+isolated approved origin for archive access when the catalog is not wholly trusted.
 
 Only authenticated `GET /api/v1/info` may include this example member. Values
 illustrate a test installation. Limits are installation policy, independent of
@@ -57,18 +59,38 @@ destination review. Revocation invalidates the credential, closes streams and
 stops outstanding work at the next safe boundary. Reconcile any in-flight writes
 under operator control. Rotate pairing codes independently of revoking clients.
 
+Disconnect revokes the session and halts dispatch. Operator revocation also
+withdraws grants and initiates staged-data cleanup. A lost tab does not signal
+disconnect. On token expiry stop dispatch as for disconnect. Operators must be
+able to list orphaned deliveries in a protected local console, reconcile them,
+and coordinate partial-series remediation with the archive administrator.
+A new pairing never inherits access. Only an operator can authorize continuation
+after independent identity and access checks, recording the decision in audit.
+
+A sealed export retains its original profile revision. If the profile changes,
+pause the delivery. An operator must verify the same archive identity, SOP
+classes, transfer syntaxes, duplicate behavior and coercion policy against the
+sealed objects. Require renewed destination review and record an immutable
+authorization binding the manifest digest to the new revision. Reconcile before
+resuming with the original bytes and UIDs. If incompatible, stop and refer the
+partial series to the archive administrator. Never redirect a sealed export.
+
 ## Resources
 
 Paths below are relative to `/api/v1/dicom`. Identifiers are opaque and scoped
 to the paired owner. Never put patient queries, UIDs or credentials in URLs.
-Use POST bodies for search and JSON mutations. Each creation requires an
+Use POST bodies for search and JSON mutations. POST to the searches, retrievals, exports, transfers and retry routes requires an
 `Idempotency-Key` scoped to owner and route. Persist the request digest and
 resource ID atomically. A replay returns the original resource, a different body
-under the same key returns 409. Retain the binding until resource expiry.
+under the same key returns 409. Retain the binding until resource expiry. Seal and cancel return their
+current state on replay. Uploads use the slot and byte digest. Return 403
+`forbidden` for a denied node grant, 409 `profile-changed` for stale review,
+410 `expired` for a known expired owner handle and 404 after final purge.
+Preserve 404 for foreign handles in all cases.
 
 | Request | Contract |
 | --- | --- |
-| POST /searches | Supply `nodeId`, `profileRevision` and site-approved `filters`. Apply policy before querying and again to results. Return `searchId`, `expiresAt` and authorized studies with selectable series handles and review metadata. Reject unbounded queries. |
+| POST /searches | Supply `nodeId`, `profileRevision` and site-approved `filters`. Apply policy before querying and again to results. Return `searchId`, `expiresAt` and authorized studies with selectable series handles and review metadata. Reject unbounded queries. Enforce a site result cap and require narrower filters on overflow. |
 | POST /retrievals | Supply `searchId` and `inputs`, each with `role` and `seriesId`. Resolve unexpired handles within one search and study. Freeze the expected SOP inventory before retrieval. Return 202 with `retrievalId` and `transferId`. |
 | GET /retrievals/{id} | Return status and expiry. Expose the source manifest only after validating the complete inventory. |
 | GET /retrievals/{id}/instances/{objectId} | Stream one manifest member as application/dicom. Require a ready, unexpired retrieval. |
@@ -80,7 +102,13 @@ under the same key returns 409. Retain the binding until resource expiry.
 | GET /transfers/{id}/events | Use the job event stream framing with transfer IDs and monotonically increasing sequence numbers. Reconnect by fetching the authoritative snapshot. |
 | POST /transfers/{id}/cancel | Stop scheduling new work and reconcile anything already submitted. Repeated cancellation returns the current snapshot. |
 | POST /transfers/{id}/retry | Resume only work known to be unsent or definitively rejected and eligible for retry. Reuse the original bytes, destination and UIDs. |
-| DELETE /retrievals/{id} or /exports/{id} | Revoke access immediately and schedule cleanup of dependent staged resources. Return 202 while cleanup is pending. Never delete remote patient records. |
+| DELETE /searches/{id}, /retrievals/{id} or /exports/{id} | Revoke access immediately and schedule cleanup of dependent staged resources. Search deletion leaves existing retrievals intact. Return 202 while cleanup is pending. Never delete remote patient records. |
+
+Cancel on retrieval stops incoming work, discards incomplete objects and marks
+the retrieval cancelled. Retry on failed or cancelled retrievals rechecks grants
+and the frozen inventory and fetches missing objects only. Reject changed
+inventory or conflicting bytes and require a fresh search. Cancel and retry
+on deliveries follow the dispatch rules below.
 
 ## Immutable manifests
 
@@ -104,52 +132,94 @@ particular, source positions 0, 1, 3 cannot map to 0, 1.5, 3. Require a tested
 geometry tolerance in the exporter profile before enabling return. NIfTI alone
 cannot establish provenance.
 
+Before reserving any UIDs, atomically deduplicate by stable installation
+principal, source SOP inventory and roles, mapping, method and version, result
+digest, family and destination archive identity. Use a canonical representation
+independent of search handles, pairing, slot order and profile revision. Reuse
+the existing reservation on replay even under a new key. If another pairing
+owns it, deny access and require operator resolution without disclosing data.
+A conflicting slot count returns 409.
+
 The export manifest binds the source context digest, mapping, method and
 software versions, result digest (pixels, dimensions, affine, units and scaling),
 destination revision, output family and allocated UIDs to ordered slots with
 byte counts, SHA-256 and source references. The pure serializer uses the reserved
 UIDs. The gateway checks the serialized patient, issuer, study, frame of reference,
 geometry, references and millisecond scaling against the validated inputs.
-Reject source UID reuse. Persist the exact sealed bytes before enqueueing.
+Require an allowlist of attributes and sequences. Check name, birth date,
+sex and accession against original attributes and reject unexpected elements,
+including private tags. Reject source UID reuse. Persist the exact sealed bytes before enqueueing.
 A changed result requires a new export. Do not infer an archive identity from
 a local download or enable SEG or SR through the derived MR profile.
+
+The trusted app must validate the mapping before serialization, then decode
+each serialized plane and compare its pixels to the mapped result plane within
+the declared quantization tolerance. This check must reject reversed pixels
+even with correct headers. The gateway independently checks source geometry,
+slot mapping, object metadata and transport digests. It cannot attest that
+browser-supplied pixels match the scientific result. Disable return for
+untrusted clients. Require independent pixel-level tests before approving an app.
 
 ## Recovery and retention
 
 Persist transitions and adapter operation IDs before acknowledging progress.
 Use a dedicated durable queue. Retrieval moves from queued through receiving and
-validating to ready or failed. Export moves from staging to sealed. Delivery
+validating to ready, cancelled or failed. Export moves from staging to sealed or failed. Both expire at their deadlines. Delivery
 moves from queued to sending and, when needed, reconciling. Persist dispatch
 intent before contacting the adapter. After restart or a lost acknowledgement,
 look up the original operation and destination evidence before any retry.
 If the crash preceded recording an adapter ID, reconcile by reserved SOP UIDs.
-An inconclusive lookup leaves the outcome unknown and blocks automatic resend.
+An inconclusive lookup leaves the outcome unknown and blocks all resend.
+An operator may record evidence of acceptance or definitive non-delivery
+against a slot and rerun reconciliation. A missing query result alone is
+insufficient. Without evidence retain unknown and escalate to the archive owner.
 
 Each slot starts unsent. Record accepted, accepted with warning, rejected or
 unknown only at the granularity the adapter proves. Keep aggregate receipts
-separate when individual statuses are unavailable. Unknown takes precedence
-over aggregate success. Otherwise report accepted when all were accepted,
-partial for mixed acceptance and nonacceptance, cancelled for a stopped run
-with no acceptance, or failed when none succeeded. Preserve warnings and
+separate when individual statuses are unavailable. After dispatch stops, assign exactly one outcome in this order.
+
+1. Any unresolved slot gives `unknown`, including alongside rejection.
+2. All slots accepted (including warnings) gives `accepted`.
+3. Some accepted gives `partial`.
+4. No acceptance and a cancellation request gives `cancelled`.
+5. Otherwise use `failed`.
+
+Preserve warnings and
 cancellation requests independently. Record commitment, query, read-back and
 viewer confirmation separately with time and evidence source. None follows
-automatically from gateway staging or acceptance.
+automatically from gateway staging or acceptance. Read-back compares decoded
+pixels, geometry, identity, references and units under the profile's tolerances.
+Record permitted attribute coercions separately and escalate any other difference.
 
 Set absolute UTC expiry at creation. Cap children at their parent's expiry
-except that a retrieval survives expiry of its originating search. Charge
-partial files, finalized objects and adapter copies against the owner quota
-before writing. Reject over-limit writes with 413. On delete or expiry deny
+except that a retrieval survives expiry of its originating search. Apply maxInstances per retrieval and per export. Enforce both installation
+and owner limits across all pairings, counting partial files and adapter copies.
+Reserve capacity before gateway writes and reject over-limit uploads with 413.
+For incoming C-STORE bound the receiver's spool independently. Reject or
+quarantine unsolicited instances outside all owner inventories. On asynchronous
+overflow stop retrieval, mark it failed with `quota-exceeded` and purge partial
+data from both stores. Disable inbound transfers without a bounded receiver. On delete or expiry deny
 new reads and sends, stop queued work and drain in-flight operations. Purge
-partial uploads, objects, manifests, transfer records, idempotency bindings
+search results, partial uploads, objects, manifests, transfer records, idempotency bindings
 and private Orthanc copies and job history. Reference-count shared storage and
 isolate owner access. Remove physical bytes only after the last live reference.
 Persist cleanup work until both stores confirm deletion. Resume it at startup.
-An unresolved send must never become a fresh queued send during cleanup.
+Before purging any dispatched export, persist a separate protected delivery
+record with the natural key digest, request key digest, destination identity,
+reserved UIDs, operation ID, per-slot evidence and remediation status. Block
+new reservations against this record, including replay after expiry. Keep it
+through operator resolution and the site duplicate-prevention window. Never
+age out unresolved or partial outcomes automatically. If the site forbids
+that retention, disable send. After staged data deletion, operators can
+reconcile and report what landed but cannot resume from deleted bytes.
+Require explicit new review for a new acquisition of a previously sent result
+after the prevention window. Reject writes if recovery records cannot be saved.
 
 Keep patient identifiers, object contents and credentials out of analytics,
 events and ordinary diagnostics. Record actor, action, destination, time,
 opaque resource ID and outcome in a separately protected audit store with
-site-defined retention. Require explicit audit and cleanup policies before
+site-defined retention. Include protected patient and study identifiers there
+when required for audit after staging expires. Require explicit audit and cleanup policies before
 enabling discovery.
 
 ## Acceptance gates
@@ -158,7 +228,9 @@ Run the same contract tests against the Rust gateway and Node reference server
 through the shared client. With two pinned Orthanc instances and de-identified
 fixtures, test cross-owner denial, revocation, quota exhaustion, hundreds of
 instances during a GPU job, interrupted uploads, duplicate sends, lost receipts,
-partial acceptance, restart and cleanup of both stores. Compare originals before
+partial acceptance, restart and cleanup of both stores. Exercise profile
+changes, token expiry, tab loss, key replay after expiry, deletion during an
+unknown delivery and reversed pixels under valid headers. Compare originals before
 and after transfer. Independently validate derived objects and read back pixels,
 geometry and units. Record the target viewer result separately. Keep archive
 return disabled until the concrete destination and workflow pass these gates.
