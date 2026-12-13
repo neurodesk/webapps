@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 2,
+  "app": "lst-ai",
+  "title": "LST-AI",
+  "description": "Segment and label multiple sclerosis lesions on paired T1-weighted and FLAIR images with LST-AI.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Segment lesions",
+      "description": "Return native-FLAIR binary and McDonald-annotated MS lesion masks, probability map, and lesion statistics.",
+      "mode": "batch",
+      "inputs": {
+        "flair": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "One FLAIR MRI image",
+          "source": "files",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t1": {
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "One T1-weighted MRI image of the same session",
+          "source": "files",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "ensemble",
+            "fast"
+          ],
+          "default": "ensemble",
+          "description": "Run the full three-model LST-AI ensemble or the fast single model (mdlB)."
+        },
+        "annotate": {
+          "type": "string",
+          "enum": [
+            "atlas",
+            "synthseg",
+            "none"
+          ],
+          "default": "atlas",
+          "description": "Classify lesions into McDonald criteria regions using the MNI atlas, SynthSeg subject anatomy, or skip annotation."
+        },
+        "skullStripped": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip SynthStrip brain extraction when inputs are already skull-stripped."
+        },
+        "threshold": {
+          "type": "number",
+          "default": 0.5,
+          "description": "Probability threshold for binarizing lesion predictions (0 to 1)."
+        },
+        "lesionThresholdMm3": {
+          "type": "number",
+          "default": 0,
+          "description": "Minimum 18-connected lesion volume in mm^3 to keep."
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "webgpu",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Requested inference backend; WebGPU falls back to streamed CPU/WASM automatically."
+        }
+      },
+      "artifacts": {
+        "mask": {
+          "type": "neuro:mask",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "native"
+        },
+        "annotated": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "probability": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "native"
+        },
+        "stats": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "table": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
