@@ -334,12 +334,13 @@ test('Show marker places the crosshair on the marker of an oriented image', asyn
   await page.waitForFunction(() => window.app.nv.volumes?.length === 1);
   const voxel = [10, 20, 30];
   const mm = [0, 1, 2].map(r => affine[r][0] * voxel[0] + affine[r][1] * voxel[1] + affine[r][2] * voxel[2] + affine[r][3]);
+  // Loading a new image collapses Results. The first output expands it before detections arrive.
+  await page.evaluate(() => window.app.handleStageData({ stage: 'probability' }));
+  await expect(page.getByRole('button', { name: 'Results', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await page.evaluate(([centroidVox, centroidWorldMm]) => window.app.showDetections({
     k: 1, nCandidates: 1, countFlag: false, others: [], folds: [0], mirror: false, backend: 'wasm', timing: { total: 1 },
     markers: [{ rank: 1, meanProb: 0.9, nVoxels: 1, volumeMm3: 3, centroidVox, centroidWorldMm }],
   }), [voxel, mm]);
-  // A run reveals the Results section before its detections arrive.
-  await page.evaluate(() => document.getElementById('resultsSection').classList.remove('hidden'));
   await page.locator('#detectionsPanel').getByRole('button', { name: 'Show marker 1' }).click();
   const crosshair = await page.evaluate(() => Array.from(window.app.nv.frac2mm(window.app.nv.scene.crosshairPos)).slice(0, 3));
   for (let axis = 0; axis < 3; axis++) expect(Math.abs(crosshair[axis] - mm[axis]), `axis ${axis}: ${crosshair} vs ${mm}`).toBeLessThan(0.01);
