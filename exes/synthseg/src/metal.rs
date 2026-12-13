@@ -1,10 +1,12 @@
 // Native Metal executor, from exes/synthsr/src/metal.rs: NDHWC layout, blocked FP32 implicit-GEMM
-// Conv3D, buffer slots reused by tensor lifetime. SynthSeg additions: Concat, Softmax, and output
-// channels padded to a multiple of four for the 33-class classifier.
+// Conv3D, per-tensor lifetime buffers and per-layer command buffers. SynthSeg additions: fused
+// Concat+Conv3D, Softmax, and output channels padded to a multiple of four for the 33-class
+// classifier.
 use crate::nifti::product;
+use metal::foreign_types::ForeignType;
 use metal::*;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 const GRAPH: &str = include_str!("../../../packages/synthseg/src/gpu-model.json");
@@ -25,27 +27,54 @@ struct Node {
     channels: usize,
     in_dims: [usize; 3],
     in_channels: usize,
-    /// Channels of the second input (Concat).
+    /// Channels of the second input (non-fused Concat).
     other_channels: usize,
-    slot: usize,
-    input_slots: Vec<usize>,
+    /// Channels of the first input when a single-consumer Concat is fused into this Conv.
+    concat_in_channels: usize,
+    /// Primary activation input name (after Concat fusion).
+    input_name: String,
+    /// Second activation input name for non-fused Concat.
+    other_input_name: Option<String>,
+    /// Second activation input name for fused Concat+Conv.
+    concat_input_name: Option<String>,
+    /// Exact output activation buffer size in bytes.
+    bytes: usize,
+}
+
+struct Plan {
+    input_name: String,
+    output_name: String,
+    nodes: Vec<Node>,
+    consumer_counts: HashMap<String, usize>,
+    peak_activation_bytes: usize,
+    largest_buffer_bytes: usize,
 }
 
 struct Step {
+    name: String,
+    output: String,
+    bytes: usize,
+    input: String,
+    other_input: Option<String>,
+    concat_input: Option<String>,
+    other: Buffer,
+    params: Buffer,
     pipeline: ComputePipelineState,
-    buffers: [Buffer; 4],
     groups: MTLSize,
     threads: MTLSize,
 }
 
 pub struct Session {
+    device: Device,
     queue: CommandQueue,
-    slots: Vec<Buffer>,
     steps: Vec<Step>,
-    output_slot: usize,
+    input_name: String,
+    output_name: String,
+    consumer_counts: HashMap<String, usize>,
     dims: [usize; 3],
     device_name: String,
-    activation_bytes: usize,
+    peak_activation_bytes: usize,
+    largest_buffer_bytes: usize,
     recommended_working_set_bytes: u64,
 }
 
@@ -55,11 +84,12 @@ fn pad4(c: usize) -> usize {
 
 // ponytail: the graph is checksum-tied to the embedded model and validated by tests/parity.rs,
 // so only what selects a kernel is inspected here.
-fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize), String> {
+fn plan(dims: [usize; 3], graph: &Value) -> Result<Plan, String> {
     if dims.iter().any(|&d| d < 32 || !d.is_multiple_of(32)) {
         return Err("Metal dimensions must be positive multiples of 32.".into());
     }
     let raw = graph["nodes"].as_array().unwrap();
+    let input_name = graph["input"].as_str().unwrap();
     let output_name = graph["output"].as_str().unwrap();
     let mut uses: HashMap<String, usize> = HashMap::from([(output_name.to_string(), 1)]);
     for n in raw {
@@ -68,8 +98,8 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
         }
     }
     let mut shapes: HashMap<String, ([usize; 3], usize)> =
-        HashMap::from([(graph["input"].as_str().unwrap().to_string(), (dims, 1))]);
-    let mut nodes = Vec::new();
+        HashMap::from([(input_name.to_string(), (dims, 1))]);
+    let mut raw_nodes = Vec::new();
     let mut i = 0;
     while i < raw.len() {
         let src = &raw[i];
@@ -95,7 +125,12 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
             "MaxPool" => out_dims = in_dims.map(|d| d / 2),
             "Resize" => out_dims = in_dims.map(|d| d * 2),
             "Concat" => {
-                other_channels = shapes.get(&inputs[1]).ok_or("Missing Concat input")?.1;
+                let (other_dims, other_ch) =
+                    *shapes.get(&inputs[1]).ok_or("Missing Concat input")?;
+                if other_dims != in_dims {
+                    return Err("Metal Concat spatial shape mismatch.".into());
+                }
+                other_channels = other_ch;
                 channels = in_channels + other_channels;
             }
             "Softmax" => channels = CLASSES,
@@ -116,7 +151,10 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
             }
         }
         shapes.insert(output.clone(), (out_dims, channels));
-        nodes.push(Node {
+        let bytes = product(&out_dims) * channels * 4;
+        let input0 = inputs[0].clone();
+        let other_input_name = (op == "Concat").then(|| inputs[1].clone());
+        raw_nodes.push(Node {
             name: src["name"].as_str().unwrap().to_string(),
             output,
             op,
@@ -129,67 +167,150 @@ fn plan(dims: [usize; 3], graph: &Value) -> Result<(Vec<Node>, Vec<usize>, usize
             in_dims,
             in_channels,
             other_channels,
-            slot: 0,
-            input_slots: vec![],
+            concat_in_channels: 0,
+            input_name: input0,
+            other_input_name,
+            concat_input_name: None,
+            bytes,
         });
         i += 1;
     }
     if shapes.get(output_name) != Some(&(dims, CLASSES)) {
         return Err("Metal output does not match the SynthSeg contract.".into());
     }
-    // Reusable buffers by lifetime; never alias a node's input and output.
-    let mut remaining: HashMap<String, usize> = HashMap::from([(output_name.to_string(), 1)]);
-    for n in &nodes {
+
+    // Fuse a single-consumer Concat into its following blocked Conv3D so the merged
+    // activation is never materialized while preserving channel and FMA order.
+    let mut plan_uses: HashMap<String, usize> = HashMap::from([(output_name.to_string(), 1)]);
+    for n in &raw_nodes {
         for name in &n.inputs {
             if shapes.contains_key(name) {
-                *remaining.entry(name.clone()).or_default() += 1;
+                *plan_uses.entry(name.clone()).or_default() += 1;
             }
         }
     }
-    let mut slots = vec![product(&dims) * 4];
-    let mut assigned: HashMap<String, usize> =
-        HashMap::from([(graph["input"].as_str().unwrap().to_string(), 0)]);
-    let mut free: Vec<usize> = Vec::new();
-    for n in nodes.iter_mut() {
-        let bytes = product(&n.dims) * n.channels * 4;
-        // Match the shared WebGPU planner: smallest fitting free slot, otherwise
-        // grow the largest free slot. Allocate only while every slot is live.
-        free.sort_by_key(|&s| std::cmp::Reverse(slots[s]));
-        let candidate = free
+    let mut fused_concats: HashMap<String, (String, String, usize)> = HashMap::new();
+    for (idx, n) in raw_nodes.iter().enumerate() {
+        if n.op != "Concat" || plan_uses.get(&n.output) != Some(&1) {
+            continue;
+        }
+        if let Some(consumer) = raw_nodes[idx + 1..]
             .iter()
-            .rev()
-            .find(|&&s| slots[s] >= bytes)
-            .or_else(|| free.first())
-            .copied();
-        let slot = match candidate {
-            Some(s) => {
-                free.retain(|&f| f != s);
-                slots[s] = slots[s].max(bytes);
-                s
+            .find(|next| next.inputs.iter().any(|inp| inp == &n.output))
+        {
+            if consumer.op == "Conv"
+                && consumer.inputs[0] == n.output
+                && n.in_channels > 0
+                && n.in_channels < consumer.in_channels
+            {
+                fused_concats.insert(
+                    n.output.clone(),
+                    (n.inputs[0].clone(), n.inputs[1].clone(), n.in_channels),
+                );
             }
-            None => {
-                slots.push(bytes);
-                slots.len() - 1
+        }
+    }
+
+    let mut nodes = Vec::with_capacity(raw_nodes.len().saturating_sub(fused_concats.len()));
+    for mut n in raw_nodes {
+        if fused_concats.contains_key(&n.output) {
+            continue;
+        }
+        if n.op == "Conv" {
+            if let Some((first, second, split)) = fused_concats.get(&n.inputs[0]) {
+                n.input_name = first.clone();
+                n.concat_input_name = Some(second.clone());
+                n.concat_in_channels = *split;
+                n.other_input_name = None;
             }
-        };
-        n.slot = slot;
-        assigned.insert(n.output.clone(), slot);
-        n.input_slots = n
-            .inputs
-            .iter()
-            .map(|name| assigned.get(name).copied().unwrap_or(0))
-            .collect();
-        for name in &n.inputs {
+        }
+        nodes.push(n);
+    }
+
+    let mut activation_names: HashSet<String> = HashSet::from([input_name.to_string()]);
+    for n in &nodes {
+        activation_names.insert(n.output.clone());
+    }
+    let mut consumer_counts: HashMap<String, usize> = HashMap::from([(output_name.to_string(), 1)]);
+    for n in &nodes {
+        for name in [
+            Some(n.input_name.as_str()),
+            n.other_input_name.as_deref(),
+            n.concat_input_name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if activation_names.contains(name) {
+                *consumer_counts.entry(name.to_string()).or_default() += 1;
+            }
+        }
+    }
+
+    // Verify exact lifetime liveness and compute peak live activation bytes.
+    let input_bytes = product(&dims) * 4;
+    let mut remaining = consumer_counts.clone();
+    let mut live: HashMap<&str, usize> = HashMap::from([(input_name, input_bytes)]);
+    let mut current_bytes = input_bytes;
+    let mut peak_activation_bytes = input_bytes;
+    let mut largest_buffer_bytes = input_bytes;
+    for n in &nodes {
+        for name in [
+            Some(n.input_name.as_str()),
+            n.other_input_name.as_deref(),
+            n.concat_input_name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !live.contains_key(name) {
+                return Err(format!("Metal graph reads unavailable activation: {name}"));
+            }
+        }
+        if live.insert(n.output.as_str(), n.bytes).is_some() {
+            return Err(format!(
+                "Metal graph overwrites live activation: {}",
+                n.output
+            ));
+        }
+        current_bytes += n.bytes;
+        peak_activation_bytes = peak_activation_bytes.max(current_bytes);
+        largest_buffer_bytes = largest_buffer_bytes.max(n.bytes);
+        for name in [
+            Some(n.input_name.as_str()),
+            n.other_input_name.as_deref(),
+            n.concat_input_name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             if let Some(left) = remaining.get_mut(name) {
                 *left -= 1;
                 if *left == 0 {
-                    free.push(assigned[name]);
+                    if let Some(freed) = live.remove(name) {
+                        current_bytes -= freed;
+                    }
                 }
             }
         }
+        if remaining.get(&n.output).copied().unwrap_or(0) == 0 {
+            if let Some(freed) = live.remove(n.output.as_str()) {
+                current_bytes -= freed;
+            }
+        }
     }
-    let output_slot = assigned[output_name];
-    Ok((nodes, slots, output_slot))
+    if live.len() != 1 || !live.contains_key(output_name) {
+        return Err("Metal graph did not reduce to the sole output activation.".into());
+    }
+
+    Ok(Plan {
+        input_name: input_name.to_string(),
+        output_name: output_name.to_string(),
+        nodes,
+        consumer_counts,
+        peak_activation_bytes,
+        largest_buffer_bytes,
+    })
 }
 
 fn channel_block(out: usize) -> (usize, usize) {
@@ -210,26 +331,53 @@ const PRELUDE: &str = "#include <metal_stdlib>\nusing namespace metal;\n";
 fn conv3d_shader(n: &Node) -> (String, MTLSize, MTLSize) {
     let [d, h, w] = n.dims;
     let (spatial, k, ci, co) = (product(&n.dims), n.kernel, n.in_channels, n.channels);
+    let concat_ci = n.concat_in_channels;
+    let second_ci = if concat_ci > 0 { ci - concat_ci } else { 0 };
     let reduction = k * k * k * ci;
     let (channels, tile) = channel_block(co);
     let (columns, positions, lanes, out_vectors) =
         (tile / channels, POSITIONS * ROWS, channels / 4, co / 4);
     let groups = spatial.div_ceil(positions);
     let groups_x = groups.min(65535);
+    let gather_params = if concat_ci > 0 {
+        "device const float* input, device const float* concat_input, uint position, uint k"
+    } else {
+        "device const float* input, uint position, uint k"
+    };
+    let gather_read = if concat_ci > 0 {
+        format!(
+            "uint channel = k % {ci}u;
+  uint voxel = (uint(x)*{h}u+uint(y))*{w}u+uint(z);
+  if (channel < {concat_ci}u) {{ return input[voxel*{concat_ci}u+channel]; }}
+  return concat_input[voxel*{second_ci}u+channel-{concat_ci}u];"
+        )
+    } else {
+        format!("return input[((uint(x)*{h}u+uint(y))*{w}u+uint(z))*{ci}u+k%{ci}u];")
+    };
+    let concat_binding = if concat_ci > 0 {
+        ", device const float* concat_input [[buffer(4)]]"
+    } else {
+        ""
+    };
+    let gather_call = if concat_ci > 0 {
+        format!("gather(input, concat_input, base+i%{positions}u, start+i/{positions}u)")
+    } else {
+        format!("gather(input, base+i%{positions}u, start+i/{positions}u)")
+    };
     let mut s = String::from(PRELUDE);
     let _ = write!(
         s,
-        "static inline float gather(device const float* input, uint position, uint k) {{
+        "static inline float gather({gather_params}) {{
   if (position >= {spatial}u || k >= {reduction}u) {{ return 0.0f; }}
   uint tap = k / {ci}u;
   int z = int(position % {w}u) + int(tap % {k}u) - {p};
   int y = int(position / {w}u % {h}u) + int(tap / {k}u % {k}u) - {p};
   int x = int(position / {wh}u) + int(tap / {kk}u) - {p};
   if (x < 0 || y < 0 || z < 0 || x >= {d} || y >= {h} || z >= {w}) {{ return 0.0f; }}
-  return input[((uint(x)*{h}u+uint(y))*{w}u+uint(z))*{ci}u+k%{ci}u];
+  {gather_read}
 }}
 kernel void main0(device const float* input [[buffer(0)]], device const float4* weights [[buffer(1)]],
-  device const float4* biases [[buffer(2)]], device float4* result [[buffer(3)]],
+  device const float4* biases [[buffer(2)]], device float4* result [[buffer(3)]]{concat_binding},
   uint3 group [[threadgroup_position_in_grid]], uint3 local_id [[thread_position_in_threadgroup]]) {{
   threadgroup float a[{a_len}];
   threadgroup float4 b[{b_len}];
@@ -251,7 +399,7 @@ kernel void main0(device const float* input [[buffer(0)]], device const float4* 
     let _ = write!(
         s,
         "  for (uint start=0u; start<{reduction}u; start+={CHUNK}u) {{
-    for (uint i=tid; i<{a_len}u; i+={stride}u) {{ a[i]=gather(input, base+i%{positions}u, start+i/{positions}u); }}
+    for (uint i=tid; i<{a_len}u; i+={stride}u) {{ a[i]={gather_call}; }}
     for (uint i=tid; i<{b_len}u; i+={stride}u) {{
       uint k=start+i/{tile4}u;
       uint c=group.z*{tile}u+(i%{tile4}u)*4u;
@@ -387,16 +535,43 @@ fn pack_conv_weights(values: &[f32], dims: &[usize], co_padded: usize) -> Vec<f3
     packed
 }
 
+fn alloc_buffer(device: &DeviceRef, bytes: usize, label: &str) -> Result<Buffer, String> {
+    let size = bytes.max(16) as u64;
+    let max = device.max_buffer_length();
+    if size > max {
+        return Err(format!(
+            "Metal buffer for {label} needs {size} bytes, above device maxBufferLength ({max} bytes). \
+             Retry with --device cpu."
+        ));
+    }
+    let buffer = device.new_buffer(size, MTLResourceOptions::StorageModeShared);
+    if buffer.as_ptr().is_null() || buffer.contents().is_null() {
+        return Err(format!(
+            "Metal failed to allocate {size} bytes for {label}. Retry with --device cpu."
+        ));
+    }
+    Ok(buffer)
+}
+
 impl Session {
     pub fn new(model: &[u8], dims: [usize; 3]) -> Result<Self, String> {
         let graph: Value = serde_json::from_str(GRAPH).unwrap();
-        let (nodes, slot_bytes, output_slot) = plan(dims, &graph)?;
+        let plan = plan(dims, &graph)?;
         let device =
             Device::system_default().ok_or("No Metal device is available; use --device cpu.")?;
+        let max_buffer = device.max_buffer_length();
+        if (plan.largest_buffer_bytes as u64) > max_buffer {
+            return Err(format!(
+                "Metal activation needs {} bytes, above device maxBufferLength ({max_buffer} bytes) on {}. \
+                 Retry with --device cpu.",
+                plan.largest_buffer_bytes,
+                device.name(),
+            ));
+        }
         let queue = device.new_command_queue();
         let opts = CompileOptions::new();
         opts.set_fast_math_enabled(false); // keep IEEE FP32 like ONNX Runtime
-        let upload = |v: &[f32]| {
+        let upload = |v: &[f32], label: &str| -> Result<Buffer, String> {
             let padded;
             let v = if v.len() < 4 {
                 padded = [v, &[0.0; 4][..4 - v.len()]].concat();
@@ -404,11 +579,18 @@ impl Session {
             } else {
                 v
             };
-            device.new_buffer_with_data(
+            let buffer = device.new_buffer_with_data(
                 v.as_ptr().cast(),
                 (v.len() * 4) as u64,
                 MTLResourceOptions::StorageModeShared,
-            )
+            );
+            if buffer.as_ptr().is_null() {
+                return Err(format!(
+                    "Metal failed to upload {} bytes for {label}. Retry with --device cpu.",
+                    v.len() * 4
+                ));
+            }
+            Ok(buffer)
         };
         let values = |name: &str| -> Vec<f32> {
             let t = &graph["tensors"][name];
@@ -423,13 +605,9 @@ impl Session {
                 .map(|c| f32::from_le_bytes(*c))
                 .collect()
         };
-        let slots: Vec<Buffer> = slot_bytes
-            .iter()
-            .map(|&b| device.new_buffer(b.max(16) as u64, MTLResourceOptions::StorageModeShared))
-            .collect();
-        let dummy = upload(&[0f32; 4]);
-        let mut steps = Vec::new();
-        for n in &nodes {
+        let dummy = upload(&[0f32; 4], "unused")?;
+        let mut steps = Vec::with_capacity(plan.nodes.len());
+        for n in &plan.nodes {
             let (mut other, mut params) = (dummy.clone(), dummy.clone());
             let (code, groups, threads) = if n.op == "Conv" {
                 let wdims: Vec<usize> = graph["tensors"][&n.inputs[1]]["dims"]
@@ -438,22 +616,18 @@ impl Session {
                     .iter()
                     .map(|v| v.as_u64().unwrap() as usize)
                     .collect();
-                other = upload(&pack_conv_weights(
-                    &values(&n.inputs[1]),
-                    &wdims,
-                    n.channels,
-                ));
+                other = upload(
+                    &pack_conv_weights(&values(&n.inputs[1]), &wdims, n.channels),
+                    &n.inputs[1],
+                )?;
                 let mut bias = values(&n.inputs[2]);
                 bias.resize(n.channels, 0.0);
-                params = upload(&bias);
+                params = upload(&bias, &n.inputs[2])?;
                 conv3d_shader(n)
             } else {
-                if n.op == "Concat" {
-                    other = slots[n.input_slots[1]].clone();
-                }
                 if n.op == "BatchNormalization" {
                     let data: Vec<f32> = (1..5).flat_map(|i| values(&n.inputs[i])).collect();
-                    params = upload(&data);
+                    params = upload(&data, &n.name)?;
                 }
                 element_shader(n)
             };
@@ -467,26 +641,33 @@ impl Session {
                 .new_compute_pipeline_state_with_function(&function)
                 .map_err(|e| format!("Metal pipeline {}: {e}", n.name))?;
             steps.push(Step {
+                name: n.name.clone(),
+                output: n.output.clone(),
+                bytes: n.bytes,
+                input: n.input_name.clone(),
+                other_input: n.other_input_name.clone(),
+                concat_input: n.concat_input_name.clone(),
+                other,
+                params,
                 pipeline,
-                buffers: [
-                    slots[n.input_slots[0]].clone(),
-                    other,
-                    params,
-                    slots[n.slot].clone(),
-                ],
                 groups,
                 threads,
             });
         }
+        let device_name = device.name().to_string();
+        let recommended_working_set_bytes = device.recommended_max_working_set_size();
         Ok(Session {
+            device,
             queue,
-            slots,
             steps,
-            output_slot,
+            input_name: plan.input_name,
+            output_name: plan.output_name,
+            consumer_counts: plan.consumer_counts,
             dims,
-            device_name: device.name().to_string(),
-            activation_bytes: slot_bytes.iter().sum(),
-            recommended_working_set_bytes: device.recommended_max_working_set_size(),
+            device_name,
+            peak_activation_bytes: plan.peak_activation_bytes,
+            largest_buffer_bytes: plan.largest_buffer_bytes,
+            recommended_working_set_bytes,
         })
     }
 
@@ -498,39 +679,83 @@ impl Session {
         if input.len() != voxels {
             return Err("Metal input size mismatch.".into());
         }
+        let mut remaining = self.consumer_counts.clone();
+        let mut live: HashMap<&str, Buffer> = HashMap::new();
+        let input_buffer = alloc_buffer(&self.device, voxels * 4, &self.input_name)?;
         unsafe {
             std::ptr::copy_nonoverlapping(
                 input.as_ptr(),
-                self.slots[0].contents().cast::<f32>(),
+                input_buffer.contents().cast::<f32>(),
                 input.len(),
-            )
-        };
-        let cmd = self.queue.new_command_buffer();
+            );
+        }
+        live.insert(self.input_name.as_str(), input_buffer);
+        // Complete each layer in its own command buffer and release activations once their last
+        // consumer finishes, avoiding Metal command-buffer watchdog timeouts and keeping peak
+        // memory within the 7 GB hosted macOS runner budget (0 bytes resident between passes).
         for step in &self.steps {
-            let enc = cmd.new_compute_command_encoder();
-            enc.set_compute_pipeline_state(&step.pipeline);
-            for (i, b) in step.buffers.iter().enumerate() {
-                enc.set_buffer(i as u64, Some(b), 0);
+            let output_buffer = alloc_buffer(&self.device, step.bytes, &step.name)?;
+            let status = metal::objc::rc::autoreleasepool(|| {
+                let cmd = self.queue.new_command_buffer();
+                let enc = cmd.new_compute_command_encoder();
+                enc.set_compute_pipeline_state(&step.pipeline);
+                enc.set_buffer(0, Some(&live[step.input.as_str()]), 0);
+                let other = step
+                    .other_input
+                    .as_deref()
+                    .map_or(&step.other, |name| &live[name]);
+                enc.set_buffer(1, Some(other), 0);
+                enc.set_buffer(2, Some(&step.params), 0);
+                enc.set_buffer(3, Some(&output_buffer), 0);
+                if let Some(concat_name) = step.concat_input.as_deref() {
+                    enc.set_buffer(4, Some(&live[concat_name]), 0);
+                }
+                enc.dispatch_thread_groups(step.groups, step.threads);
+                enc.end_encoding();
+                cmd.commit();
+                cmd.wait_until_completed();
+                cmd.status()
+            });
+            if status != MTLCommandBufferStatus::Completed {
+                return Err(format!(
+                    "Metal inference failed at {}: {:?}; device: {}; volume: {:?}; \
+                     peak activation buffers: {} bytes (largest {} bytes); \
+                     recommended Metal working set: {} bytes. CPU posteriors need additional memory. \
+                     Retry with --device cpu on resource-limited systems.",
+                    step.name,
+                    status,
+                    self.device_name,
+                    self.dims,
+                    self.peak_activation_bytes,
+                    self.largest_buffer_bytes,
+                    self.recommended_working_set_bytes,
+                ));
             }
-            enc.dispatch_thread_groups(step.groups, step.threads);
-            enc.end_encoding();
+            live.insert(step.output.as_str(), output_buffer);
+            for name in [
+                Some(step.input.as_str()),
+                step.other_input.as_deref(),
+                step.concat_input.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if let Some(left) = remaining.get_mut(name) {
+                    *left -= 1;
+                    if *left == 0 {
+                        live.remove(name);
+                    }
+                }
+            }
+            if remaining.get(&step.output).copied().unwrap_or(0) == 0 {
+                live.remove(step.output.as_str());
+            }
         }
-        cmd.commit();
-        cmd.wait_until_completed();
-        if cmd.status() != MTLCommandBufferStatus::Completed {
-            return Err(format!(
-                "Metal inference failed: {:?}; device: {}; volume: {:?}; activation buffers: {} bytes; \
-                 recommended Metal working set: {} bytes. CPU posteriors need additional memory. \
-                 Retry with --device cpu on resource-limited systems.",
-                cmd.status(), self.device_name, self.dims,
-                self.activation_bytes, self.recommended_working_set_bytes,
-            ));
-        }
+        let output_buffer = live
+            .remove(self.output_name.as_str())
+            .ok_or("Metal output activation missing.")?;
         let out = unsafe {
-            std::slice::from_raw_parts(
-                self.slots[self.output_slot].contents().cast::<f32>(),
-                voxels * CLASSES,
-            )
+            std::slice::from_raw_parts(output_buffer.contents().cast::<f32>(), voxels * CLASSES)
         };
         let mut post = vec![0f32; voxels * CLASSES];
         for (v, chunk) in out.as_chunks::<CLASSES>().0.iter().enumerate() {
@@ -538,6 +763,7 @@ impl Session {
                 post[c * voxels + v] = x;
             }
         }
+        drop(output_buffer);
         Ok(post)
     }
 }
@@ -547,43 +773,26 @@ mod planner_tests {
     use super::*;
 
     #[test]
-    fn full_volume_slots_preserve_every_live_tensor() {
+    fn full_volume_plan_fuses_concats_and_bounds_live_memory() {
         let graph: Value = serde_json::from_str(GRAPH).unwrap();
-        let (nodes, slots, output_slot) = plan([192, 224, 160], &graph).unwrap();
-        let output = nodes.last().unwrap().output.clone();
-        let mut remaining = HashMap::from([(output.clone(), 1)]);
-        for node in &nodes {
-            for input in &node.inputs {
-                if !input.is_empty() && graph["tensors"].get(input).is_none() {
-                    *remaining.entry(input.clone()).or_default() += 1;
-                }
-            }
+        let planned = plan([192, 224, 160], &graph).unwrap();
+        assert_eq!(planned.nodes.len(), 37);
+        assert!(planned.nodes.iter().all(|n| n.op != "Concat"));
+        let fused: Vec<&Node> = planned
+            .nodes
+            .iter()
+            .filter(|n| n.concat_input_name.is_some())
+            .collect();
+        assert_eq!(fused.len(), 4);
+        for node in &fused {
+            assert_eq!(node.op, "Conv");
+            assert!(node.concat_in_channels > 0 && node.concat_in_channels < node.in_channels);
+            let (shader, _, _) = conv3d_shader(node);
+            assert!(shader.contains("[[buffer(4)]]"));
+            assert!(shader.contains("concat_input"));
         }
-        let mut live = HashMap::from([(graph["input"].as_str().unwrap().to_string(), 0)]);
-        for node in &nodes {
-            assert!(
-                !live.values().any(|&slot| slot == node.slot),
-                "{} overwrites a live tensor",
-                node.name
-            );
-            for (index, input) in node.inputs.iter().enumerate() {
-                if let Some(&slot) = live.get(input) {
-                    assert_eq!(node.input_slots[index], slot);
-                }
-            }
-            live.insert(node.output.clone(), node.slot);
-            for input in &node.inputs {
-                if let Some(count) = remaining.get_mut(input) {
-                    *count -= 1;
-                    if *count == 0 {
-                        live.remove(input);
-                    }
-                }
-            }
-        }
-        assert_eq!(live.len(), 1);
-        assert_eq!(live[&output], output_slot);
-        assert_eq!(slots.len(), 6);
-        assert_eq!(slots.iter().sum::<usize>(), 4180377600);
+        assert_eq!(planned.peak_activation_bytes, 2_642_411_520);
+        assert_eq!(planned.largest_buffer_bytes, 1_321_205_760);
+        assert_eq!(planned.output_name, "output");
     }
 }
