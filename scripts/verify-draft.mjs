@@ -13,18 +13,30 @@ const suites = new Map([
   ['package-tests (numerical)', ['Test the shared packages every app is built from']],
 ]);
 
-export function identity(event, env, tools) {
+export function identity(event, env, tools, onSkip) {
+  const skip = (reason) => {
+    onSkip?.(reason);
+    return null;
+  };
   const pr = event.pull_request;
-  if (env.GITHUB_EVENT_NAME !== 'pull_request' || env.GITHUB_RUN_ATTEMPT !== '1' || !pr
-    || !['MEMBER', 'OWNER', 'COLLABORATOR'].includes(pr.author_association)
-    || pr.head.repo?.full_name !== env.GITHUB_REPOSITORY || pr.base.repo?.full_name !== env.GITHUB_REPOSITORY
-    || pr.base.ref !== 'main' || env.GITHUB_REF !== `refs/pull/${pr.number}/merge`
-    || (!pr.draft && event.action !== 'ready_for_review') || pr.labels?.some(({ name }) => name === 'full-ci')
-    || ![pr.head.sha, pr.base.sha, env.GITHUB_SHA, env.GITHUB_WORKFLOW_SHA].every((sha) => /^[a-f0-9]{40}$/.test(sha))) return null;
+  if (env.GITHUB_EVENT_NAME !== 'pull_request' || !pr) return skip('missing pull request');
+  if (env.GITHUB_RUN_ATTEMPT !== '1') return skip('rerun');
+  if (!pr.draft && event.action !== 'ready_for_review') return skip('already ready');
+  if (pr.labels?.some(({ name }) => name === 'full-ci')) return skip('full-ci requested');
+  if (!['MEMBER', 'OWNER', 'COLLABORATOR'].includes(pr.author_association)) return skip('unverified author association');
+  if (pr.head.repo?.full_name !== env.GITHUB_REPOSITORY || pr.base.repo?.full_name !== env.GITHUB_REPOSITORY) return skip('different repository');
+  if (pr.base.ref !== 'main' || env.GITHUB_REF !== `refs/pull/${pr.number}/merge`) return skip('unexpected base or merge ref');
+  const commits = { head: pr.head.sha, base: pr.base.sha, merge: env.GITHUB_SHA, workflow: env.GITHUB_WORKFLOW_SHA };
+  for (const [name, sha] of Object.entries(commits)) {
+    if (!/^[a-f0-9]{40}$/.test(sha)) return skip(`invalid ${name} SHA`);
+  }
   const job = env.GITHUB_JOB === 'package-tests' ? `package-tests (${env.CI_PACKAGE_SHARD})` : env.GITHUB_JOB;
-  const fields = [env.GITHUB_REPOSITORY, pr.number, pr.head.sha, pr.base.sha, env.GITHUB_SHA,
-    env.GITHUB_WORKFLOW_SHA, job, env.ImageOS, env.ImageVersion, env.RUNNER_OS, env.RUNNER_ARCH, ...tools];
-  if (!suites.has(job) || !fields.every(Boolean)) return null;
+  if (!suites.has(job)) return skip('unknown job or shard');
+  const runner = ['ImageOS', 'ImageVersion', 'RUNNER_OS', 'RUNNER_ARCH'];
+  const missing = runner.find((name) => !env[name]);
+  if (missing) return skip(`missing ${missing}`);
+  const fields = [env.GITHUB_REPOSITORY, pr.number, ...Object.values(commits), job, ...runner.map((name) => env[name]), ...tools];
+  if (!fields.every(Boolean)) return skip('incomplete PR or tool versions');
   return {
     job, number: pr.number, merge: env.GITHUB_SHA, repository: env.GITHUB_REPOSITORY, head: pr.head.sha, base: pr.base.sha,
     key: createHash('sha256').update(JSON.stringify(fields)).digest('hex'),
@@ -59,12 +71,13 @@ export async function passingDraft(input, get, now = Date.now()) {
 async function main(env) {
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return;
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
-  if (!identity(event, env, [])) return;
+  const explain = (reason) => console.log(`Draft reuse unavailable (${reason}). Running the suite.`);
+  if (!identity(event, env, [], explain)) return;
   const version = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000 }).trim();
-  if (version('git', 'rev-parse', 'HEAD') !== env.GITHUB_SHA) return;
+  if (version('git', 'rev-parse', 'HEAD') !== env.GITHUB_SHA) return explain('checkout differs from merge SHA');
   const tools = [process.version, version('pnpm', '--version'), version('git', '--version'),
     version('cc', '--version'), version('make', '--version'), version('dpkg-query', '-W', 'zlib1g-dev')];
-  const input = identity(event, env, tools);
+  const input = identity(event, env, tools, explain);
   if (!input) return;
   if (event.pull_request.draft) {
     console.log(`Validated draft inputs ${input.key}`);

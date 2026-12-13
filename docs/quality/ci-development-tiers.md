@@ -35,7 +35,8 @@ On ready PRs and main pushes, Bone Level, CBCT QA and Ceph 3D use the Linux
 browser job's checkout, install and production build. A separate unit step runs
 last even after a build or browser failure if installation succeeded. A second
 shard, hardware GPU, custom release command or extra runtime setup disqualifies
-an app. Drafts retain the standalone unit job.
+an app. Drafts retain the standalone unit job. If the planner cannot read
+the workflow's job structure, it keeps the full unit and browser matrices.
 
 ## Draft dispatches
 

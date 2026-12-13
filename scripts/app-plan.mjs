@@ -109,7 +109,9 @@ if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && process.env.GI
 const scope = option('--scope') || 'affected';
 if (!['affected', 'all', 'gpu', 'site'].includes(scope)) throw new Error(`Unknown scope ${scope}`);
 const none = { include: [] };
-const matrices = !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)
+// A malformed workflow may be missing the browser job that would take
+// over the unit tests. Keep both complete matrices when the graph failed.
+const matrices = graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)
   ? pairLinuxTests(plan) : plan;
 const scoped = {
   apps: ['gpu', 'site'].includes(scope) ? none : matrices.apps,

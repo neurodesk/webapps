@@ -1701,7 +1701,7 @@ test('removing a root script still selects the CI job that calls it', async (t) 
   assert.equal(plan.site, true);
 });
 
-async function plannerFixture(t) {
+async function plannerFixture(t, event = '') {
   const root = await mkdtemp(join(tmpdir(), 'app-plan-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
@@ -1715,14 +1715,33 @@ async function plannerFixture(t) {
   const ci = { jobs: Object.fromEntries(['composite-site', ...CATALOG_JOBS].map(name => [name, { steps: [{ run: 'echo fixture' }] }])) };
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '' },
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   });
   return { root, ci, run };
 }
 
+test('the planner pairs unit tests only when the browser job can run them', async (t) => {
+  const { root, ci, run } = await plannerFixture(t, 'push');
+  const pilot = () => {
+    const result = run('--only', 'bone-level');
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    const unit = JSON.parse(output.apps).include.some(row => row.app === 'bone-level');
+    const browser = JSON.parse(output.browser_apps).include.find(row => row.app === 'bone-level');
+    assert.ok(browser);
+    return { unit, paired: browser.run_unit === true };
+  };
+  assert.deepEqual(pilot(), { unit: false, paired: true });
+  delete ci.jobs['browser-e2e'];
+  await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
+  assert.deepEqual(pilot(), { unit: true, paired: false });
+});
+
 test('missing, renamed and reusable CI jobs trigger a visible full-coverage fallback', async (t) => {
-  const { root, ci, run } = await plannerFixture(t);
+  const { root, ci, run } = await plannerFixture(t, 'pull_request');
   const registry = await loadAppsRegistry();
+  const complete = createAppPlan(registry);
   for (const name of ['composite-site', ...CATALOG_JOBS]) {
     for (const variant of ['missing', 'renamed', 'reusable', 'empty', 'non-array']) {
       const altered = structuredClone(ci);
@@ -1741,8 +1760,9 @@ test('missing, renamed and reusable CI jobs trigger a visible full-coverage fall
       assert.equal(output.has_site, 'true');
       assert.match(output.fallback_reason, new RegExp(name));
       assert.match(result.stderr, /selecting the full catalog and site/);
-      assert.deepEqual(JSON.parse(output.browser_apps), createAppPlan(registry).browserApps);
-      assert.deepEqual(JSON.parse(output.gpu_apps), createAppPlan(registry).gpuApps);
+      assert.deepEqual(JSON.parse(output.apps), complete.apps);
+      assert.deepEqual(JSON.parse(output.browser_apps), complete.browserApps);
+      assert.deepEqual(JSON.parse(output.gpu_apps), complete.gpuApps);
     }
   }
 });

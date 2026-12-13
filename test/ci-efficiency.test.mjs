@@ -111,8 +111,17 @@ test('promotion requires an identical, trusted, recent draft and positive eviden
   const input = identity(event, env, ['22.1']);
   assert.ok(input.key);
   assert.equal(identity({ action: 'synchronize', pull_request: { ...pr, draft: true } }, env, ['22.1']).key, input.key);
-  for (const change of [{ ImageVersion: undefined }, { GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF: 'refs/heads/main' }]) {
-    assert.equal(identity(event, { ...env, ...change }, ['22.1']), null);
+  for (const [change, reason] of [
+    [{ ImageVersion: undefined }, 'missing ImageVersion'],
+    [{ GITHUB_RUN_ATTEMPT: '2' }, 'rerun'],
+    [{ GITHUB_EVENT_NAME: 'push' }, 'missing pull request'],
+    [{ GITHUB_REF: 'refs/heads/main' }, 'unexpected base or merge ref'],
+    [{ GITHUB_WORKFLOW_SHA: 'invalid' }, 'invalid workflow SHA'],
+    [{ GITHUB_JOB: 'package-tests' }, 'unknown job or shard'],
+  ]) {
+    const messages = [];
+    assert.equal(identity(event, { ...env, ...change }, ['22.1'], message => messages.push(message)), null);
+    assert.deepEqual(messages, [reason]);
   }
   for (const change of [{ author_association: 'NONE' }, { head: { ...pr.head, repo: { full_name: 'fork' } } }, { labels: [{ name: 'full-ci' }] }]) {
     assert.equal(identity({ ...event, pull_request: { ...pr, ...change } }, env, ['22.1']), null);
