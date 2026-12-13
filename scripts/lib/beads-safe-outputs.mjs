@@ -307,6 +307,7 @@ export async function applyUnusedCodeSafeOutputs(rawOutput, {
     maxCreates,
     maxUpdates,
     requireExpectedRevision: true,
+    createOnlyWithoutRevision: true,
     singleAppOnly: true,
     lockActor: true,
   };

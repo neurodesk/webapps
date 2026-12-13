@@ -801,6 +801,7 @@ export function applyOperations(beadsMap, operations, options = {}) {
     maxCreates = Infinity,
     maxUpdates = Infinity,
     requireExpectedRevision = false,
+    createOnlyWithoutRevision = false,
     singleAppOnly = false,
     lockActor = false,
   } = options;
@@ -875,6 +876,12 @@ export function applyOperations(beadsMap, operations, options = {}) {
               `Bead ${existing.id} is scoped to app "${existing.scope.targets[0]}", not "${nextScope.targets[0]}"`,
             );
           }
+        }
+        // A triage create can race another run or rediscover an open finding.
+        // Never apply its unversioned evidence to an existing bead.
+        if (createOnlyWithoutRevision && op.expectedRevision === undefined) {
+          untouchedIds.push(existing.id);
+          continue;
         }
         const mergedLinks = mergeLinks(existing.links, op.links);
         const linksChanged = JSON.stringify(mergedLinks) !== JSON.stringify(existing.links);
