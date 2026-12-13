@@ -1,5 +1,7 @@
 # @neurodesk/seedseg
 
+## 0.7.20261213
+
 ## 0.7.20261124
 
 ### Patch Changes

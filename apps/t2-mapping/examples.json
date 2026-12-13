@@ -1,0 +1,24 @@
+[
+  {
+    "id": "renal-spin-echo",
+    "label": "Renal MRI · ten spin echoes",
+    "description": "Siemens renal MRI from A. J. Daniel, Zenodo 8160856, CC BY 4.0. Ten echoes from 12.9 to 129 ms.",
+    "expectedResult": "Review T2, fit quality and the mask of decays above the signal floor with log fit R² of at least 0.90.",
+    "files": [
+      {
+        "role": "echoes",
+        "name": "renal-spin-echoes.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/renal-spin-echoes.nii.gz",
+        "sha256": "fa794a30574cac9794fc09a68a79c0341544c3f4144f2f3238d03cac9f4811f6",
+        "bytes": 937454
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "times": "12.9,25.8,38.7,51.6,64.5,77.4,90.3,103.2,116.1,129",
+        "floor": 20,
+        "minR2": 0.9
+      }
+    }
+  }
+]

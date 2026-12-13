@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "roi-statistics",
+  "title": "ROI Statistics",
+  "description": "Measure regional intensities, volumes and histograms.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Measure regions",
+      "description": "Measure intensities inside matching integer labels. Background label zero is excluded. Histograms use the range of each region and statistics use the population standard deviation.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Intensity image",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Atlas labels",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "bins": {
+          "type": "integer",
+          "description": "Histogram bins",
+          "default": 16,
+          "minimum": 2,
+          "maximum": 256
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "histogram": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

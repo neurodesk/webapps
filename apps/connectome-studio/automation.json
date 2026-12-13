@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 2,
+  "app": "connectome-studio",
+  "title": "Connectome Studio",
+  "description": "Explore regional fMRI correlations and seed maps.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute correlations",
+      "description": "Load one preprocessed NIfTI run and a label map in its exact grid. Use confound-cleaned time series. Correlations are descriptive, with no nuisance regression or significance testing. Constant signals have undefined correlation.",
+      "mode": "batch",
+      "inputs": {
+        "bold": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Preprocessed 4D BOLD",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Aligned atlas",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "seed": {
+          "type": "integer",
+          "description": "Seed label",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "detrend": {
+          "type": "string",
+          "description": "Linear trend",
+          "default": "remove",
+          "enum": [
+            "remove",
+            "keep"
+          ]
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "series": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "seed": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

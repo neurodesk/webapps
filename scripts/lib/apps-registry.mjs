@@ -54,6 +54,7 @@ export const MODALITIES = new Map([
   ['transcriptomics', 'Transcriptomics'],
   ['genetic-association', 'Genetic association'],
   ['tabular', 'Tabular data'],
+  ['measurements', 'Measurements'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -79,6 +80,9 @@ export const INPUT_FORMATS = new Map([
   ['genbank', 'GenBank'],
   ['tsv', 'TSV'],
   ['csv', 'CSV'],
+  ['table', 'CSV/TSV'],
+  ['tractogram', 'TRX/TRK/TCK'],
+  ['transform', 'ANTs/affine'],
 ]);
 export const HARDWARE = new Map([
   ['cpu', 'No GPU needed'],

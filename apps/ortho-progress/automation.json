@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "app": "ortho-progress",
+  "title": "Orthodontic Progress",
+  "description": "Track cephalometric measurements across visits.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare measurements",
+      "description": "Load at least two exports for the same subject and method. Prefix filenames with visit numbers or ISO dates. Measures match by ID and unit. Review missing or uncalibrated values before interpreting change.",
+      "mode": "batch",
+      "inputs": {
+        "tables": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Ceph Tracer or PA Ceph CSVs",
+          "minimum": 2,
+          "maximum": 512
+        }
+      },
+      "parameters": {},
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "changes": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 2,
+  "app": "radiomics",
+  "title": "Radiomics",
+  "description": "Extract intensity, shape and 3D texture features.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Extract features",
+      "description": "Calculate first-order statistics, exposed voxel-face area and symmetric co-occurrence features. Each label uses its own intensity range and six face neighbours. The unresampled grid and bin count affect results.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Intensity image",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Region labels",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "bins": {
+          "type": "integer",
+          "description": "Grey levels",
+          "default": 32,
+          "minimum": 2,
+          "maximum": 128
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

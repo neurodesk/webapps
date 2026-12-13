@@ -1,0 +1,94 @@
+{
+  "dental_clinical-examples_sts3d-clinical-cbct-0p5mm.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/dental/clinical-examples/sts3d-clinical-cbct-0p5mm.nii.gz",
+    "sha256": "1ae671f74e5ab8c65b370994328f46bb757f05bb2d829c3ef352ebf10e889c54"
+  },
+  "petpvc_examples_ds001421_sub01_hrrt_parc.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/petpvc/examples/ds001421_sub01_hrrt_parc.nii.gz",
+    "sha256": "04388976a0e51b6e2c950ed63ab0470e9dcd55e20fa7494c2ccbfb76ccf315ef"
+  },
+  "petpvc_examples_ds001421_sub01_hrrt_pet.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/petpvc/examples/ds001421_sub01_hrrt_pet.nii.gz",
+    "sha256": "bebd4f4821def9161ebc4b0194f32470cb24360a4604746e7e47f2534823bfe5"
+  },
+  "cellpose_example_allen-cells-2d.ome.tif": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/cellpose/example/allen-cells-2d.ome.tif",
+    "sha256": "800f360b6aa91a93da29da7a4b28ca8191b2f62529b71c41dad5021eecc9e2af"
+  },
+  "dermatology_examples_ISIC_0011414_1024.jpg": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/dermatology/examples/ISIC_0011414_1024.jpg",
+    "sha256": "519c6d516470221e837307532771c59644ef941adba09de8554bd3affcae4401"
+  },
+  "dermatology_examples_ISIC_0011415_1024.jpg": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/dermatology/examples/ISIC_0011415_1024.jpg",
+    "sha256": "3b49df2fdd3b755a9a56ebae7f44f6a0d95f008083d279bd337df1b2d3aab77d"
+  },
+  "musclemap_parity_20261004_inputs_body-full.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/musclemap/parity/20261004/inputs/body-full.nii.gz",
+    "sha256": "0f311daa4f19d8b89c1380832332db11d5f32cf406d2b591ba6800e6433eb379"
+  },
+  "musclemap_parity_20261004_references_body-full.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/musclemap/parity/20261004/references/body-full.nii.gz",
+    "sha256": "38ee7bb490ca4cc659f51ce67e6fafae61c85205966d36a168976c7cb0727a85"
+  },
+  "me-ica_motor-3echo-moco_reference_desc-denoised_bold.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/me-ica/motor-3echo-moco/reference/desc-denoised_bold.nii.gz",
+    "sha256": "04b6b329a9b363dfb70342cd1fe4c2bdccbe72c22fe2ba118b9afb93693c62cb"
+  },
+  "me-ica_motor-3echo-moco_stages_epi_mask.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/me-ica/motor-3echo-moco/stages/epi_mask.nii.gz",
+    "sha256": "a41a04ce00e183f908a876c61ddb8d6f4e924047ffe8c475526dd951213b27e2"
+  },
+  "me-ica_motor-3echo-moco_reference_desc-adaptiveGoodSignal_mask.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/me-ica/motor-3echo-moco/reference/desc-adaptiveGoodSignal_mask.nii.gz",
+    "sha256": "31fc4dddf58f146ef1c590c6239e7e8088cbb962555a8f7aad82dee86c6a8e0e"
+  },
+  "me-ica_motor-3echo-moco_reference_desc-ICAAccepted_stat-z_components.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/me-ica/motor-3echo-moco/reference/desc-ICAAccepted_stat-z_components.nii.gz",
+    "sha256": "ed930d6eba73cc20bae8991cd6bf3c07c0fff89db660f2572d55b3f458e4b01e"
+  },
+  "brainchomp_camriMouse_sub-012_ses-1_t2w_image.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/brainchomp/camriMouse_sub-012_ses-1_t2w_image.nii.gz",
+    "sha256": "0c8c75d64f66c30838fdfe098f66eefc15d394df7ed079dcabdf485950fce79a"
+  },
+  "lightsheet-atlas_atlas_allen_mouse_50um_annotation.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/lightsheet-atlas/atlas/allen_mouse_50um_annotation.nii.gz",
+    "sha256": "0f495ee499c0c12c8de726fb455dd28a7fa23188d660276f6256d3ab9dd7c9a1"
+  },
+  "lightsheet-atlas_atlas_allen_mouse_50um_template.nii.gz": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/lightsheet-atlas/atlas/allen_mouse_50um_template.nii.gz",
+    "sha256": "cc72a32188504f64ba33b3b49ee8134df2563c5471f41cb3ab339952feae0ca3"
+  },
+  "lightsheet-atlas_atlas_allen_mouse_50um_structures.json": {
+    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/lightsheet-atlas/atlas/allen_mouse_50um_structures.json",
+    "sha256": "cd2ca51d5fea23b9663b0c01f056733813cb6a595eaa77c5088459ab8a7d0da6"
+  },
+  "Orthodont.csv": {
+    "source": "https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/csv/nlme/Orthodont.csv",
+    "sha256": "57793f38654aefd74338be403738f75d469c979c5ed224a9025c9c7ae541b8ee"
+  },
+  "asl.json": {
+    "source": "https://s3.amazonaws.com/openneuro.org/ds000240/sub-01/perf/sub-01_asl.json",
+    "sha256": "d3838902c4aea11a2327aa65d0297713ff4187887dce62a0a8683d2be1cbe875"
+  },
+  "asl.tsv": {
+    "source": "https://s3.amazonaws.com/openneuro.org/ds000240/sub-01/perf/sub-01_aslcontext.tsv",
+    "sha256": "9e2ed6de10eef5bf331dd8aed6e362cd6ed9a4684460ea403f50f46350edcf5a"
+  },
+  "asl.nii.gz": {
+    "source": "https://s3.amazonaws.com/openneuro.org/ds000240/sub-01/perf/sub-01_asl.nii.gz",
+    "sha256": "ed1b1dd0394af2a5b041e8d6653ebd6c042146703e58c60e7bd720effb273904"
+  },
+  "siemens.zip": {
+    "source": "https://zenodo.org/records/8160856/files/siemens_t2.zip",
+    "sha256": "c4282404342530f741bdbafbe46c611479aed1bca7710808b8678a2e6ae2b32e"
+  },
+  "track.tif": {
+    "source": "https://zenodo.org/records/5221424/files/cancer_migration_label.tif",
+    "sha256": "50441c08272513b3ae20a068d22b1b91cc8f509318cde439c571ff994f9d5acc"
+  },
+  "px.zip": {
+    "source": "https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.3.6.1.4.1.14519.5.2.1.7311.5101.150007712891145271532985158929",
+    "sha256": "35e61c8f2e010a202bbfb859514e7e7e32a4b05eb3348071789ea6b1281dd632"
+  }
+}

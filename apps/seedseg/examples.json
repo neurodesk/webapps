@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "id": "prostatex-t1",
+    "label": "PROSTATEx · prostate MRI",
+    "description": "PROSTATEx-0000, central crop of the first T1-weighted dynamic acquisition (TCIA, CC BY 3.0). This diagnostic scan has no verified fiducial annotations.",
+    "expectedResult": "Run inference and download the mask. Empty results are possible. Candidates cannot establish marker accuracy.",
+    "files": [
+      {
+        "role": "image",
+        "name": "PROSTATEx-0000-T1w.nii",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/PROSTATEx-0000-T1w.nii",
+        "sha256": "cc4a913396a7e33c115b7ea19be0315c2bf9c0cbb10bb81cd630777cb927e5b4",
+        "bytes": 319840
+      }
+    ]
+  }
+]

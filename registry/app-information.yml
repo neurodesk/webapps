@@ -5217,3 +5217,226 @@ apps:
         title: Centring and scaling
         reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
         doi: 10.1186/1471-2164-7-142
+
+  mask-compare:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Segmentation metrics
+        reference: "Taha AA, Hanbury A. Metrics for evaluating 3D medical image segmentation. BMC Medical Imaging, 2015."
+        doi: 10.1186/s12880-015-0068-x
+
+  roi-statistics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Region of interest analysis
+        reference: "Poldrack RA. Region of interest analysis for fMRI. Social Cognitive and Affective Neuroscience, 2007."
+        doi: 10.1093/scan/nsm006
+
+  transform-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  cohort-explorer:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Quartiles and fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician, 1978."
+        doi: 10.1080/00031305.1978.10479236
+
+  connectome-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Seed correlation
+        reference: "Biswal B et al. Functional connectivity in the motor cortex of resting human brain using echo-planar MRI. Magnetic Resonance in Medicine, 1995."
+        doi: 10.1002/mrm.1910340409
+
+  radiomics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Feature definitions
+        reference: "Zwanenburg A et al. The Image Biomarker Standardization Initiative. Radiology, 2020."
+        doi: 10.1148/radiol.2020191145
+
+  cell-tracker:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Cell trajectories
+        reference: "Meijering E, Dzyubachyk O, Smal I. Methods for cell and particle tracking. Methods in Enzymology, 2012."
+        doi: 10.1016/B978-0-12-391857-4.00009-4
+
+  colocalisation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Fluorescence colocalisation
+        reference: "Dunn KW, Kamocka MM, McDonald JH. A practical guide to evaluating colocalization in biological microscopy. American Journal of Physiology, 2011."
+        doi: 10.1152/ajpcell.00462.2010
+
+  asl-perfusion:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Single-delay pCASL
+        reference: "Alsop DC et al. Recommended implementation of arterial spin-labeled perfusion MRI for clinical applications. Magnetic Resonance in Medicine, 2015."
+        doi: 10.1002/mrm.25197
+
+  t2-mapping:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: T2 relaxometry
+        reference: "In-vivo quantitative T2 mapping of carotid arteries in atherosclerotic patients. Journal of Cardiovascular Magnetic Resonance, 2013."
+        doi: 10.1186/1532-429X-15-69
+
+  pet-suvr:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Uptake ratios
+        reference: "Quantification of amyloid PET for future clinical use. European Journal of Nuclear Medicine and Molecular Imaging, 2022."
+        doi: 10.1007/s00259-022-05784-y
+
+  msk-measures:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Regional muscle volume
+        reference: "Automatic and quantitative assessment of regional muscle volume by multi-atlas segmentation using whole-body water-fat MRI. Journal of Magnetic Resonance Imaging."
+        doi: 10.1002/jmri.24726
+
+  rodent-atlas:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Symmetric diffeomorphic registration
+        reference: "Avants BB et al. Symmetric diffeomorphic image registration with cross-correlation. Medical Image Analysis, 2008."
+        doi: 10.1016/j.media.2007.06.004
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  tooth-segmentation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Watershed segmentation
+        reference: "Vincent L, Soille P. Watersheds in digital spaces. IEEE Transactions on Pattern Analysis and Machine Intelligence, 1991."
+        doi: 10.1109/34.87344
+
+  photo-followup:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Digital planimetry
+        reference: "Methods to assess area and volume of wounds. International Wound Journal."
+        doi: 10.1111/iwj.12472
+
+  ortho-progress:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Measurement uncertainty
+        reference: "Houston WJ. The analysis of errors in orthodontic measurements. American Journal of Orthodontics, 1983."
+        doi: 10.1016/0002-9416(83)90322-6

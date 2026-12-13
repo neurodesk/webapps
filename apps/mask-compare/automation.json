@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 2,
+  "app": "mask-compare",
+  "title": "Mask Compare",
+  "description": "Compare labels, overlap and surface distances.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare masks",
+      "description": "Compare two integer masks in the same physical grid. Label numbers must have matching meanings. Distances use boundary voxel centres in millimetres. An absent label has no surface distance.",
+      "mode": "batch",
+      "inputs": {
+        "reference": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "First labels",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "candidate": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Second labels",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "description": "Compare",
+          "default": "labels",
+          "enum": [
+            "labels",
+            "binary"
+          ]
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "differences": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

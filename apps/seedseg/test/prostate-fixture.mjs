@@ -1,6 +1,6 @@
 import { createNiftiFromVolume } from '../../../packages/components/src/file-io/NiftiUtils.js';
 
-// Synthetic transport fixture, not a clinical accuracy reference or public app example.
+// Generated test-only localisation fixture. Clinical accuracy is untested.
 // The three planted fiducials are its geometric ground truth: a signal void of in-plane
 // radius 2 voxels and 3 slices around each of these voxel coordinates, inside a bright
 // prostate ellipsoid within a uniform body-sized ellipse. The published ensemble marks all

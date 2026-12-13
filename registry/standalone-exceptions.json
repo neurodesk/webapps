@@ -86,5 +86,21 @@
   "correlation-matrix": "Correlation Matrix uses the interactive table workspace and runs through its browser automation contract",
   "linear-regression": "Linear Regression uses the interactive table workspace and runs through its browser automation contract",
   "pca-explorer": "PCA Explorer uses the interactive table workspace and runs through its browser automation contract",
-  "k-means": "K-Means uses the interactive table workspace and runs through its browser automation contract"
+  "k-means": "K-Means uses the interactive table workspace and runs through its browser automation contract",
+  "mask-compare": "Mask Compare uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "roi-statistics": "ROI Statistics uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "transform-studio": "Transform Studio uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "cohort-explorer": "Cohort Explorer uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "connectome-studio": "Connectome Studio uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "radiomics": "Radiomics uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "cell-tracker": "Cell Tracker uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "colocalisation": "Colocalisation uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "asl-perfusion": "ASL Perfusion uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "t2-mapping": "T2 Mapping uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "pet-suvr": "PET SUVR uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "msk-measures": "MSK Measures uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "rodent-atlas": "Rodent Atlas uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "tooth-segmentation": "Tooth Segmentation uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "photo-followup": "Photo Follow-up uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "ortho-progress": "Orthodontic Progress uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed."
 }

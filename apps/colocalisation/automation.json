@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "app": "colocalisation",
+  "title": "Colocalisation",
+  "description": "Measure fluorescence overlap between two channels.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Measure overlap",
+      "description": "Load two registered, single-channel TIFF images or stacks. Pearson uses all paired intensities. Thresholded Manders fractions measure the share of each channel signal above its own threshold that also exceeds the other threshold.",
+      "mode": "batch",
+      "inputs": {
+        "first": {
+          "source": "files",
+          "type": "neuro:image",
+          "formats": [
+            "tiff"
+          ],
+          "description": "First channel",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "second": {
+          "source": "files",
+          "type": "neuro:image",
+          "formats": [
+            "tiff"
+          ],
+          "description": "Second channel",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "thresholdA": {
+          "type": "number",
+          "description": "Channel A threshold",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "thresholdB": {
+          "type": "number",
+          "description": "Channel B threshold",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1000000000
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "overlap": {
+          "type": "neuro:mask",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

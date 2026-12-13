@@ -1,0 +1,30 @@
+[
+  {
+    "id": "allen-cells",
+    "label": "Allen cells · membrane and nuclei",
+    "description": "Matched fluorescence channels from a microscopy section (Allen Institute for Cell Science, CC0).",
+    "expectedResult": "Inspect Pearson correlation, thresholded Manders fractions and the overlap mask.",
+    "files": [
+      {
+        "role": "first",
+        "name": "allen-channel-1.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/allen-channel-1.tif",
+        "sha256": "38e0aed49e8299376c4f1823ce3ae4e1802261508e0c3a86e983643a8fcf3bf5",
+        "bytes": 131280
+      },
+      {
+        "role": "second",
+        "name": "allen-channel-2.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/allen-channel-2.tif",
+        "sha256": "18c15b40ebb5e63804ba4172ab1c0754789af27740a7625a8b347c05e941ad9d",
+        "bytes": 131280
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "thresholdA": 3000,
+        "thresholdB": 10000
+      }
+    }
+  }
+]

@@ -46,6 +46,22 @@ Paths in this table are relative to the repository root. Existing implementation
 | `dental-segmentator` | 3D dental CT/CBCT 5-class nnU-Net v2 segmentation (NIfTI mask, binary STL, volumetric report) | Core nnU-Net v2 preprocessing, sliding-window ONNX Runtime Web inference, and STL/NIfTI export live in `apps/dental-segmentator/src/`. The offline desktop bundle includes the pinned `dental-segmentator-v100.onnx` checkpoint and clinical example, and `apps/dental-segmentator/test/offline.mjs` verifies full offline inference and downloads; upstream Python/Slicer CLI is provided by `gaudot/SlicerDentalSegmentator`. |
 | `ceph-ai` | Automatic 29-landmark HRNet-W32 lateral cephalometry (Steiner, Downs, Tweed, Wits, McNamara, Ricketts) | Core Pillow-equivalent preprocessing, ONNX Runtime Web HRNet-W32 inference, and cephalometric reporting live in `apps/ceph-ai/src/`. The offline desktop bundle includes the pinned `landmarks-cepha29-fp16w.onnx` checkpoint and Aariz clinical example, and `apps/ceph-ai/test/offline.mjs` verifies full offline inference and downloads; no separate native CLI is packaged. |
 | `lst-ai` | Paired T1+FLAIR MS lesion segmentation and McDonald classification | Packaged in `packages/lst-ai` (`lst-ai` CLI, `release.json`, `.github/workflows/lst-ai-native.yml`). |
+| `ortho-progress` | Orthodontic Progress | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `photo-followup` | Photo Follow-up | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `tooth-segmentation` | Tooth Segmentation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `rodent-atlas` | Rodent Atlas | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `msk-measures` | MSK Measures | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cell-tracker` | Cell Tracker | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `radiomics` | Radiomics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `connectome-studio` | Connectome Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cohort-explorer` | Cohort Explorer | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `transform-studio` | Transform Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `roi-statistics` | ROI Statistics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `mask-compare` | Mask Compare | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |

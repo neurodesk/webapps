@@ -1,3 +1,4 @@
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -162,6 +163,28 @@ let extraSegFiles = [];
 let extraTransformFiles = [];
 let studySummary = null;
 let lastResult = null;
+let trackTransfer;
+$("openTractStudio").onclick = async () => {
+  if (busy || trackTransfer || !lastResult) return;
+  const controller = new AbortController();
+  trackTransfer = controller;
+  $("openTractStudio").disabled = true;
+  try {
+    const files = ["tracts", "fa"].map(id => lastResult.artifacts.find(item => item.id === id))
+      .filter(Boolean).map(item => new File([item.bytes], item.filename));
+    await sendHandoff({
+      source: { app: "limbstack", title: "LimbStack MRI" },
+      target: "tractstudio",
+      files,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) setStatus(error.message, true);
+  } finally {
+    trackTransfer = null;
+    $("openTractStudio").disabled = false;
+  }
+};
 let exampleLabelScheme = "generic";
 let activeWorker = null; // dedicated to processing + retrack state
 let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
@@ -203,6 +226,8 @@ function terminatePipelineWorker() {
 }
 
 function invalidateResults() {
+  trackTransfer?.abort();
+  $("openTractStudio").hidden = true;
   lastResult = null;
   terminatePipelineWorker();
   results.render();
@@ -976,7 +1001,9 @@ function readUiOptions(overrides = {}) {
 }
 
 function applyRunResult(result) {
+  trackTransfer?.abort();
   lastResult = result;
+  $("openTractStudio").hidden = !result.artifacts.some(a => a.id === "tracts");
   const map = {};
   for (const art of result.artifacts) {
     if (art.kind === "sidecar") continue; // included in ZIP & WebMCP outputs without cluttering the 3D list

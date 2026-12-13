@@ -19,6 +19,22 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'mask-compare': ['10.1186/s12880-015-0068-x'],
+  'roi-statistics': ['10.1016/j.jneumeth.2016.03.001', '10.1093/scan/nsm006'],
+  'transform-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1038/s41598-021-87564-6'],
+  'cohort-explorer': ['10.1080/00031305.1978.10479236'],
+  'connectome-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.1910340409'],
+  'radiomics': ['10.1016/j.jneumeth.2016.03.001', '10.1148/radiol.2020191145'],
+  'cell-tracker': ['10.1016/B978-0-12-391857-4.00009-4'],
+  'colocalisation': ['10.1152/ajpcell.00462.2010'],
+  'asl-perfusion': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.25197'],
+  't2-mapping': ['10.1016/j.jneumeth.2016.03.001', '10.1186/1532-429X-15-69'],
+  'pet-suvr': ['10.1016/j.jneumeth.2016.03.001', '10.1007/s00259-022-05784-y'],
+  'msk-measures': ['10.1016/j.jneumeth.2016.03.001', '10.1002/jmri.24726'],
+  'rodent-atlas': ['10.1016/j.jneumeth.2016.03.001', '10.1016/j.media.2007.06.004', '10.1038/s41598-021-87564-6'],
+  'tooth-segmentation': ['10.1016/j.jneumeth.2016.03.001', '10.1109/34.87344'],
+  'photo-followup': ['10.1111/iwj.12472'],
+  'ortho-progress': ['10.1016/0002-9416(83)90322-6'],
   'k-means': ['10.1109/TIT.1982.1056489', '10.1186/1471-2164-7-142'],
   'pca-explorer': ['10.1098/rsta.2015.0202', '10.1186/1471-2164-7-142'],
   'linear-regression': ['10.1186/cc2401'],
@@ -454,7 +470,7 @@ test('every registered app has app information with packages and cited methods',
         }
       }
     }
-    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
+    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
       assert.ok(cited.includes(method), `${app.id} must cite ${method}`);

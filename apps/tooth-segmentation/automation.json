@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "app": "tooth-segmentation",
+  "title": "Tooth Segmentation",
+  "description": "Separate tooth candidates and propose FDI numbers.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Separate teeth",
+      "description": "For a level, single permanent arch in RAS coordinates. Threshold and distance watershed separate bright candidates. Review proposed FDI numbers carefully. Missing teeth, mixed dentition, bridges, bone and metal can cause incorrect labels.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Single-arch CBCT crop",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "arch": {
+          "type": "string",
+          "description": "Permanent arch",
+          "default": "upper",
+          "enum": [
+            "upper",
+            "lower",
+            "unassigned"
+          ]
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Intensity threshold",
+          "default": 1200,
+          "minimum": -5000,
+          "maximum": 50000
+        },
+        "minimum": {
+          "type": "number",
+          "description": "Minimum volume (mm³)",
+          "default": 15,
+          "minimum": 0.01,
+          "maximum": 1000000
+        },
+        "separation": {
+          "type": "number",
+          "description": "Minimum centre spacing (mm)",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 20
+        },
+        "midline": {
+          "type": "number",
+          "description": "Midline RAS X (mm)",
+          "default": 0,
+          "minimum": -1000,
+          "maximum": 1000
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "teeth": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

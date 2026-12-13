@@ -1,0 +1,24 @@
+[
+  {
+    "id": "motor-ica",
+    "label": "Motor fMRI · 100 volumes",
+    "description": "Rorden motor task, CC0. Motion-corrected multi-echo BOLD after tedana, with regions derived from the strongest absolute ICA loading.",
+    "expectedResult": "Inspect the 13-region correlation matrix and seed map. These task-derived regions are exploratory.",
+    "files": [
+      {
+        "role": "bold",
+        "name": "motor-bold.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/motor-bold.nii.gz",
+        "sha256": "27d3f108cb7db715eea11faba1d565e94bacdda5fe1671dc0667460f48690749",
+        "bytes": 23182306
+      },
+      {
+        "role": "labels",
+        "name": "ica-labels.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ica-labels.nii.gz",
+        "sha256": "6a0ce688714ec59d9f5469963afdbe99734919d383ec78959ae4ba5738378501",
+        "bytes": 43258
+      }
+    ]
+  }
+]

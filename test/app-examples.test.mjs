@@ -98,6 +98,22 @@ test('all catalog apps retain a browser workflow command', async () => {
   }
 });
 
-test('SeedSeg has withdrawn its unsuitable example', async () => {
-  assert.deepEqual(await loadAppExamples({ id: 'seedseg', ci: { browser_test: true } }), []);
+test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', async () => {
+  const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
+  const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
+  for (const id of [...analysisApps, 'seedseg']) {
+    const examples = await loadAppExamples({ id, ci: { browser_test: true } });
+    for (const example of examples) {
+      assert.doesNotMatch(JSON.stringify(example), /phantom|synthetic|simulated/i, id);
+      for (const file of example.files) {
+        const locked = lock.assets[file.url];
+        assert.equal(locked.sha256, file.sha256, file.name);
+        assert.equal(locked.bytes, file.bytes, file.name);
+      }
+    }
+  }
+  const [scan] = await loadAppExamples({ id: 'seedseg', ci: { browser_test: true } });
+  assert.equal(scan.files[0].sha256, 'cc4a913396a7e33c115b7ea19be0315c2bf9c0cbb10bb81cd630777cb927e5b4');
+  assert.match(scan.description, /no verified fiducial annotations/);
+  assert.equal(scan.automation?.parameters?.pipeline, undefined);
 });

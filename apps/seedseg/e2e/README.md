@@ -12,8 +12,9 @@ marker mask fails. The planted geometry is the reference; no earlier app output 
 That is a localisation check on a phantom, not clinical validation. The models mark a wider
 region than the planted void (Dice 0.26 against the planted voxels), and on this phantom the
 consensus rests mainly on one of the four models; two stay silent. Clinical sensitivity and
-specificity remain unverified: SeedSeg has no public clinical reference case. The fixture is
-not offered as an app example.
+specificity remain unverified: SeedSeg has no public clinical reference case. The public example test runs the default
+v2 network on PROSTATEx and checks the downloaded native-grid mask. No marker
+coordinates or expected count are assumed for that diagnostic scan.
 
 The v2 test checks default model identity, native-grid outputs, ranked marker labels,
 detection reports, download checksums and recomputed marker summaries after editing.
