@@ -248,7 +248,8 @@ export function classroom({ view, select, current, notebook }) {
     if (changed) {
       preheat(s);
       clearTimeout(finishGuard);
-      guarded = s.host && s.phase === 'code';
+      // The same button advances each phase. Ignore a second tap or key repeat.
+      guarded = s.host && s.phase !== 'lobby' && !(s.phase === 'results' && s.round >= 28);
       if (guarded) finishGuard = setTimeout(() => {
         guarded = false;
         $('roundControl').disabled = false;
