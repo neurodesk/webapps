@@ -9,15 +9,26 @@ remain unchanged.
 
 Use [protocol v1 transport](remote-compute-protocol.md#transport), including
 allowed origins, bearer credentials, owner-scoped
-404 responses, error envelopes and no-store responses. Start with a dedicated
-single-user installation using a distinct owner for each pairing.
+404 responses, error envelopes and no-store responses. Start with one user and a distinct
+owner for each pairing.
 
-Require explicit `ownership: "pairing"` for archive access. In v1
-[single-owner mode](remote-compute-protocol.md#single-owner-mode), all pairings
-share an owner. With `ownership: "single"`, omit `dicom` from discovery, return
-404 for all DICOM routes and disable background dispatch, including on restart.
-Never migrate existing archive grants to the shared owner. Clients must also
-disable archive controls if ownership is missing, unknown or shared.
+Archive access requires both explicit `ownership: "pairing"` and a verified
+one-to-one binding between the authenticated credential and an owner created
+in pairing mode. Persist the owner's original mode and binding across restarts.
+An owner created in [single-owner mode](remote-compute-protocol.md#single-owner-mode),
+the reserved `single-owner` ID, an owner ever shared by multiple credentials,
+or an owner with uncertain provenance is permanently ineligible. Revoking all
+but one credential cannot restore eligibility. Require a fresh isolated pairing
+and a new grant. Never migrate grants or staged resources to another owner.
+
+Enforce both checks at discovery, grant creation, every DICOM route, startup,
+resume and dispatch. On failure omit `dicom`, refuse grants, return 404 on
+DICOM routes and pause queued or active transfers. Do not initiate outbound
+archive operations, including reconciliation queries, until both checks pass.
+Continue expiry, cleanup, protected receipt recording and local operator review
+of existing evidence. A mode switch never resumes transfers automatically.
+Clients must disable archive controls without explicit pairing mode and the
+authenticated capability.
 
 An operator explicitly grants a paired owner operations
 on named nodes and restricts the studies they can access. Pairing alone grants
@@ -83,6 +94,9 @@ classes, transfer syntaxes, duplicate behavior and coercion policy against the
 sealed objects. Require renewed destination review and record an immutable
 authorization binding the manifest digest to the new revision. Only the local
 operator console can record this authorization and resume the paused transfer.
+Record the operator, time and reviewed destination in the authorization.
+Repeating POST /transfers never constitutes renewed review. A client retry
+while paused returns 409 `transfer-paused`.
 Reconcile before
 resuming with the original bytes and UIDs. If incompatible, stop and refer the
 partial series to the archive administrator. Never redirect a sealed export.
@@ -253,7 +267,12 @@ changes, token expiry, tab loss, key replay after expiry, deletion during an
 unknown delivery and reversed pixels under valid headers. Test retrieval
 cancel and retry, cross-pairing duplicate denial, unsolicited C-STORE quarantine
 and a restart in single-owner mode with previously queued deliveries. Verify
-that neither pairing can discover, access or dispatch those deliveries. Compare originals before
+that neither pairing can discover, access or dispatch those deliveries.
+Then restart from single-owner mode into pairing mode with two surviving
+shared credentials. Verify that neither can discover the capability, receive
+a grant or use any archive route. Repeat after revoking one credential.
+Confirm that a fresh isolated pairing needs its own grant and cannot access
+the previous owners' resources. Compare originals before
 and after transfer. Independently validate derived objects and read back pixels,
 geometry and units. Record the target viewer result separately. Keep archive
 return disabled until the concrete destination and workflow pass these gates.
