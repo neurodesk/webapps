@@ -24,7 +24,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm --filter neurodesk-webapps --filter code-rover... install --frozen-lockfile
+      # The shared app builder loads the desktop automation contracts.
+      - run: pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: pnpm --filter code-rover test
