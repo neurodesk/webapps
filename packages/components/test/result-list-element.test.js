@@ -244,6 +244,38 @@ test('single-app and offline bundles omit links that would require a new catalog
   }
 });
 
+test('rendering formats, catalogue links and ZIP actions never builds a deferred file', async () => {
+  const { createResultArchive } = await import('../src/ui/resultArchive.js');
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="tiff"></script>', { url: 'https://apps.test/calcium-imaging/' });
+  let builds = 0;
+  const movie = {
+    description: 'Registered movie',
+    get file() {
+      builds++;
+      return new File(['movie'], 'movie.tif');
+    },
+  };
+  const downloads = [];
+  const list = createResultList({
+    archive: createResultArchive('outputs.zip', assert.fail),
+    onDownload: (stage, result) => downloads.push(result.file.name),
+  }, window.document);
+  const outputs = { movie, table: { file: new File(['table'], 'table.csv') } };
+  list.render(outputs);
+  assert.equal(builds, 0);
+  assert.equal(list.querySelector('.nd-next-apps'), null);
+  movie.filename = 'movie.tif';
+  list.render(outputs);
+  assert.equal(list.querySelector('.nd-stage-label').dataset.format, 'TIFF');
+  assert.equal(list.querySelector('.nd-next-apps').hash, '#input=tiff');
+  assert.equal(list.querySelector('.nd-result-archive'), null);
+  assert.equal(builds, 0);
+  list.querySelector('[data-stage="movie"] .nd-download-btn').click();
+  assert.equal(builds, 1);
+  assert.deepEqual(downloads, ['movie.tif']);
+  window.close();
+});
+
 test('ZIP output preserves file names and bytes and refuses duplicate names', async () => {
   const { archiveResults, createResultArchive } = await import('../src/ui/resultArchive.js');
   const { unzipSync } = await import('fflate');

@@ -1,5 +1,7 @@
 export interface StageResult {
   description?: string;
+  /** Supply the name separately when the file is generated on download. */
+  filename?: string;
   /** Exclude this source from output archives and file-format suggestions. */
   isInput?: boolean;
   visible?: boolean;

@@ -1,5 +1,6 @@
 import { downloadFile } from '../file-io/download.js';
 import { createElement } from '../core/dom.js';
+import { materializedResultFile } from '../core/resultFile.js';
 
 // Outputs are typically already compressed. Store their bytes unchanged and
 // stream one file at a time, avoiding a contiguous copy of the whole run.
@@ -54,7 +55,7 @@ export async function archiveResults(files, name) {
 /** Opt in only for lists of materialized result files. Inputs are never included. */
 export function createResultArchive(name, onError) {
   return (list, results) => {
-    const files = results.filter(result => !result?.isInput).map(result => result?.file);
+    const files = results.filter(result => !result?.isInput).map(materializedResultFile);
     const previous = list.querySelector('.nd-result-archive');
     if (files.length < 2 || !files.every(file => file?.stream && file.name)) {
       previous?.remove();

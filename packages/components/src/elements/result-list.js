@@ -1,10 +1,11 @@
 import { createElement } from '../core/dom.js';
+import { materializedResultFile } from '../core/resultFile.js';
 import { defineElement } from './define.js';
 
 let nextLabel = 0;
 
 function fileFormat(result) {
-  const filename = result?.file?.name ?? result?.filename;
+  const filename = materializedResultFile(result)?.name ?? result?.filename;
   if (typeof filename !== 'string') return '';
   const extension = filename.toLowerCase().match(/\.(nii(?:\.gz)?|[a-z0-9]{1,8})$/)?.[1];
   if (!extension) return '';
