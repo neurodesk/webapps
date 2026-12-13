@@ -280,13 +280,15 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
     } else {
         rep.slice_thickness.max(1.0)
     };
-    // Allow 0.01 mm for rounded DICOM positions. Compare every frame with
-    // the plane the affine will assign, including non-leading echoes.
+    // Rounding each coordinate to 0.01 mm can move a projection by
+    // sqrt(3) * 0.005 mm. The interpolated endpoints can err in the
+    // opposite direction. Cap the allowance for very thin slices.
+    let tolerance = 0.018_f64.min(0.05 * slice_sp);
     for (k, group) in groups.values().enumerate() {
         let expected = first + k as f64 * slice_sp;
         for frame in group {
             let offset = proj(frame) - expected;
-            if !offset.is_finite() || offset.abs() > 0.01 {
+            if !offset.is_finite() || offset.abs() > tolerance {
                 return Err("DICOM slice positions are not uniformly spaced. Check for missing slices.".into());
             }
             if frame.cols != nx || frame.rows != ny || frame.pixels.len() != nx * ny {
@@ -619,6 +621,24 @@ mod tests {
         assert_eq!((series.nz, series.nt), (3, 2));
         assert_eq!(series.affine[2][2], 1.);
         assert_eq!(series.data, [0., 1.001, 2., 0., 1.001, 2.]);
+    }
+
+    #[test]
+    fn accepts_oblique_positions_rounded_to_hundredths() {
+        // Orthonormal axes with slice normal (1, 1, 1) / sqrt(3).
+        let a = 1. / 2_f64.sqrt();
+        let b = 1. / 6_f64.sqrt();
+        let mut files: Vec<_> = (0..192).map(|k| {
+            let coord = 0.0049 + k as f64 / 3_f64.sqrt();
+            DicomFile {
+                ipp: [(coord * 100.).round() / 100.; 3],
+                iop: [a, -a, 0., b, b, -2. * b],
+                ..slice(0., 1)
+            }
+        }).collect();
+        assert_eq!(assemble(files.clone()).unwrap().nz, 192);
+        files.remove(96);
+        assert!(assemble(files).err().unwrap().contains("uniformly spaced"));
     }
 
     fn el(group: u16, elem: u16, vr: &[u8; 2], data: &[u8]) -> Elem {
