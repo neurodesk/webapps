@@ -21,3 +21,6 @@ export * from './memoryCrash.js';
 export * from './templates.js';
 export * from './volume-preview.js';
 export { createNiivueContrastAdapter } from '../viewer/contrast.js';
+export * from './fieldError.js';
+export { createResultArchive } from './resultArchive.js';
+export { createVolumeComparison } from './volumeComparison.js';

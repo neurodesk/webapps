@@ -39,3 +39,66 @@ test('mountImagingWorkspace preserves region, canvas, and listener identity', ()
   document.querySelector('#apply').click();
   assert.equal(clicks, 1);
 });
+
+test('desktop layout controls retain inputs, bound the sidebar and restore focus', () => {
+  const { window } = new JSDOM('<header id="controls"><input value="keep"></header><main id="viewer"></main><footer id="status"></footer>');
+  const { document } = window;
+  const workspace = mountImagingWorkspace({ document, controls: '#controls', viewer: '#viewer', status: '#status' });
+  const divider = workspace.querySelector('[role="separator"]');
+  const key = name => divider.dispatchEvent(new window.KeyboardEvent('keydown', { key: name }));
+  key('ArrowRight');
+  assert.equal(workspace.style.getPropertyValue('--nd-sidebar-width'), '336px');
+  key('Home');
+  key('ArrowLeft');
+  assert.equal(divider.getAttribute('aria-valuenow'), divider.getAttribute('aria-valuemin'));
+  key('End');
+  key('ArrowRight');
+  assert.equal(divider.getAttribute('aria-valuenow'), divider.getAttribute('aria-valuemax'));
+  key('Enter');
+  assert.equal(divider.getAttribute('aria-valuenow'), '320');
+  assert.ok(!workspace.hasAttribute('data-sidebar-resized'));
+  workspace.querySelector('#controls').getBoundingClientRect = () => ({ width: 376 });
+  divider.focus();
+  key('ArrowRight');
+  assert.equal(divider.getAttribute('aria-valuenow'), '392');
+  assert.ok(workspace.hasAttribute('data-sidebar-resized'));
+  divider.dispatchEvent(new window.MouseEvent('dblclick'));
+  assert.equal(divider.getAttribute('aria-valuenow'), '376');
+  assert.ok(!workspace.hasAttribute('data-sidebar-resized'));
+  assert.equal(workspace.style.getPropertyValue('--nd-sidebar-width'), '');
+  const toggle = workspace.querySelector('[aria-label="Toggle sidebar"]');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(workspace.hasAttribute('data-sidebar-collapsed'));
+  const expand = workspace.querySelector('[aria-label="Full-screen viewer"]');
+  expand.click();
+  assert.ok(workspace.hasAttribute('data-viewer-focus'));
+  document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(document.activeElement, expand);
+  assert.ok(!workspace.hasAttribute('data-viewer-focus'));
+  assert.ok(workspace.hasAttribute('data-sidebar-collapsed'));
+  toggle.click();
+  assert.equal(workspace.querySelector('input').value, 'keep');
+  window.close();
+});
+
+test('invalid controls open their disclosure, keep existing help and clear on edit', () => {
+  const { window } = new JSDOM(`<header id="controls"><details><div class="nd-field">
+    <input aria-describedby="guidance" type="number" value="8" max="4">
+    <p id="guidance">Existing help</p></div></details></header><main id="viewer"></main><footer id="status"></footer>`);
+  const { document } = window;
+  const workspace = mountImagingWorkspace({ document, controls: '#controls', viewer: '#viewer', status: '#status' });
+  const field = workspace.querySelector('input');
+  for (let attempt = 0; attempt < 2; attempt++) assert.equal(field.checkValidity(), false);
+  assert.ok(workspace.querySelector('details').open);
+  assert.equal(workspace.querySelectorAll('.nd-field-error').length, 1);
+  const error = workspace.querySelector('.nd-field-error');
+  assert.equal(field.getAttribute('aria-invalid'), 'true');
+  assert.equal(field.getAttribute('aria-describedby'), 'guidance ' + error.id);
+  field.value = '3';
+  field.dispatchEvent(new window.Event('input'));
+  assert.equal(field.getAttribute('aria-invalid'), null);
+  assert.equal(field.getAttribute('aria-describedby'), 'guidance');
+  assert.equal(workspace.querySelector('.nd-field-error'), null);
+  window.close();
+});

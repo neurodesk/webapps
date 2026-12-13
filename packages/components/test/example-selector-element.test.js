@@ -730,3 +730,21 @@ test('a footer-only loaded message stays out of the sidebar and resets on retry'
   assert.equal(hint.textContent, 'Brain MRI loaded.');
   control.destroy();
 });
+
+test('merged file actions keep their concise drop guidance available to sighted and screen reader users', () => {
+  const { window } = new JSDOM('<main><label class="nd-file"><input type="file" data-neurodesk-input="image"><span>Drop TIFF or PNG files</span></label></main>');
+  const { document } = window;
+  const scope = document.querySelector('main');
+  const control = createExampleSelector({ examples, scope }, document);
+  scope.prepend(control);
+  const hint = control.querySelector('.nd-input-guidance');
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, 'Drop TIFF or PNG files');
+  assert.ok(control.select.getAttribute('aria-describedby').split(' ').includes(hint.id));
+  assert.ok(scope.querySelector('.nd-file-merged'));
+  control.fileActions = false;
+  assert.equal(hint.hidden, true);
+  assert.equal(hint.textContent, '');
+  assert.equal(scope.querySelector('.nd-file-merged'), null);
+  window.close();
+});

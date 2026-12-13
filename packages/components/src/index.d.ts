@@ -48,6 +48,24 @@ export interface NiivueVolumePreviewOptions {
 export function createNiivueVolumePreview(options: NiivueVolumePreviewOptions):
   (preview: VolumePreview | null, options?: { signal?: AbortSignal }) => Promise<void>;
 
+export function clearFieldError(field: HTMLElement | null): void;
+export function showFieldError(field: HTMLElement | null, message: string, options?: { focus?: boolean }): void;
+export function createResultArchive(name: string, onError: (error: unknown) => void):
+  (list: HTMLElement, results: import('./elements/result-list.js').StageResult[]) => void;
+export type ComparisonViewer = NiivueVolumePreviewOptions['viewer'] & {
+  attachToCanvas(canvas: HTMLCanvasElement): Promise<unknown>;
+  isLegendVisible: boolean;
+  sliceType: number;
+  broadcastTo(target?: ComparisonViewer, options?: Record<string, boolean>): void;
+  drawScene(): void;
+};
+export function createVolumeComparison(options: {
+  viewer: ComparisonViewer;
+  canvas: HTMLCanvasElement;
+  createViewer(): ComparisonViewer;
+  onError(error: unknown): void;
+}): { setOriginal(input: File | null): void; setBusy(busy: boolean): void; close(): void };
+
 // ---- Workflow vocabulary builders (ui) ----
 export function renderSidebarSection(config?: {
   id?: string;

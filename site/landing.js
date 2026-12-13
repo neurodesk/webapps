@@ -16,7 +16,42 @@ const elsewhere = document.querySelector('#elsewhere');
 const elsewhereResults = document.querySelector('#elsewhere-results');
 const elsewhereApps = JSON.parse(document.querySelector('#elsewhere-apps')?.textContent ?? '[]');
 
+const facets = [...document.querySelectorAll('[data-facet]')];
+const clearFacets = document.querySelector('#clear-facets');
+const recent = document.querySelector('#recent-apps');
+const recentKey = 'neurodesk.recentApps';
 let activeCategory = 'all';
+
+function renderRecent() {
+  const links = document.querySelector('#recent-links');
+  links.replaceChildren();
+  try {
+    const ids = JSON.parse(localStorage.getItem(recentKey) || '[]');
+    if (Array.isArray(ids)) {
+      for (const id of new Set(ids.slice(0, 5))) {
+        const card = cards.find(item => item.dataset.appId === id);
+        if (!card) continue;
+        const link = document.createElement('a');
+        link.href = card.href;
+        link.textContent = card.querySelector('h3').textContent;
+        links.append(link);
+      }
+    }
+  } catch {
+    // The catalogue works with storage disabled.
+  }
+}
+
+document.querySelector('#clear-recent').addEventListener('click', () => {
+  try {
+    localStorage.removeItem(recentKey);
+  } catch {
+    // Still clear the current page if the browser denies storage.
+  }
+  document.querySelector('#recent-links').replaceChildren();
+  recent.hidden = true;
+  searchInput.focus();
+});
 
 function normalize(value) {
   return value.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -74,13 +109,22 @@ function filterCatalog() {
   const query = searchInput.value.trim();
   const terms = searchTerms(query);
   const visibleApps = new Set();
+  const selected = facets.filter(select => select.value);
+  const filtering = Boolean(query || selected.length || activeCategory !== 'all');
+  clearFacets.hidden = !selected.length;
+  recent.hidden = filtering || !document.querySelector('#recent-links a');
   let localMatch = false;
 
   for (const card of cards) {
     const matchesCategory = activeCategory === 'all' || card.dataset.category === activeCategory;
     const matchesSearch = matchesTerms(card.dataset.search, terms);
     localMatch ||= matchesSearch;
-    card.hidden = !(matchesCategory && matchesSearch);
+    const matchesFacets = selected.every(select => {
+      const key = select.dataset.facet;
+      const values = card.dataset[key].split(' ');
+      return values.includes(select.value) || (key === 'anatomy' && values.includes('any'));
+    });
+    card.hidden = !(matchesCategory && matchesSearch && matchesFacets);
     if (!card.hidden) visibleApps.add(card.dataset.appId);
   }
 
@@ -92,13 +136,13 @@ function filterCatalog() {
   const categoryName = activeCategory === 'all'
     ? ''
     : ` in ${activeButton.childNodes[0].textContent.trim()}`;
-  resultSummary.textContent = query || activeCategory !== 'all'
+  resultSummary.textContent = filtering
     ? `Showing ${visibleApps.size} of ${totalApps} apps${categoryName}`
     : `${totalApps} apps across ${sections.length} categories`;
   clearSearch.hidden = !query;
   noResults.hidden = visibleApps.size !== 0;
   // Another host's apps only when no app here matches, whatever the category.
-  showElsewhere(localMatch ? [] : terms);
+  showElsewhere(localMatch || selected.length ? [] : terms);
 }
 
 function selectCategory(category) {
@@ -111,11 +155,40 @@ function selectCategory(category) {
   filterCatalog();
 }
 
+function clearFacetValues() {
+  for (const select of facets) select.value = '';
+  if (location.hash.startsWith('#input=')) history.replaceState(null, '', location.pathname + location.search);
+}
+
 function resetCatalog() {
+  clearFacetValues();
   searchInput.value = '';
   selectCategory('all');
   searchInput.focus();
 }
+
+for (const select of facets) {
+  select.addEventListener('change', filterCatalog);
+}
+clearFacets.addEventListener('click', () => {
+  clearFacetValues();
+  filterCatalog();
+  facets[0].focus();
+});
+function applyFormatLink() {
+  const input = new URLSearchParams(location.hash.slice(1)).get('input');
+  if (input) {
+    facets[0].value = input;
+    if (facets[0].value) facets[0].focus();
+  }
+  filterCatalog();
+}
+window.addEventListener('hashchange', applyFormatLink);
+window.addEventListener('pageshow', () => {
+  renderRecent();
+  filterCatalog();
+});
+applyFormatLink();
 
 searchInput.addEventListener('input', filterCatalog);
 clearSearch.addEventListener('click', () => {

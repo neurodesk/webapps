@@ -106,10 +106,20 @@ try {
         // Allow the shell observer and disclosure transitions to settle after entry.
         await page.waitForTimeout(300);
         const bar = page.locator('.nd-app-bar:visible');
+        const disclosure = bar.getByRole('button', { name: 'Menu', exact: true });
+        if (viewport.width <= 1100) {
+          await disclosure.click();
+          await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+        }
         for (const name of ['About', 'Cite', 'Privacy']) await expect(bar.getByRole('button', { name, exact: true })).toHaveCount(1);
         await expect(bar.getByRole('button', { name: 'Standalone', exact: true })).toHaveCount(1);
         for (const name of ['More Apps', 'GitHub']) await expect(bar.getByRole('link', { name, exact: true })).toHaveCount(1);
         await expect(bar.locator('[data-neurodesk-theme-toggle]')).toHaveCount(1);
+        if (viewport.width <= 1100) {
+          await page.keyboard.press('Escape');
+          await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+          await expect(bar.getByRole('button', { name: 'About', exact: true })).toHaveCount(0);
+        }
         Object.assign(result, await page.evaluate(() => {
           const visible = node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
           const describe = node => node.id || node.textContent.trim().replace(/\s+/g, ' ').slice(0, 90);

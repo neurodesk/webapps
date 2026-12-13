@@ -1,5 +1,55 @@
 # Interface consistency audit
 
+## Shared UI review, 12 December 2026
+
+The catalogue contained 116 apps at review time. The application bar and
+catalogue changes are shared across hosts. The sidebar controls, full-screen
+viewer and pinned phone progress bar apply to the 108 apps that mount the
+shared imaging workspace. Apps with other layouts retain their own viewer
+and scrolling behavior.
+
+| Area | Change | Review focus |
+| --- | --- | --- |
+| Catalogue | Search within the first phone screen, four registry filters and a clearable list of recent app IDs | Combine filters with search, follow a result format link and clear history |
+| Application bar | A compact Menu on narrow screens keeps theme and More Apps visible | Open and close dialogs by keyboard and touch, return focus to Menu |
+| Imaging workspace | Sidebar toggle, adjustable width, full-screen viewer, file hints and image-only toolbars that appear on import | Resize and reset by keyboard, load an image, keep Cancel reachable when scrolling |
+| N4 | Active result marking, grouped downloads and linked side-by-side or swipe views for aligned 3D images | Check the original against the corrected volume, switch back to single view, inspect the ZIP and cancel a phone run |
+| Cellpose | Model size before download, settings errors at the field, active labels and grouped output | Restore defaults after an error, segment nine synthetic cells, change inputs |
+| Dermoscope ABCD | Field errors, linked image and metrics rows, a download-only provenance file and grouped downloads | Correct a hidden setting on a phone, keep the image, inspect the report |
+| QSMbly, DICOM View, dicompare and elastix | Shared navigation alongside each app's existing workflow | Preserve disclosures, information dialogs, image import and registration controls |
+| ZARRo and SurfAnnotate | Adjustable sidebars that respect custom starting widths | Restore the original width, retain surface settings and check touch measurement in ZARRo |
+
+The interface audit passed at 1440 × 900 and 390 × 844 for the nine apps
+in the table, using fresh production bundles and checksum-verified examples.
+They cover the imaging workspace, static HTML and React. The catalogue and
+all nine apps passed mobile checks at 320 × 568, 390 × 844, 768 × 1024 and
+844 × 390. The workflow suite passed for seven of these apps.
+
+Separate checks exercised the Dermoscope report,
+ZARRo touch measurement, DICOM import in QSMbly and elastix, and PNG import
+in Dermoscope. Pipeline Builder and White Matter Lesions passed focused
+browser tests for About and Cite across viewport changes.
+
+Keyboard and pointer checks resized and collapsed the sidebar, then restored
+the default desktop width of 320 px in N4, 372 px in SurfAnnotate and 376 px
+in ZARRo. All three also entered and exited full screen.
+
+The full catalogue build was interrupted. These checks used `SMOKE_APPS` and
+the selected production bundles with the generated catalogue. The shared
+component suite passed 862 tests. The source checks cover the registry, but
+these results do not establish browser coverage for all 116 apps.
+
+The catalogue stores only the five most recent app IDs for the current
+origin. A result link sends a format to the catalogue without a file name
+or scan.
+
+Result highlighting and ZIP downloads require explicit adoption. This lets an
+app mark a preview active only after it loads, identify original files and
+keep multi-layer visibility controls. N4 leaves comparison off for time series
+because the two viewers need matching time points.
+
+## Original audit, 9 September 2026
+
 All 16 registered apps were reviewed on 9 September 2026, starting from `e6ef75e`. The identified interface changes are implemented. Production workspaces were checked at 1440 × 900 and 390 × 844, with additional narrow-phone, landscape, and tablet checks.
 
 ## Changes by app

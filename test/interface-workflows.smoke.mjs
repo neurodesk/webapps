@@ -262,6 +262,7 @@ try {
     const toggle = page.locator('#paramsSection [data-disclosure-toggle]');
     await toggle.tap();
     await page.locator('#magField').fill('7');
+    await page.locator('.nd-app-bar:visible .nd-app-bar__disclosure').tap();
     await page.locator('[data-neurodesk-shell-control="cite"]').tap();
     const dialog = page.locator('.nd-app-dialog[data-dialog="cite"]');
     await expect(dialog).toBeVisible();

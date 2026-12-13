@@ -3583,6 +3583,9 @@ importers:
 
   packages/components:
     dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       geotiff:
         specifier: 3.0.5
         version: 3.0.5
