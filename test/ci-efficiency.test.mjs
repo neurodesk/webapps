@@ -101,16 +101,31 @@ test('only single-lane, simple apps share an install and a prebuilt production b
 test('promotion requires an identical, trusted, recent draft and positive evidence of every test step', async () => {
   const repository = 'org/repo';
   const repo = { full_name: repository };
-  const pr = { number: 8, author_association: 'MEMBER', head: { repo, sha: 'a'.repeat(40) }, base: { repo, ref: 'main', sha: 'b'.repeat(40) } };
+  const user = { id: 42, login: 'contributor' };
+  const pr = { number: 8, user, head: { repo, sha: 'a'.repeat(40) }, base: { repo, ref: 'main', sha: 'b'.repeat(40) } };
   const event = { action: 'ready_for_review', pull_request: pr };
   const env = {
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_RUN_ATTEMPT: '1', GITHUB_REF: 'refs/pull/8/merge',
     GITHUB_REPOSITORY: repository, GITHUB_SHA: 'c'.repeat(40), GITHUB_WORKFLOW_SHA: 'd'.repeat(40),
     GITHUB_JOB: 'workspace-contracts', ImageOS: 'ubuntu', ImageVersion: '1', RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64',
   };
-  const input = identity(event, env, ['22.1']);
+  const writer = async (path) => {
+    assert.equal(path, 'collaborators/contributor/permission');
+    return { permission: 'write', user };
+  };
+  const input = await identity(event, env, ['22.1'], writer);
   assert.ok(input.key);
-  assert.equal(identity({ action: 'synchronize', pull_request: { ...pr, draft: true } }, env, ['22.1']).key, input.key);
+  const draft = { action: 'synchronize', pull_request: { ...pr, draft: true } };
+  const admin = async () => ({ permission: 'admin', user });
+  assert.equal((await identity(draft, env, ['22.1'], admin)).key, input.key);
+  for (const phase of [draft, event]) {
+    const member = { ...phase, pull_request: { ...phase.pull_request, author_association: 'MEMBER' } };
+    for (const response of [null, {}, { permission: 'read', user }, { permission: 'none', user }, { permission: 'admin', user: { id: 43 } }]) {
+      assert.equal(await identity(member, env, ['22.1'], async () => response), null);
+    }
+    const unavailable = async () => { throw new Error('API unavailable'); };
+    assert.equal(await identity(member, env, ['22.1'], unavailable), null);
+  }
   for (const [change, reason] of [
     [{ ImageVersion: undefined }, 'missing ImageVersion'],
     [{ GITHUB_RUN_ATTEMPT: '2' }, 'rerun'],
@@ -120,17 +135,17 @@ test('promotion requires an identical, trusted, recent draft and positive eviden
     [{ GITHUB_JOB: 'package-tests' }, 'unknown job or shard'],
   ]) {
     const messages = [];
-    assert.equal(identity(event, { ...env, ...change }, ['22.1'], message => messages.push(message)), null);
+    assert.equal(await identity(event, { ...env, ...change }, ['22.1'], writer, message => messages.push(message)), null);
     assert.deepEqual(messages, [reason]);
   }
-  for (const change of [{ author_association: 'NONE' }, { head: { ...pr.head, repo: { full_name: 'fork' } } }, { labels: [{ name: 'full-ci' }] }]) {
-    assert.equal(identity({ ...event, pull_request: { ...pr, ...change } }, env, ['22.1']), null);
+  for (const change of [{ user: undefined }, { head: { ...pr.head, repo: { full_name: 'fork' } } }, { labels: [{ name: 'full-ci' }] }]) {
+    assert.equal(await identity({ ...event, pull_request: { ...pr, ...change } }, env, ['22.1'], writer), null);
   }
-  assert.equal(identity({ ...event, action: 'synchronize' }, env, ['22.1']), null);
+  assert.equal(await identity({ ...event, action: 'synchronize' }, env, ['22.1'], writer), null);
   for (const change of [{ GITHUB_SHA: 'e'.repeat(40) }, { GITHUB_WORKFLOW_SHA: 'f'.repeat(40) }, { ImageVersion: '2' }, { GITHUB_JOB: 'package-tests', CI_PACKAGE_SHARD: 'general' }]) {
-    assert.notEqual(identity(event, { ...env, ...change }, ['22.1']).key, input.key);
+    assert.notEqual((await identity(event, { ...env, ...change }, ['22.1'], writer)).key, input.key);
   }
-  assert.notEqual(identity(event, env, ['22.2']).key, input.key);
+  assert.notEqual((await identity(event, env, ['22.2'], writer)).key, input.key);
   const run = {
     id: 90, event: 'pull_request', conclusion: 'success', status: 'completed', run_attempt: 1, path: '.github/workflows/ci.yml',
     head_sha: pr.head.sha, head_repository: repo, repository: repo, pull_requests: [pr], created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T01:00:00Z',

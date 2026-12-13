@@ -21,11 +21,13 @@ native tract conversion and the remaining packages, including newly added
 packages. Locally, `pnpm test:packages` runs both sets unless
 `CI_PACKAGE_SHARD=general` or `CI_PACKAGE_SHARD=numerical` selects one.
 
-When a trusted contributor marks a same-repository PR ready, the workspace
-contracts and each package shard can reuse their own successful draft result.
-`scripts/verify-draft.mjs` checks the Actions run, job, executed steps and a
-fingerprint of the PR, head, base, checked-out merge, workflow, runner image
-and tool versions. The evidence expires after 24 hours. Forks, reruns,
+When a same-repository PR is marked ready, the workspace contracts and each
+package shard can reuse their own successful draft result. On both runs
+`scripts/verify-draft.mjs` verifies the PR author's account ID and write access
+through GitHub's [repository permissions API](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
+If that lookup fails, the suite runs. The script checks the Actions run, job,
+executed steps and a fingerprint of the author, PR, head, base, checked-out merge,
+workflow, runner image and tool versions. The evidence expires after 24 hours. Forks, reruns,
 `full-ci`, missing logs and mismatches run the suites again. Set the Actions
 variable `CI_DRAFT_REUSE=observe` to log matches while still running every
 suite. Planning, both required-job checks, integration, native conversion,

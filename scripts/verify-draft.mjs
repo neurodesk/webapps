@@ -13,7 +13,7 @@ const suites = new Map([
   ['package-tests (numerical)', ['Test the shared packages every app is built from']],
 ]);
 
-export function identity(event, env, tools, onSkip) {
+export async function identity(event, env, tools, get, onSkip) {
   const skip = (reason) => {
     onSkip?.(reason);
     return null;
@@ -23,9 +23,9 @@ export function identity(event, env, tools, onSkip) {
   if (env.GITHUB_RUN_ATTEMPT !== '1') return skip('rerun');
   if (!pr.draft && event.action !== 'ready_for_review') return skip('already ready');
   if (pr.labels?.some(({ name }) => name === 'full-ci')) return skip('full-ci requested');
-  if (!['MEMBER', 'OWNER', 'COLLABORATOR'].includes(pr.author_association)) return skip('unverified author association');
   if (pr.head.repo?.full_name !== env.GITHUB_REPOSITORY || pr.base.repo?.full_name !== env.GITHUB_REPOSITORY) return skip('different repository');
   if (pr.base.ref !== 'main' || env.GITHUB_REF !== `refs/pull/${pr.number}/merge`) return skip('unexpected base or merge ref');
+  if (!Number.isSafeInteger(pr.user?.id) || !pr.user.login) return skip('missing PR author');
   const commits = { head: pr.head.sha, base: pr.base.sha, merge: env.GITHUB_SHA, workflow: env.GITHUB_WORKFLOW_SHA };
   for (const [name, sha] of Object.entries(commits)) {
     if (!/^[a-f0-9]{40}$/.test(sha)) return skip(`invalid ${name} SHA`);
@@ -35,8 +35,19 @@ export function identity(event, env, tools, onSkip) {
   const runner = ['ImageOS', 'ImageVersion', 'RUNNER_OS', 'RUNNER_ARCH'];
   const missing = runner.find((name) => !env[name]);
   if (missing) return skip(`missing ${missing}`);
-  const fields = [env.GITHUB_REPOSITORY, pr.number, ...Object.values(commits), job, ...runner.map((name) => env[name]), ...tools];
+  const fields = [env.GITHUB_REPOSITORY, pr.number, pr.user.id, ...Object.values(commits), job, ...runner.map((name) => env[name]), ...tools];
   if (!fields.every(Boolean)) return skip('incomplete PR or tool versions');
+  // The event's author_association can be absent even for a repository
+  // admin. Verify the author's current access on both draft and promotion.
+  let access;
+  try {
+    access = await get(`collaborators/${encodeURIComponent(pr.user.login)}/permission`);
+  } catch {
+    return skip('author permission lookup failed');
+  }
+  if (access?.user?.id !== pr.user.id || !['write', 'admin'].includes(access.permission)) {
+    return skip('author write access unverified');
+  }
   return {
     job, number: pr.number, merge: env.GITHUB_SHA, repository: env.GITHUB_REPOSITORY, head: pr.head.sha, base: pr.base.sha,
     key: createHash('sha256').update(JSON.stringify(fields)).digest('hex'),
@@ -72,25 +83,25 @@ async function main(env) {
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return;
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   const explain = (reason) => console.log(`Draft reuse unavailable (${reason}). Running the suite.`);
-  if (!identity(event, env, [], explain)) return;
   const version = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000 }).trim();
   if (version('git', 'rev-parse', 'HEAD') !== env.GITHUB_SHA) return explain('checkout differs from merge SHA');
   const tools = [process.version, version('pnpm', '--version'), version('git', '--version'),
     version('cc', '--version'), version('make', '--version'), version('dpkg-query', '-W', 'zlib1g-dev')];
-  const input = identity(event, env, tools, explain);
+  const signal = AbortSignal.timeout(20_000);
+  const get = async (path, log) => {
+    const response = await fetch(`${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/${path}`, {
+      headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json' }, signal,
+    });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    return log ? response.text() : response.json();
+  };
+  const input = await identity(event, env, tools, get, explain);
   if (!input) return;
   if (event.pull_request.draft) {
     console.log(`Validated draft inputs ${input.key}`);
     return;
   }
-  const signal = AbortSignal.timeout(20_000);
-  const run = await passingDraft(input, async (path, log) => {
-    const response = await fetch(`${env.GITHUB_API_URL}/repos/${input.repository}/actions/${path}`, {
-      headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json' }, signal,
-    });
-    if (!response.ok) throw new Error(`Actions returned ${response.status}`);
-    return log ? response.text() : response.json();
-  });
+  const run = await passingDraft(input, (path, log) => get(`actions/${path}`, log));
   const reuse = Boolean(run) && env.DRAFT_REUSE !== 'observe';
   const detail = run ? `Matched successful draft run ${run}.${reuse ? ' Reusing its result.' : ' Observation only.'}` : 'No identical successful draft. Running the suite.';
   console.log(detail);
