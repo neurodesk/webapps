@@ -2,6 +2,7 @@ import {
   createExampleSelector,
   createFileField,
   createResultList,
+  createResultTransfers,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
@@ -101,7 +102,13 @@ export function createAnalysis({
     },
     onDownload: (_, result) => downloadFile(result.file),
   });
+  const transfers = createResultTransfers(
+    $("resultList"),
+    { app: app.id, title: app.title },
+    (message) => progress.setError(message)
+  );
   function invalidate() {
+    transfers.render();
     stopView?.();
     stopView = null;
     output = null;
@@ -276,6 +283,22 @@ export function createAnalysis({
       signal.throwIfAborted();
       output = result;
       results.render(result.results);
+      const actions = [];
+      if (app.id === "roi-statistics") {
+        actions.push({
+          target: "radiomics",
+          title: "Radiomics",
+          files: [inputs.image[0], inputs.labels[0]],
+        });
+      }
+      const metrics = result.results.metrics;
+      if (metrics?.table && metrics.file.size <= 16 * 1024 * 1024 && metrics.table.rows.length <= 100000) {
+        actions.push({ target: "table-profile", title: "Table Profile", files: [metrics.file] });
+        if (metrics.table.rows.length > 1) {
+          actions.push({ target: "histogram", title: "Histogram", files: [metrics.file] });
+        }
+      }
+      transfers.render(actions);
       for (const [role, r] of Object.entries(result.results)) {
         if (r.viewable) resultSelector.add(new Option(r.description, role));
       }

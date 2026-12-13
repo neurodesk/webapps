@@ -1,5 +1,20 @@
 # Interface consistency audit
 
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- Table Cleaner passed 27 participants at four visits to Cohort Explorer.
+  Table Profile and Histogram each read the exported visit summary.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
+
 ## Deployment review, 13 December 2026
 
 At this review, 131 of 139 apps used the shared workspace.

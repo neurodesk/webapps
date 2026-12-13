@@ -3,7 +3,7 @@
     "id": "isic-pair",
     "label": "Dermoscopy · paired captures",
     "description": "Two captures of ISIC lesion IL_7114869, CC0. Capture times and physical scale are unknown.",
-    "expectedResult": "Review threshold masks and pixel counts. Physical areas and changes stay blank.",
+    "expectedResult": "Areas of 24,418 and 23,732 pixels (±350 across JPEG decoders). Neither image is calibrated for area in mm².",
     "files": [
       {
         "role": "photos",

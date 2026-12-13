@@ -1,4 +1,4 @@
-import { createResultList, createExampleSelector, ProgressManager } from '@neurodesk/webapp-components/ui';
+import { createResultTransfers, createResultList, createExampleSelector, ProgressManager } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { createGenomicsRunController } from '@neurodesk/genomics-core/runner';
@@ -154,7 +154,9 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
     }
   });
 
+  const transfers = createResultTransfers(byId('resultList'), { app, title }, message => progress.setError(message));
   function clearOutput() {
+    transfers.render();
     outcome = null;
     results.render();
     byId('outputSection').open = false;
@@ -242,6 +244,9 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
         table: { description: tableLabel + ' (CSV)', file: table },
         summary: { description: 'Summary (JSON)', file: summary },
       });
+      if (app === 'table-cleaner' && result.headers.includes('subject') && result.headers.includes('visit')) {
+        transfers.render([{ target: 'cohort-explorer', title: 'Cohort Explorer', files: [table] }]);
+      }
       byId('outputSection').open = true;
       log.log('Created ' + table.name + ' and ' + summary.name);
       progress.end(provisional ? 'Iteration limit reached. Results are provisional.' : 'Analysis complete');

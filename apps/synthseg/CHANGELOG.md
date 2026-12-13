@@ -1,5 +1,12 @@
 # synthseg
 
+## 0.11.20261213
+
+### Patch Changes
+
+- Open matching native-grid intensities and labels together in ROI Statistics.
+  - @neurodesk/synthseg@0.11.20261213
+
 ## 0.11.20261124
 
 ### Patch Changes

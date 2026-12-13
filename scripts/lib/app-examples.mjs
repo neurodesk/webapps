@@ -1,3 +1,4 @@
+import { exampleMenuOrder } from '../../packages/components/src/elements/example-order.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { repoRoot } from './apps-registry.mjs';
@@ -65,5 +66,5 @@ export async function loadAppExamples(app, root = repoRoot) {
     }
   }
   if (app.ci.browser_test !== true) throw new Error(`${app.id}: enable ci.browser_test for the example workflow`);
-  return examples;
+  return exampleMenuOrder(examples);
 }

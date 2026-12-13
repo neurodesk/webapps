@@ -10,6 +10,21 @@ const examples = [{
 }];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('real cases precede phantoms without changing source order or case identity', async () => {
+  const chosen = [];
+  const { control, window } = setup(example => chosen.push(example.id));
+  const cases = Object.freeze(['synthetic-a', 'first', 'synthetic-b', 'second']
+    .map(id => ({ ...examples[0], id, label: id })));
+  control.examples = cases;
+  assert.deepEqual([...control.select.options].map(o => o.value).filter(Boolean).slice(0, 4),
+    ['first', 'second', 'synthetic-a', 'synthetic-b']);
+  control.select.value = 'first';
+  control.select.dispatchEvent(new window.Event('change'));
+  await tick();
+  assert.deepEqual(chosen, ['first']);
+  assert.equal(cases[0].id, 'synthetic-a');
+});
+
 function rotationCatalog() {
   const first = examples[0];
   const second = { ...first, id: 'second', label: 'Second MRI', files: [{ ...first.files[0], name: 'second.nii', url: 'https://example.test/second.nii' }] };

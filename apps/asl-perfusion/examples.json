@@ -3,7 +3,7 @@
     "id": "aging-pcasl",
     "label": "Resting pCASL · 50 pairs",
     "description": "Galiano et al., OpenNeuro ds000240, CC0. Mean control, label and M0 from subject 01. Delay 1500 ms, duration 1600 ms, efficiency 0.72.",
-    "expectedResult": "Review the perfusion map and valid mask. The M0 threshold excludes low signal.",
+    "expectedResult": "20,351 valid voxels with mean 40.868 ± 0.001. This estimate depends on timing and calibration.",
     "files": [
       {
         "role": "control",

@@ -7,6 +7,23 @@ import { diffusion } from './diffusion.mjs';
 
 test.use(gpuBrowser);
 
+// Resolve the receiver while the sender is still loaded. Vite mounts the
+// standalone shell below the app path and the catalogue serves it at the root.
+function receiverModule(page) {
+  return page.locator('script[data-neurodesk-app-shell]').evaluate(script => {
+    const components = new URL(script.dataset.componentsHref || 'shell-adapters/components/', script.src);
+    return new URL('handoff/index.js', components).href;
+  });
+}
+
+test('the shipped transfer receiver is loadable from the standalone app', async ({ page }) => {
+  await page.goto('/');
+  const receiver = await receiverModule(page);
+  await page.route('**/tractstudio/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto('/tractstudio/');
+  expect(await page.evaluate(async url => typeof (await import(url)).takeHandoff, receiver)).toBe('function');
+});
+
 test('explicit roles fit a known tensor through the real CPU worker and download measured FA', async ({ page }) => {
   test.setTimeout(180_000);
   // Exercise the documented unmasked fallback without running a full neural model on SwiftShader.
@@ -66,12 +83,13 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
 
   // The standalone test server hosts only dwi2trx. Claim the files at TractStudio's
   // path with the shipped receiver and compare them with the downloaded results.
+  const receiver = await receiverModule(page);
   await page.context().route('**/tractstudio/', route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
   await page.locator('#openTractStudio').click();
   await page.waitForURL('**/tractstudio/#handoff=*');
-  const received = await page.evaluate(async () => {
-    const { takeHandoff } = await import('/shell-adapters/components/handoff/index.js');
+  const received = await page.evaluate(async url => {
+    const { takeHandoff } = await import(url);
     const { source, files } = await takeHandoff();
     const payload = await Promise.all(files.map(async file => {
       const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
@@ -79,7 +97,7 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
       return { name: file.name, sha256 };
     }));
     return { app: source.app, payload, consumed: await takeHandoff() === null };
-  });
+  }, receiver);
   const digestFor = role => Object.values(snapshot.report.artifacts).find(artifact => artifact.role === role).sha256;
   expect(received).toEqual({
     app: 'dwi2trx',

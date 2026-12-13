@@ -1,16 +1,17 @@
 [
   {
-    "id": "synthetic-table",
-    "label": "Synthetic coordinates (120 observations)",
-    "description": "Two coordinate columns and three known groups. Synthetic demonstration only. These data cannot validate a scientific model.",
-    "expectedResult": "Inspect four columns, including two numeric coordinates, and three distinct cluster labels.",
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "Eight columns, three species and two missing bill lengths.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "embeddings.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
-        "sha256": "72f79506670f92da4b215e66c387da5a6d0a040e1d1e095d0b3daf064d813d3d",
-        "bytes": 4280
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
       }
     ]
   }

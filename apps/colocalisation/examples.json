@@ -3,7 +3,7 @@
     "id": "allen-cells",
     "label": "Allen cells · membrane and nuclei",
     "description": "Matched fluorescence channels from a microscopy section (Allen Institute for Cell Science, CC0).",
-    "expectedResult": "Inspect Pearson correlation, thresholded Manders fractions and the overlap mask.",
+    "expectedResult": "Pearson r = −0.3734 ± 0.001 and 822 overlapping pixels. Overlap depends on thresholds.",
     "files": [
       {
         "role": "first",
