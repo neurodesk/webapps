@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-bed7781a",
-  "revision": 3,
-  "stateRevision": 2,
+  "revision": 4,
+  "stateRevision": 3,
   "title": "Complete WP10/WP11 Apple-silicon WebGPU and native Metal parity checks",
   "summary": "Run full-volume native Metal and larger-buffer WebGPU parity checks on target Apple-silicon hardware and record evidence.",
   "kind": "hardware",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "scope": {
     "type": "shared",
@@ -22,18 +22,16 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 1080,
     "branch": "feat/synthseg-metal-parity-ci",
     "evidence": [
       "docs/architecture/agent-automation-work-packages.md"
     ]
   },
-  "lease": {
-    "owner": "antigravity",
-    "branch": "feat/synthseg-metal-parity-ci",
-    "claimedAt": "2026-12-13T00:13:54.673Z",
-    "expiresAt": "2026-12-14T00:13:54.673Z"
-  },
-  "releasedLeases": [],
+  "lease": null,
+  "releasedLeases": [
+    "v2:2026-12-13T00:13:54.673Z|2026-12-14T00:13:54.673Z|8604827d6505"
+  ],
   "leaseFloorAt": null,
   "journal": [
     {
@@ -45,13 +43,18 @@
       "at": "2026-12-13T00:19:26.773Z",
       "actor": "antigravity",
       "note": "Opened draft PR #1080 and dispatched synthseg-native.yml (cpu,metal) + ci.yml (scope=gpu) on GitHub Actions macOS runners"
+    },
+    {
+      "at": "2026-12-13T03:27:25.994Z",
+      "actor": "ubuntu",
+      "note": "Closed: Completed WP10/WP11 Apple-silicon native Metal (SYNTHSEG_REAL_DEVICES=cpu,metal) and WebGPU parity + adapter probe on hosted GitHub Actions macOS runners (PR #1080)"
     }
   ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-12-13T00:19:26.773Z",
-  "stateUpdatedAt": "2026-12-13T00:13:54.673Z",
+  "updatedAt": "2026-12-13T03:27:25.994Z",
+  "stateUpdatedAt": "2026-12-13T03:27:25.994Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
-  "closedAt": null,
+  "closedAt": "2026-12-13T03:27:25.994Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Completed WP10/WP11 Apple-silicon native Metal (SYNTHSEG_REAL_DEVICES=cpu,metal) and WebGPU parity + adapter probe on hosted GitHub Actions macOS runners (PR #1080)"
 }
