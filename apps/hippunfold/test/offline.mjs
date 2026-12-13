@@ -11,6 +11,8 @@ export async function verifyOffline(page, { download }) {
   await page.locator('#advancedSettings > summary').click();
   await page.locator('#density').selectOption('512');
   await page.locator('#folds').selectOption('1');
+  // Keep inference off the desktop viewer's GPU during offline verification.
+  await page.locator('#backend').selectOption('wasm');
   await page.locator('#runN4').uncheck();
 
   await page.locator('#runButton').click();
