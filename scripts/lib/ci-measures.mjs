@@ -113,6 +113,7 @@ export const WORKFLOWS = Object.freeze({
   'laynii-wasm-source': TEST,
   'lcmodel-native': TEST,
   'lightsheet-atlas-native': TEST,
+  'lst-ai-native': TEST,
   'microscope-qc-native': TEST,
   'mri2vid-native': TEST,
   'musclemap-native': TEST,
