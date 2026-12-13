@@ -10,7 +10,16 @@ remain unchanged.
 Use [protocol v1 transport](remote-compute-protocol.md#transport), including
 allowed origins, bearer credentials, owner-scoped
 404 responses, error envelopes and no-store responses. Start with a dedicated
-single-user installation. An operator explicitly grants a paired owner operations
+single-user installation using a distinct owner for each pairing.
+
+Require explicit `ownership: "pairing"` for archive access. In v1
+[single-owner mode](remote-compute-protocol.md#single-owner-mode), all pairings
+share an owner. With `ownership: "single"`, omit `dicom` from discovery, return
+404 for all DICOM routes and disable background dispatch, including on restart.
+Never migrate existing archive grants to the shared owner. Clients must also
+disable archive controls if ownership is missing, unknown or shared.
+
+An operator explicitly grants a paired owner operations
 on named nodes and restricts the studies they can access. Pairing alone grants
 no archive rights. A shared installation must first bind each owner to a hospital
 principal and enforce site policy. Require trusted TLS on the hospital network. Patient filters never grant access.
@@ -59,6 +68,7 @@ destination review. Revocation invalidates the credential, closes streams and
 stops outstanding work at the next safe boundary. Reconcile any in-flight writes
 under operator control. Rotate pairing codes independently of revoking clients.
 
+Warn before disconnecting during delivery because the archive may retain a partial series.
 Disconnect revokes the session and halts dispatch. Operator revocation also
 withdraws grants and initiates staged-data cleanup. A lost tab does not signal
 disconnect. On token expiry stop dispatch as for disconnect. Operators must be
@@ -71,7 +81,9 @@ A sealed export retains its original profile revision. If the profile changes,
 pause the delivery. An operator must verify the same archive identity, SOP
 classes, transfer syntaxes, duplicate behavior and coercion policy against the
 sealed objects. Require renewed destination review and record an immutable
-authorization binding the manifest digest to the new revision. Reconcile before
+authorization binding the manifest digest to the new revision. Only the local
+operator console can record this authorization and resume the paused transfer.
+Reconcile before
 resuming with the original bytes and UIDs. If incompatible, stop and refer the
 partial series to the archive administrator. Never redirect a sealed export.
 
@@ -97,7 +109,7 @@ Preserve 404 for foreign handles in all cases.
 | POST /exports | Supply `retrievalId`, `nodeId`, `profileRevision`, `family`, `method`, `resultDigest`, `mapping` and `objectCount`. Validate eligibility and reserve a series UID and one SOP UID per output slot. Return `exportId`, slots, UIDs and expiry. |
 | POST /exports/{id}/objects/{slot} | Stream application/dicom to a reserved slot. Hash and parse before committing. Identical replay succeeds, differing bytes return 409. Reject unreserved identifiers. |
 | POST /exports/{id}/seal | Validate every object against the reservation, source mapping and destination. Atomically freeze the manifest and bytes. Return its digest and review metadata. No forwarding occurs here. |
-| POST /transfers | Supply `exportId`, `manifestDigest` and reviewed `profileRevision` after explicit patient, study, result series and destination review. Return 202 with `transferId`. Enforce one logical delivery per sealed export even across distinct request keys. |
+| POST /transfers | Supply `exportId`, `manifestDigest` and reviewed `profileRevision` after explicit patient, study, result series and destination review. Return 202 with `transferId`. Return the existing transfer ID for the same sealed export even across distinct request keys. |
 | GET /transfers/{id} | Return direction, state, expiry, counts, per-object outcomes and verification evidence. |
 | GET /transfers/{id}/events | Use the job event stream framing with transfer IDs and monotonically increasing sequence numbers. Reconnect by fetching the authoritative snapshot. |
 | POST /transfers/{id}/cancel | Stop scheduling new work and reconcile anything already submitted. Repeated cancellation returns the current snapshot. |
@@ -138,7 +150,9 @@ digest, family and destination archive identity. Use a canonical representation
 independent of search handles, pairing, slot order and profile revision. Reuse
 the existing reservation on replay even under a new key. If another pairing
 owns it, deny access and require operator resolution without disclosing data.
-A conflicting slot count returns 409.
+A conflicting slot count returns 409. During review show authorized prior
+deliveries for the same source inventory, family and destination, even when
+method versions or result digests differ.
 
 The export manifest binds the source context digest, mapping, method and
 software versions, result digest (pixels, dimensions, affine, units and scaling),
@@ -165,7 +179,9 @@ untrusted clients. Require independent pixel-level tests before approving an app
 Persist transitions and adapter operation IDs before acknowledging progress.
 Use a dedicated durable queue. Retrieval moves from queued through receiving and
 validating to ready, cancelled or failed. Export moves from staging to sealed or failed. Both expire at their deadlines. Delivery
-moves from queued to sending and, when needed, reconciling. Persist dispatch
+moves from queued to sending and, when needed, reconciling. A profile change or loss of authorization moves active delivery
+to paused. A pause leaves the outcome open until authorized resumption or
+termination. Persist dispatch
 intent before contacting the adapter. After restart or a lost acknowledgement,
 look up the original operation and destination evidence before any retry.
 If the crash preceded recording an adapter ID, reconcile by reserved SOP UIDs.
@@ -176,9 +192,12 @@ insufficient. Without evidence retain unknown and escalate to the archive owner.
 
 Each slot starts unsent. Record accepted, accepted with warning, rejected or
 unknown only at the granularity the adapter proves. Keep aggregate receipts
-separate when individual statuses are unavailable. After dispatch stops, assign exactly one outcome in this order.
+separate when individual statuses are unavailable. When the delivery attempt ends,
+assign exactly one terminal outcome in this order. An unsent slot has no
+dispatch intent. A slot with dispatch intent and no conclusive receipt is
+unknown until reconciled.
 
-1. Any unresolved slot gives `unknown`, including alongside rejection.
+1. Any slot in state `unknown` gives `unknown`, including alongside rejection.
 2. All slots accepted (including warnings) gives `accepted`.
 3. Some accepted gives `partial`.
 4. No acceptance and a cancellation request gives `cancelled`.
@@ -207,12 +226,13 @@ Persist cleanup work until both stores confirm deletion. Resume it at startup.
 Before purging any dispatched export, persist a separate protected delivery
 record with the natural key digest, request key digest, destination identity,
 reserved UIDs, operation ID, per-slot evidence and remediation status. Block
-new reservations against this record, including replay after expiry. Keep it
+new reservations against this record, including replay after expiry and cases
+where every slot was rejected. Keep it
 through operator resolution and the site duplicate-prevention window. Never
 age out unresolved or partial outcomes automatically. If the site forbids
 that retention, disable send. After staged data deletion, operators can
 reconcile and report what landed but cannot resume from deleted bytes.
-Require explicit new review for a new acquisition of a previously sent result
+Require explicit new review for a new export of a previously sent result
 after the prevention window. Reject writes if recovery records cannot be saved.
 
 Keep patient identifiers, object contents and credentials out of analytics,
@@ -230,7 +250,10 @@ fixtures, test cross-owner denial, revocation, quota exhaustion, hundreds of
 instances during a GPU job, interrupted uploads, duplicate sends, lost receipts,
 partial acceptance, restart and cleanup of both stores. Exercise profile
 changes, token expiry, tab loss, key replay after expiry, deletion during an
-unknown delivery and reversed pixels under valid headers. Compare originals before
+unknown delivery and reversed pixels under valid headers. Test retrieval
+cancel and retry, cross-pairing duplicate denial, unsolicited C-STORE quarantine
+and a restart in single-owner mode with previously queued deliveries. Verify
+that neither pairing can discover, access or dispatch those deliveries. Compare originals before
 and after transfer. Independently validate derived objects and read back pixels,
 geometry and units. Record the target viewer result separately. Keep archive
 return disabled until the concrete destination and workflow pass these gates.
