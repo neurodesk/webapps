@@ -78,11 +78,11 @@
 
     <template id="aboutContent">
       <p>Plasmid Map parses GenBank (.gb/.gbk) and FASTA constructs locally in a Web Worker, draws circular and linear annotated feature maps, detects six-frame open reading frames (ORFs) using NCBI genetic code tables, and maps Type II restriction enzyme cut sites with virtual digest fragments.</p>
-      <p><strong>Methods &amp; limits.</strong> Restriction recognition sites are curated from REBASE (Roberts et al. 2023). Single-record input is capped at 5 MiB and 20,000 features for responsive browser rendering. The bundled example is a synthetic circular cloning vector (pSYN19, 2,400 bp) with known restriction sites and coding sequences.</p>
+      <p><strong>Methods &amp; limits.</strong> Restriction recognition sites are curated from REBASE (Roberts et al. 2023). Single-record input is capped at 5 MiB and 20,000 features for responsive browser rendering. Bundled examples include a synthetic circular cloning vector (pSYN19, 2,400 bp) and the real pUC19 GenBank record (M77789.2, 2,686 bp).</p>
       <p>For research and educational use only.</p>
     </template>
     <template id="privacyContent">
-      <p>Plasmid sequences and annotations are parsed and rendered locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>Plasmid sequences and annotations are parsed and rendered locally in your browser Web Worker and are never uploaded. Only optional synthetic and public biological examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

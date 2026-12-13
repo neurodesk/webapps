@@ -20,5 +20,27 @@
         "bytes": 140
       }
     ]
+  },
+  {
+    "id": "real-airway-gse52778-de-counts",
+    "label": "Real airway smooth muscle RNA-seq DE (GSE52778, 800-gene panel)",
+    "description": "Alphabetically sorted 800-gene protein-coding subset of official NCBI GEO GSE52778 GRCh38.p13 raw RNA-seq counts and sample design (4 Untreated vs 4 Dexamethasone; Himes et al. 2014, CC-BY-4.0).",
+    "expectedResult": "Identifies 53 up-regulated and 13 down-regulated genes within this 800-gene panel (FDR <= 0.05, |log2FC| >= 1), recovering canonical glucocorticoid targets SPARCL1, DUSP1, PER1, MAOA, and FKBP5.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gse52778-airway-counts.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344
+      },
+      {
+        "role": "mask",
+        "name": "gse52778-airway-design.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405
+      }
+    ]
   }
 ]

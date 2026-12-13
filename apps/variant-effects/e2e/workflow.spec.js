@@ -22,3 +22,21 @@ test("pinned VEP VCF summarizes consequences, switches to Top Genes, and downloa
   const csv = readFileSync(await dl.path(), "utf8");
   expect(csv).toContain("HIGH,stop_gained,TP53");
 });
+
+test("real Ensembl GRCh38 TP53 VEP VCF resets stale filters, decodes 195 variants, and switches back", async ({ page }) => {
+  const realExample = examples.find((e) => e.id === "real-tp53-ensembl-vep");
+  await page.goto("./");
+  await page.locator("#geneQuery").fill("BRCA1");
+  await page.locator("#passOnly").check();
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("tp53-ensembl-grch38-vep.vcf.gz", { timeout: 60000 });
+  await expect(page.locator("#geneQuery")).toHaveValue("");
+  await expect(page.locator("#passOnly")).not.toBeChecked();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Effects ready · 195 matched · 48 HIGH · 39 MODERATE", { timeout: 60000 });
+
+  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-vep.vcf.gz", { timeout: 60000 });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Effects ready · 16 matched · 3 HIGH · 6 MODERATE", { timeout: 60000 });
+});

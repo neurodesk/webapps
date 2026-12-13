@@ -344,6 +344,9 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
+    const exParams = example.automation?.parameters ?? {};
+    $("fwdPrimer").value = exParams.forwardPrimer ?? $("fwdPrimer").defaultValue;
+    $("revPrimer").value = exParams.reversePrimer ?? $("revPrimer").defaultValue;
     setFile(files[0]);
     status(`Ready · ${files[0].name}`, false, "technical");
   },

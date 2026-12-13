@@ -50,3 +50,21 @@ test("pinned indexed BigWig and Tabix VCF tracks load via File.slice random acce
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features", exact: true }).click();
   await expect(page.locator("#report")).toContainText("rs1003");
 });
+
+test("real Ensembl GRCh38 TP53 GFF3 example auto-focuses chr17 locus and renders 818 features", async ({ page }) => {
+  const realExample = examples.find((e) => e.id === "real-tp53-grch38-gff3");
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("tp53-grch38-ensembl.gff3", { timeout: 60000 });
+  await expect(page.locator("#regionInput")).toHaveValue("17:7661000-7704000");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("818 features in view", { timeout: 60000 });
+  await expect(page.locator("#viewerPrimary")).toContainText("17:7,661,000-7,704,000");
+
+  // Switching back to the synthetic example clears the TP53 chr17 region cleanly
+  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
+  await expect(page.locator("#regionInput")).toHaveValue("");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Tracks ready · 3 tracks · 12 features in view", { timeout: 60000 });
+});

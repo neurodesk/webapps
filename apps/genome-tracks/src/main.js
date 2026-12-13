@@ -387,6 +387,7 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
+    $("regionInput").value = example.automation?.parameters?.region ?? "";
     setFiles(files);
     status(`Ready · ${files.length} tracks loaded`, false, "technical");
   },

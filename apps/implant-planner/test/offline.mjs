@@ -1,32 +1,14 @@
-// Offline desktop verification for Implant Site Planner: feeds the deterministic
-// synthetic CBCT mandible phantom through the UI, evaluates the #46 implant plan,
-// and validates downloaded STL, PNG, CSV, and JSON artifacts.
+import examples from "../examples.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
-
-let cachedSample = null;
-export async function syntheticMandibleCbct() {
-  if (!cachedSample) {
-    const phantom = await generateMandibleCbctPhantom();
-    cachedSample = {
-      name: "synthetic-cbct-mandible.nii.gz",
-      mimeType: "application/gzip",
-      buffer: Buffer.from(phantom.niiGz),
-      phantom,
-    };
-  }
-  return cachedSample;
-}
 
 export async function verifyOffline(page, { download }) {
-  const sample = await syntheticMandibleCbct();
-  await page.locator("#imageInput").setInputFiles({
-    name: sample.name,
-    mimeType: sample.mimeType,
-    buffer: sample.buffer,
+  const [example] = examples;
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
   });
-  await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-mandible.nii.gz", {
+  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();

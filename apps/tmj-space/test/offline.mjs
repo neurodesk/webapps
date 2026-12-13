@@ -1,4 +1,4 @@
-// Deterministic offline synthetic TMJ CBCT fixture and desktop verification.
+import examples from "../examples.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { decode } from "fast-png";
@@ -20,13 +20,12 @@ export async function syntheticTmjNiftiGz() {
 }
 
 export async function verifyOffline(page, { download }) {
-  const sample = await syntheticTmjNiftiGz();
-  await page.locator("#imageInput").setInputFiles({
-    name: sample.name,
-    mimeType: sample.mimeType,
-    buffer: sample.buffer,
+  const [example] = examples;
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
   });
-  await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-tmj.nii.gz", {
+  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();
