@@ -11,7 +11,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, drawManhattanPlot, drawQqPlot, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, drawManhattanPlot, drawQqPlot, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -158,6 +158,15 @@ function renderActiveView() {
   $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs${partialTag} · ${result.genomeWideCount} genome-wide hits`;
   $("viewerSecondary").textContent = `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
 }
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: () => {
+    if (!currentRun?.result) return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
+    const { result } = currentRun;
+    return `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
+  },
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -339,11 +348,17 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.abortActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    exampleControl.destroy();
+    runner.abortActive();
+    stopHover();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

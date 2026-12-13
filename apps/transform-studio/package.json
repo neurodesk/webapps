@@ -1,0 +1,25 @@
+{
+  "name": "transform-studio",
+  "version": "0.1.20261213",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "pnpm run runtime && vite",
+    "build": "pnpm run runtime && vite build && node ../../scripts/theme-app-dist.mjs --app transform-studio",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "runtime": "node ../../packages/analysis-workspace/stage-registration.mjs"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/analysis-workspace": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0",
+    "vite": "^6.3.2"
+  }
+}

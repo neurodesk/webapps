@@ -2,7 +2,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
-  bindFileDrop,
+  bindFileInputDrop,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -53,7 +53,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = 't1';
 const toolbar = createViewerToolbar({
   views: [
-    { id: 't1', label: 'Baseline T1' },
+    { active: true, id: 't1', label: 'Baseline T1' },
     { id: 't2', label: 'Follow-up T2' },
     { id: 'report', label: 'Report' },
   ],
@@ -63,10 +63,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener('nd-view-change', ({ detail }) => {
+  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $('viewer').prepend(toolbar);
 
@@ -328,48 +329,44 @@ async function decodeCbctFiles(files, signal = null) {
   return { vol, meta: { name, sha256, size: bytes.byteLength } };
 }
 
-async function loadT1Files(files, signal = null) {
-  const loaded = await decodeCbctFiles(files, signal);
-  if (!loaded) return;
-  runSeq += 1;
-  activeWorkerCancel?.();
-  t1State = loaded;
-  $('emptyState').hidden = true;
-  lastRun = null;
-  results.render({});
-  if (isVerifiedPeriapicalT1(t1State.meta)) {
-    seedRasMm = [...VERIFIED_PHANTOM.seedRasMm];
-    log.log('Verified synthetic endodontic CBCT T1 phantom detected (SHA-256 match); loaded reference apex seed.');
-  } else {
-    seedRasMm = null;
-  }
-  updateSeedReadout();
-  updateSliceSliderBounds();
-  const dims = t1State.vol.dims;
-  $('sliceIndex').value = String(Math.floor(dims[1] / 2));
-  updateRunButton();
-  renderMprCanvas();
-  status(`Loaded baseline T1 "${loaded.meta.name}" (${dims.join('×')} vox).`);
-}
+const loadRevision = { t1: 0, t2: 0 };
 
-async function loadT2Files(files, signal = null) {
-  const loaded = await decodeCbctFiles(files, signal);
-  if (!loaded) return;
+async function loadCbct(slot, files, signal = null) {
+  const revision = ++loadRevision[slot];
+  const list = Array.from(files);
+  const loaded = await decodeCbctFiles(list, signal);
+  signal?.throwIfAborted();
+  if (revision !== loadRevision[slot]) return;
   runSeq += 1;
   activeWorkerCancel?.();
-  t2State = loaded;
-  if (isVerifiedPeriapicalT2(t2State.meta)) {
-    t2SeedRasMm = [...VERIFIED_PHANTOM.seedRasMm];
-    log.log('Verified synthetic endodontic CBCT T2 phantom detected (SHA-256 match); loaded reference T2 apex seed.');
+  const baseline = slot === 't1';
+  const verified = baseline ? isVerifiedPeriapicalT1 : isVerifiedPeriapicalT2;
+  const seed = loaded && verified(loaded.meta) ? [...VERIFIED_PHANTOM.seedRasMm] : null;
+  if (seed) log.log(`Verified synthetic endodontic CBCT ${slot.toUpperCase()} phantom detected (SHA-256 match). Loaded reference apex seed.`);
+  if (baseline) {
+    t1State = loaded;
+    seedRasMm = seed;
   } else {
-    t2SeedRasMm = null;
+    t2State = loaded;
+    t2SeedRasMm = seed;
   }
+  const input = $(`${slot}Input`);
+  input.value = '';
+  input.dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: list } }));
+  $('emptyState').hidden = Boolean(t1State || t2State);
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
   updateSeedReadout();
   updateRunButton();
-  renderMprCanvas();
-  status(`Loaded follow-up T2 "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).`);
+  if (!t1State && t2State) viewMode = 't2';
+  else if (viewMode === 'report' || !t2State) viewMode = 't1';
+  toolbar.setActive(viewMode);
+  updateSliceSliderBounds();
+  if (loaded && viewMode === slot) $('sliceIndex').value = String(Math.floor(Number($('sliceIndex').max) / 2));
+  updateViewMode();
+  if (loaded) status(`Loaded ${baseline ? 'baseline T1' : 'follow-up T2'} "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).`);
+  else status(t1State || t2State ? `Cleared ${slot.toUpperCase()}.` : 'Drag and drop files');
 }
 
 function readOptionsFromUi() {
@@ -526,7 +523,7 @@ async function runAnalysis(overrideOptions = null, signal = null) {
 
 $('t1Input').addEventListener('change', async (e) => {
   try {
-    await loadT1Files(e.target.files);
+    await loadCbct('t1', e.target.files);
   } catch (err) {
     status(err instanceof Error ? err.message : String(err), true);
   }
@@ -534,7 +531,7 @@ $('t1Input').addEventListener('change', async (e) => {
 
 $('t2Input').addEventListener('change', async (e) => {
   try {
-    await loadT2Files(e.target.files);
+    await loadCbct('t2', e.target.files);
   } catch (err) {
     status(err instanceof Error ? err.message : String(err), true);
   }
@@ -550,8 +547,8 @@ $('runBtn').addEventListener('click', () => {
   runAnalysis().catch(() => {});
 });
 
-bindFileDrop($('t1Field'), (files) => loadT1Files(files).catch((err) => status(err.message, true)));
-bindFileDrop($('t2Field'), (files) => loadT2Files(files).catch((err) => status(err.message, true)));
+bindFileInputDrop($('t1Input'), (err) => status(err.message, true));
+bindFileInputDrop($('t2Input'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,
@@ -564,9 +561,9 @@ const exampleSelector = createExampleSelector({
       const t1File = files.find((f) => /t1/i.test(f.name)) || files[0];
       const t2File = files.find((f) => /t2/i.test(f.name)) || files[1];
       if (!t1File) throw new Error('Example bundle missing baseline T1 CBCT.');
-      await loadT1Files([t1File], signal);
+      await loadCbct('t1', [t1File], signal);
       assertCurrent();
-      if (t2File) await loadT2Files([t2File], signal);
+      await loadCbct('t2', t2File ? [t2File] : [], signal);
       assertCurrent();
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
@@ -599,13 +596,9 @@ registerAppAutomation({
   },
   operations: {
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      await loadT1Files(imageFiles(inputs, inputDetails, { image: 'baseline' }), signal);
-      if (inputs.followup?.length) {
-        await loadT2Files(imageFiles(inputs, inputDetails, { image: 'followup' }), signal);
-      } else {
-        t2State = null;
-        t2SeedRasMm = null;
-      }
+      await loadCbct('t1', imageFiles(inputs, inputDetails, { image: 'baseline' }), signal);
+      const followup = inputs.followup?.length ? imageFiles(inputs, inputDetails, { image: 'followup' }) : [];
+      await loadCbct('t2', followup, signal);
       if (parameters.seedRasMm) {
         const parsed = JSON.parse(parameters.seedRasMm);
         if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {

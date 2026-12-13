@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "app": "msk-measures",
+  "title": "MSK Measures",
+  "description": "Measure body composition, asymmetry and cartilage.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Measure tissues",
+      "description": "Use a manually checked tissue segmentation on the image grid. Set unrelated labels to zero. Measure volumes, intensity, peak slice area, surface area and left/right muscle asymmetry. The adipose share uses the selected tissue volumes only.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "CT, MRI or quantitative map",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Tissue labels",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "left": {
+          "type": "integer",
+          "description": "Left muscle label (0 skips)",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "right": {
+          "type": "integer",
+          "description": "Right muscle label (0 skips)",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "fat": {
+          "type": "integer",
+          "description": "Adipose label (0 skips)",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "cartilage": {
+          "type": "integer",
+          "description": "Cartilage label (0 skips)",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

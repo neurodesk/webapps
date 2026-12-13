@@ -1,0 +1,24 @@
+{
+  "name": "@neurodesk/analysis-workspace",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/workspace.js",
+    "./worker": "./src/worker.js",
+    "./volume": "./src/volume.js",
+    "./tables": "./src/tables.js",
+    "./statistics": "./src/statistics.js",
+    "./registration": "./src/registration.js",
+    "./regions": "./src/regions.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/registration": "workspace:*"
+  }
+}

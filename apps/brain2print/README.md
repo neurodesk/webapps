@@ -9,8 +9,8 @@ WebGPU is optional. The NiiVue viewer falls back to WebGL2, and MindGrab runs wi
 
 ## Controls
 
-- **Input image** — NIfTI or DICOM (drag-drop supported), or the example T1
-  fetched from Hugging Face at startup.
+- **Input image** — Drop a NIfTI image or DICOM series, or choose the example
+  T1 to download it from Hugging Face.
 - **Segment** — runs a MindGrab model on the loaded image: `16chan18cls`
   (fast) or `mindmap` (17 regions), `mindsnap` (103 regions: Desikan-Killiany
   cortex plus subcortical),
@@ -29,11 +29,14 @@ WebGPU is optional. The NiiVue viewer falls back to WebGL2, and MindGrab runs wi
 
 ```sh
 pnpm --filter brain2print dev
-pnpm --filter brain2print test
+pnpm --filter brain2print test      # shared pipeline, mesh and release checks
 pnpm --filter brain2print lint
 pnpm --filter brain2print build
-pnpm --filter brain2print test:e2e # needs a WebGPU-capable Chromium
+pnpm --filter brain2print test:e2e # includes the CPU pipeline in Chromium
 ```
+
+The hardware tests also require a suitable WebGPU adapter and
+`NEURODESK_HARDWARE_GPU=1`.
 
 `dev` and `build` first run `scripts/copy-brainchop.mjs`, which stages
 MindGrab's WebGPU, WebGL2 and CPU assets into `public/brainchop/<version>/`

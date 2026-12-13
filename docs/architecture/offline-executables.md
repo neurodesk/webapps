@@ -30,12 +30,38 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `k-means` | No separate command line | K-Means uses the interactive table workspace and runs through its browser automation contract. |
+| `pca-explorer` | No separate command line | PCA Explorer uses the interactive table workspace and runs through its browser automation contract. |
+| `linear-regression` | No separate command line | Linear Regression uses the interactive table workspace and runs through its browser automation contract. |
+| `correlation-matrix` | No separate command line | Correlation Matrix uses the interactive table workspace and runs through its browser automation contract. |
+| `outlier-check` | No separate command line | Outlier Check uses the interactive table workspace and runs through its browser automation contract. |
+| `histogram` | No separate command line | Histogram uses the interactive table workspace and runs through its browser automation contract. |
+| `group-summary` | No separate command line | Group Summary uses the interactive table workspace and runs through its browser automation contract. |
+| `feature-scaling` | No separate command line | Feature Scaling uses the interactive table workspace and runs through its browser automation contract. |
+| `table-cleaner` | No separate command line | Table Cleaner uses the interactive table workspace and runs through its browser automation contract. |
+| `table-profile` | No separate command line | Table Profile uses the interactive table workspace and runs through its browser automation contract. |
 | `expression-de` | Empirical Bayes differential expression from raw count matrices + sample design (DE CSV, volcano/MA PNG, JSON summary) | Median-of-ratios normalization, log2-CPM transformation, Smyth (2004) empirical Bayes variance moderation, and Benjamini-Hochberg FDR live in `packages/genomics-core/src/de.js`; `apps/expression-de/test/offline.mjs` verifies offline execution. |
 | `plasmid-verify` | Circular/linear plasmid verification against Sanger (.ab1) or FASTQ/FASTA reads (consensus FASTA, discrepancy VCF/CSV, map PNG, JSON summary) | Origin-spanning minimizer alignment, circular pileup consensus, and feature-aware discrepancy calling live in `packages/genomics-core/src/mapper.js`; `apps/plasmid-verify/test/offline.mjs` verifies offline execution. |
 | `read-mapper` | Minimizer seed-and-extend read mapping for small references (coordinate-sorted BAM, BAI, SAM, depth PNG, JSON summary) | Canonical `(k,w)`-minimizer indexing, banded affine-gap DP alignment, and BGZF BAM/BAI encoding live in `packages/genomics-core/src/mapper.js`; `apps/read-mapper/test/offline.mjs` verifies offline execution. |
 | `dental-segmentator` | 3D dental CT/CBCT 5-class nnU-Net v2 segmentation (NIfTI mask, binary STL, volumetric report) | Core nnU-Net v2 preprocessing, sliding-window ONNX Runtime Web inference, and STL/NIfTI export live in `apps/dental-segmentator/src/`. The offline desktop bundle includes the pinned `dental-segmentator-v100.onnx` checkpoint and clinical example, and `apps/dental-segmentator/test/offline.mjs` verifies full offline inference and downloads; upstream Python/Slicer CLI is provided by `gaudot/SlicerDentalSegmentator`. |
 | `ceph-ai` | Automatic 29-landmark HRNet-W32 lateral cephalometry (Steiner, Downs, Tweed, Wits, McNamara, Ricketts) | Core Pillow-equivalent preprocessing, ONNX Runtime Web HRNet-W32 inference, and cephalometric reporting live in `apps/ceph-ai/src/`. The offline desktop bundle includes the pinned `landmarks-cepha29-fp16w.onnx` checkpoint and Aariz clinical example, and `apps/ceph-ai/test/offline.mjs` verifies full offline inference and downloads; no separate native CLI is packaged. |
 | `lst-ai` | Paired T1+FLAIR MS lesion segmentation and McDonald classification | Packaged in `packages/lst-ai` (`lst-ai` CLI, `release.json`, `.github/workflows/lst-ai-native.yml`). |
+| `ortho-progress` | Orthodontic Progress | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `photo-followup` | Photo Follow-up | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `tooth-segmentation` | Tooth Segmentation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `rodent-atlas` | Rodent Atlas | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `msk-measures` | MSK Measures | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cell-tracker` | Cell Tracker | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `radiomics` | Radiomics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `connectome-studio` | Connectome Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `cohort-explorer` | Cohort Explorer | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `transform-studio` | Transform Studio | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `roi-statistics` | ROI Statistics | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `mask-compare` | Mask Compare | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |

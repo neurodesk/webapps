@@ -10,11 +10,12 @@ import {
   createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPlasmidVerifyPlot } from "@neurodesk/genomics-core/plots-wave4";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -207,6 +208,30 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: APP_TITLE },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
+  actions: [
+    {
+      target: "plasmid-map",
+      targetTitle: "Plasmid Map",
+      label: "Open consensus FASTA in Plasmid Map",
+      getFiles: () => [currentRun?.files?.consensusFasta?.file].filter(Boolean),
+    },
+    {
+      target: "vcf-inspect",
+      targetTitle: "VCF Inspector",
+      label: "Open discrepancies VCF in VCF Inspector",
+      getFiles: () => [currentRun?.files?.variantsVcf?.file].filter(Boolean),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -239,7 +264,9 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
   if (fromExample && currentRefFile) exampleRefFiles.add(currentRefFile);
   refFromExample = Boolean(currentRefFile && (fromExample || exampleRefFiles.has(currentRefFile)));
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
@@ -254,6 +281,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runReads = [...currentReadFiles];
   const runRef = currentRefFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Verifying ${runRef.name}…`);
 
@@ -313,6 +341,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     };
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `Verified ${result.plasmidName}: ${result.variants.length} discrepancy(ies), ${result.dropoutRegions.length} dropout(s)`;
@@ -334,6 +363,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
@@ -344,6 +374,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !(currentReadFiles.length && currentRefFile);
     }
   }
@@ -351,6 +382,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -455,6 +487,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {

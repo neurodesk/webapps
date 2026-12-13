@@ -10,6 +10,7 @@ import {
   createRgb24Nifti,
   createNiftiHeaderFromVolume,
   createNiftiFromVolume,
+  filesFromDataTransferItems,
   isNiftiFile,
   parseNiftiHeader,
   readNiftiFrames,
@@ -21,6 +22,28 @@ import {
 function fakeFile(name) {
   return { name };
 }
+
+test('a drop keeps transfer order across entry and plain files and across folder batches', async () => {
+  const item = entry => ({ webkitGetAsEntry: () => entry });
+  const file = (name, delayed = false) => ({
+    isFile: true,
+    file: resolve => delayed ? setImmediate(() => resolve(fakeFile(name))) : resolve(fakeFile(name)),
+  });
+  const batches = [[file('first', true), file('second')], [file('third')], []];
+  const folder = { name: 'series', isDirectory: true, createReader: () => ({ readEntries: resolve => resolve(batches.shift()) }) };
+  const files = await filesFromDataTransferItems([item(file('fixed.nii')), { getAsFile: () => fakeFile('moving.nii') }, item(folder)]);
+  assert.deepEqual(files.map(f => f._webkitRelativePath || f.name), ['fixed.nii', 'moving.nii', 'series/first', 'series/second', 'series/third']);
+});
+
+test('unreadable files and directories reject the entire drop, including nested entries', { timeout: 2000 }, async () => {
+  const denied = new Error('Could not open scan');
+  const fail = (_success, reject) => reject?.(denied);
+  const file = { isFile: true, file: fail };
+  const directory = readEntries => ({ isDirectory: true, name: 'series', createReader: () => ({ readEntries }) });
+  for (const entry of [file, directory(fail), directory(resolve => resolve([file]))]) {
+    await assert.rejects(filesFromDataTransferItems([{ webkitGetAsEntry: () => entry }]), denied);
+  }
+});
 
 test('detects NIfTI files', () => {
   assert.equal(isNiftiFile('image.nii'), true);

@@ -1,5 +1,12 @@
 # fastprep
 
+## 0.3.20261212
+
+### Patch Changes
+
+- @neurodesk/sdc@0.6.20261212
+- @neurodesk/fastprep@0.3.1
+
 ## 0.3.20261124
 
 ### Minor Changes

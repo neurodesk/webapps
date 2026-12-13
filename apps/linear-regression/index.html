@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Linear Regression — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input table</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose CSV or TSV" />
+            <span>Choose CSV or TSV</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">CSV or TSV with a header row, up to 16 MiB.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Variables</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="x">Predictor (x)</label>
+            <select id="x" disabled><option>Load a table</option></select>
+          </div>
+          <div class="nd-field">
+            <label for="y">Response (y)</label>
+            <select id="y" disabled><option>Load a table</option></select>
+          </div>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Fit regression</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop a CSV or TSV file here, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Linear Regression workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your table stays in this browser. Only the optional example is downloaded. Exports may contain identifiers and original data.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

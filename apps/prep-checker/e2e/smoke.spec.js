@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticPrepFiles } from "../test/offline.mjs";
@@ -24,7 +25,7 @@ test("boots cleanly, analyzes pinned synthetic crown prep + opposing arch, and e
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
 
-  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();
+  await checkReportViews(page);
   await expect(page.locator("#report")).toContainText("Mean opposing-wall TOC estimate");
   await expect(page.locator("#report")).toContainText("Buccolingual opposing-wall TOC");
   await expect(page.locator("#report")).toContainText("Undercut surface area");

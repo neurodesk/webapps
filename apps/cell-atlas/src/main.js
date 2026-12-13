@@ -11,7 +11,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawSingleCellPlot } from "@neurodesk/genomics-core/plots-wave3";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -162,6 +162,15 @@ function renderActiveView() {
   $("viewerPrimary").textContent = `${result.nCells.toLocaleString()} cells × ${result.nGenes.toLocaleString()} genes · ${result.clusters.length} clusters`;
   $("viewerSecondary").textContent = `Selected gene: ${result.selectedGene} · ${result.nnz.toLocaleString()} non-zero entries`;
 }
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: () => {
+    if (!currentRun?.result) return currentFiles.map((f) => f.name).join(", ");
+    const { result } = currentRun;
+    return `Selected gene: ${result.selectedGene} · ${result.nnz.toLocaleString()} non-zero entries`;
+  },
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -369,6 +378,7 @@ window.addEventListener("pagehide", (event) => {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    stopHover();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

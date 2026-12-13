@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
+import { bindFileDrop, bindFileInputDrop } from '../src/ui/bindFileDrop.js';
 import { bindPageDrop, primaryInput, routeFiles } from '../src/ui/pageDrop.js';
 
 const file = name => ({ name });
@@ -90,7 +91,7 @@ function dropSession(markup, t) {
   const dispatchDrop = items => {
     const event = new window.Event('drop', { bubbles: true, cancelable: true });
     event.dataTransfer = { types: ['Files'], items };
-    window.document.body.dispatchEvent(event);
+    (window.document.querySelector('[data-test-drop]') ?? window.document.body).dispatchEvent(event);
   };
   const settle = () => new Promise(resolve => setTimeout(resolve));
   const drop = async (...names) => {
@@ -111,8 +112,47 @@ function dropSession(markup, t) {
     binding.destroy();
     window.close();
   });
-  return { window, input, inputs, pick, drop, deferredDrop, undo, binding };
+  return { window, input, inputs, pick, drop, dispatchDrop, deferredDrop, undo, binding };
 }
+
+for (const owned of [false, true]) {
+  test(`unreadable files reach the status bar on a ${owned ? 'field' : 'page'} drop`, async t => {
+    const { window, input, dispatchDrop } = dropSession('<input type="file" data-test-drop data-neurodesk-input="image">', t);
+    const message = window.document.createElement('span');
+    message.className = 'nd-status-text';
+    window.document.querySelector('#status').append(message);
+    if (owned) {
+      const binding = bindFileDrop(input, async files => (await files).length, window.document);
+      t.after(() => binding.destroy());
+    }
+    dispatchDrop([{ webkitGetAsEntry: () => ({ isFile: true, file: (_, fail) => fail(new Error('Access denied')) }) }]);
+    await new Promise(resolve => setTimeout(resolve));
+    assert.match(message.textContent, /Access denied/);
+  });
+}
+
+test('a field drop uses the input change handler and a later pick or example supersedes a folder read', async t => {
+  const { window, input, pick, drop, deferredDrop } = dropSession(
+    '<label class="nd-file" data-test-drop><input type="file" data-neurodesk-input="image" /></label>', t,
+  );
+  const seen = [];
+  input.addEventListener('change', () => seen.push([...input.files].map(file => file.name)));
+  const binding = bindFileInputDrop(input, assert.fail);
+  await drop('a.dcm', 'b.dcm');
+  const stale = deferredDrop('stale.dcm');
+  pick('chosen.nii');
+  await stale();
+  const earlier = deferredDrop('earlier.dcm');
+  input.dispatchEvent(new window.CustomEvent('nd-example-status', { bubbles: true, detail: { state: 'loading' } }));
+  await earlier();
+  const cleared = deferredDrop('cleared.dcm');
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  await cleared();
+  const stopped = deferredDrop('stopped.dcm');
+  binding.destroy();
+  await stopped();
+  assert.deepEqual(seen, [['a.dcm', 'b.dcm'], ['chosen.nii']]);
+});
 
 test('loading an example withdraws a pending Undo', async t => {
   const { window, input, pick, drop, undo } = dropSession('<input type="file" data-neurodesk-input="image">', t);
@@ -120,6 +160,25 @@ test('loading an example withdraws a pending Undo', async t => {
   await drop('b.nii');
   assert.ok(undo());
   input.dispatchEvent(new window.CustomEvent('nd-example-status', { bubbles: true, detail: { state: 'ready' } }));
+  assert.equal(undo(), null);
+});
+
+test('Undo stays available through a slow import, then gives the user a fresh interval', async t => {
+  const { window, input, pick, drop, undo } = dropSession('<input type="file" data-neurodesk-input="image">', t);
+  let expire;
+  window.setTimeout = callback => { expire = callback; };
+  window.document[Symbol.for('neurodesk.progressManager')] = { isRunActive: () => input.disabled };
+  pick('original.nii');
+  await drop('replacement.nii');
+  input.disabled = true;
+  expire();
+  assert.ok(undo(), 'the new viewer is still rendering');
+  const duringImport = expire;
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: input.files } }));
+  input.disabled = false;
+  assert.notEqual(expire, duringImport, 'committing the replacement restarts the timer');
+  assert.ok(undo());
+  expire();
   assert.equal(undo(), null);
 });
 
@@ -167,6 +226,36 @@ test('Undo restores the loaded files reported by a completed example', async t =
   assert.ok(undo(), 'replacing a loaded example offers Undo');
   undo().click();
   assert.deepEqual([...input.files].map(f => f.name), ['example.nii.gz']);
+});
+
+for (const state of ['cancelled', 'error']) {
+  test(`Undo keeps the original scan after an example ends in ${state}`, async t => {
+    const { window, input, pick, drop, undo } = dropSession('<input type="file" data-neurodesk-input="image">', t);
+    pick('original.nii');
+    for (const step of ['loading', 'loading', state]) {
+      input.dispatchEvent(new window.CustomEvent('nd-example-status', { bubbles: true, detail: { state: step } }));
+    }
+    await drop('replacement.nii');
+    undo().click();
+    assert.deepEqual([...input.files].map(f => f.name), ['original.nii']);
+  });
+}
+
+test('an example replaces only the prior files of its own workflow on success', async t => {
+  const { window, inputs, pick, drop, undo } = dropSession(
+    '<input type="file" data-neurodesk-input="image"><section><input type="file" data-neurodesk-input="image"></section>', t,
+  );
+  pick('first.nii');
+  await drop('second.nii');
+  const selector = window.document.createElement('nd-example-selector');
+  selector.uploadScope = inputs[1].parentElement;
+  selector.uploadScope.append(selector);
+  for (const state of ['loading', 'ready']) {
+    selector.dispatchEvent(new window.CustomEvent('nd-example-status', { bubbles: true, detail: { state } }));
+  }
+  await drop('a.nii', 'b.nii');
+  undo().click();
+  assert.deepEqual(inputs.map(input => [...input.files].map(f => f.name)), [['first.nii'], []]);
 });
 
 test('DICOM slices and their sidecars remain one batch at the primary input', async t => {
@@ -247,6 +336,25 @@ test('destroying the drop binding prevents a pending traversal from committing',
   assert.deepEqual([...input.files], []);
 });
 
+test('a drop cannot populate an input disabled by its fieldset during traversal', async t => {
+  const { input, deferredDrop } = dropSession('<fieldset><input type="file" data-neurodesk-input="image"></fieldset>', t);
+  const finish = deferredDrop('stale.nii');
+  input.parentElement.disabled = true;
+  await finish();
+  assert.deepEqual([...input.files], []);
+});
+
+test('a synchronous cancellation during delivery withdraws Undo and stops the remaining files', async t => {
+  const { window, inputs, pick, drop, undo } = dropSession('<input type="file" data-neurodesk-input="image">'.repeat(2), t);
+  pick('original.nii');
+  inputs[1].addEventListener('change', () => {
+    inputs[1].dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  });
+  await drop('rejected.nii', 'stale.nii');
+  assert.deepEqual([...inputs[0].files].map(file => file.name), ['original.nii']);
+  assert.equal(undo(), null);
+});
+
 test('promise-valued nd-file-field events do not become appending-input snapshots', async t => {
   const { window, input, pick, drop, undo } = dropSession('<nd-file-field><input type="file" data-neurodesk-input="image"></nd-file-field>', t);
   const errors = [];
@@ -310,6 +418,10 @@ test('fresh page drop on a two-image-slot page offers Undo to clear the slot', a
   assert.ok(undo(), 'fresh drop on a two-slot page offers Undo');
   undo().click();
   assert.deepEqual([...inputs[0].files], []);
+  await drop('next.png');
+  assert.deepEqual(inputs.map(input => [...input.files].map(file => file.name)), [['next.png'], []]);
+  undo().click();
+  assert.deepEqual(inputs.map(input => [...input.files]), [[], []]);
 });
 
 test('Undo restores a paired auxiliary input cleared when a drop replaces the primary input', async t => {

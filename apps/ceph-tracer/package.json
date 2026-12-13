@@ -1,6 +1,6 @@
 {
   "name": "ceph-tracer",
-  "version": "0.1.20261211",
+  "version": "0.1.20261212",
   "private": true,
   "type": "module",
   "license": "MIT",

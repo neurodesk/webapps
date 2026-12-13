@@ -322,9 +322,16 @@ function buildOutputs() {
   const rate = settings.frameRate;
   const record = provenance({ input: input.file, settings, dims: input.dims, roiSource: run.roiSource, cells, detection: run.detection, timings: run.timings });
   const owner = run;
+  const movieFilename = `${stem}_registered.tif`;
   run.files = {
     // As large as the movie, so it is written only when downloaded (or handed to automation).
-    registered: { description: `Registered movie · ${MOTION_LABELS[settings.motion]}`, get file() { return tiffFile(`${stem}_registered.tif`, toInputType(owner.registered, input.dims.dtype), frames); } },
+    registered: {
+      description: `Registered movie · ${MOTION_LABELS[settings.motion]}`,
+      filename: movieFilename,
+      get file() {
+        return tiffFile(movieFilename, toInputType(owner.registered, input.dims.dtype), frames);
+      },
+    },
     shifts: { description: "Shifts (CSV)", file: textFile(shiftsCsv(run, rate), `${stem}_shifts.csv`, "text/csv"), viewable: false },
     mean: { description: "Mean image", file: run.files?.mean?.file ?? tiffFile(`${stem}_mean.tif`, analysis.mean, 1) },
     max: { description: "Max image", file: run.files?.max?.file ?? tiffFile(`${stem}_max.tif`, analysis.max, 1) },

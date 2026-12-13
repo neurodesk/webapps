@@ -84,8 +84,8 @@ These findings record the audit and subsequent integration fixes.
    in the browser.
 6. **NeSVoR default mode.** The README leads with the remote GPU server; the
    app defaults to experimental browser WebGPU.
-7. **SeedSeg** is the only app without a built-in example (`examples.json` is
-   empty), against the example contract in the interface standard.
+7. **SeedSeg** lacked a built-in example. Resolved on 13 December 2026 with a
+   [PROSTATEx MRI](examples-verification.md) and an end-to-end mask download test.
 8. **Stale description copies.** `apps/easy-mp2rage/package.json`,
    `apps/surfannotate/index.html` (meta) and `apps/calmar/web/index.html` hold
    old copies of the catalog description.

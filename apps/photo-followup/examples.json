@@ -1,0 +1,36 @@
+[
+  {
+    "id": "isic-pair",
+    "label": "Dermoscopy · paired captures",
+    "description": "Two captures of ISIC lesion IL_7114869, CC0. Capture times and physical scale are unknown.",
+    "expectedResult": "Review threshold masks and pixel counts. Physical areas and changes stay blank.",
+    "files": [
+      {
+        "role": "photos",
+        "name": "ISIC_0011414_1024.jpg",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011414_1024.jpg",
+        "sha256": "519c6d516470221e837307532771c59644ef941adba09de8554bd3affcae4401",
+        "bytes": 145916
+      },
+      {
+        "role": "photos",
+        "name": "ISIC_0011415_1024.jpg",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011415_1024.jpg",
+        "sha256": "3b49df2fdd3b755a9a56ebae7f44f6a0d95f008083d279bd337df1b2d3aab77d",
+        "bytes": 196049
+      },
+      {
+        "role": "visits",
+        "name": "captures.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/captures.csv",
+        "sha256": "d55ecbb51d6f2a953d55d1fc529c5c304aca8148cba95ae30488188a82d69e99",
+        "bytes": 141
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "threshold": 100
+      }
+    }
+  }
+]

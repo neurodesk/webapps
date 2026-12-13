@@ -226,6 +226,19 @@ async function fixture(files) {
 
 const graph = await loadConservativeWorkspaceGraph(await fixture(FILES));
 
+test('copying the shared package into static apps does not make them handoff menu readers', async () => {
+  const root = await fixture({
+    'package.json': ROOT_PACKAGE,
+    '.github/workflows/ci.yml': stringify(CI),
+    'apps/qsmbly/vendor/webapp-components/src/handoff/index.js': 'export function handoffTargets() {}',
+    'apps/alpha/web/vendor/webapp-components/src/handoff/index.js': 'export function handoffTargets() {}',
+    'apps/beta/vendor/reader/index.js': 'handoffTargets();',
+    'apps/gamma/src/main.js': 'handoffTargets();',
+  });
+  const workspace = await loadConservativeWorkspaceGraph(root);
+  assert.deepEqual(workspace.appsNaming('handoffTargets'), ['beta', 'gamma']);
+});
+
 const edgesOf = ({ edges }) => Object.fromEntries([...edges].map(([node, uses]) => [node, [...uses].sort()]).sort(([a], [b]) => a.localeCompare(b)));
 
 test('every workspace directory is a node, in name order within each group', () => {

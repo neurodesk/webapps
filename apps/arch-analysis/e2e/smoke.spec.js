@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticArchPairFiles } from "../test/offline.mjs";
@@ -47,7 +48,7 @@ test("pinned synthetic example runs Bolton, Little, and Spee analysis and downlo
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(3);
 
-  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();
+  await checkReportViews(page);
   await expect(page.locator("#report")).toContainText("Bolton Anterior Ratio");
   await expect(page.locator("#report")).toContainText("Little's Irregularity Index");
 

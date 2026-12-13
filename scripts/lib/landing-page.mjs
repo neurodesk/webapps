@@ -33,8 +33,25 @@ function searchText(app, categories, standalone) {
   return [app.title, app.description, ...categoryTitles, ...facts, ...app.keywords].join(' ').toLocaleLowerCase();
 }
 
+const FACETS = [
+  ['inputs', 'Input format', INPUT_FORMATS],
+  ['modalities', 'Modality', MODALITIES],
+  ['anatomy', 'Anatomy', ANATOMY],
+  ['hardware', 'Hardware', HARDWARE],
+];
+
+function renderFacets(apps) {
+  return FACETS.map(([key, label, labels]) => {
+    const present = new Set(apps.flatMap(app => app[key]));
+    const options = [...labels].filter(([id]) => present.has(id))
+      .map(([id, text]) => `<option value="${escape(id)}">${escape(text)}</option>`).join('');
+    return `<select aria-label="${label}" data-facet="${key}"><option value="">${key === 'inputs' ? 'Format' : label}</option>${options}</select>`;
+  }).join('');
+}
+
 function renderCard(app, category, categories, standalone) {
   const facts = cardFacts(app, standalone);
+  const facets = FACETS.map(([key]) => `data-${key}="${escape([app[key]].flat().join(' '))}"`).join(' ');
   const tags = facts
     .map(({ text, hardware }) => (hardware
       ? `<li data-hardware="${escape(hardware)}">${escape(text)}</li>`
@@ -42,7 +59,7 @@ function renderCard(app, category, categories, standalone) {
     .join('');
 
   return `
-          <a class="app-card" href="./${escape(app.path)}/" data-app-card data-app-id="${escape(app.id)}" data-category="${escape(category.id)}" data-search="${escape(searchText(app, categories, standalone))}">
+          <a class="app-card" href="./${escape(app.path)}/" data-app-card data-app-id="${escape(app.id)}" data-category="${escape(category.id)}" ${facets} data-search="${escape(searchText(app, categories, standalone))}">
             <span class="app-card__topline">
               <span class="app-card__category">${escape(category.title)}</span>
             </span>
@@ -222,7 +239,9 @@ ${desktopLink(catalog, standalone)}
         <div class="privacy-card__icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M12 3 5.5 5.8v5.1c0 4.2 2.7 8.1 6.5 9.5 3.8-1.4 6.5-5.3 6.5-9.5V5.8L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
         </div>
-        <div><strong>Your data stays with you</strong><span>Processing happens locally on your device.</span></div>
+        <div>${registry.apps.some(app => app.remote_compute)
+          ? '<strong>Where your data goes</strong><span>Apps that use a compute server explain what is sent in Privacy.</span>'
+          : '<strong>Your data stays with you</strong><span>Processing happens locally on your device.</span>'}</div>
       </aside>
     </section>
 
@@ -230,9 +249,13 @@ ${desktopLink(catalog, standalone)}
       <div class="search-box">
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
         <label class="sr-only" for="app-search">Search webapps</label>
-        <input id="app-search" type="search" autocomplete="off" placeholder="Search by app, task, format, or keyword…">
+        <input id="app-search" type="search" autocomplete="off" placeholder="Search apps or tasks…">
         <kbd aria-hidden="true">/</kbd>
         <button id="clear-search" class="clear-search" type="button" hidden>Clear</button>
+      </div>
+      <div class="catalog-facets" role="group" aria-label="Filter by data and hardware">
+        ${renderFacets(registry.apps)}
+        <button type="button" id="clear-facets" hidden>Clear filters</button>
       </div>
       <div class="catalog-controls__meta">
         <p id="result-summary" aria-live="polite">${totalApps} apps across ${totalCategories} categories</p>
@@ -242,6 +265,12 @@ ${desktopLink(catalog, standalone)}
         </div>
       </div>
     </section>
+
+    <nav id="recent-apps" aria-label="Recently used apps" hidden>
+      <strong>Recently used</strong>
+      <div id="recent-links"></div>
+      <button type="button" id="clear-recent">Clear history</button>
+    </nav>
 
     <div id="app-catalog" class="catalog" aria-label="Available webapps">${categorySections}
     </div>

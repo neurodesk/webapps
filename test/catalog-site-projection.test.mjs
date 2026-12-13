@@ -62,6 +62,7 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   assert.deepEqual(payload.catalog.map(({ id }) => id), ['dicomview']);
   assert.match(html, /data-app-url="https:\/\/webapps\.neurodesk\.org\/dicomview\/"/);
   assert.match(html, /<html data-neurodesk-catalog="neuro"/);
+  assert.equal(html.match(/data-catalog-inputs="([^"]*)"/)[1], registry.apps.find(app => app.id === 'dicomview').inputs.join(' '));
   const manifestName = html.match(/name="neurodesk-runtime-manifest" content="\.\/([^"]+)"/)[1];
   const manifest = JSON.parse(await readFile(join(neuroDir, 'dicomview', manifestName), 'utf8'));
   assert.deepEqual(manifest.assets.map(({ url }) => url), ['../_runtime/ort-web/1.21.0/ort.wasm']);
@@ -154,6 +155,7 @@ test('the Worker-hosted sites deploy as assets-only Workers on their own domains
     { host: 'dermatologyapps.sciget.org', site: 'dermatology' },
     { host: 'dentalapps.sciget.org', site: 'dental' },
     { host: 'genomicsapps.sciget.org', site: 'genomics' },
+    { host: 'datascienceapps.sciget.org', site: 'datascience' },
     { host: 'webapps.sciget.org', site: 'hub' },
   ]);
   assert.deepEqual(workerConfig('mskapps.sciget.org', 'msk'), {

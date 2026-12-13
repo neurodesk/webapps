@@ -1,3 +1,4 @@
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 // BrkRaw in the browser: Bruker ParaVision ZIP or folder in, NIfTI-1 (.nii.gz) +
 // privacy-scrubbed JSON sidecar out, matching BrkRaw v0.5.7.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
@@ -94,6 +95,26 @@ let requestSeq = 0;
 let studySummary = null;
 let outputs = {};
 let job = null;
+let handoff;
+$("openBrainchomp").onclick = async () => {
+  if (job || handoff || !outputs.nifti) return;
+  const controller = new AbortController();
+  handoff = controller;
+  $("openBrainchomp").disabled = true;
+  try {
+    await sendHandoff({
+      source: { app: "brkraw", title: "BrkRaw" },
+      target: "brainchomp",
+      files: [outputs.nifti.file],
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) status(error.message, true);
+  } finally {
+    handoff = null;
+    $("openBrainchomp").disabled = false;
+  }
+};
 
 const results = createResultList({
   element: $("resultList"),
@@ -204,6 +225,8 @@ function populateScanSelect(summary) {
 }
 
 function clearResults() {
+  handoff?.abort();
+  $("openBrainchomp").hidden = true;
   outputs = {};
   results.render(outputs);
   $("outputSection").open = false;
@@ -519,6 +542,7 @@ async function convert(onProgress = () => {}) {
       sidecar: { description: "Scrubbed metadata (JSON)", file: sidecarFile, viewable: false },
     };
     results.render(outputs);
+    $("openBrainchomp").hidden = data.shape.slice(3).some(n => n > 1);
     $("outputSection").open = true;
     $("resultList").children[0]?.querySelector(".nd-view-btn")?.classList.add("active");
 

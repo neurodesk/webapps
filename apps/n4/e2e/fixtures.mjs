@@ -3,6 +3,9 @@
 import { gzipSync } from "node:zlib";
 import { createNiftiFromData, createNiftiHeaderFromVolume } from "@neurodesk/webapp-components/file-io";
 
+// Both images need the same non-degenerate voxel-to-world transform for linked views.
+const affine = [[4, 0, 0, 0], [0, 4, 0, 0], [0, 0, 4, 0], [0, 0, 0, 1]];
+
 export function biasedSeries({ nx = 40, ny = 32, nz = 24, frames = 3, bvals = [0, 1000, 0] } = {}) {
   const voxels = nx * ny * nz;
   const data = new Float32Array(voxels * frames);
@@ -19,7 +22,7 @@ export function biasedSeries({ nx = 40, ny = 32, nz = 24, frames = 3, bvals = [0
       data[f * voxels + i] = level * (0.6 + (0.8 * x) / (nx - 1));
     }
   }
-  const header = createNiftiHeaderFromVolume({ hdr: { dims: [4, nx, ny, nz, frames, 1, 1, 1], pixDims: [1, 4, 4, 4, 1, 1, 1, 1] } });
+  const header = createNiftiHeaderFromVolume({ hdr: { dims: [4, nx, ny, nz, frames, 1, 1, 1], pixDims: [1, 4, 4, 4, 1, 1, 1, 1], affine } });
   const nifti = createNiftiFromData(data, header, { dims: [nx, ny, nz, frames] });
   return {
     files: [
@@ -37,7 +40,7 @@ export function biasedSeries({ nx = 40, ny = 32, nz = 24, frames = 3, bvals = [0
 export function tissueMask({ nx = 40, ny = 32, nz = 24 } = {}) {
   const mask = new Uint8Array(nx * ny * nz);
   for (const i of biasedSeries({ nx, ny, nz, frames: 1, bvals: [0] }).tissue) mask[i] = 1;
-  const header = createNiftiHeaderFromVolume({ hdr: { dims: [3, nx, ny, nz, 1, 1, 1, 1], pixDims: [1, 4, 4, 4, 1, 1, 1, 1] } });
+  const header = createNiftiHeaderFromVolume({ hdr: { dims: [3, nx, ny, nz, 1, 1, 1, 1], pixDims: [1, 4, 4, 4, 1, 1, 1, 1], affine } });
   const nifti = createNiftiFromData(mask, header, { dims: [nx, ny, nz] });
   return { name: "sub-01_desc-brain_mask.nii.gz", mimeType: "application/gzip", buffer: gzipSync(Buffer.from(nifti)) };
 }

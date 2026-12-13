@@ -145,6 +145,9 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     zarro: 'visualization',
     elastix: 'registration',
     neuromorph: 'morphometry',
+    'cell-tracker': 'morphometry',
+    colocalisation: 'morphometry',
+    'cohort-explorer': 'quality-control',
     stitching: 'registration',
     'cryo-em': 'reconstruction',
     'structure-tensor': 'fibre-orientation',
@@ -207,4 +210,54 @@ test('the offline desktop landing page carries no fallback to other hosts', asyn
   const html = renderLandingPage({ ...registry, apps: registry.apps.slice(0, 3) }, await loadStandalone(registry));
   assert.doesNotMatch(html, /elsewhere/);
   assert.doesNotMatch(html, /https:\/\/[a-z]+apps\.sciget\.org\/[a-z0-9-]+\//);
+});
+
+test('format links, facets, search and recent apps are scoped to the current catalogue', async () => {
+  const registry = await loadAppsRegistry();
+  const html = renderLandingPage(registry, await loadStandalone(registry));
+  const { window } = new JSDOM(html, { url: 'https://apps.test/#input=nifti', runScripts: 'outside-only' });
+  const { document } = window;
+  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
+  document.querySelector('[data-analytics-apps]')?.remove();
+  window.localStorage.setItem('neurodesk.recentApps', JSON.stringify(['n4', 'n4', 'unknown-app', 'cellpose']));
+  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  window.dispatchEvent(new window.Event('pageshow'));
+  assert.match(document.querySelector('.privacy-card').textContent, /compute server/);
+  const facet = key => document.querySelector(`[data-facet="${key}"]`);
+  const visible = () => [...document.querySelectorAll('[data-app-card]:not([hidden])')];
+  assert.equal(facet('inputs').value, 'nifti');
+  assert.ok(visible().some(card => card.dataset.appId === 'n4'));
+  assert.ok(visible().every(card => card.dataset.inputs.split(' ').includes('nifti')));
+  facet('inputs').value = 'dicom';
+  facet('inputs').dispatchEvent(new window.Event('change'));
+  assert.equal(window.location.hash, '#input=dicom');
+  const oldURL = window.location.href;
+  window.history.replaceState(null, '', '/');
+  window.dispatchEvent(new window.HashChangeEvent('hashchange', { oldURL }));
+  assert.equal(facet('inputs').value, '');
+  facet('inputs').value = 'dicom';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'dicom');
+  window.history.replaceState(null, '', '/#input=nifti');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'nifti');
+  const n4 = registry.apps.find(app => app.id === 'n4');
+  for (const key of ['modalities', 'anatomy', 'hardware']) {
+    facet(key).value = [n4[key]].flat()[0];
+    facet(key).dispatchEvent(new window.Event('change'));
+  }
+  const search = document.querySelector('#app-search');
+  search.value = 'N4';
+  search.dispatchEvent(new window.Event('input'));
+  assert.ok(visible().some(card => card.dataset.appId === 'n4'));
+  assert.ok(visible().every(card => card.dataset.hardware === n4.hardware));
+  assert.equal(document.querySelector('#recent-apps').hidden, true);
+  document.querySelector('#reset-filters').click();
+  assert.equal(new Set(visible().map(card => card.dataset.appId)).size, registry.apps.length);
+  assert.equal(window.location.hash, '');
+  assert.equal(document.querySelector('#recent-apps').hidden, false);
+  assert.deepEqual([...document.querySelectorAll('#recent-links a')].map(a => a.pathname), ['/n4/', '/cellpose/']);
+  document.querySelector('#clear-recent').click();
+  assert.equal(window.localStorage.getItem('neurodesk.recentApps'), null);
+  window.close();
 });

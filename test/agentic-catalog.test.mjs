@@ -8,7 +8,7 @@ test('every registered webapp has an e2e catalog entry and its declared examples
   const catalog = await agenticCatalog('');
   assert.deepEqual(catalog.map(app => app.id), registry.apps.map(app => app.id));
   for (const app of catalog) {
-    assert.ok(app.examples.length > 0 || app.id === 'seedseg', `${app.id}: missing example workflow`);
+    assert.ok(app.examples.length > 0, `${app.id}: missing example workflow`);
   }
 });
 
