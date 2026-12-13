@@ -24,7 +24,15 @@ export const BUDGETS = Object.freeze({
   largeRuns: 10,
 });
 
-// A `ci` run with this many jobs tested most of the catalogue.
+// A planner step records the scope independently of matrix size. Keep counting
+// large historical runs, partial API responses and runs cancelled mid-plan.
+export function catalogueSelected(jobs) {
+  const plans = jobs.filter((job) => job.name === 'app-plan');
+  const marker = (job) => job.steps?.find((step) => step.name === 'Whole catalogue selected')?.conclusion;
+  if (plans.some((job) => marker(job) === 'success')) return true;
+  if (plans.length && plans.every((job) => job.conclusion === 'success' && marker(job) === 'skipped')) return false;
+  return undefined;
+}
 export const LARGE_RUN_JOBS = 100;
 // A run shorter than this did no work beyond its plan or gate job.
 export const WORKED_SECONDS = 180;
@@ -63,8 +71,10 @@ function samePullRequest(a, b) {
   return a.head_repository === b.head_repository && a.head_branch === b.head_branch;
 }
 
-// `jobCounts` maps a run id to its number of jobs.
+// Values are { count, whole } from the jobs API or historical counts.
 export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
+  const count = (id) => jobCounts.get(id)?.count ?? jobCounts.get(id) ?? 0;
+  const large = (id) => jobCounts.get(id)?.whole ?? count(id) >= LARGE_RUN_JOBS;
   const byWorkflow = new Map();
   for (const run of runs) {
     const key = `${run.name}\u0000${run.event}`;
@@ -84,7 +94,7 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
   const passingCiBySha = new Map();
   for (const run of runs) {
     if (run.name !== 'ci' || run.event !== 'pull_request' || run.conclusion !== 'success' || !run.head_sha) continue;
-    if ((jobCounts.get(run.id) ?? 0) >= LARGE_RUN_JOBS) continue;
+    if (large(run.id)) continue;
     const completedAt = Date.parse(run.updated_at);
     if (!Number.isFinite(completedAt)) continue;
     const list = passingCiBySha.get(run.head_sha) ?? [];
@@ -94,7 +104,7 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
 
   const largeByPullRequest = new Map();
   for (const run of largeRunCandidates(runs, now)) {
-    if ((jobCounts.get(run.id) ?? 0) < LARGE_RUN_JOBS) continue;
+    if (!large(run.id)) continue;
     const key = pullRequestOf(run);
     const list = largeByPullRequest.get(key) ?? [];
     const startedAt = Date.parse(run.created_at ?? run.run_started_at);
@@ -104,7 +114,7 @@ export function summarizeUsage(runs, jobCounts = new Map(), now = undefined) {
       id: run.id,
       sha: run.head_sha.slice(0, 9),
       conclusion: run.conclusion ?? run.status,
-      jobs: jobCounts.get(run.id),
+      jobs: count(run.id),
       wallMinutes: Math.round(wallSeconds(run, now) / 60),
       withoutPriorPassingRun,
     });
@@ -151,15 +161,14 @@ export const FULL_PLAN_JOB = 'full-plan';
 // while planning never counts and one cancelled later still does.
 export function fullPlanRun(jobs = []) {
   const ran = jobs.filter((job) => job.conclusion !== 'skipped');
-  return ran.some((job) => job.name === FULL_PLAN_JOB && job.conclusion === 'success') || ran.length >= LARGE_RUN_JOBS;
+  return ran.some((job) => job.name === FULL_PLAN_JOB && job.conclusion === 'success')
+    || (catalogueSelected(ran) ?? ran.length >= LARGE_RUN_JOBS);
 }
 
 // Whether a ready pull request's next run withholds its complete plan. It
 // counts the pull request's full-plan runs that did work in the 24 hours
-// before, cancelled ones too, and withholds once they fill the budget. Every
-// whole-catalogue run that ran 100 jobs is a full-plan run; the daily report
-// counts listed jobs, skipped ones included, so it can still flag a run just
-// over the line that this did not count. `runs` are the head branch's `ci` pull request
+// before, cancelled ones too, and withholds once they fill the budget. For historical or
+// ambiguous runs only, the budget falls back to 100 non-skipped jobs. `runs` are the head branch's `ci` pull request
 // runs and `jobs` maps their ids to their jobs ({ name, conclusion }). `runId` (the
 // deciding run) and runs of `excludeHead` (the commit being tested) are not
 // counted.

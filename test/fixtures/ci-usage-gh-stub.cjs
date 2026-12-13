@@ -46,9 +46,9 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   if (modes.has('empty-pr')) print({ hasNextPage: false, next: null, items: [{}] });
   else if (!args.some((arg) => arg.startsWith('after='))) print({ hasNextPage: true, next: modes.has('null-cursor') ? null : 'c1', items: [{ number: 864, createdAt: '2026-11-17T09:00:00Z', mergedAt: '2026-11-18T10:50:00Z', mergeCommit: { oid: MERGE_COMMIT }, headRefName: 'feature', headRepository: { nameWithOwner: 'neurodesk/webapps' } }] });
   else print({ hasNextPage: false, next: null, items: [{ number: 865, createdAt: '2026-11-18T09:30:00Z', mergedAt: '2026-11-18T10:30:00Z', mergeCommit: { oid: 'n'.repeat(40) }, headRefName: 'other', headRepository: { nameWithOwner: 'neurodesk/webapps' } }] });
-} else if (/\/runs\/\d+\/jobs\?per_page=1&/.test(path)) {
-  // A budget's job count: every ci pull request run ran 120 jobs.
-  print(120);
+} else if (/\/runs\/\d+\/jobs\?per_page=30&filter=latest/.test(path)) {
+  // A budget's job count: every ci pull request run selected the whole catalogue.
+  print({ count: 45, plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
 } else if (/\/runs\/\d+\/jobs\?/.test(path)) {
   const id = Number(/\/runs\/(\d+)\//.exec(path)[1]);
   if (modes.has('fail-jobs')) fail('gh: You have exceeded a secondary rate limit (HTTP 403)');

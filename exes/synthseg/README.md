@@ -170,29 +170,28 @@ Apache-2.0. See LICENSE, NOTICE and THIRD_PARTY_NOTICES.md.
 
 ## Hosted CI validation scope
 
-The standard GitHub `macos-latest` runner has [3 M1 CPU cores and 7 GB RAM](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
-The benchmark inputs pad to 192×224×160. The current FP32 GPU graph allocates
-5,543,301,120 bytes of activation buffers, and each CPU posterior copy needs
-another 908,328,960 bytes. The default flip pass retains the first posterior
-copy while running the second pass. Those allocations and the operating system
-exceed the hosted runner's practical memory budget.
+The standard GitHub Apple-silicon macOS runner has 7 GB RAM. The benchmark
+inputs pad to 192×224×160. The Metal executor ([src/metal.rs](src/metal.rs))
+fuses all four single-consumer `Concat` skip connections into the following
+blocked FP32 `Conv3D`, allocates each activation buffer at its exact size on
+demand, releases it as soon as its last consumer finishes (0 bytes resident
+between passes), and submits each layer in its own autoreleased command buffer.
+That reduces peak live Metal activation memory at 192×224×160 from 4,180,377,600
+bytes (3.89 GiB resident slots; originally 5,543,301,120 bytes / 5.16 GiB before
+slot reuse) to 2,642,411,520 bytes (2.46 GiB; largest single buffer
+1,321,205,760 bytes / 1.23 GiB) while keeping FP32 arithmetic and FMA order
+unchanged.
 
-Hosted verification and signing jobs therefore set `SYNTHSEG_REAL_DEVICES=cpu`
-for the two full-volume benchmarks in both modes. `make test` still runs its
-small fixture on CPU and every available Metal device. The validation report
-lists available and selected devices, saves each completed case, and records
-inference failures before failing the job. CPU-only reports do not establish
-full-volume Metal parity.
+Hosted verification and signing jobs (`.github/workflows/synthseg-native.yml`)
+set `SYNTHSEG_REAL_DEVICES=cpu,metal` for both full-volume benchmarks in both
+modes, and `make test` runs the small fixture on CPU and every available Metal
+device. The validation report lists available and selected devices, saves each
+completed case, and records inference failures before failing the job.
 
-The first hosted full-volume run passed its four CPU cases, then failed with
-`Metal inference failed: Error`. Its 632-second duration includes the CPU
-cases. The captured status does not distinguish memory pressure from a command
-buffer timeout. No kernel arithmetic or command scheduling was changed in
-response to that failure.
-
-Local `make test-real` continues to test all available devices. Run
-`SYNTHSEG_REAL_DEVICES=cpu,metal make test-real` on an Apple silicon machine
-with sufficient memory to require both backends. Unknown, duplicate, empty,
-or unavailable device selections fail. Full-volume Metal remains unverified
-by the hosted release job; the previously committed M4 Pro results are separate
-hardware validation evidence.
+Local `make test-real` tests all available devices by default. Pass
+`SYNTHSEG_REAL_DEVICES=cpu,metal` to require both backends explicitly; unknown,
+duplicate, empty, or unavailable device selections fail. The committed
+[validation/report.json](validation/report.json) retains the M4 Pro reference
+timings, while each hosted CI run uploads its fresh `synthseg-native-validation`
+report artifact (e.g. `macos-26-arm64` run `49044945517`: 0–1 mismatched voxel
+of 5.6 M on every CPU and Metal case, 8.2–17.0 s on Metal).

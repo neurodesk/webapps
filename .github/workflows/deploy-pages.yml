@@ -1,8 +1,16 @@
 name: deploy-github-pages
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    secrets:
+      GA4_PROPERTY_ID:
+        required: false
+      GA4_SERVICE_ACCOUNT_KEY:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -24,16 +32,27 @@ env:
 
 jobs:
   build:
+    # A main push must use this run's verified CI artifact. Standalone
+    # refreshes have no caller and build from their own main checkout.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      current: ${{ steps.main.outputs.current }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - name: Verify the checkout matches the main event
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - name: Restore Turborepo build cache
+        if: github.event_name != 'push'
         id: turbo-cache
         uses: actions/cache/restore@v6
         with:
@@ -41,20 +60,27 @@ jobs:
           key: turbo-ci-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-ci-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
+        if: github.event_name != 'push'
         with:
           targets: wasm32-unknown-unknown
       - name: Install pinned nightly toolchain
+        if: github.event_name != 'push'
         run: rustup toolchain install nightly-2025-11-15 --component rust-src --target wasm32-unknown-unknown
       - name: Install wasm-pack 0.13.1
+        if: github.event_name != 'push'
         uses: ./.github/actions/setup-wasm-pack
       - name: Set up wasm-opt
+        if: github.event_name != 'push'
         uses: ./.github/actions/setup-wasm-opt
       - name: Set up wasm-bindgen-cli
+        if: github.event_name != 'push'
         uses: ./.github/actions/setup-wasm-bindgen
       - name: Compute WASM outputs cache key
+        if: github.event_name != 'push'
         id: wasm-key
         run: node scripts/wasm-cache-key.mjs
       - name: Restore built WASM outputs
+        if: github.event_name != 'push'
         id: wasm-cache
         uses: actions/cache/restore@v6
         with:
@@ -62,33 +88,33 @@ jobs:
           key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
           restore-keys: wasm-outputs-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/composite-site
+        if: github.event_name == 'push'
       - name: Generate aggregate webapp analytics
         run: node scripts/write-analytics.mjs --allow-missing-credentials
         env:
           GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
           GA4_SERVICE_ACCOUNT_KEY: ${{ secrets.GA4_SERVICE_ACCOUNT_KEY }}
+      - name: Project catalogue sites from the checked CI build with fresh analytics
+        if: github.event_name == 'push'
+        run: node scripts/build-site.mjs --project-only
       - run: pnpm build
+        if: github.event_name != 'push'
+      - name: Validate a standalone refresh
+        if: github.event_name != 'push'
+        run: |
+          pnpm check:integration
+          node --test test/runtime-assets.test.mjs
       - name: Check built WASM outputs completeness
+        if: github.event_name != 'push'
         id: wasm-complete
         run: node scripts/wasm-cache-key.mjs --check-complete
       - name: Save built WASM outputs
-        if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
+        if: github.event_name != 'push' && github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.wasm-key.outputs.paths }}
           key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
-      - name: Prune stale Turborepo cache entries
-        env:
-          PRUNE_ONLY_IF_SAVING: '1'
-          PRUNE_BEST_EFFORT: '1'
-          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
-        run: node scripts/prune-turbo-cache.mjs
-      - name: Save Turborepo build cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .turbo
-          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       - run: pnpm audit:artifacts
       - name: Install runtime startup test browser
         uses: ./.github/actions/setup-playwright
@@ -108,9 +134,7 @@ jobs:
       - name: Verify threaded model loading before deployment
         env:
           SHARED_BINARY_PARITY_VERIFIED_FINGERPRINT: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit == 'true') && steps.parity-fp.outputs.fingerprint || '' }}
-        run: |
-          node --test test/runtime-assets.test.mjs
-          pnpm test:runtime-startup
+        run: pnpm test:runtime-startup
       - name: Record verified MindGrab CPU parity fingerprint
         if: github.ref == 'refs/heads/main' && steps.parity-cache.outputs.cache-hit != 'true'
         run: |
@@ -124,12 +148,32 @@ jobs:
           key: mindgrab-parity-${{ runner.os }}-${{ steps.parity-fp.outputs.fingerprint }}
       - name: Verify each catalogue site holds its apps and everything they load
         run: node --test test/catalog-sites.test.mjs
+      - name: Check the catalogue and a canary from each shell before publishing
+        env:
+          SMOKE_SKIP_SCIENTIFIC: '1'
+        run: |
+          SMOKE_APPS=$(node --input-type=module -e "import { CANARY_APPS } from './scripts/lib/smoke-apps.mjs'; console.log(Object.values(CANARY_APPS).join(','))")
+          export SMOKE_APPS
+          pnpm test:smoke
+      - name: Skip superseded deployments and old reruns
+        id: main
+        shell: bash
+        run: |
+          current=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::A newer main commit superseded this deployment."
+          fi
       - uses: actions/configure-pages@v6
+        if: steps.main.outputs.current == 'true'
       # webapps.neurodesk.org serves the neuro catalogue; the Worker sites deploy below.
       - uses: actions/upload-pages-artifact@v5
+        if: steps.main.outputs.current == 'true'
         with:
           path: dist-sites/neuro
       - uses: actions/upload-artifact@v7
+        if: steps.main.outputs.current == 'true'
         with:
           name: worker-sites
           path: |
@@ -152,28 +196,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Every build saves 1.2 GB under its own commit and restores only the newest.
-  # The repository's caches share 10 GB, and GitHub evicts the least recently used
-  # above it, so the superseded copies would push out Rust and reference-data caches.
-  turbo-cache-retention:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # A cache left in place costs space, never a wrong result.
-    continue-on-error: true
-    permissions:
-      actions: write
-    steps:
-      - name: Delete every turbo-ci- cache but the newest
-        run: |
-          gh cache list --ref "$CACHE_REF" --key turbo-ci- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' |
-            xargs --no-run-if-empty --max-args 1 gh cache delete
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          CACHE_REF: refs/heads/main
-
   deploy:
     environment:
       name: github-pages
@@ -183,6 +205,7 @@ jobs:
     # The neuro site's 404 page redirects moved apps to the Worker hosts, so
     # Pages deploys only once those hosts are live.
     needs: [build, deploy-workers]
+    if: needs.build.outputs.current == 'true'
     steps:
       - name: Deploy composite site
         id: deployment
@@ -220,6 +243,7 @@ jobs:
   # mskapps.sciget.org, microscopyapps.sciget.org, preclinicalapps.sciget.org, dermatologyapps.sciget.org, dentalapps.sciget.org, genomicsapps.sciget.org, datascienceapps.sciget.org and the webapps.sciget.org hub are assets-only Cloudflare
   # Workers on custom domains (dist-sites/<site>.wrangler.json, written by the build).
   deploy-workers:
+    if: needs.build.outputs.current == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: build

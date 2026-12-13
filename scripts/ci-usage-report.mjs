@@ -12,8 +12,8 @@
 // how many jobs it has. Needs an authenticated `gh`.
 //
 // The budgets come first and alone decide the exit code. They read one
-// listing per two hours of the window and per 100 runs, and one job count per
-// long `ci` pull request run. The measures then read the deploy runs, the
+// listing per two hours of the window and per 100 runs, plus the planner
+// scope of long `ci` pull request runs. The measures then read the deploy runs, the
 // merged pull requests, their runs outside the window and the jobs of every
 // run that was not skipped, through one runner (limitedReads) that sends at
 // most --max-requests requests and kills every request at --time-limit
@@ -26,7 +26,7 @@ import { appendFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { checkRecords, DEPLOY_WORKFLOW, measuresMarkdown, summarizeMeasures } from './lib/ci-measures.mjs';
 import { budgetFindings, largeRunCandidates, ofPullRequest, summarizeUsage, usageMarkdown } from './lib/ci-usage.mjs';
-import { jobCount, limitedReads, listAllRuns, mapLimited } from './lib/github-actions.mjs';
+import { jobScope, limitedReads, listAllRuns, mapLimited } from './lib/github-actions.mjs';
 
 // Well below the 1,000 requests an hour a workflow token may make, which the
 // budgets and other workflows share.
@@ -57,10 +57,10 @@ const flushed = (chunk) => new Promise((resolve, reject) => process.stdout.write
 const runs = await listAllRuns({ since, until });
 // A run still going has used its runners up to now, not up to the window's end.
 const candidates = largeRunCandidates(runs, nowIso);
-const counts = await mapLimited(candidates, 6, (run) => jobCount(run.id));
+const counts = await mapLimited(candidates, 6, (run) => jobScope(run.id));
 const usage = summarizeUsage(runs, new Map(candidates.map((run, index) => [run.id, counts[index]])), nowIso);
 const findings = budgetFindings(usage);
-const budgetRequests = Math.ceil(hours / 2) + Math.floor(runs.length / 100) + candidates.length;
+const budgetRequests = Math.ceil(hours / 2) + Math.floor(runs.length / 100) + counts.reduce((sum, scope) => sum + scope.pages, 0);
 const text = usageMarkdown(usage, findings, { since: since.toISOString(), until: until.toISOString() });
 
 // As before the measures: the budget lines are delivered before they start,
@@ -120,17 +120,26 @@ async function measures() {
       const listed = checkRecords('run', await reads.listBranchRuns({ branch: pullRequest.branch, since: pullRequest.createdAt, until: since }));
       earlierRuns.push(...listed.filter((run) => ofPullRequest(run, pullRequest)));
     }
-    // The merge commit of a pull request merged just before the window ends
-    // starts push runs after it, which the next report leaves out with the pull request.
+  });
+
+  // Read later pushes independently. Publication may supersede a push from
+  // this window even when the merged pull request search is unavailable.
+  await collect('lateRuns', async () => {
     const mergeCommits = new Set(pullRequests.map((each) => each.mergeCommit));
-    if (mergeCommits.size && until < now) {
+    if (until < now && (mergeCommits.size || runs.some((run) => run.event === 'push' && run.head_branch === 'main'))) {
       const listed = checkRecords('run', await reads.listBranchRuns({ branch: 'main', since: until, until: now }));
-      lateRuns.push(...listed.filter((run) => run.event === 'push' && mergeCommits.has(run.head_sha)));
+      // A newer main push can be the first to publish an earlier merge.
+      lateRuns.push(...listed.filter((run) => run.event === 'push' && (run.name === 'ci' || mergeCommits.has(run.head_sha))));
     }
   });
 
   if (!unavailable.runs) await collect('jobs', () => readJobs(runs));
-  if (!unavailable.pullRequests) await collect('pullRequests', () => readJobs([...earlierRuns, ...lateRuns]));
+  if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
+  if (!unavailable.pullRequests) await collect('pullRequests', () => readJobs(earlierRuns));
+  // A standalone refresh can succeed after skipping a superseded deployment.
+  // Read its deployment status even when it started after the reporting day.
+  if (!unavailable.deploys) await collect('deploys', () => readJobs(deploys.filter((run) =>
+    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success' && Date.parse(run.created_at) >= until.getTime())));
 
   const measured = `\n${measuresMarkdown(summarizeMeasures({ runs, earlierRuns, lateRuns, jobs, pullRequests, deploys, now: nowIso, unavailable }))}\nAbout ${budgetRequests} API requests for the budgets and ${reads.requests()} for the measures (cap ${cap}).\n`;
   const delivered = shown(measured);

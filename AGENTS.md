@@ -88,7 +88,7 @@ An e2e test that skips without data (`test.skip(!process.env.X, …)`) must run 
 
 ## Offline package tests
 
-`pnpm test:packages` runs in the `package-tests` job of `ci`, so a package's `test` script must not reach the network. A test that needs downloaded data or a downloaded runtime goes in its own script (`test:reference` in brain-extraction, `test:runtime` in seedseg) that its app's `test` script runs, so the per-app job still runs it whenever the app is selected; the pure part stays in `test`. Never turn a failed download into a skip. Check a package offline with `unshare -rn sh -c 'ip link set lo up && pnpm --filter <package> test'`.
+`pnpm test:packages` runs across the general and numerical shards of `package-tests` in `ci`, so a package's `test` script must not reach the network. A test that needs downloaded data or a downloaded runtime goes in its own script (`test:reference` in brain-extraction, `test:runtime` in seedseg) that its app's `test` script runs, so the per-app job still runs it whenever the app is selected; the pure part stays in `test`. Never turn a failed download into a skip. Check a package offline with `unshare -rn sh -c 'ip link set lo up && pnpm --filter <package> test'`.
 
 ## CI scope
 
@@ -96,7 +96,7 @@ Keep iterative PRs in draft. Create contributor and agent PRs with `gh pr create
 
 - **Budgets and workflow registration:** Ready PRs are capped at 2 full-plan runs per 24 h (10 whole-catalogue runs/day across the repo, enforced by `ci-usage.yml` and `app-plan.mjs`; add `full-ci` label and re-run only when explicitly needed). Every non-reusable workflow job must declare `timeout-minutes` (`test/ci-policy.test.mjs`), every new or renamed workflow/job must be registered in `WORKFLOWS` in `scripts/lib/ci-measures.mjs` (`test/ci-measures.test.mjs`), and no workflow may listen to `workflow_run` (`test/workflow-reports.test.mjs`).
 - **Shared-path gates:** Workflows building on shared trees list them in their `pr-gate.yml` `shared_paths`, never in PR `paths`, and regenerate `native.yml` with `node scripts/native-workflow.mjs` (`test/workflow-gate.test.mjs`).
-- **Browser test tiers:** PRs and pushes to `main` skip `@slow` tests, skip `@heavy` CPU tests for apps reached only via shared code, and run each `@heavy` test in a `hardware_gpu` app on its single owning lane (`@gpu-owned` on `browser-e2e-gpu`, `@cpu-owned` on `browser-e2e`, failing open when the peer lane does not run); nightly, manual and release runs include all of them (`test/e2e-tier.test.mjs`).
+- **Browser test tiers:** PRs and pushes to `main` skip `@slow` tests, skip `@heavy` CPU tests for apps reached only via shared code, and run each `@heavy` test in a `hardware_gpu` app on its single owning lane (`@gpu-owned` on `browser-e2e-gpu`, `@cpu-owned` on `browser-e2e`, failing open when the peer lane does not run); nightlies run every test on its owning platform. Sunday, manual and release runs also compare platforms (`test/e2e-tier.test.mjs`).
 - **Full planner, gate, site-check and sharding specification:** Read [CI development tiers](docs/quality/ci-development-tiers.md) and [CI selection rules](docs/quality/ci-selection-rules.md) before changing `.github/workflows/`, `scripts/lib/app-plan.mjs`, `scripts/lib/workflow-gate.mjs`, or `registry/` keys.
 
 ## Upstream apps (qsmbly, seedseg, dicompare)

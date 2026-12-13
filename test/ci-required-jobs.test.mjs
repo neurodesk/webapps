@@ -45,9 +45,15 @@ const GUARDS = { 'app-plan': ['check:integration', 'pnpm check:integration'], 'w
 const GUARD_FILE = 'test/ci-required-jobs.test.mjs';
 // The run steps of required jobs that may be skipped, by job and step name, with their condition.
 const STEP_CONDITIONS = {
-  'workspace-contracts': { 'Check correctness on full CI runs': "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" },
+  'package-tests': { 'Test the shared packages every app is built from': "steps.draft.outputs.reuse != 'true'", 'Check native tract conversion': "matrix.shard == 'general'" },
+  'app-plan': { 'Whole catalogue selected': "steps.plan.outputs.all_apps == 'true'" },
+  'workspace-contracts': {
+    'Recheck required jobs on promotion': "steps.draft.outputs.reuse == 'true'",
+    'Run every repository contract test': "steps.draft.outputs.reuse != 'true'",
+    'Lint every workspace package': "steps.draft.outputs.reuse != 'true'",
+    'Check correctness on full CI runs': "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" },
   'app-tests': { 'Install pinned nightly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference', 'Test qsmbly against its built WASM': "matrix.app == 'qsmbly'" },
-  'browser-e2e': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
+  'browser-e2e': { 'Run paired unit tests': "${{ !cancelled() && matrix.run_unit && steps.install.outcome == 'success' }}", 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'browser-e2e-gpu': { 'Install Greedy WebAssembly toolchain': 'matrix.rust_wasm', 'Install Python reference dependencies': 'matrix.python_reference' },
   'composite-site': {
     'Check that agent interactions can run': "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.agentic_mode == 'interactions')",
@@ -80,7 +86,12 @@ function guardProblems(ci, scripts, contractFiles) {
   for (const [id, [script, command]] of Object.entries(GUARDS)) {
     const step = ci?.jobs?.[id]?.steps?.find((each) => each.run === command);
     if (!step) problems.push(`${id} does not run ${command}, which runs this guard`);
-    else if (step.if !== undefined || (step['continue-on-error'] !== undefined && step['continue-on-error'] !== false)) problems.push(`${id} can skip or ignore ${command}`);
+    else if (id === 'workspace-contracts') {
+      const guard = ci.jobs[id].steps.find((each) => each.run === 'node --test test/ci-required-jobs.test.mjs');
+      if (step.if !== "steps.draft.outputs.reuse != 'true'" || guard?.if !== "steps.draft.outputs.reuse == 'true'") {
+        problems.push('workspace-contracts must run the guard both with and without a verified draft');
+      }
+    } else if (step.if !== undefined) problems.push('app-plan can skip its guard');
     if (!scripts?.[script]) problems.push(`package.json has no ${script} script`);
   }
   if (!/(?:^| )test\/ci-required-jobs\.test\.mjs(?: |$)/.test(scripts?.['check:integration'] ?? '')) problems.push(`check:integration does not run ${GUARD_FILE}`);
@@ -299,6 +310,7 @@ test('ci.yml keeps every job the CI policy needs, unskippable, with the guard in
     'workspace-contracts deleted': (copy) => { delete copy.jobs['workspace-contracts']; },
     'app-plan guard step removed': (copy) => { copy.jobs['app-plan'].steps = copy.jobs['app-plan'].steps.filter((step) => step.run !== 'pnpm check:integration'); },
     'workspace-contracts guard step removed': (copy) => { copy.jobs['workspace-contracts'].steps = copy.jobs['workspace-contracts'].steps.filter((step) => step.run !== 'pnpm test:contracts'); },
+    'guard missing on promotion': (copy) => { copy.jobs['workspace-contracts'].steps = copy.jobs['workspace-contracts'].steps.filter((step) => step.name !== 'Recheck required jobs on promotion'); },
     'guard step made soft': (copy) => { copy.jobs['app-plan'].steps.find((step) => step.run === 'pnpm check:integration')['continue-on-error'] = true; },
     'guard step made conditional': (copy) => { copy.jobs['workspace-contracts'].steps.find((step) => step.run === 'pnpm test:contracts').if = "github.event_name == 'schedule'"; },
     'required job made soft': (copy) => { copy.jobs['app-tests']['continue-on-error'] = true; },
@@ -467,8 +479,8 @@ const EXPECTED_JOB_GRAPH = {
   'ready pull request, docs only': [...PLAN_RUN, 'homepage-easter-egg'],
   'pull request reopened, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'pull request converted to draft': [],
-  'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
-  'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
+  'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg', 'publish'],
+  'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg', 'publish'],
   nightly: [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'agent-interactions', 'homepage-easter-egg'],
   'dispatch, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
   'dispatch on main, scope affected': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],

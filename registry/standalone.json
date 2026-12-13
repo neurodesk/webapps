@@ -3864,7 +3864,41 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-linux-x64.tar.gz",
+          "sha256": "876ecb30d14b88a862c5280b27f5a7eb88c90e38567a3beb5203147658afb487",
+          "bytes": 198657794,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-linux-x64.tar.gz.validation.txt",
+          "modelsIncluded": true,
+          "command": "tar -xzf lst-ai-0.1.20261212-linux-x64.tar.gz\n./lst-ai-0.1.20261212-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-macos-arm64.pkg",
+          "sha256": "4e1357316fa1ddc49811a166e8d33999ac1c6a7d56a0bdcb0a76b611087797e9",
+          "bytes": 200726480,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-macos-arm64.pkg.validation.txt",
+          "modelsIncluded": true,
+          "command": "sudo installer -pkg lst-ai-0.1.20261212-macos-arm64.pkg -target /\nlst-ai self-check\nlst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-windows-x64.zip",
+          "sha256": "dd6146644d4366a1578f7bd7cb3680ab6cb0ccc07550c584e747cc1dca6dbf05",
+          "bytes": 204915397,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-windows-x64.zip.validation.txt",
+          "modelsIncluded": true,
+          "command": "Expand-Archive -Path .\\lst-ai-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.1.20261212-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+        }
+      ],
       "containers": []
     },
     "read-mapper": {
