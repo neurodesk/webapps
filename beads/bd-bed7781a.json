@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bd-bed7781a",
-  "revision": 2,
+  "revision": 3,
   "stateRevision": 2,
   "title": "Complete WP10/WP11 Apple-silicon WebGPU and native Metal parity checks",
   "summary": "Run full-volume native Metal and larger-buffer WebGPU parity checks on target Apple-silicon hardware and record evidence.",
@@ -40,10 +40,15 @@
       "at": "2026-12-13T00:13:54.673Z",
       "actor": "antigravity",
       "note": "Claimed until 2026-12-14T00:13:54.673Z"
+    },
+    {
+      "at": "2026-12-13T00:19:26.773Z",
+      "actor": "antigravity",
+      "note": "Opened draft PR #1080 and dispatched synthseg-native.yml (cpu,metal) + ci.yml (scope=gpu) on GitHub Actions macOS runners"
     }
   ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-12-13T00:13:54.673Z",
+  "updatedAt": "2026-12-13T00:19:26.773Z",
   "stateUpdatedAt": "2026-12-13T00:13:54.673Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
   "closedAt": null,
