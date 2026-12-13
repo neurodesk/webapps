@@ -1,8 +1,17 @@
 let nextError = 0;
-const clearErrors = new WeakMap();
+const errors = new WeakMap();
 
 export function clearFieldError(field) {
-  clearErrors.get(field)?.();
+  errors.get(field)?.clear();
+}
+
+// A preset or a related field can clear a custom validity message without
+// dispatching input on the original field. Keep app-only validation separate.
+export function clearResolvedFieldErrors(controls) {
+  for (const field of controls.querySelectorAll('[aria-invalid="true"]')) {
+    const error = errors.get(field);
+    if (error?.native && field.validity.valid) error.clear();
+  }
 }
 
 /** Reveal a validation error without rebuilding the form or changing its values. */
@@ -30,9 +39,9 @@ export function showFieldError(field, message, { focus = true } = {}) {
     else field.setAttribute('aria-invalid', previous);
     field.removeEventListener('input', clear);
     field.removeEventListener('change', clear);
-    clearErrors.delete(field);
+    errors.delete(field);
   }
-  clearErrors.set(field, clear);
+  errors.set(field, { clear, native: field.validity?.valid === false });
   field.addEventListener('input', clear);
   field.addEventListener('change', clear);
   if (focus) field.focus();

@@ -26,7 +26,6 @@ export function createVolumeComparison({ viewer, canvas, createViewer, onError }
   wrapper.before(tools);
   wrapper.append(layer, left, right);
   let reference;
-  let ready;
   let file;
   let revision = 0;
   let tail = Promise.resolve();
@@ -56,14 +55,18 @@ export function createVolumeComparison({ viewer, canvas, createViewer, onError }
 
   async function compare(version, input) {
     if (version !== revision) return;
-    if (!ready) {
-      reference = createViewer();
-      ready = reference.attachToCanvas(layer.querySelector('canvas')).catch(error => {
-        ready = null;
+    if (!reference) {
+      const candidate = createViewer();
+      try {
+        await candidate.attachToCanvas(layer.querySelector('canvas'));
+        reference = candidate;
+      } catch (error) {
+        // A partial attach can leave a graphics context and event handlers.
+        layer.replaceChildren(original.cloneNode());
+        candidate.destroy?.();
         throw error;
-      });
+      }
     }
-    await ready;
     if (version !== revision) return;
     reference.isLegendVisible = false;
     await reference.loadVolumes([{ url: input, name: input.name, colormap: 'gray' }]);

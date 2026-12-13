@@ -17,6 +17,7 @@ const elsewhereResults = document.querySelector('#elsewhere-results');
 const elsewhereApps = JSON.parse(document.querySelector('#elsewhere-apps')?.textContent ?? '[]');
 
 const facets = [...document.querySelectorAll('[data-facet]')];
+const inputFacet = document.querySelector('[data-facet="inputs"]');
 const clearFacets = document.querySelector('#clear-facets');
 const recent = document.querySelector('#recent-apps');
 const recentKey = 'neurodesk.recentApps';
@@ -168,18 +169,27 @@ function resetCatalog() {
 }
 
 for (const select of facets) {
-  select.addEventListener('change', filterCatalog);
+  select.addEventListener('change', () => {
+    if (select === inputFacet && location.hash.startsWith('#input=')) {
+      const hash = select.value ? '#input=' + encodeURIComponent(select.value) : '';
+      history.replaceState(null, '', location.pathname + location.search + hash);
+    }
+    filterCatalog();
+  });
 }
 clearFacets.addEventListener('click', () => {
   clearFacetValues();
   filterCatalog();
-  facets[0].focus();
+  inputFacet.focus();
 });
-function applyFormatLink() {
+function applyFormatLink(event) {
   const input = new URLSearchParams(location.hash.slice(1)).get('input');
   if (input) {
-    facets[0].value = input;
-    if (facets[0].value) facets[0].focus();
+    inputFacet.value = input;
+    if (inputFacet.value) inputFacet.focus();
+    else inputFacet.selectedIndex = 0;
+  } else if (event?.oldURL && new URL(event.oldURL).hash.startsWith('#input=')) {
+    inputFacet.value = '';
   }
   filterCatalog();
 }

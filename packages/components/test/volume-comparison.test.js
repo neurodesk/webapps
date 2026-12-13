@@ -92,3 +92,23 @@ test('a comparison error restores the single viewer and permits retry', async ()
   assert.equal(viewer.target, second);
   window.close();
 });
+
+test('a failed canvas attachment is destroyed before retrying with a fresh canvas', async () => {
+  const { control, document, choose, viewer, second, errors, window } = setup(async () => {});
+  const original = document.querySelector('.nd-comparison-original');
+  let destroyed = false;
+  second.destroy = () => { destroyed = true; };
+  second.attachToCanvas = async canvas => {
+    if (canvas === original) throw new Error('Graphics initialization failed');
+  };
+  control.setOriginal(new File([], 'input.nii'));
+  choose('split');
+  await settle();
+  assert.ok(destroyed);
+  assert.equal(errors.length, 1);
+  assert.notEqual(document.querySelector('.nd-comparison-original'), original);
+  choose('split');
+  await settle();
+  assert.equal(viewer.target, second);
+  window.close();
+});

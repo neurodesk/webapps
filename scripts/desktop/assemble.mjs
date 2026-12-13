@@ -105,6 +105,8 @@ export async function assembleSuite({ registry, catalog, ids, destination, dist 
     siteDist: dist,
     destination: site,
     registry: { ...registry, apps },
+    // The suite denies new windows. Keep the working viewer and its data open.
+    allowResultLinks: false,
     catalog,
     information,
     standalone,

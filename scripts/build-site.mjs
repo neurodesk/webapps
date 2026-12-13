@@ -24,6 +24,7 @@ import { loadStandalone, stageStandaloneAssets } from './lib/standalone.mjs';
 import { contractJsonSchema } from '../packages/desktop/src/contracts.js';
 
 const registry = await loadAppsRegistry();
+const catalogInputs = [...new Set(registry.apps.flatMap(app => app.inputs))].join(' ');
 const information = await loadAppInformation(registry);
 const standalone = await loadStandalone(registry);
 // dist/ is the all-app assembly the desktop suite reads; each catalogue's
@@ -58,9 +59,10 @@ for (const app of registry.apps) {
   const indexPath = join(destination, 'index.html');
   const indexHtml = await readFile(indexPath, 'utf8');
   const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
-  await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(indexHtml, hostedThemeOptions({
-    registry, information, app, version: appPackage.version,
-  }))));
+  await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(indexHtml, {
+    ...hostedThemeOptions({ registry, information, app, version: appPackage.version }),
+    catalogInputs,
+  })));
   for (const [name] of sharedSiteAssets) {
     await rm(join(destination, name), { recursive: true, force: true });
   }

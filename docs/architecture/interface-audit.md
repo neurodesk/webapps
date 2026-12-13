@@ -1,5 +1,24 @@
 # Interface consistency audit
 
+## Deployment review, 13 December 2026
+
+After the dental and genomics additions, 127 of 135 apps mount the shared
+workspace. The application bar and catalogue filters also serve the other
+layouts. The review reproduced and checked the following cases.
+
+- In SamSrf, a preset repaired invalid model JSON but left the warning and
+  `aria-invalid` behind. The workspace now clears resolved native errors
+  after related edits. Separate application errors remain until corrected.
+- ANTs changes Cancel visibility directly. At 320 × 568 the active footer
+  stayed in view at both ends of the page and returned to its normal layout
+  when Cancel disappeared.
+- Each catalogue advertises its own input formats to result lists. For example,
+  the genomics catalogue has no PNG reader for FASTQ QC's plot. Single-app
+  bundles and the desktop suite omit links that would open new catalogue tabs.
+- A failed N4 comparison releases the incomplete viewer before retry. ZIP
+  downloads group streamed bytes into Blob parts to limit retained JavaScript
+  buffers. Large archives still require browser storage.
+
 ## Shared UI review, 12 December 2026
 
 The catalogue contained 116 apps at review time. The application bar and

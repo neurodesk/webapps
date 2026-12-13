@@ -54,6 +54,7 @@ export function createResultArchive(name: string, onError: (error: unknown) => v
   (list: HTMLElement, results: import('./elements/result-list.js').StageResult[]) => void;
 export type ComparisonViewer = NiivueVolumePreviewOptions['viewer'] & {
   attachToCanvas(canvas: HTMLCanvasElement): Promise<unknown>;
+  destroy?(): void;
   isLegendVisible: boolean;
   sliceType: number;
   broadcastTo(target?: ComparisonViewer, options?: Record<string, boolean>): void;

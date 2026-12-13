@@ -592,8 +592,8 @@ test('workspace affordances share one stylesheet and respect touch and motion se
   assert.match(css, /\.nd-imaging-workspace\[data-sidebar-resized\]\s*\{[^}]*grid-template-columns: var\(--nd-sidebar-width\)/);
   assert.match(css, /\[data-sidebar-collapsed\] > :is\(\.nd-imaging-controls, \.nd-workspace-divider\)\s*\{[^}]*display: none !important/);
   assert.match(css, /\.nd-workspace-divider\s*\{[^}]*cursor: col-resize;[^}]*touch-action: none;/);
-  assert.match(css, /#status\[data-running\]\s*\{[^}]*position: fixed;[^}]*safe-area-inset-bottom/);
-  assert.match(css, /#status\[data-running\] \.nd-btn-cancel\s*\{[^}]*height: 44px/);
+  assert.match(css, /#status:is\(\[data-running\], :has\(\.nd-btn-cancel:not\(\[hidden\]\)\)\)\s*\{[^}]*position: fixed;[^}]*safe-area-inset-bottom/);
+  assert.match(css, /#status:is\(\[data-running\], :has\(\.nd-btn-cancel:not\(\[hidden\]\)\)\) \.nd-btn-cancel\s*\{[^}]*height: 44px/);
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{[^}]*animation: nd-result-appear/);
   assert.match(css, /\[data-comparison="swipe"\] > \.nd-comparison-reference\s*\{[^}]*clip-path: inset/);
   assert.match(css, /nd-result-list \.nd-view-btn\[hidden\]\s*\{ display: none !important;/);

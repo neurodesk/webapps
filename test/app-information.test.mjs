@@ -523,6 +523,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   fallback.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const shared = fallback.document.querySelector('.nd-app-dialog[data-dialog="privacy"] [data-neurodesk-app-info="privacy"]');
   assert.equal(shared?.textContent.includes(information.shared.agents), true);
+  assert.match(shared.textContent, /five recent app IDs in this browser/);
   const window = await mountShell('qsmbly', `
     <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
     <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>App text</p></div></div></div>`);
@@ -534,6 +535,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   }
   const blocks = overlay.querySelectorAll('.modal-body [data-neurodesk-app-info="privacy"]');
   assert.equal(blocks.length, 1, 'appended once inside the app\'s own dialog');
+  assert.match(blocks[0].textContent, /Clear history/);
   assert.match(blocks[0].textContent, /Nothing reaches the agent until it calls a tool/);
   assert.match(blocks[0].textContent, /file names and checksums, measurements, the viewer's state/);
   assert.match(blocks[0].textContent, /cannot take a picture of the viewer/);

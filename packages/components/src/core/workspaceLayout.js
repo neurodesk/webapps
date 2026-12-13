@@ -1,5 +1,5 @@
 import { createElement } from './dom.js';
-import { showFieldError } from '../ui/fieldError.js';
+import { clearResolvedFieldErrors, showFieldError } from './fieldError.js';
 
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 520;
@@ -80,7 +80,8 @@ export function bindWorkspaceLayout(workspace, header, controls) {
   const expand = action('Full-screen viewer', 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
   const exit = make('button', { className: 'nd-btn nd-btn-secondary nd-btn-sm nd-viewer-exit', type: 'button', text: 'Exit full screen', hidden: true });
   header.append(tools);
-  workspace.append(divider, exit);
+  controls.after(divider);
+  workspace.append(exit);
   if (doc.defaultView?.matchMedia?.('(min-width: 781px)').matches) syncWidth();
   function restore() {
     if (exit.hidden) return;
@@ -110,4 +111,8 @@ export function bindWorkspaceLayout(workspace, header, controls) {
       showFieldError(event.target, event.target.validationMessage, { focus: false });
     }
   }, true);
+  // Let each control's own event handler update dependent fields first.
+  const recheck = () => clearResolvedFieldErrors(controls);
+  for (const type of ['input', 'change', 'click']) controls.addEventListener(type, recheck);
+  controls.addEventListener('reset', () => queueMicrotask(recheck));
 }

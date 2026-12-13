@@ -1294,11 +1294,11 @@ nd-result-list {
 /* Keep the document as the phone scroll container. Reserve the measured
    footer height so even the last viewer control can scroll clear of Cancel. */
 @media (max-width: 780px) {
-  .nd-imaging-workspace:has(> #status[data-running]) {
+  .nd-imaging-workspace:has(> #status[data-running], > #status .nd-btn-cancel:not([hidden])) {
     padding-bottom: var(--nd-status-height, 4rem);
   }
 
-  .nd-imaging-workspace > #status[data-running] {
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) {
     position: fixed;
     inset-inline: 0;
     bottom: 0;
@@ -1307,18 +1307,18 @@ nd-result-list {
     padding: 4px 12px max(6px, env(safe-area-inset-bottom));
   }
 
-  .nd-imaging-workspace > #status[data-running] .nd-status-label { display: none; }
-  .nd-imaging-workspace > #status[data-running] .nd-status-text {
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-status-label { display: none; }
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-status-text {
     max-height: 22dvh;
     overflow: auto;
     font-size: 0.8125rem;
   }
-  .nd-imaging-workspace > #status[data-running] progress {
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) progress {
     order: 1;
     flex: 1 0 100%;
     max-width: none;
   }
-  .nd-imaging-workspace > #status[data-running] .nd-btn-cancel {
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-btn-cancel {
     flex: 0 0 44px;
     height: 44px;
     font-size: 1.125rem;

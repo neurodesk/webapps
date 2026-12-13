@@ -7,7 +7,9 @@ export async function archiveResults(files, name) {
   const limit = 'Results exceed the ZIP size limit. Download files individually.';
   if (files.length > 65535 || files.reduce((size, file) => size + file.size, 0) >= 2 ** 32) throw new Error(limit);
   const { Zip, ZipPassThrough } = await import('fflate');
-  const chunks = [];
+  const parts = [];
+  let chunks = [];
+  let buffered = 0;
   const names = new Set();
   let size = 0;
   const zip = new Zip((error, chunk) => {
@@ -16,6 +18,14 @@ export async function archiveResults(files, name) {
     // fflate writes ZIP32 offsets.
     if (size >= 2 ** 32) throw new Error(limit);
     chunks.push(chunk);
+    // Release the stream's typed arrays in batches. The final File can
+    // reference immutable Blob parts without copying the whole archive.
+    buffered += chunk.byteLength;
+    if (buffered >= 4 * 1024 * 1024) {
+      parts.push(new Blob(chunks));
+      chunks = [];
+      buffered = 0;
+    }
   });
   for (const file of files) {
     const filename = file.name.split(/[/\\]/).pop();
@@ -38,7 +48,7 @@ export async function archiveResults(files, name) {
     }
   }
   zip.end();
-  return new File(chunks, name, { type: 'application/zip' });
+  return new File([...parts, ...chunks], name, { type: 'application/zip' });
 }
 
 /** Opt in only for lists of materialized result files. Inputs are never included. */

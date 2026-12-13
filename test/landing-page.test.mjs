@@ -225,6 +225,19 @@ test('format links, facets, search and recent apps are scoped to the current cat
   assert.equal(facet('inputs').value, 'nifti');
   assert.ok(visible().some(card => card.dataset.appId === 'n4'));
   assert.ok(visible().every(card => card.dataset.inputs.split(' ').includes('nifti')));
+  facet('inputs').value = 'dicom';
+  facet('inputs').dispatchEvent(new window.Event('change'));
+  assert.equal(window.location.hash, '#input=dicom');
+  const oldURL = window.location.href;
+  window.history.replaceState(null, '', '/');
+  window.dispatchEvent(new window.HashChangeEvent('hashchange', { oldURL }));
+  assert.equal(facet('inputs').value, '');
+  facet('inputs').value = 'dicom';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'dicom');
+  window.history.replaceState(null, '', '/#input=nifti');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'nifti');
   const n4 = registry.apps.find(app => app.id === 'n4');
   for (const key of ['modalities', 'anatomy', 'hardware']) {
     facet(key).value = [n4[key]].flat()[0];

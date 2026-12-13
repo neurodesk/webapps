@@ -92,10 +92,13 @@ for (const catalog of registry.site.catalogs) {
     assert.deepEqual([...missing], []);
   });
 
-  test(`${catalog.host} app pages offer handoffs only to apps on the same host`, async () => {
+  test(`${catalog.host} scopes handoffs and result links to apps on the same host`, async () => {
     const ids = apps.map(({ id }) => id);
+    const inputs = new Set(apps.flatMap(app => app.inputs));
     for (const app of apps) {
       const html = await readFile(join(site, app.path, 'index.html'), 'utf8');
+      const formats = html.match(/data-catalog-inputs="([^"]*)"/)?.[1];
+      assert.deepEqual(new Set(formats?.split(' ')), inputs, app.id);
       const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
       for (const entry of payload.catalog) assert.ok(ids.includes(entry.id), `${app.id} offers ${entry.id}, which ${catalog.host} does not serve`);
       assert.match(html, new RegExp(`data-app-url="https://${catalog.host.replaceAll('.', '\\.')}/${app.path}/"`));

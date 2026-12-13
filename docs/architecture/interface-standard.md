@@ -17,7 +17,7 @@ Information dialogs opened from the shared bar must use a centered, viewport-bou
 - Open the input section and the controls needed for the current task. Start advanced settings, supplementary inputs, detailed logs and unavailable results collapsed. Keep their section titles visible so users can find them.
 - Show the primary action beside its relevant inputs. Use specific labels such as "Run segmentation" or "Save image". A button to choose files and a button to choose a folder are distinct input methods.
 - Expand results when processing completes, and reveal validation errors with the field that needs attention. Preserve chosen files, field values and viewer state across disclosure changes. Do not close a section while the user is editing it.
-- For custom validation, call `showFieldError(field, message)` from the shared UI package. It opens containing disclosures, focuses the field and associates the message with it until the next edit. Use `clearFieldError(field)` on programmatic resets. The mounted workspace handles native invalid events on standard fields.
+- For custom validation, call `showFieldError(field, message)` from the shared UI package. It opens containing disclosures, focuses the field and associates the message with it until the next edit. Use `clearFieldError(field)` on programmatic resets. The mounted workspace handles native invalid events and clears resolved errors when a related control or preset makes a field valid.
 - Keep short help beside the relevant field. Put extended methods, credits and tutorials in About or a help disclosure. An example gallery should not push the first input below the initial phone screen.
 - Size controls to their content using shared spacing tokens. Avoid fixed-height cards, spacer elements, large empty drop zones and nested decorative panels. Give spare space to the image viewer. A blank viewer before import is not itself wasted layout space.
 - Open the app on its workspace. Start pages, hero copy, feature cards, landing overlays and launch-time welcome modals are not allowed; their content belongs in About or Privacy.
@@ -62,7 +62,7 @@ The generator uses the same component and manifest. Replace its T1 sample when t
 
 ## Catalogue discovery
 
-The catalogue combines search and category selection with input format, modality, anatomy and hardware filters derived from the apps on that host. For supported output formats, a result list can open a filtered catalogue in another tab. A link such as `#input=nifti` contains only a format. It does not transfer data or verify that an app supports a particular acquisition.
+The catalogue combines search and category selection with input format, modality, anatomy and hardware filters derived from the apps on that host. A result list can open a filtered catalogue in another tab when the current host lists an app that accepts the format. A link such as `#input=nifti` contains only a format. It does not transfer data or verify that an app supports a particular acquisition. The desktop suite blocks new windows and single-app bundles have no catalogue, so both omit these links.
 
 The app bar records up to five recently opened app IDs in local storage on the current origin. File names, input data and settings stay out of this list. **Clear history** removes the list. Search and filters work even if storage is blocked.
 

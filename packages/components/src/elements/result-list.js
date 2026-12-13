@@ -21,10 +21,14 @@ function resultFormat(result, label) {
 // with this link, and the working viewer stays open in its original tab.
 function showNextSteps(list, rows) {
   const doc = list.ownerDocument;
-  const catalog = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset.moreAppsHref;
-  if (!catalog) return;
+  const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
+  const catalog = shell?.moreAppsHref;
+  // A single-app bundle has no catalogue. Desktop blocks new windows.
+  if (!catalog || !shell.catalogInputs) return;
+  const inputs = shell.catalogInputs.split(' ');
   const formats = new Map([['NIfTI', 'nifti'], ['TIFF', 'tiff'], ['PNG', 'png'], ['JPEG', 'jpeg'], ['MGZ', 'mgz'], ['GIfTI', 'gifti']]);
-  const format = rows.filter(row => !row._result?.isInput).map(row => fileFormat(row._result)).find(value => formats.has(value));
+  const format = rows.filter(row => !row._result?.isInput).map(row => fileFormat(row._result))
+    .find(value => inputs.includes(formats.get(value)));
   const previous = list.querySelector('.nd-next-apps');
   if (!format) {
     previous?.remove();

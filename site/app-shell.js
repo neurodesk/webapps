@@ -244,7 +244,9 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   // Privacy dialog, the app's own included.
   function agentPrivacyHtml() {
     if (!information?.shared?.agents) return '';
-    return `<section class="nd-app-info" data-neurodesk-app-info="privacy"><h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
+    return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
+      + `<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>`
+      + `<h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
   }
 
   function citationHtml(item) {

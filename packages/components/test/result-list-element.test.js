@@ -198,7 +198,7 @@ test('editable results offer Edit between the label and Download, and edited one
 });
 
 test('formats, stage descriptions and active state follow committed results', () => {
-  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../"></script>', { url: 'https://apps.test/n4/' });
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti png"></script>', { url: 'https://apps.test/n4/' });
   const element = createResultList({}, window.document);
   element.render({
     source: { description: 'Input', file: { name: 'patient.png' }, isInput: true },
@@ -223,13 +223,37 @@ test('formats, stage descriptions and active state follow committed results', ()
   window.close();
 });
 
+test('a result links only to a format this catalogue accepts', () => {
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti tiff"></script>', { url: 'https://apps.test/example/' });
+  const list = createResultList({}, window.document);
+  const plot = { file: { name: 'plot.png' } };
+  list.render({ plot, labels: { file: { name: 'labels.tif' } } });
+  assert.equal(list.querySelector('.nd-next-apps').href, 'https://apps.test/#input=tiff');
+  list.render({ plot });
+  assert.equal(list.querySelector('.nd-next-apps'), null);
+  window.close();
+});
+
+test('single-app and offline bundles omit links that would require a new catalogue tab', () => {
+  for (const attr of ['', 'data-catalog-inputs=""']) {
+    const { window } = new JSDOM(`<script data-neurodesk-app-shell data-more-apps-href="../" ${attr}></script>`);
+    const list = createResultList({}, window.document);
+    list.render({ image: { file: { name: 'result.nii.gz' } } });
+    assert.equal(list.querySelector('.nd-next-apps'), null);
+    window.close();
+  }
+});
+
 test('ZIP output preserves file names and bytes and refuses duplicate names', async () => {
   const { archiveResults, createResultArchive } = await import('../src/ui/resultArchive.js');
   const { unzipSync } = await import('fflate');
-  const files = [new File(['abc'], 'brain.nii.gz'), new File(['1,2,3'], 'values.csv')];
+  const data = new Uint8Array(4 * 1024 * 1024 + 17);
+  data.set([1, 2, 3], data.length - 3);
+  const files = [new File([data], 'brain.nii.gz'), new File(['1,2,3'], 'values.csv')];
   const archive = await archiveResults(files, 'test.zip');
   const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   assert.deepEqual(Object.keys(entries), files.map(file => file.name));
+  assert.deepEqual(entries['brain.nii.gz'], data);
   assert.equal(new TextDecoder().decode(entries['values.csv']), '1,2,3');
   await assert.rejects(archiveResults([files[0], files[0]], 'bad.zip'), /distinct/);
   const { window } = new JSDOM();
