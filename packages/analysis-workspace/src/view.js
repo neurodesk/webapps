@@ -92,7 +92,7 @@ export function showReport(report, data, note, plot) {
     report.append(panel);
   }
   const wrapper = el("div", null, "nd-table-scroll");
-  const table = el("table", null, "nd-data-table");
+  const table = el("table", null, "nd-data-table nd-wrap-words");
   const head = table.createTHead().insertRow();
   for (const col of data.columns) head.append(el("th", col.replaceAll("_", " ")));
   const body = table.createTBody();
