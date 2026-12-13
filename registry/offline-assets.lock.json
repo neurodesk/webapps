@@ -8613,6 +8613,93 @@
       "bytes": 140,
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/srr11140744-sars2-400reads.fastq": {
+      "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+      "bytes": 216994,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz": {
+      "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+      "bytes": 17712,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1": {
+      "sha256": "e4663e4db40232576ccdda5b878dddb01ef80a3d1b032941ba053146ce53f77b",
+      "bytes": 299987,
+      "kind": "example",
+      "dependencies": [],
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb": {
+      "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+      "bytes": 5801,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-de.csv": {
+      "sha256": "ed68bb8b9cd074aba5468735b8a85ba086415532c5e6c9cbf00006643fb9eccf",
+      "bytes": 57446,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3": {
+      "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
+      "bytes": 153484,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv": {
+      "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+      "bytes": 40344,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv": {
+      "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+      "bytes": 405,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk": {
+      "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
+      "bytes": 30887,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-exons-grch38.bed": {
+      "sha256": "fef82105c256043a95b8502be59dbec11c353abef2ae7bfedba47bac15318820",
+      "bytes": 2347,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-cds-grch38.bed": {
+      "sha256": "8f79bdea094833df1fd9af45b99b878a1f202bbf5585023a314a67afa9dc13fa",
+      "bytes": 1128,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln": {
+      "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
+      "bytes": 2482,
+      "kind": "example",
+      "dependencies": [],
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/sars2-NC_045512.2.fasta": {
+      "sha256": "0891c00cc2d503f58e0c600ce5ee64e9c64b939525c70d5486bc46cbc7cb073e",
+      "bytes": 30429,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md": {
+      "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+      "bytes": 6930,
+      "kind": "attribution",
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)",
+      "dependencies": []
     }
   },
   "apps": {
@@ -10540,20 +10627,26 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-cbct-qa.nii.gz"
     ],
     "fastq-qc": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a2bec0ee96b8c63a4ca3b3ed634e5762252c0868/genomics/wave-1/synthetic-reads.fastq.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a2bec0ee96b8c63a4ca3b3ed634e5762252c0868/genomics/wave-1/synthetic-reads.fastq.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/srr11140744-sars2-400reads.fastq"
     ],
     "vcf-inspect": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz"
     ],
     "sanger-trace": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger.ab1",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger-ref.fasta"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger-ref.fasta",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md"
     ],
     "plasmid-map": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/pSYN19.gb"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/pSYN19.gb",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb"
     ],
     "volcano": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-de.csv"
     ],
     "gwas-view": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-gwas-summary.tsv"
@@ -10572,25 +10665,34 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-signal.bedgraph",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-chip.bw",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz.tbi"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz.tbi",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3"
     ],
     "expression-map": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-counts.tsv",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-samples.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-samples.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv"
     ],
     "tree-view": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-vertebrates.nwk",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-taxa.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-taxa.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk"
     ],
     "interval-tools": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-a.bed",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-b.bed"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-b.bed",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-exons-grch38.bed",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-cds-grch38.bed"
     ],
     "primer-check": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-pcr-template.fasta"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-pcr-template.fasta",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb"
     ],
     "seq-align": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-kinase-msa.afa"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-kinase-msa.afa",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md"
     ],
     "coverage-qc": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",
@@ -10604,7 +10706,8 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
     ],
     "variant-effects": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-vep.vcf.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-vep.vcf.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz"
     ],
     "block-map": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-synteny.paf"
@@ -10626,7 +10729,9 @@
     ],
     "read-mapper": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-reads.fastq",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-amplicon.fasta"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-amplicon.fasta",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/sars2-NC_045512.2.fasta"
     ],
     "plasmid-verify": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/pSYN-verify-reads.fastq",
@@ -10634,7 +10739,9 @@
     ],
     "expression-de": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-counts.tsv",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-design.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-design.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv"
     ],
     "table-profile": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"

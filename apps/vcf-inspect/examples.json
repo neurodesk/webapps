@@ -13,5 +13,26 @@
         "bytes": 663
       }
     ]
+  },
+  {
+    "id": "real-tp53-grch38-ensembl",
+    "label": "Real human TP53 variants (Ensembl GRCh38, 195 SNVs)",
+    "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; unfiltered FILTER=.) annotated via live Ensembl REST VEP (EMBL-EBI Ensembl Open Access data terms).",
+    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with QUAL/chromosome summary and filtered VCF, TSV, and JSON export.",
+    "automation": {
+      "parameters": {
+        "passOnly": false,
+        "chrom": ""
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-ensembl-grch38-vep.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712
+      }
+    ]
   }
 ]
