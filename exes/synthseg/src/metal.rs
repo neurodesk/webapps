@@ -3,7 +3,9 @@
 // Concat+Conv3D, Softmax, and output channels padded to a multiple of four for the 33-class
 // classifier.
 use crate::nifti::product;
-use metal::foreign_types::ForeignType;
+use metal::foreign_types::{ForeignType, ForeignTypeRef};
+use metal::objc::runtime::{Object, Sel};
+use metal::objc::Message;
 use metal::*;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -536,7 +538,7 @@ fn pack_conv_weights(values: &[f32], dims: &[usize], co_padded: usize) -> Vec<f3
 }
 
 fn alloc_buffer(device: &DeviceRef, bytes: usize, label: &str) -> Result<Buffer, String> {
-    let size = bytes.max(16) as u64;
+    let size = bytes.max(16) as NSUInteger;
     let max = device.max_buffer_length();
     if size > max {
         return Err(format!(
@@ -544,13 +546,64 @@ fn alloc_buffer(device: &DeviceRef, bytes: usize, label: &str) -> Result<Buffer,
              Retry with --device cpu."
         ));
     }
-    let buffer = device.new_buffer(size, MTLResourceOptions::StorageModeShared);
-    if buffer.as_ptr().is_null() || buffer.contents().is_null() {
+    // Check the raw Objective-C pointer for nil before constructing metal::Buffer,
+    // whose foreign-types wrapper stores NonNull.
+    let raw: *mut MTLBuffer = unsafe {
+        let obj = &*(device.as_ptr() as *const Object);
+        obj.send_message(
+            Sel::register("newBufferWithLength:options:"),
+            (size, MTLResourceOptions::StorageModeShared),
+        )
+        .map_err(|e| format!("Metal buffer allocation failed for {label}: {e}"))?
+    };
+    if raw.is_null() {
         return Err(format!(
             "Metal failed to allocate {size} bytes for {label}. Retry with --device cpu."
         ));
     }
+    let buffer = unsafe { Buffer::from_ptr(raw) };
+    if buffer.contents().is_null() {
+        return Err(format!(
+            "Metal buffer for {label} ({size} bytes) is not CPU-accessible. Retry with --device cpu."
+        ));
+    }
     Ok(buffer)
+}
+
+fn upload_buffer(device: &DeviceRef, v: &[f32], label: &str) -> Result<Buffer, String> {
+    let padded;
+    let v = if v.len() < 4 {
+        padded = [v, &[0.0; 4][..4 - v.len()]].concat();
+        &padded[..]
+    } else {
+        v
+    };
+    let size = (v.len() * 4) as NSUInteger;
+    let max = device.max_buffer_length();
+    if size > max {
+        return Err(format!(
+            "Metal constant buffer for {label} needs {size} bytes, above device maxBufferLength ({max} bytes). \
+             Retry with --device cpu."
+        ));
+    }
+    let raw: *mut MTLBuffer = unsafe {
+        let obj = &*(device.as_ptr() as *const Object);
+        obj.send_message(
+            Sel::register("newBufferWithBytes:length:options:"),
+            (
+                v.as_ptr().cast::<std::ffi::c_void>(),
+                size,
+                MTLResourceOptions::StorageModeShared,
+            ),
+        )
+        .map_err(|e| format!("Metal upload failed for {label}: {e}"))?
+    };
+    if raw.is_null() {
+        return Err(format!(
+            "Metal failed to upload {size} bytes for {label}. Retry with --device cpu."
+        ));
+    }
+    Ok(unsafe { Buffer::from_ptr(raw) })
 }
 
 impl Session {
@@ -571,27 +624,7 @@ impl Session {
         let queue = device.new_command_queue();
         let opts = CompileOptions::new();
         opts.set_fast_math_enabled(false); // keep IEEE FP32 like ONNX Runtime
-        let upload = |v: &[f32], label: &str| -> Result<Buffer, String> {
-            let padded;
-            let v = if v.len() < 4 {
-                padded = [v, &[0.0; 4][..4 - v.len()]].concat();
-                &padded[..]
-            } else {
-                v
-            };
-            let buffer = device.new_buffer_with_data(
-                v.as_ptr().cast(),
-                (v.len() * 4) as u64,
-                MTLResourceOptions::StorageModeShared,
-            );
-            if buffer.as_ptr().is_null() {
-                return Err(format!(
-                    "Metal failed to upload {} bytes for {label}. Retry with --device cpu.",
-                    v.len() * 4
-                ));
-            }
-            Ok(buffer)
-        };
+        let upload = |v: &[f32], label: &str| upload_buffer(&device, v, label);
         let values = |name: &str| -> Vec<f32> {
             let t = &graph["tensors"][name];
             let (off, len) = (

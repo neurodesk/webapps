@@ -184,13 +184,13 @@ bytes / 2.46 GiB peak live activations, 1,321,205,760 bytes / 1.23 GiB largest
 buffer, 0 bytes resident between passes), and per-layer command buffers:
 
 - **Native CPU + Metal full-volume parity (`synthseg-native.yml`, run `49044945517`, `macos-26-arm64`):**
-  - `make -C exes/synthseg fmt lint test` passed all 7 unit tests (including `metal::planner_tests::full_volume_plan_fuses_concats_and_bounds_live_memory`) and 11 integration tests (small fixture on both `cpu` and `metal` in `fast` and `default` modes).
+  - `make -C exes/synthseg fmt lint test` passed all 7 unit tests (including `metal::planner_tests::full_volume_plan_fuses_concats_and_bounds_live_memory`) and 11 integration tests (including `cli_matches_fixture_and_refuses_to_clobber` covering the small fixture on both `cpu` and `metal` in `fast` and `default` modes).
   - `SYNTHSEG_REAL_DEVICES=cpu,metal make -C exes/synthseg test-real` passed all 8 full-volume cases in 161.2 s with `failures: []` and `max_affine_error_mm: 0.0` on every case:
     - `cpu`: `T1_head` fast 0/5,577,600 (15.5 s), `T1_head` default 0/5,577,600 (42.7 s), `T1_head_2mm` fast 1/5,611,200 (13.3 s), `T1_head_2mm` default 0/5,611,200 (36.3 s).
     - `metal`: `T1_head` fast 0/5,577,600 (10.3 s), `T1_head` default 1/5,577,600 (17.0 s), `T1_head_2mm` fast 0/5,611,200 (8.2 s), `T1_head_2mm` default 1/5,611,200 (15.7 s).
   - Ad-hoc `.pkg` installer built and verified (`make -C exes/synthseg macos-pkg-adhoc`).
 - **Apple-silicon WebGPU adapter probe & full-volume parity (`ci.yml`, `scope=gpu`, run `49044998950`, `macos-15-arm64`):**
   - Chromium `156.0.8078.4` (`HeadlessChrome/156.0.0.0`) exposed `vendor: "apple"`, `isFallbackAdapter: false`, `maxBufferSize: 2,147,483,648` (2 GiB), `maxStorageBufferBindingSize: 2,147,483,644` (2 GiB − 4 B), and 22 features including `shader-f16`, `subgroups`, and `float32-filterable`.
-  - Larger-buffer probe (`allocated: false`, validated cap `2,147,483,647` unchanged): `[192, 224, 160]` plans `1,981,808,640` B (`fitsValidatedLimit: true`, `fitsAdapterLimit: true`); `[192, 256, 256]` plans `3,623,878,656` B (`fitsValidatedLimit: false`, `fitsAdapterLimit: false`).
+  - Larger-buffer probe (`allocated: false`, validated cap `2,147,483,647` unchanged; sizes come from unfused `planGpuGraph` slot sizing, before `Concat` fusion): `[192, 224, 160]` plans `1,981,808,640` B (`fitsValidatedLimit: true`, `fitsAdapterLimit: true`); `[192, 256, 256]` plans `3,623,878,656` B (`fitsValidatedLimit: false`, `fitsAdapterLimit: false`).
   - `browser-e2e-gpu (synthseg)` passed 27/27 tests in 6.2 min, including all 6 FreeSurfer parity cases: `small` fast 0/814,528 (11.6 s), `small` default 0/814,528 (21.0 s), `T1_head` fast 0/5,577,600 (39.5 s), `T1_head` default 1/5,577,600 (67.4 s), `T1_head_2mm` fast 1/5,611,200 (23.5 s), `T1_head_2mm` default 1/5,611,200 (59.4 s).
   - The 2 GiB browser single-buffer cap remains unchanged. Local Mac runs via `scripts/desktop/verify-scientific-macos.sh` remain available for checking personal desktop Macs (including the macOS desktop adapter wrapper `native-scientific-smoke.mjs`, which was verified on Linux CPU).

@@ -176,8 +176,9 @@ fuses all four single-consumer `Concat` skip connections into the following
 blocked FP32 `Conv3D`, allocates each activation buffer at its exact size on
 demand, releases it as soon as its last consumer finishes (0 bytes resident
 between passes), and submits each layer in its own autoreleased command buffer.
-That reduces peak live Metal activation memory at 192×224×160 from 5,543,301,120
-bytes (5.16 GiB) to 2,642,411,520 bytes (2.46 GiB; largest single buffer
+That reduces peak live Metal activation memory at 192×224×160 from 4,180,377,600
+bytes (3.89 GiB resident slots; originally 5,543,301,120 bytes / 5.16 GiB before
+slot reuse) to 2,642,411,520 bytes (2.46 GiB; largest single buffer
 1,321,205,760 bytes / 1.23 GiB) while keeping FP32 arithmetic and FMA order
 unchanged.
 
