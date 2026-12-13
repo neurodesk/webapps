@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "app": "table-stack",
+  "title": "Table Stack",
+  "description": "Append tables by column name and track each row’s source.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Stack tables",
+      "description": "Append rows by header name. Union keeps every field and fills gaps with blanks. Strict requires identical column sets.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Two to 24 tables to append in selection order.",
+          "minimum": 2,
+          "maximum": 24
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "default": "Union",
+          "enum": [
+            "Union",
+            "Strict"
+          ],
+          "description": "Column matching."
+        },
+        "track": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include source filename."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

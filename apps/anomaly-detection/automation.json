@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "app": "anomaly-detection",
+  "title": "Anomaly Detection",
+  "description": "Detect outliers with isolation forests or robust distances.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Find anomalies",
+      "description": "Score observations with an isolation forest or robust Mahalanobis distance using minimum covariance determinant. Flag the specified fraction. Flags need independent investigation.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 2,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "method": {
+          "type": "string",
+          "default": "Isolation forest",
+          "enum": [
+            "Isolation forest",
+            "Robust covariance"
+          ],
+          "description": "Method."
+        },
+        "fraction": {
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0.001,
+          "maximum": 0.5,
+          "description": "Outlier fraction."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Random seed."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

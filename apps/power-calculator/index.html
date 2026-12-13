@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Power Calculator — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Reference table (optional)</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose CSV or TSV" />
+            <span>Choose CSV or TSV</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Run from settings alone or load a reference table.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Settings</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="effect">Standardized difference</label>
+            <input id="effect" type="number" min="0.01" max="5" step="any" value="0.5" required />
+          </div>
+          <div class="nd-field">
+            <label for="alpha">Significance level</label>
+            <input id="alpha" type="number" min="0.0001" max="0.25" step="any" value="0.05" required />
+          </div>
+          <div class="nd-field">
+            <label for="power">Target power</label>
+            <input id="power" type="number" min="0.3" max="0.9999" step="any" value="0.8" required />
+          </div>
+          <div class="nd-field">
+            <label for="size">Planned observations per arm</label>
+            <input id="size" type="number" min="2" max="1000000" step="1" value="50" required />
+          </div>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button">Calculate power</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Set parameters and run, or load a reference table.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Power Calculator workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your table stays in this browser. This app downloads pinned analysis software and optional examples. It runs locally. Exports may contain identifiers and original data.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -26,6 +26,7 @@ on:
       - 'packages/components/src/automation/**'
       - 'packages/components/src/fft/**'
       - 'packages/components/src/file-io/**'
+      - 'packages/components/src/net/**'
       - 'packages/components/src/volume/**'
       - 'packages/node-drivers/package.json'
       - 'packages/node-drivers/src/dcm2niix.js'

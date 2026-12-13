@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-monthly",
+    "label": "Synthetic · Monthly series",
+    "description": "Eight years of regularly spaced observations with a yearly cycle. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Inspect the repeating twelve-month cycle.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "monthly.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+        "sha256": "7cbde062a9e75a3f1353fed8019fe87a440dbc23b77982dcf904b7dad621d47e",
+        "bytes": 1126
+      }
+    ]
+  }
+]

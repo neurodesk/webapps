@@ -51,6 +51,7 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/components/src/net/**
 
   # Runs the web app's pinned example through the built web app and compares each download with
   # packages/degibbs/validation/browser-reference.json, the reference the archives are held to.

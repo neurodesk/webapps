@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 2,
+  "app": "feature-selection",
+  "title": "Feature Selection",
+  "description": "Rank predictors and flag redundant features.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Rank features",
+      "description": "Rank continuous features by estimated mutual information with a class or numeric response. Greedily exclude features correlated with higher-ranked selections. Use training data only.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "target": {
+          "type": "string",
+          "description": "Target."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "task": {
+          "type": "string",
+          "default": "Classification",
+          "enum": [
+            "Classification",
+            "Regression"
+          ],
+          "description": "Prediction task."
+        },
+        "cutoff": {
+          "type": "number",
+          "default": 0.9,
+          "minimum": 0.01,
+          "maximum": 1,
+          "description": "Absolute correlation cutoff."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Random seed."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

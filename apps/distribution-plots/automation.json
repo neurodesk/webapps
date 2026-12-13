@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "app": "distribution-plots",
+  "title": "Distribution Plots",
+  "description": "Compare groups with box, violin, swarm and raincloud plots.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Plot distributions",
+      "description": "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "column": {
+          "type": "string",
+          "description": "Measurement."
+        },
+        "style": {
+          "type": "string",
+          "default": "Raincloud",
+          "enum": [
+            "Raincloud",
+            "Box",
+            "Violin",
+            "Swarm"
+          ],
+          "description": "Plot."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

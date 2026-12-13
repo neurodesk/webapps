@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-batch-a",
+    "label": "Synthetic · Measurement batches",
+    "description": "Two batches of 48 observations with matching headers. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Combine two batches of 48 rows into 96 records.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "batch-a.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv",
+        "sha256": "ec1a0aafeeed5e503d9ac4d3c2d376713826f7add50354c32b33029d1b6acc6c",
+        "bytes": 1511
+      },
+      {
+        "role": "dataset",
+        "name": "batch-b.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv",
+        "sha256": "9ad68d0f54b846ef8547ba2239f12ec8673d670ddf4337b61674cbf7a00189a3",
+        "bytes": 1492
+      }
+    ]
+  }
+]
