@@ -10986,6 +10986,48 @@
         "license": "MIT"
       }
     ],
+    "read-mapper": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-reads.fastq",
+        "kind": "example",
+        "sha256": "e54735ff7cffa11b4fedf20321f5bbe9e6eb5adf84ed867df6f4f7c69bd99b1d",
+        "bytes": 30388
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-amplicon.fasta",
+        "kind": "example",
+        "sha256": "35bd19ef6f6c627ae7151b6f73e54f32c158307f7ebbb93c2324d002d2d4db4d",
+        "bytes": 3704
+      }
+    ],
+    "plasmid-verify": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/pSYN-verify-reads.fastq",
+        "kind": "example",
+        "sha256": "aa7877a0bce376bd101b443c32e116ca06e4d17c108683b26bea621ff3d4f2d0",
+        "bytes": 33335
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/pSYN-verify.gb",
+        "kind": "example",
+        "sha256": "eff9ed2468fe33053f15ffdbb9de3f805d1f2afc345829fd8b20ccb54e3bceca",
+        "bytes": 4492
+      }
+    ],
+    "expression-de": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-counts.tsv",
+        "kind": "example",
+        "sha256": "b875a793193cd6247056285c449862e295e45d1e1203ffbffd2d26038b4b97fd",
+        "bytes": 4594
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-design.tsv",
+        "kind": "example",
+        "sha256": "f050a3c96eac22a7f963ff23f931ee16bfbe020d63008d0daf583df9e8775c52",
+        "bytes": 140
+      }
+    ],
     "mask-compare": [
       {
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/epi-mask.nii.gz",
