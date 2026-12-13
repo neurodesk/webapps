@@ -97,9 +97,17 @@ try {
   await check("ants", "transform-studio", async (page, send) => {
     const example = await firstExample("rodent-atlas");
     const input = (role) => loadInput(example.files.find((file) => file.role === role));
-    await page.locator("#fixedInput").setInputFiles(await input("image"));
-    await expect(page.locator("#movingInput")).toBeEnabled();
-    await page.locator("#movingInput").setInputFiles(await input("template"));
+    for (const [slot, role] of [
+      ["fixed", "image"],
+      ["moving", "template"],
+    ]) {
+      const file = await input(role);
+      const picker = page.locator(`#${slot}Input`);
+      // setInputFiles can dispatch a change while ANTs is still initializing its viewers.
+      await expect(picker).toBeEnabled();
+      await picker.setInputFiles(file);
+      await expect(page.locator(`#${slot}Info`)).toContainText(file.name);
+    }
     await send("#reuseTransforms");
     await expect(page.locator("#inverseWarpFiles")).toContainText("InverseWarp");
     await expect(page.locator("#runButton")).toBeDisabled();
