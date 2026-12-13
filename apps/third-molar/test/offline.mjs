@@ -9,6 +9,9 @@ export async function verifyOffline(page, { download }) {
   const [example] = examples;
   // Reference landmarks require the pinned file's exact compressed bytes.
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
+  });
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

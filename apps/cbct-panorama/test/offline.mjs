@@ -47,5 +47,5 @@ export async function verifyOffline(page, { download }) {
   const jsonFile = await download(row("Arch geometry & provenance"));
   assert.equal(jsonFile.filename, "cbct-panorama.json");
   const parsed = JSON.parse(jsonFile.bytes.toString("utf8"));
-  assert.ok(parsed.metrics.totalArchLengthMm > 70);
+  assert.ok(parsed.results.totalArchLengthMm > 70);
 }

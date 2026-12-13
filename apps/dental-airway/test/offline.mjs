@@ -1,4 +1,4 @@
-// Offline synthetic CBCT airway & sinus NIfTI-1 phantom fixture and desktop verification.
+import examples from "../examples.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { generateAirwaySinusCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
@@ -20,13 +20,12 @@ export async function syntheticAirwaySinusNiiGz() {
 }
 
 export async function verifyOffline(page, { download }) {
-  const sample = await syntheticAirwaySinusNiiGz();
-  await page.locator("#imageInput").setInputFiles({
-    name: sample.name,
-    mimeType: sample.mimeType,
-    buffer: sample.buffer,
+  const [example] = examples;
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
   });
-  await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-airway-sinus.nii.gz", {
+  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();
