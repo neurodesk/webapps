@@ -391,3 +391,114 @@ test('Wave 4 Round 1 regressions: DE exact limma parity, strict contrast/matrix 
   drawDePlot(canvas, { contrastLabel: 'T vs C', upRegulated: 0, downRegulated: 0, fdrThreshold: 0.05, lfcThreshold: 0, genes: bigGenes }, { mode: 'volcano' });
   drawDePlot(canvas, { contrastLabel: 'T vs C', upRegulated: 0, downRegulated: 0, fdrThreshold: 0.05, lfcThreshold: 0, genes: bigGenes }, { mode: 'ma' });
 });
+
+test('Wave 4 Round 2 regressions: strict >50% SNP/indel consensus, origin-spanning deletion, junction insertion depth, R-style design tiebreak, 50kb boundary, and raw FASTQ', async () => {
+  const bases = 'ACGT';
+  let s = 9001;
+  const ref120 = Array.from({ length: 120 }, () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return bases[(s >>> 16) & 3];
+  }).join('');
+  const refFa = `>p120\n${ref120}\n`;
+  const otherBases = (c) => bases.split('').filter((b) => b !== c);
+
+  // 1) 3 ref / 4 alt1 / 3 alt2 -> 40% plurality must NOT replace reference base in consensus
+  const [alt1, alt2] = otherBases(ref120[50]);
+  const rAlt1 = `${ref120.slice(0, 50)}${alt1}${ref120.slice(51)}`;
+  const rAlt2 = `${ref120.slice(0, 50)}${alt2}${ref120.slice(51)}`;
+  const plurFq = [
+    ...Array.from({ length: 3 }, (_, i) => `@ref${i}\n${ref120}\n+\n${'I'.repeat(120)}`),
+    ...Array.from({ length: 4 }, (_, i) => `@a1_${i}\n${rAlt1}\n+\n${'I'.repeat(120)}`),
+    ...Array.from({ length: 3 }, (_, i) => `@a2_${i}\n${rAlt2}\n+\n${'I'.repeat(120)}`),
+    '',
+  ].join('\n');
+  const plurRes = await verifyPlasmidReads(refFa, plurFq, { circular: false, minDepth: 3, minAltFraction: 0.45 });
+  assert.equal(plurRes.consensusMatchesRef, true, '40% plurality must not overwrite consensus reference base');
+
+  // 2) Majority indels (3 alt vs 2 ref) at minAltFraction=0.75 update consensus & NEVER return PASS — Exact match
+  const delRead = `${ref120.slice(0, 55)}${ref120.slice(58)}`;
+  const subDelFq = [
+    ...Array.from({ length: 3 }, (_, i) => `@d${i}\n${delRead}\n+\n${'I'.repeat(117)}`),
+    ...Array.from({ length: 2 }, (_, i) => `@r${i}\n${ref120}\n+\n${'I'.repeat(120)}`),
+    '',
+  ].join('\n');
+  const subDelRes = await verifyPlasmidReads(refFa, subDelFq, { circular: false, minDepth: 3, minAltFraction: 0.75 });
+  assert.equal(subDelRes.consensusLength, 117);
+  assert.equal(subDelRes.consensusMatchesRef, false);
+  assert.ok(!subDelRes.verdict.startsWith('PASS'));
+
+  const insRead = `${ref120.slice(0, 60)}TTGG${ref120.slice(60)}`;
+  const subInsFq = [
+    ...Array.from({ length: 3 }, (_, i) => `@i${i}\n${insRead}\n+\n${'I'.repeat(124)}`),
+    ...Array.from({ length: 2 }, (_, i) => `@r${i}\n${ref120}\n+\n${'I'.repeat(120)}`),
+    '',
+  ].join('\n');
+  const subInsRes = await verifyPlasmidReads(refFa, subInsFq, { circular: false, minDepth: 3, minAltFraction: 0.75 });
+  assert.equal(subInsRes.consensusLength, 124);
+  assert.equal(subInsRes.consensusMatchesRef, false);
+  assert.ok(!subInsRes.verdict.startsWith('PASS'));
+
+  // 3) Circular origin-spanning 3-bp deletion (last base + first 2 bases of 120 bp plasmid -> 117 bp consensus)
+  const circDelSeq = ref120.slice(2, 119); // 117 bp (deleted pos 119, 0, 1)
+  const circDoubled = circDelSeq + circDelSeq;
+  const circReads = Array.from({ length: 12 }, (_, i) => {
+    const start = (i * 10) % circDelSeq.length;
+    const seq = circDoubled.slice(start, start + 80);
+    return `@c${i}\n${seq}\n+\n${'I'.repeat(seq.length)}`;
+  }).join('\n') + '\n';
+  const circDelRes = await verifyPlasmidReads(refFa, circReads, { circular: true, minDepth: 3, minAltFraction: 0.25 });
+  assert.equal(circDelRes.consensusLength, 117, `expected 117 bp consensus for origin-spanning 3-bp deletion, got ${circDelRes.consensusLength}`);
+  const totalDelBp = circDelRes.variants.filter((v) => v.type === 'DEL').reduce((sum, v) => sum + (-v.lengthDelta), 0);
+  assert.equal(totalDelBp, 3, `expected 3 total deleted bp across VCF records, got ${totalDelBp}`);
+
+  // 4) Insertion denominator counts ONLY reads spanning across the junction (not reads ending at anchorPos)
+  const endAtAnchor = ref120.slice(0, 60); // ends at pos 59 (anchorPos)
+  const juncFq = [
+    ...Array.from({ length: 3 }, (_, i) => `@span${i}\n${insRead}\n+\n${'I'.repeat(124)}`),
+    ...Array.from({ length: 12 }, (_, i) => `@end${i}\n${endAtAnchor}\n+\n${'I'.repeat(60)}`),
+    '',
+  ].join('\n');
+  const juncRes = await verifyPlasmidReads(refFa, juncFq, { circular: false, minDepth: 3, minAltFraction: 0.25 });
+  const insVar = juncRes.variants.find((v) => v.type === 'INS' && v.pos === 60);
+  assert.ok(insVar, 'expected insertion to be called when 3/3 junction-spanning reads carry it');
+  assert.equal(insVar.depth, 3);
+  assert.equal(insVar.altFraction, 1);
+
+  // 5) R-style 6-sample header with 3 short rows and 2 complete rows uses design sample IDs to keep all 6 samples
+  const rAmbigCounts = [
+    'a\tb\tc\td\te\tf',
+    'SHORT1\t10\t20\t30\t40\t50',
+    'SHORT2\t11\t21\t31\t41\t51',
+    'SHORT3\t12\t22\t32\t42\t52',
+    'G1\t100\t110\t105\t400\t420\t410',
+    'G2\t200\t190\t210\t195\t205\t200',
+    '',
+  ].join('\n');
+  const rAmbigDesign = 'sample\tcondition\na\tControl\nb\tControl\nc\tControl\nd\tTreated\ne\tTreated\nf\tTreated\n';
+  const rAmbigDe = await analyzeDifferentialExpression(rAmbigCounts, rAmbigDesign, { minTotalCount: 0 });
+  assert.equal(rAmbigDe.samples.length, 6);
+  assert.equal(rAmbigDe.testedGeneCount, 2);
+  assert.ok(rAmbigDe.samples.some((x) => x.sample === 'a'));
+
+  // 6) Exact 50 kb reads at BOTH boundaries of a 62 kb reference map accurately with MAPQ 60
+  let sBig = 424242;
+  const ref62k = Array.from({ length: 62_000 }, () => {
+    sBig = (Math.imul(sBig, 1664525) + 1013904223) >>> 0;
+    return bases[(sBig >>> 16) & 3];
+  }).join('');
+  const boundFa = `>left50k\n${ref62k.slice(0, 50_000)}\n>right50k\n${ref62k.slice(12_000, 62_000)}\n`;
+  const boundMap = await mapReadsToReference(`>big62k\n${ref62k}\n`, boundFa, { k: 13, w: 9, circular: false });
+  assert.equal(boundMap.mappedReads, 2);
+  const leftHit = boundMap.alignments.find((a) => a.name === 'left50k');
+  const rightHit = boundMap.alignments.find((a) => a.name === 'right50k');
+  assert.equal(leftHit.pos, 0);
+  assert.equal(leftHit.cigarStr, '50000M');
+  assert.equal(rightHit.pos, 12_000);
+  assert.equal(rightHit.cigarStr, '50000M');
+
+  // 7) Raw FASTQ quality lines with leading/trailing spaces or tabs and SAM reserved "*" QNAME are rejected
+  await assert.rejects(() => parseReadInputs('@a\nACGT\n+\n !!!!\n'), (e) => e instanceof GenomicsFormatError);
+  await assert.rejects(() => parseReadInputs('@a\nACGT\n+\n!!!! \n'), (e) => e instanceof GenomicsFormatError);
+  await assert.rejects(() => parseReadInputs('@a\nACGT\n+\n\t!!!!\n'), (e) => e instanceof GenomicsFormatError);
+  await assert.rejects(() => parseReadInputs('@*\nACGT\n+\nIIII\n'), (e) => e instanceof GenomicsFormatError);
+});

@@ -342,7 +342,7 @@ function isValidCountCell(cell) {
   return Number.isFinite(v) && v >= 0;
 }
 
-function parseCountMatrix(text) {
+function parseCountMatrix(text, designSampleSet = null) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 3) throw new GenomicsFormatError('Count matrix must contain a header and at least 2 genes.');
   const sep = detectSep(lines[0]);
@@ -353,15 +353,14 @@ function parseCountMatrix(text) {
     : rawHeaders;
 
   // Vote across up to 50 valid data rows to distinguish standard (N+1 headers) vs R-style (N sample headers)
-  // without being fooled by a single short row or a trailing empty delimiter tab.
+  // and disambiguate mixed-width tables using the design table's known sample IDs.
   let stdVotes = 0;
   let rStyleVotes = 0;
   let trailingDelimVotes = 0;
 
   for (let r = 1; r < Math.min(lines.length, 51); r++) {
-    let cols = splitDelimited(lines[r], sep);
+    const cols = splitDelimited(lines[r], sep);
     if (cols.length < 2 || !cols[0]) continue;
-    let hadTrailingEmpty = false;
     if (cols.length === trimmedHeaders.length + 1 && cols[cols.length - 1] === '') {
       // Single trailing empty cell on a standard-width row (e.g. Excel trailing tab)
       const withoutTail = cols.slice(0, -1);
@@ -384,11 +383,20 @@ function parseCountMatrix(text) {
     } else if (cols.length === trimmedHeaders.length && trimmedHeaders.length >= 3 && cols.slice(1).every(isValidCountCell)) {
       stdVotes += 1;
     }
-    void hadTrailingEmpty;
   }
 
   let sampleNames = null;
-  if (rStyleVotes > stdVotes && trimmedHeaders.length >= 2) {
+  const firstHeaderIsDesignSample = Boolean(designSampleSet && trimmedHeaders.length >= 2 && designSampleSet.has(trimmedHeaders[0]));
+  if (firstHeaderIsDesignSample && rStyleVotes > 0) {
+    // Design table explicitly names header column 0 as a sample -> unambiguous R-style header
+    sampleNames = trimmedHeaders;
+  } else if (firstHeaderIsDesignSample && stdVotes > 0 && rStyleVotes === 0) {
+    throw new GenomicsFormatError(
+      `Ambiguous count matrix: header "${trimmedHeaders[0]}" matches a design sample (R-style) but data rows have only ${trimmedHeaders.length - 1} count column(s).`,
+    );
+  } else if (rStyleVotes > 0 && stdVotes > 0 && !designSampleSet) {
+    throw new GenomicsFormatError('Ambiguous count matrix column widths across rows; check for truncated or shifted rows.');
+  } else if (rStyleVotes > stdVotes && trimmedHeaders.length >= 2) {
     sampleNames = trimmedHeaders;
   } else if (stdVotes > 0 && trimmedHeaders.length >= 3) {
     sampleNames = trimmedHeaders.slice(1);
@@ -460,8 +468,8 @@ function parseCountMatrix(text) {
 
 /**
  * Run differential expression analysis from a raw gene count matrix + sample design table:
- * DESeq2 median-of-ratios (or CPM) normalization, voom log2-CPM transformation, Smyth (2004)
- * empirical Bayes moderated t-test, and Benjamini-Hochberg FDR adjustment.
+ * DESeq2 median-of-ratios (or CPM) normalization, unweighted log2-CPM linear modeling, Smyth (2004)
+ * empirical Bayes moderated t-test (matching limma fitFDist/squeezeVar), and Benjamini-Hochberg FDR adjustment.
  */
 export async function analyzeDifferentialExpression(countsSource, designSource, {
   groupColumn = '',
@@ -483,8 +491,9 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
     ? designSource
     : await readBoundedText(designSource, { maxDecompressedBytes: 8 * 1024 * 1024, signal });
 
-  const mat = parseCountMatrix(countsText);
   const design = parseDesignTable(designText);
+  const designSampleSet = new Set(design.rows.map((r) => r.sample));
+  const mat = parseCountMatrix(countsText, designSampleSet);
   const warnings = [];
   if (mat.skippedSummary > 0) {
     warnings.push(`Skipped ${mat.skippedSummary.toLocaleString()} aligner summary row(s) (e.g. __no_feature, N_unmapped).`);
