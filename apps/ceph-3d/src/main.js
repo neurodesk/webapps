@@ -46,7 +46,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = "mpr";
 const toolbar = createViewerToolbar({
   views: [
-    { id: "mpr", label: "MPR View" },
+    { active: true, id: "mpr", label: "MPR View" },
     { id: "report", label: "Report" },
   ],
   contrast: false,
@@ -55,10 +55,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  if (detail.value === "report" && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $("viewer").prepend(toolbar);
 
@@ -195,6 +196,7 @@ function updateViewMode() {
 
 function clearRunOutput() {
   lastRun = null;
+  $("report").replaceChildren();
   results.render();
   $("outputSection").open = false;
   if (viewMode === "report") {

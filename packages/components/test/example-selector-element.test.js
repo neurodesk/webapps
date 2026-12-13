@@ -149,6 +149,25 @@ test('a failed import can retry the same selection', async () => {
   control.destroy();
 });
 
+test('a new example cannot show the previous example’s description after a failure or catalogue change', async () => {
+  const { control, choose } = setup(async () => {});
+  const info = control.querySelector('.nd-info-icon');
+  choose();
+  await tick();
+  assert.equal(info.hidden, false);
+  control.onLoad = async () => { throw new Error('Unavailable'); };
+  choose();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'error');
+  assert.equal(info.hidden, true);
+  assert.equal(info.querySelector('.nd-info-tooltip').textContent, '');
+  control.onLoad = async () => {};
+  choose();
+  await tick();
+  control.examples = [];
+  assert.equal(info.hidden, true);
+});
+
 test('cancel prevents a late import from committing and does not clobber a newer load', async () => {
   let release;
   let calls = 0;
@@ -544,7 +563,7 @@ test('a folder still being read when other files are chosen never replaces them'
   session.control.destroy();
 });
 
-for (const operation of ['destroy', 'remove', 'cancel', 'disable', 'disable-enable', 'remove-input', 'disable-input']) {
+for (const operation of ['destroy', 'remove', 'cancel', 'disable', 'disable-enable', 'remove-input', 'disable-input', 'clear-input', 'inert-input']) {
   test(`a pending folder read delivers no files after ${operation}`, async t => {
     const session = accessSession(t);
     let release;
@@ -557,6 +576,10 @@ for (const operation of ['destroy', 'remove', 'cancel', 'disable', 'disable-enab
     if (operation === 'disable' || operation === 'disable-enable') session.control.disabled = true;
     else if (operation === 'remove-input') session.input.remove();
     else if (operation === 'disable-input') session.input.disabled = true;
+    else if (operation === 'inert-input') session.input.parentElement.setAttribute('inert', '');
+    else if (operation === 'clear-input') {
+      session.input.dispatchEvent(new session.window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+    }
     else session.control[operation]();
     if (operation === 'disable-enable') session.control.disabled = false;
     await tick();
@@ -567,6 +590,21 @@ for (const operation of ['destroy', 'remove', 'cancel', 'disable', 'disable-enab
     session.control.destroy();
   });
 }
+
+test('the menu releases its file box and removes stale actions while the input is unavailable', t => {
+  const { control, input, window } = accessSession(t);
+  const box = input.closest('.nd-file');
+  input.disabled = true;
+  control.select.dispatchEvent(new window.Event('focus'));
+  assert.equal(control.select.querySelector('option[data-action]'), null);
+  assert.equal(box.classList.contains('nd-file-merged'), false);
+  input.disabled = false;
+  control.select.dispatchEvent(new window.Event('focus'));
+  assert.equal(control.select.querySelectorAll('option[data-action]').length, 2);
+  assert.equal(box.classList.contains('nd-file-merged'), true);
+  control.destroy();
+  assert.equal(box.classList.contains('nd-file-merged'), false);
+});
 
 test('Load files opens the File System Access file picker for the primary input', async t => {
   const session = accessSession(t, { files: ['a.nii', 'b.nii'] });

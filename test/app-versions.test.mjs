@@ -16,6 +16,10 @@ const registry = await loadAppsRegistry();
 const packages = await workspacePackages();
 const run = promisify(execFile);
 
+test('pending changesets resolve against the current workspace', async () => {
+  await planRelease(repoRoot, { sameDay: true });
+});
+
 test('every app is versioned MAJOR.MINOR.YYYYMMDD with a valid past date', () => {
   for (const app of registry.apps) {
     const pkg = [...packages.values()].find((item) => item.group === 'apps' && item.id === app.id);

@@ -321,7 +321,12 @@ export async function loadConservativeWorkspaceGraph(root) {
 function appsNamingIdentifier(root, nodes, identifier) {
   const word = new RegExp(String.raw`\b${identifier}\b`);
   const names = (dir) => readdirSync(dir, { withFileTypes: true }).some((entry) => {
-    if (entry.isDirectory()) return !SKIPPED_DIRS.has(entry.name) && names(join(dir, entry.name));
+    if (entry.isDirectory()) {
+      // vendor-components.mjs copies every shared module, including functions
+      // the app never calls. Other vendor trees can contain checked-in code.
+      if (entry.name === 'webapp-components' && /^apps\/(?:[^/]+\/web|qsmbly)\/vendor$/.test(relative(root, dir).split(sep).join('/'))) return false;
+      return !SKIPPED_DIRS.has(entry.name) && names(join(dir, entry.name));
+    }
     return entry.isFile() && APP_CODE.test(entry.name) && word.test(readFileSync(join(dir, entry.name), 'utf8'));
   });
   return nodes.filter((node) => node.startsWith('apps/') && names(join(root, node))).map((node) => node.slice('apps/'.length));

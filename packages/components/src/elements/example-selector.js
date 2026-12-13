@@ -54,9 +54,7 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#rotationIndex.clear();
       if (this.#select) {
         this.#renderOptions();
-        delete this.dataset.exampleId;
-        this.dataset.exampleState = 'idle';
-        this.#message.textContent = '';
+        this.reset();
       }
     }
 
@@ -77,7 +75,6 @@ export function defineExampleSelector(view = globalThis.window) {
     set fileActions(value) {
       this.#fileActions = value !== false;
       if (!this.#select) return;
-      if (!this.#fileActions) this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
       this.#renderOptions();
     }
 
@@ -154,10 +151,16 @@ export function defineExampleSelector(view = globalThis.window) {
     }
 
     #renderOptions() {
+      this.#releaseInput();
       this.#select.replaceChildren(this.#option(this.#fileActions ? 'Load data or example…' : 'Choose an example…'));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
-      this.#actionsFor = null;
       this.#renderActions();
+    }
+
+    #releaseInput() {
+      this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
+      this.#actionsFor = null;
+      this.#select?.querySelectorAll('hr, option[data-action]').forEach(node => node.remove());
     }
 
     // Actions carry empty values so the options still list exactly the manifest's
@@ -165,10 +168,9 @@ export function defineExampleSelector(view = globalThis.window) {
     // this reruns when the select is focused or pressed.
     #renderActions = () => {
       const input = this.#fileActions ? primaryInput(this.#boundScope ?? this.#scope) : null;
-      if (!input) this.#actionsFor = null;
-      if (!input || input === this.#actionsFor) return;
-      this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
-      this.#select.querySelectorAll('hr, option[data-action]').forEach(node => node.remove());
+      if (input === this.#actionsFor) return;
+      this.#releaseInput();
+      if (!input) return;
       this.#select.append(this.ownerDocument.createElement('hr'), this.#option('Load files…', '', 'files'));
       // Scans offer a folder; another input opts in with data-neurodesk-folder.
       if (input.dataset.neurodeskInput === 'image' || input.hasAttribute('data-neurodesk-folder')) this.#select.append(this.#option('Load folder…', '', 'folder'));
@@ -186,7 +188,8 @@ export function defineExampleSelector(view = globalThis.window) {
       if (!target) return;
       const current = () => pick === this.#picks
         && this.isConnected && !this.disabled
-        && target.isConnected && !target.disabled && this.#actionsFor === target;
+        && this.#actionsFor === target && primaryInput(this.#boundScope) === target;
+      if (!current()) return;
       // Chromium's file input dialogs say "Upload"; its File System Access pickers
       // say "Open" or "Select". Other browsers have only the input's picker.
       if (view.showOpenFilePicker && view.showDirectoryPicker) {
@@ -216,6 +219,7 @@ export function defineExampleSelector(view = globalThis.window) {
         // picker; show the drop box again so the user can open it directly.
         if (error?.name !== 'NotAllowedError') return input.click();
         this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
+        this.#message.hidden = false;
         this.#message.textContent = 'Use the file box below to choose your files.';
       }
     }
@@ -225,14 +229,21 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#boundScope = this.#scope ?? this.closest('nd-imaging-workspace, .nd-imaging-workspace, [data-example-scope], form, #workspace') ?? this.parentElement;
       this.#boundScope?.addEventListener('change', this.#replaced, true);
       this.#boundScope?.addEventListener('drop', this.#replaced, true);
+      this.#boundScope?.addEventListener('nd-files', this.#inputReport);
       if (this.#select) this.#renderActions();
     }
 
     #unbindScope() {
       this.#boundScope?.removeEventListener('change', this.#replaced, true);
       this.#boundScope?.removeEventListener('drop', this.#replaced, true);
+      this.#boundScope?.removeEventListener('nd-files', this.#inputReport);
+      this.#releaseInput();
       this.#boundScope = undefined;
     }
+
+    #inputReport = event => {
+      if (event.target === this.#actionsFor && event.detail?.cancelPending === true) this.#picks += 1;
+    };
 
     #replaced = event => {
       if (event.type !== 'drop' && !event.target?.matches('input[type="file"]')) return;
@@ -310,6 +321,7 @@ export function defineExampleSelector(view = globalThis.window) {
       const controller = new AbortController();
       this.#active = controller;
       delete this.dataset.exampleId;
+      this.#describe(null);
       const assertCurrent = () => {
         controller.signal.throwIfAborted();
         if (this.#active !== controller || !this.isConnected) {

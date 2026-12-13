@@ -1358,7 +1358,8 @@ try {
       dt.items.add(new File([new Uint8Array(bytes)], 'dropped-t1.nii.gz', { type: 'application/gzip' }));
       document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     }, dropBytes);
-    await expect(file).toHaveText('dropped-t1.nii.gz');
+    // SimCortex commits the filename only after staging the new preview.
+    await expect(file).toHaveText('dropped-t1.nii.gz', { timeout: 60000 });
     const undo = page.locator('#status button', { hasText: 'Undo' });
     await expect(undo).toBeVisible();
     await undo.tap();

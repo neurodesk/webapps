@@ -12,6 +12,7 @@ const AUXILIARY_KINDS = [
 const AUXILIARY = new Set([...AUXILIARY_KINDS.map(([kind]) => kind), 'mask']);
 // An app that handles drops itself marks the region; NiiVue canvases elsewhere are taken over.
 const OWNED = '[data-drop-target], .nd-file, .file-upload-zone, .file-drop, .upload-zone';
+const PROGRESS_MANAGER_KEY = Symbol.for('neurodesk.progressManager');
 const UNDO_MS = 8000;
 const HIDE_MS = 150;
 const SCAN_FILE = /\.(nii(?:\.gz)?|mgz|mgh|png|jpe?g|webp|tiff?)$/i;
@@ -22,7 +23,7 @@ const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(file.webkitRelativePath || 
 
 // The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
 const AUTOMATION_INPUT = 'neurodesk-input-transfer';
-const usable = input => input.id !== AUTOMATION_INPUT && !input.disabled && !input.hasAttribute('webkitdirectory') && !input.closest('[inert], dialog:not([open])');
+const usable = input => input.id !== AUTOMATION_INPUT && !input.matches(':disabled, [webkitdirectory]') && !input.closest('[inert], dialog:not([open])');
 
 /** The classified file inputs that can take files now. */
 export function classifiedInputs(scope) {
@@ -68,7 +69,9 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
     if (!kind && slots.length > 1 && SCAN_FILE.test(file.name)) {
       input = slots[slotIndex++ % slots.length];
     }
-    if (input) plan.set(input, [...(plan.get(input) ?? []), file]);
+    if (!input) continue;
+    if (!plan.has(input)) plan.set(input, []);
+    plan.get(input).push(file);
   }
   return [...plan];
 }
@@ -87,6 +90,15 @@ export function deliverFiles(input, files, { replace = false } = {}) {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+export function reportDropError(doc, error) {
+  const message = `Could not read the dropped files: ${error?.message ?? error}`;
+  const progress = doc[PROGRESS_MANAGER_KEY];
+  if (progress?.setError) return progress.setError(message);
+  const text = doc.querySelector('footer#status .nd-status-text, #statusText, #statusMsg');
+  if (text) text.textContent = message;
+  else console.error(error);
+}
+
 /**
  * Make the whole window a drop target. App drop handlers run first; a drop none
  * of them took (and any drop on a NiiVue canvas outside an app-owned region)
@@ -99,8 +111,8 @@ export function bindPageDrop(doc = globalThis.document) {
   if (root.hasAttribute('data-nd-page-drop')) return null;
   root.setAttribute('data-nd-page-drop', '');
   const view = doc.defaultView;
-  let previous = new WeakMap();
-  const occupied = new WeakSet();
+  const previous = new WeakMap();
+  const beforeExample = new WeakMap();
   const replacing = new WeakSet();
   let generation = 0;
   const overlay = doc.createElement('div');
@@ -159,6 +171,19 @@ export function bindPageDrop(doc = globalThis.document) {
     withdrawUndo();
   }
 
+  function scheduleUndoExpiry() {
+    view.clearTimeout(undoTimer);
+    undoTimer = view.setTimeout(() => {
+      // A large preview can take longer than the whole Undo interval. Keep
+      // Undo usable while loading, even before the app reports its new files.
+      if (doc[PROGRESS_MANAGER_KEY]?.isRunActive?.() && undoSnapshot?.some(([input]) => input.matches(':disabled'))) {
+        scheduleUndoExpiry();
+      } else {
+        withdrawUndo();
+      }
+    }, UNDO_MS);
+  }
+
   function offerUndo(snapshot) {
     withdrawUndo();
     const status = doc.querySelector('footer#status, #status');
@@ -173,10 +198,7 @@ export function bindPageDrop(doc = globalThis.document) {
       for (const [input, files] of snapshot) replace(input, files);
     });
     status.append(button);
-    undoTimer = view.setTimeout(() => {
-      button.remove();
-      if (undoSnapshot === snapshot) undoSnapshot = null;
-    }, UNDO_MS);
+    scheduleUndoExpiry();
   }
 
   function drop(event) {
@@ -189,35 +211,38 @@ export function bindPageDrop(doc = globalThis.document) {
     overlay.hidden = true;
     const current = ++generation;
     withdrawUndo();
-    const inputs = [...doc.querySelectorAll('input[type="file"][data-neurodesk-input]')].filter(usable);
+    const inputs = classifiedInputs(doc);
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
       if (current !== generation || !files.length || !primary.isConnected || !usable(primary)) return;
       const activeInputs = inputs.filter(input => input.isConnected && usable(input));
-      const plan = routeFiles(files, activeInputs, primary,
-        new Set(inputs.filter(input => occupied.has(input))));
-      const hadLoaded = inputs.some(input => occupied.has(input));
+      const occupied = new Set(inputs.filter(input => previous.get(input)?.length));
+      const plan = routeFiles(files, activeInputs, primary, occupied);
       const multiImage = activeInputs.filter(input => input.dataset.neurodeskInput === 'image').length > 1;
       const snapshot = plan
-        .filter(([input]) => previous.has(input) || hadLoaded || multiImage)
+        .filter(([input]) => previous.has(input) || occupied.size || multiImage)
         .map(([input]) => [input, previous.get(input) ?? []]);
       undoSnapshot = snapshot;
-      for (const [input, group] of plan) replace(input, group);
+      for (const [input, group] of plan) {
+        replace(input, group);
+        // A change handler may already have cleared or rejected this drop.
+        if (current !== generation) return;
+      }
       offerUndo(snapshot);
     }).catch(error => {
       if (current !== generation) return;
-      const text = doc.querySelector('#statusText');
-      if (text) text.textContent = `Could not read the dropped files: ${error.message}`;
+      reportDropError(doc, error);
     });
   }
 
   // Remember each input's files so a later drop can be undone; an appending input keeps its whole list.
   function remember(event) {
     const input = event.target;
-    if (!(input instanceof view.HTMLInputElement) || input.type !== 'file' || !input.files?.length) return;
+    if (!(input instanceof view.HTMLInputElement) || input.type !== 'file') return;
+    // Undo can explicitly restore an empty slot. A dismissed picker is not a replacement.
+    if (!input.files?.length && !replacing.has(input)) return;
     if (!replacing.has(input)) supersede();
     const kept = input.hasAttribute('data-appends') && !replacing.has(input) ? previous.get(input) ?? [] : [];
     previous.set(input, [...kept, ...input.files]);
-    occupied.add(input);
   }
 
   const sameFiles = (a, b) => a.length === b.length && a.every((file, idx) => file === b[idx]);
@@ -243,16 +268,29 @@ export function bindPageDrop(doc = globalThis.document) {
       undoSnapshot.push([input, prior]);
     }
     previous.set(input, next);
-    if (next.length) occupied.add(input);
-    else occupied.delete(input);
     if (event.detail.cancelPending === true) supersede();
+    else if (undoSnapshot?.some(([field]) => field === input)) scheduleUndoExpiry();
   }
 
-  // Discard earlier picks when an example starts; its input owners can report newly loaded files.
-  function forget(event) {
-    if (!['loading', 'ready'].includes(event.detail?.state)) return;
-    supersede();
-    if (event.detail.state === 'loading') previous = new WeakMap();
+  // Until an example succeeds, the current files are still the user's inputs.
+  // On success keep any fresh reports from the app, including explicit clears.
+  function exampleStatus(event) {
+    const selector = event.target;
+    const state = event.detail?.state;
+    if (state === 'loading' || state === 'ready') supersede();
+    if (state === 'loading') {
+      if (!beforeExample.has(selector)) {
+        const inputs = (selector.uploadScope ?? doc).querySelectorAll('input[type="file"][data-neurodesk-input]');
+        beforeExample.set(selector, [...inputs].map(input => [input, previous.get(input)]));
+      }
+      return;
+    }
+    if (state === 'ready') {
+      for (const [input, files] of beforeExample.get(selector) ?? []) {
+        if (previous.get(input) === files) previous.delete(input);
+      }
+    }
+    beforeExample.delete(selector);
   }
 
   function slotDrop(event) {
@@ -276,7 +314,7 @@ export function bindPageDrop(doc = globalThis.document) {
     [doc, 'change', remember, true],
     [doc, 'nd-files', sync, false],
     [doc, 'nd-slot-drop', slotDrop, false],
-    [doc, 'nd-example-status', forget, false],
+    [doc, 'nd-example-status', exampleStatus, false],
   ];
   for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   return {
