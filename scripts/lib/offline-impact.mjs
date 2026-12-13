@@ -27,6 +27,9 @@ const readers = new Set([
   'packages/white-matter-lesions/validation/cli-check.mjs',
   'scripts/lib/e2e-test-data.mjs',
   'scripts/desktop/scientific-evidence.mjs',
+  // Only the standalone CLI reads the inventory to choose model packs.
+  // check:integration verifies that matrix for every catalogue on every plan.
+  'scripts/desktop/suite.mjs',
   'scripts/fetch-example-cache.mjs',
   'scripts/audit-interfaces.mjs',
   'scripts/verify-nesvor-browser.mjs',
