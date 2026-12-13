@@ -2,9 +2,9 @@
 
 ## Deployment review, 13 December 2026
 
-After the dental and genomics additions, 127 of 135 apps mount the shared
-workspace. The application bar and catalogue filters also serve the other
-layouts. The review reproduced and checked the following cases.
+With LST-AI in the catalogue, 128 of 136 apps use the shared workspace.
+The other eight layouts also use the application bar and catalogue filters.
+The review reproduced and checked the following cases.
 
 - In SamSrf, a preset repaired invalid model JSON but left the warning and
   `aria-invalid` behind. The workspace now clears resolved native errors
@@ -12,6 +12,14 @@ layouts. The review reproduced and checked the following cases.
 - ANTs changes Cancel visibility directly. At 320 × 568 the active footer
   stayed in view at both ends of the page and returned to its normal layout
   when Cancel disappeared.
+- BrowserQC opens About, Cite and Privacy through Menu at 320 px. DWIDenoise
+  announces a successful retry separately from the input format guidance.
+- Calcium Imaging displays the registered movie's TIFF format without
+  encoding the movie. A browser test counted zero encodes while displaying
+  results and one when downloading the movie.
+- LST-AI loaded the paired T1 and FLAIR example, kept settings across
+  disclosure changes and recovered from a failed download. A simulated
+  worker supplied the results for the overlay and download checks.
 - Each catalogue advertises its own input formats to result lists. For example,
   the genomics catalogue has no PNG reader for FASTQ QC's plot. Single-app
   bundles and the desktop suite omit links that would open new catalogue tabs.
