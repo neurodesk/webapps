@@ -57,6 +57,7 @@ jobs:
         apps/bison/examples.json
         apps/bison/package.json
       shared_paths: |
+        registry/offline-assets.lock.json
         packages/components/**
         packages/runtime-support/**
         package.json

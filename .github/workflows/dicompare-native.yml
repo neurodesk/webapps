@@ -12,7 +12,6 @@ on:
       - 'apps/dicompare/public/embed/dicompare-worker.js'
       - 'apps/dicompare/examples.json'
       - 'apps/dicompare/package.json'
-      - 'registry/offline-assets.sources.json'
   push:
     branches: [main]
     paths:
@@ -26,7 +25,7 @@ on:
       - 'apps/dicompare/public/embed/dicompare-worker.js'
       - 'apps/dicompare/examples.json'
       - 'apps/dicompare/package.json'
-      - 'registry/offline-assets.sources.json'
+  workflow_call:
   workflow_dispatch:
     inputs:
       sign_release:
@@ -53,6 +52,9 @@ jobs:
       pull-requests: read
     with:
       workflow: dicompare-native
+      shared_paths: |
+        registry/offline-assets.sources.json
+        registry/offline-assets.lock.json
 
   portable:
     needs: gate

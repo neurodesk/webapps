@@ -372,6 +372,11 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
     assert.match(restore.with.key, /^turbo-ci-/);
     const pruneAt = steps.findIndex(step => (step.run ?? '').includes('scripts/prune-turbo-cache.mjs'));
     const saveAt = steps.findIndex(step => step.uses === 'actions/cache/save@v6' && step.with?.path === '.turbo');
+    if (label === 'deploy-pages.yml') {
+      assert.equal(pruneAt, -1);
+      assert.equal(saveAt, -1, 'CI alone saves the build cache per commit');
+      continue;
+    }
     assert.ok(pruneAt > 0, `${label}: missing prune-turbo-cache step`);
     assert.equal(steps[pruneAt].env?.PRUNE_BEST_EFFORT, '1', `${label}: prune step must be best-effort`);
     assert.ok(saveAt > pruneAt, `${label}: turbo cache must be pruned before saving`);

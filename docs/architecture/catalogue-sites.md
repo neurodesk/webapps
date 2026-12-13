@@ -222,7 +222,16 @@ Its model pack is tested with every app it serves that reads a model.
 
 ## Deployment
 
-`.github/workflows/deploy-pages.yml` builds once, then:
+On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and
+the composite build pass. The called workflow checks the checkout SHA and
+unpacks the checksummed `dist/` artifact for that SHA from the same run.
+It generates fresh analytics and runs `node scripts/build-site.mjs --project-only`
+to project the sites. A scheduled or manual refresh builds from main itself.
+
+Publication requires the artifact audit, threaded runtime startup, catalogue
+integrity checks and shell smoke tests. GPU and full model suites run separately.
+An older commit is skipped if main has advanced before upload. The workflow
+then takes these steps.
 
 - uploads `dist-sites/neuro` to GitHub Pages;
 - deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics` and `dist-sites/hub` with

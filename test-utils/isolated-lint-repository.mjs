@@ -4,13 +4,13 @@ import { access, copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-export async function isolatedLintRepository(source) {
+export async function isolatedLintRepository(source, { include = () => true } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'lint-repository-'));
   const cleanup = () => rm(root, { recursive: true, force: true });
   try {
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: source, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-    }).split('\0').filter(Boolean);
+    }).split('\0').filter((file) => file && include(file));
     for (const file of new Set(files)) {
       await mkdir(dirname(join(root, file)), { recursive: true });
       try {
