@@ -262,16 +262,41 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
         groups.entry(key).or_default().push(f);
     }
     let nz = groups.len();
-    let mut nt = 0usize;
-    for g in groups.values() { nt = nt.max(g.len()); }
-    let mut data = vec![0f32; nx * ny * nz * nt];
-    let rep = groups.values().next().unwrap()[0].clone();
-    let mut ipp0 = rep.ipp;
-    let mut projs: Vec<f64> = Vec::new();
-    for (k, (_, grp)) in groups.iter_mut().enumerate() {
+    for grp in groups.values_mut() {
         grp.sort_by(|a, b| a.echo.cmp(&b.echo).then(a.acquisition.cmp(&b.acquisition)).then(a.instance.cmp(&b.instance)));
-        if k == 0 { ipp0 = grp[0].ipp; }
-        projs.push(grp[0].ipp[0] * normal[0] + grp[0].ipp[1] * normal[1] + grp[0].ipp[2] * normal[2]);
+    }
+    let first_group = groups.values().next().unwrap();
+    let nt = first_group.len();
+    let rep = first_group[0].clone();
+    // A rectangular volume cannot represent a missing echo or an interior
+    // gap. Check before allocating so missing planes never become zeroes.
+    if groups.values().any(|group| group.len() != nt) {
+        return Err("Inconsistent DICOM frame count across slice positions".into());
+    }
+    let first = proj(&rep);
+    let last = proj(&groups.last_key_value().unwrap().1[0]);
+    let slice_sp = if nz > 1 {
+        (last - first) / (nz - 1) as f64
+    } else {
+        rep.slice_thickness.max(1.0)
+    };
+    // Allow 0.01 mm for rounded DICOM positions. Compare every frame with
+    // the plane the affine will assign, including non-leading echoes.
+    for (k, group) in groups.values().enumerate() {
+        let expected = first + k as f64 * slice_sp;
+        for frame in group {
+            let offset = proj(frame) - expected;
+            if !offset.is_finite() || offset.abs() > 0.01 {
+                return Err("DICOM slice positions are not uniformly spaced. Check for missing slices.".into());
+            }
+            if frame.cols != nx || frame.rows != ny || frame.pixels.len() != nx * ny {
+                return Err("Inconsistent DICOM slice dimensions".into());
+            }
+        }
+    }
+    let mut data = vec![0f32; nx * ny * nz * nt];
+    let ipp0 = rep.ipp;
+    for (k, (_, grp)) in groups.iter().enumerate() {
         for (t, f) in grp.iter().enumerate() {
             let base = nx * ny * (k + nz * t);
             for j in 0..ny {
@@ -281,7 +306,6 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
             }
         }
     }
-    let slice_sp = if nz > 1 { (projs[nz - 1] - projs[0]) / (nz as f64 - 1.0) } else { rep.slice_thickness.max(1.0) };
     let cs = rep.pixel_spacing[1]; // column spacing (along row dir / i)
     let rs = rep.pixel_spacing[0]; // row spacing (along col dir / j)
     // LPS affine columns: i->row_cosines*cs, j->col_cosines*rs, k->normal*slice_sp
@@ -567,6 +591,34 @@ mod tests {
         let first = DicomFile { series_uid: "1.2.3".into(), ..Default::default() };
         let second = DicomFile { series_uid: "1.2.4".into(), ..Default::default() };
         assert!(assemble(vec![first, second]).err().unwrap().contains("one series at a time"));
+    }
+
+    fn slice(z: f64, echo: i32) -> DicomFile {
+        DicomFile {
+            rows: 1, cols: 1, pixels: vec![z], echo,
+            ipp: [0., 0., z], iop: [1., 0., 0., 0., 1., 0.],
+            pixel_spacing: [1., 1.], ..Default::default()
+        }
+    }
+
+    #[test]
+    fn rejects_missing_interior_slice_and_incomplete_echo() {
+        let gap = vec![slice(3., 1), slice(0., 1), slice(1., 1)];
+        assert!(assemble(gap).err().unwrap().contains("uniformly spaced"));
+        let missing = vec![slice(0., 1), slice(0., 2), slice(1., 1)];
+        assert!(assemble(missing).err().unwrap().contains("frame count"));
+        let wrong_size = DicomFile { cols: 2, ..slice(1., 1) };
+        assert!(assemble(vec![slice(0., 1), wrong_size]).err().unwrap().contains("dimensions"));
+    }
+
+    #[test]
+    fn accepts_shuffled_echoes_with_rounded_positions() {
+        let files = [2., 0., 1.001].into_iter()
+            .flat_map(|z| [slice(z, 2), slice(z, 1)]).collect();
+        let series = assemble(files).unwrap();
+        assert_eq!((series.nz, series.nt), (3, 2));
+        assert_eq!(series.affine[2][2], 1.);
+        assert_eq!(series.data, [0., 1.001, 2., 0., 1.001, 2.]);
     }
 
     fn el(group: u16, elem: u16, vr: &[u8; 2], data: &[u8]) -> Elem {
