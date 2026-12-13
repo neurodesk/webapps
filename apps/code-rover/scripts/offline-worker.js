@@ -28,7 +28,7 @@ function practiceCache(files, version) {
       while (queue.length && !failed) {
         const [path, file] = queue.pop();
         try {
-          const res = await fetch(path, { cache: 'reload', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(45000) });
+          const res = await fetch(path, { cache: 'reload', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000) });
           await cache.put(path, await digest(res, file));
           bytes += file.bytes;
           report?.({ bytes, size });

@@ -276,7 +276,8 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   }
 
   function status(text, online = false) {
-    if (!online) lecture.revoke();
+    if (!online) lecture.suspend();
+    else if (text) lecture.questionError();
     if (!online || text) runNumber = state?.me?.runs || 0;
     connected = online;
     show('connection', Boolean(text));

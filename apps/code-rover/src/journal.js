@@ -74,6 +74,25 @@ export function merge(progress, incoming, baseline = {}) {
   }
 }
 
+function legacy(raw) {
+  const old = JSON.parse(raw);
+  record(old);
+  const data = {};
+  for (const [name, value] of Object.entries(old)) {
+    if (/^(week|bug)-([1-9]|1[0-4])$/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = data[name] = {};
+      for (const [field, item] of Object.entries(value)) {
+        try { Object.assign(row, validated({ [name]: { [field]: item } }, false)[name]); }
+        catch { /* Keep the other fields of a damaged legacy draft. */ }
+      }
+    } else {
+      try { Object.assign(data, validated({ [name]: value }, false)); }
+      catch { /* Leave invalid legacy fields in the untouched original. */ }
+    }
+  }
+  return data;
+}
+
 export function journal(remember, label) {
   const data = {};
   let last, baseline = {};
@@ -85,7 +104,7 @@ export function journal(remember, label) {
     last = localStorage.getItem(key);
     const raw = last ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
-    Object.assign(data, load(raw));
+    Object.assign(data, last === null && raw && raw !== 'off' ? legacy(raw) : load(raw));
     baseline = structuredClone(data);
   } catch {
     remember.checked = false;
@@ -94,6 +113,7 @@ export function journal(remember, label) {
 
   function save(replace = false) {
     label.textContent = remember.checked ? 'Saved on this device' : 'This session only';
+    if (!replace && !remember.checked) return;
     try {
       const raw = localStorage.getItem(key);
       if (!replace && remember.checked && raw !== last) {

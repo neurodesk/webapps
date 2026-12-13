@@ -99,7 +99,7 @@ export function responseStats(room, seats) {
   return { n, correct, comparison };
 }
 export function ownLesson(room, seat) {
-  return { answered: seat.reply?.step === room.segment?.id && Boolean(room.segment), stars: seat.stars || [] };
+  return { answered: seat.reply?.step === room.segment?.id && Boolean(room.segment), stars: seat.stars || [], asked: seat.asked || 0 };
 }
 export function privateLesson(room, seats) {
   return { responses: responseStats(room, seats), pending: room.wall?.filter(q => !q.approved) || [] };

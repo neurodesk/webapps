@@ -55,7 +55,10 @@ export function pairAction(room, seat, msg, seats, issue, now) {
     pair.token = peer.token = issue();
     return { save: [seat, other], target: other, event: { token: pair.token, code: msg.code, handover: true } };
   }
-  if (seat.lastEdit && now - seat.lastEdit < 650) return;
+  if (seat.lastEdit && now - seat.lastEdit < 650) {
+    // Ask the sender to resend its latest draft after the normal quiet period.
+    return { target: seat, event: { token: pair.token, ...(restore ? { recover: true } : { sync: true }) } };
+  }
   Object.defineProperty(seat, 'lastEdit', { configurable: true, writable: true, value: now });
   return { target: other, event: { token: pair.token, code: msg.code, ...(restore && { restore: true }) } };
 }

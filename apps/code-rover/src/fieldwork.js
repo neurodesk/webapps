@@ -78,7 +78,7 @@ function maze(w, values) {
   }
   const ok = !error && same(path.at(-1), [4, 3]) && (w !== 14 || (pod && values.length <= 9));
   return { kind: 'maze', path, values, ok, score: Math.max(0, 100 - values.length),
-    message: (error || 'Position (' + path.at(-1).join(', ') + ').') + ' ' + (path.length - 1) + ' moves.' +
+    message: (error || 'Position (' + path.at(-1).join(', ') + ').') + ' ' + (path.length === 2 ? '1 move.' : (path.length - 1) + ' moves.') +
       (w === 14 ? pod ? ' Pod rescued.' : ' Pod still waiting.' : '') };
 }
 

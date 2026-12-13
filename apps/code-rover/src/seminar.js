@@ -91,7 +91,7 @@ export function projection(s, room) {
   const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
-  if (s.segment && s.segment.part !== 'off') out.segment = { part: s.segment.part, week: s.segment.week };
+  if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
   else if (s.round) {
     out.question = s.question;
     out.choices = s.choices;
@@ -121,7 +121,7 @@ export function projectorPage(token) {
   channel.onmessage = ({ data: s }) => {
     clearTimeout(expiry);
     if (!s) return blank();
-    expiry = setTimeout(blank, 12500);
+    expiry = setTimeout(blank, 75000);
     const signature = JSON.stringify(s);
     if (signature === previous) return;
     previous = signature;
@@ -160,8 +160,19 @@ export function projectorPage(token) {
 
 export function seminar(send, joinField) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
+  let suspended = false, pendingQuestion;
+  function questionError() {
+    if (!pendingQuestion) return;
+    pendingQuestion = null;
+    $('questionStatus').textContent = 'Submission unconfirmed. Check the connection, duplicate questions and the three-question limit.';
+  }
+  function suspend() {
+    suspended = true;
+    questionError();
+    channel?.postMessage(null);
+  }
   const publish = () => {
-    if (channel && state?.host) channel.postMessage(projection(state, room));
+    if (channel && !suspended && state?.host) channel.postMessage(projection(state, room));
   };
   function revoke() {
     clearInterval(timer);
@@ -204,17 +215,22 @@ export function seminar(send, joinField) {
     $('askField').replaceChildren(note('Up to three questions. The lecturer reviews them before sharing. Names are hidden. Leave out personal information.'),
       input, action('askQuestion', 'Send for moderation', () => {
         if (!input.value.trim()) return;
-        if (send({ type: 'ask', question: input.value.trim() })) {
-          input.value = '';
-          notice.textContent = 'Sent for review. Only approved questions appear here.';
-        }
+        pendingQuestion = input.value;
+        notice.textContent = 'Waiting for confirmation…';
+        if (!send({ type: 'ask', question: input.value.trim() })) questionError();
       }), notice);
   }
   function update(s, id) {
+    suspended = false;
     room = id;
     if (!state) {
       if (s.host) buildHost();
       else buildStudent();
+    }
+    if (pendingQuestion && s.me?.asked > (state?.me?.asked || 0)) {
+      if ($('wallText').value === pendingQuestion) $('wallText').value = '';
+      $('questionStatus').textContent = 'Sent for review. Only approved questions appear here.';
+      pendingQuestion = null;
     }
     state = s;
     const active = s.segment?.part && s.segment.part !== 'off';
@@ -281,9 +297,9 @@ export function seminar(send, joinField) {
   }
   function clear() {
     revoke();
-    state = room = slideKey = wallKey = deskKey = null;
+    state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
   }
-  return { update, clear, revoke };
+  return { update, clear, suspend, questionError };
 }

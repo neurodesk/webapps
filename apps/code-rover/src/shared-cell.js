@@ -4,9 +4,30 @@ import { Notebook } from './kernel.js';
 const fits = text => new TextEncoder().encode(text).length <= 6144;
 export function sharedCell(send) {
   const root = $('pairCell');
+  const copy = $('pairCopy');
   let pair, stamp, timer, job, editor, output, round, recovering, received;
   const signal = (action, extra = {}) => send({ type: 'duo', action, token: pair?.token, ...extra });
-  function clear() {
+  function discardCopy() {
+    copy.replaceChildren();
+    copy.hidden = true;
+    copy.open = false;
+  }
+  function keepCopy() {
+    if (!pair?.active || !editor?.value) return;
+    const text = node('textarea', '', 'rover-notes');
+    text.id = 'lastPairCode';
+    text.readOnly = true;
+    text.rows = 6;
+    text.setAttribute('aria-label', 'Last paired code');
+    text.value = editor.value;
+    copy.replaceChildren(node('summary', 'Pair ended · Your last copy', 'nd-section-title'),
+      box(note('Read only on this tab. Copy it before reloading, starting a new pair or leaving class.'), text,
+        action('discardPair', 'Discard this copy', discardCopy)));
+    copy.hidden = false;
+  }
+  function clear(keep = false) {
+    if (keep) keepCopy();
+    else discardCopy();
     clearTimeout(timer);
     job?.abort();
     editor = output = pair = stamp = null;
@@ -25,7 +46,11 @@ export function sharedCell(send) {
   }
   function incoming(event) {
     if (!editor || event.token !== pair?.token) return;
-    if (event.recover && !pair.driver && received) return signal('copy', { code: editor.value });
+    if (event.recover && !pair.driver && received) {
+      clearTimeout(timer);
+      timer = setTimeout(() => signal('copy', { code: editor.value }), 700);
+      return;
+    }
     if (event.sync && pair.driver) return recovering ? signal('recover') : queue();
     if (event.restore && recovering && pair.driver && typeof event.code === 'string') {
       recovering = false;
@@ -42,7 +67,7 @@ export function sharedCell(send) {
   }
   function update(s, task, reconnect) {
     if (!s.me || s.phase !== 'code' || !task) {
-      if (!root.hidden) clear();
+      if (!root.hidden) clear(true);
       return;
     }
     const same = round === s.round;
@@ -57,6 +82,8 @@ export function sharedCell(send) {
       return;
     }
     const previous = same && pair?.active && next?.active ? editor?.value : null;
+    if (next?.active) discardCopy();
+    else keepCopy();
     recovering = next?.active && next.driver && !pair;
     received = previous != null;
     stamp = signature;

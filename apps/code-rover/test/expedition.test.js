@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newRoom, newSeat, change } from '../live/engine.js';
 import { teaching, prompts, privateLesson, publicLesson, responseStats } from '../live/seminar.js';
 import { pairAction, pairInfo } from '../live/pairing.js';
-import { validated, exportProgress, importProgress, merge } from '../src/journal.js';
+import { journal, validated, exportProgress, importProgress, merge } from '../src/journal.js';
 import { traceCard, quiz, quizzes, revision, writing } from '../src/study-bank.js';
 import { score } from '../src/flight.js';
 import { simulate, fieldwork } from '../src/fieldwork.js';
@@ -109,6 +109,9 @@ test('code is never saved in a seat and a stale driver cannot overwrite the part
   assert.ok(!send(c, 'edit', { token, code: 'secret' }));
   assert.ok(!send(a, 'edit', { code: '🪨'.repeat(2000) }));
   assert.equal(send(a, 'edit', { code: 'secret' }).target.id, b.id);
+  const retry = send(a, 'edit', { code: 'latest' });
+  assert.equal(retry.target.id, a.id);
+  assert.equal(retry.event.sync, true);
   assert.ok(send(a, 'pass', { code: 'secret' }));
   assert.ok(!send(a, 'pass', { code: 'secret', token }));
   assert.ok(!send(a, 'edit', { code: 'secret' }));
@@ -116,4 +119,51 @@ test('code is never saved in a seat and a stale driver cannot overwrite the part
   assert.ok(pairInfo(room, b, seats).driver);
   assert.ok(send(b, 'leave'));
   assert.equal(pairInfo(room, a, seats), null);
+});
+
+function storageFixture(t, entries) {
+  const stored = new Map(Object.entries(entries));
+  const listeners = [];
+  const storage = {
+    getItem: name => stored.get(name) ?? null,
+    setItem: (name, value) => stored.set(name, value),
+    removeItem: name => stored.delete(name),
+  };
+  const original = ['window', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  t.after(() => {
+    for (const [key, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  });
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+  Object.defineProperty(globalThis, 'window', { value: { addEventListener: (_, fn) => listeners.push(fn) }, configurable: true });
+  return { stored, listeners };
+}
+const v1 = 'engg1001:rover:v1', v2 = 'engg1001:rover:v2';
+test('a tab paused by a reset cannot overwrite later work on the device', t => {
+  const { stored, listeners } = storageFixture(t, { [v2]: '{"week-1":{"code":"draft"}}' });
+  const first = journal({}, {}), second = journal({}, {});
+  first.clear();
+  listeners[1]({ key: v2, newValue: stored.get(v2) });
+  first.data['week-3'] = { code: 'new work' };
+  first.save();
+  second.data['week-1'].code = 'stale edit';
+  second.save();
+  assert.equal(JSON.parse(stored.get(v2))['week-3'].code, 'new work');
+});
+test('migration preserves healthy parts of a damaged v1 record and leaves the original intact', t => {
+  const raw = JSON.stringify({ paint: 5, gear: [0], 'week-1': null, 'week-2': { code: 'saved', misses: -1 } });
+  const { stored } = storageFixture(t, { [v1]: raw });
+  assert.equal(journal({}, {}).data['week-2'].code, 'saved');
+  assert.deepEqual(JSON.parse(stored.get(v2))['week-2'], { code: 'saved' });
+  assert.equal(stored.get(v1), raw);
+});
+test('typing after a failed load cannot erase unreadable stored progress', t => {
+  const { stored } = storageFixture(t, { [v1]: '{}', [v2]: 'bad json' });
+  const tab = journal({}, {});
+  tab.data['week-1'] = { code: 'local only' };
+  tab.save();
+  assert.equal(stored.get(v1), '{}');
+  assert.equal(stored.get(v2), 'bad json');
 });

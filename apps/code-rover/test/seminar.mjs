@@ -6,6 +6,14 @@ const browser = await chromium.launch();
 const errors = [], frames = new Map();
 const get = async query => {
   const page = await browser.newPage({ serviceWorkers: 'block' });
+  if (query === '?live=1') await page.addInitScript(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        window.lectureSocket = this;
+      }
+    };
+  });
   page.setDefaultTimeout(18000);
   frames.set(page, []);
   page.on('pageerror', error => errors.push(error.message));
@@ -27,6 +35,9 @@ try {
   const screen = await opened;
   await expect(screen.locator('body')).toContainText(room, { timeout: 12000 });
   assert.equal(await screen.evaluate(() => sessionStorage.getItem('engg1001:rally:v1')), null);
+  await host.evaluate(() => window.lectureSocket.close());
+  await expect(screen.locator('body')).toContainText('Waiting for the lecturer');
+  await expect(screen.locator('body')).toContainText(room, { timeout: 25000 });
   const students = await Promise.all(Array.from({ length: 3 }, async () => {
     const p = await get('?room=' + room);
     await click(p, 'joinRoom');
@@ -45,6 +56,11 @@ try {
   await a.locator('#wallText').fill('Why multiply first?');
   await click(a, 'askQuestion');
   await click(host, 'approve-2');
+  await see(a, 'questionStatus', 'Sent for review');
+  await a.locator('#wallText').fill('Why multiply first?');
+  await click(a, 'askQuestion');
+  await see(a, 'questionStatus', 'unconfirmed');
+  await expect(a.locator('#wallText')).toHaveValue('Why multiply first?');
   await b.locator('#wallBox summary').click();
   await click(b, 'star-2');
   await see(a, 'questionWall', 'Upvote · 1');
@@ -111,6 +127,11 @@ try {
   await expect(a.locator('#sharedCode')).not.toBeEditable();
   await click(b, 'leavePair');
   await expect(a.locator('#offerPair')).toBeVisible();
+  await a.locator('#pairCopy summary').click();
+  await expect(a.locator('#lastPairCode')).toHaveValue(transferred);
+  await expect(a.locator('#lastPairCode')).not.toBeEditable();
+  await click(a, 'discardPair');
+  await expect(a.locator('#lastPairCode')).toHaveCount(0);
   for (const p of [host, c]) assert.ok(!JSON.stringify(frames.get(p)).includes('Private pair marker'));
   for (const p of students) assert.ok(frames.get(p).every(f => !('pending' in f || 'responses' in f || 'rows' in f)));
   await expect(screen.locator('body')).not.toContainText('Private pair marker');
