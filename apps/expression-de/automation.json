@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 2,
+  "app": "expression-de",
+  "title": "Expression DE",
+  "description": "Compute differential gene expression from raw count matrices and sample design tables using median-of-ratios normalization and empirical Bayes moderated t-tests, exporting DE CSV, volcano PNG, and JSON summary.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run differential expression analysis",
+      "description": "Normalize raw gene counts across control and treated replicates, run empirical Bayes moderated t-testing with Benjamini-Hochberg FDR, and export DE results CSV, volcano plot PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Raw gene count matrix TSV or CSV (genes in rows, samples in columns).",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Sample design TSV or CSV mapping sample names to experimental groups.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "normalization": {
+          "type": "string",
+          "enum": ["median-of-ratios", "cpm"],
+          "default": "median-of-ratios",
+          "description": "Library normalization method."
+        },
+        "fdrThreshold": {
+          "type": "number",
+          "minimum": 0.0001,
+          "maximum": 0.5,
+          "default": 0.05,
+          "description": "Benjamini-Hochberg adjusted p-value significance cutoff."
+        },
+        "lfcThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 1.0,
+          "description": "Minimum absolute log2 fold-change threshold."
+        },
+        "minTotalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "default": 10,
+          "description": "Minimum total raw count across contrast samples to include a gene."
+        },
+        "groupColumn": {
+          "type": "string",
+          "default": "",
+          "description": "Optional design table column name holding group labels (auto-detected if omitted)."
+        },
+        "controlGroup": {
+          "type": "string",
+          "default": "",
+          "description": "Optional reference group label (auto-detected if omitted)."
+        },
+        "treatedGroup": {
+          "type": "string",
+          "default": "",
+          "description": "Optional comparison group label (auto-detected if omitted)."
+        }
+      },
+      "artifacts": {
+        "deTableCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

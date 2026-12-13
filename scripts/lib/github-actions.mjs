@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { catalogueSelected, LARGE_RUN_JOBS } from './ci-usage.mjs';
 
 // Read-only GitHub Actions queries through the authenticated `gh` CLI.
 
@@ -77,14 +78,19 @@ export async function pullRequestLabels(number) {
   return JSON.parse(await gh(['api', `repos/${REPOSITORY}/pulls/${number}`, '--jq', '[.labels[].name]']));
 }
 
-// How many jobs a run's latest attempt has, in one request.
-export async function jobCount(runId) {
-  return Number(await gh(['api', `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=1&filter=latest`, '--jq', '.total_count']));
+// Usually one request. The planner may be on a later page of a partial rerun.
+export async function jobScope(runId) {
+  for (let page = 1; ; page++) {
+    const path = `${jobsPath(runId)}&page=${page}`;
+    const { count, plans } = JSON.parse(await gh(['api', path, '--jq', '{count: .total_count, plans: [.jobs[] | select(.name == "app-plan")]}']));
+    if (!Number.isSafeInteger(count)) throw new Error('Missing job count');
+    if (plans.length || count >= LARGE_RUN_JOBS || page * 30 >= count) return { count, whole: catalogueSelected(plans), pages: page };
+  }
 }
 
 // The name and conclusion of each job of a run's latest attempt, in pages of 30 (see listJobs).
 export function jobOutcomes(runId) {
-  return paginated(jobsPath(runId), '.jobs[] | {name, conclusion} | @json');
+  return paginated(jobsPath(runId), '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" then .steps else null end)} | @json');
 }
 
 // The jobs of a run's latest attempt. Pages of 100 jobs fail with a steady
@@ -198,7 +204,7 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
       const query = new URLSearchParams({ per_page: '100', branch, created: `${stamp(since)}..${stamp(new Date(until).getTime() - 1000)}` });
       return pages(`repos/${REPOSITORY}/actions/runs?${query}`, 'workflow_runs', RUN_FIELDS);
     },
-    listJobs: (runId) => pages(jobsPath(runId), 'jobs', '{name, status, conclusion, started_at, completed_at, runner_name}'),
+    listJobs: (runId) => pages(jobsPath(runId).replace('filter=latest', 'filter=all'), 'jobs', '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}'),
     // Pull requests merged into main in [since, until), as { number,
     // repository, branch, createdAt, mergedAt, mergeCommit }.
     async mergedPullRequests({ since, until }) {

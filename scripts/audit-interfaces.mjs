@@ -7,6 +7,7 @@ import { loadAppExamples } from './lib/app-examples.mjs';
 import { absentZarrKey, auditedExampleFiles, auditedOfflineFiles, loadVerifiedExampleCache, pythonIndexAnswers, pythonIndexProject } from './lib/example-asset-cache.mjs';
 import { refuseOtherHostWebSockets, trackExternalRequests } from './lib/external-requests.mjs';
 import { smokeApps } from './lib/smoke-apps.mjs';
+import { captureInterface } from './lib/audit-capture.mjs';
 import { startDeadline, trackPendingRequests } from './lib/pending-requests.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
@@ -52,6 +53,8 @@ try {
       const exampleUrls = new Set(auditedExampleFiles(examples).map(file => file.url));
       page.on('pageerror', error => pageErrors.push(error.message));
       const result = { app: app.id, width: viewport.width, exampleSource: cachedExamples ? 'checksum-verified-cache' : 'hosted-network', failures: [] };
+      let capturing = false;
+      let restoreAtlasView;
       const deadline = startDeadline(deadlineMs, { pending: unfinished, close: () => context.close() });
       try {
         if (offline) {
@@ -274,6 +277,15 @@ try {
             };
             console.log(`SKIP ${app.id}/${viewport.width} example import: ${gpuCapability}; ${message}`);
           } else {
+            // Each mobile panel resize can queue another full atlas draw on
+            // SwiftShader. Use the slice view for the checks, then draw the
+            // normal 3D view once for the full-page screenshot.
+            if (output && app.id === 'tractstudio') {
+              const view = name => page.locator('.nd-viewer-toolbar').getByRole('button', { name, exact: true });
+              await view('Axial').click();
+              await expect(view('Axial')).toHaveClass(/active/);
+              restoreAtlasView = view('3D + Slices');
+            }
             await selector.selectOption(examples[0].id);
             await expect.poll(() => state.getAttribute('data-example-state', { timeout: 180000 }), { timeout: 180000 }).not.toBe('loading');
             await expect(state).toHaveAttribute('data-example-state', 'ready');
@@ -324,14 +336,19 @@ try {
           await page.keyboard.press('Space');
           await expect.poll(() => details.evaluate(node => node.open)).toBe(wasOpen);
         }
+        if (restoreAtlasView) {
+          await restoreAtlasView.click();
+          await expect(restoreAtlasView).toHaveClass(/active/);
+        }
         await page.evaluate(() => {
           document.activeElement?.blur();
           window.scrollTo(0, 0);
           document.querySelectorAll('body *').forEach(node => { node.scrollTop = 0; });
         });
-        // CI's desktop Disconnectome capture exceeded 10s after its interface checks passed.
-        // Artifact readback gets its own budget; interface readiness keeps the 10s default.
-        if (output) await page.screenshot({ path: join(output, `${app.id}-${viewport.width}.png`), fullPage: true, timeout: 30000 });
+        if (output) {
+          capturing = true;
+          await captureInterface(page, join(output, `${app.id}-${viewport.width}.png`), result, deadline);
+        }
       } catch (error) {
         result.failures.push(deadline.failure ?? error.message);
         const example = page.locator('[data-neurodesk-examples]');
@@ -342,7 +359,7 @@ try {
         }
         if (!deadline.failure && unfinished.describe()) result.failures.push(unfinished.describe());
         if (pageErrors.length) result.failures.push(`Page errors: ${pageErrors.slice(0, 3).join(' | ')}`);
-        if (output) await page.screenshot({ path: join(output, `${app.id}-${viewport.width}-failure.png`), fullPage: true, timeout: 30000 }).catch(() => {});
+        if (output && !capturing && !deadline.failure) await page.screenshot({ path: join(output, `${app.id}-${viewport.width}-failure.png`), fullPage: true, timeout: 30000 }).catch(() => {});
       } finally {
         deadline.clear();
         result.externalRequestLog = await network.log();

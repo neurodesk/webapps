@@ -32,7 +32,7 @@ import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
 import { publishNative, pullRequestSelection, sweepSelection } from './lib/native-decision.mjs';
 import { createGitHubClient } from './lib/nightly-failures.mjs';
 import { gitAncestry, testedBase } from './lib/tested-base.mjs';
-import { DISPATCHER, budgetedDecision, calledWorkflows, decideWorkflow, dispatchDecision, dispatched, dispatchedRuns, isDispatcher, mainWorkflow, readChangedPaths, swept } from './lib/workflow-gate.mjs';
+import { DISPATCHER, budgetedDecision, calledWorkflows, decideWorkflow, dispatchDecision, dispatched, dispatchedRuns, isDispatcher, mainWorkflow, usesOfflineAssets, readChangedPaths, swept } from './lib/workflow-gate.mjs';
 import { loadConservativeWorkspaceGraph } from './lib/workspace-graph.mjs';
 
 function option(name) {
@@ -160,12 +160,19 @@ function range(base) {
   return diff.ok ? { ...diff, manifests: changedManifests({ base, head, cwd: repoRoot, changedPaths: diff.paths }) } : diff;
 }
 
+let mainGraph;
+async function decideMain(context) {
+  const needsIndex = usesOfflineAssets(context.flow.name) && context.changedPaths.some((path) => path.startsWith('registry/offline-assets.'));
+  const graph = needsIndex ? await (mainGraph ??= loadConservativeWorkspaceGraph(repoRoot)) : undefined;
+  return mainWorkflow({ ...context, graph });
+}
+
 async function onMain(file, flow, registry) {
   const tested = await testedOnMain(file, flow);
   if (!tested.base) return { run: true, reason: tested.reason };
   const changed = range(tested.base);
   if (!changed.ok) return { run: true, reason: `the changed paths are unknown (${changed.reason})` };
-  return mainWorkflow({ flow, changedPaths: changed.paths, manifests: changed.manifests, registry, event });
+  return decideMain({ flow, changedPaths: changed.paths, manifests: changed.manifests, registry, event });
 }
 
 // A ready pull request over its full-plan budget withholds what would run.
@@ -215,7 +222,7 @@ async function eligibleWorkflows() {
 
 function decideNative(eligible) {
   if (event === 'schedule') {
-    return sweepSelection({ eligible, readRegistry: loadAppsRegistry, readFlow: read, readBase: testedOnMain, readRange: range, deadline });
+    return sweepSelection({ eligible, readRegistry: loadAppsRegistry, readFlow: read, readBase: testedOnMain, readRange: range, decide: decideMain, deadline });
   }
   return pullRequestSelection({
     eligible,

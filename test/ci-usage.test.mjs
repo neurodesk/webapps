@@ -185,3 +185,15 @@ test('the budget counts only this pull request\'s earlier full-plan runs', () =>
   assert.equal(decide([mine(), tested, mine({ head_sha: tested.head_sha })], { excludeHead: tested.head_sha }).withheld, false, 'runs of the commit being tested');
   assert.equal(decide([mine(), tested], { runId: tested.id + 1 }).withheld, true);
 });
+
+test('whole-catalogue planner step counts below the historical threshold only when it ran', () => {
+  const plan = (conclusion) => [{ name: 'app-plan', conclusion: 'success', steps: [{ name: 'Whole catalogue selected', conclusion }] }];
+  assert.equal(fullPlanRun(plan('success')), true);
+  assert.equal(fullPlanRun(plan('skipped')), false);
+  assert.equal(fullPlanRun([...plan('skipped'), ...wholeCatalogue]), false);
+  assert.equal(fullPlanRun([...plan('cancelled'), ...wholeCatalogue]), true);
+  assert.equal(fullPlanRun([...plan('skipped'), { name: FULL_PLAN_JOB, conclusion: 'success' }]), true);
+  const runs = [run({}), run({}), run({})];
+  assert.deepEqual(budgetFindings(usageOf(runs, { count: 150, whole: false })), []);
+  assert.equal(budgetFindings(usageOf(runs, { count: 30, whole: true })).length, 1);
+});

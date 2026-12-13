@@ -2,7 +2,7 @@
 
 ## Deployment review, 13 December 2026
 
-With LST-AI in the catalogue, 128 of 136 apps use the shared workspace.
+At this review, 131 of 139 apps used the shared workspace.
 The other eight layouts also use the application bar and catalogue filters.
 The review reproduced and checked the following cases.
 
@@ -23,6 +23,11 @@ The review reproduced and checked the following cases.
 - Each catalogue advertises its own input formats to result lists. For example,
   the genomics catalogue has no PNG reader for FASTQ QC's plot. Single-app
   bundles and the desktop suite omit links that would open new catalogue tabs.
+- Reusing the checked build for deployment preserved the same 325 index pages
+  and 33 shared scripts and stylesheets across the assembly, seven catalogues
+  and the hub. Phone navigation, input filters and recent apps worked on all
+  seven catalogues. Read Mapper, Plasmid Verify and Expression DE passed the
+  desktop and phone interface checks.
 - A failed N4 comparison releases the incomplete viewer before retry. ZIP
   downloads group streamed bytes into Blob parts to limit retained JavaScript
   buffers. Large archives still require browser storage.

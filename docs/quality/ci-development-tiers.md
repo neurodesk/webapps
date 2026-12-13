@@ -13,6 +13,35 @@ to `site/app-theme.css` test its direct app consumers (`SITE_THEME_CONSUMERS`) p
 complete composite site (`siteCode = true`), and `site/fonts/` tests the complete
 composite site, without running all 63 per-app unit/WASM matrices.
 
+## What repeats on promotion
+
+`package-tests` has two parallel shards. The numerical shard runs SDC, Elastix,
+FireANTs, Derm Compare and the components unit suite. The general shard runs
+native tract conversion and the remaining packages, including newly added
+packages. Locally, `pnpm test:packages` runs both sets unless
+`CI_PACKAGE_SHARD=general` or `CI_PACKAGE_SHARD=numerical` selects one.
+
+When a same-repository PR is marked ready, the workspace contracts and each
+package shard can reuse their own successful draft result. On both runs
+`scripts/verify-draft.mjs` verifies the PR author's account ID and write access
+through GitHub's [repository permissions API](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
+If that lookup fails, the suite runs. The script checks the Actions run, job,
+executed steps and a fingerprint of the author, PR, head, base, checked-out merge,
+workflow, runner image and tool versions. The evidence expires after 24 hours. Forks, reruns,
+`full-ci`, missing logs and mismatches run the suites again. Set the Actions
+variable `CI_DRAFT_REUSE=observe` to log matches while still running every
+suite. Planning, both required-job checks, integration, native conversion,
+browser and mutation tests still run when due.
+
+On ready PRs and main pushes, Bone Level, CBCT QA and Ceph 3D use the Linux
+browser job's checkout, install and production build. A separate unit step runs
+last even after a build or browser failure if installation succeeded. A second
+shard, hardware GPU, custom release command or extra runtime setup disqualifies
+an app. Drafts retain the standalone unit job. If the planner cannot read
+the workflow's job structure, it keeps the full unit and browser matrices.
+
+## Draft dispatches
+
 A draft starts no browser job (`browser-e2e`, `browser-e2e-gpu`) or native
 suite. To test a directly edited app's native workflow while still in draft,
 dispatch that specific workflow (`gh workflow run <app>-native.yml --ref <branch>`).
@@ -303,8 +332,10 @@ app for 13 of them, at most 5 on one day (`scripts/app-plan-shadow.mjs --last
 60`). The seven days before the limit existed had 11 to 32 such runs each,
 because ready pull requests took several pushes.
 
-A whole-catalogue run is a `ci` run with at least 100 jobs; one still going
-when the report runs counts. Runs are grouped by pull request number, and a
+The planner records `Whole catalogue selected` when all registered apps
+are selected. This marker survives changes to the number of matrix jobs.
+A run still in progress counts. For earlier or incomplete evidence the
+report also counts runs with at least 100 jobs. Runs are grouped by pull request number, and a
 fork's by repository and branch. The report also lists the workflows each push
 to main ran. That list has no budget, because a release rightly runs most of
 them. Run the report for
@@ -316,19 +347,21 @@ budget only with the measurement that justifies it.
 After the budgets, the report shows whether the CI got cheaper and faster.
 These measures are report-only: none fails the job. Job minutes are the time
 each job held a runner, from the jobs of every run that was not skipped. They
-count the latest attempt of each run only, cancelled minutes too: the job
-listing leaves out the earlier attempts of a re-run.
+include earlier attempts and cancelled work. Jobs cancelled before runner
+assignment contribute zero even when GitHub supplies both timestamps.
 
 | Measure | Definition | Target |
 | --- | --- | --- |
 | Job minutes per merged pull request | For each pull request merged in the window: its runs of every workflow on its head branch from its opening to its merge (earlier days included), its merge queue runs, and the push runs of its merge commit, also those created after the window up to the report. Median and the three largest. | - |
 | Fixed-job share | Of the job minutes of pull request `ci` runs, the share in `plan` and `fixed` jobs, for draft, ready, whole-catalogue, unknown-tier and all runs. | Draft runs under 30% |
 | Ready to green | For each ready pull request `ci` run that succeeded, the start of its latest attempt to completion, so a late re-run does not count the wait before it; a re-run of failed jobs counts only the re-run. Median and 90th percentile, apart for whole-catalogue runs. | Median under 20 minutes |
-| Merge to live | For each push to main (the first run of its commit), to the completion of the first successful `deploy-github-pages` run on main of that commit or a later one, also after the window. A deploy on main runs main's head when it is created, so one of a commit the pushes do not name counts for the pushes created before it, not those created in the same second. Median and maximum; pushes not yet live are listed. | - |
+| Merge to live | For each push to main (the first run of its commit), to the completion of the first successful Pages and Workers probes from the main `publish` job or a standalone `deploy-github-pages` run for that commit or a later one. A deploy on main runs main's head when it is created, so one of a commit the pushes do not name counts for the pushes created before it, not those created in the same second. Median and maximum; pushes not yet live are listed. | - |
 | Runs that tested nothing | Runs that were skipped, ran no job, or ran only `plan` and `report` jobs. Count and share of all runs. | - |
 | Cancelled minutes | Job minutes of cancelled runs. | - |
+| Creation to green | Time from creation through the last successful attempt, including waits and retries. The report separates ready and whole-catalogue runs. | - |
+| Failures per job | Failed and timed-out attempts divided by completed successes, failures and timeouts for each CI job. | - |
 
-A pull request `ci` run is whole-catalogue when it ran at least 100 jobs, ready
+A pull request `ci` run is whole-catalogue when the planner records that scope or, without usable evidence, an attempt ran at least 100 jobs. It is ready
 when a job only a ready pull request starts (`full-plan`, `full-plan-withheld`,
 `composite-site` or one of the five site checks, which a re-run of one failed
 check runs alone) took a runner, and draft otherwise. A ready run that selects
@@ -476,10 +509,25 @@ the same run (`NEURODESK_E2E_SKIP_GPU_OWNED`, keeping them active on
 whole-catalogue PRs where GPU is deferred): SynthSeg's four `@heavy` tests take
 12 to 25 seconds on Metal versus 64 minutes on SwiftShader, while SDC's pure-CPU
 SyN test runs once on Linux instead of repeating for 32 minutes on macOS.
-Dispatched, nightly and release runs include every test. To run them before
-merging a shared change, dispatch `ci` on the branch.
+Every nightly run includes every test on its owning platform. On Sundays
+at 03:23 UTC, both platforms also run each other's tagged tests. Manual and
+release runs retain that comparison. Dispatch `ci` on the branch to compare
+platforms before merging a shared change.
 
 ## Composite site checks
+
+The interface audit waits for fonts and layout before capturing a full-page
+screenshot. To avoid redrawing TractStudio's atlas in 3D on every panel
+resize, the audit uses the viewer's Axial button before loading the example.
+After the keyboard checks it switches back to 3D + Slices and verifies the
+active view before capturing it. The seven-minute page deadline includes
+one retry if the capture itself times out. The audit records
+the render state in `audit.json` and saves a Playwright trace on retry.
+Assertion failures, the per-viewport deadline and a failed retry still fail the job.
+
+The main push calls the [deployment workflow](../architecture/catalogue-sites.md#deployment)
+after the checked composite build. The publication job runs its own release
+checks in parallel with the full browser, model and GPU suites.
 
 `composite-site` builds the site once with `pnpm build`. It runs the three
 checks that read `dist-sites/` and the per-app builds (`audit:artifacts`,
@@ -677,9 +725,7 @@ triggers: a change to the plan job or to a root script `ci.yml` runs selects
 every app.
 
 Package suites can be narrowed safely only from recorded evidence of what each
-suite reads at run time, not from scanning text for paths. The wall time of
-the package tests can be cut without any selection risk by running them in
-parallel shards.
+suite reads at run time, not from scanning text for paths. Both package shards together cover all package suites.
 
 Text references widen the selection: a JavaScript comment line naming a path
 is skipped, any other mention counts, and a path built at run time

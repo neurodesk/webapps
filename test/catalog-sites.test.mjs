@@ -50,6 +50,19 @@ function references(source, file) {
     .filter(Boolean);
 }
 
+function resultFormats(html) {
+  const formats = html.match(/data-catalog-inputs="([^"]*)"/)?.[1];
+  return new Set(formats?.split(' '));
+}
+
+test('the all-app assembly offers result links for every supported input format', async () => {
+  const inputs = new Set(registry.apps.flatMap(app => app.inputs));
+  for (const app of registry.apps) {
+    const html = await readFile(join(dist, app.path, 'index.html'), 'utf8');
+    assert.deepEqual(resultFormats(html), inputs, app.id);
+  }
+});
+
 for (const catalog of registry.site.catalogs) {
   const site = join(sites, catalog.id);
   const apps = catalogApps(registry, catalog);
@@ -97,8 +110,7 @@ for (const catalog of registry.site.catalogs) {
     const inputs = new Set(apps.flatMap(app => app.inputs));
     for (const app of apps) {
       const html = await readFile(join(site, app.path, 'index.html'), 'utf8');
-      const formats = html.match(/data-catalog-inputs="([^"]*)"/)?.[1];
-      assert.deepEqual(new Set(formats?.split(' ')), inputs, app.id);
+      assert.deepEqual(resultFormats(html), inputs, app.id);
       const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
       for (const entry of payload.catalog) assert.ok(ids.includes(entry.id), `${app.id} offers ${entry.id}, which ${catalog.host} does not serve`);
       assert.match(html, new RegExp(`data-app-url="https://${catalog.host.replaceAll('.', '\\.')}/${app.path}/"`));

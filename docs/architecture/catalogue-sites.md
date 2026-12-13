@@ -11,7 +11,7 @@ has one home catalogue and can also be served by others.
 | `preclinicalapps.sciget.org` | `preclinical` | Cloudflare Worker, assets only | Brainchomp; copies of dcm2niix, DICOM View, dicompare, MRI2vid, niimath, Degibbs, ANTs Denoise, dwidenoise, Denoise, elastix, QSMbly, ZARRo, Stitching, Structure Tensor, Calcium imaging, NeuroMorph |
 | `dermatologyapps.sciget.org` | `dermatology` | Cloudflare Worker, assets only | Dermoscope ABCD, Skin Chromophore, Wound Planimetry, DermCompare, DermViT |
 | `dentalapps.sciget.org` | `dental` | Cloudflare Worker, assets only | Ceph Tracer, Mandible Indices, Bone Level, Canal Curvature, Bitewing Contact Overlap, Dental Film Ruler, CBCT Panorama, Mandibular Canal Tracer, Implant Site Planner, Airway & Sinus Volumetry, TMJ Joint Space, Third Molar Risk, CBCT-to-Ceph, PA Ceph, Ceph Superimpose, CVM Staging, Soft Profile, Dental Age, Arch Analysis, Occlusion Map, IOS Superimpose, Prep Checker, Ceph 3D, CBCT-IOS Fuse, Periapical CBCT, Root Resorption, Smile Design, CBCT QA, Ceph AI, DentalSegmentator; copies of dcm2niix, DICOM View, elastix, MedSAM2, MRI2VID and niimath |
-| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View |
+| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View, Genome Tracks, Expression Map, Tree View, Interval Tools, Primer Check, Seq Align, Coverage QC, Cell Atlas, Variant Effects, Block Map, Spatial Map, Read Mapper, Plasmid Verify, Expression DE |
 | `webapps.sciget.org` | hub | Cloudflare Worker, assets only | none: one card per catalogue |
 
 `neurodesk.org` DNS is on AWS Route 53, so the neuro catalogue stays on GitHub
@@ -222,7 +222,16 @@ Its model pack is tested with every app it serves that reads a model.
 
 ## Deployment
 
-`.github/workflows/deploy-pages.yml` builds once, then:
+On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and
+the composite build pass. The called workflow checks the checkout SHA and
+unpacks the checksummed `dist/` artifact for that SHA from the same run.
+It generates fresh analytics and runs `node scripts/build-site.mjs --project-only`
+to project the sites. A scheduled or manual refresh builds from main itself.
+
+Publication requires the artifact audit, threaded runtime startup, catalogue
+integrity checks and shell smoke tests. GPU and full model suites run separately.
+An older commit is skipped if main has advanced before upload. The workflow
+then takes these steps.
 
 - uploads `dist-sites/neuro` to GitHub Pages;
 - deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics` and `dist-sites/hub` with
