@@ -1,5 +1,5 @@
 import { test as base } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 export { expect } from '@playwright/test';
 
@@ -37,3 +37,10 @@ export const test = base.extend({
     }
   }, { auto: true }],
 });
+
+export async function downloadRow(page, row) {
+  const waiting = page.waitForEvent('download');
+  await row.locator('.download-btn').click();
+  const download = await waiting;
+  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+}

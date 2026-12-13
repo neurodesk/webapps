@@ -44,4 +44,4 @@ Run an individual app’s tests with its workspace name, for example `pnpm --fil
 
 The [dwi2trx hardware test](../../apps/dwi2trx/e2e/automation.spec.js) needs the reference diffusion acquisition and a GPU with 32-lane subgroups. It compares the checksums of the TRX and FA files claimed at TractStudio’s path against the downloaded results. The standalone test server runs the shared receiver there. The LimbStack transfer exercises the full TractStudio viewer.
 
-SeedSeg’s [browser test](../../apps/seedseg/e2e/automation.spec.js) runs the default network on PROSTATEx. It checks both the probability map and the native-grid mask, then replaces the input and checks that earlier downloads are gone. Marker positions are unknown. A separate test fixture provides known geometry for localisation checks.
+SeedSeg’s [browser test](../../apps/seedseg/e2e/public-example.spec.js) runs the default network on PROSTATEx. It checks both the probability map and the native-grid mask, then replaces the input and checks that earlier downloads are gone. Marker positions are unknown. A separate test fixture provides known geometry for localisation checks.
