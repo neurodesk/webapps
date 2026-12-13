@@ -32,10 +32,14 @@ test("real Ensembl GRCh38 TP53 VCF toggles passOnly off, inspects 195 SNVs, and 
   const realExample = examples.find((e) => e.id === "real-tp53-grch38-ensembl");
   await page.goto("./");
   await page.locator("#chromFilter").fill("chr20");
+  await page.locator("#minQual").fill("50");
+  await page.locator("#minDepth").fill("10");
   await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("tp53-ensembl-grch38-vep.vcf.gz", { timeout: 60000 });
   await expect(page.locator("#passOnly")).not.toBeChecked();
   await expect(page.locator("#chromFilter")).toHaveValue("");
+  await expect(page.locator("#minQual")).toHaveValue("0");
+  await expect(page.locator("#minDepth")).toHaveValue("0");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("VCF ready · 195 variants · Ts/Tv 0.88", { timeout: 60000 });
 

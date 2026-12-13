@@ -8630,7 +8630,8 @@
       "sha256": "e4663e4db40232576ccdda5b878dddb01ef80a3d1b032941ba053146ce53f77b",
       "bytes": 299987,
       "kind": "example",
-      "dependencies": []
+      "dependencies": [],
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb": {
       "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
@@ -8684,12 +8685,20 @@
       "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
       "bytes": 2482,
       "kind": "example",
-      "dependencies": []
+      "dependencies": [],
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/sars2-NC_045512.2.fasta": {
       "sha256": "0891c00cc2d503f58e0c600ce5ee64e9c64b939525c70d5486bc46cbc7cb073e",
       "bytes": 30429,
       "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md": {
+      "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+      "bytes": 6930,
+      "kind": "attribution",
+      "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)",
       "dependencies": []
     }
   },
@@ -10628,7 +10637,8 @@
     "sanger-trace": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger.ab1",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger-ref.fasta",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md"
     ],
     "plasmid-map": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/pSYN19.gb",
@@ -10681,7 +10691,8 @@
     ],
     "seq-align": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-kinase-msa.afa",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md"
     ],
     "coverage-qc": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",

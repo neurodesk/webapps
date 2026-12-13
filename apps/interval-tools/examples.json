@@ -25,7 +25,7 @@
     "id": "real-tp53-exons-vs-cds",
     "label": "Real human TP53 unique exons vs CDS (Ensembl GRCh38 BED)",
     "description": "53 unique TP53 exon coordinate spans (Track A) and 24 unique TP53 CDS coordinate spans (Track B) extracted strictly from ENSG00000141510 minus-strand transcripts in Ensembl GRCh38 (WRAP53 excluded; Ensembl Open Access data terms).",
-    "expectedResult": "Computes sweep-line overlap and Jaccard statistics between TP53 exons and CDS (80 intersect fragments; subtract yields 43 TP53 UTR intervals) and exports BED, PNG, and JSON summary.",
+    "expectedResult": "Computes sweep-line overlap and Jaccard statistics between TP53 exons and CDS (80 intersect fragments; subtract yields 43 exonic fragments outside the combined CDS spans) and exports BED, PNG, and JSON summary.",
     "files": [
       {
         "role": "dataset",

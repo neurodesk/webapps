@@ -10701,7 +10701,15 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1",
         "sha256": "e4663e4db40232576ccdda5b878dddb01ef80a3d1b032941ba053146ce53f77b",
         "bytes": 299987,
-        "kind": "example"
+        "kind": "example",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md",
+        "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+        "bytes": 6930,
+        "kind": "attribution",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
       }
     ],
     "plasmid-map": [
@@ -10919,7 +10927,15 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
         "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
         "bytes": 2482,
-        "kind": "example"
+        "kind": "example",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md",
+        "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+        "bytes": 6930,
+        "kind": "attribution",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
       }
     ],
     "coverage-qc": [
