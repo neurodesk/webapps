@@ -347,5 +347,7 @@ test('analyzeGwasTable and analyzeGwasStream compute exact lambdaGc, handle p=0/
   assert.equal(escapeTabularCell(' =1+1'), "' =1+1");
   assert.equal(escapeTabularCell('\u00a0+CMD()'), "'\u00a0+CMD()");
   assert.equal(escapeTabularCell('-2.45'), '-2.45');
+  for (const cell of ['+2', '-.5', '-1.', '+.8E-3']) assert.equal(escapeTabularCell(cell), cell);
+  for (const cell of ['+2+3', '-.5+2', '-1.@x', '+.8E-3/2']) assert.equal(escapeTabularCell(cell), "'" + cell);
   assert.match(serializeDelimited(['gene', 'note'], [['=CMD()', '-1.5']]), /'=CMD\(\),-1\.5/);
 });
