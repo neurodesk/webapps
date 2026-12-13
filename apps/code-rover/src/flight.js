@@ -8,8 +8,9 @@ export const score = progress => {
     const entry = progress['bug-' + mission.week];
     return total + (entry?.solved ? 30 : 0) + (entry?.predicted ? 10 : 0);
   }, 0);
+  const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
   return {
-    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp,
+    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp,
     rank: ranks[Number(solved >= 3) + Number(solved >= 8) + Number(solved === missions.length)],
   };
 };
@@ -68,7 +69,7 @@ print(round(length, 2))`;
 }
 
 export function notebook(mission, code) {
-  const markdown = source => ({ cell_type: 'markdown', metadata: {}, source });
+  const markdown = source => ({ cell_type: mission.custom ? 'raw' : 'markdown', metadata: {}, source });
   const cell = source => ({ cell_type: 'code', metadata: {}, source, execution_count: null, outputs: [] });
   const cells = [
     markdown('# ENGG1001 · ' + mission.title + '\n\n' + mission.goal + '\n\n' + mission.idea),

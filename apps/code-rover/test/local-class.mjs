@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 
 const origin = 'http://127.0.0.1:49771';
 const groups = 4, size = 90, total = groups * size;
-const crews = process.argv.includes('--crews');
+const rescue = process.argv.includes('--rescue');
+const crews = process.argv.includes('--crews') || rescue;
 const browser = await chromium.launch();
 const host = await browser.newPage();
 try {
@@ -12,11 +13,16 @@ try {
   await host.locator('#createRoom').click();
   await host.locator('#arena:visible').waitFor();
   if (crews) await host.locator('#teamCount').selectOption('6');
+  if (rescue) {
+    await host.locator('#pairMode').check();
+    await host.locator('#bossMode').check();
+    await host.locator('#roundActivity').selectOption('hunt');
+  }
   const room = (await host.locator('#classCode').innerText()).split(' ')[1];
   const cohorts = await Promise.all(Array.from({ length: groups }, async () => {
     const p = await browser.newPage();
     await p.goto(origin + '/404.html');
-    await p.evaluate(({ room, size, crews }) => {
+    await p.evaluate(({ room, size, crews, rescue, total }) => {
       window.students = Array.from({ length: size }, (_, i) => {
         const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID()]);
         const info = { joined: false, voted: false, scored: false, lost: false, bytes: 0, patches: 0 };
@@ -24,7 +30,8 @@ try {
         ws.onmessage = e => {
           const state = JSON.parse(e.data);
           if (state.error || state.rows || state.host || 'pace' in state ||
-              (state.phase === 'vote' && (state.counts || state.teams?.some(t => t.score)))) {
+              (['vote', 'pair', 'revote'].includes(state.phase) &&
+                (state.counts || state.comparison || 'answer' in state || state.teams?.some(t => t.score)))) {
             info.lost = true;
             return;
           }
@@ -39,9 +46,21 @@ try {
             ws.send(JSON.stringify({ type: 'vote', round: state.round, phase: 'vote', choice: i % 3 }));
           }
           if (state.phase === 'vote' && state.me?.voted) info.voted = true;
+          if (state.phase === 'pair') info.paired = true;
+          if (state.phase === 'revote' && !info.second) {
+            info.second = true;
+            ws.send(JSON.stringify({ type: 'vote', round: state.round, phase: 'revote', choice: i % 3 ? 1 : 2 }));
+          }
+          if (state.phase === 'revote' && state.me?.voted) info.revoted = true;
+          if (state.phase === 'code' && state.solved === total) info.victory = true;
           if (state.phase === 'code' && !state.patch) {
             info.points = state.me.score;
-            info.scored = info.points === (i % 3 === 1 ? 10 : 0);
+            info.scored = info.points === ((rescue ? i % 3 !== 0 : i % 3 === 1) ? 10 : 0);
+            if (rescue) {
+              const { n, before, after } = state.comparison;
+              if (n !== total || before !== total / 3 || after !== 2 * total / 3 || state.hp !== 216) info.lost = true;
+              ws.send(JSON.stringify({ type: 'run', round: state.round, phase: 'code', week: 1, hunt: true, mask: 3, attempt: 1 }));
+            }
             if (crews) {
               info.crew = state.me.crew;
               info.board = state.teams;
@@ -50,7 +69,7 @@ try {
         };
         return { ws, info };
       });
-    }, { room, size, crews });
+    }, { room, size, crews, rescue, total });
     return p;
   }));
   const all = field => Promise.all(cohorts.map(p => p.waitForFunction(
@@ -66,6 +85,15 @@ try {
     return bars.length === 3 && bars.every(b => b.value === n && b.max === 3 * n);
   }, total / 3);
   await host.locator('#roundControl').click();
+  if (rescue) {
+    await all('paired');
+    await host.locator('#roundControl').click();
+    await all('revoted');
+    await host.locator('#roundControl').click();
+    await all('victory');
+    await host.waitForFunction(() => document.getElementById('bossHealth').textContent.includes('Defeated'));
+    console.log('360 second votes, matched before and after results, 216 HP and a shared victory verified');
+  }
   await all('scored');
   const students = (await Promise.all(cohorts.map(p => p.evaluate(() => window.students.map(s => s.info))))).flat();
   assert.ok(students.every(s => !s.lost && s.voted && s.scored));

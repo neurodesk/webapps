@@ -16,6 +16,12 @@ function dom(html = '<!doctype html><body></body>') {
   return instance.window.document;
 }
 
+test('reorder controls keep indentation and offer a touch-sized drop target', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-btn\.nd-order-piece\s*\{[^}]*min-height: 44px;[^}]*white-space: pre-wrap;/);
+  assert.match(css, /\.nd-btn\.nd-order-piece:is\(\[aria-pressed="true"\], \[data-drop\]\)\s*\{[^}]*outline:/);
+});
+
 test('execution traces, QR panels and progress rows fit narrow reports', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-trace-lines\s*\{[^}]*overflow: auto/);

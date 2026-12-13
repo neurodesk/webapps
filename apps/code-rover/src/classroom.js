@@ -1,6 +1,8 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { missions } from './missions.js';
 import { activity } from './bugs.js';
+import { customMission } from './lesson.js';
+import { bossInfo } from './boss.js';
 import { landscape, crewIcon } from './landscape.js';
 import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
@@ -31,8 +33,10 @@ function table(headers, rows, name) {
 
 const paceLabels = ['Slow down', 'Following along', 'Ready for more'];
 const columns = ['Rover', 'Crew', 'Online', 'Voted', 'Runs', 'Checks', 'Help', 'Rounds solved', 'Correct votes', 'Finishes', 'Points'];
-const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished', 'Activity'];
-const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes, h.hunt ? 'Bug Hunt' : 'Mission'];
+const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished', 'Activity', 'Voted twice', 'Before correct', 'After correct', 'Boss HP'];
+const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes,
+  h.custom ? 'Lecturer mission' : h.hunt ? 'Bug Hunt' : 'Mission',
+  h.comparison?.n ?? '', h.comparison?.before ?? '', h.comparison?.after ?? '', h.boss || ''];
 const yes = value => value ? 'Yes' : '–';
 const rosterRow = (r, total) => [
   r.name, r.crew || '–', yes(r.online), yes(r.voted), r.runs, r.passed ? 'Passed' : total ? r.checks + '/' + total : '–',
@@ -49,7 +53,7 @@ function dashboard(s) {
     return;
   }
   $('deskHands').textContent = s.hands + ' asking for help';
-  $('deskTally').replaceChildren(...(s.phase === 'vote' ? s.counts.map((n, i) =>
+  $('deskTally').replaceChildren(...(['vote', 'pair', 'revote'].includes(s.phase) ? s.counts.map((n, i) =>
     node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
   const pace = s.pace;
   $('paceTotals').replaceChildren(...(pace ? paceLabels.map((label, i) => {
@@ -61,8 +65,9 @@ function dashboard(s) {
     card.append(node('span', label + ' · ' + pace[i]), bar);
     return card;
   }) : [node('span', 'Waiting for three responses to show group totals.', 'rover-meta')]));
-  const checks = activity(s.week, s.hunt)?.checks || [];
-  $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
+  const checks = s.custom ? s.assignment ? customMission(s.assignment, s).checks : [] : activity(s.week, s.hunt)?.checks || [];
+  if (s.custom && !s.assignment) $('misses').replaceChildren();
+  else $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
   const search = $('findRover').value.toLowerCase().trim();
   const rows = s.rows.filter(r => (!$('showHelp').checked || r.help) && r.name.toLowerCase().includes(search))
     .sort((a, b) => Number(b.help) - Number(a.help) || a.id - b.id);
@@ -121,7 +126,31 @@ function stats(s) {
 }
 
 function poll(s, send, changed) {
-  const voting = s.phase === 'vote';
+  const voting = ['vote', 'revote'].includes(s.phase);
+  show('discussion', Boolean(s.pair && !s.reason));
+  if (s.pair && !s.reason) announce('discussion', ({
+    vote: 'Think · Make your own prediction. Only the second vote earns points.',
+    pair: 'Pair · Explain your reasoning to a neighbour. What example could prove one answer wrong? Keep the answer private until both have spoken.',
+    revote: 'Share · Vote again, even if you kept the same answer. This vote counts for 10 points.',
+  })[s.phase]);
+  show('comparison', Boolean(s.comparison));
+  if (changed) {
+    const root = $('comparison');
+    root.replaceChildren();
+    if (s.comparison) {
+      const { n, before, after } = s.comparison;
+      root.append(node('strong', n ? 'Correct answers · ' + n + (n === 1 ? ' student voted twice' : ' students voted twice') : 'No one voted both times.'));
+      if (n) for (const [label, value] of [['Before', before], ['After', after]]) {
+        const row = node('div', '', 'nd-metric-row');
+        const bar = document.createElement('progress');
+        bar.setAttribute('aria-label', label + ' discussion');
+        bar.max = n;
+        bar.value = value;
+        row.append(node('span', label), bar, node('strong', value + ' / ' + n + ' · ' + Math.round(100 * value / n) + '%'));
+        root.append(row);
+      }
+    }
+  }
   $('classQuestion').textContent = s.question || (s.host ? 'Share the room code to get started.' : 'You’re in! The vote will open here.');
   if (changed) {
     $('voteList').replaceChildren(...(s.choices || []).map((option, i) => {
@@ -148,18 +177,19 @@ function poll(s, send, changed) {
     choice.disabled = s.host || !voting || s.me?.voted;
     choice.setAttribute('aria-pressed', String(s.me?.choice === i));
     if (s.answer === i) choice.textContent = '✓ ' + 'ABC'[i] + ' · ' + s.choices[i];
-    line.hidden = voting || !s.counts;
+    line.hidden = !s.reason || !s.counts;
     if (line.hidden) return;
     bar.max = Math.max(s.voted, 1);
     bar.value = s.counts[i];
     tally.textContent = s.counts[i] + (s.counts[i] === 1 ? ' vote · ' : ' votes · ') + Math.round(100 * bar.value / bar.max) + '%';
   });
-  const message = voting && s.me?.voted ? 'Vote locked. The lecturer will reveal the answer.' : '';
+  const message = voting && s.me?.voted ? s.pair && s.phase === 'vote'
+    ? 'First vote locked. Get ready to discuss.' : 'Vote locked. The lecturer will reveal the answer.' : '';
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current, notebook }) {
-  let state, room, playing, pending, offset = 0, connected = false, runNumber = 0;
+export function classroom({ view, select, current, notebook, earn, lesson }) {
+  let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
   const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
@@ -169,7 +199,8 @@ export function classroom({ view, select, current, notebook }) {
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const client = roomClient({ update, status, exit });
-  const matching = () => state?.week && current() === activity(state.week, state.hunt);
+  const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
+  const matching = () => state?.week && current() === taskFor(state);
   const inviteLink = () => {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set('room', room);
@@ -194,6 +225,22 @@ export function classroom({ view, select, current, notebook }) {
   }
   $('showQr').onclick = () => project($('joinPanel').hidden);
   $('teamCount').onchange = () => show('teamHint', $('teamCount').value !== '0');
+  function options() {
+    const own = $('roundActivity').value === 'custom';
+    const ready = lesson();
+    show('customReady', own);
+    $('customReady').textContent = !own ? '' : ready ? 'Ready · ' + ready.title : 'Prepare a mission in the builder first.';
+    const details = [
+      $('pairMode').checked ? 'Discuss before a second vote. Only the second vote earns points.' : '',
+      $('bossMode').checked ? 'Defeat ' + bossInfo(Number($('liveWeek').value)).name + ' together. A first passing run lands one hit. Target · 60% of the class at reveal, rounded up.' : '',
+    ].filter(Boolean);
+    $('modeHint').textContent = details.join(' ');
+    show('modeHint', Boolean(details.length && state?.host && ['lobby', 'results'].includes(state.phase)));
+    if (state?.host && ['lobby', 'results'].includes(state.phase)) {
+      $('roundControl').disabled = guarded || state.round >= 28 || (own && !ready);
+    }
+  }
+  for (const id of ['roundActivity', 'pairMode', 'bossMode', 'liveWeek']) $(id).onchange = options;
   $('paceButtons').replaceChildren(...paceLabels.map((label, i) => {
     const choice = node('button', label, 'nd-btn nd-btn-secondary');
     choice.onclick = () => send({ type: 'pace', value: state.me.pace === i ? null : i });
@@ -207,7 +254,7 @@ export function classroom({ view, select, current, notebook }) {
     clearTimeout(warmup);
     show('pythonReady', !s.host && s.phase !== 'results');
     if (s.host || s.phase === 'results') return;
-    const imports = activity(s.week, s.hunt)?.imports || [];
+    const imports = taskFor(s)?.imports || [];
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
     const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
@@ -236,6 +283,8 @@ export function classroom({ view, select, current, notebook }) {
     show('missionPace', false);
     show('roomPace', false);
     room = state = playing = null;
+    custom = null;
+    show('bossStrip', false);
     clearTimeout(warmup);
     clearTimeout(finishGuard);
     guarded = false;
@@ -278,6 +327,13 @@ export function classroom({ view, select, current, notebook }) {
     const me = state?.me;
     show('liveStrip', Boolean(me));
     const competing = me && state.phase === 'code' && playing === state.round && matching();
+    const battle = competing && state.boss;
+    show('bossStrip', Boolean(battle));
+    if (battle) {
+      const left = Math.max(0, state.hp - state.solved);
+      const hit = me.passed ? ' · Your hit landed!' : ' · Pass all checks to land a hit.';
+      announce('bossStrip', bossInfo(state.week).name + (left ? ' · ' + left + ' HP left' + hit : ' defeated! ★ Class victory'));
+    }
     show('askLive', Boolean(competing));
     const inMission = !$('mission').hidden;
     const destination = $(inMission ? 'missionPace' : 'roomPace');
@@ -286,7 +342,7 @@ export function classroom({ view, select, current, notebook }) {
     show('roomPace', Boolean(me && !inMission));
     if (!me) return;
     if (state.phase !== 'code') playing = null;
-    $('showRoom').textContent = 'Live · ' + ({ lobby: 'Lobby', vote: 'Vote now', code: 'Rally', results: 'Results' })[state.phase];
+    $('showRoom').textContent = 'Live · ' + ({ lobby: 'Lobby', vote: 'Vote now', pair: 'Discuss', revote: 'Vote again', code: 'Rally', results: 'Results' })[state.phase];
     const slot = competing && !$('mission').hidden ? 'finishMission' : 'finishSlot';
     if ($('finishQuestion').parentElement.id !== slot) $(slot).append($('finishQuestion'));
     show('finishMission', slot === 'finishMission' && !$('finishQuestion').hidden);
@@ -310,16 +366,38 @@ export function classroom({ view, select, current, notebook }) {
     const reconnect = !connected;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
-    const votes = s.phase === 'vote';
-    const total = votes ? s.voted : s.finishes;
-    if (changed || state.active !== s.active || total !== (votes ? state.voted : state.finishes)) {
-      const complete = s.active > 0 && total === s.active;
-      drive(s.week || 1, total / Math.max(1, s.active), complete, true, 1);
-      $('classGoal').textContent = s.round
-        ? 'Class goal · ' + total + ' of ' + s.active + (votes ? ' voted' : ' finished') : 'Rovers ready · ' + s.online;
+    if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;
+    const votes = ['vote', 'pair', 'revote'].includes(s.phase);
+    const metric = votes ? 'voted' : s.boss ? 'solved' : 'finishes';
+    const total = s[metric];
+    const target = s.hp || s.active;
+    if (changed || state.active !== s.active || total !== state[metric]) {
+      const complete = target > 0 && total >= target;
+      const boss = s.boss ? bossInfo(s.week) : null;
+      const fraction = s.boss && votes ? 0 : Math.min(1, total / Math.max(1, target));
+      drive(s.week || 1, fraction, complete && !(s.boss && votes), true, 1, [], boss);
+      show('bossPanel', s.boss);
+      show('locateBoss', s.boss);
+      if (boss) {
+        const left = Math.max(0, target - s.solved);
+        $('bossTitle').textContent = boss.name;
+        $('bossBar').max = s.hp || 1;
+        $('bossBar').value = votes ? 1 : left;
+        $('bossHealth').textContent = votes ? 'Awaiting reveal' : left ? left + ' / ' + s.hp + ' HP' : '★ Defeated!';
+        $('locateBoss').textContent = boss.name + (votes ? ' · Boss battle' : ' · ' + $('bossHealth').textContent) + ' ↓';
+        $('classRover').setAttribute('aria-label', boss.name + ' · ' + $('bossHealth').textContent);
+        $('bossGoal').textContent = votes ? boss.story + ' Each student can land one hit by passing the coding checks.'
+          : !left ? s.phase === 'results' ? 'Class victory! The round is complete.' : 'Class victory! Everyone can keep practising until the round ends.'
+          : s.phase === 'results' ? 'Round over. Try another battle together.' : 'One hit per rover on its first passing run. Repeating a run costs nothing.';
+      } else $('classRover').setAttribute('aria-label', 'Class progress towards the flag');
+      $('classGoal').textContent = !s.round ? 'Rovers ready · ' + s.online :
+        s.boss && !votes ? 'Rescue team · ' + s.solved + ' rovers passed' :
+        'Class goal · ' + total + ' of ' + target + (votes ? ' voted' : ' finished');
     }
+    if (s.me?.both) earn('paired');
+    if (s.me?.passed && s.hp && s.solved >= s.hp) earn('boss');
     show('codeGoal', s.phase === 'code');
-    const task = activity(s.week, s.hunt);
+    const task = taskFor(s);
     $('codeGoal').textContent = s.phase === 'code' ? task.goal : '';
     if (changed) {
       project(false);
@@ -330,6 +408,7 @@ export function classroom({ view, select, current, notebook }) {
       if (guarded) finishGuard = setTimeout(() => {
         guarded = false;
         $('roundControl').disabled = false;
+        options();
       }, 1500);
       playing = null;
       runNumber = 0;
@@ -353,12 +432,12 @@ export function classroom({ view, select, current, notebook }) {
     show('studentActions', !s.host && s.phase === 'code');
     const who = s.host ? 'Lecturer' : s.me.name + (s.me.crew ? ' · Crew ' + s.me.crew : '');
     $('classIdentity').textContent = who + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
-    $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + task.title : 'Rover rally';
+    $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Rover rally';
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
-    $('roundLabel').textContent = ({ lobby: 'Get ready', vote: 'Class vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
-    $('roundPoints').textContent = s.phase === 'vote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
+    $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
+    $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
     $('roomExpiry').textContent = 'Room closes at ' + new Date(s.expires - offset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Practice only';
     if (s.host) {
       if (reconnect && $('desk').open) send({ type: 'dashboard', open: true });
@@ -370,8 +449,10 @@ export function classroom({ view, select, current, notebook }) {
       show('roundSetup', setup && s.round < 28);
       $('roundControl').disabled = guarded || (setup && s.round >= 28);
       $('roundControl').textContent = setup && s.round === 28 ? 'Rally complete' : ({
-        lobby: 'Open class vote', vote: 'Reveal answer and start coding', code: 'Finish round', results: 'Open next vote',
+        lobby: 'Open class vote', vote: s.pair ? 'Start pair discussion' : 'Reveal answer and start coding',
+        pair: 'Open second vote', revote: 'Reveal both votes and start coding', code: 'Finish round', results: 'Open next vote',
       })[s.phase];
+      options();
       dashboard(s);
     } else {
       const signal = s.me.pace;
@@ -456,9 +537,13 @@ export function classroom({ view, select, current, notebook }) {
   $('endClass').onclick = () => send({ type: 'end' });
   $('keepClass').onclick = () => show('endPrompt', false);
   $('roundControl').onclick = () => {
-    const type = ({ lobby: 'start', results: 'start', vote: 'reveal', code: 'finish' })[state.phase];
+    const type = ({ lobby: 'start', results: 'start', vote: state.pair ? 'discuss' : 'reveal', pair: 'revote', revote: 'reveal', code: 'finish' })[state.phase];
     const teams = state.phase === 'lobby' ? Number($('teamCount').value) : state.teams?.length || 0;
-    if (send({ type, teams, hunt: $('roundActivity').value === 'hunt', week: Number($('liveWeek').value), minutes: Number($('liveMinutes').value) })) {
+    const own = type === 'start' && $('roundActivity').value === 'custom';
+    if (own && !lesson()) return options();
+    if (send({ type, teams, hunt: $('roundActivity').value === 'hunt', week: Number($('liveWeek').value),
+      pair: $('pairMode').checked, boss: $('bossMode').checked, lesson: own ? lesson() : undefined,
+      minutes: Number($('liveMinutes').value) })) {
       $('roundControl').disabled = true;
     }
   };
@@ -491,12 +576,13 @@ export function classroom({ view, select, current, notebook }) {
   $('playRound').onclick = () => {
     playing = state.round;
     if (matching()) view('mission');
-    else select(activity(state.week, state.hunt));
+    else select(taskFor(state));
     $('mission').scrollTop = 0;
     missionView();
     if (matchMedia('(max-width: 780px)').matches) $('viewer').scrollIntoView({ block: 'start' });
   };
   $('askLive').onclick = $('raiseHand').onclick = () => send({ type: 'help', value: !state.me.help });
+  $('locateBoss').onclick = () => $('classRover').scrollIntoView({ block: 'center' });
   $('goLive').onclick = $('showRoom').onclick = () => view('live');
 
   return {
@@ -509,18 +595,19 @@ export function classroom({ view, select, current, notebook }) {
       if (resume || invite || new URL(location.href).searchParams.has('live')) view('live');
     },
     onView(id) {
+      if (id === 'live') options();
       if (!matching()) playing = null;
       if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
       missionView();
     },
     capture() {
       return connected && playing && state?.phase === 'code' && matching()
-        ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt) } : null;
+        ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt), custom: Boolean(state.custom) } : null;
     },
     report(ticket, checks) {
       if (!ticket || !connected || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
       const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
-      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, mask, attempt: runNumber + 1 })) runNumber++;
+      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, custom: ticket.custom, mask, attempt: runNumber + 1 })) runNumber++;
     },
 
   };

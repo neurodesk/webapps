@@ -2,6 +2,10 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Start a five-minute pair exercise
+
+Open [Code Scramble for Week 5](https://engg1001.sciget.org/?week=5&arcade=scramble). Ask pairs to put the four lines in order and predict which list changes. Run the order, swap roles, then open [the Week 5 Bug Hunt](https://engg1001.sciget.org/?week=5&hunt=1). Use **Visualise** to compare a slice with an alias. A shared number means the two names refer to the same object.
+
 ## Run a live rally
 
 For a large lecture, ask students to open [Code Rover](https://engg1001.sciget.org/) and run one cell before class. This spreads the initial Python download over time.
@@ -17,6 +21,31 @@ If you lose the lecturer tab, go to **Live → Resume with lecturer key** and ch
 Any visitor may host a separate practice room. The join link contains just the room code. The live service keeps a random seat key, assigned alias, votes, check results, help flags and finish outcomes for up to three hours. It receives the numerical finish answers for checking. It uses network prefixes to throttle bursts of new rooms or seats. The class sees the top ten aliases and scores, its own results and aggregate counts. It never receives another student's code or personal practice history. The class goal counts students online or participating in the current activity. A lecturer's downloaded copy is independent of the room lifetime.
 
 Each tab keeps its seat key in session storage to resume after a reload or connection loss. Closing the tab can lose the seat. Only runs made after opening the active coding mission are shared. If disconnected, rerun when connected. Points are formative. The server controls timing, vote locks, answer validation and scores, but a student browser reports its own check results. Students can join under more than one alias. Use university assessment systems for marks.
+
+## Think–Pair–Share and class boss battles
+
+Before opening a vote, select either or both options under **Live**. They work with individual play, teams, weekly activities, Bug Hunts and lecturer missions.
+
+1. With **Think–Pair–Share**, students vote independently. Choose **Start pair discussion**. Give pairs a minute to justify one answer or provide a counterexample. The public view keeps tallies and the answer hidden.
+2. Choose **Open second vote**, then **Reveal both votes and start coding**. Only the second vote can earn the 10 points. The chart compares correct predictions for the same students who voted twice. The final poll includes everyone who voted the second time, even late arrivals. The coding clock starts on reveal.
+3. With **Class boss battle**, everyone fights the same boss. Each rover’s first passing run removes one health point. Retries never cost points. The class wins together and can continue practising. A passing student can still answer the 50-point finish question.
+4. At reveal, boss health is 60% of the online class plus any disconnected final voters, rounded up with a minimum of one. Late arrivals can help. The week sets the opponent. Dune Snapper covers Weeks 1–4, Frost Warden 5–7, Rotor Giant 8–11 and Storm Ray 12–14.
+
+## Make a lecturer mission
+
+Open the [mission builder](https://engg1001.sciget.org/?builder=1) on a private screen, or open **Tutor → Lecturer mission builder**. The sample is ready to test.
+
+1. Set a title, three-choice poll, answer and explanation. Add a goal and hint. Supply a faulty return expression for `solve(x)` and a working expression. Use numbers, x, parentheses, +, -, *, /, // and %. This template handles one numeric input and a numeric output. It builds the Python function locally.
+2. Supply three distinct numeric test inputs, the expected results, and a separate whole-number finish question. The lecturer checks the poll and finish keys. All students use this same finish question for a custom mission.
+3. Choose **Test and prepare in JupyterLite**. The reference expression must pass all three checks, and the starter must need a repair. The tests accept absolute errors up to 0.00000001. Choose **Try as a student** to open a separate practice cell. Return to Tutor to edit.
+4. **Download mission JSON** saves a private file with the keys and solution. Importing a file fills the form without running anything. Reloading clears the form. A restored lecturer key controls an existing round. Reload the mission file for another custom round.
+5. **Use in Live** selects the prepared task. Create a room or return to your room. Check the selected week and open the vote. Starting a custom round shares the task, starter expression, test data, poll key and finish key with the room service. The reference expression stays in the lecturer tab and their downloaded file. After the poll, students see the starter, hint and test cases. Student code stays on each device.
+
+## Practice arcade
+
+- [Code Scramble](https://engg1001.sciget.org/?arcade=scramble) has 14 puzzles. Drag, tap two pieces or use the arrow keys. **Run my order** runs the pieces in JupyterLite. Any order that executes and prints the target output earns 20 XP once. The weekly notebook draft stays separate.
+- [Exam simulator](https://engg1001.sciget.org/?arcade=exam) offers four topic papers and a mixed paper. Choose a time or practise untimed. Type answers or work on paper. Handing in freezes the work, marks typed output predictions and reveals worked answers. Run typed functions one at a time after hand-in. Paper answers are self-checked. This is ungraded practice with no invigilation. The clock runs in a background tab. Answers stay in memory until cleared or reloaded.
+- [Rover garage](https://engg1001.sciget.org/?arcade=garage) lets students preview wheels, antennas, trails and skies. Equipping unlocked parts preserves XP. The log recognises persistence, replay, repairs, completing a written paper, voting twice and helping defeat a boss. Saving follows the browser preference in the sidebar.
 
 ## Try a crew Bug Hunt
 
@@ -122,10 +151,11 @@ node apps/code-rover/scripts/course-site.mjs
 npx --yes wrangler@3.114.17 dev --local --ip 127.0.0.1 --port 49771 --config dist-sites/engg1001.wrangler.json
 node apps/code-rover/test/live.mjs
 node apps/code-rover/test/crew.mjs
+node apps/code-rover/test/rescue.mjs
 ```
 
 The test creates a room, connects independent browsers, runs Python, recovers the lecturer seat, closes the room and checks that rejoining fails. The ordinary catalogue and offline builds link to the online classroom. Solo practice stays local.
 
-Run `node apps/code-rover/test/local-class.mjs` to test 360 concurrent student connections on the local Worker. Add `--crews` to verify six equal crews, every scoreboard and the private pace totals. The students share four test browsers, so this does not measure a lecture hall's wireless capacity or hundreds of Python downloads.
+Run `node apps/code-rover/test/local-class.mjs` to test 360 concurrent student connections on the local Worker. Add `--crews` to verify six equal crews, every scoreboard and the private pace totals. Use `--rescue` to exercise two ballots, six crews, matched results and a shared boss victory. The students share four test browsers, so this does not measure a lecture hall's wireless capacity or hundreds of Python downloads.
 
 The dedicated deployment checks the staged Worker before publishing and repeats the browser tests in two temporary rooms on the public site. For a rollback, keep the Classroom binding and migration in the Worker configuration. Restore a previously verified compatible Worker and assets together. To return to the original solo interface, use the earlier static assets with the current Worker and configuration so existing rooms can expire. Test the staged combination locally before release. Avoid removing the Durable Object class or applying a deletion migration.

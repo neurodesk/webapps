@@ -1,3 +1,5 @@
+import { drawBoss } from './boss.js';
+
 // Original low-resolution sprites and terrain. Coordinates are in game pixels,
 // independent of the surrounding workspace and its light or dark theme.
 const rover = [
@@ -65,6 +67,8 @@ export function landscape(canvas) {
   let scene = 0;
   let frame;
   let livery = paints[0];
+  let gear = [];
+  let opponent;
   const box = (x, y, w, h, color) => {
     ctx.fillStyle = color;
     ctx.fillRect(Math.round(x), Math.round(y), w, h);
@@ -79,7 +83,8 @@ export function landscape(canvas) {
     const start = Math.round(w * 0.12);
     const end = Math.round(w * 0.87);
     const x = Math.round(start + (end - start) * fraction);
-    const [night, blue, pink, glow, far, dark, sand, light, shade] = skies[scene % skies.length];
+    const [wheels, antenna, trail, world] = gear;
+    const [night, blue, pink, glow, far, dark, sand, light, shade] = skies[world ? world - 1 : scene % skies.length];
     const sky = ctx.createLinearGradient(0, 0, 0, 65);
     [night, blue, pink, glow].forEach((colour, i) => sky.addColorStop(i / 3, colour));
     box(0, 0, w, 94, sky);
@@ -112,6 +117,20 @@ export function landscape(canvas) {
     }
     for (let i = 0; i < 29; i++) box(rand(w), 37 + rand(19), 4 + rand(31), 1, glow);
 
+    if (world === 1) {
+      for (let i = 0; i < 9; i++) {
+        const a = rand(w), b = rand(28);
+        box(a, b, 7, 1, paint.o);
+        box(a + 4, b - 1, 7, 1, paint.y);
+        sparkle(a, b, 1, paint.W);
+      }
+    } else if (world === 2) {
+      for (let i = 0; i < w; i++) {
+        const y = 12 + Math.round(6 * Math.sin(i / 15) + 3 * Math.cos(i / 8));
+        box(i, y, 1, 1, paint.c);
+        if (i % 3 === 0) box(i, y + 1, 1, 3 + rand(9), livery.trim);
+      }
+    }
     // Layered mesa silhouettes, lit on one side, with vertical erosion lines.
     for (const [top, horizon, base, sun, shadow] of [
       [34, 62, far, pink, dark], [44, 67, dark, sand, night],
@@ -154,22 +173,33 @@ export function landscape(canvas) {
     }
     for (let i = start; i < end; i += 8) box(i, 77, 4, 1, i < x ? paint.c : shade);
 
-    box(end - 9, 76, 19, 3, paint.k);
-    box(end - 7, 75, 15, 2, finish ? paint.c : paint.w);
-    box(end - 1, 45, 3, 30, paint.k);
-    box(end, 45, 1, 30, paint.W);
-    for (let i = 0; i < 6; i++) {
-      for (let j = 0; j < 4; j++) {
-        box(end + 2 + i * 3, 46 + j * 3 + Math.round(Math.sin(i)), 3, 3,
-          (i + j) % 2 ? paint.k : finish ? paint.c : paint.W);
+    if (opponent && !finish) {
+      drawBoss(opponent, box, paint, Math.min(w - 34, end - 10), time, fraction);
+    } else {
+      box(end - 9, 76, 19, 3, paint.k);
+      box(end - 7, 75, 15, 2, finish ? paint.c : paint.w);
+      box(end - 1, 45, 3, 30, paint.k);
+      box(end, 45, 1, 30, paint.W);
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 4; j++) {
+          box(end + 2 + i * 3, 46 + j * 3 + Math.round(Math.sin(i)), 3, 3,
+            (i + j) % 2 ? paint.k : finish ? paint.c : paint.W);
+        }
       }
+      sparkle(end, 42, 2, finish ? paint.c : paint.y);
     }
-    sparkle(end, 42, 2, finish ? paint.c : paint.y);
     const scale = w < 300 ? 1.35 : 1.75;
     const radius = Math.round(12 * scale);
     box(x - radius - 2, 77, radius * 2 + 5, 2, shade);
     if (time > 0 && time < 0.75) {
       for (let i = 0; i < 12; i++) box(x - radius - rand(16), 72 + rand(6), 2, 1, paint.y);
+    }
+    if (trail) {
+      for (let i = 0; i < 15; i++) {
+        const d = Math.round((i * 11 + time * 46) % 50);
+        const colour = trail === 1 ? [paint.y, paint.o] : [paint.W, paint.c];
+        sparkle(x - radius - d, 71 - Math.round((1 + Math.sin(i * 5)) * d / 6), i % 2, colour[i % 2]);
+      }
     }
     rover.forEach((row, j) => [...row].forEach((pixel, i) => {
       if (!paint[pixel]) return;
@@ -180,6 +210,33 @@ export function landscape(canvas) {
       const dy = Math.round((j + 1 - rover.length) * scale) - y0;
       box(x + x0, 78 + y0, dx, dy, colour);
     }));
+    if (wheels) {
+      for (const i of [-8.5, -0.5, 7.5]) {
+        const cx = x + Math.round(i * scale);
+        const cy = 78 - Math.round(2.5 * scale);
+        const ink = wheels === 1 ? paint.y : paint.c;
+        box(cx - 2, cy - 2, 5, 5, ink);
+        box(cx - 1, cy - 1, 3, 3, paint.k);
+        if (wheels === 2) {
+          box(cx - 3, cy - 1, 7, 3, paint.c);
+          box(cx - 1, cy - 3, 3, 7, paint.c);
+          box(cx, cy, 1, 1, paint.W);
+        }
+      }
+    }
+    if (antenna) {
+      const cx = x - Math.round(3.5 * scale);
+      const cy = 78 - Math.round(21 * scale);
+      box(cx - 1, cy - 8, 2, 9, paint.k);
+      if (antenna === 1) {
+        for (let i = 0; i < 5; i++) box(cx + i * 2, cy - 8 + Math.floor(i / 2), 2, 5, i % 2 ? paint.y : paint.r);
+      } else {
+        box(cx - 4, cy - 5, 9, 2, paint.w);
+        box(cx - 6, cy - 7, 13, 2, livery.body);
+        box(cx - 7, cy - 9, 15, 2, paint.c);
+        sparkle(cx, cy - 13, 2, paint.y);
+      }
+    }
     if (finish && time > 0.55 && time < 1) {
       const radius = 90 * (time - 0.55);
       for (let i = 0; i < 22; i++) {
@@ -195,12 +252,14 @@ export function landscape(canvas) {
     draw();
   });
   resize.observe(canvas);
-  return (week, value, passed = false, animate = false, colour = 0) => {
+  return (week, value, passed = false, animate = false, colour = 0, parts = [], boss = null) => {
     livery = paints[colour] || paints[0];
+    gear = parts;
+    opponent = boss;
     cancelAnimationFrame(frame);
     scene = Math.floor((week - 1) / 4);
     const traversal = Math.max(0.82, 1 - 27 / (canvas.width * 0.75));
-    const to = passed ? traversal : Math.min(1.07, Math.max(0, value) * traversal);
+    const to = passed ? traversal : Math.min(1.07, Math.max(0, value) * traversal * (boss ? 0.7 : 1));
     const from = fraction;
     const started = performance.now();
     const tick = now => {

@@ -15,6 +15,8 @@ import { journal } from './journal.js';
 import { classroom } from './classroom.js';
 import { tutor } from './coaching.js';
 import { visualiser } from './visualiser.js';
+import { arcade } from './arcade.js';
+import { builder } from './builder.js';
 
 const $ = id => document.getElementById(id);
 function element(tag, text, className = '') {
@@ -36,9 +38,9 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'live', 'map', 'paper', 'tutor'];
+const views = ['mission', 'live', 'arcade', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Arcade', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -47,7 +49,11 @@ const player = journal($('remember'), $('saveLabel'));
 const notebook = new Notebook();
 const replay = visualiser();
 const render = landscape($('landscape'));
-const drive = (week, fraction, passed, animate) => render(week, fraction, passed, animate, player.data.paint);
+let journey = [1, 0, false];
+function drive(week, fraction, passed, animate) {
+  journey = [week, fraction, passed];
+  render(week, fraction, passed, animate, player.data.paint, player.data.gear);
+}
 const compact = matchMedia('(max-width: 780px)');
 $('pairs').open = !compact.matches;
 $('paging').hidden = compact.matches;
@@ -59,7 +65,15 @@ let attempt;
 let hints;
 let runs = 0;
 let timer;
-const live = classroom({ view, select, current: () => current, notebook });
+function earn(badge) {
+  if (player.data[badge]) return;
+  player.data[badge] = true;
+  player.save();
+}
+const games = arcade({ player, view, select, current: () => current, notebook, awards, toolbar, busy: () => Boolean(attempt), earn,
+  stopCell: () => attempt?.abort() });
+const author = builder({ view, select, notebook, busy: () => Boolean(attempt) });
+const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson });
 const coach = tutor(player, select, () => current);
 
 const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error) => {
@@ -81,11 +95,15 @@ const editor = createEditor($('editor'), run, code => {
 });
 
 function view(id) {
+  if (games.active()) return;
+  if (id !== 'tutor') author.close();
+  games.onView(id);
   if (id !== 'mission') replay.pause();
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
   if (id === 'map') drawMap();
+  if (id === 'mission' && !attempt) drive(...journey);
   if (id !== 'tutor') resetTimer();
 }
 toolbar.addEventListener('nd-view-change', e => view(e.detail.value));
@@ -93,9 +111,12 @@ toolbar.addEventListener('nd-view-change', e => view(e.detail.value));
 function awards() {
   const { xp: points, rank } = score(player.data);
   xp.textContent = '★ ' + points + ' XP · ' + rank;
-  $('reward').textContent = !current.week ? 'Bonus' : current.hunt
+  $('reward').textContent = current.custom ? (record.solved ? '✓ Checks passed' : 'Class practice') : !current.week ? 'Bonus' : current.hunt
     ? record.solved ? '✓ Bug repaired' : '★ +30 XP' : record.solved ? '✓ Mission complete' : '★ +50 XP';
   $('swapHunt').hidden = !current.week;
+  $('openScramble').hidden = !current.week;
+  $('answerButton').disabled = Boolean(current.custom);
+  $('predictionPanel').hidden = Boolean(current.custom);
   $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
   $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
   $('predictPoints').textContent = !current.week ? '' : record.predicted ? '✓ +10 XP' : '+10 XP';
@@ -103,6 +124,7 @@ function awards() {
     (player.data[activity(m.week, current.hunt).id]?.solved ? '✓ ' : '') + 'Week ' + m.week + ' · ' + m.topic, m.id,
   )));
   if (bonus) $('week').add(new Option('Bonus · Microscope route', bonus.id));
+  if (current.custom) $('week').add(new Option('Class · ' + current.title, current.id));
   $('week').value = current.week ? 'week-' + current.week : current.id;
   $('next').textContent = current.hunt ? 'Next hunt →' : 'Next mission →';
 }
@@ -205,14 +227,14 @@ function openMission(mission) {
   current = mission;
   record = mission.week ? player.data[mission.id] ??= {} : {};
   hints = 0;
-  const caption = (mission.week ? 'Week ' + mission.week : 'Bonus lab') + ' · ' + mission.site;
+  const caption = (mission.week ? 'Week ' + mission.week : mission.custom ? 'Live' : 'Bonus lab') + ' · ' + mission.site;
   $('location').textContent = caption;
   $('title').textContent = mission.title;
   $('goal').textContent = mission.goal;
   $('concept').textContent = mission.idea;
   $('pair').textContent = mission.pair;
   $('previous').disabled = mission.week === 1;
-  $('next').disabled = mission.week === missions.length;
+  $('next').disabled = mission.week === missions.length || Boolean(mission.custom);
   $('copyLink').disabled = !mission.week;
   $('link').hidden = true;
   $('notes').value = record.notes || '';
@@ -318,7 +340,7 @@ function displayResult(result) {
 }
 
 async function run(trace = false) {
-  if (attempt) return;
+  if (attempt || games.active()) return;
   routes.cancel();
   view('mission');
   clearResult();
@@ -337,6 +359,7 @@ async function run(trace = false) {
       () => progress.setIndeterminate(trace ? 'Recording Python steps…' : 'Running Python…'), $('stdin').value, trace);
     if (job.signal.aborted) return;
     if (trace) {
+      if (result.events.length) earn('explored');
       replay.show(code, result);
       $('feedback').textContent = 'Use Run for mission checks.';
       progress.end(result.error || 'Python replay ready', { success: !result.error });
@@ -370,7 +393,10 @@ $('stdin').oninput = () => {
   attempt?.abort();
   clearResult();
 };
-$('runButton').onclick = $('quickRun').onclick = () => run();
+$('runButton').onclick = $('quickRun').onclick = () => {
+  if (!$('arcade').hidden && !$('scramble').hidden) $('checkPieces').click();
+  else run();
+};
 $('visualise').onclick = () => run(true);
 $('cancelButton').onclick = () => attempt?.abort();
 $('reset').onclick = () => {
@@ -383,6 +409,7 @@ $('reset').onclick = () => {
 };
 $('download').onclick = () => downloadFile(exportFile(current, editor.read()));
 $('hintButton').onclick = () => {
+  if (!$('arcade').hidden && !$('scramble').hidden) return $('pieceHint').click();
   const body = element('div', '', 'rover-stack');
   hints = Math.min(hints + 1, current.hints.length);
   for (const hint of current.hints.slice(0, hints)) body.append(element('p', hint));
@@ -394,6 +421,10 @@ $('hintButton').onclick = () => {
   info.open('Hint · ' + current.title, body);
 };
 $('answerButton').onclick = () => {
+  if (!$('arcade').hidden && !$('scramble').hidden) {
+    info.open('One working order', element('pre', games.solution(), 'rover-code'));
+    return;
+  }
   const body = element('div', '', 'rover-block');
   body.append(element('pre', current.solution, 'rover-code'), element('p', current.why));
   info.open('Worked solution · ' + current.title, body);
@@ -416,6 +447,8 @@ $('forget').onclick = () => { $('confirm').hidden = false; };
 $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
   player.clear();
+  games.reset();
+  author.clear();
   $('confirm').hidden = true;
   $('fileInfo').hidden = true;
   $('fileInfo').textContent = '';
@@ -447,8 +480,12 @@ $('timerButton').onclick = () => {
 $('emptyState').hidden = true;
 const week = Number(new URL(location.href).searchParams.get('week'));
 openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
+const params = new URL(location.href).searchParams;
+games.init(params);
+if (params.get('builder') === '1') author.open();
 live.init();
 window.addEventListener('pagehide', () => {
+  games.stop();
   attempt?.abort();
   notebook.dispose();
   routes.destroy();

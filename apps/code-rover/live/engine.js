@@ -1,10 +1,12 @@
 import { rounds } from './rounds.js';
 import { activity } from '../src/bugs.js';
+import { brief, validateLesson } from '../src/lesson.js';
 
 export const duration = 3 * 60 * 60 * 1000;
 export const capacity = 1200;
 const validWeek = n => Number.isInteger(n) && n > 0 && n <= rounds.length;
-const maskFor = (week, hunt) => (1 << activity(week, hunt).checks.length) - 1;
+const mode = room => room.modes?.[room.weeks.length - 1] || {};
+const maskFor = room => (1 << (mode(room).lesson?.cases.length || activity(weekOf(room), room.hunts?.at(-1)).checks.length)) - 1;
 const count = mask => mask.toString(2).replaceAll('0', '').length;
 const names = ['Nova', 'Comet', 'Luna', 'Orbit', 'Ridge', 'Solar', 'Dust', 'Vega', 'Aster', 'Halo'];
 const crews = ['Aurora', 'Phobos', 'Zenith', 'Eclipse', 'Solstice', 'Pioneer'];
@@ -20,7 +22,12 @@ export function newSeat(id) {
 const fresh = () => ({ vote: null, runs: 0, mask: 0, passed: false, help: false, tries: 0, won: false });
 const weekOf = room => room.weeks.at(-1);
 const inputFor = (room, seat) => 4 + ((seat.id * 13 + room.weeks.length * 7) % 23);
-const challenge = (room, seat) => rounds[weekOf(room) - 1][4](inputFor(room, seat));
+function challenge(room, seat) {
+  const custom = mode(room).lesson;
+  return custom ? [custom.finish, custom.answer] : rounds[weekOf(room) - 1][4](inputFor(room, seat));
+}
+const firstBallot = room => mode(room).pair && ['vote', 'pair'].includes(room.phase);
+const choiceOf = (room, turn) => firstBallot(room) ? turn.first ?? null : turn.vote;
 
 export function expireTurn(room, now) {
   if (!room.deadline || now < room.deadline) return false;
@@ -45,6 +52,15 @@ export function change(room, seat, msg, now, present = []) {
       const teams = msg.teams ?? room.teams ?? 0;
       if (![0, 2, 3, 4, 5, 6].includes(teams) || (phase !== 'lobby' && teams !== (room.teams || 0))) return false;
       if (msg.hunt !== undefined && typeof msg.hunt !== 'boolean') return false;
+      if ([msg.pair, msg.boss].some(v => v !== undefined && typeof v !== 'boolean')) return false;
+      const settings = { pair: Boolean(msg.pair), boss: Boolean(msg.boss) };
+      if (msg.lesson !== undefined) {
+        if (msg.hunt) return false;
+        try { settings.lesson = validateLesson(msg.lesson); }
+        catch { return false; }
+      }
+      room.modes ??= [];
+      room.modes[room.weeks.length] = settings;
       room.teams = teams;
       room.hunts ??= [];
       room.hunts[room.weeks.length] = Boolean(msg.hunt);
@@ -53,7 +69,16 @@ export function change(room, seat, msg, now, present = []) {
       room.phase = 'vote';
       return true;
     }
-    if (msg.type === 'reveal' && phase === 'vote') {
+    if (mode(room).pair && phase === 'vote' && msg.type === 'discuss') {
+      room.phase = 'pair';
+      return true;
+    }
+    if (phase === 'pair' && msg.type === 'revote') {
+      room.phase = 'revote';
+      return true;
+    }
+    if (msg.type === 'reveal' && phase === (mode(room).pair ? 'revote' : 'vote')) {
+      if (mode(room).boss) mode(room).hp = Math.max(1, Math.ceil([...present].length * 0.6));
       if (room.teams) {
         // Count online seats and disconnected voters once. A first attempt,
         // a late arrival or a disconnect during coding cannot lower a score.
@@ -75,16 +100,18 @@ export function change(room, seat, msg, now, present = []) {
   }
   const i = msg.round - 1;
   const turn = seat.turns[i] || fresh();
-  if (phase === 'vote' && msg.type === 'vote' && turn.vote === null && [0, 1, 2].includes(msg.choice)) {
-    turn.vote = msg.choice;
+  if (['vote', 'revote'].includes(phase) && msg.type === 'vote' && choiceOf(room, turn) === null && [0, 1, 2].includes(msg.choice)) {
+    if (firstBallot(room)) turn.first = msg.choice;
+    else turn.vote = msg.choice;
   } else if (phase === 'code' && msg.type === 'help' && typeof msg.value === 'boolean' && turn.help !== msg.value) {
     turn.help = msg.value;
   } else if (phase === 'code' && msg.type === 'run' && msg.week === weekOf(room)
       && (msg.hunt ?? false) === Boolean(room.hunts?.[i])
-      && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(msg.week, msg.hunt) && msg.attempt === turn.runs + 1) {
+      && (msg.custom ?? false) === Boolean(mode(room).lesson)
+      && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(room) && msg.attempt === turn.runs + 1) {
     turn.runs++;
     turn.mask = msg.mask;
-    turn.passed ||= msg.mask === maskFor(msg.week, msg.hunt);
+    turn.passed ||= msg.mask === maskFor(room);
     if (turn.passed) turn.help = false;
   } else if (phase === 'code' && msg.type === 'answer' && turn.passed && !turn.won && turn.tries < 3
       && msg.attempt === turn.tries + 1 && Number.isSafeInteger(msg.answer)) {
@@ -98,8 +125,10 @@ export function change(room, seat, msg, now, present = []) {
 // Acknowledge the player's own action straight away without walking the roster.
 export function personal(room, seat) {
   const turn = seat.turns[room.weeks.length - 1] || fresh();
+  const choice = choiceOf(room, turn);
   const me = {
-    choice: turn.vote, voted: turn.vote !== null, runs: turn.runs, checks: count(turn.mask),
+    choice, voted: choice !== null, runs: turn.runs, checks: count(turn.mask),
+    both: turn.first != null && turn.vote !== null,
     passed: turn.passed, won: turn.won, help: turn.help, tries: turn.tries,
   };
   if (turn.passed && (room.phase === 'code' || room.phase === 'results')) {
@@ -155,12 +184,17 @@ function standings(teams) {
 export function summary(room, seats, online, now) {
   const round = room.weeks.length;
   const week = weekOf(room);
-  const poll = rounds[week - 1];
+  const { lesson, pair, boss, hp } = mode(room);
+  const poll = lesson ? [lesson.question, lesson.choices, lesson.correct, lesson.reason] : rounds[week - 1];
   const revealed = room.phase === 'code' || room.phase === 'results';
   const counts = [0, 0, 0];
   const hunt = Boolean(room.hunts?.[round - 1]);
-  const misses = week ? activity(week, hunt).checks.map(() => 0) : [];
-  const history = room.weeks.map((w, i) => ({ round: i + 1, week: w, hunt: Boolean(room.hunts?.[i]), votes: 0, correct: 0, solved: 0, finishes: 0 }));
+  const misses = lesson ? lesson.cases.map(() => 0) : week ? activity(week, hunt).checks.map(() => 0) : [];
+  const history = room.weeks.map((w, i) => ({
+    round: i + 1, week: w, hunt: Boolean(room.hunts?.[i]), custom: Boolean(room.modes?.[i]?.lesson),
+    votes: 0, correct: 0, solved: 0, finishes: 0, boss: room.modes?.[i]?.hp || 0,
+    comparison: room.modes?.[i]?.pair && (i < round - 1 || revealed) ? { n: 0, before: 0, after: 0 } : null,
+  }));
   const teams = crews.slice(0, room.teams || 0).map((name, index) => ({
     name, size: 0, solved: 0, rounds: room.weeks.map((_, i) => ({
       size: room.crewSizes?.[i]?.[index] || 0, votes: 0, correct: 0, finishes: 0,
@@ -173,14 +207,22 @@ export function summary(room, seats, online, now) {
       team.size++;
       if (turn.passed) team.solved++;
     }
-    if (turn.vote !== null) counts[turn.vote]++;
+    const choice = choiceOf(room, turn);
+    if (choice !== null) counts[choice]++;
     if (turn.runs && !turn.passed) misses.forEach((_, i) => { if (!(turn.mask & (1 << i))) misses[i]++; });
     let correct = 0, solved = 0, finishes = 0;
     seat.turns.forEach((item, i) => {
       if (!item) return;
       const entry = history[i];
       if (item.vote !== null) entry.votes++;
-      const right = (revealed || i < round - 1) && item.vote === rounds[entry.week-1][2];
+      const key = room.modes?.[i]?.lesson?.correct ?? rounds[entry.week-1][2];
+      const right = (revealed || i < round - 1) && item.vote === key;
+      // Compare the same seats, excluding people who joined or left mid-vote.
+      if (entry.comparison && item.first != null && item.vote !== null) {
+        entry.comparison.n++;
+        if (item.first === key) entry.comparison.before++;
+        if (right) entry.comparison.after++;
+      }
       if (team) {
         const stats = team.rounds[i];
         if (item.vote !== null) stats.votes++;
@@ -195,7 +237,7 @@ export function summary(room, seats, online, now) {
       if (item.won) { finishes++; entry.finishes++; }
     });
     return {
-      id: seat.id, name: seat.name, crew: team?.name, online: online.has(seat.id), voted: turn.vote !== null,
+      id: seat.id, name: seat.name, crew: team?.name, online: online.has(seat.id), voted: choice !== null,
       runs: turn.runs, checks: count(turn.mask), passed: turn.passed, won: turn.won, help: turn.help,
       solved, correct, finishes, score: correct * 10 + finishes * 50,
     };
@@ -208,13 +250,17 @@ export function summary(room, seats, online, now) {
   });
   const totals = {
     joined: seats.length, online: rows.filter(r => r.online).length,
-    active: rows.filter(r => r.online || (room.phase === 'vote' ? r.voted : r.runs > 0)).length,
+    active: rows.filter(r => r.online || (!revealed ? r.voted : r.runs > 0)).length,
     voted: rows.filter(r => r.voted).length, solved: rows.filter(r => r.passed).length,
     finishes: rows.filter(r => r.won).length,
   };
   const shared = {
     ...totals, now, expires: room.expires, phase: room.phase, week, round, deadline: room.deadline, minutes: room.minutes,
     hunt, teams: standings(teams),
+    pair: Boolean(pair), boss: Boolean(boss), hp, custom: Boolean(lesson),
+    ...(lesson ? { title: lesson.title } : {}),
+    ...(lesson && revealed ? { assignment: brief(lesson) } : {}),
+    ...(pair && revealed ? { comparison: history.at(-1).comparison } : {}),
     question: poll?.[0], choices: poll?.[1],
     ...(revealed ? { counts, answer: poll[2], reason: poll[3] } : {}),
     leaders: teams.length ? [] : rows.filter(r => r.score > 0).slice(0, 10).map(({ name, rank, score }) => ({ name, rank, score })),

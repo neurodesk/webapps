@@ -221,7 +221,7 @@ export class Classroom {
       auth.since = now;
       auth.messages = 0;
     }
-    if (typeof text !== 'string' || text.length > 512 || ++auth.messages > 15) {
+    if (typeof text !== 'string' || text.length > (auth.id === 0 ? 8192 : 512) || ++auth.messages > 15) {
       ws.close(4400, 'Too many messages or invalid data.');
       return;
     }
@@ -249,7 +249,7 @@ export class Classroom {
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     let present;
-    if (auth.id === 0 && msg?.type === 'reveal' && this.room.teams && this.room.phase === 'vote') {
+    if (auth.id === 0 && msg?.type === 'reveal' && ['vote', 'revote'].includes(this.room.phase)) {
       present = new Set();
       for (const socket of this.ctx.getWebSockets()) {
         const id = socket.readyState === 1 && socket.deserializeAttachment()?.id;
