@@ -6,6 +6,7 @@ import { chromium, expect as baseExpect } from "@playwright/test";
 import { repoRoot } from "../scripts/lib/apps-registry.mjs";
 import { exampleCachePath } from "../scripts/lib/example-asset-cache.mjs";
 import { serveSite } from "../test-utils/serve-site.mjs";
+import { imageResult, series } from "../packages/analysis-workspace/src/volume.js";
 
 const expect = baseExpect.configure({ timeout: 120000 });
 const site = await serveSite(process.env.HANDOFF_SITE_DIR ?? join(repoRoot, "dist"));
@@ -43,7 +44,18 @@ async function check(id, target, exercise) {
       // Exercise file transfer and scale on real CBCT and diffusion data. The DWI
       // is a brain acquisition, so this checks transport only, not limb anatomy.
       const example = await firstExample(id === "cbct-ceph" ? "tooth-segmentation" : "dwi2trx");
-      await page.locator("#imageInput").setInputFiles(await Promise.all(example.files.map(loadInput)));
+      const files = await Promise.all(example.files.map(loadInput));
+      if (id === "limbstack") {
+        // Tracking requires a seed region. Use a high-signal mask from the
+        // first acquired b=0 frame on the native diffusion grid.
+        const scan = files[example.files.findIndex((f) => f.role === "image")];
+        const grid = await series(new File([scan.buffer], scan.name));
+        const n = grid.dims.reduce((a, b) => a * b);
+        const mask = Uint8Array.from(grid.data.subarray(0, n), (v) => Number(v > 475));
+        const { bytes } = imageResult("b0 signal", grid, mask, true);
+        files.push({ name: "b0-labels.nii", mimeType: "application/x-nifti", buffer: Buffer.from(bytes) });
+      }
+      await page.locator("#imageInput").setInputFiles(files);
       await expect(page.locator("#runButton")).toBeEnabled();
     }
     const send = async (selector) => {
@@ -106,6 +118,10 @@ try {
     expect(Math.hypot(x - 0.922, y + 1.991, z - 2.183)).toBeLessThan(0.6);
   });
   await check("limbstack", "tractstudio", async (page, send) => {
+    // The diffusion example has a single phase-encoding direction.
+    await page.locator("#dtiSettings > summary").click();
+    await page.locator("#optSdcEddy").uncheck();
+    await page.locator("#optDegibbs").uncheck();
     await page.locator("#tractSettings > summary").click();
     await page.locator("#trackScale").selectOption("0.25");
     await send("#openTractStudio");

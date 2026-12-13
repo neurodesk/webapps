@@ -40,6 +40,8 @@ Other apps use file exports. For example, load a preprocessed fastprep run and m
 
 The [source guide](analysis-examples.md) records data rights, processing steps and limits. The [browser checks](../../test-utils/analysis-workflows.mjs) verify measurements from downloaded CSV files and compare input checksums and acquisition settings against each manifest.
 
-Run an individual app’s tests with its workspace name, for example `pnpm --filter mask-compare test` and `pnpm --filter mask-compare test:e2e`. After a production build, `node test/analysis-handoffs.smoke.mjs` checks the BrkRaw, CBCT, ANTs and LimbStack transfers. The successful dwi2trx tracking test requires the reference diffusion fixture and a GPU with 32-lane subgroups.
+Run an individual app’s tests with its workspace name, for example `pnpm --filter mask-compare test` and `pnpm --filter mask-compare test:e2e`. After a production build, `node test/analysis-handoffs.smoke.mjs` checks the BrkRaw, CBCT, ANTs and LimbStack transfers. The LimbStack check uses the public brain diffusion acquisition and a signal-derived mask to exercise TCK and FA transfer. It cannot assess lower-limb reconstruction or anatomy.
 
-SeedSeg’s [browser test](../../apps/seedseg/e2e/automation.spec.js) runs the default network on PROSTATEx and downloads the native-grid mask. Marker positions are unknown. A separate unit-test fixture provides known geometry for localisation checks.
+The [dwi2trx hardware test](../../apps/dwi2trx/e2e/automation.spec.js) needs the reference diffusion acquisition and a GPU with 32-lane subgroups. It compares the checksums of the TRX and FA files claimed at TractStudio’s path against the downloaded results. The standalone test server runs the shared receiver there. The LimbStack transfer exercises the full TractStudio viewer.
+
+SeedSeg’s [browser test](../../apps/seedseg/e2e/automation.spec.js) runs the default network on PROSTATEx. It checks both the probability map and the native-grid mask, then replaces the input and checks that earlier downloads are gone. Marker positions are unknown. A separate test fixture provides known geometry for localisation checks.

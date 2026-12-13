@@ -155,9 +155,6 @@ class SeedSegApp {
         const [file] = await fetchFiles();
         assertCurrent();
         if (this.inferenceExecutor.isRunning()) throw new Error('Wait for segmentation to finish.');
-        await clearResultsAfterEditing(this.maskEditor, this.inferenceExecutor);
-        assertCurrent();
-        this.disableAllResultTabs();
         this._onDicomFilesRetained([]);
         this.exampleFile = file;
         this._buckets = { t1w: [file], other: [] };
@@ -446,6 +443,11 @@ class SeedSegApp {
       loading = this.fileIOController.setFile(t1w[0]);
       if (runBtn) runBtn.disabled = false;
     } else {
+      if (this.fileIOController.hasValidData()) {
+        if (this.inferenceExecutor.isRunning()) this.cancelSegmentation();
+        this.inputFile = null;
+        loading = this.clearResults({ reloadInput: false });
+      }
       this.fileIOController.clearFile();
       if (runBtn) runBtn.disabled = true;
     }
@@ -651,9 +653,14 @@ class SeedSegApp {
   // ==================== File Handling ====================
 
   async onFileLoaded(file) {
-    await this.maskEditor.cancel();
+    if (this.inputFile !== file) {
+      if (this.inferenceExecutor.isRunning()) this.cancelSegmentation();
+      await this.clearResults({ reloadInput: false });
+    }
+    if (file !== this.fileIOController.getActiveFile()) return;
     this.inputFile = file;
     await this.viewerController.loadBaseVolume(file);
+    if (file !== this.fileIOController.getActiveFile()) return;
 
     // Sync viewer controls to loaded volume
     this.syncWindowControls();
@@ -698,9 +705,11 @@ class SeedSegApp {
     this.exampleSelector?.cancel();
     // Read file
     const inputData = await file.arrayBuffer();
+    if (file !== this.fileIOController.getActiveFile()) return;
 
     // Clear previous results
     await clearResultsAfterEditing(this.maskEditor, this.inferenceExecutor);
+    if (file !== this.fileIOController.getActiveFile()) return;
     this.disableAllResultTabs();
 
     // Disable run; the status footer shows the cancel button while running
@@ -971,7 +980,7 @@ class SeedSegApp {
     });
   }
 
-  async clearResults() {
+  async clearResults({ reloadInput = true } = {}) {
     await clearResultsAfterEditing(this.maskEditor, this.inferenceExecutor);
     this.disableAllResultTabs();
 
@@ -987,7 +996,7 @@ class SeedSegApp {
     const overlayColormapSelect = document.getElementById('overlayColormapSelect');
     if (overlayColormapSelect) overlayColormapSelect.classList.add('hidden');
 
-    if (this.inputFile) {
+    if (reloadInput && this.inputFile) {
       this.viewerController.loadBaseVolume(this.inputFile);
     }
   }

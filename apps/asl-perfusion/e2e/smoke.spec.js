@@ -38,6 +38,34 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 
 analysisBrowserTests(test, automation.app, examples[0]);
 
+test("a new ASL acquisition restores personal timings and drops every example scan", async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto("./");
+  const delay = page.locator("#delay");
+  await delay.fill("2100");
+  const [example] = examples;
+  const control = example.files.find((file) => file.role === "control");
+  const downloaded = page.waitForResponse((response) => {
+    let request = response.request();
+    while (request.redirectedFrom()) request = request.redirectedFrom();
+    return response.ok() && request.url() === control.url;
+  }, { timeout: 120000 });
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  const buffer = await (await downloaded).body();
+  await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
+  await expect(delay).toHaveValue(String(example.automation.parameters.delay));
+  await page.locator("#controlInput").setInputFiles({
+    name: "uploaded-control.nii.gz",
+    mimeType: "application/gzip",
+    buffer,
+  });
+  await expect(page.locator("#controlFiles")).toHaveText("uploaded-control.nii.gz");
+  await expect(delay).toHaveValue("2100");
+  await expect(page.locator("#labelFiles")).toBeEmpty();
+  await expect(page.locator("#m0Files")).toBeEmpty();
+  await expect(page.locator("#runButton")).toBeDisabled();
+});
+
 test("one series per scan field, including extensionless DICOM slices", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("./");

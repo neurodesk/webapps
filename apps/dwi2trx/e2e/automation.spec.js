@@ -63,6 +63,32 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
     const bytes = await readFile(await (await downloading).path());
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
   }
+
+  // The standalone test server hosts only dwi2trx. Claim the files at TractStudio's
+  // path with the shipped receiver and compare them with the downloaded results.
+  await page.context().route('**/tractstudio/', route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
+  await page.locator('#openTractStudio').click();
+  await page.waitForURL('**/tractstudio/#handoff=*');
+  const received = await page.evaluate(async () => {
+    const { takeHandoff } = await import('/shell-adapters/components/handoff/index.js');
+    const { source, files } = await takeHandoff();
+    const payload = await Promise.all(files.map(async file => {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      return { name: file.name, sha256 };
+    }));
+    return { app: source.app, payload, consumed: await takeHandoff() === null };
+  });
+  const digestFor = role => Object.values(snapshot.report.artifacts).find(artifact => artifact.role === role).sha256;
+  expect(received).toEqual({
+    app: 'dwi2trx',
+    payload: [
+      { name: expect.stringMatching(/\.trx$/), sha256: digestFor('tracts') },
+      { name: expect.stringMatching(/_FA\.nii\.gz$/), sha256: digestFor('fa') },
+    ],
+    consumed: true,
+  });
 });
 
 test('a tensor fit failure started from the button reaches the status bar once, without a page error', async ({ page }) => {
