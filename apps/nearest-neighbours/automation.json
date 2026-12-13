@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "app": "nearest-neighbours",
+  "title": "K-Nearest Neighbours",
+  "description": "Predict from the nearest training observations.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Predict neighbours",
+      "description": "Train nearest neighbours on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "target": {
+          "type": "string",
+          "description": "Target."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "task": {
+          "type": "string",
+          "default": "Classification",
+          "enum": [
+            "Classification",
+            "Regression"
+          ],
+          "description": "Prediction task."
+        },
+        "neighbours": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Neighbours."
+        },
+        "testFraction": {
+          "type": "number",
+          "default": 0.25,
+          "minimum": 0.1,
+          "maximum": 0.5,
+          "description": "Test fraction."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Random seed."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

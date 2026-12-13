@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 2,
+  "app": "signal-explorer",
+  "title": "Signal Explorer",
+  "description": "Inspect the frequency spectrum and filter a sampled signal.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyse signal",
+      "description": "Compute a one-sided real FFT spectrum and filter a regularly sampled signal by zeroing frequencies outside the passband. A sharp cutoff can introduce ringing.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "column": {
+          "type": "string",
+          "description": "Measurement."
+        },
+        "rate": {
+          "type": "number",
+          "default": 128,
+          "minimum": 0.0001,
+          "maximum": 10000000,
+          "description": "Samples per second."
+        },
+        "low": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 5000000,
+          "description": "Lower cutoff (Hz)."
+        },
+        "high": {
+          "type": "number",
+          "default": 16,
+          "minimum": 0,
+          "maximum": 5000000,
+          "description": "Upper cutoff (Hz, 0 for Nyquist)."
+        },
+        "view": {
+          "type": "string",
+          "default": "Spectrum",
+          "enum": [
+            "Spectrum",
+            "Filtered signal"
+          ],
+          "description": "Plot."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -8959,6 +8959,132 @@
       "contentType": "application/octet-stream",
       "kind": "example",
       "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm": {
+      "sha256": "828ee46ad8cca8d3f50fe47ed3b9415bb6494e776764fa3603711f68676f06ab",
+      "bytes": 38372638,
+      "contentType": "application/wasm",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs": {
+      "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+      "bytes": 13879,
+      "contentType": "application/javascript",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl": {
+      "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+      "bytes": 31133781,
+      "contentType": "application/octet-stream",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl": {
+      "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+      "bytes": 420433,
+      "contentType": "application/octet-stream",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl": {
+      "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+      "bytes": 23727883,
+      "contentType": "application/octet-stream",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl": {
+      "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+      "bytes": 580318,
+      "contentType": "application/octet-stream",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl": {
+      "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+      "bytes": 66580,
+      "contentType": "application/octet-stream",
+      "kind": "runtime-cdn",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv": {
+      "sha256": "ec1a0aafeeed5e503d9ac4d3c2d376713826f7add50354c32b33029d1b6acc6c",
+      "bytes": 1511,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv": {
+      "sha256": "9ad68d0f54b846ef8547ba2239f12ec8673d670ddf4337b61674cbf7a00189a3",
+      "bytes": 1492,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/missing.csv": {
+      "sha256": "1d6b65b4daecc5e300d91fe5cf0ca9f5a99eba97a9f5eefdf16be5b8f9b9631b",
+      "bytes": 2652,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv": {
+      "sha256": "7cbde062a9e75a3f1353fed8019fe87a440dbc23b77982dcf904b7dad621d47e",
+      "bytes": 1126,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv": {
+      "sha256": "656c4c93b497fa24a583b286d3645b00ceac89a053fb21957fd9e174a328c3f3",
+      "bytes": 2335,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv": {
+      "sha256": "ea1799387a11b9d88bf419e78096d7146c0e6d44002ddce736a23bf88436bb50",
+      "bytes": 216,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/pipeline-builder/examples/measurement-analysis.workflow.json": {
+      "sha256": "69fb852f90fe2c15732aa3c62b7ca971be7c1edde75003163311618c91b6d13b",
+      "bytes": 1384,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv": {
+      "sha256": "bd64fd5c05e6cbe0dd05f16d1d5b9dc6fc1cedaea43749d07a8b1164fd4ec187",
+      "bytes": 1064,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv": {
+      "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+      "bytes": 2980,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv": {
+      "sha256": "8b0e84a43352bc33b53dd2b997164ac4c6833f17150fcb05bab74de2982b6e8a",
+      "bytes": 3436,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/edges.csv": {
+      "sha256": "ccfa87fe7ac634d3934121d9a82e6d5e03fdf1619bd22a7ae0744155bc60beeb",
+      "bytes": 43,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -10018,7 +10144,8 @@
     ],
     "pipeline-builder": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/19e3b7602d4e70abc740bc8fe1288ef01848a8db/pipeline-builder/examples/t1-segmentation.workflow.json",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5fefd28435b9dde73b63629ee4de1381a962de8a/pipeline-builder/examples/dwi-preprocessing.workflow.json"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5fefd28435b9dde73b63629ee4de1381a962de8a/pipeline-builder/examples/dwi-preprocessing.workflow.json",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/pipeline-builder/examples/measurement-analysis.workflow.json"
     ],
     "bison": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d7d841013bc7c46caaf6c8c7fc9b9f0323c8e4a9/bison/templates/COPYING",
@@ -11004,34 +11131,44 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv"
     ],
     "table-profile": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "table-cleaner": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "feature-scaling": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "group-summary": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "histogram": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "outlier-check": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "correlation-matrix": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "linear-regression": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "pca-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "k-means": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "mask-compare": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/epi-mask.nii.gz",
@@ -11104,6 +11241,440 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-10.csv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-12.csv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-14.csv"
+    ],
+    "table-join": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv"
+    ],
+    "table-stack": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv"
+    ],
+    "data-wrangler": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "pivot-tables": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "missing-data": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/missing.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "format-converter": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm"
+    ],
+    "scatter-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "distribution-plots": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "heatmap-studio": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "chart-studio": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "group-comparison": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "anova": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "contingency-tables": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "multiple-regression": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "logistic-regression": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "mixed-effects": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "survival-analysis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "power-calculator": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "meta-analysis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "bootstrap-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "decision-trees": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "random-forest": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "gradient-boosting": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "support-vector-machines": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "nearest-neighbours": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "umap-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv"
+    ],
+    "tsne-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "hierarchical-clustering": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "dbscan": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "model-benchmark": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "roc-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "agreement-analysis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "reliability-analysis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "time-series": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "forecast-studio": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+    ],
+    "signal-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+    ],
+    "feature-selection": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "anomaly-detection": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+    ],
+    "network-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/edges.csv"
+    ],
+    "synthetic-data": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ]
   }
 }

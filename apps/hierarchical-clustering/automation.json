@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "app": "hierarchical-clustering",
+  "title": "Hierarchical Clustering",
+  "description": "Build a dendrogram and assign clusters from a tree cut.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Cluster rows",
+      "description": "Apply agglomerative clustering to complete rows with Euclidean distance. Cut the tree at the requested number of groups. The dendrogram follows the same leaf order.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 2,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "clusters": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 2,
+          "maximum": 50,
+          "description": "Clusters."
+        },
+        "linkage": {
+          "type": "string",
+          "default": "Ward",
+          "enum": [
+            "Ward",
+            "Average",
+            "Complete",
+            "Single"
+          ],
+          "description": "Linkage."
+        },
+        "standardize": {
+          "type": "boolean",
+          "default": true,
+          "description": "Standardize features."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

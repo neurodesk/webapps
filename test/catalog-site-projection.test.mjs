@@ -43,6 +43,24 @@ async function fixture(t) {
   return { root, siteDist };
 }
 
+test('a CSV handoff lists only compatible apps served on the Data Science site', async (t) => {
+  const { root, siteDist } = await fixture(t);
+  const ids = ['table-cleaner', 'table-profile', 'table-join', 'synthetic-data', 'cohort-explorer'];
+  const apps = ids.map(id => findApp(full, id));
+  for (const app of apps) {
+    await put(siteDist, app.path + '/index.html', page(''));
+    await put(siteDist, app.path + '/automation.json', await readFile(join(repoRoot, 'apps', app.id, 'automation.json')));
+  }
+  const destination = join(root, 'dist-sites/datascience');
+  await projectCatalogSite({
+    repoRoot, siteDist, destination, registry: { ...full, apps },
+    catalog: findCatalog(full, 'datascience'), information, standalone, notFoundTemplate,
+  });
+  const html = await readFile(join(destination, 'table-cleaner/index.html'), 'utf8');
+  const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(payload.tableTargets.map(target => target.id).sort(), ['cohort-explorer', 'table-profile']);
+});
+
 test('a catalogue site holds its own apps and only the runtime families they reach', async (t) => {
   const { root, siteDist } = await fixture(t);
   const neuroDir = join(root, 'dist-sites/neuro');

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "group-comparison",
+  "title": "Group Comparison",
+  "description": "Compare independent groups or paired observations.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare groups",
+      "description": "Use Welch or Mann–Whitney for two independent groups. Paired t and Wilcoxon signed-rank tests use two columns matched within rows. Tests are two-sided.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "method": {
+          "type": "string",
+          "default": "Welch",
+          "enum": [
+            "Welch",
+            "Mann–Whitney",
+            "Paired t",
+            "Wilcoxon"
+          ],
+          "description": "Test."
+        },
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "x": {
+          "type": "string",
+          "description": "First measurement."
+        },
+        "y": {
+          "type": "string",
+          "description": "Second measurement."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

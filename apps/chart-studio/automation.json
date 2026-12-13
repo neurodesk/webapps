@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "app": "chart-studio",
+  "title": "Chart Studio",
+  "description": "Plot ordered observations as bars, lines or a filled area.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Draw chart",
+      "description": "Display a measurement in file order, labelled by a second column. Lines connect successive complete rows. Bars and filled areas include zero.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "label": {
+          "type": "string",
+          "description": "Horizontal labels."
+        },
+        "column": {
+          "type": "string",
+          "description": "Measurement."
+        },
+        "style": {
+          "type": "string",
+          "default": "Line",
+          "enum": [
+            "Line",
+            "Bar",
+            "Area"
+          ],
+          "description": "Chart."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
