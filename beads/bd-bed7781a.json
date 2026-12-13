@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-bed7781a",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "Complete WP10/WP11 Apple-silicon WebGPU and native Metal parity checks",
   "summary": "Run full-volume native Metal and larger-buffer WebGPU parity checks on target Apple-silicon hardware and record evidence.",
   "kind": "hardware",
-  "status": "open",
+  "status": "in_progress",
   "priority": 2,
   "scope": {
     "type": "shared",
@@ -22,17 +22,29 @@
     "discoveredFrom": null
   },
   "links": {
+    "branch": "feat/synthseg-metal-parity-ci",
     "evidence": [
       "docs/architecture/agent-automation-work-packages.md"
     ]
   },
-  "lease": null,
+  "lease": {
+    "owner": "antigravity",
+    "branch": "feat/synthseg-metal-parity-ci",
+    "claimedAt": "2026-12-13T00:13:54.673Z",
+    "expiresAt": "2026-12-14T00:13:54.673Z"
+  },
   "releasedLeases": [],
   "leaseFloorAt": null,
-  "journal": [],
+  "journal": [
+    {
+      "at": "2026-12-13T00:13:54.673Z",
+      "actor": "antigravity",
+      "note": "Claimed until 2026-12-14T00:13:54.673Z"
+    }
+  ],
   "createdAt": "2026-11-26T02:48:31.873Z",
-  "updatedAt": "2026-11-26T02:48:31.873Z",
-  "stateUpdatedAt": "2026-11-26T02:48:31.873Z",
+  "updatedAt": "2026-12-13T00:13:54.673Z",
+  "stateUpdatedAt": "2026-12-13T00:13:54.673Z",
   "lastSeenAt": "2026-11-26T02:48:31.873Z",
   "closedAt": null,
   "reopenedAt": null,
