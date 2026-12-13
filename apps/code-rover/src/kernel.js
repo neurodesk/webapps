@@ -1,7 +1,30 @@
 export class Notebook {
   worker = null;
 
-  run(mission, code, signal, onRunning, stdin = mission.stdin || '') {
+  // Prepare only the interpreter and packages. Never execute a draft on join.
+  async prepare(imports) {
+    while (this.warming) await this.warming;
+    if (this.worker?.onmessage) return 'Python is running';
+    const controller = this.preparer = new AbortController();
+    this.warming = this.request({ imports, checks: [] }, '', controller.signal, null, '', true)
+      .then(() => 'Python ready', () => 'Start Python with Run when you’re ready.')
+      .finally(() => { this.preparer = this.warming = null; });
+    return this.warming;
+  }
+
+  async run(mission, code, signal, onRunning, stdin = mission.stdin || '') {
+    // Never replace the worker callbacks of a preload that is still in flight.
+    while (this.warming) {
+      signal.throwIfAborted();
+      const stop = () => this.preparer?.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      await this.warming;
+      signal.removeEventListener('abort', stop);
+    }
+    return this.request(mission, code, signal, onRunning, stdin, false);
+  }
+
+  request(mission, code, signal, onRunning, stdin, preload) {
     signal.throwIfAborted();
     const worker = this.worker ??= new Worker(new URL('./kernel.worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
@@ -30,13 +53,14 @@ export class Notebook {
       const imports = ['numpy', 'matplotlib'].filter(name => code.includes(name) || mission.imports?.includes(name));
       worker.postMessage({
         indexUrl: new URL('kernel/', document.baseURI).href,
-        code, imports, stdin, setup: mission.setup, position: mission.position,
+        preload, code, imports, stdin, setup: mission.setup, position: mission.position,
         checks: mission.checks.map(([, expression]) => expression),
       });
     });
   }
 
   dispose() {
+    this.preparer?.abort();
     this.worker?.terminate();
     this.worker = null;
   }

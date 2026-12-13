@@ -41,7 +41,7 @@ export const practice = [
   ],
   [
     ['An estimate misses by 2 m out of 10 m. What percentage is that?', 20, 'Divide the miss by the reference, then multiply by 100.'],
-    ['Predict [20, 40] and measure [16, 44]. Mean absolute percentage error?', 15, 'Average 4/20 and 4/40 as percentages.'],
+    ['Predict [20, 40] and measure [16, 44]. What is the mean absolute percentage error relative to the predictions?', 15, 'Average 4/20 and 4/40 as percentages.'],
   ],
   [
     ['The rover moves 12 m in 6 seconds. How many m/s?', 2, 'Divide change in distance by elapsed time.'],

@@ -1,8 +1,30 @@
-import { capacity, change, expireTurn, newRoom, newSeat, summary } from './engine.js';
+import { capacity, change, expireTurn, newRoom, newSeat, personal, summary } from './engine.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const code = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % 32]).join('');
+
+// Cloudflare supplies a single address. Group IPv6 privacy addresses by /64.
+export function networkGroup(ip) {
+  if (!ip) return 'local';
+  if (!ip.includes(':')) return ip;
+  const [left, right = ''] = ip.toLowerCase().split('::');
+  const head = left ? left.split(':') : [];
+  const tail = right ? right.split(':') : [];
+  const parts = [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
+  return parts.slice(0, 4).map(n => parseInt(n, 16).toString(16)).join(':');
+}
+
+// Accommodate lecture halls behind a single NAT. Returning seats bypass this.
+export function admit(buckets, network, now) {
+  const burst = 400;
+  const last = buckets.get(network) || { at: now, tokens: burst };
+  const tokens = Math.min(burst, last.tokens + (now - last.at) / 50);
+  if (tokens < 1) return false;
+  if (buckets.size >= capacity && !buckets.has(network)) buckets.delete(buckets.keys().next().value);
+  buckets.set(network, { at: now, tokens: tokens - 1 });
+  return true;
+}
 
 export default {
   async fetch(request, env) {
@@ -11,8 +33,7 @@ export default {
     if (request.headers.get('Origin') !== url.origin || url.search) return new Response(null, { status: 403 });
     const room = name => env.CLASSROOMS.get(env.CLASSROOMS.idFromName(name));
     if (url.pathname === '/api/class' && request.method === 'POST' && request.headers.get('X-Code-Rover') === 'create') {
-      // Limit creation only. A lecture hall can share one public address.
-      const bucket = room('hosts:' + (request.headers.get('CF-Connecting-IP') || 'local'));
+      const bucket = room('hosts:' + networkGroup(request.headers.get('CF-Connecting-IP')));
       const allowed = await bucket.fetch('https://internal/limit');
       if (!allowed.ok) return json({ error: 'Please wait a minute before opening another class.' }, 429);
       for (let i = 0; i < 3; i++) {
@@ -34,22 +55,23 @@ function send(socket, data) {
   try { socket.send(JSON.stringify(data)); } catch { /* A seat can reconnect. */ }
 }
 
-function reject(reason) {
+function reject(reason, status = 4404) {
   const [client, socket] = Object.values(new globalThis.WebSocketPair());
   socket.accept();
-  socket.close(4404, reason);
+  socket.close(status, reason);
   return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
 }
 
 // A single SQLite-backed Durable Object serialises a class. Persist a row per
 // seat so a vote does not rewrite everyone else's work. Hibernating sockets
-// retain only a seat number. Keys never appear in URLs or broadcast state.
+// retain a seat number and delivery state. Keys stay out of URLs and broadcasts.
 export class Classroom {
   constructor(ctx) {
     this.ctx = ctx;
     this.sql = ctx.storage.sql;
     this.seats = new Map();
     this.keys = new Map();
+    this.joins = new Map();
     if (this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='rover'").toArray().length) {
       for (const { key, value } of this.sql.exec('SELECT key, value FROM rover')) {
         const data = JSON.parse(value);
@@ -75,6 +97,16 @@ export class Classroom {
     this.ctx.waitUntil(this.ctx.storage.setAlarm(this.room.deadline || this.room.expires));
   }
 
+  reclaim(now) {
+    for (const [id, seat] of this.seats) {
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length) continue;
+      if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
+      this.keys.delete(seat.key);
+      this.seats.delete(id);
+      this.sql.exec('DELETE FROM rover WHERE key = ?', seat.key);
+    }
+  }
+
   fetch(req) {
     const now = Date.now();
     const path = new URL(req.url).pathname;
@@ -97,52 +129,86 @@ export class Classroom {
     }
     if (!this.room || this.closed || now >= this.room.expires) return reject('Room closed or code not found.');
     const protocols = req.headers.get('Sec-WebSocket-Protocol') || '';
-    const key = /^rover-v1,\s*seat-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols)?.[1];
+    const [, role, key] = /^rover-v1,\s*(seat|host)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols) || [];
     if (!key) return reject('Invalid session.');
-    let id = key === this.room.host ? 0 : this.keys.get(key);
+    if ((role === 'host') !== (key === this.room.host)) return reject('Invalid lecturer key.');
+    let id = role === 'host' ? 0 : this.keys.get(key);
     if (id === undefined) {
+      if (this.room.locked) return reject('Joining is locked. Ask your lecturer to unlock the room.');
+      if (!admit(this.joins, networkGroup(req.headers.get('CF-Connecting-IP')), now)) {
+        return reject('Many students are joining. Retrying shortly.', 4013);
+      }
+      this.reclaim(now);
       if (this.seats.size >= capacity) return reject('This room is full.');
-      id = this.seats.size + 1;
+      id = 1;
+      while (this.seats.has(id)) id++;
       this.add(key, newSeat(id));
       this.save(key, this.seats.get(id));
+    } else if (this.seats.get(id)?.offline) {
+      const seat = this.seats.get(id);
+      delete seat.offline;
+      this.save(key, seat);
     }
     const label = 'seat-' + id;
     for (const old of this.ctx.getWebSockets(label)) {
       old.serializeAttachment(null);
-      old.close(4409, 'Session opened in another tab.');
+      try { old.close(4409, 'Session opened in another tab.'); } catch { /* Already disconnected. */ }
     }
     const [client, socket] = Object.values(new globalThis.WebSocketPair());
     this.ctx.acceptWebSocket(socket, [label]);
-    socket.serializeAttachment({ id, since: now, messages: 0 });
+    socket.serializeAttachment({ id, since: now, messages: 0, fresh: true });
     this.queue();
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
   }
 
   queue() {
-    if (this.pending || this.closed) return;
-    this.pending = setTimeout(() => {
-      this.pending = null;
-      if (this.closed) return;
-      const now = Date.now();
-      if (now >= this.room.expires) return this.end();
-      this.advance(now);
-      const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
-        .map(s => [s, s.deserializeAttachment()?.id]).filter(([, id]) => id !== undefined);
-      const report = summary(this.room, [...this.seats.values()], new Set(clients.map(([, id]) => id)), now);
-      for (const [ws, id] of clients) send(ws, id === 0 ? report.host : report.student(this.seats.get(id)));
-    }, 250);
+    if (this.pending || this.closed || !this.room) return;
+    this.pending = setTimeout(() => this.broadcast(), 1500);
+  }
+
+  // Send full questions on join or phase change. During play, batch only
+  // changing totals and rankings. Private actions need no class-wide message.
+  broadcast() {
+    clearTimeout(this.pending);
+    this.pending = null;
+    if (this.closed || !this.room) return;
+    const now = Date.now();
+    if (now >= this.room.expires) return this.end();
+    this.advance(now);
+    const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
+      .map(s => [s, s.deserializeAttachment()]).filter(([, auth]) => auth);
+    const report = summary(this.room, [...this.seats.values()], new Set(clients.map(([, a]) => a.id)), now);
+    const { round, phase, leaders } = report.stage;
+    const turn = round + '-' + phase;
+    const totals = JSON.stringify(report.totals);
+    const scores = JSON.stringify(leaders);
+    const patch = { patch: true, round, phase, now, ...report.totals };
+    if (scores !== this.lastScores) patch.leaders = leaders;
+    for (const [ws, auth] of clients) {
+      const { id, fresh } = auth;
+      if (fresh) {
+        auth.fresh = false;
+        ws.serializeAttachment(auth);
+      }
+      if (id === 0) send(ws, auth.dashboard ? report.host : report.stage);
+      else if (fresh || turn !== this.lastTurn) send(ws, report.student(this.seats.get(id)));
+      else if (totals !== this.lastTotals || scores !== this.lastScores) send(ws, { ...patch, me: report.standing(id) });
+    }
+    this.lastTurn = turn;
+    this.lastTotals = totals;
+    this.lastScores = scores;
   }
 
   advance(now) {
     if (!expireTurn(this.room, now)) return;
     this.save('room', this.room);
     this.schedule();
-    this.queue();
+    return true;
   }
 
   webSocketMessage(ws, text) {
     const auth = ws.deserializeAttachment();
-    if (!auth || this.closed) return;
+    if (!auth || this.closed || !this.room) return;
     const now = Date.now();
     if (now >= this.room.expires) return this.end();
     if (now - auth.since >= 1000) {
@@ -154,26 +220,44 @@ export class Classroom {
       return;
     }
     ws.serializeAttachment(auth);
-    if (text === 'ping') return ws.send('pong');
+    if (text === 'ping') {
+      try { ws.send('pong'); } catch { /* The page may have closed while the probe was in flight. */ }
+      return;
+    }
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
-    this.advance(now);
+    if (this.advance(now)) this.broadcast();
     if (auth.id === 0 && msg?.type === 'end') return this.end();
+    if (auth.id === 0 && msg?.type === 'dashboard' && typeof msg.open === 'boolean') {
+      auth.dashboard = msg.open;
+      ws.serializeAttachment(auth);
+      this.queue();
+      return;
+    }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     if (seat === undefined || !change(this.room, seat, msg, now)) {
       send(ws, { error: 'That action could not be applied. Check the current round.' });
       return;
     }
-    if (seat) this.save(seat.key, seat);
-    else {
+    if (seat) {
+      this.save(seat.key, seat);
+      send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: personal(this.room, seat) });
+      this.queue();
+    } else {
       this.save('room', this.room);
       this.schedule();
+      this.broadcast();
     }
-    this.queue();
   }
 
   webSocketClose(ws) {
     try { ws.close(); } catch { /* Already disconnected. */ }
+    if (!this.room || this.closed) return;
+    const seat = this.seats.get(ws.deserializeAttachment()?.id);
+    if (seat && !seat.turns.length) {
+      seat.offline = Date.now();
+      this.save(seat.key, seat);
+    }
     this.queue();
   }
 
@@ -181,14 +265,15 @@ export class Classroom {
 
   async end() {
     this.closed = true;
+    clearTimeout(this.pending);
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.close(4404, 'The class has ended.'); } catch { /* Already disconnected. */ }
     }
     this.seats.clear();
     this.keys.clear();
     this.room = null;
-    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAlarm();
   }
 
   async alarm() {
@@ -202,7 +287,7 @@ export class Classroom {
     else {
       this.advance(now);
       this.schedule();
-      this.queue();
+      this.broadcast();
     }
   }
 }

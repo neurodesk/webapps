@@ -56,7 +56,7 @@ let attempt;
 let hints;
 let runs = 0;
 let timer;
-const live = classroom({ view, select, current: () => current });
+const live = classroom({ view, select, current: () => current, notebook });
 const coach = tutor(player, select, () => current);
 
 const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error) => {

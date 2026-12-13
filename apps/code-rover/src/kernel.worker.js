@@ -81,10 +81,11 @@ except Exception:
 print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}])))`;
 }
 
-async function run({ indexUrl, code, setup, checks, position, imports, stdin }) {
+async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload }) {
   ready ??= start(indexUrl);
   await ready;
   await kernel.prepare(imports, stdin);
+  if (preload) return;
   const reset = await cell('%reset -f\n' + (setup || ''));
   if (reset.error) throw new Error(reset.error);
   self.postMessage({ type: 'running' });

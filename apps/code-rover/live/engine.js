@@ -9,7 +9,7 @@ const count = mask => mask.toString(2).replaceAll('0', '').length;
 const names = ['Nova', 'Comet', 'Luna', 'Orbit', 'Ridge', 'Solar', 'Dust', 'Vega', 'Aster', 'Halo'];
 
 export function newRoom(host, now) {
-  return { host, expires: now + duration, phase: 'lobby', weeks: [], deadline: 0 };
+  return { host, expires: now + duration, phase: 'lobby', weeks: [], deadline: 0, locked: false };
 }
 
 export function newSeat(id) {
@@ -35,6 +35,10 @@ export function change(room, seat, msg, now) {
   if (room.deadline && now >= room.deadline) return false;
   const { phase } = room;
   if (!seat) {
+    if (msg.type === 'lock' && typeof msg.value === 'boolean' && msg.value !== room.locked) {
+      room.locked = msg.value;
+      return true;
+    }
     if (msg.type === 'start' && ['lobby', 'results'].includes(phase) && room.weeks.length < 28
         && validWeek(msg.week) && [0, 2, 5, 10, 15].includes(msg.minutes)) {
       room.weeks.push(msg.week);
@@ -75,6 +79,21 @@ export function change(room, seat, msg, now) {
   return true;
 }
 
+// Acknowledge the player's own action straight away without walking the roster.
+export function personal(room, seat) {
+  const turn = seat.turns[room.weeks.length - 1] || fresh();
+  const me = {
+    choice: turn.vote, voted: turn.vote !== null, runs: turn.runs, checks: count(turn.mask),
+    passed: turn.passed, won: turn.won, help: turn.help, tries: turn.tries,
+  };
+  if (turn.passed && (room.phase === 'code' || room.phase === 'results')) {
+    const [problem, answer] = challenge(room, seat);
+    me.problem = problem;
+    if (room.phase === 'results' || turn.tries === 3 || turn.won) me.answer = answer;
+  }
+  return me;
+}
+
 export function summary(room, seats, online, now) {
   const round = room.weeks.length;
   const week = weekOf(room);
@@ -111,26 +130,29 @@ export function summary(room, seats, online, now) {
     if (!ranks.has(row.score)) ranks.set(row.score, i + 1);
     row.rank = ranks.get(row.score);
   });
-  const shared = {
-    now, expires: room.expires, phase: room.phase, week, round, deadline: room.deadline, minutes: room.minutes,
+  const totals = {
     joined: seats.length, online: rows.filter(r => r.online).length,
+    active: rows.filter(r => r.online || (room.phase === 'vote' ? r.voted : r.runs > 0)).length,
     voted: rows.filter(r => r.voted).length, solved: rows.filter(r => r.passed).length,
     finishes: rows.filter(r => r.won).length,
+  };
+  const shared = {
+    ...totals, now, expires: room.expires, phase: room.phase, week, round, deadline: room.deadline, minutes: room.minutes,
     question: poll?.[0], choices: poll?.[1],
     ...(revealed ? { counts, answer: poll[2], reason: poll[3] } : {}),
     leaders: rows.filter(r => r.score > 0).slice(0, 10).map(({ name, rank, score }) => ({ name, rank, score })),
   };
   const roster = new Map(rows.map(r => [r.id, r]));
+  const stage = { ...shared, host: true, locked: room.locked };
   return {
-    host: { ...shared, host: true, counts, rows, history, misses, hands: rows.filter(r => r.help).length },
+    totals, stage,
+    host: { ...stage, counts, rows, history, misses, hands: rows.filter(r => r.help).length },
+    standing(id) {
+      const { rank, score } = roster.get(id);
+      return { rank, score };
+    },
     student(seat) {
-      const turn = seat.turns[round - 1] || fresh();
-      const me = { ...roster.get(seat.id), choice: turn.vote, tries: turn.tries };
-      if (revealed && turn.passed) {
-        const [problem, answer] = challenge(room, seat);
-        me.problem = problem;
-        if (room.phase === 'results' || turn.tries === 3 || turn.won) me.answer = answer;
-      }
+      const me = { ...roster.get(seat.id), ...personal(room, seat) };
       return { ...shared, host: false, me };
     },
   };

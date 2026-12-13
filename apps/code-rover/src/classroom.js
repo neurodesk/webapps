@@ -5,6 +5,9 @@ import { roomClient, validCode } from './room-client.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, visible) => { $(id).hidden = !visible; };
+function announce(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
 function node(tag, text, style) {
   const el = document.createElement(tag);
   if (style) el.className = style;
@@ -36,8 +39,15 @@ const rosterRow = (r, total) => [
 let page = 0;
 const pageSize = 25;
 function dashboard(s) {
-  $('deskLabel').textContent = 'Lecturer dashboard · ' + s.hands + ' asking for help';
   if (!$('desk').open) return;
+  $('saveClass').disabled = !s.rows;
+  if (!s.rows) {
+    $('deskHands').textContent = 'Loading private dashboard…';
+    return;
+  }
+  $('deskHands').textContent = s.hands + ' asking for help';
+  $('deskTally').replaceChildren(...(s.phase === 'vote' ? s.counts.map((n, i) =>
+    node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
   const checks = missions[s.week - 1]?.checks || [];
   $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
   const search = $('findRover').value.toLowerCase().trim();
@@ -103,18 +113,19 @@ function poll(s, send, changed) {
     choice.disabled = s.host || !voting || s.me?.voted;
     choice.setAttribute('aria-pressed', String(s.me?.choice === i));
     if (s.answer === i) choice.textContent = '✓ ' + 'ABC'[i] + ' · ' + s.choices[i];
-    line.hidden = !s.counts;
-    if (!s.counts) return;
+    line.hidden = voting || !s.counts;
+    if (line.hidden) return;
     bar.max = Math.max(s.voted, 1);
     bar.value = s.counts[i];
     tally.textContent = s.counts[i] + (s.counts[i] === 1 ? ' vote · ' : ' votes · ') + Math.round(100 * bar.value / bar.max) + '%';
   });
   const message = voting && s.me?.voted ? 'Vote locked. The lecturer will reveal the answer.' : '';
-  $('classReason').textContent = s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message;
+  announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current }) {
+export function classroom({ view, select, current, notebook }) {
   let state, room, playing, pending, offset = 0, connected = false, runNumber = 0;
+  let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
   const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
   const rally = landscape($('loungeArt'));
@@ -124,14 +135,28 @@ export function classroom({ view, select, current }) {
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const client = roomClient({ update, status, exit });
   const busy = on => {
-    $('createRoom').disabled = $('joinRoom').disabled = on;
+    $('createRoom').disabled = $('joinRoom').disabled = $('lecturerKey').disabled = on;
   };
+
+  function preheat(s) {
+    clearTimeout(warmup);
+    show('pythonReady', !s.host && s.phase !== 'results');
+    if (s.host || s.phase === 'results') return;
+    const imports = missions[s.week - 1]?.imports || [];
+    announce('pythonReady', 'Preparing Python on this device…');
+    // Stagger the course downloads while the class gathers and votes.
+    const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
+    const timer = warmup = setTimeout(async () => {
+      const message = await notebook.prepare(imports);
+      if (timer === warmup) announce('pythonReady', message);
+    }, delay);
+  }
 
   function status(text, online = false) {
     if (!online || text) runNumber = state?.me?.runs || 0;
     connected = online;
     show('connection', Boolean(text));
-    $('connection').textContent = text;
+    announce('connection', text);
     show('disconnectRoom', !online && Boolean(text));
     $('arena').inert = !online;
     $('finishQuestion').inert = !online;
@@ -141,6 +166,9 @@ export function classroom({ view, select, current }) {
 
   function exit(message) {
     room = state = playing = null;
+    clearTimeout(warmup);
+    clearTimeout(finishGuard);
+    guarded = false;
     runNumber = 0;
     connected = false;
     busy(false);
@@ -150,7 +178,7 @@ export function classroom({ view, select, current }) {
     page = 0;
     $('finishSlot').append($('finishQuestion'));
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
-    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList']) $(id).replaceChildren();
+    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands']) $(id).replaceChildren();
     $('classTitle').textContent = 'Rover rally';
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
@@ -199,24 +227,32 @@ export function classroom({ view, select, current }) {
     const done = me.answer !== undefined;
     $('sendAnswer').disabled = done;
     $('finishNumber').disabled = done;
-    $('finishResult').textContent = me.won ? 'Rally finish! +50 points · ' + me.answer
-      : done ? 'Answer · ' + me.answer : me.tries ? 'Try again · ' + (3 - me.tries) + ' attempts left' : 'Three attempts. Use the Python cell to check your reasoning.';
+    announce('finishResult', me.won ? 'Rally finish! +50 points · ' + me.answer
+      : done ? 'Answer · ' + me.answer : me.tries ? 'Try again · ' + (3 - me.tries) + ' attempts left' : 'Three attempts. Use the Python cell to check your reasoning.');
   }
 
   function update(s, id) {
+    const reconnect = !connected;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     const votes = s.phase === 'vote';
     const total = votes ? s.voted : s.finishes;
-    if (changed || state.joined !== s.joined || total !== (votes ? state.voted : state.finishes)) {
-      const complete = s.joined > 0 && total === s.joined;
-      drive(s.week || 1, total / Math.max(1, s.joined), complete, true, 1);
+    if (changed || state.active !== s.active || total !== (votes ? state.voted : state.finishes)) {
+      const complete = s.active > 0 && total === s.active;
+      drive(s.week || 1, total / Math.max(1, s.active), complete, true, 1);
       $('classGoal').textContent = s.round
-        ? 'Class goal · ' + total + ' of ' + s.joined + (votes ? ' voted' : ' finished') : 'Rovers ready · ' + s.joined;
+        ? 'Class goal · ' + total + ' of ' + s.active + (votes ? ' voted' : ' finished') : 'Rovers ready · ' + s.online;
     }
     show('codeGoal', s.phase === 'code');
     $('codeGoal').textContent = s.phase === 'code' ? missions[s.week - 1].goal : '';
     if (changed) {
+      preheat(s);
+      clearTimeout(finishGuard);
+      guarded = s.host && s.phase === 'code';
+      if (guarded) finishGuard = setTimeout(() => {
+        guarded = false;
+        $('roundControl').disabled = false;
+      }, 1500);
       playing = null;
       runNumber = 0;
       $('finishNumber').value = '';
@@ -232,6 +268,7 @@ export function classroom({ view, select, current }) {
     show('arena', true);
     show('desk', s.host);
     show('hostControls', s.host);
+    show('roomTools', s.host);
     show('copyInvite', s.host);
     show('studentActions', !s.host && s.phase === 'code');
     $('classIdentity').textContent = (s.host ? 'Lecturer' : s.me.name) + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
@@ -242,9 +279,12 @@ export function classroom({ view, select, current }) {
     $('roundPoints').textContent = s.phase === 'vote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
     $('roomExpiry').textContent = 'Room closes at ' + new Date(s.expires - offset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Practice only';
     if (s.host) {
+      if (reconnect && $('desk').open) send({ type: 'dashboard', open: true });
+      $('joinLock').textContent = s.locked ? 'Unlock joining' : 'Lock joining';
+      $('joinLock').setAttribute('aria-pressed', String(s.locked));
       const setup = ['lobby', 'results'].includes(s.phase);
       show('roundSetup', setup && s.round < 28);
-      $('roundControl').disabled = setup && s.round >= 28;
+      $('roundControl').disabled = guarded || (setup && s.round >= 28);
       $('roundControl').textContent = setup && s.round === 28 ? 'Rally complete' : ({
         lobby: 'Open class vote', vote: 'Reveal answer and start coding', code: 'Finish round', results: 'Open next vote',
       })[s.phase];
@@ -285,13 +325,25 @@ export function classroom({ view, select, current }) {
       });
       if (!response.ok) throw new Error(response.status === 429 ? 'Too many new rooms. Wait one minute.' : '');
       const { code, key } = await response.json();
-      if (!signal.aborted) client.join(code, key);
+      if (!signal.aborted) client.join(code, key, true);
     } catch (error) {
       if (!signal.aborted) exit(error.message.includes('Too many') ? error.message : 'Could not open the room. Check your connection and retry.');
     } finally {
       if (pending?.signal === signal) pending = null;
     }
   };
+  $('saveKey').onclick = () => {
+    if (state?.host) downloadFile(client.backup());
+  };
+  $('lecturerKey').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    busy(true);
+    try { await client.restore(file); }
+    catch { exit('Choose the private lecturer key file saved when you opened your room.'); }
+  };
+  $('joinLock').onclick = () => send({ type: 'lock', value: !state.locked });
   $('disconnectRoom').onclick = () => {
     pending?.abort();
     client.leave('Disconnected. You can continue in solo mode.');
@@ -332,10 +384,18 @@ export function classroom({ view, select, current }) {
     page = nextPage;
     dashboard(state);
   }
-  $('desk').ontoggle = $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);
+  $('desk').ontoggle = () => {
+    const open = $('desk').open;
+    if (state?.host) send({ type: 'dashboard', open });
+    if (open) refreshDesk(0);
+    else {
+      for (const id of ['roster', 'historyTable', 'misses', 'deskTally', 'deskHands']) $(id).replaceChildren();
+    }
+  };
+  $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);
   $('earlierRovers').onclick = () => refreshDesk(page - 1);
   $('laterRovers').onclick = () => refreshDesk(page + 1);
-  $('saveClass').onclick = () => { if (state?.host) exportProgress(state); };
+  $('saveClass').onclick = () => { if (state?.host && state.rows) exportProgress(state); };
   $('playRound').onclick = () => {
     playing = state.round;
     if (current()?.week === state.week) view('mission');

@@ -168,6 +168,10 @@
                   <strong class="rover-goal">Host a rally</strong>
                   <span>Choose a week, run a class vote and launch a coding challenge.</span>
                   <button type="button" id="createRoom" class="nd-btn nd-btn-secondary">Create lecturer room</button>
+                  <label class="nd-file">
+                    <input type="file" id="lecturerKey" data-neurodesk-input="metadata" aria-label="Resume with lecturer key" accept=".json" />
+                    <span>Resume with lecturer key</span>
+                  </label>
                 </section>
               </div>
               <a id="externalLive" href="https://engg1001.sciget.org/?live=1" hidden>Open the online classroom at engg1001.sciget.org</a>
@@ -184,11 +188,17 @@
               </div>
               <input id="inviteText" readonly aria-label="Join link" hidden />
               <div class="rover-choices" id="endPrompt" hidden>
-                <span>Close the room and erase its results for everyone?</span>
-                <button id="endClass" class="nd-btn nd-btn-danger">End and erase</button>
+                <span>Close the room and remove its results from the live service?</span>
+                <button id="endClass" class="nd-btn nd-btn-danger">End for everyone</button>
                 <button id="keepClass" class="nd-btn nd-btn-secondary">Keep open</button>
               </div>
               <div class="nd-stat-grid" id="classStats"></div>
+              <div id="pythonReady" class="rover-meta" role="status" hidden></div>
+              <div class="rover-choices" id="roomTools" hidden>
+                <button class="nd-btn nd-btn-secondary" id="joinLock">Lock joining</button>
+                <button class="nd-btn nd-btn-secondary" id="saveKey">Save lecturer key</button>
+                <span class="rover-meta">Keep the key private. It restores control if you lose this tab.</span>
+              </div>
               <div class="rover-grid">
                 <div class="rover-stack">
                   <section class="rover-cell" id="roundPanel">
@@ -237,8 +247,10 @@
                 </section>
               </div>
               <details class="nd-sidebar-section" id="desk" hidden>
-                <summary class="nd-section-title" id="deskLabel">Lecturer dashboard</summary>
+                <summary class="nd-section-title" id="deskLabel">Lecturer dashboard · Open on a private screen</summary>
                 <div class="rover-stack nd-report-form">
+                  <div id="deskTally" class="rover-choices"></div>
+                  <strong id="deskHands"></strong>
                   <div class="rover-header">
                     <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
                     <button id="saveClass" class="nd-btn nd-btn-secondary">Download progress CSV</button>

@@ -4,6 +4,8 @@ import { change, duration, expireTurn, newRoom, newSeat, summary } from '../live
 import { rounds } from '../live/rounds.js';
 import { practice, drill, recommendation } from '../src/practice.js';
 import { missions } from '../src/missions.js';
+import { Classroom, networkGroup, admit } from '../live/worker.js';
+import { probe } from '../src/room-client.js';
 
 const room = () => newRoom('host-secret', 0);
 const act = (r, seat, type, fields = {}, now = 1000) => change(r, seat, { type, round: r.weeks.length, phase: r.phase, ...fields }, now);
@@ -21,6 +23,8 @@ test('one vote, no early answers, no personal progress in student snapshots', ()
   assert.ok(act(r, a, 'vote', { choice: 1 }));
   assert.ok(!act(r, a, 'vote', { choice: 0 }));
   const vote = report(r, a, b);
+  assert.ok(vote.stage.host);
+  for (const field of ['rows', 'history', 'counts', 'hands', 'answer']) assert.ok(!(field in vote.stage));
   assert.deepEqual(vote.host.counts, [0, 1, 0]);
   assert.equal(vote.host.rows[0].score, 0);
   const view = vote.student(b);
@@ -29,11 +33,65 @@ test('one vote, no early answers, no personal progress in student snapshots', ()
   assert.ok(!JSON.stringify([vote.host, view]).includes('secret'));
   assert.ok(act(r, null, 'reveal'));
   assert.equal(report(r, a, b).student(a).me.score, 10);
+  assert.deepEqual(report(r, a, b).stage.counts, [0, 1, 0]);
   assert.ok(!act(r, b, 'vote', { choice: 1 }));
   assert.ok(!act(r, a, 'finish'));
   assert.ok(act(r, b, 'help', { value: true }));
   assert.equal(report(r, a, b).host.hands, 1);
   assert.ok(!('hands' in report(r, a, b).student(a)));
+});
+
+test('a delayed heartbeat probes a healthy tab and closes only after a missed reply', () => {
+  let pings = 0, closed = 0;
+  const socket = { readyState: 1, send: text => { assert.equal(text, 'ping'); pings++; }, close: () => closed++ };
+  probe(socket, 0, 60000);
+  const pending = probe(socket, 0, 120000); // The first ping was answered.
+  probe(socket, pending, 138000);
+  assert.equal(pings, 2);
+  assert.equal(closed, 0);
+  probe(socket, pending, 180000);
+  assert.equal(closed, 1);
+});
+
+test('only the lecturer can lock admission and inactive visitors do not strand the goal', () => {
+  const r = room(), a = newSeat(1), b = newSeat(2);
+  assert.ok(!act(r, a, 'lock', { value: true }));
+  assert.ok(act(r, null, 'lock', { value: true }));
+  assert.ok(report(r, a).stage.locked);
+  assert.ok(start(r));
+  act(r, a, 'vote', { choice: 1 });
+  const closed = summary(r, [a, b], new Set(), 1000);
+  assert.equal(closed.stage.active, 1);
+  assert.equal(closed.stage.voted, 1);
+  const withdrawn = [];
+  const ctx = { getWebSockets: () => [], storage: { sql: {
+    exec: (q, key) => { if (q.startsWith('DELETE')) withdrawn.push(key); return { toArray: () => [] }; },
+  } } };
+  const object = new Classroom(ctx);
+  for (const seat of [a, b]) {
+    object.add('key' + seat.id, seat);
+    seat.offline = 1000;
+  }
+  object.reclaim(60999);
+  assert.equal(object.seats.size, 2);
+  object.reclaim(61000);
+  assert.deepEqual(withdrawn, ['key2']);
+  assert.equal(object.keys.size, 1);
+  // Late socket events may reach a new object instance after room closure.
+  object.webSocketClose({ close() {} });
+  object.webSocketMessage({ deserializeAttachment: () => ({ id: 0 }) }, 'ping');
+  assert.equal(object.pending, undefined);
+});
+
+test('IPv6 network budgets cover a lecture burst, limit new seats and refill', () => {
+  const key = networkGroup('2001:0db8:002a:00::1');
+  assert.equal(key, networkGroup('2001:db8:2a:0:ffff::abcd'));
+  assert.notEqual(key, networkGroup('2001:db8:2a:1::1'));
+  assert.equal(networkGroup('192.0.2.1'), '192.0.2.1');
+  const budgets = new Map();
+  for (let i = 0; i < 400; i++) assert.ok(admit(budgets, key, 100));
+  assert.ok(!admit(budgets, key, 101));
+  assert.ok(admit(budgets, key, 150));
 });
 
 test('every week supports a complete round with server-scored answers, retries, ties and cumulative progress', () => {

@@ -35,6 +35,16 @@ jobs:
         run: |
           pnpm --filter code-rover build
           node apps/code-rover/scripts/course-site.mjs
+      - name: Test the staged Worker and three browser sessions
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          npx --yes wrangler@3.114.17 dev --local --ip 127.0.0.1 --port 49771 --config dist-sites/engg1001.wrangler.json --log-level error &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
+          node apps/code-rover/test/live.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: engg1001-site
@@ -69,3 +79,25 @@ jobs:
           grep -q 'data-neurodesk-app="code-rover"' course.html
           curl -fsS --retry 3 "$base/kernel/pyodide.asm.wasm" -o runtime.wasm
           cmp dist-sites/engg1001/kernel/pyodide.asm.wasm runtime.wasm
+
+  verify-classroom:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Verify a temporary room, run Python and close the room
+        env:
+          COURSE_TEST_URL: https://engg1001.sciget.org/
+          ONNXRUNTIME_NODE_INSTALL: skip
+        run: |
+          pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
+          pnpm exec playwright install --with-deps --only-shell chromium
+          node apps/code-rover/test/live.mjs

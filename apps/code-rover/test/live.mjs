@@ -8,7 +8,7 @@ import { missions } from '../src/missions.js';
 const base = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
 const browser = await chromium.launch();
 const errors = [];
-const frames = [];
+const frames = [], hostFrames = [];
 const shot = async (p, name) => {
   if (process.env.RALLY_SHOTS) await p.screenshot({ path: process.env.RALLY_SHOTS + '/' + name + '.png' });
 };
@@ -30,12 +30,20 @@ const vote = (p, n) => p.locator('#voteList button').nth(n).click();
 let host;
 try {
   host = await arrive(base + '?live=1');
+  host.on('websocket', socket => {
+    socket.on('framereceived', e => { if (e.payload !== 'pong') hostFrames.push(JSON.parse(e.payload)); });
+  });
   await shot(host, 'start');
   await click(host, 'createRoom');
   await seen(host, 'classCode', 'Room ');
   const room = (await host.locator('#classCode').innerText()).split(' ')[1];
   assert.match(room, /^[A-Z2-9]{8}$/);
   await click(host, 'copyInvite');
+  const keyDownload = host.waitForEvent('download');
+  await click(host, 'saveKey');
+  const key = await keyDownload;
+  const recovery = readFileSync(await key.path());
+  assert.ok(!host.url().includes(JSON.parse(recovery).key));
   const a = await arrive(base + '?room=' + room);
   const b = await arrive(base + '?live=1', true);
   a.on('websocket', socket => {
@@ -47,6 +55,12 @@ try {
   await click(b, 'joinRoom');
   await seen(b, 'classIdentity', 'Comet');
   await seen(host, 'classStats', '2 / 2');
+  await click(host, 'joinLock');
+  await seen(host, 'joinLock', 'Unlock joining');
+  const late = await arrive(base + '?room=' + room);
+  await click(late, 'joinRoom');
+  await seen(late, 'connection', 'locked');
+  await late.close();
   console.log('Lecturer and two separate student sessions connected');
   await click(host, 'roundControl');
   await seen(b, 'roundLabel', 'Class vote');
@@ -55,14 +69,22 @@ try {
   await seen(a, 'classReason', 'locked');
   assert.equal(frames.at(-1).counts, undefined);
   assert.equal(frames.at(-1).answer, undefined);
+  assert.ok(hostFrames.every(frame => !frame.rows && !frame.counts && !frame.hands));
+  await expect(host.locator('#voteList progress:visible')).toHaveCount(0);
+  await click(host, 'deskLabel');
+  await seen(host, 'deskTally', '1 vote');
+  await expect(host.locator('#voteList progress:visible')).toHaveCount(0);
+  await click(host, 'deskLabel');
+  await expect(host.locator('#roster')).toBeEmpty();
   await shot(host, 'poll');
   await shot(b, 'phone');
   await click(host, 'roundControl');
+  await expect(host.locator('#roundControl')).toBeDisabled();
   await seen(a, 'myRank', '10 pts');
   await seen(b, 'myRank', '0 pts');
   await click(b, 'raiseHand');
-  await seen(host, 'deskLabel', '1 asking');
   await click(host, 'deskLabel');
+  await seen(host, 'deskHands', '1 asking');
   await click(host, 'showHelp');
   await seen(host, 'roster', 'Comet');
   await expect(host.locator('#roster')).not.toContainText('Nova');
@@ -74,6 +96,7 @@ try {
   await click(a, 'playRound');
   await click(a, 'quickRun');
   await expect(a.locator('#meter')).toHaveText('7 / 12 m', { timeout: 100000 });
+  await expect(b.locator('#pythonReady')).toContainText('Python ready', { timeout: 95000 });
   await seen(host, 'roster', '1/2');
   await a.locator('#editor .cm-content').click();
   await a.keyboard.press('ControlOrMeta+a');
@@ -96,8 +119,13 @@ try {
   console.log('Voting, help filter, Python checks, personalised finish and private dashboard passed');
   await a.reload();
   await seen(a, 'myRank', '60 pts');
-  await host.reload();
+  await host.close();
+  host = await arrive(base + '?live=1');
+  await host.locator('#lecturerKey').setInputFiles({ name: 'lecturer.json', mimeType: 'application/json', buffer: recovery });
   await seen(host, 'classIdentity', 'Lecturer');
+  await seen(host, 'joinLock', 'Unlock joining');
+  await click(host, 'joinLock');
+  await seen(host, 'joinLock', 'Lock joining');
   await seen(host, 'classStats', '2 / 2');
   await click(host, 'roundControl');
   await seen(b, 'roundLabel', 'Round results');
@@ -117,10 +145,13 @@ try {
   await click(host, 'endClass');
   await seen(a, 'connection', 'ended');
   await seen(b, 'connection', 'ended');
+  await b.locator('#roomCode').fill(room);
+  await click(b, 'joinRoom');
+  await seen(b, 'connection', 'Room closed');
   assert.deepEqual(errors, []);
-  console.log('Reload, export, second round and purge passed');
+  console.log('Locking, reload, lecturer recovery, export, second round and closed-room rejection passed');
 } finally {
-  if (host && await host.locator('#arena').isVisible()) {
+  if (host && !host.isClosed() && await host.locator('#arena').isVisible()) {
     await host.evaluate(() => document.getElementById('endClass').click()).catch(() => {});
     await host.waitForTimeout(450);
   }
