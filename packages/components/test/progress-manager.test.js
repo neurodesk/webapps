@@ -14,6 +14,22 @@ function footer() {
   return { $, manager: new ProgressManager({ barElement: $('progress'), textElement: $('statusText'), elapsedElement: $('elapsed'), cancelElement: $('cancelButton') }) };
 }
 
+test('the running footer lasts until the timer and cancellation have both stopped', () => {
+  const { $, manager } = footer();
+  const active = () => $('status').hasAttribute('data-running');
+  assert.equal(active(), false);
+  manager.begin('Preparing');
+  assert.equal(active(), true);
+  manager.stopTimer();
+  assert.equal(active(), true);
+  manager.setCancellable(false);
+  assert.equal(active(), false);
+  manager.begin('Saving', { cancellable: false });
+  assert.equal(active(), true);
+  manager.end('Saved');
+  assert.equal(active(), false);
+});
+
 test('drives the design-system footer through a run', () => {
   const { $, manager } = footer();
   manager.begin('Segmenting…');

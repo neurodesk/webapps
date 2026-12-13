@@ -563,8 +563,70 @@ h1 {
   }
   .hero { padding-top: 3.5rem; }
   h1 { font-size: clamp(2.2rem, 10vw, 3rem); }
+
+  /* Keep the search box and format filters within reach on a narrow phone. */
+  body:has(.catalog-controls) .site-header__inner {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding-block: 0.25rem 0.5rem;
+  }
+  body:has(.catalog-controls) .brand {
+    display: flex;
+    align-items: center;
+    max-width: calc(100% - 5rem);
+    min-height: 44px;
+  }
+  body:has(.catalog-controls) .site-nav {
+    gap: 0.5rem;
+    justify-content: space-between;
+    width: 100%;
+  }
+  body:has(.catalog-controls) .site-nav button {
+    position: absolute;
+    top: 0.25rem;
+    right: 0;
+  }
+  .hero:not(.hero--hub) {
+    gap: 0.75rem;
+    padding-block: 1rem 3.75rem;
+  }
+  .hero:not(.hero--hub) .eyebrow { margin-bottom: 0.375rem; }
+  .hero:not(.hero--hub) h1 {
+    max-width: none;
+    font-size: clamp(1.5rem, 6.5vw, 2rem);
+    text-wrap: balance;
+  }
+  .hero:not(.hero--hub) .hero__lede { display: none; }
+  .privacy-card {
+    gap: 0.625rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .privacy-card strong { display: none; }
+  .privacy-card__icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    background: transparent;
+    color: var(--accent);
+  }
+  .privacy-card svg { width: 1.375rem; }
+  .catalog-controls { padding: 0.75rem; }
+  .catalog { padding-top: 0; }
+  .category-section { padding-block: 1.5rem; }
+  .catalog-controls__meta { gap: 0.75rem; }
+  .filter-chips {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding: 0.25rem;
+  }
+  .filter-chip { flex: none; min-height: 44px; }
   .search-box kbd { display: none; }
-  .search-box input { height: 3.65rem; padding-right: 4.7rem; }
+  .search-box input { height: 3rem; padding-right: 4.7rem; }
+  .search-box input:placeholder-shown { padding-right: 0.5rem; }
   .app-grid { grid-template-columns: 1fr; }
   .app-card { min-height: 14.5rem; }
   .analytics-summary { grid-template-columns: 1fr; }
@@ -574,4 +636,63 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}
+
+/* Each catalogue offers the formats, modalities and hardware its own apps use. */
+.catalog-facets,
+#recent-apps:not([hidden]),
+#recent-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.catalog-facets { margin-top: 0.75rem; }
+.catalog-facets select {
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.catalog-facets select:has(option:checked:not([value=""])) {
+  border-color: var(--accent-dark);
+  background: var(--accent-pale);
+}
+#recent-apps {
+  margin: 1.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+#recent-links { gap: 0.25rem 1rem; }
+#recent-links a { color: var(--text); text-underline-offset: 0.2em; }
+#recent-apps strong { font-weight: 500; margin-right: 0.5rem; }
+#clear-recent,
+#clear-facets {
+  background: transparent;
+  color: var(--accent-dark);
+  border: 0;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  margin-left: auto;
+}
+#clear-recent:hover,
+#clear-facets:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .catalog-facets select { flex-basis: calc(50% - 0.25rem); }
+  .catalog-facets select:has(option:checked:not([value=""])) { flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  .catalog-facets select { font-size: 16px; min-height: 44px; }
+  #recent-links a, #clear-recent, #clear-facets { line-height: 44px; }
 }

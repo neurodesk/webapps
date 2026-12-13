@@ -61,7 +61,12 @@ test("invalid thresholds are refused and model defaults restore cleanly", async 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("The flow error threshold must be between 0 and 3.");
   await expect(page.locator("#advancedSettings")).toHaveAttribute("open", "");
+  await expect(page.locator("#flowThresh")).toBeFocused();
+  await expect(page.locator("#flowThresh")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator(".nd-field-error")).toContainText("between 0 and 3");
   await page.locator("#resetSettings").click();
+  await expect(page.locator("#flowThresh")).not.toHaveAttribute("aria-invalid");
+  await expect(page.locator(".nd-field-error")).toHaveCount(0);
   await expect(page.locator("#flowThresh")).toHaveValue("0.4");
   await expect(page.locator("#diameter")).toHaveValue("30");
   await page.locator("#model").selectOption("nuclei");

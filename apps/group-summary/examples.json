@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-table",
+    "label": "Synthetic coordinates (120 observations)",
+    "description": "Two coordinate columns and three known groups. Synthetic demonstration only. These data cannot validate a scientific model.",
+    "expectedResult": "Compare the mean of umap_1 across three groups of 40 observations each.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "embeddings.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
+        "sha256": "72f79506670f92da4b215e66c387da5a6d0a040e1d1e095d0b3daf064d813d3d",
+        "bytes": 4280
+      }
+    ]
+  }
+]

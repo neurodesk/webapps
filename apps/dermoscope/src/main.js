@@ -5,6 +5,9 @@ import "./dermoscope.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
+  createResultArchive,
+  showFieldError,
+  clearFieldError,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
@@ -28,7 +31,6 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const ADVANCED_FIELDS = new Set(["thresholdBias", "pixelsPerMm"]);
 
 const workspace = mountImagingWorkspace({
   controls: "#controls",
@@ -40,6 +42,7 @@ const workspace = mountImagingWorkspace({
 });
 
 const toolbar = createViewerToolbar({
+  deferUntilImage: true,
   views: [
     { id: "overlay", label: "Overlay", active: true },
     { id: "preprocessed", label: "Preprocessed" },
@@ -90,8 +93,7 @@ function status(message, error = false, channel = "analysis") {
 
 function reportError(error) {
   if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
+    showFieldError($(error.field), error.message);
   }
   status(
     error.name === "AbortError" ? "Cancelled" : error.message,
@@ -153,6 +155,7 @@ function refreshDynamicLayers() {
 function setView(viewId) {
   activeView = viewId;
   toolbar.setActive(viewId);
+  results.setActive(run ? { overlay: "mask", preprocessed: "preprocessed", report: "metrics" }[viewId] : null);
   const showReport = viewId === "report" && Boolean(run);
   $("report").hidden = !showReport;
   canvas.hidden = showReport;
@@ -245,11 +248,12 @@ canvas.addEventListener("pointermove", (event) => {
 
 const results = createResultList({
   element: $("resultList"),
+  archive: createResultArchive("dermoscope-results.zip", reportError),
   onView: (stage) => {
     if (!run) return;
     if (stage === "preprocessed") setView("preprocessed");
     else if (stage === "mask") setView("overlay");
-    else setView("report");
+    else if (stage === "metrics") setView("report");
   },
   onDownload: (_stage, result) => downloadFile(result.file),
 });
@@ -265,6 +269,7 @@ function formValues() {
 }
 
 function applyFormSettings(settings) {
+  for (const field of $("controls").querySelectorAll('[aria-invalid="true"]')) clearFieldError(field);
   $("removeHair").checked = settings.removeHair;
   $("colorConstancy").checked = settings.colorConstancy;
   $("differentialStructures").value = String(settings.differentialStructures ?? 0);
@@ -453,7 +458,7 @@ async function analyzeLesion(signal, rawSettings = formValues()) {
     paintCanvas(layers.preprocessed, run.preprocessedRgba, run.width, run.height);
     refreshDynamicLayers();
     renderAbcdReport($("report"), run, input.file.name);
-    results.render(run.files);
+    results.render({ ...files, provenance: { ...files.provenance, viewable: false } });
     $("outputSection").open = true;
     setView("overlay");
 

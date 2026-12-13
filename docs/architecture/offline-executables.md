@@ -30,6 +30,16 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `k-means` | No separate command line | K-Means uses the interactive table workspace and runs through its browser automation contract. |
+| `pca-explorer` | No separate command line | PCA Explorer uses the interactive table workspace and runs through its browser automation contract. |
+| `linear-regression` | No separate command line | Linear Regression uses the interactive table workspace and runs through its browser automation contract. |
+| `correlation-matrix` | No separate command line | Correlation Matrix uses the interactive table workspace and runs through its browser automation contract. |
+| `outlier-check` | No separate command line | Outlier Check uses the interactive table workspace and runs through its browser automation contract. |
+| `histogram` | No separate command line | Histogram uses the interactive table workspace and runs through its browser automation contract. |
+| `group-summary` | No separate command line | Group Summary uses the interactive table workspace and runs through its browser automation contract. |
+| `feature-scaling` | No separate command line | Feature Scaling uses the interactive table workspace and runs through its browser automation contract. |
+| `table-cleaner` | No separate command line | Table Cleaner uses the interactive table workspace and runs through its browser automation contract. |
+| `table-profile` | No separate command line | Table Profile uses the interactive table workspace and runs through its browser automation contract. |
 | `expression-de` | Empirical Bayes differential expression from raw count matrices + sample design (DE CSV, volcano/MA PNG, JSON summary) | Median-of-ratios normalization, log2-CPM transformation, Smyth (2004) empirical Bayes variance moderation, and Benjamini-Hochberg FDR live in `packages/genomics-core/src/de.js`; `apps/expression-de/test/offline.mjs` verifies offline execution. |
 | `plasmid-verify` | Circular/linear plasmid verification against Sanger (.ab1) or FASTQ/FASTA reads (consensus FASTA, discrepancy VCF/CSV, map PNG, JSON summary) | Origin-spanning minimizer alignment, circular pileup consensus, and feature-aware discrepancy calling live in `packages/genomics-core/src/mapper.js`; `apps/plasmid-verify/test/offline.mjs` verifies offline execution. |
 | `read-mapper` | Minimizer seed-and-extend read mapping for small references (coordinate-sorted BAM, BAI, SAM, depth PNG, JSON summary) | Canonical `(k,w)`-minimizer indexing, banded affine-gap DP alignment, and BGZF BAM/BAI encoding live in `packages/genomics-core/src/mapper.js`; `apps/read-mapper/test/offline.mjs` verifies offline execution. |

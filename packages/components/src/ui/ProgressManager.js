@@ -97,11 +97,16 @@ export class ProgressManager {
     }
   }
 
+  syncRunState() {
+    this.textElement?.closest?.('footer#status')?.toggleAttribute('data-running', this.isRunActive());
+  }
+
   /** Show or hide the cancel ×. Hidden and disabled when a run cannot be cancelled. */
   setCancellable(cancellable) {
     if (!this.cancelElement) return;
     this.cancelElement.hidden = !cancellable;
     this.cancelElement.disabled = !cancellable;
+    this.syncRunState();
   }
 
   /** Start the elapsed counter (mm:ss) next to the message. */
@@ -113,6 +118,7 @@ export class ProgressManager {
       this.timer = setInterval(() => this.renderElapsed(), 1000);
       this.timer?.unref?.();
     }
+    this.syncRunState();
   }
 
   /** Freeze the elapsed counter at its final value; `clear` removes it. */
@@ -120,6 +126,7 @@ export class ProgressManager {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (clear && this.elapsedElement) this.elapsedElement.textContent = '';
+    this.syncRunState();
   }
 
   renderElapsed() {

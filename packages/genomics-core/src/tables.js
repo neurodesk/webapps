@@ -738,6 +738,12 @@ export async function analyzeGwasStream(
   return collector.finish({ truncated, maxRowsLimit: maxRows });
 }
 
+// Recognize the same signed decimal forms on import and on spreadsheet-safe
+// export. In particular, +2 and -.5 are measurements, whereas +2+3 is a formula.
+export function isDecimal(text) {
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim());
+}
+
 /**
  * Formula-injection-safe CSV/TSV cell escaping (prefixes leading =, +, -, @ with ',
  * including after leading whitespace or NBSP, while preserving ordinary numeric literals).
@@ -745,9 +751,8 @@ export async function analyzeGwasStream(
 export function escapeTabularCell(value, delimiter = ',') {
   if (value === null || value === undefined) return '';
   let str = String(value);
-  const isPlainNumber = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(str.trim());
   const isBareStrand = str === '+' || str === '-';
-  if (!isPlainNumber && !isBareStrand && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
+  if (!isDecimal(str) && !isBareStrand && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
     str = `'${str}`;
   }
   if (str.includes(delimiter) || str.includes('"') || str.includes('\n') || str.includes('\r')) {

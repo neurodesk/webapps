@@ -62,7 +62,7 @@ impact:
 | Input menu | `nd-example-selector`: "Load data or example…", the examples, a divider, **Load files…** and, for scans or an input marked `data-neurodesk-folder`, **Load folder…**. The file actions fill the scope's first scan input (`data-neurodesk-input="image"`), else its first classified input, through the File System Access pickers where the browser has them (their dialogs say Open or Select, not Upload) and the input's own picker elsewhere; its `label.nd-file` gets `.nd-file-merged` and is hidden until the browser refuses the picker | `createExampleSelector()` |
 | Scan picker | `<label class="nd-file"><input type="file" data-neurodesk-input="image" multiple><svg…/><span>…</span></label>` + `<p class="nd-file-info">`. Visible only for second and later slots (fixed/moving, masks) | `createFileField()`, `bindFileDrop()` |
 | Page drop | The whole window, the NiiVue canvas included, takes file drops and shows `.nd-drop-overlay`. App drop handlers run first; an app that owns a region's drops (a viewer with its own loader) marks it `data-drop-target`. Gradients, models and parameter files go to an input of their kind, everything else to the primary input, replacing it, with **Undo** (`.nd-status-undo`) in the status bar for 8 s; loading an example withdraws it | `bindPageDrop()`, installed by the shell and by `nd-example-selector` |
-| App handoff | DICOM View's `select` "Open in another webapp…" lists the site's apps from the registry catalog the shell embeds; choosing one stores the image (or, for `handoff: dicom`, the series' files) and opens that app, whose shell delivers them to its inputs as a page drop. VesselBoost also uses `sendHandoff()` to pass its binary vessel segmentation directly to VesselCharter on the same host (`vesselcharter` stays `handoff: none` in the registry so DICOM View does not send raw anatomical scans to it). An app that takes handoffs itself marks its body `data-neurodesk-handoff-receiver` | `handoffTargets()`, `sendHandoff()`, `receiveHandoff()` in the shell |
+| App handoff | DICOM View's `select` "Open in another webapp…" lists the site's apps from the registry catalog the shell embeds; choosing one stores the image (or, for `handoff: dicom`, the series' files) and opens that app, whose shell delivers them to its inputs as a page drop. VesselBoost and genomics pipeline apps (via `createHandoffActions` in `@neurodesk/genomics-core/runner`) also use `sendHandoff()` to pass outputs directly to downstream apps on the same host (`vesselcharter` stays `handoff: none` in the registry so DICOM View does not send raw anatomical scans to it). An app that takes handoffs itself marks its body `data-neurodesk-handoff-receiver` | `handoffTargets()`, `sendHandoff()`, `receiveHandoff()` in the shell |
 | Registration inputs | `nd-image-pair > nd-example-selector + section.nd-image-slot[data-slot=fixed] + #swapButton + section.nd-image-slot[data-slot=moving] + p#pairMessage.nd-message`; each slot has `.nd-image-slot-header`, `p.nd-file-info`, two `label.nd-file.nd-file-button` pickers (files, folder) and, in the fixed slot, the `#fixedTemplate` select | `createImagePair()`; its example selector is created with `fileActions: false`, so the menu lists only examples and no picker is merged or hidden; templates from `registry/templates.json` through `templatesFor()` |
 | Buttons | `.nd-btn.nd-btn-primary` (one per workspace), `.nd-btn.nd-btn-secondary`, `.nd-btn-sm`, `.nd-btn-icon`, `.nd-btn-danger` | |
 | Result rows | `<div class="nd-volume-toggle"><button class="nd-view-btn active">View</button><span class="nd-stage-label">Name</span><button class="nd-edit-btn">Edit</button><button class="nd-download-btn">Download</button></div>` | `createResultList` (Edit only for `editable: true` results) |
@@ -83,7 +83,7 @@ impact:
 | Dialog | `dialog.nd-dialog` with `.nd-dialog-header`, `.nd-dialog-close`, `.nd-dialog-body`; `.nd-dialog-highlight`, `.nd-citation`, `.nd-command`, `.nd-dialog-actions` inside | `createInfoDialog()`, `renderCommand()`; a browser agent's prompts (`ui/agentPrompt.js`, loaded by the shell's WebMCP module) |
 
 Sizes are the same on every app: sections 12px/16px padding, controls 30px tall at
-0.8rem, hints 0.7rem, toolbar tabs 0.75rem, console 0.7rem monospace. Touch
+0.8rem, field labels 0.84375rem, hints 0.75rem, toolbar tabs 0.75rem and console text 0.7rem monospace. Touch
 devices get 44px targets and 16px inputs from the shared media query. Light and
 dark come from the hosted theme's tokens (`site/app-theme.css`); apps never set
 `color-scheme`. Inter ships with the theme (`site/fonts/`, Latin subset, OFL).
@@ -109,6 +109,13 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   output and secondary inputs (collapsed until useful). Nothing else sits in
   the sidebar: About, Cite, Privacy and Standalone are hidden buttons wired
   through `controlsContract`, and the shared app bar shows them.
+- On desktop, `mountImagingWorkspace` supplies the sidebar toggle, resize
+  separator and full-screen viewer. Drag the separator or use Left and Right.
+  Home and End choose the limits (280 and 520 px). Enter or a double-click
+  restores the app default (usually 320 px). Collapse retains the chosen width. Use Escape
+  or **Exit full screen** to return to the workspace.
+- When the input picker replaces an `.nd-file` control, it keeps the short format
+  hint from its direct child span. Keep that hint specific to the input.
 - The viewer is toolbar, canvas, one-line info bar, collapsed technical log.
   The log opens at 120px. A resizable log grows from its top edge by drag or
   keyboard up to the point where the canvas still has 160px, and keeps its
@@ -118,14 +125,26 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   an image anywhere, or choose an example." No hero copy, feature chips, logos or
   eyebrow labels. Apps never handle canvas drops themselves; NiiVue's own drop
   loading is pre-empted by the page drop.
-- Every result is a row in the Output section with View and Download. Which
-  image is displayed is a sidebar decision; the toolbar holds only how it is
-  displayed (layout, overlay opacity, window, colormap).
+  Image-only toolbars wait for the empty state to clear. For custom views or
+  actions, set `deferUntilImage: true` only when all tools require an image.
+- Give each result an Output row. `createResultList` shows file formats and
+  provides Download. Set `viewable: false` for download-only files. Call
+  `list.setActive(stage)` after a preview succeeds and `list.setActive(null)`
+  when no result is visible. Layers that can be combined keep their checkboxes.
+  To offer a grouped download for two or more materialized files, pass
+  `archive: createResultArchive("results.zip", onError)`. Mark any original
+  file in the list with `isInput: true` to exclude it from the ZIP.
+- `createVolumeComparison` supports two aligned, single-frame 3D volumes in
+  NiiVue. Supply the original via `setOriginal(file)` only while its result is
+  visible. Clear it with `setOriginal(null)` when changing data. The linked
+  viewer loads on demand for side-by-side and swipe modes. See N4 for usage.
 - Status is one line at the bottom: label, message, elapsed time, a 4px
   progress bar and a small × cancel that appears only while running. Before any
   input it reads "Drag and drop files" (the initial `#statusText`); an app that
   loads before it can take files starts at "Loading…" and then sets it. Once a
   session has inputs, `ProgressManager.reset()` returns it to "Ready".
+  On phones the shared workspace pins the footer during timed or cancellable
+  operations and reserves room for it below the content.
 - Say things once. A field label plus a short `.nd-hint` when needed; no
   paragraphs, no repeated instructions, no "Image workspace" captions.
   Visible help is at most 90 characters; anything longer is an

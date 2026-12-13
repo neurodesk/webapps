@@ -1,5 +1,9 @@
 export interface StageResult {
   description?: string;
+  /** Supply the name separately when the file is generated on download. */
+  filename?: string;
+  /** Exclude this source from output archives and file-format suggestions. */
+  isInput?: boolean;
   visible?: boolean;
   viewable?: boolean;
   /** Renders an Edit button that opens the result in the mask editor. */
@@ -12,6 +16,7 @@ export interface StageResult {
 export interface ResultListOptions<Result extends StageResult = StageResult> {
   element?: string | HTMLElement | null;
   stageLabels?: Record<string, string>;
+  archive?(list: HTMLElement, results: Result[]): void;
   onView?(stage: string, result: Result | undefined): void;
   onVisibilityChange?(stage: string, visible: boolean, result: Result, input: HTMLInputElement): void;
   onDownload?(stage: string, result: Result | undefined): void;
@@ -23,6 +28,7 @@ export interface ResultListElement<Result extends StageResult = StageResult> ext
   render(results?: Record<string, Result>, stageOrder?: string[]): void;
   /** Disables every Edit button while an edit session is open. */
   setEditingEnabled(enabled: boolean): void;
+  setActive(stage: string | null): void;
 }
 
 export function defineResultList(view?: Window): CustomElementConstructor;

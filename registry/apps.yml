@@ -161,6 +161,25 @@ site:
         app_id: org.sciget.genomics
         release: genomics-webapps
         executable: genomics-webapps
+    - id: datascience
+      host: datascienceapps.sciget.org
+      webmcp_origin_trial: ''
+      hosting: worker
+      title: Data Science Webapps
+      heading: Run Data Science Tools in Your Browser
+      description: Clean CSV and TSV tables, explore distributions and relationships, and fit models locally without uploading your data.
+      brand:
+        name: SciGet
+        logo: sciget-logo.svg
+        icon: sciget-icon.svg
+        theme: sciget
+        home: https://sciget.org/
+        more_apps: More data science web apps
+      desktop:
+        product_name: Data Science Webapps
+        app_id: org.sciget.datascience
+        release: datascience-webapps
+        executable: datascience-webapps
   analytics:
     measurement_id: G-4Z9774J59Y
     period_days: 30
@@ -246,6 +265,15 @@ site:
     - id: association-studies
       title: Association Studies
       description: Plot genome-wide association summary statistics, Manhattan and QQ plots.
+    - id: data-preparation
+      title: Data Preparation
+      description: Inspect columns, clean records and put measurements on a common scale.
+    - id: exploratory-analysis
+      title: Exploratory Analysis
+      description: Compare groups, inspect distributions and find relationships between variables.
+    - id: statistical-models
+      title: Statistical Modelling
+      description: Fit a line, reduce the number of dimensions or discover clusters.
     - id: pipelines
       title: Workflows
       description: Run preprocessing pipelines or compose workflows for the desktop suite.
@@ -3897,6 +3925,268 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+
+  - id: table-profile
+    path: table-profile
+    catalog: datascience
+    title: Table Profile
+    description: Check column types, missing values and duplicate rows.
+    categories: [data-preparation]
+    keywords: [profile, summary, completeness, cardinality, duplicates]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: table-cleaner
+    path: table-cleaner
+    catalog: datascience
+    title: Table Cleaner
+    description: Trim whitespace and remove duplicate or incomplete rows.
+    categories: [data-preparation]
+    keywords: [clean, tidy, deduplicate, missing data, complete cases]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: feature-scaling
+    path: feature-scaling
+    catalog: datascience
+    title: Feature Scaling
+    description: Standardize features or scale them to a fixed range.
+    categories: [data-preparation]
+    keywords: [normalization, z-score, standardization, min-max]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: group-summary
+    path: group-summary
+    catalog: datascience
+    title: Group Summary
+    description: Compare counts, averages and spread across groups.
+    categories: [exploratory-analysis]
+    keywords: [group by, aggregate, mean, median, standard deviation]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: histogram
+    path: histogram
+    catalog: datascience
+    title: Histogram
+    description: Explore a distribution and export its bin counts.
+    categories: [exploratory-analysis]
+    keywords: [frequency, distribution, bins, histogram, quantiles]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: outlier-check
+    path: outlier-check
+    catalog: datascience
+    title: Outlier Check
+    description: Flag unusual values with adjustable quartile fences.
+    categories: [exploratory-analysis]
+    keywords: [outliers, IQR, boxplot, Tukey, quartiles]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: correlation-matrix
+    path: correlation-matrix
+    catalog: datascience
+    title: Correlation Matrix
+    description: Compare Pearson or Spearman correlations across columns.
+    categories: [exploratory-analysis]
+    keywords: [correlation, rank, association, Pearson, Spearman, heatmap]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: linear-regression
+    path: linear-regression
+    catalog: datascience
+    title: Linear Regression
+    description: Fit a straight line and inspect predictions and residuals.
+    categories: [statistical-models]
+    keywords: [scatter plot, OLS, least squares, slope, R squared]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: pca-explorer
+    path: pca-explorer
+    catalog: datascience
+    title: PCA Explorer
+    description: Project observations onto principal components.
+    categories: [statistical-models]
+    keywords: [PCA, dimensionality reduction, loadings, variance]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: k-means
+    path: k-means
+    catalog: datascience
+    title: K-Means
+    description: Cluster observations and inspect group centres.
+    categories: [statistical-models]
+    keywords: [clustering, unsupervised learning, segmentation, kmeans]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+
   - id: mask-compare
     path: mask-compare
     catalog: neuro
