@@ -4941,3 +4941,60 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  read-mapper:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "canonical (k,w)-minimizer indexing, banded affine-gap alignment, and BGZF BAM/BAI/SAM serialization" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "per-contig depth profile and read identity/MAPQ scatter rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "BGZF compression for BAM export and streaming gzip decompression" }
+    citations:
+      - group: Minimizer seed-and-extend alignment
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+      - group: SAM/BAM alignment format
+        title: The Sequence Alignment/Map format and SAMtools
+        reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
+        doi: 10.1093/bioinformatics/btp352
+
+  plasmid-verify:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "circular origin-spanning minimizer alignment, quality-filtered pileup consensus, and VCF discrepancy calling" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "circular plasmid verification map and linear coverage track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed read and plasmid inputs" }
+    citations:
+      - group: Minimizer seed-and-extend alignment
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+      - group: Affine-gap alignment
+        title: An improved algorithm for matching biological sequences
+        reference: "Gotoh O. An improved algorithm for matching biological sequences. Journal of Molecular Biology. 1982;162(3):705–708."
+        doi: 10.1016/0022-2836(82)90398-9
+      - group: Variant Call Format
+        title: The variant call format and VCFtools
+        reference: "Danecek P, Auton A, Abecasis G, et al. The variant call format and VCFtools. Bioinformatics. 2011;27(15):2156–2158."
+        doi: 10.1093/bioinformatics/btr330
+
+  expression-de:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "median-of-ratios normalization, log2-CPM transformation, empirical Bayes variance moderation, and BH FDR adjustment" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive volcano and MA scatter plot rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed count matrices" }
+    citations:
+      - group: Empirical Bayes moderated t-test
+        title: Linear models and empirical Bayes methods for assessing differential expression in microarray experiments
+        reference: "Smyth GK. Linear models and empirical Bayes methods for assessing differential expression in microarray experiments. Statistical Applications in Genetics and Molecular Biology. 2004;3(1):Article 3."
+        doi: 10.2202/1544-6115.1027
+      - group: Log2-CPM linear modeling scale
+        title: voom precision weights unlock linear model analysis tools for RNA-seq read counts (log2-CPM scale; unweighted two-group fit)
+        reference: "Law CW, Chen Y, Shi W, Smyth GK. voom: precision weights unlock linear model analysis tools for RNA-seq read counts. Genome Biology. 2014;15(2):R29."
+        doi: 10.1186/gb-2014-15-2-r29
+      - group: Median-of-ratios normalization
+        title: Differential expression analysis for sequence count data
+        reference: "Anders S, Huber W. Differential expression analysis for sequence count data. Genome Biology. 2010;11(10):R106."
+        doi: 10.1186/gb-2010-11-10-r106
+      - group: False discovery rate control
+        title: Controlling the false discovery rate a practical and powerful approach to multiple testing
+        reference: "Benjamini Y, Hochberg Y. Controlling the false discovery rate: a practical and powerful approach to multiple testing. Journal of the Royal Statistical Society Series B. 1995;57(1):289–300."
+        doi: 10.1111/j.2517-6161.1995.tb02031.x

@@ -2168,10 +2168,11 @@ export async function analyzeBamCoverage(bamSource, {
  * Build a spec-compliant BGZF-compressed `.bam` (coordinate-sorted with unplaced reads LAST)
  * and matching binary `.bai` index with exact multi-block virtual offsets.
  */
-export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
+export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384, pgLine = null } = {}) {
   const encoder = new TextEncoder();
   const samHeaderLines = ['@HD\tVN:1.6\tSO:coordinate'];
   for (const r of refs) samHeaderLines.push(`@SQ\tSN:${r.name}\tLN:${r.length}`);
+  if (pgLine) samHeaderLines.push(pgLine);
   const headerTextBytes = encoder.encode(`${samHeaderLines.join('\n')}\n`);
 
   const refParts = [];
@@ -2215,12 +2216,38 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
   let unplacedUnmapped = 0;
 
   function encodeRead(r) {
-    const nameBytes = encoder.encode(`${r.name || 'read'}\0`);
+    const rawName = r.name || 'read';
+    const nameBytes = encoder.encode(`${rawName}\0`);
+    if (nameBytes.byteLength > 255) {
+      throw new GenomicsFormatError(`Read name "${rawName.slice(0, 48)}…" exceeds BAM 254-byte QNAME limit.`);
+    }
     const cigarOps = r.cigar || [[0, r.seq ? r.seq.length : 100]];
     const seqStr = (r.seq || 'A'.repeat(cigarOps.reduce((s, [op, l]) => s + ((op === 0 || op === 1 || op === 4 || op === 7 || op === 8) ? l : 0), 0))).toUpperCase();
     const lSeq = seqStr.length;
     const seqByteLen = Math.ceil(lSeq / 2);
-    const blockSize = 32 + nameBytes.byteLength + cigarOps.length * 4 + seqByteLen + lSeq;
+
+    // Optional BAM auxiliary tags (NM:i:, AS:i:, SA:Z:)
+    const auxParts = [];
+    let auxLen = 0;
+    const pushIntTag = (k0, k1, val) => {
+      const b = new Uint8Array(7);
+      b[0] = k0; b[1] = k1; b[2] = 105; // 'i' (int32)
+      new DataView(b.buffer).setInt32(3, val | 0, true);
+      auxParts.push(b);
+      auxLen += 7;
+    };
+    if (Number.isInteger(r.nm)) pushIntTag(78, 77, r.nm); // NM
+    if (Number.isInteger(r.as)) pushIntTag(65, 83, r.as); // AS
+    if (typeof r.sa === 'string' && r.sa.length > 0) {
+      const sb = encoder.encode(`${r.sa}\0`);
+      const b = new Uint8Array(3 + sb.byteLength);
+      b[0] = 83; b[1] = 65; b[2] = 90; // SA:Z:
+      b.set(sb, 3);
+      auxParts.push(b);
+      auxLen += b.byteLength;
+    }
+
+    const blockSize = 32 + nameBytes.byteLength + cigarOps.length * 4 + seqByteLen + lSeq + auxLen;
     const buf = new Uint8Array(4 + blockSize);
     const dv = new DataView(buf.buffer);
     let refSpan = 0;
@@ -2253,7 +2280,23 @@ export function buildBamAndBaiBytes(refs, reads, { blockBytes = 16384 } = {}) {
       const lo = i + 1 < lSeq ? Math.max(0, BAM_SEQ_ALPHABET.indexOf(seqStr[i + 1])) : 0;
       buf[p++] = (hi << 4) | lo;
     }
-    for (let i = 0; i < lSeq; i++) buf[p++] = r.qual ?? 35;
+    if (r.quals === null) {
+      for (let i = 0; i < lSeq; i++) buf[p++] = 0xff;
+    } else if (r.quals && typeof r.quals.length === 'number') {
+      if (r.quals.length !== lSeq) {
+        throw new GenomicsFormatError(`BAM quality length (${r.quals.length}) does not match sequence length (${lSeq}) for "${rawName}".`);
+      }
+      for (let i = 0; i < lSeq; i++) {
+        buf[p++] = Math.max(0, Math.min(93, Math.round(r.quals[i])));
+      }
+    } else {
+      const fillQ = r.qual ?? 35;
+      for (let i = 0; i < lSeq; i++) buf[p++] = fillQ;
+    }
+    for (const ap of auxParts) {
+      buf.set(ap, p);
+      p += ap.byteLength;
+    }
     return { bytes: buf, refId: r.refId, beg: r.pos, end: endPos, flag: r.flag ?? 0 };
   }
 
