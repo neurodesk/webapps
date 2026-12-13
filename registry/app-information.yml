@@ -4896,7 +4896,7 @@ apps:
 
   code-rover:
     execution: Python runs in your browser. Optional live rooms on the ENGG1001 site use Cloudflare to coordinate the class and score rounds.
-    privacy: Solo work and Python replays stay on this device. Joining a room shares an assigned rover name, votes, check results, finish answers and help requests. Lecturers can save progress by rover and crew. Optional pace feedback stays on the current connection and only totals with three or more responses reach the lecturer. Closing a room or reaching its three-hour limit removes results from the live service.
+    privacy: Solo work and Python replays stay on this device. Joining a room shares an assigned rover name, votes, check results, finish answers and help requests. Lecturers can save progress by rover and crew. Optional pace feedback stays on the current connection. Lecturers see totals from three or more responses. Changes in small groups can reveal a choice. Closing a room or reaching its three-hour limit removes results from the live service.
     packages:
       - { name: JupyterLite, url: https://github.com/jupyterlite/pyodide-kernel, role: Python notebook kernel }
       - { name: Pyodide, url: https://pyodide.org/, role: Python on WebAssembly }

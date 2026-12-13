@@ -248,7 +248,17 @@ export class Classroom {
       return;
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
-    if (seat === undefined || !change(this.room, seat, msg, now)) {
+    let present;
+    if (auth.id === 0 && msg?.type === 'reveal' && this.room.teams && this.room.phase === 'vote') {
+      present = new Set();
+      for (const socket of this.ctx.getWebSockets()) {
+        const id = socket.readyState === 1 && socket.deserializeAttachment()?.id;
+        if (id) present.add(id);
+      }
+      const i = this.room.weeks.length - 1;
+      for (const s of this.seats.values()) if (s.turns[i]?.vote != null) present.add(s.id);
+    }
+    if (seat === undefined || !change(this.room, seat, msg, now, present)) {
       send(ws, { error: 'That action could not be applied. Check the current round.' });
       return;
     }

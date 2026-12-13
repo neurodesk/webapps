@@ -117,12 +117,14 @@ export function visualiser() {
       $('traceEvent').textContent = 'No executable lines. Add a statement and try again.';
       $('traceNote').textContent = [
         result.error ? (result.line ? 'Line ' + result.line + ' · ' : '') + result.error : '',
-        result.clipped ? 'Showing the first 200 steps. Try a shorter loop.' : '',
+        result.clipped ? 'Replay stopped after the first 200 steps. Check what changes each time through the loop.' : '',
         max < source.length ? 'Showing the first 1,000 lines.' : '',
         'Local replay · Up to 12 names per scope. Run the cell normally for checks and plots.',
       ].filter(Boolean).join(' ');
       seek(0);
       if (result.error && !steps.length) $('traceEvent').textContent = 'Python could not start this cell.';
+      const control = steps.length > 1 ? $('traceNext') : $('traceBack');
+      control.focus({ preventScroll: true });
       panel.scrollIntoView({ block: 'start' });
     },
   };

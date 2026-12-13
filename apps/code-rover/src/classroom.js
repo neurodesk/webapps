@@ -60,7 +60,7 @@ function dashboard(s) {
     bar.setAttribute('aria-label', label);
     card.append(node('span', label + ' · ' + pace[i]), bar);
     return card;
-  }) : [node('span', 'Waiting for three responses. No individual signals are shown.', 'rover-meta')]));
+  }) : [node('span', 'Waiting for three responses to show group totals.', 'rover-meta')]));
   const checks = activity(s.week, s.hunt)?.checks || [];
   $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
   const search = $('findRover').value.toLowerCase().trim();
@@ -112,7 +112,7 @@ function stats(s) {
   $('leaderTitle').textContent = crews ? 'Crew standings' : 'Live leaderboard';
   $('leaderNote').textContent = crews ? 'Round averages' : 'Top 10';
   if (crews) $('leaders').replaceChildren(...s.teams.map(t => crewRow(t, s)),
-    node('span', 'Each round adds the average points of crew members who voted or ran code.', 'rover-meta'));
+    node('span', 'Crew size is fixed for scoring at reveal. Correct votes and finishes add points. Trying a repair can only help.', 'rover-meta'));
   else $('leaders').replaceChildren(s.leaders.length
     ? table(['Rank', 'Rover', 'Points'], s.leaders.map(r => [r.rank, r.name, r.score]), 'Rally standings')
     : node('span', 'Scores appear after the vote closes.', 'rover-meta'));

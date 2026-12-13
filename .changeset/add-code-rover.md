@@ -5,4 +5,4 @@
 
 Add Code Rover for ENGG1001. Run Python in a local JupyterLite kernel, drive a rover through weekly practice problems, project a pair challenge and take the current cell home as a Jupyter notebook. The course site supports live voting, multiplayer coding rallies, a lecturer dashboard and personalised practice.
 
-Replay Python execution line by line, repair a different bug each week and compete in crews. Lecturers can project a QR invitation and see anonymous class pace totals. Shared report styles now support code traces, QR panels and progress rows.
+Replay Python execution line by line, repair a different bug each week and compete in crews. Lecturers can project a QR invitation and see class pace totals on their private dashboard. Shared report styles now support code traces, QR panels and progress rows.

@@ -31,7 +31,7 @@ export function expireTurn(room, now) {
 
 // The caller supplies the authenticated seat. A null seat belongs to the host.
 // Reject stale messages even when the same week is played again.
-export function change(room, seat, msg, now) {
+export function change(room, seat, msg, now, present = []) {
   if (now >= room.expires || msg?.round !== room.weeks.length || msg.phase !== room.phase) return false;
   if (room.deadline && now >= room.deadline) return false;
   const { phase } = room;
@@ -54,6 +54,14 @@ export function change(room, seat, msg, now) {
       return true;
     }
     if (msg.type === 'reveal' && phase === 'vote') {
+      if (room.teams) {
+        // Count online seats and disconnected voters once. A first attempt,
+        // a late arrival or a disconnect during coding cannot lower a score.
+        const sizes = Array(room.teams).fill(0);
+        for (const id of present) sizes[(id - 1) % room.teams]++;
+        room.crewSizes ??= [];
+        room.crewSizes[room.weeks.length - 1] = sizes;
+      }
       room.phase = 'code';
       room.deadline = room.minutes ? Math.min(room.expires, now + room.minutes * 60000) : 0;
       return true;
@@ -127,11 +135,14 @@ export function paceTotals(clients, round) {
   return n >= 3 ? tally : null;
 }
 
-// Add the mean score of each round, counting everyone who voted or ran code.
-// Late arrivals cannot dilute previous rounds. Ties share a place.
+// Freeze the denominator at reveal. A late finish can help fill a crew's
+// target, up to the same 50 points per round as every other crew.
 function standings(teams) {
   const board = teams.map(({ name, size, solved, rounds }, index) => {
-    const points = rounds.reduce((sum, r) => sum + r.points / Math.max(1, r.players), 0);
+    const points = rounds.reduce((sum, r) => {
+      const target = Math.max(1, r.size, r.votes);
+      return sum + (10 * r.correct + 50 * Math.min(target, r.finishes)) / target;
+    }, 0);
     return { index, name, size, solved, score: Math.round(points * 10) / 10 };
   });
   board.sort((a, b) => b.score - a.score);
@@ -150,8 +161,10 @@ export function summary(room, seats, online, now) {
   const hunt = Boolean(room.hunts?.[round - 1]);
   const misses = week ? activity(week, hunt).checks.map(() => 0) : [];
   const history = room.weeks.map((w, i) => ({ round: i + 1, week: w, hunt: Boolean(room.hunts?.[i]), votes: 0, correct: 0, solved: 0, finishes: 0 }));
-  const teams = crews.slice(0, room.teams || 0).map(name => ({
-    name, size: 0, solved: 0, rounds: room.weeks.map(() => ({ players: 0, points: 0 })),
+  const teams = crews.slice(0, room.teams || 0).map((name, index) => ({
+    name, size: 0, solved: 0, rounds: room.weeks.map((_, i) => ({
+      size: room.crewSizes?.[i]?.[index] || 0, votes: 0, correct: 0, finishes: 0,
+    })),
   }));
   const rows = seats.map(seat => {
     const turn = seat.turns[round - 1] || fresh();
@@ -168,9 +181,11 @@ export function summary(room, seats, online, now) {
       const entry = history[i];
       if (item.vote !== null) entry.votes++;
       const right = (revealed || i < round - 1) && item.vote === rounds[entry.week-1][2];
-      if (team && (item.vote !== null || item.runs > 0)) {
-        team.rounds[i].players++;
-        team.rounds[i].points += (right ? 10 : 0) + (item.won ? 50 : 0);
+      if (team) {
+        const stats = team.rounds[i];
+        if (item.vote !== null) stats.votes++;
+        if (right) stats.correct++;
+        if (item.won) stats.finishes++;
       }
       if (right) {
         correct++;

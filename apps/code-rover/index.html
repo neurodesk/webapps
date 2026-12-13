@@ -251,7 +251,7 @@
                   <div class="rover-stack">
                     <div id="paceButtons" class="rover-choices" role="group" aria-label="How is the pace?"></div>
                     <span class="rover-meta" id="paceNote" role="status"></span>
-                    <span class="rover-meta">Your lecturer sees totals once three people respond. Tap again to withdraw. This resets on a new round or disconnection. Use Ask for help for an individual reply.</span>
+                    <span class="rover-meta">Your lecturer sees totals once three people respond. In small groups, a change in totals can give away a choice. Tap again to withdraw. Choices reset on a new round or disconnection.</span>
                   </div>
                 </details>
               </div>
@@ -294,7 +294,7 @@
                             <option selected value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option>
                           </select></div>
                         </div>
-                        <span class="rover-meta" id="teamHint" hidden>Rovers join crews in turn. Each crew earns its average points per participant each round. Crews stay together until the room closes.</span>
+                        <span class="rover-meta" id="teamHint" hidden>Rovers join crews in turn and stay together. Scoring uses each crew’s size at reveal, including anyone who voted and left. Each round is worth up to 60 points.</span>
                         <button id="roundControl" class="nd-btn nd-btn-secondary">Open class vote</button>
                       </div>
                     </div>
@@ -322,7 +322,8 @@
                 <div class="rover-stack nd-report-form">
                   <div id="deskTally" class="rover-choices"></div>
                   <div class="rover-cell rover-block">
-                    <strong>Class pace · Anonymous totals</strong>
+                    <strong>Class pace · Group totals</strong>
+                    <span class="rover-meta">Keep this panel private. Changes in small groups can reveal a choice.</span>
                     <div class="rover-routes" id="paceTotals"></div>
                   </div>
                   <strong id="deskHands"></strong>
@@ -410,7 +411,7 @@
     </template>
     <template id="privacyContent">
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
-      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see only totals with at least three responses. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. No Python code, replays, drafts or personal files are sent to the room. The tab keeps a room key for reconnection.</p>
+      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see totals with at least three responses. A change in totals can reveal a choice in a small group. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. No Python code, replays, drafts or personal files are sent to the room. The tab keeps a room key for reconnection.</p>
       <p>The optional example downloads a synthetic table. Imported coordinates stay in memory and are included in a bonus notebook if you download one. Only run code you trust. Avoid personal data.</p>
     </template>
     <script type="module" src="/src/main.js"></script>

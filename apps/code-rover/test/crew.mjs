@@ -86,7 +86,7 @@ try {
   await wait(a, 'leaders', '10 pts');
   await wait(a, 'playRound', 'Bug Hunt');
   await shot(b, 'phone');
-  console.log('QR decoded, balanced assignments, anonymous feedback, withdrawal and crew vote totals passed');
+  console.log('QR decoded, balanced assignments, grouped feedback, withdrawal and crew vote totals passed');
   await click(a, 'playRound');
   await expect(a.locator('#title')).toHaveText(hunts[4].title);
   await click(a, 'visualise');
@@ -117,15 +117,26 @@ try {
   assert.ok(csv.includes('Aurora') && csv.includes('Bug Hunt'));
   assert.doesNotMatch(csv, /Slow down|Ready for more|Following along|pace|signal/i);
   await host.locator('#roundActivity').selectOption('mission');
+  await host.locator('#liveWeek').selectOption('5');
   await click(host, 'roundControl');
   await wait(c, 'classIdentity', 'Round 2');
   await wait(host, 'paceTotals', 'Waiting for three');
   await expect(c.locator('#paceButtons [aria-pressed=true]')).toHaveCount(0);
   await wait(c, 'leaders', '35 pts');
+  await c.locator('#voteList button').first().click();
+  await wait(c, 'classReason', 'locked');
+  await click(host, 'roundControl');
+  await wait(c, 'leaders', '40 pts');
+  await a.locator('[data-view="live"]').click();
+  await click(a, 'playRound');
+  await click(a, 'quickRun');
+  await expect(a.locator('#checks')).toContainText('↻');
+  await expect(host.locator('#roster tbody tr').first().locator('td').nth(4)).toHaveText('1', { timeout: 18000 });
+  await wait(host, 'leaders', '40 pts');
   assert.ok(frames.length);
   for (const f of frames) assert.ok(!('pace' in f || 'rows' in f || 'history' in f || 'signal' in f));
   assert.deepEqual(errors, []);
-  console.log('Trace stayed private, Bug Hunt, crew scoring, private CSV and round reset passed');
+  console.log('Private trace, Bug Hunt, CSV, round reset and penalty-free first attempt passed');
 } finally {
   if (await host.locator('#arena').isVisible()) {
     await host.evaluate(() => document.getElementById('endClass').click());

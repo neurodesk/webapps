@@ -79,7 +79,7 @@ const faults = [
     title: 'Negative drift', goal: 'Report the absolute percentage difference relative to the predicted distance.',
     code: 'def drift(predicted, actual):\n~    gap = actual - predicted\n    fraction = gap / predicted\n    return 100 * fraction\n\nprint(drift(50, 45))',
     fix: '    gap = abs(actual - predicted)', inspect: [2, 3, 4],
-    checks: [['Report 10% for a short drive', 'drift(50, 45) == 10'], ['Compare high and low readings', 'drift(20, 25) == drift(20, 15) == 25']],
+    checks: [['Report 10% for a short drive', 'abs(drift(50, 45) - 10) < 1e-8'], ['Compare high and low readings', 'abs(drift(20, 25) - 25) < 1e-8 and abs(drift(20, 15) - 25) < 1e-8']],
     clue: 'Should a measurement below the prediction give a negative magnitude?',
     why: 'An absolute difference describes the size of the miss in either direction.',
   },

@@ -16,6 +16,9 @@ def _rover_trace(source, initial):
         def flush(self):
             pass
 
+    class ReplayLimit(BaseException):
+        pass
+
     out = Output()
     events = []
     refs = {}
@@ -53,6 +56,8 @@ def _rover_trace(source, initial):
         if depth >= 2:
             return ref + label
         if kind in (list, tuple, set, dict):
+            if kind is set and not value:
+                return ref + "set()"
             braces = {list: "[]", tuple: "()", dict: "{}", set: "{}"}[kind]
             items = []
             for item in islice(value, 6):
@@ -62,7 +67,8 @@ def _rover_trace(source, initial):
                 items.append(part)
             if len(value) > 6:
                 items.append("…")
-            return (ref + braces[0] + ", ".join(items) + braces[1])[:120]
+            comma = "," if kind is tuple and len(value) == 1 else ""
+            return (ref + braces[0] + ", ".join(items) + comma + braces[1])[:120]
         if kind.__module__ == "numpy":
             if label == "ndarray":
                 vals = [describe(v.item(), depth + 1) for v in islice(value.flat, 5)]
@@ -88,13 +94,11 @@ def _rover_trace(source, initial):
         return rows
 
     def visit(frame, event, arg):
-        nonlocal clipped, failed_line
         if frame.f_code.co_filename != file:
             return None
         if len(events) >= limit:
-            clipped = True
-            sys.settrace(None)
-            return None
+            # Stop only the replay. Preserve the trace even for a runaway loop.
+            raise ReplayLimit
         if event not in ("call", "line", "return", "exception"):
             return visit
         name = frame.f_code.co_name
@@ -102,8 +106,6 @@ def _rover_trace(source, initial):
         if event == "call" and top:
             return visit
         line = frame.f_lineno
-        if event == "exception":
-            failed_line = line
         if event == "return" and events and events[-1]["event"] == "exception":
             return visit
         stack = []
@@ -119,6 +121,8 @@ def _rover_trace(source, initial):
                 detail = "…"
         if event == "exception":
             detail = arg[0].__name__
+            if arg[2] and arg[2].tb_next and arg[2].tb_next.tb_frame.f_code.co_filename == file:
+                detail += " from the called function"
         events.append(dict(event=event, line=line, stack=stack[::-1], detail=detail,
                            local=[] if top else snapshot(frame.f_locals),
                            names=snapshot(scope), output=out.text))
@@ -129,9 +133,18 @@ def _rover_trace(source, initial):
         with redirect_stdout(out):
             sys.settrace(visit)
             exec(program, scope)
+    except ReplayLimit:
+        clipped = True
     except BaseException as exc:
         error = type(exc).__name__ + " · " + str(exc)[:240]
-        failed_line = getattr(exc, "lineno", None) or failed_line
+        # The last exception event can be the caller.
+        # Follow the traceback to the innermost line in the student's own cell.
+        failed_line = getattr(exc, "lineno", None)
+        tb = exc.__traceback__
+        while tb:
+            if tb.tb_frame.f_code.co_filename == file:
+                failed_line = tb.tb_lineno
+            tb = tb.tb_next
     finally:
         sys.settrace(previous)
     return json.dumps(dict(events=events, clipped=clipped, error=error, line=failed_line),

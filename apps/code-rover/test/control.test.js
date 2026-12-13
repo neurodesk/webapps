@@ -63,6 +63,31 @@ test('crew results use per-round means with ties, no vote leakage, and fixed mem
   assert.ok(act(room, a, 'run', run));
 });
 
+test('a first attempt cannot dilute a crew score and late finishes stay within the round limit', () => {
+  const room = newRoom('key', 0);
+  const seats = [newSeat(1), newSeat(2), newSeat(3)];
+  const [a, b, c] = seats;
+  const points = () => view(room, seats).stage.teams.find(t => t.name === 'Aurora').score;
+  assert.ok(act(room, null, 'start', { week: 1, minutes: 0, teams: 2, hunt: true }));
+  assert.ok(act(room, a, 'vote', { choice: 1 }));
+  assert.ok(change(room, null, { type: 'reveal', round: 1, phase: 'vote' }, 100, [a.id, b.id, c.id]));
+  assert.equal(points(), 5);
+  const run = { week: 1, hunt: true, mask: 0, attempt: 1 };
+  assert.ok(act(room, c, 'run', run));
+  assert.equal(points(), 5);
+  const late = newSeat(5);
+  seats.push(late);
+  assert.ok(act(room, late, 'run', run));
+  assert.equal(points(), 5);
+  // Freeze scores even if more students finish than the size at reveal.
+  for (const seat of [a, c, late]) {
+    assert.ok(act(room, seat, 'run', { ...run, mask: 3, attempt: seat === a ? 1 : 2 }));
+    const distance = 4 + ((seat.id * 13 + 7) % 23);
+    assert.ok(act(room, seat, 'answer', { attempt: 1, answer: distance * 4 }));
+  }
+  assert.equal(points(), 55);
+});
+
 test('pace totals require three connections, allow changes and withdrawals and reset by round', () => {
   const room = newRoom('key', 0);
   const connections = [0, 1, 2, 3].map(id => ({ id }));

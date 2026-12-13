@@ -4,24 +4,27 @@ import assert from 'node:assert/strict';
 
 const origin = 'http://127.0.0.1:49771';
 const groups = 4, size = 90, total = groups * size;
+const crews = process.argv.includes('--crews');
 const browser = await chromium.launch();
 const host = await browser.newPage();
 try {
   await host.goto(origin + '/?live=1');
   await host.locator('#createRoom').click();
   await host.locator('#arena:visible').waitFor();
+  if (crews) await host.locator('#teamCount').selectOption('6');
   const room = (await host.locator('#classCode').innerText()).split(' ')[1];
   const cohorts = await Promise.all(Array.from({ length: groups }, async () => {
     const p = await browser.newPage();
     await p.goto(origin + '/404.html');
-    await p.evaluate(({ room, size }) => {
+    await p.evaluate(({ room, size, crews }) => {
       window.students = Array.from({ length: size }, (_, i) => {
         const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID()]);
         const info = { joined: false, voted: false, scored: false, lost: false, bytes: 0, patches: 0 };
         ws.onclose = () => { info.lost = true; };
         ws.onmessage = e => {
           const state = JSON.parse(e.data);
-          if (state.error || state.rows || state.host || (state.phase === 'vote' && state.counts)) {
+          if (state.error || state.rows || state.host || 'pace' in state ||
+              (state.phase === 'vote' && (state.counts || state.teams?.some(t => t.score)))) {
             info.lost = true;
             return;
           }
@@ -32,14 +35,22 @@ try {
           if (state.phase === 'lobby') info.joined = true;
           if (state.phase === 'vote' && !info.sent) {
             info.sent = true;
+            if (crews) ws.send(JSON.stringify({ type: 'pace', round: state.round, phase: 'vote', value: i % 3 }));
             ws.send(JSON.stringify({ type: 'vote', round: state.round, phase: 'vote', choice: i % 3 }));
           }
           if (state.phase === 'vote' && state.me?.voted) info.voted = true;
-          if (state.phase === 'code') info.scored = state.me.score === (i % 3 === 1 ? 10 : 0);
+          if (state.phase === 'code' && !state.patch) {
+            info.points = state.me.score;
+            info.scored = info.points === (i % 3 === 1 ? 10 : 0);
+            if (crews) {
+              info.crew = state.me.crew;
+              info.board = state.teams;
+            }
+          }
         };
         return { ws, info };
       });
-    }, { room, size });
+    }, { room, size, crews });
     return p;
   }));
   const all = field => Promise.all(cohorts.map(p => p.waitForFunction(
@@ -50,10 +61,26 @@ try {
   await all('voted');
   await host.locator('#deskLabel').click();
   await host.waitForFunction(n => document.getElementById('deskTally').textContent.includes(n + ' votes'), total / 3);
+  if (crews) await host.waitForFunction(n => {
+    const bars = [...document.querySelectorAll('#paceTotals progress')];
+    return bars.length === 3 && bars.every(b => b.value === n && b.max === 3 * n);
+  }, total / 3);
   await host.locator('#roundControl').click();
   await all('scored');
   const students = (await Promise.all(cohorts.map(p => p.evaluate(() => window.students.map(s => s.info))))).flat();
   assert.ok(students.every(s => !s.lost && s.voted && s.scored));
+  if (crews) {
+    const board = students[0].board;
+    assert.equal(board.length, 6);
+    for (const t of board) {
+      const members = students.filter(s => s.crew === t.name);
+      assert.equal(members.length, total / 6);
+      assert.equal(t.size, members.length);
+      assert.equal(t.score, Math.round(members.reduce((sum, s) => sum + s.points, 0) * 10 / members.length) / 10);
+    }
+    for (const s of students) assert.deepEqual(s.board, board);
+    console.log('Six equal crews, all leaderboards and three private pace totals verified');
+  }
   const count = key => students.reduce((n, s) => n + s[key], 0);
   console.log(total, 'votes acknowledged and scores verified.', count('patches'), 'updates averaging',
     Math.round(count('bytes') / count('patches')), 'characters.');

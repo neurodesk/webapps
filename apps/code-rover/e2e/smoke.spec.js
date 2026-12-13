@@ -100,6 +100,11 @@ test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP'
     await edit(page, m.solution);
     await execute(page);
     await expect(page.locator('#reward')).toContainText('Bug repaired');
+    if (m.week === 10) {
+      await edit(page, 'def drift(predicted, actual):\n    return abs(1 - actual / predicted) * 100');
+      await execute(page);
+      await expect(page.locator('#feedback')).toContainText('All checks passed');
+    }
   }
   await execute(page);
   await expect(page.locator('#xp')).toContainText('560 XP');
@@ -124,7 +129,8 @@ test('Visualise replays actual memory, calls, errors and a bounded loop without 
   };
   const last = () => page.locator('#traceSlider').press('End');
   await trace();
-  await page.locator('#traceNext').click();
+  await expect(page.locator('#traceNext')).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.locator('#traceVars')).toContainText('[2, 5, 8]');
   await page.locator('#tracePlay').click();
   await expect(page.locator('#tracePlay')).toHaveText('Pause');
@@ -144,12 +150,26 @@ test('Visualise replays actual memory, calls, errors and a bounded loop without 
   await expect(page.locator('#traceVars')).toContainText('Local names');
   await last();
   await expect(page.locator('#traceOutput')).toHaveText('7');
-  await edit(page, 'a = 1\nprint(a / 0)');
+  await edit(page, 'stop = (5,)\nvisited = set()');
+  await trace();
+  await last();
+  await expect(page.locator('#traceVars')).toContainText('(5,)');
+  await expect(page.locator('#traceVars')).toContainText('set()');
+  await edit(page, 'def speed(t):\n    return 1 / t\nprint(speed(0))');
   await trace();
   await expect(page.locator('#traceNote')).toContainText('Line 2 · ZeroDivisionError');
-  await edit(page, 'for i in range(500):\n    x = i');
+  await last();
+  await expect(page.locator('#traceEvent')).toContainText('ZeroDivisionError from the called function');
+  await edit(page, 'power = 3\nwhile power >= 3:\n    print(power)');
   await trace();
   await expect(page.locator('#traceNote')).toContainText('first 200 steps');
+  await last();
+  await expect(page.locator('#traceCount')).toContainText('Step 200 / 200');
+  await expect(page.locator('#traceOutput')).toContainText('3');
+  await edit(page, 'x = [1, 2');
+  await trace();
+  await expect(page.locator('#traceNote')).toContainText('SyntaxError');
+  await expect(page.locator('#traceBack')).toBeFocused();
   await expect(page.locator('#xp')).toContainText('0 XP');
   await edit(page, hunts[4].solution);
   await expect(page.locator('#trace')).toBeHidden();
