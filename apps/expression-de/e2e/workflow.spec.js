@@ -66,9 +66,32 @@ test("canvas hover inspects plotted genes and handoff button dispatches DE CSV t
   await page.mouse.move(0, 0);
   await expect(page.locator("#viewerSecondary")).toHaveText(idleSecondary);
 
-  // Verify handoff action renders inside #outputSection and sends DE CSV via IndexedDB + hash navigation
+  // Verify footer × cancels an in-flight handoff before navigation commits
   const handoffBtn = page.locator('#handoffActions button[data-handoff-target="volcano"]');
   await expect(handoffBtn).toBeVisible();
+  let releaseHead;
+  const headSeen = new Promise((resolve) => {
+    page.route("**/volcano/**", async (route) => {
+      if (route.request().method() === "HEAD") {
+        resolve();
+        await new Promise((r) => { releaseHead = r; });
+        await route.fulfill({ status: 200, contentType: "text/html", body: "" });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Volcano Mock</title>" });
+    });
+  });
+  await handoffBtn.click();
+  await headSeen;
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await page.locator("#cancelButton").click();
+  releaseHead();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(handoffBtn).toBeEnabled();
+  expect(page.url()).not.toMatch(/\/volcano\/#handoff=/);
+
+  // Now allow navigation and verify DE CSV handoff writes IndexedDB + sessionStorage + hash
+  await page.unroute("**/volcano/**");
   await page.route("**/volcano/**", async (route) => {
     await route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Volcano Mock</title>" });
   });

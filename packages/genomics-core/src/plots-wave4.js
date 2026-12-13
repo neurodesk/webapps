@@ -392,7 +392,6 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.restore();
 
     const maHits = [];
-    const nsStride = Math.max(1, Math.ceil(genes.length / 3000));
     for (let i = genes.length - 1; i >= 0; i--) {
       const g = genes[i];
       const px = xOf(xs[i]);
@@ -408,17 +407,18 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
       ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      if ((g.direction !== 'NS' && maHits.length < 4500) || (i % nsStride === 0 && maHits.length < 4000)) {
-        const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
-        maHits.push({
-          kind: 'point',
-          x: px,
-          y: py,
-          r: g.direction === 'NS' ? 3 : 4,
-          priority: g.direction === 'NS' ? 0 : 2,
-          label: `${g.gene} · baseMean ${g.baseMean.toFixed(1)} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
-        });
-      }
+    }
+    for (let i = 0; i < genes.length; i++) {
+      const g = genes[i];
+      const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
+      maHits.push({
+        kind: 'point',
+        x: xOf(xs[i]),
+        y: yOf(ys[i]),
+        r: g.direction === 'NS' ? 2.5 : 3.5,
+        priority: g.direction === 'NS' ? 0 : 2,
+        label: `${g.gene} · baseMean ${g.baseMean.toFixed(1)} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
+      });
     }
     setCanvasHitRegions(canvas, maHits, { width: w, height: h });
 
@@ -476,7 +476,6 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   ctx.restore();
 
   const volHits = [];
-  const nsStride = Math.max(1, Math.ceil(genes.length / 3000));
   for (let i = genes.length - 1; i >= 0; i--) {
     const g = genes[i];
     const px = xOf(g.log2FoldChange);
@@ -492,17 +491,18 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    if ((g.direction !== 'NS' && volHits.length < 4500) || (i % nsStride === 0 && volHits.length < 4000)) {
-      const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
-      volHits.push({
-        kind: 'point',
-        x: px,
-        y: py,
-        r: g.direction === 'NS' ? 3 : 4,
-        priority: g.direction === 'NS' ? 0 : 2,
-        label: `${g.gene} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
-      });
-    }
+  }
+  for (let i = 0; i < genes.length; i++) {
+    const g = genes[i];
+    const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
+    volHits.push({
+      kind: 'point',
+      x: xOf(g.log2FoldChange),
+      y: yOf(negLogs[i]),
+      r: g.direction === 'NS' ? 2.5 : 3.6,
+      priority: g.direction === 'NS' ? 0 : 2,
+      label: `${g.gene} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
+    });
   }
   setCanvasHitRegions(canvas, volHits, { width: w, height: h });
 

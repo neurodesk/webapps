@@ -214,6 +214,8 @@ const handoffActions = createHandoffActions({
   sendHandoff,
   progress,
   onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
   actions: [
     {
       target: "plasmid-map",
@@ -279,6 +281,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runReads = [...currentReadFiles];
   const runRef = currentRefFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Verifying ${runRef.name}…`);
 
@@ -371,6 +374,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !(currentReadFiles.length && currentRefFile);
     }
   }
@@ -378,6 +382,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -482,11 +487,11 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
-    handoffActions.destroy();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

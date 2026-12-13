@@ -78,7 +78,7 @@ test('findCanvasHit prioritizes points with priority tie-break, segments, smalle
     { kind: 'rect', x: 40, y: 40, w: 40, h: 40, label: 'inner-rect' },
     { kind: 'point', x: 50, y: 50, r: 3, priority: 0, label: 'ns-gene' },
     { kind: 'point', x: 51, y: 50, r: 4, priority: 2, label: 'sig-gene' },
-    { kind: 'segment', x1: 120, y1: 120, x2: 180, y2: 180, label: 'synteny-diag' },
+    { kind: 'segment', x1: 220, y1: 140, x2: 280, y2: 200, label: 'synteny-diag' },
     {
       kind: 'grid',
       x: 220,
@@ -93,7 +93,7 @@ test('findCanvasHit prioritizes points with priority tie-break, segments, smalle
 
   assert.equal(findCanvasHit(canvas, 50, 50)?.label, 'sig-gene');
   assert.equal(findCanvasHit(canvas, 70, 70)?.label, 'inner-rect');
-  assert.equal(findCanvasHit(canvas, 150, 152)?.label, 'synteny-diag');
+  assert.equal(findCanvasHit(canvas, 250, 172)?.label, 'synteny-diag');
   assert.equal(findCanvasHit(canvas, 290, 80)?.label, 'cell-1-1');
   assert.equal(findCanvasHit(canvas, 395, 295), null);
 
@@ -169,9 +169,10 @@ test('all interactive genomics plot renderers populate valid canvas hit regions'
     yCoords: new Float64Array([1.2, 8.5]),
     chrIndices: new Uint16Array([0, 1]),
     chromosomes: [{ chrom: '1', center: 250 }, { chrom: '2', center: 750 }],
-    topHits: [{ snp: 'rs42', chrom: '2', bp: 12345, x: 600, negLog10P: 8.5 }],
+    topHits: [{ snp: 'rs42', chrom: '2', pos: 12345, x: 600, negLog10P: 8.5 }],
   });
-  assert.ok(getCanvasHitRegions(canvas).regions.some((r) => r.label.includes('rs42')));
+  const manhattanHit = getCanvasHitRegions(canvas).regions.find((r) => r.label.includes('rs42'));
+  assert.ok(manhattanHit?.label.includes('2:12,345'));
 
   drawQqPlot(canvas, {
     lambdaGc: 1.01,
@@ -313,4 +314,181 @@ test('createHandoffActions renders buttons, guards concurrency, sends fresh file
   assert.equal(btn.disabled, false);
   assert.equal(statuses[0].isErr, true);
   assert.equal(statuses[0].msg, 'Target not served');
+});
+
+test('PR #1090 Round 1 regressions: exact Bezier ribbon, rect precedence, log meanLabel, per-track budget, and 5000-gene DE', () => {
+  const canvas = createMockCanvas(640, 360);
+
+  // 1. Exact cubic Bezier ribbon rejects empty whitespace in its bounding box and hits the curved path
+  drawSyntenyPlot(canvas, {
+    totalTargetLength: 1000,
+    totalQueryLength: 1000,
+    targetContigs: [{ name: 'chr1', offset: 0, length: 1000 }],
+    queryContigs: [{ name: 'q1', offset: 0, length: 1000 }],
+    blocks: [{ tName: 'chr1', tStart: 0, tEnd: 50, qName: 'q1', qStart: 950, qEnd: 1000, strand: '+', identity: 0.99 }],
+  }, { mode: 'ribbons' });
+  const rib = getCanvasHitRegions(canvas).regions[0];
+  assert.equal(rib.kind, 'ribbon');
+  // Top-right corner is inside the bounding box [tx1..qx2] x [yTop..yBot], but far from the curved ribbon!
+  assert.equal(findCanvasHit(canvas, rib.qx2 - 5, rib.yTop + 4), null);
+  // Midpoint of the ribbon curve at y = (yTop + yBot)/2 sits at x = 0.5*(tx1+qx1)..0.5*(tx2+qx2)
+  const midX = 0.25 * (rib.tx1 + rib.tx2 + rib.qx1 + rib.qx2);
+  const midY = 0.5 * (rib.yTop + rib.yBot);
+  assert.ok(findCanvasHit(canvas, midX, midY)?.label.includes('q1:951-1,000'));
+
+  // 2. Enclosing rect wins over a nearby point outside its direct hit radius (Genome Tracks track separation)
+  setCanvasHitRegions(canvas, [
+    { kind: 'point', x: 100, y: 50, r: 3, priority: 2, label: 'track1-vcf' },
+    { kind: 'rect', x: 80, y: 55.6, w: 60, h: 12, label: 'track2-exon' },
+  ], { width: 640, height: 360 });
+  // Cursor at (100, 56) is inside track2-exon and 6px from track1-vcf (> directLimit 5.5)
+  assert.equal(findCanvasHit(canvas, 100, 56)?.label, 'track2-exon');
+
+  // 3. Volcano MA with baseMeanScale === 'log' uses meanLabel ('AveExpr') and actual significance column ('adj.P.Val')
+  drawVolcanoOrMa(canvas, {
+    hasBaseMean: true,
+    baseMeanScale: 'log',
+    columns: { log2fc: 'logFC', pvalue: 'adj.P.Val', baseMean: 'AveExpr' },
+    minFc: -2,
+    maxFc: 2,
+    maxNegLog10P: 4,
+    fcThreshold: 1,
+    pThreshold: 0.05,
+    points: [{ gene: 'DUSP1', log2fc: 1.8, negLog10P: 1.52, pvalue: 0.03, log10Mean: -3.0, direction: 'up' }],
+    topHits: [{ gene: 'DUSP1', log2fc: 1.8, negLog10P: 1.52, log10Mean: -3.0 }],
+  }, { mode: 'ma' });
+  const maHit = getCanvasHitRegions(canvas).regions[0];
+  assert.ok(maHit.label.includes('AveExpr -3.00'));
+  assert.ok(!maHit.label.includes('log10 mean'));
+
+  drawVolcanoOrMa(canvas, {
+    hasBaseMean: false,
+    baseMeanScale: 'raw',
+    columns: { log2fc: 'logFC', pvalue: 'adj.P.Val', baseMean: null },
+    minFc: -2,
+    maxFc: 2,
+    maxNegLog10P: 4,
+    fcThreshold: 1,
+    pThreshold: 0.05,
+    points: [{ gene: 'DUSP1', log2fc: 1.8, negLog10P: 1.52, pvalue: 0.03, log10Mean: null, direction: 'up' }],
+    topHits: [{ gene: 'DUSP1', log2fc: 1.8, negLog10P: 1.52, log10Mean: null }],
+  }, { mode: 'volcano' });
+  assert.ok(getCanvasHitRegions(canvas).regions[0].label.includes('adj.P.Val 3.00e-2'));
+
+  // 4. 5,000-gene DE plot registers ALL genes including top gene index 0 (never dropped by reverse iteration)
+  const manyGenes = Array.from({ length: 5000 }, (_, i) => ({
+    gene: `SIG_${i}`,
+    baseMean: 100 + i,
+    log2FoldChange: i % 2 === 0 ? 2.5 : -2.5,
+    padj: 1e-10 * (i + 1),
+    direction: i % 2 === 0 ? 'UP' : 'DOWN',
+  }));
+  drawDePlot(canvas, {
+    contrastLabel: 'T vs C',
+    upRegulated: 2500,
+    downRegulated: 2500,
+    fdrThreshold: 0.05,
+    lfcThreshold: 1,
+    genes: manyGenes,
+  }, { mode: 'volcano' });
+  assert.equal(getCanvasHitRegions(canvas).regions.length, 5000);
+  assert.ok(getCanvasHitRegions(canvas).regions[0].label.includes('SIG_0'));
+
+  // 5. Dense signal track does not starve subsequent VCF track in drawGenomeTracks
+  const manyBins = Array.from({ length: 3500 }, (_, i) => ({ chrom: 'chr1', start: i * 2, end: i * 2 + 2, value: 5 }));
+  drawGenomeTracks(canvas, {
+    region: { chrom: 'chr1', start: 0, end: 7000 },
+    tracks: [
+      { name: 'signal.bg', format: 'bedgraph', bins: manyBins },
+      { name: 'vars.vcf', format: 'vcf', variants: [{ chrom: 'chr1', start: 3500, end: 3501, name: 'rs999', ref: 'A', alt: 'G', filter: 'PASS' }] },
+    ],
+  });
+  assert.ok(getCanvasHitRegions(canvas).regions.some((r) => r.label.includes('rs999')));
+});
+
+test('PR #1090 Round 1 regressions: handoff cancel, mutual exclusion with analysis, and persisted pre-commit pagehide', async () => {
+  function makeEl(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      type: '',
+      disabled: false,
+      hidden: false,
+      dataset: {},
+      children: [],
+      listeners: new Map(),
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      querySelectorAll() { return this.children.filter((c) => c.tagName === 'BUTTON'); },
+      addEventListener(type, fn) { this.listeners.set(type, fn); },
+      click() { if (!this.disabled) this.listeners.get('click')?.(); },
+    };
+  }
+  const container = makeEl('div');
+  container.ownerDocument = { createElement: makeEl };
+  const runButton = makeEl('button');
+  const progressCalls = [];
+  let pendingSignal = null;
+  let releaseHandoff = null;
+  let running = false;
+
+  const handoffs = createHandoffActions({
+    container,
+    source: { app: 'genome-tracks', title: 'Genome Tracks' },
+    runButton,
+    isAnalysisRunning: () => running,
+    actions: [
+      { target: 'interval-tools', targetTitle: 'Interval Tools', label: () => 'Open BED', getFiles: () => [{ name: 'reg.bed' }] },
+    ],
+    sendHandoff: ({ signal }) => new Promise((resolve, reject) => {
+      pendingSignal = signal;
+      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      releaseHandoff = resolve;
+    }),
+    progress: {
+      begin: (m) => progressCalls.push(['begin', m]),
+      reset: (m) => progressCalls.push(['reset', m]),
+      end: (m) => progressCalls.push(['end', m]),
+      setCancellable: () => {},
+    },
+  });
+
+  handoffs.render();
+  const btn = container.querySelectorAll()[0];
+
+  // 1. Clicking handoff disables Run; footer × cancel aborts signal, resets progress, and re-enables both
+  btn.click();
+  assert.equal(runButton.disabled, true);
+  assert.equal(btn.disabled, true);
+  assert.equal(pendingSignal.aborted, false);
+  handoffs.cancel({ resetProgress: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pendingSignal.aborted, true);
+  assert.equal(runButton.disabled, false);
+  assert.equal(btn.disabled, false);
+  assert.ok(progressCalls.some(([k, m]) => k === 'reset' && m === 'Ready'));
+
+  // 2. Starting analysis via setBusy(true) aborts pending pre-commit handoff without resetting progress and blocks handoffs
+  progressCalls.length = 0;
+  btn.click();
+  assert.equal(handoffs.isSending, true);
+  running = true;
+  handoffs.setBusy(true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pendingSignal.aborted, true);
+  assert.equal(btn.disabled, true);
+  assert.equal(progressCalls.filter(([k]) => k === 'reset').length, 0);
+  running = false;
+  handoffs.setBusy(false);
+  assert.equal(btn.disabled, false);
+
+  // 3. Persisted pagehide before navigation commits aborts the pending handoff cleanly
+  btn.click();
+  assert.equal(pendingSignal.aborted, false);
+  handoffs.onPageHide({ persisted: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pendingSignal.aborted, true);
+  assert.equal(handoffs.isSending, false);
+  void releaseHandoff;
 });

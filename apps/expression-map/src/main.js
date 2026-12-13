@@ -406,12 +406,17 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.supersedeActive();
-  stopHover();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    exampleControl.destroy();
+    runner.supersedeActive();
+    stopHover();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

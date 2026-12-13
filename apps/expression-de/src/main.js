@@ -245,6 +245,8 @@ const handoffActions = createHandoffActions({
   sendHandoff,
   progress,
   onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
   actions: [
     {
       target: "volcano",
@@ -304,6 +306,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runCounts = currentCountsFile;
   const runDesign = currentDesignFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runCounts.name}…`);
 
@@ -388,6 +391,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !(currentCountsFile && currentDesignFile);
     }
   }
@@ -395,6 +399,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -502,11 +507,11 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
-    handoffActions.destroy();
     stopHover();
     exampleControl.destroy();
     stopThemeWatch();

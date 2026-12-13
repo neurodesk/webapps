@@ -70,23 +70,57 @@ export function watchThemeChange(callback, doc = globalThis.document) {
 }
 
 const CANVAS_HIT_REGIONS = new WeakMap();
+const CANVAS_HOVER_LISTENERS = new WeakMap();
+const HIT_GRID_CELL = 12;
+
+function buildPointIndex(regions) {
+  const buckets = new Map();
+  const nonPoints = [];
+  for (let i = 0; i < regions.length; i++) {
+    const reg = regions[i];
+    if (!reg) continue;
+    if (reg.kind === 'point') {
+      const cx = Math.floor(reg.x / HIT_GRID_CELL);
+      const cy = Math.floor(reg.y / HIT_GRID_CELL);
+      const key = `${cx},${cy}`;
+      let list = buckets.get(key);
+      if (!list) {
+        list = [];
+        buckets.set(key, list);
+      }
+      list.push(reg);
+    } else {
+      nonPoints.push(reg);
+    }
+  }
+  return { buckets, nonPoints };
+}
 
 /**
  * Store interactive hit regions for a rendered canvas in logical CSS coordinates.
  * Supported shapes:
- * - `{ kind: 'point', x, y, r?, label, priority? }`
+ * - `{ kind: 'point', x, y, r?, label, priority? }` (auto-indexed in O(1) spatial grid)
  * - `{ kind: 'segment', x1, y1, x2, y2, label }`
+ * - `{ kind: 'ribbon', tx1, tx2, qx1, qx2, yTop, yBot, label }` (exact vertical cubic Bézier)
  * - `{ kind: 'rect', x, y, w, h, label }`
  * - `{ kind: 'grid', x, y, w, h, rows, cols, getLabel(row, col) }`
  */
 export function setCanvasHitRegions(canvas, regions, { width, height } = {}) {
   if (!canvas || typeof canvas !== 'object') return;
   const prev = CANVAS_HIT_REGIONS.get(canvas);
+  const list = Array.isArray(regions) ? regions : [];
+  const { buckets, nonPoints } = buildPointIndex(list);
   CANVAS_HIT_REGIONS.set(canvas, {
-    regions: Array.isArray(regions) ? regions : [],
+    regions: list,
+    buckets,
+    nonPoints,
     width: width ?? prev?.width ?? 0,
     height: height ?? prev?.height ?? 0,
   });
+  const listeners = CANVAS_HOVER_LISTENERS.get(canvas);
+  if (listeners) {
+    for (const refresh of listeners) refresh();
+  }
 }
 
 /** Retrieve the stored hit-region metadata for a canvas, or null. */
@@ -106,43 +140,106 @@ function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
 }
 
 /**
- * Find the best matching hit region at logical CSS coordinates `(cssX, cssY)` on `canvas`.
- * Prefers nearest point hit, then nearest line segment, then smallest enclosing rect/grid cell.
+ * Evaluate exact horizontal span `[xLeft, xRight]` at vertical coordinate `py` for a
+ * synteny ribbon bounded by two vertical cubic Béziers from `(tx, yTop)` to `(qx, yBot)`
+ * with control points at `midY = (yTop + yBot) / 2`.
  */
-export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 12 } = {}) {
+function ribbonSpanAtY(reg, py) {
+  const { tx1, tx2, qx1, qx2, yTop, yBot } = reg;
+  if (py < yTop || py > yBot || yBot <= yTop) return null;
+  // Normalized vertical Bézier y_norm(t) = 3t^2(1-t)*0.5 + 3t(1-t)^2*0.5 + t^3 = 0.5*(3t - 3t^2) ... actually:
+  // With P0=0, P1=0.5, P2=0.5, P3=1: B(t) = 1.5*t*(1-t)^2 + 1.5*t^2*(1-t) + t^3 = 1.5*t - 1.5*t^2 + t^3 (monotone on [0,1]).
+  const target = (py - yTop) / (yBot - yTop);
+  let lo = 0;
+  let hi = 1;
+  for (let iter = 0; iter < 12; iter++) {
+    const t = 0.5 * (lo + hi);
+    const mt = 1 - t;
+    const yt = 1.5 * t * mt * mt + 1.5 * t * t * mt + t * t * t;
+    if (yt < target) lo = t;
+    else hi = t;
+  }
+  const t = 0.5 * (lo + hi);
+  const mt = 1 - t;
+  // Horizontal cubic Bézier with P0=tx, P1=tx, P2=qx, P3=qx: x(t) = tx*(mt^3 + 3*mt^2*t) + qx*(3*mt*t^2 + t^3)
+  const wQ = 3 * mt * t * t + t * t * t;
+  const wT = 1 - wQ;
+  const xA = tx1 * wT + qx1 * wQ;
+  const xB = tx2 * wT + qx2 * wQ;
+  return xA <= xB ? [xA, xB] : [xB, xA];
+}
+
+/**
+ * Find the best matching hit region at logical CSS coordinates `(cssX, cssY)` on `canvas`.
+ * Precedence:
+ * 1. Direct point hit (`dist <= max(r + 2.5, 5)` px) — nearest, breaking ties by priority.
+ * 2. Enclosing `rect`, `grid`, or exact Bézier `ribbon` containing `(cssX, cssY)` — smallest span/area.
+ * 3. Nearby `segment` (within `maxDistance`) or nearby `point` (within `max(r + 3.5, 6.5)` px).
+ */
+export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 8 } = {}) {
   const entry = getCanvasHitRegions(canvas);
   if (!entry || !entry.regions.length || !Number.isFinite(cssX) || !Number.isFinite(cssY)) return null;
 
-  let bestPoint = null;
-  let bestPointDistSq = Infinity;
-  let bestPointPriority = -Infinity;
+  let bestDirectPoint = null;
+  let bestDirectDistSq = Infinity;
+  let bestDirectPriority = -Infinity;
+
+  let bestNearPoint = null;
+  let bestNearDistSq = Infinity;
+  let bestNearPriority = -Infinity;
+
+  // O(1) spatial grid lookup across 3x3 neighborhood for point regions
+  if (entry.buckets.size > 0) {
+    const gx = Math.floor(cssX / HIT_GRID_CELL);
+    const gy = Math.floor(cssY / HIT_GRID_CELL);
+    for (let dxCell = -1; dxCell <= 1; dxCell++) {
+      for (let dyCell = -1; dyCell <= 1; dyCell++) {
+        const list = entry.buckets.get(`${gx + dxCell},${gy + dyCell}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const reg = list[i];
+          const dx = cssX - reg.x;
+          const dy = cssY - reg.y;
+          const distSq = dx * dx + dy * dy;
+          const r = reg.r || 2.5;
+          const directLimit = Math.max(r + 2.5, 5);
+          const nearLimit = Math.min(Math.max(maxDistance, 6.5), Math.max(r + 3.5, 6.5));
+          if (distSq > nearLimit * nearLimit) continue;
+          const pri = reg.priority || 0;
+          if (distSq <= directLimit * directLimit) {
+            if (
+              !bestDirectPoint
+              || distSq < bestDirectDistSq - 2
+              || (Math.abs(distSq - bestDirectDistSq) <= 2 && (pri > bestDirectPriority || (pri === bestDirectPriority && distSq < bestDirectDistSq)))
+            ) {
+              bestDirectPoint = reg;
+              bestDirectDistSq = distSq;
+              bestDirectPriority = pri;
+            }
+          }
+          if (
+            !bestNearPoint
+            || distSq < bestNearDistSq - 2
+            || (Math.abs(distSq - bestNearDistSq) <= 2 && (pri > bestNearPriority || (pri === bestNearPriority && distSq < bestNearDistSq)))
+          ) {
+            bestNearPoint = reg;
+            bestNearDistSq = distSq;
+            bestNearPriority = pri;
+          }
+        }
+      }
+    }
+  }
 
   let bestSeg = null;
   let bestSegDistSq = maxDistance * maxDistance;
 
-  let bestRect = null;
-  let bestRectArea = Infinity;
+  let bestAreaHit = null;
+  let bestAreaScore = Infinity;
 
-  for (let i = 0; i < entry.regions.length; i++) {
-    const reg = entry.regions[i];
-    if (!reg) continue;
-    if (reg.kind === 'point') {
-      const dx = cssX - reg.x;
-      const dy = cssY - reg.y;
-      const distSq = dx * dx + dy * dy;
-      const limit = Math.max((reg.r || 3) + 6, maxDistance);
-      if (distSq > limit * limit) continue;
-      const pri = reg.priority || 0;
-      if (
-        !bestPoint
-        || distSq < bestPointDistSq - 4
-        || (Math.abs(distSq - bestPointDistSq) <= 4 && (pri > bestPointPriority || (pri === bestPointPriority && distSq < bestPointDistSq)))
-      ) {
-        bestPoint = reg;
-        bestPointDistSq = distSq;
-        bestPointPriority = pri;
-      }
-    } else if (reg.kind === 'segment') {
+  for (let i = 0; i < entry.nonPoints.length; i++) {
+    const reg = entry.nonPoints[i];
+    if (reg.kind === 'segment') {
       const distSq = pointToSegmentDistSq(cssX, cssY, reg.x1, reg.y1, reg.x2, reg.y2);
       if (distSq <= bestSegDistSq) {
         bestSeg = reg;
@@ -151,9 +248,18 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 12 } = {}) {
     } else if (reg.kind === 'rect') {
       if (cssX >= reg.x && cssX <= reg.x + reg.w && cssY >= reg.y && cssY <= reg.y + reg.h) {
         const area = Math.max(1, reg.w * reg.h);
-        if (area <= bestRectArea) {
-          bestRect = reg;
-          bestRectArea = area;
+        if (area <= bestAreaScore) {
+          bestAreaHit = reg;
+          bestAreaScore = area;
+        }
+      }
+    } else if (reg.kind === 'ribbon') {
+      const span = ribbonSpanAtY(reg, cssY);
+      if (span && cssX >= span[0] - 2 && cssX <= span[1] + 2) {
+        const width = Math.max(1, span[1] - span[0]);
+        if (width <= bestAreaScore) {
+          bestAreaHit = reg;
+          bestAreaScore = width;
         }
       }
     } else if (reg.kind === 'grid') {
@@ -163,29 +269,32 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 12 } = {}) {
         const label = typeof reg.getLabel === 'function' ? reg.getLabel(row, col) : '';
         if (label) {
           const area = Math.max(1, (reg.w / reg.cols) * (reg.h / reg.rows));
-          if (area <= bestRectArea) {
-            bestRect = { kind: 'grid', row, col, label };
-            bestRectArea = area;
+          if (area <= bestAreaScore) {
+            bestAreaHit = { kind: 'grid', row, col, label };
+            bestAreaScore = area;
           }
         }
       }
     }
   }
 
-  if (bestPoint) return { ...bestPoint, distance: Math.sqrt(bestPointDistSq) };
+  if (bestDirectPoint) return { ...bestDirectPoint, distance: Math.sqrt(bestDirectDistSq) };
+  if (bestAreaHit) return { ...bestAreaHit, distance: 0 };
   if (bestSeg) return { ...bestSeg, distance: Math.sqrt(bestSegDistSq) };
-  if (bestRect) return { ...bestRect, distance: 0 };
+  if (bestNearPoint) return { ...bestNearPoint, distance: Math.sqrt(bestNearDistSq) };
   return null;
 }
 
 /**
  * Bind pointer-hover inspection on a genomics plot canvas, displaying hovered datum details
  * inside the viewer footer metadata slot (`#viewerSecondary`) and restoring idle text on leave.
- * Returns a cleanup function suitable for `pagehide`.
+ * Refreshes live if the plot redraws while the pointer stays inside the canvas.
+ * Returns a cleanup function suitable for permanent `pagehide` teardown.
  */
 export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {}) {
   if (!canvas || !targetEl || typeof canvas.addEventListener !== 'function') return () => {};
   let hovered = false;
+  let lastPointer = null;
 
   const restore = () => {
     if (!hovered) return;
@@ -193,7 +302,7 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
     targetEl.textContent = typeof getIdleText === 'function' ? (getIdleText() || '') : '';
   };
 
-  const onMove = (event) => {
+  const evaluateAt = (clientX, clientY) => {
     const entry = getCanvasHitRegions(canvas);
     if (!entry || !entry.regions.length) {
       restore();
@@ -206,8 +315,8 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
     }
     const scaleX = entry.width > 0 ? entry.width / rect.width : 1;
     const scaleY = entry.height > 0 ? entry.height / rect.height : 1;
-    const cssX = (event.clientX - rect.left) * scaleX;
-    const cssY = (event.clientY - rect.top) * scaleY;
+    const cssX = (clientX - rect.left) * scaleX;
+    const cssY = (clientY - rect.top) * scaleY;
     const hit = findCanvasHit(canvas, cssX, cssY);
     if (hit?.label) {
       hovered = true;
@@ -217,11 +326,34 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
     }
   };
 
+  const onMove = (event) => {
+    lastPointer = { clientX: event.clientX, clientY: event.clientY };
+    evaluateAt(event.clientX, event.clientY);
+  };
+
+  const onLeave = () => {
+    lastPointer = null;
+    restore();
+  };
+
+  const onRegionsUpdated = () => {
+    if (lastPointer) evaluateAt(lastPointer.clientX, lastPointer.clientY);
+  };
+
+  let set = CANVAS_HOVER_LISTENERS.get(canvas);
+  if (!set) {
+    set = new Set();
+    CANVAS_HOVER_LISTENERS.set(canvas, set);
+  }
+  set.add(onRegionsUpdated);
+
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerleave', restore);
+  canvas.addEventListener('pointerleave', onLeave);
   return () => {
     canvas.removeEventListener('pointermove', onMove);
-    canvas.removeEventListener('pointerleave', restore);
+    canvas.removeEventListener('pointerleave', onLeave);
+    CANVAS_HOVER_LISTENERS.get(canvas)?.delete(onRegionsUpdated);
+    lastPointer = null;
     restore();
   };
 }
@@ -830,7 +962,7 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
 
   // Points (non-colour shape encoding: upward/downward triangles for significant hits, circles for NS)
   const hitRegions = [];
-  const nsStride = Math.max(1, Math.ceil(analysis.points.length / 3000));
+  const sigColLabel = analysis.columns.pvalue || 'p';
   for (let i = 0; i < analysis.points.length; i++) {
     const pt = analysis.points[i];
     const xv = isMa ? pt.log10Mean : pt.log2fc;
@@ -838,26 +970,15 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
     if (xv === null || yv === null) continue;
     const px = sx(xv);
     const py = sy(yv);
+    const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
+    const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
+    const dirLabel = pt.direction === 'up' ? 'UP' : pt.direction === 'down' ? 'DOWN' : 'NS';
     if (pt.direction === 'ns') {
       ctx.fillStyle = palette.sigNs;
       ctx.globalAlpha = 0.78;
       ctx.beginPath();
       ctx.arc(px, py, 2.2, 0, Math.PI * 2);
       ctx.fill();
-      if (i % nsStride === 0 && hitRegions.length < 4000) {
-        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
-        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
-        hitRegions.push({
-          kind: 'point',
-          x: px,
-          y: py,
-          r: 3,
-          priority: 0,
-          label: isMa
-            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · NS`
-            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · NS`,
-        });
-      }
     } else if (pt.direction === 'up') {
       ctx.fillStyle = palette.sigUp;
       ctx.globalAlpha = 0.92;
@@ -867,20 +988,6 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       ctx.lineTo(px - 3.2, py + 2.8);
       ctx.closePath();
       ctx.fill();
-      if (hitRegions.length < 4500) {
-        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
-        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
-        hitRegions.push({
-          kind: 'point',
-          x: px,
-          y: py,
-          r: 4,
-          priority: 2,
-          label: isMa
-            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · UP`
-            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · UP`,
-        });
-      }
     } else {
       ctx.fillStyle = palette.sigDown;
       ctx.globalAlpha = 0.92;
@@ -890,21 +997,17 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       ctx.lineTo(px - 3.2, py - 2.8);
       ctx.closePath();
       ctx.fill();
-      if (hitRegions.length < 4500) {
-        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
-        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
-        hitRegions.push({
-          kind: 'point',
-          x: px,
-          y: py,
-          r: 4,
-          priority: 2,
-          label: isMa
-            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · DOWN`
-            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · DOWN`,
-        });
-      }
     }
+    hitRegions.push({
+      kind: 'point',
+      x: px,
+      y: py,
+      r: pt.direction === 'ns' ? 2.5 : 3.6,
+      priority: pt.direction === 'ns' ? 0 : 2,
+      label: isMa
+        ? `${pt.gene} · ${meanLabel} ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · ${dirLabel}`
+        : `${pt.gene} · log2FC ${fcStr} · ${sigColLabel} ${pStr} · ${dirLabel}`,
+    });
   }
   ctx.globalAlpha = 1;
   setCanvasHitRegions(canvas, hitRegions, { width, height });
@@ -959,6 +1062,7 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
   const seen = new Uint8Array(binsW * binsH);
   const evenColor = palette.strandFwd;
   const oddColor = palette.sigNs;
+  const manhattanHits = [];
 
   for (let i = 0; i < gwas.validRows; i++) {
     const px = Math.min(binsW - 1, Math.max(0, Math.floor((gwas.xCoords[i] / gwas.totalSpan) * binsW)));
@@ -966,9 +1070,21 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
     const cell = py * binsW + px;
     const isHit = gwas.yCoords[i] >= gwY;
     if (seen[cell] && !isHit) continue;
+    const firstInCell = !seen[cell];
     seen[cell] = 1;
     ctx.fillStyle = isHit ? palette.sigUp : gwas.chrIndices[i] % 2 === 0 ? evenColor : oddColor;
     ctx.fillRect(pad.left + px - (isHit ? 1.5 : 1), pad.top + py - (isHit ? 1.5 : 1), isHit ? 3.5 : 2.2, isHit ? 3.5 : 2.2);
+    if (firstInCell) {
+      const chromName = gwas.chromosomes[gwas.chrIndices[i]]?.chrom ?? `chr${gwas.chrIndices[i] + 1}`;
+      manhattanHits.push({
+        kind: 'point',
+        x: pad.left + px,
+        y: pad.top + py,
+        r: isHit ? 3 : 2,
+        priority: isHit ? 1 : 0,
+        label: `${chromName} · -log10(p) ${gwas.yCoords[i].toFixed(2)}`,
+      });
+    }
   }
 
   // Significance lines
@@ -1011,9 +1127,9 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
     }
   }
 
-  const manhattanHits = [];
   for (const hit of gwas.topHits || []) {
-    const posStr = hit.bp !== undefined ? `:${Number(hit.bp).toLocaleString()}` : '';
+    const posVal = hit.pos ?? hit.bp;
+    const posStr = posVal !== undefined && posVal !== null ? `:${Number(posVal).toLocaleString()}` : '';
     manhattanHits.push({
       kind: 'point',
       x: sx(hit.x),
@@ -1021,18 +1137,6 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
       r: 4,
       priority: 2,
       label: `${hit.snp} (${hit.chrom}${posStr}) · -log10(p) ${hit.negLog10P.toFixed(2)}`,
-    });
-  }
-  const bgStride = Math.max(1, Math.ceil(gwas.validRows / 1500));
-  for (let i = 0; i < gwas.validRows; i += bgStride) {
-    const chromName = gwas.chromosomes[gwas.chrIndices[i]]?.chrom ?? `chr${gwas.chrIndices[i] + 1}`;
-    manhattanHits.push({
-      kind: 'point',
-      x: sx(gwas.xCoords[i]),
-      y: sy(gwas.yCoords[i]),
-      r: 2.5,
-      priority: 0,
-      label: `${chromName} · -log10(p) ${gwas.yCoords[i].toFixed(2)}`,
     });
   }
   setCanvasHitRegions(canvas, manhattanHits, { width, height });
@@ -1071,7 +1175,6 @@ export function drawQqPlot(canvas, gwas, { palette = readGenomicsPalette() } = {
 
   ctx.fillStyle = palette.primary;
   const qqHits = [];
-  const qqStride = Math.max(1, Math.ceil((gwas.qqPoints?.length || 1) / 2500));
   for (let i = 0; i < gwas.qqPoints.length; i++) {
     const pt = gwas.qqPoints[i];
     const px = sx(pt.expected);
@@ -1079,16 +1182,14 @@ export function drawQqPlot(canvas, gwas, { palette = readGenomicsPalette() } = {
     ctx.beginPath();
     ctx.arc(px, py, 2.4, 0, Math.PI * 2);
     ctx.fill();
-    if (i % qqStride === 0 || i >= gwas.qqPoints.length - 50) {
-      qqHits.push({
-        kind: 'point',
-        x: px,
-        y: py,
-        r: 3,
-        priority: pt.observed > pt.expected + 1 ? 1 : 0,
-        label: `Expected -log10(p) ${pt.expected.toFixed(2)} · Observed ${pt.observed.toFixed(2)}`,
-      });
-    }
+    qqHits.push({
+      kind: 'point',
+      x: px,
+      y: py,
+      r: 2.8,
+      priority: pt.observed > pt.expected + 1 ? 1 : 0,
+      label: `Expected -log10(p) ${pt.expected.toFixed(2)} · Observed ${pt.observed.toFixed(2)}`,
+    });
   }
   setCanvasHitRegions(canvas, qqHits, { width, height });
 

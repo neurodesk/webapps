@@ -102,8 +102,10 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
   const availH = Math.max(80, h - pad.top - pad.bottom);
   const perTrackH = Math.max(44, Math.floor(availH / tracks.length));
   const hitRegions = [];
+  const perTrackBudget = Math.max(400, Math.floor(4000 / Math.max(1, tracks.length)));
 
   tracks.forEach((track, idx) => {
+    let trackHitCount = 0;
     const top = pad.top + idx * perTrackH;
     const bodyH = Math.max(26, perTrackH - 8);
     ctx.fillStyle = idx % 2 === 0 ? palette.surface : palette.bg;
@@ -143,13 +145,16 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
       ctx.lineTo(pad.left + plotW, yZero);
       ctx.stroke();
 
-      for (const b of visible) {
+      const binStride = Math.max(1, Math.ceil(visible.length / perTrackBudget));
+      for (let bi = 0; bi < visible.length; bi++) {
+        const b = visible[bi];
         const x1 = xOf(Math.max(start, b.start));
         const x2 = Math.max(x1 + 1.5, xOf(Math.min(end, b.end)));
         const yv = yOf(b.value);
         ctx.fillStyle = b.value >= 0 ? palette.strandFwd : palette.sigUp;
         ctx.fillRect(x1, Math.min(yv, yZero), x2 - x1, Math.max(1.5, Math.abs(yZero - yv)));
-        if (hitRegions.length < 3000) {
+        if (bi % binStride === 0 && trackHitCount < perTrackBudget) {
+          trackHitCount += 1;
           hitRegions.push({
             kind: 'rect',
             x: x1,
@@ -212,13 +217,14 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.beginPath();
         ctx.arc(vx, top + 14, 3.5, 0, Math.PI * 2);
         ctx.fill();
-        if (hitRegions.length < 3000) {
+        if (trackHitCount < perTrackBudget) {
+          trackHitCount += 1;
           const refAlt = v.ref && v.alt ? ` ${v.ref}>${v.alt}` : '';
           hitRegions.push({
             kind: 'point',
             x: vx,
             y: top + 14,
-            r: 5,
+            r: 4,
             priority: 2,
             label: `${v.name || 'variant'}${refAlt} · ${v.chrom}:${(v.start + 1).toLocaleString()} (${v.filter || '.'})`,
           });
@@ -247,7 +253,8 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         const y = top + 4 + r.row * (rowH + 1);
         ctx.fillStyle = r.strand === '-' ? palette.strandRev : palette.strandFwd;
         ctx.fillRect(x1, y, x2 - x1, Math.max(2, rowH - 1));
-        if (hitRegions.length < 3000) {
+        if (trackHitCount < perTrackBudget) {
+          trackHitCount += 1;
           const mq = Number.isFinite(r.mapq) ? ` · MAPQ ${r.mapq}` : '';
           hitRegions.push({
             kind: 'rect',
@@ -286,7 +293,8 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         } else {
           ctx.fillRect(x1, y, x2 - x1, Math.max(4, rowH - 2));
         }
-        if (hitRegions.length < 3500) {
+        if (trackHitCount < perTrackBudget) {
+          trackHitCount += 1;
           const kindLbl = iv.type || track.format.toUpperCase();
           const strandLbl = iv.strand ? `, ${iv.strand}` : '';
           hitRegions.push({

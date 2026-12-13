@@ -184,11 +184,20 @@ const handoffActions = createHandoffActions({
   sendHandoff,
   progress,
   onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
   actions: [
     {
       target: "genome-tracks",
       targetTitle: "Genome Tracks",
-      label: "Open BAM+BAI in Genome Tracks",
+      label: () => {
+        const hasBai = currentFiles.some((f) => /\.bai$/i.test(f.name));
+        const hasBed = Boolean(currentTargetFile);
+        const parts = ["BAM"];
+        if (hasBai) parts.push("BAI");
+        if (hasBed) parts.push("BED");
+        return `Open ${parts.join("+")} in Genome Tracks`;
+      },
       getFiles: () => (currentRun ? [...new Set([...currentFiles, ...(currentTargetFile ? [currentTargetFile] : [])])].filter(Boolean) : []),
     },
   ],
@@ -242,6 +251,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFiles = [...currentFiles];
   const runTarget = currentTargetFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runFiles[0].name}…`);
 
@@ -334,6 +344,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !currentFiles.length;
     }
   }
@@ -341,6 +352,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -436,11 +448,11 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
-    handoffActions.destroy();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

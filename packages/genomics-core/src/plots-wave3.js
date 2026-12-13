@@ -323,7 +323,6 @@ export function drawSingleCellPlot(canvas, result, {
   // Draw zero-expression cells first when coloring by gene so positive cells stand out
   const ordered = colorBy === 'gene' ? [...cells].sort((a, b) => a.expr - b.expr) : cells;
   const cellHits = [];
-  const cellStride = Math.max(1, Math.ceil(ordered.length / 3500));
   for (let i = 0; i < ordered.length; i++) {
     const c = ordered[i];
     const px = xOf(c.x);
@@ -334,17 +333,15 @@ export function drawSingleCellPlot(canvas, result, {
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
-    if (i % cellStride === 0 || (colorBy === 'gene' && c.expr > 0 && cellHits.length < 4000)) {
-      const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${c.expr.toFixed(2)}` : '';
-      cellHits.push({
-        kind: 'point',
-        x: px,
-        y: py,
-        r: Math.max(3, r),
-        priority: colorBy === 'gene' && c.expr > 0 ? 1 : 0,
-        label: `${c.id || c.barcode || `Cell ${i + 1}`} · ${c.cluster}${exprPart} · (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`,
-      });
-    }
+    const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${c.expr.toFixed(2)}` : '';
+    cellHits.push({
+      kind: 'point',
+      x: px,
+      y: py,
+      r: Math.max(2.5, r),
+      priority: colorBy === 'gene' && c.expr > 0 ? 1 : 0,
+      label: `${c.id || c.barcode || `Cell ${i + 1}`} · ${c.cluster}${exprPart} · (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`,
+    });
   }
   setCanvasHitRegions(canvas, cellHits, { width: w, height: h });
 
@@ -515,15 +512,15 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
       ctx.restore();
       ctx.stroke();
 
-      const rx1 = Math.min(tx1, tx2, qx1, qx2);
-      const rx2 = Math.max(tx1, tx2, qx1, qx2);
       const idPct = Number.isFinite(b.identity) ? `${(b.identity * 100).toFixed(1)}% id` : '';
       ribbonHits.push({
-        kind: 'rect',
-        x: rx1,
-        y: yTop + barH,
-        w: Math.max(4, rx2 - rx1),
-        h: Math.max(8, yBot - (yTop + barH)),
+        kind: 'ribbon',
+        tx1,
+        tx2,
+        qx1,
+        qx2,
+        yTop: yTop + barH,
+        yBot,
         label: `${b.qName}:${(b.qStart + 1).toLocaleString()}-${b.qEnd.toLocaleString()} → ${b.tName}:${(b.tStart + 1).toLocaleString()}-${b.tEnd.toLocaleString()} (${b.strand}${idPct ? `, ${idPct}` : ''})`,
       });
     }
@@ -736,7 +733,6 @@ export function drawSpatialPlot(canvas, result, {
   const spotR = Math.max(2.2, Math.min(9, Math.sqrt((availW * availH) / (spots.length * 6))));
 
   const spotHits = [];
-  const spotStride = Math.max(1, Math.ceil(spots.length / 3500));
   for (let i = 0; i < spots.length; i++) {
     const s = spots[i];
     const cx = offX + (s.x - minX) * scale;
@@ -750,17 +746,15 @@ export function drawSpatialPlot(canvas, result, {
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 0.5;
     ctx.stroke();
-    if (i % spotStride === 0) {
-      const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${s.expr.toFixed(2)}` : '';
-      spotHits.push({
-        kind: 'point',
-        x: cx,
-        y: cy,
-        r: spotR,
-        priority: 1,
-        label: `${s.id || s.barcode || `Spot ${i + 1}`} · ${s.domain || 'Tissue'}${exprPart} · (${s.x.toFixed(1)}, ${s.y.toFixed(1)})`,
-      });
-    }
+    const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${s.expr.toFixed(2)}` : '';
+    spotHits.push({
+      kind: 'point',
+      x: cx,
+      y: cy,
+      r: spotR,
+      priority: 1,
+      label: `${s.id || s.barcode || `Spot ${i + 1}`} · ${s.domain || 'Tissue'}${exprPart} · (${s.x.toFixed(1)}, ${s.y.toFixed(1)})`,
+    });
   }
   setCanvasHitRegions(canvas, spotHits, { width: w, height: h });
 

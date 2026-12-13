@@ -149,6 +149,9 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     get activeRunId() {
       return activeRunId;
     },
+    get isRunning() {
+      return Boolean(activeAbort);
+    },
     cancelActive,
     supersedeActive,
     abortActive: supersedeActive,
@@ -162,8 +165,9 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
 /**
  * Shared cross-app handoff action controller for genomics webapps.
  * Renders secondary `.nd-btn` buttons inside `#outputSection` when outputs are ready,
- * guards against concurrent handoffs, cancels cleanly on file replacement or `pagehide`,
- * and restores cleanly if the browser returns from bfcache (`pageshow`).
+ * guards against concurrent handoffs and overlapping analysis runs, cancels cleanly on
+ * footer × / file replacement / persisted pre-commit `pagehide`, and restores cleanly
+ * if the browser returns from bfcache (`pageshow`).
  */
 export function createHandoffActions({
   container,
@@ -172,14 +176,35 @@ export function createHandoffActions({
   sendHandoff,
   progress,
   onStatus,
+  runButton,
+  isAnalysisRunning,
 } = {}) {
   let activeController = null;
+  let committed = false;
+  let resetProgressOnAbort = false;
+  let savedRunDisabled = null;
+  let externalBusy = false;
   let activePageShow = null;
 
-  function setDisabled(disabled) {
+  function isBusy() {
+    return Boolean(activeController || externalBusy || isAnalysisRunning?.());
+  }
+
+  function syncButtonStates() {
     if (!container) return;
+    const disabled = isBusy();
     for (const btn of container.querySelectorAll('button[data-handoff-target]')) {
       btn.disabled = disabled;
+    }
+  }
+
+  function restoreRunButton() {
+    if (runButton && savedRunDisabled !== null) {
+      const prev = savedRunDisabled;
+      savedRunDisabled = null;
+      if (!externalBusy && !isAnalysisRunning?.()) {
+        runButton.disabled = prev;
+      }
     }
   }
 
@@ -190,23 +215,56 @@ export function createHandoffActions({
     activePageShow = null;
   }
 
-  function cancel() {
-    clearPageShow();
-    if (activeController) {
-      const controller = activeController;
-      activeController = null;
-      controller.abort();
-      setDisabled(false);
+  function setBusy(busy) {
+    externalBusy = Boolean(busy);
+    if (externalBusy && activeController && !committed) {
+      cancel({ resetProgress: false });
     }
+    syncButtonStates();
+  }
+
+  function cancel({ resetProgress = false } = {}) {
+    if (!activeController) return false;
+    clearPageShow();
+    const controller = activeController;
+    const wasCommitted = committed;
+    activeController = null;
+    committed = false;
+    resetProgressOnAbort = Boolean(resetProgress);
+    restoreRunButton();
+    syncButtonStates();
+    if (!wasCommitted) {
+      controller.abort();
+    }
+    if (resetProgress) {
+      progress?.reset?.('Ready');
+    }
+    return true;
+  }
+
+  function onPageHide(event) {
+    if (event?.persisted) {
+      if (activeController && !committed) {
+        cancel({ resetProgress: true });
+      }
+      return;
+    }
+    cancel({ resetProgress: false });
   }
 
   async function trigger(action) {
-    if (activeController || typeof sendHandoff !== 'function') return;
+    if (isBusy() || typeof sendHandoff !== 'function') return;
     const files = (action.getFiles?.() || []).filter(Boolean);
     if (!files.length) return;
     const controller = new AbortController();
     activeController = controller;
-    setDisabled(true);
+    committed = false;
+    resetProgressOnAbort = false;
+    if (runButton) {
+      savedRunDisabled = Boolean(runButton.disabled);
+      runButton.disabled = true;
+    }
+    syncButtonStates();
     const targetTitle = action.targetTitle || action.target;
     progress?.begin?.(`Opening in ${targetTitle}…`);
     try {
@@ -216,14 +274,18 @@ export function createHandoffActions({
         files,
         signal: controller.signal,
       });
+      if (activeController !== controller || controller.signal.aborted) return;
+      committed = true;
       progress?.setCancellable?.(false);
       clearPageShow();
       if (typeof globalThis.window?.addEventListener === 'function') {
         activePageShow = (event) => {
           if (!event.persisted || activeController !== controller) return;
           activeController = null;
+          committed = false;
           clearPageShow();
-          setDisabled(false);
+          restoreRunButton();
+          syncButtonStates();
           progress?.end?.(`Sent to ${targetTitle}`);
         };
         globalThis.window.addEventListener('pageshow', activePageShow, { once: true });
@@ -232,11 +294,13 @@ export function createHandoffActions({
       const wasActive = activeController === controller;
       if (wasActive) {
         activeController = null;
+        committed = false;
         clearPageShow();
-        setDisabled(false);
+        restoreRunButton();
+        syncButtonStates();
       }
       if (error?.name === 'AbortError') {
-        if (wasActive) progress?.reset?.('Ready');
+        if (wasActive && resetProgressOnAbort) progress?.reset?.('Ready');
         return;
       }
       if (wasActive) {
@@ -259,13 +323,14 @@ export function createHandoffActions({
     label.className = 'nd-label';
     label.textContent = 'Continue in';
     container.append(label);
+    const disabled = isBusy();
     for (const action of available) {
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'nd-btn nd-btn-secondary nd-btn-sm nd-btn-block';
       btn.dataset.handoffTarget = action.target;
-      btn.textContent = action.label;
-      btn.disabled = Boolean(activeController);
+      btn.textContent = typeof action.label === 'function' ? action.label() : action.label;
+      btn.disabled = disabled;
       btn.addEventListener('click', () => {
         void trigger(action);
       });
@@ -276,8 +341,10 @@ export function createHandoffActions({
 
   return {
     render,
+    setBusy,
     cancel,
-    destroy: cancel,
+    onPageHide,
+    destroy: () => cancel({ resetProgress: false }),
     get isSending() {
       return Boolean(activeController);
     },

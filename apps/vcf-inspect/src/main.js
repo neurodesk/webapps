@@ -246,6 +246,8 @@ const handoffActions = createHandoffActions({
   sendHandoff,
   progress,
   onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
   actions: [
     {
       target: "variant-effects",
@@ -281,6 +283,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VCF file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Inspecting ${runFile.name}…`);
 
@@ -358,6 +361,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !currentFile;
     }
   }
@@ -365,6 +369,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -428,11 +433,11 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     exampleControl.destroy();
-    handoffActions.destroy();
     runner.abortActive();
     stopThemeWatch();
     resizeObserver?.disconnect();
