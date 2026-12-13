@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "table-join",
+  "title": "Table Join",
+  "description": "Join two tables by key and inspect unmatched rows.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Join tables",
+      "description": "Match exact text keys across two files in selection order. Blank keys never match. Literal keys allow matching codes such as NA. Repeated keys produce all matching pairs.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Two input tables in selection order.",
+          "minimum": 2,
+          "maximum": 2
+        }
+      },
+      "parameters": {
+        "leftKey": {
+          "type": "string",
+          "description": "First table key."
+        },
+        "rightKey": {
+          "type": "string",
+          "description": "Second table key."
+        },
+        "literalKeys": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat NA, N/A, NaN and null as literal keys."
+        },
+        "join": {
+          "type": "string",
+          "default": "Left",
+          "enum": [
+            "Left",
+            "Inner",
+            "Full"
+          ],
+          "description": "Keep rows."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

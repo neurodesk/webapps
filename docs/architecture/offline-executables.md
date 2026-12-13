@@ -30,6 +30,46 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
+| `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |
+| `anomaly-detection` | No separate command line | Anomaly Detection runs through the browser table workspace and its automation contract. |
+| `feature-selection` | No separate command line | Feature Selection runs through the browser table workspace and its automation contract. |
+| `signal-explorer` | No separate command line | Signal Explorer runs through the browser table workspace and its automation contract. |
+| `forecast-studio` | No separate command line | Forecast Studio runs through the browser table workspace and its automation contract. |
+| `time-series` | No separate command line | Time Series Explorer runs through the browser table workspace and its automation contract. |
+| `reliability-analysis` | No separate command line | Reliability Analysis runs through the browser table workspace and its automation contract. |
+| `agreement-analysis` | No separate command line | Agreement Analysis runs through the browser table workspace and its automation contract. |
+| `roc-explorer` | No separate command line | ROC Explorer runs through the browser table workspace and its automation contract. |
+| `model-benchmark` | No separate command line | Model Benchmark runs through the browser table workspace and its automation contract. |
+| `dbscan` | No separate command line | DBSCAN runs through the browser table workspace and its automation contract. |
+| `hierarchical-clustering` | No separate command line | Hierarchical Clustering runs through the browser table workspace and its automation contract. |
+| `tsne-explorer` | No separate command line | t-SNE Explorer runs through the browser table workspace and its automation contract. |
+| `umap-explorer` | No separate command line | UMAP Explorer runs through the browser table workspace and its automation contract. |
+| `nearest-neighbours` | No separate command line | K-Nearest Neighbours runs through the browser table workspace and its automation contract. |
+| `support-vector-machines` | No separate command line | Support Vector Machines runs through the browser table workspace and its automation contract. |
+| `gradient-boosting` | No separate command line | Gradient Boosting runs through the browser table workspace and its automation contract. |
+| `random-forest` | No separate command line | Random Forest runs through the browser table workspace and its automation contract. |
+| `decision-trees` | No separate command line | Decision Trees runs through the browser table workspace and its automation contract. |
+| `bootstrap-explorer` | No separate command line | Bootstrap Explorer runs through the browser table workspace and its automation contract. |
+| `meta-analysis` | No separate command line | Meta-Analysis runs through the browser table workspace and its automation contract. |
+| `power-calculator` | No separate command line | Power Calculator runs through the browser table workspace and its automation contract. |
+| `survival-analysis` | No separate command line | Survival Analysis runs through the browser table workspace and its automation contract. |
+| `mixed-effects` | No separate command line | Mixed Effects Models runs through the browser table workspace and its automation contract. |
+| `logistic-regression` | No separate command line | Logistic Regression runs through the browser table workspace and its automation contract. |
+| `multiple-regression` | No separate command line | Multiple Regression runs through the browser table workspace and its automation contract. |
+| `contingency-tables` | No separate command line | Contingency Tables runs through the browser table workspace and its automation contract. |
+| `anova` | No separate command line | ANOVA runs through the browser table workspace and its automation contract. |
+| `group-comparison` | No separate command line | Group Comparison runs through the browser table workspace and its automation contract. |
+| `chart-studio` | No separate command line | Chart Studio runs through the browser table workspace and its automation contract. |
+| `heatmap-studio` | No separate command line | Heatmap Studio runs through the browser table workspace and its automation contract. |
+| `distribution-plots` | No separate command line | Distribution Plots runs through the browser table workspace and its automation contract. |
+| `scatter-explorer` | No separate command line | Scatter Explorer runs through the browser table workspace and its automation contract. |
+| `format-converter` | No separate command line | Format Converter runs through the browser table workspace and its automation contract. |
+| `missing-data` | No separate command line | Missing Data runs through the browser table workspace and its automation contract. |
+| `pivot-tables` | No separate command line | Pivot Tables runs through the browser table workspace and its automation contract. |
+| `data-wrangler` | No separate command line | Data Wrangler runs through the browser table workspace and its automation contract. |
+| `table-stack` | No separate command line | Table Stack runs through the browser table workspace and its automation contract. |
+| `table-join` | No separate command line | Table Join runs through the browser table workspace and its automation contract. |
 | `k-means` | No separate command line | K-Means uses the interactive table workspace and runs through its browser automation contract. |
 | `pca-explorer` | No separate command line | PCA Explorer uses the interactive table workspace and runs through its browser automation contract. |
 | `linear-regression` | No separate command line | Linear Regression uses the interactive table workspace and runs through its browser automation contract. |

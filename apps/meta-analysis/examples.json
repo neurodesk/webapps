@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-studies",
+    "label": "Synthetic · Study estimates",
+    "description": "Ten independent effect estimates and standard errors. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Pool ten estimates and inspect heterogeneity.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "studies.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv",
+        "sha256": "ea1799387a11b9d88bf419e78096d7146c0e6d44002ddce736a23bf88436bb50",
+        "bytes": 216
+      }
+    ]
+  }
+]
