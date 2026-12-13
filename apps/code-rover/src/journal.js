@@ -14,6 +14,9 @@ export function journal(remember, label) {
           code: typeof saved.code === 'string' ? saved.code : undefined,
           notes: typeof saved.notes === 'string' ? saved.notes : '',
           predicted: saved.predicted === true, solved: saved.solved === true,
+          misses: Number.isSafeInteger(saved.misses) && saved.misses > 0 ? saved.misses : 0,
+          misread: saved.misread === true, guided: saved.guided === true,
+          stretched: saved.stretched === true, needsReview: saved.needsReview === true,
         };
       }
     }

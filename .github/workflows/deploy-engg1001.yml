@@ -41,6 +41,7 @@ jobs:
           path: |
             dist-sites/engg1001
             dist-sites/engg1001.wrangler.json
+            dist-sites/engg1001-live.mjs
           if-no-files-found: error
           retention-days: 2
 

@@ -11,6 +11,8 @@ import { landscape, paints } from './landscape.js';
 import { Notebook } from './kernel.js';
 import { createEditor } from './editor.js';
 import { journal } from './journal.js';
+import { classroom } from './classroom.js';
+import { tutor } from './coaching.js';
 
 const $ = id => document.getElementById(id);
 function element(tag, text, className = '') {
@@ -32,9 +34,9 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'map', 'paper', 'tutor'];
+const views = ['mission', 'live', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -54,6 +56,8 @@ let attempt;
 let hints;
 let runs = 0;
 let timer;
+const live = classroom({ view, select, current: () => current });
+const coach = tutor(player, select, () => current);
 
 const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error) => {
   if (error) progress.setError(message);
@@ -76,6 +80,7 @@ const editor = createEditor($('editor'), run, code => {
 function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
+  live.onView(id);
   if (id === 'map') drawMap();
   if (id !== 'tutor') resetTimer();
 }
@@ -94,6 +99,7 @@ function awards() {
 }
 
 function drawMap() {
+  coach.path();
   const totals = score(player.data);
   $('total').textContent = totals.solved + ' of 14 missions · ' + totals.predicted + ' predictions';
   $('badges').replaceChildren(...completion(player.data).map(([label, goal, earned]) => {
@@ -140,6 +146,11 @@ function predict(selected) {
   $('choices').replaceChildren(...options.map((value, i) => {
     const choice = button((i === selected ? (right ? '✓ ' : '↻ ') : '') + value);
     choice.onclick = () => {
+      if (current.week && i !== correct && !record.predicted) {
+        record.misread = true;
+        player.save();
+        coach.render();
+      }
       predict(i);
       $('choices').children[i].focus();
     };
@@ -164,6 +175,7 @@ function clearResult() {
   $('feedback').textContent = 'Run the cell to test your idea.';
   $('feedback').className = 'rover-meta';
   $('advance').hidden = true;
+  $('tryPractice').hidden = true;
   $('cellNumber').textContent = '[ ]';
   $('meter').textContent = '';
   checks();
@@ -204,6 +216,7 @@ function openMission(mission) {
   $('standardInput').hidden = !/\binput\s*\(/.test(editor.read());
   awards();
   predict(record.predicted ? mission.predict[2] : undefined);
+  coach.render();
   clearResult();
   $('meter').textContent = mission.week === 1 ? '0 / 12 m' : '';
   drive(mission.week || 1, 0);
@@ -283,6 +296,7 @@ async function run() {
   routes.cancel();
   view('mission');
   clearResult();
+  const ticket = live.capture();
   const job = new AbortController();
   attempt = job;
   $('runButton').disabled = $('quickRun').disabled = true;
@@ -295,6 +309,8 @@ async function run() {
     const result = await notebook.run(current, editor.read(), job.signal, () => progress.setIndeterminate('Running Python…'), $('stdin').value);
     if (job.signal.aborted) return;
     displayResult(result);
+    coach.attempted(!result.error && result.checks.every(Boolean));
+    live.report(ticket, result.checks || []);
     // Wait for the plot to take up space before scrolling to the feedback.
     if (result.image) await $('plot').decode().catch(() => {
       if (!job.signal.aborted) $('plot').alt = 'Plot unavailable. Try running the cell again.';
@@ -395,6 +411,7 @@ $('timerButton').onclick = () => {
 $('emptyState').hidden = true;
 const week = Number(new URL(location.href).searchParams.get('week'));
 openMission(missions[week - 1] || missions[0]);
+live.init();
 window.addEventListener('pagehide', () => {
   attempt?.abort();
   notebook.dispose();

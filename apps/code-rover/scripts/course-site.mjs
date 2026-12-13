@@ -1,7 +1,8 @@
-// The course runs one standalone app at /, independently of catalogue releases.
+// The course serves the app at / and the optional live rooms at /api/class.
 // Run after building Code Rover with WEBAPPS_BASE_PATH=/.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { build } from 'esbuild';
 import { findApp, loadAppsRegistry, repoRoot } from '../../../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../../../scripts/lib/app-information.mjs';
 import { hostedThemeOptions, workerConfig } from '../../../scripts/lib/catalog-sites.mjs';
@@ -40,4 +41,15 @@ await writeFile(join(root, 'index.html'), page.replace(/data-source-href="[^"]*"
 // This classroom site has no need for the catalogue's page-view tracking.
 await writeFile(join(root, 'analytics.js'), 'export function initAnalytics() { return { enabled: false }; }\n');
 await writeFile(join(root, '404.html'), '<!doctype html><html lang="en"><meta charset="utf-8"><title>ENGG1001</title><h1>Page not found</h1><a href="/">Open Code Rover</a></html>\n');
-await writeFile(join(output, site + '.wrangler.json'), JSON.stringify(workerConfig(host, site), null, 2) + '\n');
+// Keep the worker outside the public assets directory.
+const main = site + '-live.mjs';
+await build({
+  entryPoints: [join(dir, 'live/worker.js')], bundle: true, format: 'esm', target: 'es2022',
+  outfile: join(output, main),
+});
+const config = workerConfig(host, site);
+config.main = main;
+config.assets.binding = 'ASSETS';
+config.durable_objects = { bindings: [{ name: 'CLASSROOMS', class_name: 'Classroom' }] };
+config.migrations = [{ tag: 'engg1001-v1', new_sqlite_classes: ['Classroom'] }];
+await writeFile(join(output, site + '.wrangler.json'), JSON.stringify(config, null, 2) + '\n');

@@ -119,6 +119,33 @@ test('tutor can project the starter, reveal the answer and time paired work', as
   await expect(page.locator('#timer')).toBeEmpty();
 });
 
+test('guided practice, a stretch question and a saved personal recommendation', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('./');
+  await page.locator('#choices button').first().click();
+  await expect(page.locator('#coaching')).toContainText('Guided practice');
+  await page.locator('#practiceNumber').fill('5');
+  await page.locator('#coaching button').first().click();
+  await expect(page.locator('#coaching')).toContainText('Add 2 three times');
+  await page.locator('#practiceNumber').fill('6');
+  await page.locator('#coaching button').first().click();
+  await page.getByRole('button', { name: 'Return to the cell' }).click();
+  await edit(page, missions[0].solution);
+  await execute(page);
+  await page.locator('#tryPractice').click();
+  await expect(page.locator('#coaching')).toContainText('Stretch question');
+  await page.locator('#practiceNumber').fill('23');
+  await page.locator('#coaching button').first().click();
+  await page.getByRole('button', { name: 'See my next step' }).click();
+  await expect(page.locator('#pathway')).toContainText('Week 2');
+  await page.reload();
+  await page.locator('[data-view="map"]').click();
+  await expect(page.locator('#pathway')).toContainText('Week 2');
+  await page.locator('#pathway button').click();
+  await expect(page.locator('#week')).toHaveValue('week-2');
+  await expect(page.locator('#xp')).toContainText('50 XP');
+});
+
 const example = examples[0];
 test('verified public example runs and exports coordinates', async ({ page }) => {
   test.setTimeout(120000);

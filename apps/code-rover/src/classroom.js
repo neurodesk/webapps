@@ -1,0 +1,375 @@
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { missions } from './missions.js';
+import { landscape } from './landscape.js';
+import { roomClient, validCode } from './room-client.js';
+
+const $ = id => document.getElementById(id);
+const show = (id, visible) => { $(id).hidden = !visible; };
+function node(tag, text, style) {
+  const el = document.createElement(tag);
+  if (style) el.className = style;
+  el.textContent = text;
+  return el;
+}
+function table(headers, rows, name) {
+  const el = node('table', '', 'nd-data-table');
+  el.setAttribute('aria-label', name);
+  const header = el.createTHead().insertRow();
+  for (const text of headers) header.append(node('th', text));
+  const body = el.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    for (const cell of row) tr.insertCell().textContent = cell;
+  }
+  return el;
+}
+
+const columns = ['Rover', 'Online', 'Voted', 'Runs', 'Checks', 'Help', 'Rounds solved', 'Correct votes', 'Finishes', 'Points'];
+const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished'];
+const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes];
+const yes = value => value ? 'Yes' : '–';
+const rosterRow = (r, total) => [
+  r.name, yes(r.online), yes(r.voted), r.runs, r.passed ? 'Passed' : total ? r.checks + '/' + total : '–',
+  yes(r.help), r.solved, r.correct, r.finishes, r.score,
+];
+
+let page = 0;
+const pageSize = 25;
+function dashboard(s) {
+  $('deskLabel').textContent = 'Lecturer dashboard · ' + s.hands + ' asking for help';
+  if (!$('desk').open) return;
+  const checks = missions[s.week - 1]?.checks || [];
+  $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
+  const search = $('findRover').value.toLowerCase().trim();
+  const rows = s.rows.filter(r => (!$('showHelp').checked || r.help) && r.name.toLowerCase().includes(search))
+    .sort((a, b) => Number(b.help) - Number(a.help) || a.id - b.id);
+  page = Math.max(0, Math.min(page, Math.ceil(rows.length / pageSize) - 1));
+  const start = page * pageSize;
+  show('pageOptions', rows.length > pageSize);
+  $('earlierRovers').disabled = page === 0;
+  $('laterRovers').disabled = start + pageSize >= rows.length;
+  $('rosterPage').textContent = (start + 1) + '–' + Math.min(rows.length, start + pageSize) + ' of ' + rows.length;
+  const visible = rows.slice(start, start + pageSize).map(r => rosterRow(r, checks.length));
+  $('roster').replaceChildren(rows.length ? table(columns, visible, 'Student progress')
+    : node('span', search ? 'No matching rovers.' : $('showHelp').checked ? 'No open help requests.' : 'Waiting for students.'));
+  $('historyTable').replaceChildren(table(historyColumns, s.history.map(historyRow), 'Round history'));
+}
+
+function exportProgress(s) {
+  // All cells are controlled numeric values, fixed labels or server-assigned names.
+  const rows = [columns, ...s.rows.map(r => rosterRow(r, s.misses.length)), [], historyColumns, ...s.history.map(historyRow)];
+  const csv = rows.map(row => row.join(',')).join('\r\n');
+  downloadFile(new File([csv], 'engg1001-round-' + s.round + '.csv', { type: 'text/csv;charset=utf-8' }));
+}
+
+function stats(s) {
+  const numbers = [['Online', s.online + ' / ' + s.joined], ['Votes', s.voted], ['Code passed', s.solved], ['Finished', s.finishes]];
+  $('classStats').replaceChildren(...numbers.map(([label, value]) => {
+    const card = node('div', '', 'nd-stat-card');
+    card.append(node('span', label, 'nd-stat-label'), node('strong', value, 'nd-stat-value'));
+    return card;
+  }));
+  $('leaders').replaceChildren(s.leaders.length
+    ? table(['Rank', 'Rover', 'Points'], s.leaders.map(r => [r.rank, r.name, r.score]), 'Rally standings')
+    : node('span', 'Scores appear after the vote closes.', 'rover-meta'));
+  $('myRank').textContent = s.me ? s.me.name + ' · ' + s.me.score + ' pts' + (s.me.score ? ' · Rank ' + s.me.rank : '') : '';
+}
+
+function poll(s, send, changed) {
+  const voting = s.phase === 'vote';
+  $('classQuestion').textContent = s.question || (s.host ? 'Share the room code to get started.' : 'You’re in! The vote will open here.');
+  if (changed) {
+    $('voteList').replaceChildren(...(s.choices || []).map((option, i) => {
+      const row = node('div', '', 'rover-stack');
+      const label = 'ABC'[i] + ' · ' + option;
+      const choice = node('button', label, 'nd-btn nd-btn-secondary');
+      choice.onclick = () => {
+        if (send({ type: 'vote', choice: i })) {
+          for (const b of $('voteList').querySelectorAll('button')) b.disabled = true;
+        }
+      };
+      const bar = document.createElement('progress');
+      bar.setAttribute('aria-label', label);
+      const tally = node('span', '', 'rover-meta');
+      const line = node('div', '', 'rover-choices');
+      line.append(bar, tally);
+      row.append(choice, line);
+      return row;
+    }));
+  }
+  [...$('voteList').children].forEach((row, i) => {
+    const [choice, line] = row.children;
+    const [bar, tally] = line.children;
+    choice.disabled = s.host || !voting || s.me?.voted;
+    choice.setAttribute('aria-pressed', String(s.me?.choice === i));
+    if (s.answer === i) choice.textContent = '✓ ' + 'ABC'[i] + ' · ' + s.choices[i];
+    line.hidden = !s.counts;
+    if (!s.counts) return;
+    bar.max = Math.max(s.voted, 1);
+    bar.value = s.counts[i];
+    tally.textContent = s.counts[i] + (s.counts[i] === 1 ? ' vote · ' : ' votes · ') + Math.round(100 * bar.value / bar.max) + '%';
+  });
+  const message = voting && s.me?.voted ? 'Vote locked. The lecturer will reveal the answer.' : '';
+  $('classReason').textContent = s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message;
+}
+
+export function classroom({ view, select, current }) {
+  let state, room, playing, pending, offset = 0, connected = false, runNumber = 0;
+  const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
+  const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
+  const rally = landscape($('loungeArt'));
+  const drive = landscape($('classRover'));
+  $('classStats').after($('desk'));
+  rally(10, 0.18, false, false, 2);
+  $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
+  const client = roomClient({ update, status, exit });
+  const busy = on => {
+    $('createRoom').disabled = $('joinRoom').disabled = on;
+  };
+
+  function status(text, online = false) {
+    if (!online || text) runNumber = state?.me?.runs || 0;
+    connected = online;
+    show('connection', Boolean(text));
+    $('connection').textContent = text;
+    show('disconnectRoom', !online && Boolean(text));
+    $('arena').inert = !online;
+    $('finishQuestion').inert = !online;
+    $('askLive').disabled = !online;
+    if (!online && state) $('runLive').textContent = 'Offline · rerun after reconnecting';
+  }
+
+  function exit(message) {
+    room = state = playing = null;
+    runNumber = 0;
+    connected = false;
+    busy(false);
+    for (const id of ['desk', 'arena', 'endPrompt', 'liveStrip', 'finishQuestion', 'inviteText', 'disconnectRoom']) show(id, false);
+    $('desk').open = $('showHelp').checked = false;
+    $('findRover').value = '';
+    page = 0;
+    $('finishSlot').append($('finishQuestion'));
+    $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
+    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList']) $(id).replaceChildren();
+    $('classTitle').textContent = 'Rover rally';
+    $('classIdentity').textContent = 'ENGG1001 · Live classroom';
+    $('roomClock').textContent = '';
+    show('lounge', true);
+    $('connection').textContent = message;
+    show('connection', Boolean(message));
+    const url = new URL(location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url);
+  }
+
+  function send(action) {
+    if (!connected || !state) return false;
+    return client.send({ round: state.round, phase: state.phase, ...action });
+  }
+
+  function clock() {
+    if (!state || !connected) return;
+    const secs = Math.max(0, Math.ceil((state.deadline - Date.now() - offset) / 1000));
+    const when = state.deadline ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : '';
+    $('roomClock').textContent = when;
+    $('runLive').textContent = (playing === state.round ? 'Sharing check results' : 'Solo practice') + (when ? ' · ' + when : '');
+  }
+  setInterval(clock, 1000);
+
+  function missionView() {
+    const me = state?.me;
+    show('liveStrip', Boolean(me));
+    const competing = me && state.phase === 'code' && playing === state.round && current()?.week === state.week;
+    show('askLive', Boolean(competing));
+    if (!me) return;
+    if (state.phase !== 'code') playing = null;
+    $('showRoom').textContent = 'Live · ' + ({ lobby: 'Lobby', vote: 'Vote now', code: 'Rally', results: 'Results' })[state.phase];
+    const slot = competing && !$('mission').hidden ? 'finishMission' : 'finishSlot';
+    if ($('finishQuestion').parentElement.id !== slot) $(slot).append($('finishQuestion'));
+    show('finishMission', slot === 'finishMission' && !$('finishQuestion').hidden);
+    clock();
+  }
+
+  function finish(s, changed) {
+    const me = s.me;
+    show('finishQuestion', Boolean(me?.problem));
+    if (!me?.problem) return;
+    $('finishProblem').textContent = me.problem;
+    if (changed) $('finishNumber').value = '';
+    const done = me.answer !== undefined;
+    $('sendAnswer').disabled = done;
+    $('finishNumber').disabled = done;
+    $('finishResult').textContent = me.won ? 'Rally finish! +50 points · ' + me.answer
+      : done ? 'Answer · ' + me.answer : me.tries ? 'Try again · ' + (3 - me.tries) + ' attempts left' : 'Three attempts. Use the Python cell to check your reasoning.';
+  }
+
+  function update(s, id) {
+    const changed = !state || state.phase !== s.phase || state.round !== s.round;
+    const justPassed = !state?.me?.passed && s.me?.passed;
+    const votes = s.phase === 'vote';
+    const total = votes ? s.voted : s.finishes;
+    if (changed || state.joined !== s.joined || total !== (votes ? state.voted : state.finishes)) {
+      const complete = s.joined > 0 && total === s.joined;
+      drive(s.week || 1, total / Math.max(1, s.joined), complete, true, 1);
+      $('classGoal').textContent = s.round
+        ? 'Class goal · ' + total + ' of ' + s.joined + (votes ? ' voted' : ' finished') : 'Rovers ready · ' + s.joined;
+    }
+    show('codeGoal', s.phase === 'code');
+    $('codeGoal').textContent = s.phase === 'code' ? missions[s.week - 1].goal : '';
+    if (changed) {
+      playing = null;
+      runNumber = 0;
+      $('finishNumber').value = '';
+      if (s.phase === 'results') $('liveWeek').value = Math.min(missions.length, s.week + 1);
+      if (state && !s.host && (s.phase === 'vote' || s.phase === 'results') && !$('live').hidden) $('live').scrollTop = 0;
+    }
+    state = s;
+    room = id;
+    offset = s.now - Date.now();
+    runNumber = Math.max(runNumber, s.me?.runs || 0);
+    status('', true);
+    show('lounge', false);
+    show('arena', true);
+    show('desk', s.host);
+    show('hostControls', s.host);
+    show('copyInvite', s.host);
+    show('studentActions', !s.host && s.phase === 'code');
+    $('classIdentity').textContent = (s.host ? 'Lecturer' : s.me.name) + ' · ' + (s.round ? 'Round ' + s.round : 'Lobby');
+    $('classTitle').textContent = s.week ? 'Week ' + s.week + ' · ' + missions[s.week - 1].title : 'Rover rally';
+    $('classCode').textContent = 'Room ' + id;
+    $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
+    $('roundLabel').textContent = ({ lobby: 'Get ready', vote: 'Class vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
+    $('roundPoints').textContent = s.phase === 'vote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
+    $('roomExpiry').textContent = 'Room closes at ' + new Date(s.expires - offset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Practice only';
+    if (s.host) {
+      const setup = ['lobby', 'results'].includes(s.phase);
+      show('roundSetup', setup && s.round < 28);
+      $('roundControl').disabled = setup && s.round >= 28;
+      $('roundControl').textContent = setup && s.round === 28 ? 'Rally complete' : ({
+        lobby: 'Open class vote', vote: 'Reveal answer and start coding', code: 'Finish round', results: 'Open next vote',
+      })[s.phase];
+      dashboard(s);
+    } else {
+      for (const id of ['askLive', 'raiseHand']) {
+        $(id).textContent = s.me.help ? 'Hand raised · Lower' : 'Ask for help';
+        $(id).setAttribute('aria-pressed', String(s.me.help));
+      }
+    }
+    poll(s, send, changed);
+    stats(s);
+    finish(s, changed);
+    missionView();
+    if (justPassed && !$('finishMission').hidden) $('finishQuestion').scrollIntoView({ block: 'nearest' });
+  }
+
+  $('joinClass').onsubmit = e => {
+    e.preventDefault();
+    const code = $('roomCode').value.toUpperCase().replace(/[\s-]/g, '');
+    if (!validCode(code)) {
+      $('connection').textContent = 'Check the eight characters on the projector.';
+      show('connection', true);
+      return;
+    }
+    busy(true);
+    client.join(code);
+  };
+
+  $('createRoom').onclick = async () => {
+    busy(true);
+    status('Opening a room…');
+    pending = new AbortController();
+    const signal = pending.signal;
+    try {
+      const response = await fetch('/api/class', {
+        method: 'POST', headers: { 'X-Code-Rover': 'create' }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      });
+      if (!response.ok) throw new Error(response.status === 429 ? 'Too many new rooms. Wait one minute.' : '');
+      const { code, key } = await response.json();
+      if (!signal.aborted) client.join(code, key);
+    } catch (error) {
+      if (!signal.aborted) exit(error.message.includes('Too many') ? error.message : 'Could not open the room. Check your connection and retry.');
+    } finally {
+      if (pending?.signal === signal) pending = null;
+    }
+  };
+  $('disconnectRoom').onclick = () => {
+    pending?.abort();
+    client.leave('Disconnected. You can continue in solo mode.');
+  };
+  $('copyInvite').onclick = async () => {
+    const url = new URL(location.pathname, location.origin);
+    url.searchParams.set('room', room);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      $('copyInvite').textContent = 'Join link copied';
+      setTimeout(() => { $('copyInvite').textContent = 'Copy join link'; }, 2200);
+    } catch {
+      $('inviteText').value = url.href;
+      show('inviteText', true);
+      $('inviteText').select();
+    }
+  };
+  $('leaveRoom').onclick = () => {
+    if (state.host) show('endPrompt', true);
+    else client.leave('You left the class. This round’s scores remain until the room closes.');
+  };
+  $('endClass').onclick = () => send({ type: 'end' });
+  $('keepClass').onclick = () => show('endPrompt', false);
+  $('roundControl').onclick = () => {
+    const type = ({ lobby: 'start', results: 'start', vote: 'reveal', code: 'finish' })[state.phase];
+    if (send({ type, week: Number($('liveWeek').value), minutes: Number($('liveMinutes').value) })) {
+      $('roundControl').disabled = true;
+    }
+  };
+  $('finishQuestion').onsubmit = e => {
+    e.preventDefault();
+    if (send({ type: 'answer', answer: $('finishNumber').valueAsNumber, attempt: state.me.tries + 1 })) {
+      $('sendAnswer').disabled = true;
+    }
+  };
+  function refreshDesk(nextPage) {
+    if (!state?.host) return;
+    page = nextPage;
+    dashboard(state);
+  }
+  $('desk').ontoggle = $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);
+  $('earlierRovers').onclick = () => refreshDesk(page - 1);
+  $('laterRovers').onclick = () => refreshDesk(page + 1);
+  $('saveClass').onclick = () => { if (state?.host) exportProgress(state); };
+  $('playRound').onclick = () => {
+    playing = state.round;
+    if (current()?.week === state.week) view('mission');
+    else select(missions[state.week - 1]);
+    $('mission').scrollTop = 0;
+    missionView();
+    if (matchMedia('(max-width: 780px)').matches) $('viewer').scrollIntoView({ block: 'start' });
+  };
+  $('askLive').onclick = $('raiseHand').onclick = () => send({ type: 'help', value: !state.me.help });
+  $('goLive').onclick = $('showRoom').onclick = () => view('live');
+
+  return {
+    init() {
+      show('classForms', hosted);
+      show('externalLive', !hosted);
+      const resume = hosted && client.resume(invite);
+      if (resume) busy(true);
+      if (invite) $('roomCode').value = invite;
+      if (resume || invite || new URL(location.href).searchParams.has('live')) view('live');
+    },
+    onView(id) {
+      if (current()?.week !== state?.week) playing = null;
+      if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
+      missionView();
+    },
+    capture() {
+      return connected && playing && state?.phase === 'code' && current().week === state.week
+        ? { room, round: state.round, week: state.week } : null;
+    },
+    report(ticket, checks) {
+      if (!ticket || !connected || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
+      const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
+      if (send({ type: 'run', week: ticket.week, mask, attempt: runNumber + 1 })) runNumber++;
+    },
+
+  };
+}

@@ -1,8 +1,24 @@
 # Code Rover
 
-An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. The app has no class roster, marks, leaderboard or live vote collection.
+An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
-## Try it with a class
+## Run a live rally
+
+1. Open [Live](https://engg1001.sciget.org/?live=1) and choose **Create lecturer room**. Keep this tab open. Project the eight-character code or use **Copy join link**. Students choose **Join rally** to get a rover name.
+2. Choose a week and coding time. **Open class vote** starts a new question. Each connected student can vote once. The lecturer sees the tally as votes arrive. To avoid influencing votes, keep the projector off the results until the class has voted.
+3. Choose **Reveal answer and start coding**. This awards 10 points per correct prediction. Students choose **Open coding mission** to work in their notebook. They can use hints, retry, and ask for help. A passing run unlocks a numerical finish problem with a value that varies by seat. Students have three attempts to earn 50 points. Finishing early has no bonus. The rover on the leaderboard shows the class moving towards a shared goal.
+4. Open **Lecturer dashboard** on a private screen. You can see who has voted, how many runs and checks each rover has completed, and who has raised a hand. Look for common missed checks before explaining the next step. The history shows aggregate results by round. **Download progress CSV** saves a snapshot locally.
+5. **Finish round** freezes points. Timed rounds also finish automatically. Choose a new week and open the next vote to keep the leaderboard going. Students with the same score share a rank. **End class** and **End and erase** close the room for everyone and discard its data.
+
+Any visitor may host a separate practice room. Only the creating tab has control of its room. The join link contains just the room code. The room service stores a random seat key, assigned alias, votes, check results, help flags and finish outcomes for up to three hours. It receives the numerical finish answers for checking. The class sees the top ten aliases and scores, its own results and aggregate counts. It never receives another student's code or personal practice history. A lecturer's downloaded copy is independent of the room lifetime.
+
+Each tab keeps its seat key in session storage to resume after a reload or connection loss. Closing the tab can lose the seat. Only runs made after opening the active coding mission are shared. If disconnected, rerun when connected. Points are formative. The server controls timing, vote locks, answer validation and scores, but a student browser reports its own check results. Students can join under more than one alias. Use university assessment systems for marks.
+
+## Personal practice
+
+The **Map** suggests a next step using this browser's record. A missed prediction or two failed runs offer a guided question. After three unsuccessful runs the map can suggest an earlier prerequisite. Successful students get a harder transfer question and can choose a smaller step if they need it. All 14 weeks stay open. The 28 new questions do not change a student's XP or classroom score. Disable saving or clear solo work to remove the local history.
+
+## Project a pair exercise without a live connection
 
 1. Open the week and select **Tutor** on the projector. This view always shows the starter, even if you solved the mission earlier. Ask for a show of hands for A, B or C.
 2. Reveal the prediction and ask a pair to explain the result. On a hosted site, **Copy class link** shares the week without any code or scores. A localhost link works only on that computer.
@@ -44,7 +60,7 @@ The optional microscope exercise reuses synthetic tissue spot coordinates to pra
 
 Share [Code Rover](https://engg1001.sciget.org/) or a week link such as [week 9](https://engg1001.sciget.org/?week=9). Only the week travels with the link. Python, the notebook editor and lesson checks run in the browser. Page analytics are disabled for this classroom deployment.
 
-The deploy/engg1001 branch publishes only this app. A push to that branch triggers the Deploy ENGG1001 workflow. It builds with WEBAPPS_BASE_PATH=/, stages the site with apps/code-rover/scripts/course-site.mjs and deploys the static files to Cloudflare. The deployment checks the course page and compares the served Python WebAssembly binary with the build. The regular catalogue build keeps its /code-rover/ path.
+The deploy/engg1001 branch publishes only this app. A push to that branch triggers the Deploy ENGG1001 workflow. It builds with WEBAPPS_BASE_PATH=/, stages the site with apps/code-rover/scripts/course-site.mjs and deploys the course assets and WebSocket service to Cloudflare. A SQLite-backed Durable Object coordinates each room. The deployment checks the course page and compares the served Python WebAssembly binary with the build. The regular catalogue build keeps its /code-rover/ path.
 
 ## Running locally
 
@@ -79,3 +95,14 @@ pnpm --filter code-rover test:e2e
 ```
 
 The browser suite uses Playwright Chromium and includes a network check for the pinned example.
+
+For local multiplayer testing, set `WEBAPPS_BASE_PATH=/` for the build only. From the repository root run the following commands. The last command runs in another terminal once the Worker is listening.
+
+```sh
+WEBAPPS_BASE_PATH=/ pnpm --filter code-rover build
+node apps/code-rover/scripts/course-site.mjs
+npx --yes wrangler@3.114.17 dev --local --ip 127.0.0.1 --port 49771 --config dist-sites/engg1001.wrangler.json
+node apps/code-rover/test/live.mjs
+```
+
+The test creates a room, connects independent browsers, runs Python and erases the room. The ordinary catalogue and offline builds link to the online classroom. Solo practice stays local.

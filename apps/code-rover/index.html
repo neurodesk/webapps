@@ -58,7 +58,7 @@
           <label class="nd-check"><input id="remember" type="checkbox" /> Remember drafts and awards</label>
           <button id="forget" class="nd-btn nd-btn-secondary" type="button">Clear my work</button>
           <div class="nd-row" id="confirm" hidden>
-            <button id="erase" class="nd-btn nd-btn-danger" type="button">Clear all weeks</button>
+            <button id="erase" class="nd-btn nd-btn-danger" type="button">Clear solo work</button>
             <button id="keep" class="nd-btn nd-btn-secondary" type="button">Keep work</button>
           </div>
         </div>
@@ -77,6 +77,11 @@
                 <strong class="rover-title" id="title" role="heading" aria-level="1"></strong>
               </div>
               <span class="rover-reward" id="reward"></span>
+            </div>
+            <div class="rover-choices" id="liveStrip" hidden>
+              <button id="showRoom" class="nd-btn nd-btn-secondary">Back to rally</button>
+              <strong class="rover-reward" id="runLive"></strong>
+              <button id="askLive" class="nd-btn nd-btn-secondary">Ask for help</button>
             </div>
             <canvas id="landscape" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover and beacon on Mars"></canvas>
             <div class="rover-header">
@@ -103,6 +108,8 @@
                   <pre id="output" class="rover-code"></pre>
                   <img id="plot" class="rover-plot" alt="Matplotlib output from your Python cell" hidden />
                   <div class="rover-meta" id="feedback"></div>
+                  <div id="finishMission" hidden></div>
+                  <button id="tryPractice" class="nd-btn nd-btn-secondary" hidden></button>
                   <button class="nd-btn nd-btn-secondary" id="advance" type="button" hidden>Next mission →</button>
                 </div>
               </section>
@@ -120,6 +127,7 @@
                   <div id="checks" class="rover-block"></div>
                 </section>
                 <div class="rover-block" id="concept"></div>
+                <div class="rover-cell rover-block nd-report-form" id="coaching" hidden></div>
               </div>
             </div>
           </div>
@@ -127,10 +135,134 @@
         <section id="map" class="nd-viewer-report nd-report-flow" aria-label="Mission map" hidden>
           <div class="rover-lab">
             <div class="rover-header"><strong class="rover-title">Mission map</strong><span id="total"></span></div>
+            <div id="pathway" class="rover-cell rover-block nd-report-form"></div>
             <div id="badges" class="rover-choices"></div>
             <strong>Rover paint shop</strong>
             <div id="paint" class="rover-choices" role="group" aria-label="Choose rover colours"></div>
             <div id="routes" class="rover-routes"></div>
+          </div>
+        </section>
+        <section id="live" class="nd-viewer-report nd-report-flow" aria-label="Live classroom" hidden>
+          <div class="rover-lab" id="liveLab">
+            <div class="rover-header">
+              <div>
+                <div class="rover-meta" id="classIdentity">ENGG1001 · Live classroom</div>
+                <strong class="rover-title" id="classTitle">Rover rally</strong>
+              </div>
+              <strong class="rover-reward" id="roomClock"></strong>
+            </div>
+            <div id="connection" role="status" class="rover-meta" hidden></div>
+            <button class="nd-btn nd-btn-secondary" id="disconnectRoom" hidden>Disconnect and return to solo practice</button>
+            <div class="rover-stack" id="lounge">
+              <canvas id="loungeArt" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover at the rally start"></canvas>
+              <div class="rover-routes nd-report-form" id="classForms">
+                <form class="rover-cell rover-block" id="joinClass">
+                  <strong class="rover-goal">Join your class</strong>
+                  <div class="nd-field">
+                    <label for="roomCode">Room code from your lecturer</label>
+                    <input id="roomCode" type="text" required maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="8 characters" />
+                  </div>
+                  <button class="nd-btn nd-btn-secondary" id="joinRoom">Join rally</button>
+                </form>
+                <section class="rover-cell rover-block">
+                  <strong class="rover-goal">Host a rally</strong>
+                  <span>Choose a week, run a class vote and launch a coding challenge.</span>
+                  <button type="button" id="createRoom" class="nd-btn nd-btn-secondary">Create lecturer room</button>
+                </section>
+              </div>
+              <a id="externalLive" href="https://engg1001.sciget.org/?live=1" hidden>Open the online classroom at engg1001.sciget.org</a>
+              <p>Earn 10 points for a correct vote and 50 for passing the code checks and solving your own finish question. No speed bonus.</p>
+              <div class="rover-meta">Joining shares a rover name, vote, check results, finish answers and help requests with this room service. Your lecturer sees progress by rover. The class sees totals and leading scores. Code stays on your device. Rooms expire in three hours.</div>
+            </div>
+            <div id="arena" class="rover-stack" hidden>
+              <div class="rover-header">
+                <div class="rover-choices">
+                  <strong class="rover-title" id="classCode"></strong>
+                  <button id="copyInvite" class="nd-btn nd-btn-secondary">Copy join link</button>
+                </div>
+                <button id="leaveRoom" class="nd-btn nd-btn-secondary">Leave rally</button>
+              </div>
+              <input id="inviteText" readonly aria-label="Join link" hidden />
+              <div class="rover-choices" id="endPrompt" hidden>
+                <span>Close the room and erase its results for everyone?</span>
+                <button id="endClass" class="nd-btn nd-btn-danger">End and erase</button>
+                <button id="keepClass" class="nd-btn nd-btn-secondary">Keep open</button>
+              </div>
+              <div class="nd-stat-grid" id="classStats"></div>
+              <div class="rover-grid">
+                <div class="rover-stack">
+                  <section class="rover-cell" id="roundPanel">
+                    <div class="rover-bar">
+                      <strong id="roundLabel">Waiting for the lecturer</strong>
+                      <span class="rover-reward" id="roundPoints"></span>
+                    </div>
+                    <div class="rover-block">
+                      <strong id="classQuestion" class="rover-goal"></strong>
+                      <div class="rover-stack" id="voteList"></div>
+                      <div id="classReason" role="status"></div>
+                      <strong id="codeGoal" hidden></strong>
+                      <div class="rover-choices" id="studentActions" hidden>
+                        <button class="nd-btn nd-btn-secondary" id="playRound">Open coding mission</button>
+                        <button class="nd-btn nd-btn-secondary" id="raiseHand">Ask for help</button>
+                      </div>
+                      <div id="finishSlot"></div>
+                      <div id="hostControls" class="rover-stack nd-report-form" hidden>
+                        <div id="roundSetup" class="rover-routes">
+                          <div class="nd-field"><label for="liveWeek">Round mission</label><select id="liveWeek"></select></div>
+                          <div class="nd-field"><label for="liveMinutes">Coding time</label><select id="liveMinutes">
+                            <option value="0">Lecturer ends round</option><option value="2">2 minutes</option>
+                            <option selected value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option>
+                          </select></div>
+                        </div>
+                        <button id="roundControl" class="nd-btn nd-btn-secondary">Open class vote</button>
+                      </div>
+                    </div>
+                  </section>
+                  <form id="finishQuestion" class="rover-cell rover-block nd-report-form" hidden>
+                    <strong class="rover-success">Code passed · Finish for 50 points</strong>
+                    <div class="nd-field">
+                      <label for="finishNumber" id="finishProblem">Your number</label>
+                      <input id="finishNumber" type="number" inputmode="numeric" required min="0" max="9999" step="1" />
+                    </div>
+                    <button class="nd-btn nd-btn-secondary" id="sendAnswer">Check answer</button>
+                    <div role="status" id="finishResult"></div>
+                  </form>
+                </div>
+                <section class="rover-cell">
+                  <div class="rover-bar"><strong>Live leaderboard</strong><span>Top 10</span></div>
+                  <canvas id="classRover" class="nd-plot-canvas rover-panorama" role="img" aria-label="Class progress towards the flag"></canvas>
+                  <div id="classGoal" class="rover-bar"></div>
+                  <div id="myRank" class="rover-block rover-reward"></div>
+                  <div id="leaders" class="rover-block"></div>
+                </section>
+              </div>
+              <details class="nd-sidebar-section" id="desk" hidden>
+                <summary class="nd-section-title" id="deskLabel">Lecturer dashboard</summary>
+                <div class="rover-stack nd-report-form">
+                  <div class="rover-header">
+                    <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
+                    <button id="saveClass" class="nd-btn nd-btn-secondary">Download progress CSV</button>
+                  </div>
+                  <div id="misses" class="rover-stack"></div>
+                  <div class="rover-header">
+                    <div class="nd-field">
+                      <label for="findRover">Find a rover</label>
+                      <input type="search" id="findRover" placeholder="Name or number" maxlength="24" autocomplete="off" />
+                    </div>
+                    <div class="rover-choices" id="pageOptions">
+                      <button class="nd-btn nd-btn-secondary" id="earlierRovers">Previous</button>
+                      <span class="rover-meta" id="rosterPage"></span>
+                      <button class="nd-btn nd-btn-secondary" id="laterRovers">Next</button>
+                    </div>
+                  </div>
+                  <div class="nd-table-scroll" id="roster"></div>
+                  <strong>Round history</strong>
+                  <div class="nd-table-scroll" id="historyTable"></div>
+                  <div class="rover-meta">Check results come from student browsers. Use for practice only. Close this panel before projecting.</div>
+                </div>
+              </details>
+              <div class="rover-meta" id="roomExpiry"></div>
+            </div>
           </div>
         </section>
         <section id="paper" class="nd-viewer-report nd-report-flow" aria-label="Paper practice" hidden>
@@ -152,7 +284,9 @@
         </section>
         <section id="tutor" class="nd-viewer-report nd-report-flow" aria-label="Tutor view" hidden>
           <div class="rover-lab">
-            <div class="rover-meta" id="tutorWeek"></div>
+            <div class="rover-header"><div class="rover-meta" id="tutorWeek"></div>
+              <button class="nd-btn nd-btn-secondary" id="goLive">Open live classroom</button>
+            </div>
             <strong class="rover-title" id="tutorTitle"></strong>
             <div class="rover-goal" id="tutorGoal"></div>
             <pre class="rover-code rover-block" id="project"></pre>
@@ -185,10 +319,11 @@
     </footer>
     <template id="aboutContent">
       <p>Code Rover is an ENGG1001 practice lab. Predict, change one thing, run the Python cell and explain the result. Every week is open. Earn 10 XP per prediction and 50 per mission. Retry as often as you like. The bonus route is unscored.</p>
-      <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks.</p>
+      <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks. Use Live for a class rally. On the Map, personalised practice adapts to your predictions and coding attempts.</p>
     </template>
     <template id="privacyContent">
-      <p>Code Rover runs Python in this browser. It does not submit your answers, files or score. Weekly code, notes and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
+      <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
+      <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see vote totals and leading scores. Rooms close after three hours or when the host ends them. No Python code, drafts or personal files are sent to the room. The tab keeps a room key for reconnection.</p>
       <p>The optional example downloads a synthetic table. Imported coordinates stay in memory and are included in a bonus notebook if you download one. Only run code you trust. Avoid personal data.</p>
     </template>
     <script type="module" src="/src/main.js"></script>
