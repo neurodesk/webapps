@@ -94,13 +94,12 @@ export class Flight {
       // Open space alone favours the wider, wrong branch at a fork. Blend
       // in the visible course only while facing forward. A U-turn, braking,
       // reversing and steering away all retain their normal authority.
-      if (routeAim && !braking && !reversing && direction.dot(routeAim) > 0.15) {
+      // Restore the original wall-only steering at racing speeds and in boost.
+      const guide = 1 - THREE.MathUtils.smoothstep(cruise, 2, 2.5);
+      if (guide > 0 && routeAim && !braking && !reversing && direction.dot(routeAim) > 0.15) {
         const right = direction.clone().cross(swimUp);
-        // At racing speed the pilot has to anticipate forks. Slowing to
-        // 2× or below restores the full guide without changing the controls.
-        const strength = 1.8 / Math.max(1, cruise / 2);
-        assist.yaw = assist.yaw * 0.75 + routeAim.dot(right) * strength;
-        assist.pitch = assist.pitch * 0.75 + routeAim.dot(swimUp) * strength;
+        assist.yaw = assist.yaw * (1 - 0.25 * guide) + routeAim.dot(right) * 1.8 * guide;
+        assist.pitch = assist.pitch * (1 - 0.25 * guide) + routeAim.dot(swimUp) * 1.8 * guide;
       }
       const demand = pinned
         ? combineDemand(playerDemand, assist, 1, 0.25)

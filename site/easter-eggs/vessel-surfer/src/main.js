@@ -7,6 +7,7 @@ import { Flight } from "./flight.js";
 import { Course, MAX_SPEED, GOALS, recordFinish, trackRecord } from "./course.js";
 import { Trail, submarine, tunnelMaterial, setPalette } from "./scenery.js";
 import { soundEffects } from "./sound.js";
+import { bindSheets } from "./sheets.js";
 import { Race, BUMP_PENALTY, TRACKS, bumpPenalty, speedScore } from "./race.js";
 import { OverviewMap, humanChallenge } from "./navigation-map.js";
 import { HeldInputs } from "./held-inputs.js";
@@ -36,6 +37,7 @@ const leaderboard = createLeaderboard({ url: LEADERBOARD_URL, storage });
 const SPEED_MIN = 0.25;
 const SPEED_STEP = 0.25;
 const playSound = soundEffects($("audio"), storage);
+const sheets = bindSheets();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let renderer;
@@ -57,6 +59,9 @@ if (renderer) boot();
 
 function boot() {
   const fullResolution = Math.min(devicePixelRatio, 1.5);
+  let frameCount = 0;
+  let frameSeconds = 0;
+  let fastFrames = 0;
   renderer.setPixelRatio(fullResolution);
   renderer.setClearColor(0x130b27);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -66,6 +71,7 @@ function boot() {
   // Keep a useful horizontal field of view on a portrait phone.
   const raceFov = () => THREE.MathUtils.clamp(116 - 38 * camera.aspect, 78, 102);
   const orbit = new OrbitControls(camera, $("ocean"));
+  let slowMapFrames = 0;
   // Once the player chooses a view, let it stay still for inspection.
   orbit.addEventListener("start", () => {
     orbit.autoRotate = false;
@@ -149,11 +155,11 @@ function boot() {
   let coachUntil = 0;
   let vesselBounds = new THREE.Sphere(new THREE.Vector3(), 60);
   const ocean = $("ocean");
+  const raceLabel = ocean.getAttribute("aria-label");
   const running = () => state === "running";
 
   function showMenu(next) {
-    for (const popover of document.querySelectorAll(":popover-open"))
-      popover.hidePopover();
+    sheets.close();
     state = next;
     document.body.dataset.state = next;
     const menu = $("menu");
@@ -187,6 +193,9 @@ function boot() {
     if (next === "complete") $("results-board").append($("board"));
     if (next === "ready") $("leaderboard").append($("board"));
     ocean.tabIndex = running() || next === "map" ? 0 : -1;
+    ocean.setAttribute("aria-label", next === "map"
+      ? `${track.name} brain map. Use arrow keys to rotate and plus or minus to zoom.`
+      : raceLabel);
     orbit.enabled = next === "map";
     // The score, timer and canvas state change together, even if the next
     // frame is delayed or the browser stops drawing a background tab.
@@ -255,8 +264,10 @@ function boot() {
       svg.append(use);
       star.append(svg);
       if (labels) {
-        star.append(GOALS[i]);
-        star.setAttribute("aria-label", GOALS[i] + (earned ? " achieved" : " pending"));
+        const status = document.createElement("span");
+        status.className = "sr-only";
+        status.textContent = earned ? " achieved" : " pending";
+        star.append(GOALS[i], status);
       }
       container.append(star);
     });
@@ -392,6 +403,7 @@ function boot() {
   function explore() {
     showMenu("map");
     showSurface(true);
+    slowMapFrames = 0;
     orbit.autoRotate = !reducedMotion.matches;
     scene.fog.density = 0;
     renderer.setClearColor(OCEAN);
@@ -411,6 +423,21 @@ function boot() {
     frameOverview();
     $("exit-map").focus({ preventScroll: true });
   }
+  function navigateMap(key) {
+    const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+    const step = Math.PI / 18;
+    if (key === "arrowleft") offset.theta += step;
+    else if (key === "arrowright") offset.theta -= step;
+    else if (key === "arrowup") offset.phi -= step;
+    else if (key === "arrowdown") offset.phi += step;
+    else if (key === "+" || key === "=") offset.radius /= 1.15;
+    else if (key === "-" || key === "_") offset.radius *= 1.15;
+    else return false;
+    orbit.autoRotate = false;
+    camera.position.setFromSpherical(offset.makeSafe()).add(orbit.target);
+    orbit.update();
+    return true;
+  }
   $("explore").onclick = explore;
   $("exit-map").onclick = () => {
     showMenu("ready");
@@ -424,6 +451,9 @@ function boot() {
   }
   function reset() {
     const volume = volumeOf();
+    // The still map should always open at native quality after a slow race.
+    if (renderer.getPixelRatio() !== fullResolution) renderer.setPixelRatio(fullResolution);
+    frameCount = frameSeconds = fastFrames = 0;
     race = new Race(Math.min(...volume.scale) * 0.4, track.challenge);
     lastResult = null;
     travel = 0;
@@ -761,7 +791,11 @@ function boot() {
     if (e.target.closest("button") && (e.key === " " || e.key === "Enter"))
       return;
     const k = e.key.toLowerCase();
-    if (document.querySelector(":popover-open")) return;
+    if (sheets.current()) return;
+    if (state === "map" && !e.ctrlKey && !e.metaKey && !e.altKey && navigateMap(k)) {
+      e.preventDefault();
+      return;
+    }
     if (k === "escape" && !e.repeat) {
       if (state === "map") $("exit-map").click();
       if (running()) pause();
@@ -912,7 +946,7 @@ function boot() {
     setText($("percent"), `${Math.floor(100 * course.progress)}%`);
     setText($("target-distance"), `${((1 - course.progress) * routeLength).toFixed(1)} mm away`);
     $("boost").style.setProperty("--charge", `${course.fuel * 100}%`);
-    setText($("boost").querySelector("span"), cruise() === MAX_SPEED
+    setText($("boost-state"), cruise() === MAX_SPEED
       ? "Max speed" : course.fuel > 0 ? "Boost" : "Empty");
     $("boost").setAttribute("aria-pressed", String(boosting));
     if (performance.now() >= feedbackUntil && $("feedback").textContent)
@@ -921,9 +955,6 @@ function boot() {
 
   // GPU stalls can alternate with quick catch-up frames. Average short
   // windows, capping outliers so a single shader compile won't blur a race.
-  let frameCount = 0;
-  let frameSeconds = 0;
-  let fastFrames = 0;
   function adaptResolution(seconds) {
     frameSeconds += Math.min(seconds, 0.12);
     frameCount++;
@@ -1005,15 +1036,17 @@ function boot() {
       setText($("hint"), hint);
       dirty = true;
     } else if (state === "map" && orbit.autoRotate) {
-      // Stop the decorative spin if the full scan is expensive to draw.
-      if (dt > 0.1 || reducedMotion.matches) orbit.autoRotate = false;
-      else orbit.update(dt);
+      // Ignore the initial upload and shader compilation hitches.
+      slowMapFrames = dt > 0.1 ? slowMapFrames + 1 : 0;
+      if (slowMapFrames >= 4 || reducedMotion.matches) orbit.autoRotate = false;
+      else orbit.update(Math.min(dt, 0.1));
     }
     if (running()) {
       updateHud();
       syncTelemetry();
     }
     if (dirty && state === "map") {
+      ocean.dataset.cameraPosition = JSON.stringify(camera.position.toArray());
       renderer.render(scene, camera);
       overviewMap.explore(camera);
     } else if (dirty && (running() || state === "paused" || state === "complete")) {

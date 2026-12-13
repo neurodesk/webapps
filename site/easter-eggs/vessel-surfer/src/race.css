@@ -18,6 +18,7 @@
 }
 .sheet {
   position: fixed;
+  z-index: 5;
   margin: 0;
   inset: calc(var(--top) + max(72px, 10vh)) calc(var(--right) + 3vw) auto auto;
   max-height: calc(100dvh - var(--top) - var(--bottom) - max(98px, 13vh));
@@ -97,6 +98,10 @@ input {
 #menu[data-state="complete"] .primary {
   width: 100%;
   font-size: clamp(23px, 7.5vw, 32px);
+}
+#menu[data-state="complete"] .launch {
+  max-height: 100%;
+  overflow: auto;
 }
 #track-name,
 #record {
@@ -598,12 +603,12 @@ body:not(.is-touch) #touch,
     font-size: 12px;
   }
   #feedback {
-    top: 23%;
+    top: calc(120px + var(--top));
   }
   #hint:not(:empty) {
-    max-width: 48%;
+    max-width: min(48%, calc(100% - var(--left) - var(--right) - 340px));
     bottom: auto;
-    top: calc(56px + var(--top));
+    top: calc(66px + var(--top));
     font-size: 11px;
   }
 }

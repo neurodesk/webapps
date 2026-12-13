@@ -96,7 +96,7 @@
     <section id="map-info" class="glass" hidden>
       <h2 id="map-title"></h2>
       <p id="map-caption"></p>
-      <p>Drag to rotate · Scroll or pinch to zoom</p>
+      <p>Drag or use arrows to rotate · Scroll, pinch or use + / − to zoom</p>
       <p class="muted">
         Human pial arteries · 7T TOF at 140 µm · Bollmann et al. 2022
         · <a href="https://doi.org/10.7554/eLife.71186" target="_blank" rel="noopener">Paper</a>
@@ -112,7 +112,7 @@
       <p>Follow gold arrows to the finish. Aim the centre dot through blue rings to refill boost.</p>
       <label for="speed">Cruising speed <output id="speed-value">1×</output></label>
       <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1" />
-      <p>Slow to 2× or below for more help steering through forks.</p>
+      <p>Route assistance fades above 2×. From 2.5× you choose each fork yourself.</p>
       <dl id="keys">
         <dt>Steer</dt><dd>WASD, arrow keys or drag</dd>
         <dt>Boost</dt><dd>Hold E</dd>
@@ -124,6 +124,11 @@
       <p id="phone-help">Tilt to steer and tap to recentre. Without motion sensors, drag to steer.</p>
       <p>Earn a star for finishing, one for a clean run and one for collecting every ring.</p>
       <p class="muted" id="scoring"></p>
+      <p class="muted">
+        Human pial arteries · Bollmann et al. 2022
+        · <a href="https://doi.org/10.7554/eLife.71186" target="_blank" rel="noopener">Paper</a>
+        · <a href="data/ATTRIBUTION.md" target="_blank" rel="noopener">Data</a>
+      </p>
     </section>
     <section id="leaderboard" class="sheet" popover aria-labelledby="board-title">
       <button class="close icon" popovertarget="leaderboard" popovertargetaction="hide" aria-label="Close leaderboard">
@@ -152,8 +157,8 @@
         <label for="speed-hud">Speed <output id="speed-hud-value">1×</output></label>
         <input id="speed-hud" type="range" min="0.25" max="3" step="0.25" value="1" aria-label="Cruising speed" />
       </div>
-      <button id="boost" class="glass" aria-label="Hold to boost">
-        <svg aria-hidden="true"><use href="icons.svg#bolt"/></svg><span>Boost</span><kbd>E</kbd>
+      <button id="boost" class="glass" aria-label="Hold to boost" aria-describedby="boost-state">
+        <svg aria-hidden="true"><use href="icons.svg#bolt"/></svg><span id="boost-state">Boost</span><kbd>E</kbd>
       </button>
       <div id="touch" aria-label="Touch controls" hidden>
         <button id="turn" aria-label="Turn around">Turn</button>

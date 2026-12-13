@@ -185,6 +185,10 @@ export class Trail {
   }
 
   configure(course, directions) {
+    const { volume, path } = course;
+    if (path.length > this.arrows.instanceMatrix.count ||
+        Math.ceil(path.length / 2) > this.cells.instanceMatrix.count)
+      throw new RangeError("Course exceeds the trail's arrow or blood cell capacity.");
     this.gates.clear();
     this.rings = course.rings.map((ring) => {
       const gate = new THREE.Mesh(this.rim, this.cyan);
@@ -201,7 +205,6 @@ export class Trail {
     this.finish.children[0].scale.setScalar(0.76);
     this.gates.add(this.finish);
     this.course = course;
-    const { volume, path } = course;
     const unit = Math.min(...volume.scale);
     const motes = [];
     this.cellSpots = [];

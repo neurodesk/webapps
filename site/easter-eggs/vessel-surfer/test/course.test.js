@@ -93,6 +93,27 @@ test("the Trunk run guide takes the narrow fork and still leaves rings to aim fo
   assert.ok(course.collected > 0 && course.collected < course.rings.length);
 });
 
+test("Grand tour retains the original wall steering at racing speeds", () => {
+  const challenge = humanChallenge(network, volume, TRACKS[2]);
+  const course = new Course(challenge, volume);
+  const replay = (cruise, useGuide) => {
+    const flight = new Flight();
+    const position = challenge.path[0].clone();
+    const heading = challenge.directions[0].clone();
+    const up = new THREE.Vector3(0, 1, 0);
+    up.addScaledVector(heading, -up.dot(heading)).normalize();
+    for (let frame = 0; frame < 120; frame++) {
+      flight.step(volume, position, heading, up, {
+        dt: 1 / 60, cruise, routeAim: useGuide ? course.locate(position) : null,
+      });
+    }
+    return { position, heading };
+  };
+  for (const speed of [2.5, 2.75, 3])
+    assert.deepEqual(replay(speed, true), replay(speed, false));
+  assert.notDeepEqual(replay(2, true), replay(2, false));
+});
+
 test("personal best and stars accumulate independently per course and tolerate unavailable storage", () => {
   const saved = new Map();
   const storage = {

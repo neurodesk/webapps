@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { Line2 } from "three/addons/lines/Line2.js";
+import { LineGeometry } from "three/addons/lines/LineGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { lumenRadius } from "./chase.js";
 import { TRACKS } from "./race.js";
 
@@ -113,9 +116,9 @@ export class OverviewMap {
     this.player = marker(cone, 0x75f6ef);
     this.destination = marker(new THREE.SphereGeometry(0.55, 14, 10), 0xffd166);
     this.origin = marker(new THREE.SphereGeometry(0.32, 10, 8), 0xd6eff0);
-    this.route = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xf4c768, depthTest: false }),
+    this.route = new Line2(
+      new LineGeometry(),
+      new LineMaterial({ color: 0xffd445, linewidth: 2, depthTest: false }),
     );
     for (const item of [this.route, this.origin, this.destination, this.player]) {
       item.renderOrder = 10;
@@ -130,7 +133,7 @@ export class OverviewMap {
     this.origin.position.copy(start);
     this.destination.position.copy(target);
     this.route.geometry.dispose();
-    this.route.geometry = new THREE.BufferGeometry().setFromPoints(
+    this.route.geometry = new LineGeometry().setFromPoints(
       path.length > 1 ? path : [start, target],
     );
     this.route.visible = path.length > 1;
@@ -147,6 +150,7 @@ export class OverviewMap {
   }
   explore(camera) {
     const size = this.bounds.radius * 0.052;
+    this.route.material.linewidth = 5;
     this.destination.scale.setScalar(size);
     this.origin.scale.setScalar(size);
     this.player.visible = false;
@@ -156,6 +160,7 @@ export class OverviewMap {
     this.renderer.autoClear = true;
     this.overlay.background = this.surface.texture;
     this.player.visible = true;
+    this.route.material.linewidth = 2;
   }
   // Frame the view for this frame. Route framing eases so the map does not
   // jump when the heading swings through a turn.
