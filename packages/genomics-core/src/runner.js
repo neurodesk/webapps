@@ -149,6 +149,9 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     get activeRunId() {
       return activeRunId;
     },
+    get isRunning() {
+      return Boolean(activeAbort);
+    },
     cancelActive,
     supersedeActive,
     abortActive: supersedeActive,
@@ -156,5 +159,187 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     beginRun,
     setStatus,
     log: (msg, level) => onLog?.(msg, level),
+  };
+}
+
+/**
+ * Shared cross-app handoff action controller for genomics webapps.
+ * Renders secondary `.nd-btn` buttons inside `#outputSection` when outputs are ready,
+ * guards against concurrent handoffs and overlapping analysis runs, cancels cleanly on
+ * footer × / file replacement / persisted pre-commit `pagehide`, and restores cleanly
+ * if the browser returns from bfcache (`pageshow`).
+ */
+export function createHandoffActions({
+  container,
+  source,
+  actions = [],
+  sendHandoff,
+  progress,
+  onStatus,
+  runButton,
+  isAnalysisRunning,
+} = {}) {
+  let activeController = null;
+  let committed = false;
+  let savedRunDisabled = null;
+  let externalBusy = false;
+  let activePageShow = null;
+
+  function isBusy() {
+    return Boolean(activeController || externalBusy || isAnalysisRunning?.());
+  }
+
+  function syncButtonStates() {
+    if (!container) return;
+    const disabled = isBusy();
+    for (const btn of container.querySelectorAll('button[data-handoff-target]')) {
+      btn.disabled = disabled;
+    }
+  }
+
+  function restoreRunButton() {
+    if (runButton && savedRunDisabled !== null) {
+      const prev = savedRunDisabled;
+      savedRunDisabled = null;
+      if (!externalBusy && !isAnalysisRunning?.()) {
+        runButton.disabled = prev;
+      }
+    }
+  }
+
+  function clearPageShow() {
+    if (activePageShow && typeof globalThis.window?.removeEventListener === 'function') {
+      globalThis.window.removeEventListener('pageshow', activePageShow);
+    }
+    activePageShow = null;
+  }
+
+  function setBusy(busy) {
+    externalBusy = Boolean(busy);
+    if (externalBusy && activeController && !committed) {
+      cancel({ resetProgress: false });
+    }
+    syncButtonStates();
+  }
+
+  function cancel({ resetProgress = false } = {}) {
+    if (!activeController) return false;
+    clearPageShow();
+    const controller = activeController;
+    const wasCommitted = committed;
+    activeController = null;
+    committed = false;
+    restoreRunButton();
+    syncButtonStates();
+    if (!wasCommitted) {
+      controller.abort();
+    }
+    if (resetProgress) {
+      progress?.reset?.('Ready');
+    }
+    return true;
+  }
+
+  function onPageHide(event) {
+    if (event?.persisted) {
+      if (activeController && !committed) {
+        cancel({ resetProgress: true });
+      }
+      return;
+    }
+    cancel({ resetProgress: false });
+  }
+
+  async function trigger(action) {
+    if (isBusy() || typeof sendHandoff !== 'function') return;
+    const files = (action.getFiles?.() || []).filter(Boolean);
+    if (!files.length) return;
+    const controller = new AbortController();
+    activeController = controller;
+    committed = false;
+    if (runButton) {
+      savedRunDisabled = Boolean(runButton.disabled);
+      runButton.disabled = true;
+    }
+    syncButtonStates();
+    const targetTitle = action.targetTitle || action.target;
+    progress?.begin?.(`Opening in ${targetTitle}…`);
+    try {
+      await sendHandoff({
+        target: action.target,
+        source,
+        files,
+        signal: controller.signal,
+      });
+      if (activeController !== controller || controller.signal.aborted) return;
+      committed = true;
+      progress?.setCancellable?.(false);
+      clearPageShow();
+      if (typeof globalThis.window?.addEventListener === 'function') {
+        activePageShow = (event) => {
+          if (!event.persisted || activeController !== controller) return;
+          activeController = null;
+          committed = false;
+          clearPageShow();
+          restoreRunButton();
+          syncButtonStates();
+          progress?.end?.(`Sent to ${targetTitle}`);
+        };
+        globalThis.window.addEventListener('pageshow', activePageShow, { once: true });
+      }
+    } catch (error) {
+      const wasActive = activeController === controller;
+      if (wasActive) {
+        activeController = null;
+        committed = false;
+        clearPageShow();
+        restoreRunButton();
+        syncButtonStates();
+      }
+      if (wasActive) {
+        progress?.reset?.('Ready');
+        onStatus?.(error?.message || String(error), true, 'analysis');
+      }
+    }
+  }
+
+  function render() {
+    if (!container) return;
+    const doc = container.ownerDocument || globalThis.document;
+    const available = actions.filter((action) => (action.getFiles?.() || []).filter(Boolean).length > 0);
+    container.replaceChildren();
+    if (!available.length) {
+      container.hidden = true;
+      return;
+    }
+    const label = doc.createElement('span');
+    label.className = 'nd-label';
+    label.textContent = 'Continue in';
+    container.append(label);
+    const disabled = isBusy();
+    for (const action of available) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nd-btn nd-btn-secondary nd-btn-sm nd-btn-block';
+      btn.dataset.handoffTarget = action.target;
+      btn.textContent = typeof action.label === 'function' ? action.label() : action.label;
+      btn.disabled = disabled;
+      btn.addEventListener('click', () => {
+        void trigger(action);
+      });
+      container.append(btn);
+    }
+    container.hidden = false;
+  }
+
+  return {
+    render,
+    setBusy,
+    cancel,
+    onPageHide,
+    destroy: () => cancel({ resetProgress: false }),
+    get isSending() {
+      return Boolean(activeController);
+    },
   };
 }

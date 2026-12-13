@@ -35,6 +35,10 @@ test("pinned synthetic amplicon maps 112/120 reads and downloads SAM and BAM", a
   const dlBai = await pendingBai;
   const baiBytes = readFileSync(await dlBai.path());
   expect(baiBytes.subarray(0, 4).toString("latin1")).toBe("BAI\x01");
+
+  // Verify BAM+BAI handoff buttons appear for Coverage QC and Genome Tracks
+  await expect(page.locator('#handoffActions button[data-handoff-target="coverage-qc"]')).toBeVisible();
+  await expect(page.locator('#handoffActions button[data-handoff-target="genome-tracks"]')).toBeVisible();
 });
 
 test("real SARS-CoV-2 SRR11140744 MiSeq example maps 356/400 reads onto NC_045512.2", async ({ page }) => {
