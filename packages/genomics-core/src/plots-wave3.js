@@ -1,4 +1,4 @@
-import { prepareCanvas, readGenomicsPalette } from './plots.js';
+import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from './plots.js';
 
 function seriesPalette(palette) {
   return [
@@ -265,6 +265,22 @@ export function drawSingleCellPlot(canvas, result, {
       ctx.fillStyle = palette.textMuted;
       ctx.fillText((t * maxMean).toFixed(1), lx + 20, pad.top + 24 + s * 14);
     }
+    setCanvasHitRegions(canvas, [{
+      kind: 'grid',
+      x: pad.left,
+      y: pad.top,
+      w: plotW,
+      h: plotH,
+      rows: nC,
+      cols: nG,
+      getLabel: (ci, gi) => {
+        const gene = dp.genes[gi];
+        const cluster = dp.clusters[ci];
+        const pct = dp.pctMatrix[gi]?.[ci];
+        const mean = dp.meanMatrix[gi]?.[ci];
+        return `${gene} · ${cluster} · ${Number.isFinite(pct) ? pct.toFixed(1) : '0'}% expressing · mean ${Number.isFinite(mean) ? mean.toFixed(2) : '0.00'}`;
+      },
+    }], { width: w, height: h });
     return;
   }
 
@@ -306,14 +322,28 @@ export function drawSingleCellPlot(canvas, result, {
 
   // Draw zero-expression cells first when coloring by gene so positive cells stand out
   const ordered = colorBy === 'gene' ? [...cells].sort((a, b) => a.expr - b.expr) : cells;
-  for (const c of ordered) {
+  const cellHits = [];
+  for (let i = 0; i < ordered.length; i++) {
+    const c = ordered[i];
+    const px = xOf(c.x);
+    const py = yOf(c.y);
     ctx.fillStyle = colorBy === 'gene'
       ? interpColor(palette.grid, palette.sigUp, c.expr / maxExpr)
       : (clusterColor.get(c.cluster) || palette.primary);
     ctx.beginPath();
-    ctx.arc(xOf(c.x), yOf(c.y), r, 0, Math.PI * 2);
+    ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
+    const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${c.expr.toFixed(2)}` : '';
+    cellHits.push({
+      kind: 'point',
+      x: px,
+      y: py,
+      r: Math.max(2.5, r),
+      priority: colorBy === 'gene' && c.expr > 0 ? 1 : 0,
+      label: `${c.id || c.barcode || `Cell ${i + 1}`} · ${c.cluster}${exprPart} · (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`,
+    });
   }
+  setCanvasHitRegions(canvas, cellHits, { width: w, height: h });
 
   // Legend
   const lx = w - 106;
@@ -456,6 +486,7 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
     ctx.fillText('Comparative Synteny Ribbons (Target top → Query bottom · forward vs inverted)', pad.left, 22);
 
     // Draw ribbons first
+    const ribbonHits = [];
     for (const b of blocks.slice(0, 2000)) {
       const tc = tMap.get(b.tName);
       const qc = qMap.get(b.qName);
@@ -480,7 +511,20 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
       ctx.fill();
       ctx.restore();
       ctx.stroke();
+
+      const idPct = Number.isFinite(b.identity) ? `${(b.identity * 100).toFixed(1)}% id` : '';
+      ribbonHits.push({
+        kind: 'ribbon',
+        tx1,
+        tx2,
+        qx1,
+        qx2,
+        yTop: yTop + barH,
+        yBot,
+        label: `${b.qName}:${(b.qStart + 1).toLocaleString()}-${b.qEnd.toLocaleString()} → ${b.tName}:${(b.tStart + 1).toLocaleString()}-${b.tEnd.toLocaleString()} (${b.strand}${idPct ? `, ${idPct}` : ''})`,
+      });
     }
+    setCanvasHitRegions(canvas, ribbonHits, { width: w, height: h });
 
     // Target contigs bar (top)
     tContigs.forEach((c, idx) => {
@@ -564,6 +608,7 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
 
   // Alignment diagonals
   ctx.lineWidth = 2.2;
+  const dotHits = [];
   for (const b of blocks) {
     const tc = tMap.get(b.tName);
     const qc = qMap.get(b.qName);
@@ -579,7 +624,19 @@ export function drawSyntenyPlot(canvas, result, { mode = 'dotplot', palette = re
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
+    if (dotHits.length < 3000) {
+      const idPct = Number.isFinite(b.identity) ? `, ${(b.identity * 100).toFixed(1)}% id` : '';
+      dotHits.push({
+        kind: 'segment',
+        x1,
+        y1,
+        x2,
+        y2,
+        label: `${b.qName}:${(b.qStart + 1).toLocaleString()}-${b.qEnd.toLocaleString()} → ${b.tName}:${(b.tStart + 1).toLocaleString()}-${b.tEnd.toLocaleString()} (${b.strand}${idPct})`,
+      });
+    }
   }
+  setCanvasHitRegions(canvas, dotHits, { width: w, height: h });
 
   ctx.fillStyle = palette.textMuted;
   ctx.font = '10px Inter, system-ui, sans-serif';
@@ -616,6 +673,7 @@ export function drawSpatialPlot(canvas, result, {
     const colors = seriesPalette(palette);
     const slotW = plotW / domains.length;
     const barW = Math.min(54, slotW * 0.62);
+    const domainHits = [];
     domains.forEach((d, idx) => {
       const cx = pad.left + (idx + 0.5) * slotW;
       const bh = (d.meanExpr / maxMean) * plotH;
@@ -628,7 +686,16 @@ export function drawSpatialPlot(canvas, result, {
       ctx.fillStyle = palette.textMuted;
       ctx.fillText(d.domain.slice(0, 14), cx, pad.top + plotH + 16);
       ctx.fillText(`n=${d.spotCount}`, cx, pad.top + plotH + 30);
+      domainHits.push({
+        kind: 'rect',
+        x: cx - barW / 2,
+        y: pad.top,
+        w: barW,
+        h: plotH,
+        label: `${d.domain} · mean ${result.selectedGene} ${d.meanExpr.toFixed(2)} (${d.spotCount} spots)`,
+      });
     });
+    setCanvasHitRegions(canvas, domainHits, { width: w, height: h });
     return;
   }
 
@@ -665,7 +732,9 @@ export function drawSpatialPlot(canvas, result, {
   const domainColor = new Map((result.domains || []).map((d, i) => [d.domain, colors[i % colors.length]]));
   const spotR = Math.max(2.2, Math.min(9, Math.sqrt((availW * availH) / (spots.length * 6))));
 
-  for (const s of spots) {
+  const spotHits = [];
+  for (let i = 0; i < spots.length; i++) {
+    const s = spots[i];
     const cx = offX + (s.x - minX) * scale;
     const cy = offY + (s.y - minY) * scale;
     ctx.fillStyle = colorBy === 'domain'
@@ -677,7 +746,17 @@ export function drawSpatialPlot(canvas, result, {
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 0.5;
     ctx.stroke();
+    const exprPart = result.selectedGene ? ` · ${result.selectedGene} ${s.expr.toFixed(2)}` : '';
+    spotHits.push({
+      kind: 'point',
+      x: cx,
+      y: cy,
+      r: spotR,
+      priority: 1,
+      label: `${s.id || s.barcode || `Spot ${i + 1}`} · ${s.domain || 'Tissue'}${exprPart} · (${s.x.toFixed(1)}, ${s.y.toFixed(1)})`,
+    });
   }
+  setCanvasHitRegions(canvas, spotHits, { width: w, height: h });
 
   // Legend
   const lx = w - 114;

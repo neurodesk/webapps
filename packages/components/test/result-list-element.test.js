@@ -196,3 +196,104 @@ test('editable results offer Edit between the label and Download, and edited one
   assert.equal(replaced.querySelector('.nd-edit-btn').disabled, false);
   window.close();
 });
+
+test('formats, stage descriptions and active state follow committed results', () => {
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti png"></script>', { url: 'https://apps.test/n4/' });
+  const element = createResultList({}, window.document);
+  element.render({
+    source: { description: 'Input', file: { name: 'patient.png' }, isInput: true },
+    mask: { description: 'Mask', file: { name: 'patient.nii.gz' } },
+    table: { description: 'Table · CSV', file: { name: 'patient.csv' }, viewable: false },
+  });
+  const [first, mask, table] = element.querySelectorAll('.nd-volume-toggle');
+  const label = mask.querySelector('.nd-stage-label');
+  assert.equal(label.dataset.format, 'NIfTI');
+  assert.equal(mask.querySelector('.nd-download-btn').getAttribute('aria-describedby'), label.id);
+  assert.equal(table.querySelector('.nd-stage-label').hasAttribute('data-format'), false);
+  assert.ok(table.querySelector('.nd-view-btn').hidden);
+  element.setActive('mask');
+  assert.equal(mask.querySelector('.nd-view-btn').getAttribute('aria-pressed'), 'true');
+  first.querySelector('.nd-view-btn').click();
+  assert.ok(mask.querySelector('.active'), 'clicking does not assume the preview succeeded');
+  element.setActive('source');
+  assert.ok(!mask.querySelector('.active'));
+  assert.equal(element.querySelector('.nd-next-apps').href, 'https://apps.test/#input=nifti');
+  element.render();
+  assert.equal(element.querySelector('.nd-next-apps'), null);
+  window.close();
+});
+
+test('a result links only to a format this catalogue accepts', () => {
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti tiff"></script>', { url: 'https://apps.test/example/' });
+  const list = createResultList({}, window.document);
+  const plot = { file: { name: 'plot.png' } };
+  list.render({ plot, labels: { file: { name: 'labels.tif' } } });
+  assert.equal(list.querySelector('.nd-next-apps').href, 'https://apps.test/#input=tiff');
+  list.render({ plot });
+  assert.equal(list.querySelector('.nd-next-apps'), null);
+  window.close();
+});
+
+test('single-app and offline bundles omit links that would require a new catalogue tab', () => {
+  for (const attr of ['', 'data-catalog-inputs=""']) {
+    const { window } = new JSDOM(`<script data-neurodesk-app-shell data-more-apps-href="../" ${attr}></script>`);
+    const list = createResultList({}, window.document);
+    list.render({ image: { file: { name: 'result.nii.gz' } } });
+    assert.equal(list.querySelector('.nd-next-apps'), null);
+    window.close();
+  }
+});
+
+test('rendering formats, catalogue links and ZIP actions never builds a deferred file', async () => {
+  const { createResultArchive } = await import('../src/ui/resultArchive.js');
+  const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="tiff"></script>', { url: 'https://apps.test/calcium-imaging/' });
+  let builds = 0;
+  const movie = {
+    description: 'Registered movie',
+    get file() {
+      builds++;
+      return new File(['movie'], 'movie.tif');
+    },
+  };
+  const downloads = [];
+  const list = createResultList({
+    archive: createResultArchive('outputs.zip', assert.fail),
+    onDownload: (stage, result) => downloads.push(result.file.name),
+  }, window.document);
+  const outputs = { movie, table: { file: new File(['table'], 'table.csv') } };
+  list.render(outputs);
+  assert.equal(builds, 0);
+  assert.equal(list.querySelector('.nd-next-apps'), null);
+  movie.filename = 'movie.tif';
+  list.render(outputs);
+  assert.equal(list.querySelector('.nd-stage-label').dataset.format, 'TIFF');
+  assert.equal(list.querySelector('.nd-next-apps').hash, '#input=tiff');
+  assert.equal(list.querySelector('.nd-result-archive'), null);
+  assert.equal(builds, 0);
+  list.querySelector('[data-stage="movie"] .nd-download-btn').click();
+  assert.equal(builds, 1);
+  assert.deepEqual(downloads, ['movie.tif']);
+  window.close();
+});
+
+test('ZIP output preserves file names and bytes and refuses duplicate names', async () => {
+  const { archiveResults, createResultArchive } = await import('../src/ui/resultArchive.js');
+  const { unzipSync } = await import('fflate');
+  const data = new Uint8Array(4 * 1024 * 1024 + 17);
+  data.set([1, 2, 3], data.length - 3);
+  const files = [new File([data], 'brain.nii.gz'), new File(['1,2,3'], 'values.csv')];
+  const archive = await archiveResults(files, 'test.zip');
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  assert.deepEqual(Object.keys(entries), files.map(file => file.name));
+  assert.deepEqual(entries['brain.nii.gz'], data);
+  assert.equal(new TextDecoder().decode(entries['values.csv']), '1,2,3');
+  await assert.rejects(archiveResults([files[0], files[0]], 'bad.zip'), /distinct/);
+  const { window } = new JSDOM();
+  const list = createResultList({ archive: createResultArchive('test.zip', assert.fail) }, window.document);
+  const input = { isInput: true, file: new File(['input'], 'input.nii.gz') };
+  list.render({ input, output: { file: files[0] } });
+  assert.equal(list.querySelector('.nd-result-archive'), null);
+  list.render({ input, output: { file: files[0] }, table: { file: files[1] } });
+  assert.ok(list.querySelector('.nd-result-archive'));
+  window.close();
+});

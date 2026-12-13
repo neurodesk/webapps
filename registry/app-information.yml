@@ -5058,3 +5058,162 @@ apps:
         title: Airway smooth muscle dexamethasone RNA-seq dataset (GSE52778)
         reference: "Himes BE, Jiang X, Wagner P, et al. RNA-Seq transcriptome profiling identifies CRISPLD2 as a glucocorticoid responsive gene that modulates cytokine function in airway smooth muscle cells. PLoS ONE. 2014;9(6):e99625."
         doi: 10.1371/journal.pone.0099625
+
+  table-profile:
+    about:
+      - "Inspect column types, missing and distinct values, and exact duplicate records. Numeric columns include the mean, sample standard deviation and linearly interpolated quartiles. Distinct counts exclude missing cells and compare the original text."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Profile
+        title: Column profiling
+        reference: "Abedjan Z, Golab L, Naumann F. Profiling relational data, a survey. VLDB Journal. 2015, 24, 557–581."
+        doi: 10.1007/s00778-015-0389-y
+      - group: Table Profile
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  table-cleaner:
+    about:
+      - "Clean a table by trimming values, optionally excluding incomplete rows and keeping the first occurrence of each remaining record. Header normalization separates camel case and replaces punctuation with underscores. The original file is unchanged."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Cleaner
+        title: Data cleaning
+        reference: "Chu X, Ilyas IF, Krishnan S, Wang J. Data cleaning, overview and emerging challenges. SIGMOD. 2016, 2201–2206."
+        doi: 10.1145/2882903.2912574
+
+  feature-scaling:
+    about:
+      - "Scale each selected column independently with its sample standard deviation or map its minimum and maximum to zero and one. Missing values and unselected columns are preserved. Constant columns map to zero."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Feature Scaling
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  group-summary:
+    about:
+      - "Choose a group and a measurement to compare sample sizes, means, sample standard deviations and quartiles. Rows without a group are excluded. Each group reports missing measurements separately."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Group Summary
+        title: Grouped summaries
+        reference: "Wickham H. The split-apply-combine strategy for data analysis. Journal of Statistical Software. 2011, 40(1), 1–29."
+        doi: 10.18637/jss.v040.i01
+      - group: Group Summary
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  histogram:
+    about:
+      - "Count observations in equal-width bins. Automatic binning uses the ceiling of one plus the base-two logarithm of the sample size. Bins include the left edge, and the final bin includes both edges."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Histogram
+        title: Histogram intervals
+        reference: "Sturges HA. The choice of a class interval. Journal of the American Statistical Association. 1926, 21, 65–66."
+        doi: 10.1080/01621459.1926.10502161
+      - group: Histogram
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  outlier-check:
+    about:
+      - "Flag observations below Q1 minus a multiple of the interquartile range or above Q3 plus that amount. Quartiles use linear interpolation. Flags invite investigation and never remove observations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Outlier Check
+        title: Quartile fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician. 1978, 32, 12–16."
+        doi: 10.1080/00031305.1978.10479236
+      - group: Outlier Check
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  correlation-matrix:
+    about:
+      - "Calculate Pearson correlations or Spearman correlations using average ranks for ties. The matrix uses rows complete across the selected features. A constant column has undefined correlations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Correlation Matrix
+        title: Pearson correlation
+        reference: "Pearson K. Mathematical contributions to the theory of evolution. III. Regression, heredity, and panmixia. Philosophical Transactions A. 1896, 187, 253–318."
+        doi: 10.1098/rsta.1896.0007
+      - group: Correlation Matrix
+        title: Rank correlation
+        reference: "Spearman C. The proof and measurement of association between two things. International Journal of Epidemiology. 2010 reprint, 39, 1137–1150."
+        doi: 10.1093/ije/dyq191
+
+  linear-regression:
+    about:
+      - "Fit ordinary least squares with an intercept to complete pairs. Inspect fitted values, residuals and in-sample R². A straight line describes association and cannot establish causation."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Linear Regression
+        title: Simple linear regression
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003, 7, 451–459."
+        doi: 10.1186/cc2401
+
+  pca-explorer:
+    about:
+      - "Centre the selected measurements and optionally standardize them before decomposing the sample covariance matrix. Review scores on the first two components, variance explained and axis weights. Only complete observations enter the analysis."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "symmetric eigendecomposition" }
+    citations:
+      - group: PCA Explorer
+        title: Principal components
+        reference: "Jolliffe IT, Cadima J. Principal component analysis, a review and recent developments. Philosophical Transactions A. 2016, 374, 20150202."
+        doi: 10.1098/rsta.2015.0202
+      - group: PCA Explorer
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  k-means:
+    about:
+      - "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: K-Means
+        title: K-means clustering
+        reference: "Lloyd SP. Least squares quantization in PCM. IEEE Transactions on Information Theory. 1982, 28, 129–137."
+        doi: 10.1109/TIT.1982.1056489
+      - group: K-Means
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142

@@ -305,8 +305,8 @@ const exampleControl = createExampleSelector({
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
     const params = example.automation?.parameters;
-    $("impactSelect").value = params?.impact !== undefined ? String(params.impact) : "ALL";
-    $("geneQuery").value = params?.gene !== undefined ? String(params.gene) : "";
+    $("impactSelect").value = params?.impactFilter !== undefined ? String(params.impactFilter) : "ALL";
+    $("geneQuery").value = params?.geneQuery !== undefined ? String(params.geneQuery) : "";
     $("pickWorst").checked = params?.pickWorst !== undefined ? Boolean(params.pickWorst) : true;
     $("passOnly").checked = params?.passOnly !== undefined ? Boolean(params.passOnly) : false;
     setFile(files[0], { announce: true });

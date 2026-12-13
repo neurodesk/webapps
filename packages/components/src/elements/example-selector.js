@@ -15,6 +15,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #boundScope;
     #select;
     #message;
+    #guidance;
     #info;
     #cancelButton;
     #folder;
@@ -124,12 +125,16 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#message.id = `${this.#select.id}-status`;
       this.#message.setAttribute('role', 'status');
       this.#message.setAttribute('aria-live', 'polite');
-      this.#select.setAttribute('aria-describedby', this.#message.id);
+      this.#guidance = doc.createElement('p');
+      this.#guidance.className = 'nd-hint nd-input-guidance';
+      this.#guidance.id = `${this.#select.id}-guidance`;
+      this.#guidance.hidden = true;
+      this.#select.setAttribute('aria-describedby', `${this.#guidance.id} ${this.#message.id}`);
       this.#cancelButton = doc.createElement('button');
       this.#cancelButton.type = 'button';
       this.#cancelButton.className = 'nd-btn nd-btn-secondary nd-btn-sm';
       this.#cancelButton.textContent = 'Cancel example download';
-      this.append(label, this.#select, this.#message, this.#cancelButton);
+      this.append(label, this.#select, this.#guidance, this.#message, this.#cancelButton);
       bindInfoTooltips(this);
       this.#renderOptions();
       this.#folder = doc.createElement('input');
@@ -158,9 +163,12 @@ export function defineExampleSelector(view = globalThis.window) {
     }
 
     #releaseInput() {
+      if (!this.#select) return;
       this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
       this.#actionsFor = null;
-      this.#select?.querySelectorAll('hr, option[data-action]').forEach(node => node.remove());
+      this.#select.querySelectorAll('hr, option[data-action]').forEach(node => node.remove());
+      this.#guidance.hidden = true;
+      this.#guidance.textContent = '';
     }
 
     // Actions carry empty values so the options still list exactly the manifest's
@@ -171,11 +179,16 @@ export function defineExampleSelector(view = globalThis.window) {
       if (input === this.#actionsFor) return;
       this.#releaseInput();
       if (!input) return;
+      this.#actionsFor = input;
+      // Keep the app's own format guidance when the picker absorbs the drop box.
+      const field = input.closest('.nd-file');
+      const hint = field?.querySelector(':scope > span')?.textContent.trim() ?? '';
+      this.#guidance.textContent = hint.length <= 90 ? hint : '';
+      this.#guidance.hidden = !this.#guidance.textContent;
       this.#select.append(this.ownerDocument.createElement('hr'), this.#option('Load files…', '', 'files'));
       // Scans offer a folder; another input opts in with data-neurodesk-folder.
       if (input.dataset.neurodeskInput === 'image' || input.hasAttribute('data-neurodesk-folder')) this.#select.append(this.#option('Load folder…', '', 'folder'));
-      input.closest('.nd-file')?.classList.add('nd-file-merged');
-      this.#actionsFor = input;
+      field?.classList.add('nd-file-merged');
     };
 
     async #choose() {
@@ -219,6 +232,8 @@ export function defineExampleSelector(view = globalThis.window) {
         // picker; show the drop box again so the user can open it directly.
         if (error?.name !== 'NotAllowedError') return input.click();
         this.#actionsFor?.closest('.nd-file')?.classList.remove('nd-file-merged');
+        this.#guidance.hidden = true;
+        this.#guidance.textContent = '';
         this.#message.hidden = false;
         this.#message.textContent = 'Use the file box below to choose your files.';
       }

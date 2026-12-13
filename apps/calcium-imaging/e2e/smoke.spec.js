@@ -263,6 +263,7 @@ test("the registered movie TIFF is built only when it is downloaded", async ({ p
   await page.goto("/");
   await loadMovie(page, tiff("lazy.tif", syntheticMovie(40, { frameRate: 10 })));
   await runAndWait(page);
+  await expect(page.locator('[data-stage="registered"] .nd-stage-label')).toHaveAttribute("data-format", "TIFF");
   const built = () => page.evaluate(() => globalThis.__builtFiles.filter((name) => name.endsWith("_registered.tif")));
   expect(await built()).toEqual([]);
   await downloadRow(page, "Registered movie");

@@ -34,6 +34,7 @@ const notFoundTemplate = await loadNotFoundTemplate(repoRoot);
 
 // Publish the same assembly CI tested on main, with freshly generated analytics.
 if (!process.argv.includes('--project-only')) {
+  const catalogInputs = [...new Set(registry.apps.flatMap(app => app.inputs))].join(' ');
   // Standalone builds bake these shell assets into each app's dist/. The
   // composite site serves one shared copy at the site root, points every hosted
   // app page at it (`useSharedSiteAssets`), and drops the per-app copies so
@@ -60,9 +61,10 @@ if (!process.argv.includes('--project-only')) {
     const indexPath = join(destination, 'index.html');
     const indexHtml = await readFile(indexPath, 'utf8');
     const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
-    await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(indexHtml, hostedThemeOptions({
-      registry, information, app, version: appPackage.version,
-    }))));
+    await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(indexHtml, {
+      ...hostedThemeOptions({ registry, information, app, version: appPackage.version }),
+      catalogInputs,
+    })));
     for (const [name] of sharedSiteAssets) {
       await rm(join(destination, name), { recursive: true, force: true });
     }

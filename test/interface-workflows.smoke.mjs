@@ -107,6 +107,12 @@ const site = await serveSite(join(repoRoot, 'dist'));
 const browser = await chromium.launch({ args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader'] });
 const failures = [];
 let checked = 0;
+async function openInformation(page, name) {
+  const bar = page.locator('.nd-app-bar:visible');
+  await bar.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await bar.getByRole('button', { name, exact: true }).tap();
+}
+
 async function check(id, workflow) {
   const app = apps.find(app => app.id === id);
   if (!app) throw new Error(`Unknown app ${id}`);
@@ -133,6 +139,33 @@ async function check(id, workflow) {
   finally { await page.close(); }
 }
 try {
+  for (const id of [
+    'table-profile', 'table-cleaner', 'feature-scaling', 'group-summary', 'histogram',
+    'outlier-check', 'correlation-matrix', 'linear-regression', 'pca-explorer', 'k-means',
+  ]) {
+    await check(id, async page => {
+      await page.locator('#datasetInput').setInputFiles({
+        name: 'observations.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('group,x,y\nA,1,3\nA,2,5\nB,3,6\nB,4,10\nC,5,11\n'),
+      });
+      const run = page.locator('#runButton');
+      await expect(run).toBeEnabled();
+      const input = page.locator('#inputSection > summary');
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toBeHidden();
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toHaveText('observations.csv');
+      const task = page.locator('#taskSection > summary');
+      await task.tap();
+      await expect(run).toBeHidden();
+      await task.tap();
+      await run.tap();
+      await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+      await expect(page.locator('#resultList .nd-download-btn')).toHaveCount(2);
+      await expect(page.locator('#statusText')).toHaveText('Analysis complete');
+    });
+  }
   await check('bison', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('t1.nii'));
     await expect(page.locator('#fileInfo')).toContainText('t1.nii');
@@ -262,7 +295,7 @@ try {
     const toggle = page.locator('#paramsSection [data-disclosure-toggle]');
     await toggle.tap();
     await page.locator('#magField').fill('7');
-    await page.locator('[data-neurodesk-shell-control="cite"]').tap();
+    await openInformation(page, 'Cite');
     const dialog = page.locator('.nd-app-dialog[data-dialog="cite"]');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('HD-BET');
@@ -421,7 +454,7 @@ try {
     await page.locator('#inputSection > summary').tap();
     await expect(page.locator('#lesionDropZone')).toContainText('lesion.nii');
     await expect(page.locator('#pathologicalDropZone')).toContainText('pathological.nii');
-    await page.getByRole('button',{name:'About',exact:true}).tap();
+    await openInformation(page, 'About');
     await expect(page.locator('#info')).toContainText('MindGrab brain extraction');
     await page.locator('#info').getByRole('button',{name:'Close',exact:true}).tap();
     await expect(page.locator('#info')).toBeHidden();
@@ -439,7 +472,7 @@ try {
     await expect(page.locator('#run')).toBeEnabled();
     await page.locator('#run').tap();
     await expect(page.locator('#downloads a:visible').first()).toBeVisible({timeout:60000});
-    await page.getByRole('button',{name:'About',exact:true}).tap();
+    await openInformation(page, 'About');
     await expect(page.locator('dialog[data-dialog="about"]')).toContainText('MP2RAGE');
     await page.locator('dialog[data-dialog="about"] .nd-app-dialog__close').tap();
     await expect(page.locator('dialog[data-dialog="about"]')).toBeHidden();
@@ -452,7 +485,7 @@ try {
     await page.locator('#pickFiles').setInputFiles(nifti('interface-volume.nii'));
     await expect(page.locator('#optionsPanel')).toBeVisible();
     for (const kind of ['About','Privacy']) {
-      await page.getByRole('button',{name:kind,exact:true}).tap();
+      await openInformation(page, kind);
       const dialog = page.locator(`#${kind.toLowerCase()}Dialog`);
       await expect(dialog).toBeVisible();
       await dialog.locator('.nd-app-dialog__close').tap();
@@ -497,6 +530,14 @@ try {
     await expect(page.locator('#fineFitThreshold')).toBeHidden();
     await task.tap();
     await expect(page.locator('#fineFitThreshold')).toHaveValue('0.2');
+    const editor = page.locator('#modelJson');
+    await editor.fill('{invalid');
+    await editor.dispatchEvent('change');
+    await expect(editor).toHaveAttribute('aria-invalid', 'true');
+    await page.locator('#preset').selectOption('tuning-circular');
+    await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('.nd-field-error')).toHaveCount(0);
+    await expect(page.locator('#runsInfo')).toHaveText('lh_uBars1.gii');
   });
   await check('dicompare', async page => {
     const toggle = page.locator('button[aria-controls="workflow-compare"]');

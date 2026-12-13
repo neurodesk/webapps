@@ -53,6 +53,7 @@ export const MODALITIES = new Map([
   ['molecular-biology', 'Molecular biology'],
   ['transcriptomics', 'Transcriptomics'],
   ['genetic-association', 'Genetic association'],
+  ['tabular', 'Tabular data'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],

@@ -10,13 +10,14 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { serializeBed } from "@neurodesk/genomics-core/intervals";
 import { sameChromName } from "@neurodesk/genomics-core/indexed";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
 import pkg from "../package.json";
@@ -175,6 +176,17 @@ function renderActiveView() {
   $("viewerSecondary").textContent = `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
 }
 
+function currentIdleSecondary() {
+  if (!currentRun?.result) return currentFiles.map((f) => f.name).join(", ");
+  const { result } = currentRun;
+  return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+}
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
+
 const results = createResultList({
   element: $("resultList"),
   onView: (stage) => {
@@ -187,6 +199,24 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: "Genome Tracks" },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
+  actions: [
+    {
+      target: "interval-tools",
+      targetTitle: "Interval Tools",
+      label: "Open region BED in Interval Tools",
+      getFiles: () => [currentRun?.files?.regionBed?.file].filter(Boolean),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -197,7 +227,9 @@ function setFiles(files, { announce = true } = {}) {
   currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
   currentRun = null;
   activeRegion = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   $("fileInfo").textContent = currentFiles.length
     ? currentFiles.map((f) => `${f.name} (${f.size.toLocaleString()} B)`).join(" · ")
@@ -239,6 +271,7 @@ function buildRegionExportArtifacts(result, region, inputName, plotFile) {
 
 function adjustRegion(factor, shiftFraction = 0) {
   if (!currentRun?.files?.regionBed?.file || !activeRegion) return;
+  handoffActions.cancel({ resetProgress: true });
   const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
   const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
   const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;
@@ -261,6 +294,7 @@ function adjustRegion(factor, shiftFraction = 0) {
   const updated = buildRegionExportArtifacts(runRef.result, regSnap, runRef.inputName, null);
   runRef.files = updated.files;
   results.render(runRef.files);
+  handoffActions.render();
   let exportCanvas = $("canvas");
   if (activeView !== "tracks") {
     const viewerRect = $("viewer").getBoundingClientRect();
@@ -297,6 +331,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFiles.length) throw new Error("Load at least one BED, bedGraph, GFF3, or FASTA file first.");
   const runFiles = [...currentFiles];
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Parsing ${runFiles.length} track(s)…`);
 
@@ -325,6 +360,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     currentRun = { result, inputName, files: built.files };
     setNavDisabled(false);
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `Tracks ready · ${result.tracks.length} tracks · ${feats.length} features in view`;
@@ -345,6 +381,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       currentRun = null;
       activeRegion = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
@@ -355,6 +392,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !currentFiles.length;
     }
   }
@@ -362,6 +400,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -417,10 +456,12 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    stopHover();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

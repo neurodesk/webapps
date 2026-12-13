@@ -72,4 +72,5 @@ test('the reported page address drops query and fragment so it cannot carry a fi
   const body = issueUrl(window).searchParams.get('body');
   assert.match(body, /\| Page \| https:\/\/webapps\.neurodesk\.org\/deface\/ \|/);
   assert.doesNotMatch(body, /patient-smith/);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('neurodesk.recentApps')), ['deface']);
 });

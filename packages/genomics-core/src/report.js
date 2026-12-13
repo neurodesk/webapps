@@ -22,7 +22,7 @@ export function renderDataTable(headers, rows, { numericColumns = new Set(), row
   const tbody = rows.map((row, rIdx) => {
     const flag = rowFlags[rIdx] ? ` data-flag="${escapeHtml(rowFlags[rIdx])}"` : '';
     const cells = row.map((cell, cIdx) => (
-      `<td${numericColumns.has(cIdx) ? ' class="nd-table-right"' : ''}>${escapeHtml(cell)}</td>`
+      `<td${numericColumns.has(cIdx) ? ' class="nd-numeric"' : ''}>${escapeHtml(cell)}</td>`
     )).join('');
     return `<tr${flag}>${cells}</tr>`;
   }).join('');

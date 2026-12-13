@@ -4,7 +4,9 @@ import NiiVueGPU, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
+  createResultArchive,
   createNiivueVolumePreview,
+  createVolumeComparison,
   bindFileDrop,
   createInfoDialog,
   createConsole,
@@ -50,7 +52,8 @@ const SLICE_TYPES = {
   sagittal: SLICE_TYPE.SAGITTAL,
   render: SLICE_TYPE.RENDER,
 };
-const viewer = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
+const createViewer = () => new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
+const viewer = createViewer();
 const viewerReady = viewer.attachTo("gl1").then(() => {
   viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
   viewer.isLegendVisible = false;
@@ -83,11 +86,26 @@ function status(message, error = false) {
   log.log(message, error ? "error" : "info");
 }
 
+const comparison = createVolumeComparison({
+  viewer,
+  canvas: $("gl1"),
+  createViewer,
+  onError: report,
+});
+
 const results = createResultList({
   element: $("resultList"),
-  onView: (_stage, result) => {
-    log.log(`Showing ${result.file.name}`, "info");
-    void showVolume({ file: result.file }).catch((error) => status(error.message, true));
+  archive: createResultArchive("n4-results.zip", report),
+  onView: async (stage, result) => {
+    comparison.close();
+    try {
+      await showVolume({ file: result.file });
+      log.log(`Showing ${result.file.name}`, "info");
+      results.setActive(stage);
+      comparison.setOriginal(stage === "image" && input.frames === 1 ? input.file : null);
+    } catch (error) {
+      report(error);
+    }
   },
   onDownload: (_stage, result) => downloadFile(result.file),
 });
@@ -99,6 +117,7 @@ const showVolume = createNiivueVolumePreview({
 });
 
 function clearOutputs() {
+  comparison.setOriginal(null);
   outputs = {};
   results.render();
   $("outputSection").open = false;
@@ -106,6 +125,7 @@ function clearOutputs() {
 
 function setBusy(busy) {
   results.inert = busy;
+  comparison.setBusy(busy);
   $("imageInput").disabled = busy;
   $("runSelect").disabled = busy;
   $("maskInput").disabled = busy;
@@ -282,6 +302,7 @@ async function correct(signal) {
     } else {
       image = correctedReference;
     }
+    progress.setIndeterminate("Preparing corrected image and output files…");
     const names = outputNames(input.name);
     const dims = input.frames > 1 ? [...input.dims, input.frames] : input.dims;
     const rows = {
@@ -298,7 +319,10 @@ async function correct(signal) {
     controller.signal.throwIfAborted();
     outputs = rows;
     // The input leads the list so the viewer can go back to the scan before correction.
-    results.render({ input: { description: "Input image", file: input.file }, ...rows });
+    results.render({ input: { description: "Input image", file: input.file, isInput: true }, ...rows });
+    results.setActive("image");
+    // A series would also need synchronized time points.
+    comparison.setOriginal(input.frames === 1 ? input.file : null);
     $("outputSection").open = true;
     progress.end("Bias field corrected");
     status("Bias field corrected");

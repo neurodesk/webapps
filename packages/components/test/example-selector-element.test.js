@@ -642,18 +642,25 @@ test('without File System Access, or when it fails, the menu opens the input pic
 });
 
 test('a refused picker brings the drop box back instead of failing silently', () => {
-  const { window } = new JSDOM('<body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="model"></label><label class="nd-file"><input type="file" data-neurodesk-input="image"></label></div></body>');
+  const { window } = new JSDOM('<body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="model"></label><label class="nd-file"><input type="file" data-neurodesk-input="image"><span>Drop an image</span></label></div></body>');
   const scope = window.document.getElementById('scope');
   const control = createExampleSelector({ examples, onLoad: async () => {}, scope }, window.document);
   scope.prepend(control);
   const [model, image] = scope.querySelectorAll('input');
   assert.ok(image.closest('.nd-file').classList.contains('nd-file-merged'), 'the scan input is primary, not the first input');
   assert.ok(!model.closest('.nd-file').classList.contains('nd-file-merged'));
+  const guidance = control.querySelector('.nd-input-guidance');
+  const message = control.querySelector('[role="status"]');
+  assert.equal(guidance.textContent, 'Drop an image');
+  message.hidden = true;
   image.showPicker = () => { throw new window.DOMException('No activation', 'NotAllowedError'); };
   [...control.select.options].find(option => option.dataset.action === 'files').selected = true;
   control.select.dispatchEvent(new window.Event('change'));
   assert.ok(!image.closest('.nd-file').classList.contains('nd-file-merged'));
-  assert.match(control.textContent, /file box below/);
+  assert.equal(guidance.hidden, true);
+  assert.equal(guidance.textContent, '');
+  assert.equal(message.hidden, false);
+  assert.match(message.textContent, /file box below/);
   control.destroy();
 });
 
@@ -767,4 +774,31 @@ test('a footer-only loaded message stays out of the sidebar and resets on retry'
   assert.equal(hint.hidden, false, 'the previous inline option does not leak into a retry');
   assert.equal(hint.textContent, 'Brain MRI loaded.');
   control.destroy();
+});
+
+test('merged file actions keep their concise drop guidance available to sighted and screen reader users', () => {
+  const { window } = new JSDOM('<main><label class="nd-file"><input type="file" data-neurodesk-input="image"><span>Drop TIFF or PNG files</span></label></main>');
+  const { document } = window;
+  const scope = document.querySelector('main');
+  const control = createExampleSelector({ examples, scope }, document);
+  scope.prepend(control);
+  const hint = control.querySelector('.nd-input-guidance');
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, 'Drop TIFF or PNG files');
+  assert.ok(control.select.getAttribute('aria-describedby').split(' ').includes(hint.id));
+  assert.ok(scope.querySelector('.nd-file-merged'));
+  const input = scope.querySelector('input');
+  input.disabled = true;
+  control.select.dispatchEvent(new window.Event('focus'));
+  assert.equal(hint.hidden, true);
+  assert.equal(hint.textContent, '');
+  input.disabled = false;
+  control.select.dispatchEvent(new window.Event('focus'));
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, 'Drop TIFF or PNG files');
+  control.fileActions = false;
+  assert.equal(hint.hidden, true);
+  assert.equal(hint.textContent, '');
+  assert.equal(scope.querySelector('.nd-file-merged'), null);
+  window.close();
 });

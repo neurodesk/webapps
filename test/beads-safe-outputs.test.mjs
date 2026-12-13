@@ -305,6 +305,13 @@ test('applyUnusedCodeSafeOutputs enforces clean dry-run, fail-closed detection, 
   assert.equal(created.journal[0].actor, DEFAULT_TRIAGE_ACTOR);
   assert.deepEqual(created.scope, { type: 'app', targets: ['alpha'] });
 
+  const rediscovered = await applyUnusedCodeSafeOutputs({
+    items: [{ ...rawOutput.items[0], summary: 'New wording without a revision.' }],
+  }, { cwd: workDir, allowedApps });
+  assert.deepEqual(rediscovered.untouchedIds, [created.id]);
+  assert.equal(rediscovered.pushed, false);
+  assert.equal(runGit(remoteDir, ['rev-parse', DEFAULT_BEADS_REF]).trim(), remoteTree.sha);
+
   // Unchanged replay with CURRENT revision produces untouchedIds and skips push
   const unchangedReplay = await applyUnusedCodeSafeOutputs({
     items: [{ ...rawOutput.items[0], expected_revision: created.revision }],
