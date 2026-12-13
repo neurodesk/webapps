@@ -1,4 +1,4 @@
-import { bindSectionDisclosures, bindInfoTooltips } from '@neurodesk/webapp-components/ui';
+import { createExampleSelector, bindSectionDisclosures, bindInfoTooltips } from '@neurodesk/webapp-components/ui';
 bindSectionDisclosures(document);
 
 /**
@@ -114,6 +114,7 @@ class SeedSegApp {
     // Setup
     await this.setupViewer();
     this.setupEventListeners();
+    this.setupExamples().catch(error => this.updateOutput(error.message));
     bindInfoTooltips(document);
 
     // Log threading support
@@ -137,6 +138,36 @@ class SeedSegApp {
   }
 
   // ==================== Event Listeners ====================
+
+  async setupExamples() {
+    const response = await fetch(new URL('examples.json', document.baseURI));
+    if (!response.ok) throw new Error('Could not load the example list.');
+    const examples = await response.json();
+    const scope = document.getElementById('seedseg-section-1');
+    this.exampleSelector = createExampleSelector({
+      examples,
+      scope,
+      onStatus: (message, error) => {
+        if (error) this.progress.setError(message);
+        else this.progress.setText(message);
+      },
+      onLoad: async (_, { fetchFiles, assertCurrent, setMessage }) => {
+        const [file] = await fetchFiles();
+        assertCurrent();
+        if (this.inferenceExecutor.isRunning()) throw new Error('Wait for segmentation to finish.');
+        await clearResultsAfterEditing(this.maskEditor, this.inferenceExecutor);
+        assertCurrent();
+        this.disableAllResultTabs();
+        this._onDicomFilesRetained([]);
+        this.exampleFile = file;
+        this._buckets = { t1w: [file], other: [] };
+        await this._onBucketsChanged();
+        assertCurrent();
+        setMessage('PROSTATEx MRI loaded. Marker locations are unknown. Review any candidates.');
+      },
+    });
+    scope.querySelector('.section-content').prepend(this.exampleSelector);
+  }
 
   setupEventListeners() {
     // Unified file input
@@ -320,6 +351,11 @@ class SeedSegApp {
   }
 
   _handleUnifiedFiles(files) {
+    this.exampleSelector?.cancel();
+    if (this.exampleFile) {
+      this._buckets = { t1w: [], other: [] };
+      this._onBucketsChanged();
+    }
     const niftiFiles = [];
     const dicomFiles = [];
 
@@ -397,6 +433,8 @@ class SeedSegApp {
 
   _onBucketsChanged() {
     const t1w = this._buckets.t1w;
+    if (!t1w.includes(this.exampleFile)) this.exampleFile = null;
+    let loading;
     const hasFiles = t1w.length > 0 || this._buckets.other.length > 0;
 
     // Update triage UI
@@ -405,7 +443,7 @@ class SeedSegApp {
     // Update active file and run button
     const runBtn = document.getElementById('runSegmentation');
     if (t1w.length === 1) {
-      this.fileIOController.setFile(t1w[0]);
+      loading = this.fileIOController.setFile(t1w[0]);
       if (runBtn) runBtn.disabled = false;
     } else {
       this.fileIOController.clearFile();
@@ -422,6 +460,7 @@ class SeedSegApp {
       if (hasFiles) dropZone.classList.add('has-files');
       else dropZone.classList.remove('has-files');
     }
+    return loading;
   }
 
   _renderFileTriage() {
@@ -620,6 +659,7 @@ class SeedSegApp {
     this.syncWindowControls();
 
     // Enable run button
+    this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
 
@@ -655,6 +695,7 @@ class SeedSegApp {
       return;
     }
 
+    this.exampleSelector?.cancel();
     // Read file
     const inputData = await file.arrayBuffer();
 
@@ -666,6 +707,7 @@ class SeedSegApp {
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = true;
     document.getElementById('statusText')?.classList.remove('error');
+    this.exampleSelector?.setDisabled(true);
     this.progress.begin('Starting segmentation...');
 
     try {
@@ -689,6 +731,7 @@ class SeedSegApp {
 
   cancelSegmentation() {
     this.inferenceExecutor.cancel();
+    this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
     this.progress.reset('Cancelled');
@@ -825,12 +868,14 @@ class SeedSegApp {
   }
 
   onInferenceComplete() {
+    this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
     this.progress.end('Complete');
   }
 
   onInferenceError(msg) {
+    this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
     this.progress.end(msg ? `Error: ${msg}` : 'Error', { success: false });

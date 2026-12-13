@@ -47,6 +47,8 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
   const snapshot = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot'));
   expect(snapshot.state, snapshot.error?.message).toBe('succeeded');
   expect(snapshot.report.measurements.streamlines).toBeGreaterThan(0);
+  await expect(page.locator('#openTractStudio')).toBeVisible();
+  await expect(page.locator('#openTractStudio')).toBeEnabled();
   expect(snapshot.report.provenance.tracking.parameters.maxPts).toBe('unbounded');
   expect(snapshot.report.provenance.tracking.maxLengthMm).toBe(250);
   const reportDownload = page.waitForEvent('download');

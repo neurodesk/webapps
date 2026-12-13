@@ -1,0 +1,31 @@
+[
+  {
+    "id": "s0175-thigh",
+    "label": "Thigh MRI · vastus lateralis",
+    "description": "TotalSegmentator MRI s0175, CC BY-NC-SA 2.0. A 34-slice slab with MuscleMap predictions for left (7101) and right (7102) vastus lateralis.",
+    "expectedResult": "Compare partial volumes and inspect the asymmetry summary. Predictions require review.",
+    "files": [
+      {
+        "role": "image",
+        "name": "thigh-inputs.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-inputs.nii.gz",
+        "sha256": "f07af39475fae6fc52aae37a9cdf5cb78943f22ce4c4ac13daa3f992077f31ea",
+        "bytes": 1366570
+      },
+      {
+        "role": "labels",
+        "name": "thigh-references.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-references.nii.gz",
+        "sha256": "f083070ef8f50288d207710bbbc00eb64b357da4195ad2a985263a25173db682",
+        "bytes": 99945
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "left": 7101,
+        "right": 7102,
+        "fat": 0
+      }
+    }
+  }
+]

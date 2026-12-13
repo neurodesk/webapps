@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 2,
+  "app": "transform-studio",
+  "title": "Transform Studio",
+  "description": "Apply saved transforms to images, masks and landmarks.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Apply transform",
+      "description": "Enter a moving-to-fixed 4×4 RAS millimetre matrix as text, or the ANTs affine and optional forward warp from one registration. Use nearest for labels. For warped landmarks, include the inverse warp. ANTs points use a linearly sampled inverse coordinate field on the moving grid.",
+      "mode": "batch",
+      "inputs": {
+        "moving": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Image or labels",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fixed": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Reference grid",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "affine": {
+          "source": "files",
+          "type": "neuro:transform",
+          "formats": [
+            "txt",
+            "mat"
+          ],
+          "description": "RAS 4×4 text or ANTs affine",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "warp": {
+          "source": "files",
+          "type": "neuro:displacement-field",
+          "formats": [
+            "nifti"
+          ],
+          "description": "ANTs forward warp (optional)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "points": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Moving RAS points (x,y,z CSV, optional)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inverseWarp": {
+          "source": "files",
+          "type": "neuro:displacement-field",
+          "formats": [
+            "nifti"
+          ],
+          "description": "ANTs inverse warp for landmarks (optional)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "interpolation": {
+          "type": "string",
+          "description": "Interpolation",
+          "default": "nearest",
+          "enum": [
+            "nearest",
+            "linear"
+          ]
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "resampled": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "landmarks": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

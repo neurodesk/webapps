@@ -1,5 +1,12 @@
 # ants
 
+## 0.6.20261212
+
+### Patch Changes
+
+- Reuse the reference grid and fitted ANTs transforms with an additional image in Transform Studio.
+  - @neurodesk/ants@0.6.20261212
+
 ## 0.6.20261124
 
 ### Minor Changes

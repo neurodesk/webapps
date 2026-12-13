@@ -215,6 +215,25 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/asl-perfusion:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/aurora:
     dependencies:
       '@neurodesk/aurora':
@@ -725,6 +744,22 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/cell-tracker:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/cellpose:
     dependencies:
       '@neurodesk/cellpose':
@@ -805,6 +840,57 @@ importers:
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/cohort-explorer:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/colocalisation:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/connectome-studio:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -1864,6 +1950,22 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/mask-compare:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/me-ica:
     dependencies:
       '@neurodesk/webapp-components':
@@ -1964,6 +2066,25 @@ importers:
       playwright:
         specifier: 1.64.0
         version: 1.64.0
+
+  apps/msk-measures:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/musclemap:
     dependencies:
@@ -2166,6 +2287,22 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/ortho-progress:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/pa-ceph:
     dependencies:
       '@neurodesk/dental-core':
@@ -2206,6 +2343,25 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/pet-suvr:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/petpvc:
     dependencies:
@@ -2262,6 +2418,22 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/photo-followup:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/pipeline-builder:
     dependencies:
@@ -2323,6 +2495,25 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
 
+  apps/radiomics:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/reproin:
     dependencies:
       '@neurodesk/webapp-components':
@@ -2341,6 +2532,44 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
+  apps/rodent-atlas:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/roi-statistics:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/root-resorption:
     dependencies:
@@ -2755,6 +2984,25 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.0)
 
+  apps/t2-mapping:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/third-molar:
     dependencies:
       '@neurodesk/dental-core':
@@ -2791,6 +3039,25 @@ importers:
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/tooth-segmentation:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -2875,6 +3142,25 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/transform-studio:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -3042,6 +3328,15 @@ importers:
       playwright:
         specifier: 1.64.0
         version: 1.64.0
+
+  packages/analysis-workspace:
+    dependencies:
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/analytics: {}
 

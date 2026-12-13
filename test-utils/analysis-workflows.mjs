@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { expect } from "@playwright/test";
+import { parseTable } from "../packages/analysis-workspace/src/tables.js";
+
+// Measurements from the pinned studies in docs/quality/analysis-examples.md.
+const near = (value, target, tolerance = 0.001) =>
+  assert.ok(value !== "" && Math.abs(Number(value) - target) < tolerance, value + " should be near " + target);
+const checks = {
+  "mask-compare": (rows) => {
+    near(rows[0].hausdorff_mm, 42.43474);
+    near(rows[0].dice, 0.981271, 1e-5);
+  },
+  "roi-statistics": (rows) => {
+    assert.equal(rows.length, 7);
+    near(rows[0].voxels, 61585);
+    near(rows[0].mean, 13531.007535);
+  },
+  "transform-studio": (rows) => {
+    assert.equal(rows[0].interpolation, "linear");
+    assert.deepEqual([rows[0].nx, rows[0].ny, rows[0].nz], ["64", "57", "16"]);
+    near(rows[0].landmarks, 1);
+  },
+  "cohort-explorer": (rows) => {
+    assert.deepEqual(rows.map((r) => r.visit), ["8", "10", "12", "14"]);
+    for (const row of rows) near(row.n, 27);
+    near(rows[0].mean, 22.185185);
+    near(rows[3].mean, 26.092593);
+  },
+  "connectome-studio": (rows) => {
+    assert.equal(rows.length, 13);
+    near(rows[0].roi_1, 1);
+    near(rows[0].roi_4, 0.516704);
+    near(rows[3].roi_1, 0.516704);
+  },
+  radiomics: (rows) => {
+    near(rows[0].face_pairs, 124437);
+    near(rows[0].surface_mm2, 482544);
+  },
+  "cell-tracker": (rows) => {
+    assert.equal(rows.length, 568);
+    assert.equal(rows.filter((r) => r.candidate_parent).length, 4);
+    near(rows[0].area_px2, 4025);
+    assert.ok(rows.some((r) => Number(r.speed_px_frame) > 0));
+    assert.ok(!("speed_um_s" in rows[0]));
+  },
+  colocalisation: (rows) => {
+    near(rows[0].pearson, -0.373447);
+    near(rows[0].overlap_pixels, 822);
+  },
+  "asl-perfusion": (rows) => {
+    near(rows[0].valid_voxels, 20351);
+    near(rows[0].mean, 40.867711);
+  },
+  "t2-mapping": (rows) => {
+    near(rows[0].valid_voxels, 46502);
+    near(rows[0].mean_ms, 88.776264);
+    near(rows[0].max_ms, 474.015198);
+  },
+  "pet-suvr": (rows) => {
+    near(rows.find((r) => r.label === "6").mean_suvr, 1);
+    near(rows.find((r) => r.label === "3").mean_suvr, 4.288015);
+  },
+  "msk-measures": (rows) => {
+    assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
+    near(rows[0].volume_ml, 127.099419);
+    near(rows[1].volume_ml, 85.520976);
+  },
+  "rodent-atlas": (rows) => {
+    assert.deepEqual(rows.map((row) => Number(row.label)), [
+      313, 315, 354, 477, 512, 549, 698, 703, 771, 803, 1089, 1097
+    ]);
+    for (const row of rows) near(row.volume_mm3, Number(row.voxels) * 0.008);
+    // An ontology parent with annotation index zero must never claim the background.
+    const cortex = rows.find((row) => row.label === "315");
+    assert.ok(Number(cortex.volume_mm3) > 0 && Number(cortex.volume_mm3) < 400);
+  },
+  "tooth-segmentation": (rows) => {
+    assert.equal(rows.length, 9);
+    assert.ok(rows.every((r) => r.proposed_fdi === "" && r.flag === "partial arch"));
+    near(rows[0].volume_mm3, 384.875);
+  },
+  "photo-followup": (rows) => {
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.equal(row.lesion, "IL_7114869");
+      assert.equal(row.area_mm2, "");
+      assert.match(row.flag, /uncalibrated/);
+      // JPEG decoding and luminance rounding vary slightly between platforms.
+      near(row.pixels, row.visit === "1414" ? 24418 : 23732, 350);
+    }
+  },
+  "ortho-progress": (rows) => {
+    near(rows[0].first, 26);
+    near(rows[0].last, 31);
+    near(rows[0].change, 5);
+  },
+};
+
+export const analysisApps = Object.keys(checks);
+
+export async function exampleWorkflow(page, id, download) {
+  const picker = page.locator("select[data-neurodesk-example]");
+  await picker.selectOption({ index: 1 });
+  const state = page.locator("[data-neurodesk-examples]");
+  await expect(state).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 180000 });
+  await expect(page.locator("#report table tbody tr").first()).toBeVisible();
+  const selector = '#resultList .nd-volume-toggle[data-stage="metrics"] .nd-download-btn';
+  const result = await download(selector);
+  assert.equal(result.filename, id + "_metrics.csv");
+  checks[id](parseTable(new TextDecoder().decode(result.bytes)));
+  return { filename: result.filename, bytes: result.bytes.length };
+}
+
+export function analysisBrowserTests(test, id, example) {
+  test.use({ serviceWorkers: "block" });
+  test("cancel, retry and download verified example measurements", async ({ page }) => {
+    test.setTimeout(360000);
+    await page.goto("./");
+    const picker = page.locator("select[data-neurodesk-example]");
+    const state = page.locator("[data-neurodesk-examples]");
+    const glob = new URL(".", example.files[0].url).href + "*";
+    const pending = [];
+    await page.route(glob, (route) => {
+      pending.push(route);
+    });
+    await picker.selectOption(example.id);
+    await expect(state).toHaveAttribute("data-example-state", "loading");
+    await page.getByRole("button", { name: "Cancel example download" }).click();
+    await expect(state).toHaveAttribute("data-example-state", "cancelled");
+    await page.unroute(glob);
+    await Promise.all(pending.map((route) => route.abort().catch(() => {})));
+    await page.route(glob, (route) =>
+      route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } })
+    );
+    await picker.selectOption(example.id);
+    await expect(state).toHaveAttribute("data-example-state", "error");
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await page.unroute(glob);
+    await exampleWorkflow(page, id, async (selector) => {
+      const waiting = page.waitForEvent("download");
+      await page.locator(selector).click();
+      const file = await waiting;
+      return { filename: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+    });
+    const record = page.waitForEvent("download");
+    await page.locator('#resultList [data-stage="provenance"] .nd-download-btn').click();
+    const settings = JSON.parse(await readFile(await (await record).path(), "utf8"));
+    for (const asset of example.files)
+      assert.ok(settings.sources[asset.role].some((entry) => entry.sha256 === asset.sha256), asset.name);
+    for (const [key, value] of Object.entries(example.automation?.parameters ?? {}))
+      assert.equal(settings.parameters[key], value, key);
+    const control = page.locator("#taskSection input, #taskSection select").first();
+    if (await control.count()) {
+      await control.dispatchEvent("input");
+      await expect(page.locator("#report")).toBeHidden();
+      await expect(page.locator("#resultList .nd-download-btn")).toHaveCount(0);
+    }
+  });
+}

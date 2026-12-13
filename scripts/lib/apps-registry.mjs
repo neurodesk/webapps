@@ -47,6 +47,7 @@ export const MODALITIES = new Map([
   ['intraoral-xray', 'Intraoral X-ray'],
   ['intraoral-scan', 'Intraoral scan'],
   ['surface', 'Surfaces'],
+  ['measurements', 'Measurements'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -65,6 +66,9 @@ export const INPUT_FORMATS = new Map([
   ['paravision', 'ParaVision'],
   ['neuroflow', 'NeuroFlow workflow'],
   ['swc', 'SWC'],
+  ['table', 'CSV/TSV'],
+  ['tractogram', 'TRX/TRK/TCK'],
+  ['transform', 'ANTs/affine'],
 ]);
 export const HARDWARE = new Map([
   ['cpu', 'No GPU needed'],

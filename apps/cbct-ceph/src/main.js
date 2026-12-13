@@ -1,3 +1,4 @@
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 // CBCT-to-Ceph: calibrated lateral, half-skull, and PA cephalogram DRR synthesizer
 // running off-main-thread in a cancellable Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
@@ -94,6 +95,28 @@ let customFrankfortLandmarks = null;
 let run = null; // { synthesis, inputName, record, files, csvText }
 let loading = null;
 let running = null;
+let sendingProjection;
+$("traceProjection").onclick = async () => {
+  if (!run || running || sendingProjection) return;
+  const controller = new AbortController();
+  sendingProjection = controller;
+  $("traceProjection").disabled = true;
+  try {
+    const { width, height, midplaneMmPerPx, view } = run.synthesis;
+    const scale = new File([JSON.stringify({ width, height, midplaneMmPerPx, view })], "midplane.json", { type: "application/json" });
+    await sendHandoff({
+      source: { app: "cbct-ceph", title: "CBCT to Ceph" },
+      target: view === "pa" ? "pa-ceph" : "ceph-tracer",
+      files: [run.files.raw_png.file, scale],
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) status(error.message, true);
+  } finally {
+    sendingProjection = null;
+    $("traceProjection").disabled = false;
+  }
+};
 let loadSeq = 0;
 let activeView = "ceph";
 let workerMessageId = 0;
@@ -323,6 +346,8 @@ function updateControls() {
 }
 
 function clearRun({ resetView = true } = {}) {
+  sendingProjection?.abort();
+  $("traceProjection").hidden = true;
   run = null;
   results.render();
   $("outputSection").open = false;
@@ -612,6 +637,8 @@ async function synthesizeCephalogram(signal, rawSettings = formValues()) {
 
     renderCephReport($("report"), run);
     results.render(run.files);
+    $("traceProjection").textContent = synthesis.view === "pa" ? "Open in PA Ceph" : "Open in Ceph Tracer";
+    $("traceProjection").hidden = false;
     $("outputSection").open = true;
     viewer.setSynthesis(synthesis);
 

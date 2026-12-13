@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 2,
+  "app": "photo-followup",
+  "title": "Photo Follow-up",
+  "description": "Compare calibrated wound and lesion areas across visits.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare areas",
+      "description": "Load PNG or JPEG photos and a CSV with file, visit, lesion, x, y, radius and px_per_mm. Coordinates and radius are in pixels. Leave px_per_mm blank for pixel counts without physical changes. Review each threshold overlay.",
+      "mode": "batch",
+      "inputs": {
+        "photos": {
+          "source": "files",
+          "type": "neuro:image",
+          "formats": [
+            "png",
+            "jpeg"
+          ],
+          "description": "Visit photos or binary masks",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "visits": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Lesion locations and scale",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "description": "Measurement",
+          "default": "dark areas",
+          "enum": [
+            "dark areas",
+            "white masks"
+          ]
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Luminance threshold",
+          "default": 125,
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "changes": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "masks": {
+          "type": "neuro:label-map",
+          "mediaType": "image/tiff",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

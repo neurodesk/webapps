@@ -30,6 +30,22 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `ortho-progress` | Orthodontic Progress | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `photo-followup` | Photo Follow-up | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `tooth-segmentation` | Tooth Segmentation | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `rodent-atlas` | Rodent Atlas | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `msk-measures` | MSK Measures | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `pet-suvr` | PET SUVR | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `t2-mapping` | T2 Mapping | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `asl-perfusion` | ASL Perfusion | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `colocalisation` | Colocalisation | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `cell-tracker` | Cell Tracker | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `radiomics` | Radiomics | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `connectome-studio` | Connectome Studio | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `cohort-explorer` | Cohort Explorer | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `transform-studio` | Transform Studio | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `roi-statistics` | ROI Statistics | Run the synthetic example and verify the measurements CSV in the desktop suite. |
+| `mask-compare` | Mask Compare | Run the synthetic example and verify the measurements CSV in the desktop suite. |
 | `cbct-qa` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `smile-design` | Template input copy | Replace the pass-through offline test and package the implemented method. |
 | `root-resorption` | Template input copy | Replace the pass-through offline test and package the implemented method. |

@@ -54,5 +54,21 @@
   "periapical-cbct": "interactive 3D endodontic CBCT periapical lesion segmentation, Estrela CBCTPAI scoring, and serial T1-to-T2 healing workspace; shared 3D region-growing primitives live in @neurodesk/dental-core",
   "root-resorption": "interactive longitudinal T1/T2 periapical radiograph Linge & Linge crown-ratio magnification correction and Malmgren EARR grading workspace; shared radiograph primitives live in @neurodesk/dental-core",
   "smile-design": "interactive frontal clinical smile photograph proportion, Ward RED ratio, intercommissural cant, and Sarver smile arc workspace; shared 2D geometry primitives live in @neurodesk/dental-core",
-  "cbct-qa": "interactive 3D dental CBCT quality-control phantom MTF, SEDENTEXCT CNR/linearity, uniformity, and bead geometry workspace; shared 3D volume primitives live in @neurodesk/dental-core"
+  "cbct-qa": "interactive 3D dental CBCT quality-control phantom MTF, SEDENTEXCT CNR/linearity, uniformity, and bead geometry workspace; shared 3D volume primitives live in @neurodesk/dental-core",
+  "mask-compare": "Mask Compare uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "roi-statistics": "ROI Statistics uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "transform-studio": "Transform Studio uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "cohort-explorer": "Cohort Explorer uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "connectome-studio": "Connectome Studio uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "radiomics": "Radiomics uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "cell-tracker": "Cell Tracker uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "colocalisation": "Colocalisation uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "asl-perfusion": "ASL Perfusion uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "t2-mapping": "T2 Mapping uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "pet-suvr": "PET SUVR uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "msk-measures": "MSK Measures uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "rodent-atlas": "Rodent Atlas uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "tooth-segmentation": "Tooth Segmentation uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "photo-followup": "Photo Follow-up uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed.",
+  "ortho-progress": "Orthodontic Progress uses the browser measurement workspace and its offline desktop bundle. No separate executable is distributed."
 }

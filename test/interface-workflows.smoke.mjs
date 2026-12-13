@@ -6,6 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
+import { analysisApps } from '../test-utils/analysis-workflows.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
@@ -133,6 +134,29 @@ async function check(id, workflow) {
   finally { await page.close(); }
 }
 try {
+  for (const id of analysisApps) {
+    await check(id, async page => {
+      const contract = JSON.parse(await readFile(join(repoRoot, 'apps', id, 'automation.json'), 'utf8'));
+      for (const key of Object.keys(contract.operations.analyze.inputs)) {
+        await expect(page.locator('#' + key + 'Input')).toHaveCount(1);
+      }
+      const file = page.locator('input[type=file][data-neurodesk-input]').first();
+      await file.setInputFiles({ name: 'sample.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('input') });
+      const title = page.locator('#inputSection > summary');
+      await title.tap();
+      await title.tap();
+      await expect(page.locator('#fileInfo')).toHaveText('1 file selected');
+      const advanced = page.locator('#advancedSettings > summary');
+      if (await advanced.count()) {
+        await advanced.tap();
+        const control = page.locator('#advancedSettings input, #advancedSettings select').first();
+        const before = await control.inputValue();
+        await advanced.tap();
+        await advanced.tap();
+        await expect(control).toHaveValue(before);
+      }
+    });
+  }
   await check('bison', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('t1.nii'));
     await expect(page.locator('#fileInfo')).toContainText('t1.nii');
