@@ -31,6 +31,7 @@ export class Flight {
     reversing = false,
     playerDemand = { yaw: 0, pitch: 0 },
     turnRequest = false,
+    routeAim = null,
   }) {
     const unit = Math.min(...volume.scale);
     const radius = lumenRadius(volume, player);
@@ -90,6 +91,17 @@ export class Flight {
                 ? probeLumen(volume, player, direction, swimUp, probe.reach, 1.05)
                 : probe,
             );
+      // Open space alone favours the wider, wrong branch at a fork. Blend
+      // in the visible course only while facing forward. A U-turn, braking,
+      // reversing and steering away all retain their normal authority.
+      if (routeAim && !braking && !reversing && direction.dot(routeAim) > 0.15) {
+        const right = direction.clone().cross(swimUp);
+        // At racing speed the pilot has to anticipate forks. Slowing to
+        // 2× or below restores the full guide without changing the controls.
+        const strength = 1.8 / Math.max(1, cruise / 2);
+        assist.yaw = assist.yaw * 0.75 + routeAim.dot(right) * strength;
+        assist.pitch = assist.pitch * 0.75 + routeAim.dot(swimUp) * strength;
+      }
       const demand = pinned
         ? combineDemand(playerDemand, assist, 1, 0.25)
         : combineDemand(playerDemand, assist, 0.6);

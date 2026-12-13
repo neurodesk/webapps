@@ -5,10 +5,7 @@ export async function loadHumanData() {
   const base = import.meta.env.BASE_URL + "data/";
   const fetchAsset = async (name) => {
     const response = await fetch(base + name);
-    if (!response.ok)
-      throw new Error(
-        `Human vessel data could not load (${response.status}). Use Restore human brain to retry.`,
-      );
+    if (!response.ok) throw new Error(`Request failed (${response.status}).`);
     return response;
   };
   const [meta, graph, rawField, rawMesh, rawContext] = await Promise.all([
@@ -52,28 +49,25 @@ export async function loadHumanData() {
     return g;
   };
   const geometry = meshGeometry(rawMesh);
-  const indices = geometry.index.count;
+  const indices = geometry.index.array;
   const context = rawContext && rawContext.byteLength > 8 ? meshGeometry(rawContext) : null;
   // Spatial chunks allow ordinary frustum culling inside the tunnel. All surface
   // triangles remain intact; this is not a cutaway or a change to the vessel.
   const positions = geometry.attributes.position;
   const cells = new Map();
   const point = new THREE.Vector3();
-  for (let i = 0; i < indices; i += 3) {
-    const ids = [
-      geometry.index.array[i],
-      geometry.index.array[i + 1],
-      geometry.index.array[i + 2],
-    ];
-    point.set(0, 0, 0);
-    for (const id of ids)
-      point.add(new THREE.Vector3().fromBufferAttribute(positions, id));
-    point.multiplyScalar(1 / 3);
-    const key = [point.x, point.y, point.z]
-      .map((v) => Math.floor(v / 8))
-      .join(",");
+  // Bin triangle centroids without allocating vectors per vertex at startup.
+  const cell = (a, b, c) => Math.floor((a + b + c) / (3 * 8));
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i];
+    const b = indices[i + 1];
+    const c = indices[i + 2];
+    const x = cell(positions.getX(a), positions.getX(b), positions.getX(c));
+    const y = cell(positions.getY(a), positions.getY(b), positions.getY(c));
+    const z = cell(positions.getZ(a), positions.getZ(b), positions.getZ(c));
+    const key = `${x},${y},${z}`;
     if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(...ids);
+    cells.get(key).push(a, b, c);
   }
   const chunks = [...cells.values()].map((ids) => {
     const g = new THREE.BufferGeometry();

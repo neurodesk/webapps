@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 610 305" role="img" aria-label="Vessel Surfer">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#fff"/>
+      <stop offset="1" stop-color="#95ecff"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff78a"/>
+      <stop offset=".24" stop-color="#ffea37"/>
+      <stop offset=".72" stop-color="#ffc218"/>
+      <stop offset="1" stop-color="#ff9812"/>
+    </linearGradient>
+    <linearGradient id="splash" x2="0" y2="1">
+      <stop stop-color="#f2ffff"/>
+      <stop offset=".4" stop-color="#40edff"/>
+      <stop offset="1" stop-color="#0870eb"/>
+    </linearGradient>
+    <!-- Lettering in a 100 unit cap height. -->
+    <path id="S" d="M77 31H49Q49 22 39 22Q31 22 31 28Q31 33 50 39Q79 47 79 68Q79 101 39 101Q0 101 0 68H29Q29 78 40 78Q49 78 49 72Q49 66 31 61Q2 53 2 32Q2 0 40 0Q77 0 77 31Z"/>
+    <path id="E" d="M0 1H70V25H30V39H66V61H30V76H71V100H0Z"/>
+    <path id="R" fill-rule="evenodd" d="M0 1H41Q79 1 79 35Q79 56 62 63L84 100H50L33 69H30V100H0ZM30 25V47H39Q49 47 49 36Q49 25 39 25Z"/>
+    <g id="vessel">
+      <path d="M0 1H32L43 67L56 1H87L63 100H23Z"/>
+      <use xlink:href="#E" x="89"/>
+      <use xlink:href="#S" x="164"/>
+      <use xlink:href="#S" x="246"/>
+      <use xlink:href="#E" x="330"/>
+      <path d="M407 1H438V74H475V100H407Z"/>
+    </g>
+    <g id="surfer">
+      <use xlink:href="#S"/>
+      <path d="M83 1H114V63Q114 76 124 76Q134 76 134 63V1H165V65Q165 101 124 101Q83 101 83 65Z"/>
+      <use xlink:href="#R" x="171"/>
+      <path d="M258 1H330V26H289V43H325V66H289V100H258Z"/>
+      <use xlink:href="#E" x="335"/>
+      <use xlink:href="#R" x="412"/>
+    </g>
+    <path id="spark" d="M0 -21Q2 -2 14 0Q2 2 0 21Q-2 2 -14 0Q-2 -2 0 -21Z"/>
+  </defs>
+  <g transform="rotate(-5 305 153)" stroke-linejoin="round">
+    <path fill="url(#splash)" d="M5 103H108L86 115ZM18 80H113L100 92ZM56 58H131L109 69Z"/>
+    <g transform="translate(106 32) skewX(-12)">
+      <use xlink:href="#vessel" y="10" fill="#171137" stroke="#171137" stroke-width="18"/>
+      <use xlink:href="#vessel" stroke="#171137" stroke-width="15"/>
+      <use xlink:href="#vessel" y="10" fill="#1962bc" stroke="#1962bc" stroke-width="3"/>
+      <use xlink:href="#vessel" y="5" fill="#55c7ff" stroke="#55c7ff" stroke-width="2"/>
+      <use xlink:href="#vessel" fill="url(#ice)" stroke="url(#ice)" stroke-width="2"/>
+    </g>
+    <g transform="translate(62 137) skewX(-12) scale(1.04 1.08)">
+      <use xlink:href="#surfer" y="10" fill="#171137" stroke="#171137" stroke-width="18"/>
+      <use xlink:href="#surfer" stroke="#171137" stroke-width="15"/>
+      <use xlink:href="#surfer" y="10" fill="#c53129" stroke="#c53129" stroke-width="3"/>
+      <use xlink:href="#surfer" y="5" fill="#ff6212" stroke="#ff6212" stroke-width="2"/>
+      <use xlink:href="#surfer" y="-2" fill="#ffffb3" stroke="#ffffb3" stroke-width="2"/>
+      <use xlink:href="#surfer" fill="url(#sun)" stroke="url(#sun)" stroke-width="2"/>
+    </g>
+    <path fill="url(#splash)" stroke="#161334" stroke-width="5" d="M24 269Q330 263 592 226Q448 267 325 271L357 276Q208 285 24 269Z"/>
+    <path fill="#e8ffff" d="M18 268Q358 260 584 227Q358 268 18 268Z"/>
+    <g fill="#fff">
+      <use xlink:href="#spark" x="170" y="34"/>
+      <use xlink:href="#spark" transform="translate(529 135) scale(1.32)"/>
+      <use xlink:href="#spark" transform="translate(563 111) scale(.55)"/>
+      <use xlink:href="#spark" transform="translate(62 204) scale(.75)"/>
+    </g>
+  </g>
+</svg>

@@ -2,167 +2,171 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
-    <meta name="theme-color" content="#071820" />
-    <meta
-      name="description"
-      content="Pilot a tiny submarine through real human brain vessels. A Neurodesk easter egg."
-    />
+    <meta name="theme-color" content="#170c2f" />
+    <meta name="description" content="Pilot a tiny submarine through real human brain vessels. A Neurodesk easter egg." />
+    <link rel="preload" href="dive.webp" as="image" />
     <title>Vessel Surfer — Neurodesk</title>
   </head>
-  <body>
+  <body data-state="loading">
     <canvas
       id="ocean"
-      tabindex="0"
-      aria-label="3D vessel tunnel. Steer with the arrow keys or WASD, or tilt a phone. R turns around, Shift brakes, Space pauses."
+      tabindex="-1"
+      aria-label="3D vessel tunnel. Steer with the arrow keys or WASD, or tilt a phone. E boosts, R turns around, Shift brakes, Space pauses."
     ></canvas>
     <header class="topbar">
-      <a class="back" href="../">← Neurodesk Webapps</a>
-      <span class="brand">Vessel Surfer</span>
-      <span class="pill" aria-live="off">
-        <strong id="score">0:00.0</strong>
-        <span id="bumps">0 bumps</span>
-      </span>
-      <button id="quick-play" class="icon" aria-label="Pause" disabled>Ⅱ</button>
-    </header>
-    <aside id="navigation-map" aria-label="Navigation map" hidden>
-      <div
-        id="map"
-        role="img"
-        aria-label="3D vessel map: cyan arrow is you, gold line and sphere are the route and destination, white dot is the start"
-      ></div>
-      <div id="target-distance" class="map-readout">Loading destination…</div>
-      <button id="map-view" aria-label="Switch map to the route">
-        Whole brain · zoom to route
+      <a class="back" href="../" aria-label="Neurodesk Webapps">
+        <svg aria-hidden="true"><use href="icons.svg#back"/></svg>
+        <span>Neurodesk Webapps</span>
+      </a>
+      <button id="exit-map" class="glass" hidden>
+        <svg aria-hidden="true"><use href="icons.svg#back"/></svg> Menu
       </button>
-    </aside>
-    <div id="speed-panel" class="speed-panel" hidden>
-      <label for="speed-hud">
-        Speed <output id="speed-hud-value">0.5×</output>
-      </label>
-      <input
-        id="speed-hud"
-        type="range"
-        min="0.25"
-        max="3"
-        step="0.25"
-        value="0.5"
-        aria-label="Cruising speed"
-      />
-    </div>
-    <p id="hint" class="hint" role="status"></p>
-    <div id="stick" class="stick" hidden aria-hidden="true">
-      <div class="stick__knob"></div>
-    </div>
-    <div id="touch" class="helm" aria-label="Touch controls" hidden>
-      <button id="turn" aria-label="Turn around">Turn</button>
-      <button id="reverse" aria-label="Hold to reverse">Back</button>
-      <button id="brake" aria-label="Hold to brake">Stop</button>
-    </div>
-    <section id="menu" class="panel" data-state="loading" aria-label="Vessel Surfer menu">
-      <div class="panel__scroll">
-        <p class="eyebrow" data-show="loading ready">A Neurodesk easter egg</p>
-        <h1 data-show="loading ready">Vessel Surfer</h1>
-        <h1 data-show="paused">Paused</h1>
-        <h1 data-show="complete">Destination reached</h1>
-        <p id="mission-text" class="lede" data-show="loading ready">
-          Pilot a tiny submarine through real human brain vessels. Follow the
-          gold arrows to the gold ring.
-        </p>
-        <div
-          id="tracks"
-          class="tracks"
-          role="radiogroup"
-          aria-label="Track"
-          data-show="loading ready"
-        ></div>
-        <p class="scoring" data-show="loading ready">
-          Speed score: track points ÷ your seconds. Wall penalty: 400 per
-          bump. Every track has its own leaderboard. Go faster with + / − or
-          the speed slider, but every bump costs you.
-        </p>
-        <p id="run-result" class="result" role="status" data-show="complete"></p>
-        <div id="run-breakdown" class="breakdown" data-show="complete"></div>
+      <div id="stats" class="glass" hidden>
+        <span><svg aria-hidden="true"><use href="icons.svg#time"/></svg><strong id="score">0:00.0</strong></span>
+        <span class="rings"><svg aria-hidden="true"><use href="icons.svg#ring"/></svg><strong id="ring-count">0/0</strong></span>
+        <span><svg aria-hidden="true"><use href="icons.svg#bump"/></svg><span id="bumps">0 bumps</span></span>
+      </div>
+      <div class="actions">
+        <button class="glass" id="instructions" popovertarget="controls-help" aria-label="Controls">
+          <svg aria-hidden="true"><use href="icons.svg#pad"/></svg><span>Controls</span>
+        </button>
+        <button class="glass" id="rankings" popovertarget="leaderboard" aria-label="Leaderboard">
+          <svg aria-hidden="true"><use href="icons.svg#trophy"/></svg><span>Leaderboard</span>
+        </button>
+        <button class="glass icon" id="audio" aria-label="Sound" aria-pressed="true">
+          <svg aria-hidden="true"><use href="icons.svg#sound"/></svg>
+        </button>
+        <button class="glass icon" id="quick-play" aria-label="Pause" hidden>
+          <svg aria-hidden="true"><use href="icons.svg#pause"/></svg>
+        </button>
+      </div>
+    </header>
+    <main id="menu" data-state="loading" aria-label="Vessel Surfer menu">
+      <section class="launch">
+        <div class="title" data-show="loading ready">
+          <h1><img src="wordmark.svg" alt="Vessel Surfer" /></h1>
+          <p id="mission-text">Race through real human brain vessels.</p>
+        </div>
+        <div class="summary" data-show="paused complete">
+          <p id="track-name"></p>
+          <h1 data-show="paused">Paused</h1>
+          <h1 data-show="complete">Finish!</h1>
+          <p id="run-result" role="status" data-show="complete"></p>
+          <p id="record" data-show="complete"></p>
+          <div id="goals"></div>
+          <div id="run-breakdown" data-show="complete"></div>
+        </div>
         <button id="play" class="primary" disabled>Loading brain…</button>
         <div class="button-row" data-show="paused complete">
           <button id="reset" data-show="paused">Restart</button>
-          <button id="menu-button" data-show="paused complete">Menu</button>
+          <button id="menu-button">Menu</button>
         </div>
         <form id="submit-form" data-show="complete" hidden>
           <label for="player-name">Your name on the global leaderboard</label>
-          <div class="submit-row">
-            <input
-              id="player-name"
-              type="text"
-              maxlength="16"
-              autocomplete="nickname"
-              placeholder="Anonymous"
-            />
+          <div class="button-row">
+            <input id="player-name" type="text" maxlength="16" autocomplete="nickname" placeholder="Anonymous" />
             <button id="submit" type="submit">Save score</button>
           </div>
-          <p id="submit-status" class="muted" role="status">
-            Only your name, time and bump count are sent to the Neurodesk
-            leaderboard server.
-          </p>
+          <p id="submit-status" class="muted" role="status"></p>
         </form>
-        <section class="board" data-show="ready complete" aria-labelledby="board-title">
-          <div class="board__heading">
-            <h2 id="board-title">Global leaderboard</h2>
-            <p id="board-status" class="muted">Loading…</p>
-          </div>
-          <table class="scores-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Name</th>
-                <th>Points</th>
-                <th>Time</th>
-                <th>Bumps</th>
-              </tr>
-            </thead>
-            <tbody id="score-rows"></tbody>
-          </table>
-        </section>
-        <details id="controls-help" data-show="ready paused">
-          <summary>Controls</summary>
-          <div class="section-body">
-            <p id="help">
-              On a computer, steer with the arrow keys or WASD: left and right
-              turn, up and down pitch. Or click and hold anywhere and drag: a
-              joystick appears under the pointer, and letting go flies
-              straight. A resting pointer never steers. On a phone, tilt it:
-              roll to turn, lean to pitch, and tap the screen to recentre. R or the Turn button
-              flips you around, Shift or Stop brakes, B or Back reverses, and
-              Space pauses. Change speed any time with + / − or the slider.
-              The sub gently follows the vessel; steer into an opening to take
-              a branch. Facing a wall stops you so you can turn away without a
-              bump.
-            </p>
-            <label for="speed">
-              Cruising speed <output id="speed-value">0.5×</output>
-            </label>
-            <input
-              id="speed"
-              type="range"
-              min="0.25"
-              max="3"
-              step="0.25"
-              value="0.5"
-            />
-          </div>
-        </details>
-        <p id="source-label" class="credit" data-show="ready">
-          Human pial arteries · 7T TOF at 140 µm · Bollmann et al. 2022 ·
-          <a href="https://doi.org/10.7554/eLife.71186" target="_blank" rel="noopener">paper</a> ·
-          <a href="data/ATTRIBUTION.md" target="_blank" rel="noopener">data</a>
-          · Three.js
-        </p>
+        <div id="results-board" data-show="complete"></div>
+      </section>
+      <section class="courses" data-show="loading ready">
+        <h2><svg aria-hidden="true"><use href="icons.svg#flag"/></svg> Select track</h2>
+        <div id="tracks" role="radiogroup" aria-label="Track"></div>
+        <template id="track-template">
+          <button type="button" class="track" role="radio">
+            <strong></strong>
+            <span class="track-meta">
+              <svg aria-hidden="true"><use href="icons.svg#route"/></svg>
+              <span></span>
+            </span>
+            <span class="stars"></span>
+            <span class="selected"><svg aria-hidden="true"><use href="icons.svg#check"/></svg></span>
+          </button>
+        </template>
+        <button id="explore" disabled>
+          <svg aria-hidden="true"><use href="icons.svg#brain"/></svg>
+          Explore the 3D brain map
+        </button>
+      </section>
+    </main>
+    <section id="map-info" class="glass" hidden>
+      <h2 id="map-title"></h2>
+      <p id="map-caption"></p>
+      <p>Drag to rotate · Scroll or pinch to zoom</p>
+      <p class="muted">
+        Human pial arteries · 7T TOF at 140 µm · Bollmann et al. 2022
+        · <a href="https://doi.org/10.7554/eLife.71186" target="_blank" rel="noopener">Paper</a>
+        · <a href="data/ATTRIBUTION.md" target="_blank" rel="noopener">Data</a>
+        · Three.js
+      </p>
+    </section>
+    <section id="controls-help" class="sheet" popover aria-labelledby="help-title">
+      <button class="close icon" popovertarget="controls-help" popovertargetaction="hide" aria-label="Close controls">
+        <svg aria-hidden="true"><use href="icons.svg#close"/></svg>
+      </button>
+      <h2 id="help-title">How to race</h2>
+      <p>Follow gold arrows to the finish. Aim the centre dot through blue rings to refill boost.</p>
+      <label for="speed">Cruising speed <output id="speed-value">1×</output></label>
+      <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1" />
+      <p>Slow to 2× or below for more help steering through forks.</p>
+      <dl id="keys">
+        <dt>Steer</dt><dd>WASD, arrow keys or drag</dd>
+        <dt>Boost</dt><dd>Hold E</dd>
+        <dt>Brake / reverse</dt><dd>Hold Shift / B</dd>
+        <dt>Turn around</dt><dd>R</dd>
+        <dt>Change speed</dt><dd>+ / −</dd>
+        <dt>Pause</dt><dd>Space or Esc</dd>
+      </dl>
+      <p id="phone-help">Tilt to steer and tap to recentre. Without motion sensors, drag to steer.</p>
+      <p>Earn a star for finishing, one for a clean run and one for collecting every ring.</p>
+      <p class="muted" id="scoring"></p>
+    </section>
+    <section id="leaderboard" class="sheet" popover aria-labelledby="board-title">
+      <button class="close icon" popovertarget="leaderboard" popovertargetaction="hide" aria-label="Close leaderboard">
+        <svg aria-hidden="true"><use href="icons.svg#close"/></svg>
+      </button>
+      <div id="board">
+        <h2 id="board-title">Global leaderboard</h2>
+        <p id="board-status" class="muted" role="status">Loading…</p>
+        <table>
+          <thead><tr><th>#</th><th>Name</th><th>Points</th><th>Time</th><th>Bumps</th></tr></thead>
+          <tbody id="score-rows"></tbody>
+        </table>
       </div>
     </section>
+    <section id="hud" hidden aria-label="Race">
+      <div id="course-progress">
+        <div><strong id="race-track"></strong><span id="percent"></span></div>
+        <progress id="progress" aria-label="Track progress" max="1" value="0"></progress>
+      </div>
+      <aside id="navigation-map" aria-label="Navigation map" hidden>
+        <div id="map" role="img" aria-label="3D vessel map. The cyan arrow is you. Follow the gold route from the white dot to the gold finish."></div>
+        <div id="target-distance"></div>
+        <button id="map-view" aria-label="Switch map to the route">Whole brain · zoom to route</button>
+      </aside>
+      <div id="speed-panel" class="glass" hidden>
+        <label for="speed-hud">Speed <output id="speed-hud-value">1×</output></label>
+        <input id="speed-hud" type="range" min="0.25" max="3" step="0.25" value="1" aria-label="Cruising speed" />
+      </div>
+      <button id="boost" class="glass" aria-label="Hold to boost">
+        <svg aria-hidden="true"><use href="icons.svg#bolt"/></svg><span>Boost</span><kbd>E</kbd>
+      </button>
+      <div id="touch" aria-label="Touch controls" hidden>
+        <button id="turn" aria-label="Turn around">Turn</button>
+        <button id="reverse" aria-label="Hold to reverse">Back</button>
+        <button id="brake" aria-label="Hold to brake">Stop</button>
+      </div>
+      <div id="stick" hidden aria-hidden="true"><div></div></div>
+      <div id="cue" hidden aria-hidden="true">
+        <svg><use href="icons.svg#dive"/></svg>
+      </div>
+      <div id="feedback" role="status"></div>
+    </section>
+    <p id="hint" role="status"></p>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
