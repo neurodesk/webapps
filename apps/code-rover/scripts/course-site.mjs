@@ -3,6 +3,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from 'esbuild';
+import { stageOffline } from './offline.mjs';
 import { findApp, loadAppsRegistry, repoRoot } from '../../../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../../../scripts/lib/app-information.mjs';
 import { hostedThemeOptions, workerConfig } from '../../../scripts/lib/catalog-sites.mjs';
@@ -53,3 +54,4 @@ config.assets.binding = 'ASSETS';
 config.durable_objects = { bindings: [{ name: 'CLASSROOMS', class_name: 'Classroom' }] };
 config.migrations = [{ tag: 'engg1001-v1', new_sqlite_classes: ['Classroom'] }];
 await writeFile(join(output, site + '.wrangler.json'), JSON.stringify(config, null, 2) + '\n');
+await stageOffline(root, join(dir, 'dist'));

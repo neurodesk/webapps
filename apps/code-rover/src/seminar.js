@@ -1,0 +1,289 @@
+import qrcode from 'qrcode-generator';
+import { missions } from './missions.js';
+import { contests, prompts } from '../live/seminar.js';
+import { fieldwork } from './fieldwork.js';
+import { traceCard } from './study-bank.js';
+import { $, action, node, group, box, status, codeBlock, note } from './study-tools.js';
+
+export const slides = [
+  ['intro', 'Objective'], ['example', 'Trace together'], ['check', 'First check'],
+  ['explain', 'Explain again'], ['retry', 'Second check'], ['exit', 'Exit ticket'], ['off', 'Close slide'],
+];
+function slideTitle(seg) {
+  if (seg.part === 'field') return 'Engineering challenge · ' + fieldwork[seg.week - 1].title;
+  return 'Week ' + seg.week + ' · ' + slides.find(([id]) => id === seg.part)[1];
+}
+export function slide(seg, submit, answered) {
+  const m = missions[seg.week - 1];
+  const head = node('strong', slideTitle(seg), 'rover-title');
+  const body = box(head);
+  if (seg.part === 'field') {
+    body.append(node('p', fieldwork[seg.week - 1].goal), note(seg.week === 3 ? 'Score 10 points per Wh stored.'
+      : seg.week === 13 ? 'One point per successful trial.' : 'Score 100 minus the number of moves.'));
+  }
+  if (seg.part === 'intro') body.append(node('strong', m.topic), node('p', m.idea), node('p', m.goal), note('In pairs · ' + m.pair));
+  if (['example', 'explain'].includes(seg.part)) {
+    const card = traceCard(seg.week, seg.part === 'example' ? 1 : 5);
+    if (seg.part === 'example') body.append(codeBlock(card.code), node('p', 'Take turns predicting the next value. Which line changes it?'));
+    else {
+      for (const [code, why] of card.steps) body.append(codeBlock(code), node('p', why));
+      body.append(node('strong', 'First check · Python prints ' + card.answer + '.'));
+    }
+  }
+  const inputs = [];
+  const questions = prompts(seg);
+  if (questions.length) {
+    body.append(note('Predict the integer printed by each program. These questions have no score.'));
+    questions.forEach((card, i) => {
+      body.append(codeBlock(card.code));
+      if (!submit || answered) return;
+      const label = node('label', 'Prediction ' + (i + 1));
+      const answer = node('input');
+      label.htmlFor = answer.id = 'responseCard' + i;
+      answer.maxLength = 8;
+      answer.inputMode = 'numeric';
+      inputs.push(answer);
+      body.append(label, answer);
+    });
+    if (answered) body.append(node('strong', 'Response received · Discuss your reasoning with a partner.', 'rover-success'));
+    else if (submit) {
+      const message = status('responseHint');
+      body.append(action('answerSlide', 'Send predictions', () => {
+        const values = inputs.map(input => input.value.trim());
+        if (!values.every(v => /^-?\d{1,8}$/.test(v))) {
+          message.textContent = 'Enter an integer for every program.';
+          return;
+        }
+        submit({ type: 'respond', step: seg.id, values });
+      }), message);
+    }
+  }
+  return body;
+}
+
+export function insights(stats, week, intervene) {
+  const panel = box(node('strong', 'Private response analysis · ' + stats.n + ' submitted'));
+  if (!stats.correct) {
+    panel.append(note('Totals appear after three responses.'));
+    return panel;
+  }
+  stats.correct.forEach((value, i) => {
+    const pct = Math.round(value * 100 / stats.n);
+    const bar = node('progress');
+    bar.setAttribute('aria-label', 'Item ' + (i + 1) + ' correct');
+    bar.max = stats.n;
+    bar.value = value;
+    panel.append(group(node('span', 'Item ' + (i + 1)), bar, node('strong', value + ' / ' + stats.n + ' correct · ' + pct + '%')));
+  });
+  const c = stats.comparison;
+  if (c) panel.append(node('strong', 'Matched responses · ' + c.before + ' / ' + c.n + ' before → ' + c.after + ' / ' + c.n + ' after'),
+    note('Only repeat respondents. These are different examples of the same concept.'));
+  if (stats.correct.some(n => n / stats.n < 0.7)) {
+    panel.append(node('p', 'Below 70% on at least one item. Revisit ' + missions[week - 1].topic + '. ' + missions[week - 1].idea));
+    if (intervene) panel.append(action('intervene', 'Show a worked explanation now', intervene));
+  }
+  return panel;
+}
+
+// Independent, one-way projection. A new random channel is issued per
+// display and is never a classroom credential. No participant socket.
+export function projection(s, room) {
+  const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
+    field: s.field?.map(({ name, score }) => ({ name, score })),
+    questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
+  if (s.segment && s.segment.part !== 'off') out.segment = { part: s.segment.part, week: s.segment.week };
+  else if (s.round) {
+    out.question = s.question;
+    out.choices = s.choices;
+    if (s.phase === 'results' || s.phase === 'code') {
+      out.answer = s.answer;
+      out.reason = s.reason;
+      out.counts = s.counts;
+      if (s.comparison?.n >= 3) out.comparison = s.comparison;
+    }
+  }
+  return out;
+}
+export function projectorPage(token) {
+  history.replaceState(null, '', location.pathname + '?display=1');
+  const channel = new BroadcastChannel('rover-display-' + token);
+  const root = node('div', '', 'rover-lab rover-block');
+  const screen = node('main', '', 'nd-viewer-report nd-report-flow');
+  screen.append(root);
+  document.body.replaceChildren(screen);
+  document.title = 'ENGG1001 · Classroom display';
+  let expiry, previous, step;
+  function blank() {
+    previous = null;
+    root.replaceChildren(node('strong', 'Waiting for the lecturer display…', 'rover-title'));
+  }
+  blank();
+  channel.onmessage = ({ data: s }) => {
+    clearTimeout(expiry);
+    if (!s) return blank();
+    expiry = setTimeout(blank, 12500);
+    const signature = JSON.stringify(s);
+    if (signature === previous) return;
+    previous = signature;
+    if (step !== s.segment?.id) screen.scrollTop = 0;
+    step = s.segment?.id;
+    const qr = qrcode(0, 'M');
+    qr.addData(location.origin + location.pathname + '?room=' + s.room);
+    qr.make();
+    const image = node('img');
+    image.alt = 'Join room ' + s.room;
+    image.src = qr.createDataURL(5, 20);
+    const header = node('div', '', 'rover-header');
+    header.append(node('strong', 'ENGG1001 · Room ' + s.room, 'rover-title'),
+      node('span', s.online + ' online · ' + s.voted + ' voted · ' + s.solved + ' passed', 'rover-goal'),
+      action('fullScreen', 'Full screen', () => document.documentElement.requestFullscreen?.()));
+    const grid = node('div', '', 'rover-grid');
+    const body = node('div', '', 'rover-stack');
+    const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
+    grid.append(body, join);
+    if (s.segment) body.append(slide(s.segment));
+    else if (s.question) {
+      body.append(node('strong', s.phase === 'pair' ? 'Discuss your reasoning' : s.phase === 'revote' ? 'Vote again' : 'Class challenge', 'rover-title'),
+        node('p', s.question, 'rover-choice'));
+      s.choices.forEach((x, i) => body.append(node('div', 'ABC'[i] + ' · ' + x +
+        (s.counts ? '  ·  ' + s.counts[i] + ' votes' + (s.answer === i ? ' ✓' : '') : ''), 'rover-choice')));
+      if (s.reason) body.append(node('p', s.reason));
+      if (s.comparison) body.append(node('p', 'Correct responses · ' + s.comparison.before + ' → ' + s.comparison.after + ' of ' + s.comparison.n));
+      if (s.hp) body.append(node('strong', 'Boss health · ' + Math.max(0, s.hp - s.solved) + ' / ' + s.hp, 'rover-title'));
+    } else body.append(node('strong', 'Join the class rally', 'rover-title'), node('p', 'Scan the code or enter the room code in Live. Prepare Python while everyone joins.'));
+    for (const entry of s.field || []) body.append(node('div', entry.name + ' · ' + entry.score + ' pts', 'rover-choice'));
+    for (const q of s.questions) body.append(node('div', '▲ ' + q.votes + ' · ' + q.text, 'rover-choice'));
+    root.replaceChildren(header, grid);
+  };
+  window.addEventListener('pagehide', () => channel.close());
+}
+
+export function seminar(send, joinField) {
+  let state, channel, timer, room, slideKey, wallKey, deskKey;
+  const publish = () => {
+    if (channel && state?.host) channel.postMessage(projection(state, room));
+  };
+  function revoke() {
+    clearInterval(timer);
+    channel?.postMessage(null);
+    channel?.close();
+    channel = null;
+    if ($('closeDisplay')) $('closeDisplay').hidden = true;
+  }
+  function display() {
+    revoke();
+    const token = crypto.randomUUID();
+    channel = new BroadcastChannel('rover-display-' + token);
+    window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');
+    timer = setInterval(publish, 3000);
+    $('closeDisplay').hidden = false;
+  }
+  window.addEventListener('pagehide', revoke);
+  const present = (part, week = Number($('liveWeek').value)) =>
+    send({ type: 'slide', part, week, step: state.segment?.id || 0 });
+  function buildHost() {
+    const close = action('closeDisplay', 'Stop projection', revoke);
+    close.hidden = true;
+    const buttons = group(...slides.map(([part, name]) => action('slide-' + part, name, () => present(part))));
+    const select = node('select');
+    select.id = 'fieldWeek';
+    select.setAttribute('aria-label', 'Optimisation challenge');
+    for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
+    buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
+    buttons.id = 'slideControls';
+    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),
+      buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
+  }
+  function buildStudent() {
+    const input = node('textarea', '', 'rover-notes');
+    input.id = 'wallText';
+    input.maxLength = 160;
+    input.rows = 2;
+    input.setAttribute('aria-label', 'Question for moderation');
+    const notice = status('questionStatus');
+    $('askField').replaceChildren(note('Up to three questions. The lecturer reviews them before sharing. Names are hidden. Leave out personal information.'),
+      input, action('askQuestion', 'Send for moderation', () => {
+        if (!input.value.trim()) return;
+        if (send({ type: 'ask', question: input.value.trim() })) {
+          input.value = '';
+          notice.textContent = 'Sent for review. Only approved questions appear here.';
+        }
+      }), notice);
+  }
+  function update(s, id) {
+    room = id;
+    if (!state) {
+      if (s.host) buildHost();
+      else buildStudent();
+    }
+    state = s;
+    const active = s.segment?.part && s.segment.part !== 'off';
+    if (s.host) {
+      $('slideControls').hidden = !['lobby', 'results'].includes(s.phase);
+      publish();
+    }
+    const key = (active ? s.segment.id : 'off') + '-' + Boolean(s.me?.answered) + JSON.stringify(s.field);
+    if (key !== slideKey) {
+      slideKey = key;
+      $('currentSlide').replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      if (s.segment?.part === 'field') {
+        const target = $('currentSlide');
+        if (s.me) target.append(action('joinField', 'Open engineering challenge', () => joinField(s.segment.week)));
+        target.append(note('Practice only · Submit numerical samples to compete. The best score for each rover counts.'));
+        for (const entry of s.field || []) target.append(node('strong', entry.name + ' · ' + entry.score + ' pts'));
+      }
+    }
+    const wall = [...(s.wall || [])].sort((a, b) => b.votes - a.votes);
+    const nextWall = JSON.stringify([wall, s.me?.stars]);
+    if (wallKey !== nextWall) {
+      wallKey = nextWall;
+      $('questionWall').replaceChildren(...wall.map(q => {
+        const item = box(node('span', q.text));
+        if (s.host) item.append(note(q.votes + ' upvotes'));
+        else {
+          const btn = action('star-' + q.id, '▲ Upvote · ' + q.votes, () => send({ type: 'upvote', qid: q.id }));
+          btn.disabled = s.me.stars?.includes(q.id);
+          item.append(btn);
+        }
+        return item;
+      }));
+    }
+    if (!s.host) return;
+    const pending = s.pending || [];
+    const nextDesk = JSON.stringify([s.responses, pending, s.wall, s.segment?.id, $('desk').open, s.rows?.length, s.misses]);
+    if (deskKey === nextDesk && $('privateLesson').childElementCount) return;
+    deskKey = nextDesk;
+    const desk = $('privateLesson');
+    desk.replaceChildren();
+    if (!s.rows || !$('desk').open) return;
+    if (s.responses) {
+      const w = s.segment.week;
+      desk.append(insights(s.responses, w, () => {
+        $('liveWeek').value = w;
+        present('explain', w);
+      }));
+      if (s.responses.correct) desk.append(note('Reference outputs · ' + prompts(s.segment).map(q => q.answer).join(' · ')));
+    }
+    if (s.phase === 'results' && !s.custom && Math.max(...s.misses) >= 3) {
+      desk.append(action('repairRound', 'Revisit Week ' + s.week + ' with a worked example', () => {
+        $('liveWeek').value = s.week;
+        present('explain', s.week);
+      }));
+    }
+    desk.append(node('strong', 'Moderation · ' + pending.length + ' pending · ' + wall.length + ' / 8 published'));
+    for (const q of [...pending, ...wall]) {
+      const controls = group();
+      const moderate = accept => send({ type: 'moderate', qid: q.id, accept });
+      if (!q.approved) controls.append(action('approve-' + q.id, 'Publish', () => moderate(true)));
+      controls.append(action('remove-' + q.id, q.approved ? 'Remove' : 'Dismiss', () => moderate(false)));
+      desk.append(box(node('span', q.text), controls));
+    }
+  }
+  function clear() {
+    revoke();
+    state = room = slideKey = wallKey = deskKey = null;
+    for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
+    $('wallBox').open = false;
+  }
+  return { update, clear, revoke };
+}

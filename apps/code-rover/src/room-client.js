@@ -14,7 +14,7 @@ export function probe(socket, since, now) {
   return since;
 }
 
-export function roomClient({ update, status, exit }) {
+export function roomClient({ update, status, exit, pairEvent }) {
   let session, ws, retry, heartbeat, tick;
   let failures = 0;
   function remember() {
@@ -59,6 +59,10 @@ export function roomClient({ update, status, exit }) {
         return;
       }
       failures = 0;
+      if (state.pairEvent) {
+        if (snapshot?.round === state.round && snapshot.phase === 'code') pairEvent?.(state.pairEvent);
+        return;
+      }
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         snapshot = { ...snapshot, ...state, me: { ...snapshot.me, ...state.me } };

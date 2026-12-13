@@ -1,5 +1,5 @@
-import '@neurodesk/webapp-components/styles/imaging-workspace.css';
-import './notebook.css';
+import { tutorial } from './tutorial.js';
+import { portability, offlineControls } from './portable.js';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createViewerToolbar, createInfoDialog, ProgressManager } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -17,6 +17,7 @@ import { tutor } from './coaching.js';
 import { visualiser } from './visualiser.js';
 import { arcade } from './arcade.js';
 import { builder } from './builder.js';
+import { study } from './study.js';
 
 const $ = id => document.getElementById(id);
 function element(tag, text, className = '') {
@@ -38,9 +39,9 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'live', 'arcade', 'map', 'paper', 'tutor'];
+const views = ['mission', 'live', 'arcade', 'study', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Arcade', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -73,8 +74,13 @@ function earn(badge) {
 const games = arcade({ player, view, select, current: () => current, notebook, awards, toolbar, busy: () => Boolean(attempt), earn,
   stopCell: () => attempt?.abort() });
 const author = builder({ view, select, notebook, busy: () => Boolean(attempt) });
-const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson });
+const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson,
+  joinField: week => learn.open('play', week) });
 const coach = tutor(player, select, () => current);
+const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
+for (const [id, mode] of Object.entries({ walkthrough: 'guide', explore: 'play', revise: 'revise', studyBank: 'bank', studyQuiz: 'quiz' })) {
+  $(id).onclick = () => learn.open(mode);
+}
 
 const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error) => {
   if (error) progress.setError(message);
@@ -102,6 +108,11 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
+  if (id === 'study') learn.render();
+  else {
+    $('taskSection').hidden = false;
+    learn.stop();
+  }
   if (id === 'map') drawMap();
   if (id === 'mission' && !attempt) drive(...journey);
   if (id !== 'tutor') resetTimer();
@@ -115,6 +126,7 @@ function awards() {
     ? record.solved ? '✓ Bug repaired' : '★ +30 XP' : record.solved ? '✓ Mission complete' : '★ +50 XP';
   $('swapHunt').hidden = !current.week;
   $('openScramble').hidden = !current.week;
+  $('walkthrough').hidden = $('explore').hidden = !current.week;
   $('predictionPanel').hidden = Boolean(current.custom);
   $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
   $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
@@ -130,6 +142,14 @@ function awards() {
 
 function drawMap() {
   coach.path();
+  const stops = missions.filter(m => player.data[m.id]?.expedition).length;
+  $('expeditionCount').textContent = 'Expedition · ' + stops + ' / 14 field samples';
+  $('expeditionStops').replaceChildren(...missions.map(m => {
+    const b = button((player.data[m.id]?.expedition ? '★ ' : '') + m.week);
+    b.setAttribute('aria-label', 'Expedition ' + m.week + ' · ' + m.topic + (player.data[m.id]?.expedition ? ' complete' : ''));
+    b.onclick = () => learn.open('play', m.week);
+    return b;
+  }));
   const totals = score(player.data);
   const fixed = hunts.filter(m => player.data[m.id]?.solved).length;
   $('huntTotal').textContent = fixed === hunts.length ? '★ Chief mechanic · 14/14' : fixed + ' of 14 repaired';
@@ -208,6 +228,7 @@ function checks(results) {
 }
 
 function clearResult() {
+  $('coachLink').hidden = true;
   replay.clear();
   $('output').textContent = '';
   $('plot').hidden = true;
@@ -245,6 +266,8 @@ function openMission(mission) {
   $('tutorWeek').textContent = 'ENGG1001 · ' + caption;
   $('tutorTitle').textContent = mission.title;
   $('tutorGoal').textContent = mission.goal;
+  if (mission.week) tutorial(mission.week);
+  else $('teachingPlan').replaceChildren();
   $('project').textContent = (mission.stdin ? '# Use ' + mission.stdin + ' for the input\n' : '') + mission.starter;
   $('poll').textContent = mission.predict[0];
   $('pollOptions').replaceChildren(...mission.predict[1].map((value, i) =>
@@ -365,6 +388,7 @@ async function run(trace = false) {
       return;
     }
     displayResult(result);
+    learn.observe(current, result, code);
     coach.attempted(!result.error && result.checks.every(Boolean));
     live.report(ticket, result.checks || []);
     // Wait for the plot to take up space before scrolling to the feedback.
@@ -393,11 +417,15 @@ $('stdin').oninput = () => {
   clearResult();
 };
 $('runButton').onclick = $('quickRun').onclick = () => {
+  if (!$('study').hidden) return $('runLab')?.click();
   if (!$('arcade').hidden && !$('scramble').hidden) $('checkPieces').click();
   else run();
 };
 $('visualise').onclick = () => run(true);
-$('cancelButton').onclick = () => attempt?.abort();
+$('cancelButton').onclick = () => {
+  attempt?.abort();
+  learn.stop();
+};
 $('reset').onclick = () => {
   $('stdin').value = current.stdin || '';
   editor.reset(current.starter);
@@ -406,8 +434,13 @@ $('reset').onclick = () => {
   $('meter').textContent = current.target ? '0 / 12 m' : '';
   if (!attempt) progress.reset('Starter restored · Undo to recover your edit');
 };
-$('download').onclick = () => downloadFile(exportFile(current, editor.read()));
+$('download').onclick = () => {
+  const lab = learn.lab();
+  downloadFile(exportFile(lab || current, lab?.code ?? editor.read()));
+};
 $('hintButton').onclick = () => {
+  const lab = learn.lab();
+  if (lab) return info.open('Hint · ' + lab.title, element('p', lab.hint));
   if (!$('arcade').hidden && !$('scramble').hidden) return $('pieceHint').click();
   const body = element('div', '', 'rover-stack');
   hints = Math.min(hints + 1, current.hints.length);
@@ -420,6 +453,8 @@ $('hintButton').onclick = () => {
   info.open('Hint · ' + current.title, body);
 };
 $('answerButton').onclick = () => {
+  const lab = learn.lab();
+  if (lab) return info.open('Worked solution · ' + lab.title, element('pre', lab.solution, 'rover-code'));
   if (!$('arcade').hidden && !$('scramble').hidden) {
     info.open('One working order', element('pre', games.solution(), 'rover-code'));
     return;
@@ -442,10 +477,18 @@ $('copyLink').onclick = async () => {
     $('link').select();
   }
 };
+const clearImport = portability(player, () => {
+  games.reset();
+  learn.reset();
+  select(missions[0]);
+});
+offlineControls();
 $('forget').onclick = () => { $('confirm').hidden = false; };
 $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
   player.clear();
+  clearImport();
+  learn.reset();
   games.reset();
   author.clear();
   live.clearDraft();
@@ -482,9 +525,14 @@ const week = Number(new URL(location.href).searchParams.get('week'));
 openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
 const params = new URL(location.href).searchParams;
 games.init(params);
+if (!games.active() && params.has('learn')) {
+  const number = Number(params.get('quiz'));
+  learn.open(params.get('learn'), current.week, Number.isInteger(number) && number >= 1 && number <= 10 ? number : undefined);
+}
 if (params.get('builder') === '1') author.open();
 live.init();
 window.addEventListener('pagehide', () => {
+  learn.stop();
   games.stop();
   attempt?.abort();
   notebook.dispose();

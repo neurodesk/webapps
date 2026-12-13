@@ -9,8 +9,9 @@ export const score = progress => {
     return total + (entry?.solved ? 30 : 0) + (entry?.predicted ? 10 : 0);
   }, 0);
   const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
+  const fieldXp = missions.filter(m => progress[m.id]?.expedition).length * 40;
   return {
-    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp,
+    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp,
     rank: ranks[Number(solved >= 3) + Number(solved >= 8) + Number(solved === missions.length)],
   };
 };

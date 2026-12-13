@@ -62,7 +62,7 @@ async function cell(code, limit = 12000) {
 
 // A second cell probes behaviour, including novel inputs, without matching
 // the student's source to the worked example. A failed check is recoverable.
-function probes(checks, position) {
+function probes(checks, position, telemetry) {
   return `import json as _json
 from contextlib import redirect_stdout as _quiet
 from io import StringIO as _buffer
@@ -79,10 +79,19 @@ try:
         _position = 0
 except Exception:
     _position = 0
-print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}])))`;
+_samples = []
+if ${telemetry ? 'True' : 'False'}:
+    try:
+        from itertools import islice
+        _samples = [float(v) for v in islice(iter(samples), 121)]
+        if not (0 < len(_samples) <= 120 and all(-1e6 <= v <= 1e6 for v in _samples)):
+            _samples = []
+    except Exception:
+        _samples = []
+print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}], samples=_samples)))`;
 }
 
-async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload, trace }) {
+async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
   ready ??= start(indexUrl);
   await ready;
   await kernel.prepare(imports, stdin);
@@ -100,7 +109,7 @@ async function run({ indexUrl, code, setup, checks, position, imports, stdin, pr
   }
   const output = await cell(code);
   if (output.error) return output;
-  const report = await cell(probes(checks, position));
+  const report = await cell(probes(checks, position, telemetry));
   if (report.error) throw new Error(report.error);
   return { ...output, ...JSON.parse(report.text) };
 }

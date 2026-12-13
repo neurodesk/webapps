@@ -1,4 +1,6 @@
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
+import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
+import { pairInfo, pairAction } from './pairing.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -100,7 +102,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -178,12 +180,18 @@ export class Classroom {
     this.advance(now);
     const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
       .map(s => [s, s.deserializeAttachment()]).filter(([, auth]) => auth);
-    const report = summary(this.room, [...this.seats.values()], new Set(clients.map(([, a]) => a.id)), now);
+    const seats = [...this.seats.values()];
+    const report = summary(this.room, seats, new Set(clients.map(([, a]) => a.id)), now);
+    const lesson = publicLesson(this.room, seats);
+    const wall = JSON.stringify([lesson.wall, lesson.field]);
+    Object.assign(report.stage, lesson);
+    Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
-    const turn = round + '-' + phase;
+    const turn = round + '-' + phase + '-' + (lesson.segment?.id || 0);
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
+    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field });
     if (scores !== this.lastScores) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
@@ -192,14 +200,24 @@ export class Classroom {
         ws.serializeAttachment(auth);
       }
       if (id === 0) {
-        if (auth.dashboard) report.host.pace = paceTotals(clients.map(([, a]) => a), round);
+        if (auth.dashboard) {
+          report.host.pace = paceTotals(clients.map(([, a]) => a), round);
+          Object.assign(report.host, privateLesson(this.room, seats));
+        }
         send(ws, auth.dashboard ? report.host : report.stage);
       } else if (fresh || turn !== this.lastTurn) {
-        const data = report.student(this.seats.get(id));
+        const seat = this.seats.get(id);
+        if (!seat) continue;
+        const data = report.student(seat);
+        Object.assign(data, lesson);
+        Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
         send(ws, data);
-      } else if (totals !== this.lastTotals || scores !== this.lastScores) send(ws, { ...patch, me: report.standing(id) });
+      } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
+        send(ws, { ...patch, me: report.standing(id) });
+      }
     }
+    this.lastWall = wall;
     this.lastTurn = turn;
     this.lastTotals = totals;
     this.lastScores = scores;
@@ -221,17 +239,21 @@ export class Classroom {
       auth.since = now;
       auth.messages = 0;
     }
-    if (typeof text !== 'string' || text.length > (auth.id === 0 ? 8192 : 512) || ++auth.messages > 15) {
+    if (typeof text !== 'string' || ++auth.messages > 15) {
       ws.close(4400, 'Too many messages or invalid data.');
       return;
     }
     ws.serializeAttachment(auth);
+    if (text.length > 14000) return send(ws, { error: 'Shorten your message and retry.' });
     if (text === 'ping') {
       try { ws.send('pong'); } catch { /* The page may have closed while the probe was in flight. */ }
       return;
     }
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
+    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : 512))) {
+      return send(ws, { error: 'Check the length of your message.' });
+    }
     if (this.advance(now)) this.broadcast();
     if (auth.id === 0 && msg?.type === 'end') return this.end();
     if (msg?.type === 'pace') {
@@ -248,6 +270,35 @@ export class Classroom {
       return;
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
+    if (seat === undefined) return;
+    if (msg.type === 'duo') {
+      const delta = pairAction(this.room, seat, msg, this.seats, () => crypto.randomUUID(), now);
+      if (!delta) return send(ws, { error: 'Pair action expired or unavailable. Check your invite, role and draft size.' });
+      const direct = (who, message) => {
+        for (const target of this.ctx.getWebSockets('seat-' + who.id)) {
+          if (target.readyState === 1 && target.deserializeAttachment()?.id === who.id) {
+            send(target, { patch: true, round: msg.round, phase: 'code', now, ...message });
+          }
+        }
+      };
+      for (const changed of delta.save || []) {
+        this.save(changed.key, changed);
+        direct(changed, { me: { duo: pairInfo(this.room, changed, this.seats) } });
+      }
+      if (delta.target) direct(delta.target, { pairEvent: delta.event });
+      return;
+    }
+    if (['slide', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
+      const changed = teaching(this.room, seat, msg);
+      if (!changed) return send(ws, { error: 'Activity changed or limit reached. Check your response and try again.' });
+      if (changed !== 'room') {
+        this.save(seat.key, seat);
+        send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: ownLesson(this.room, seat) });
+      }
+      if (changed !== 'seat') this.save('room', this.room);
+      this.queue();
+      return;
+    }
     let present;
     if (auth.id === 0 && msg?.type === 'reveal' && ['vote', 'revote'].includes(this.room.phase)) {
       present = new Set();
@@ -267,6 +318,9 @@ export class Classroom {
       send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: personal(this.room, seat) });
       this.queue();
     } else {
+      if (msg.type === 'start' && this.room.segment) {
+        this.room.segment = { ...this.room.segment, part: 'off', id: this.room.segment.id + 1 };
+      }
       this.save('room', this.room);
       this.schedule();
       this.broadcast();

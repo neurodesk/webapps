@@ -1,0 +1,51 @@
+// Offline support needs the real site service worker. Never cache a public classroom in CI.
+import { chromium, expect } from '@playwright/test';
+import assert from 'node:assert/strict';
+const url = 'http://127.0.0.1:49771/';
+const browser = await chromium.launch();
+const context = await browser.newContext({ serviceWorkers: 'allow' });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+try {
+  await page.goto(url);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await page.locator('#backupProgress').waitFor({ state: 'attached' });
+  await page.evaluate(() => window.coiWillReload);
+  await page.locator('#deviceTools summary').click();
+  await expect(page.locator('#offlineInfo')).toContainText('MB', { timeout: 20000 });
+  console.log(await page.locator('#offlineInfo').innerText());
+  await page.locator('#saveOffline').click();
+  await expect(page.locator('#offlineInfo')).toContainText(/ready|incomplete/, { timeout: 145000 });
+  console.log(await page.locator('#offlineInfo').innerText());
+  await expect(page.locator('#offlineInfo')).toContainText('ready');
+  const paths = await page.evaluate(async () => {
+    const key = (await caches.keys()).find(name => name.startsWith('engg1001-practice-'));
+    const files = await (await caches.open(key)).keys();
+    return files.map(r => new URL(r.url).pathname);
+  });
+  assert.ok(!paths.some(p => p.startsWith('/api/') || p.includes('room=')));
+  assert.ok(paths.includes('/') && paths.some(p => p.includes('pyodide.asm.wasm')));
+  await context.setOffline(true);
+  const cold = await context.newPage();
+  cold.on('pageerror', e => errors.push(e.message));
+  await cold.goto(url + '?learn=play&week=9');
+  await cold.locator('#runLab').click();
+  await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
+  await expect(cold.locator('#studyPanel img')).toBeVisible();
+  console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
+  await cold.close();
+  await page.evaluate(async () => {
+    const key = (await caches.keys()).find(name => name.startsWith('engg1001-practice-'));
+    const cache = await caches.open(key);
+    await cache.put('/theme.js', new Response('window.changed = true'));
+  });
+  const fetched = await page.evaluate(() => fetch('/theme.js', { cache: 'no-store' }).then(r => r.ok, () => false));
+  assert.equal(fetched, false);
+  await context.setOffline(false);
+  await page.locator('#removeOffline').click();
+  await expect(page.locator('#offlineInfo')).toContainText('removed');
+  assert.ok(await page.evaluate(async () => !(await caches.keys()).some(k => k.startsWith('engg1001-practice-'))));
+  assert.deepEqual(errors, []);
+  console.log('Cached file tampering rejected and the course copy removed.');
+} finally { await browser.close(); }

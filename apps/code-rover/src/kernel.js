@@ -26,6 +26,7 @@ export class Notebook {
 
   request(mission, code, signal, onRunning, stdin, preload, trace = false) {
     signal.throwIfAborted();
+    if (this.worker?.onmessage) throw new Error('Wait for the current Python run or stop it first.');
     const worker = this.worker ??= new Worker(new URL('./kernel.worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
       const finish = (result, error) => {
@@ -53,7 +54,7 @@ export class Notebook {
       const imports = ['numpy', 'matplotlib'].filter(name => code.includes(name) || mission.imports?.includes(name));
       worker.postMessage({
         indexUrl: new URL('kernel/', document.baseURI).href,
-        preload, trace, code, imports, stdin, setup: mission.setup, position: mission.position,
+        preload, trace, code, imports, stdin, setup: mission.setup, position: mission.position, telemetry: mission.telemetry,
         checks: mission.checks.map(([, expression]) => expression),
       });
     });

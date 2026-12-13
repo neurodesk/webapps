@@ -1,49 +1,147 @@
-const key = 'engg1001:rover:v1';
+const oldKey = 'engg1001:rover:v1';
+const key = 'engg1001:rover:v2';
+const flags = ['exam', 'explored', 'paired', 'boss'];
+const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition'];
+const format = 'engg1001-progress-2';
+
+function check(ok) {
+  if (!ok) throw new Error('Invalid or incompatible progress file.');
+}
+function record(obj) {
+  check(obj && typeof obj === 'object' && !Array.isArray(obj));
+}
+function count(n, max) {
+  check(Number.isSafeInteger(n) && n >= 0 && n <= max);
+  return n;
+}
+export function validated(raw, strict = true) {
+  record(raw);
+  const out = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (name === 'paint') out.paint = count(value, 4);
+    else if (name === 'gear') {
+      check(Array.isArray(value) && value.length === 4);
+      out.gear = value.map(n => count(n, 2));
+    } else if (flags.includes(name) || /^case-[0-7]$/.test(name)) {
+      check(typeof value === 'boolean');
+      out[name] = value;
+    } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
+    else if (/^(week|bug)-([1-9]|1[0-4])$/.test(name)) {
+      record(value);
+      const row = out[name] = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (['code', 'notes', 'labCode', 'diagnosis'].includes(k)) {
+          check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
+          row[k] = v;
+        } else if ([...earned, 'misread', 'needsReview'].includes(k)) {
+          check(typeof v === 'boolean');
+          row[k] = v;
+        } else if (['misses', 'review', 'errors', 'guide', 'best'].includes(k)) {
+          row[k] = count(v, k === 'guide' ? 3 : 10000000);
+        } else check(!strict);
+      }
+    } else check(!strict);
+  }
+  return out;
+}
+export function exportProgress(data) {
+  const text = JSON.stringify({ format, work: validated(data) });
+  check(new Blob([text]).size <= 2000000);
+  return text;
+}
+export function importProgress(text) {
+  check(text.length <= 2000000);
+  const payload = JSON.parse(text);
+  check(payload?.format === format && Object.keys(payload).length === 2);
+  const work = validated(payload.work);
+  check(Object.keys(work).length > 0);
+  return work;
+}
+
+// Preserve unsaved local edits and once-only awards. Merge fields from
+// different weeks even if another tab hasn't received its storage event yet.
+export function merge(progress, incoming, baseline = {}) {
+  for (const [key, value] of Object.entries(incoming)) {
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      const row = progress[key] ??= {};
+      for (const [k, v] of Object.entries(value)) {
+        if (earned.includes(k)) row[k] = Boolean(row[k] || v);
+        else if (k === 'best') row[k] = Math.max(row[k] || 0, v);
+        else if (row[k] === baseline[key]?.[k]) row[k] = v;
+      }
+    } else if (key.startsWith('quiz-')) progress[key] = Math.max(value, progress[key] || 0);
+    else if (value === true || JSON.stringify(progress[key]) === JSON.stringify(baseline[key])) progress[key] = value;
+  }
+}
 
 export function journal(remember, label) {
-  let data = {};
+  const data = {};
+  let last, baseline = {};
+  function load(raw) {
+    if (!raw || raw === 'off') return {};
+    return validated(JSON.parse(raw), false);
+  }
   try {
-    const raw = localStorage.getItem(key);
+    last = localStorage.getItem(key);
+    const raw = last ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
-    if (raw && raw !== 'off') {
-      const parsed = JSON.parse(raw);
-      if (Number.isInteger(parsed.paint)) data.paint = parsed.paint;
-      if (Array.isArray(parsed.gear)) data.gear = parsed.gear.slice(0, 4).map(i => [1, 2].includes(i) ? i : 0);
-      for (const badge of ['exam', 'explored', 'paired', 'boss']) {
-        if (parsed[badge] === true) data[badge] = true;
-      }
-      for (const [id, saved] of Object.entries(parsed)) {
-        if (!/^(week|bug)-\d+$/.test(id) || !saved) continue;
-        data[id] = {
-          code: typeof saved.code === 'string' ? saved.code : undefined,
-          notes: typeof saved.notes === 'string' ? saved.notes : '',
-          predicted: saved.predicted === true, solved: saved.solved === true, scrambled: saved.scrambled === true,
-          misses: Number.isSafeInteger(saved.misses) && saved.misses > 0 ? saved.misses : 0,
-          misread: saved.misread === true, guided: saved.guided === true,
-          stretched: saved.stretched === true, needsReview: saved.needsReview === true,
-        };
-      }
-    }
+    Object.assign(data, load(raw));
+    baseline = structuredClone(data);
   } catch {
     remember.checked = false;
+    label.textContent = 'Could not read saved progress';
   }
 
-  function save() {
+  function save(replace = false) {
     label.textContent = remember.checked ? 'Saved on this device' : 'This session only';
     try {
-      localStorage.setItem(key, remember.checked ? JSON.stringify(data) : 'off');
+      const raw = localStorage.getItem(key);
+      if (!replace && remember.checked && raw !== last) {
+        if (raw === 'off' || raw === '{}') {
+          remember.checked = false;
+          label.textContent = 'Saving stopped in another tab';
+          return;
+        }
+        merge(data, load(raw), baseline);
+      }
+      const next = remember.checked ? JSON.stringify(data) : 'off';
+      localStorage.setItem(key, next);
+      last = next;
+      baseline = structuredClone(data);
+      if (!remember.checked || replace) localStorage.removeItem(oldKey);
     } catch {
       label.textContent = 'Storage unavailable · download your work';
     }
   }
-  remember.onchange = save;
-  save();
+  window.addEventListener('storage', event => {
+    if (event.key !== key || event.newValue === last || !remember.checked) return;
+    try {
+      if (!event.newValue || ['off', '{}'].includes(event.newValue)) {
+        remember.checked = false;
+        label.textContent = 'Saving stopped in another tab';
+        last = event.newValue;
+        return;
+      }
+      const next = load(event.newValue);
+      merge(data, next, baseline);
+      baseline = next;
+      last = event.newValue;
+    } catch { /* Ignore incompatible cross-tab data. */ }
+  });
+  remember.onchange = () => save(true);
+  if (remember.checked) save();
+  else if (last === 'off') label.textContent = 'This session only';
   return {
-    data,
-    save,
+    data, save,
     clear() {
       for (const id of Object.keys(data)) delete data[id];
-      save();
+      save(true);
+    },
+    restore(reviewed) {
+      const next = validated(reviewed);
+      for (const id of Object.keys(data)) delete data[id];
+      Object.assign(data, next);
+      save(true);
     },
   };
 }

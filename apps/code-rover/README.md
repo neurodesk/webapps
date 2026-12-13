@@ -2,6 +2,42 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Plan a class
+
+Start with **Tutor → Tutor plan**. Each teaching week has a 50-minute outline with a private set of prompts and worked answers. In **Rehearse a lecture**, choose 12, 60, 800 or 1,000 synthetic learners. Try a first check, explanation, second check and exit ticket. Rehearsal exercises the same response calculations locally. It creates no room or network traffic for students.
+
+For a first session, ask students to open the [Week 1 walkthrough](https://engg1001.sciget.org/?learn=guide&week=1) and put their prediction into words. The three stages start with a line explained and progressively withdraw support. **My revision session** chooses three topics from recent quiz mistakes, predictions and failed mission checks on the device. A message about a missed check suggests what to inspect. It cannot determine what the student was thinking.
+
+### Teach with two screens
+
+1. Open [Live](https://engg1001.sciget.org/?live=1) on a private laptop, create a room and save its lecturer key. Choose **Open projector window** and move only that window onto the projector. The display gets a QR code, public slides, published questions, scores for engineering challenges, and poll results after reveal. It uses a separate random local channel on this computer. Keep the lecturer window open. **Stop projection** blanks the display.
+2. Select **Round mission**. Show **Objective**, then **Trace together**. Ask what changes on each line. Open **First check** and give the class a minute to predict the output. No Python download is needed to answer.
+3. Open the private dashboard to see response counts. At least three responses are needed for the breakdown. Below 70% correct, a button offers to work through the example. Choose **Second check** to see how the same students respond to a different example. Matched counts require three repeat respondents. This is a change in responses and cannot establish a learning effect.
+4. Use **Open class vote** for the scored coding round. The vote automatically closes the slide. Between rounds choose **Exit ticket** for three fresh predictions. Save the current breakdown with **Download progress CSV** before moving on. Individual code and free text stay out of this file.
+5. Students can submit three short questions through **Class questions**. The lecturer can publish, dismiss or remove them in the private dashboard. Everyone can upvote each published item once per seat. The wall hides author names. Timing and wording can still identify someone in a small class. Never include personal details. At most 32 questions may be queued or open, including eight published at once.
+
+### Practise together
+
+During a coding round open **Pair programming**. A driver creates an invite and tells a neighbour the code privately. The neighbour requests pairing and the driver confirms the displayed alias. This starts a separate shared starter. Edits go through the service to the partner after a brief pause. A draft holds 6 KB. Either person can leave. **Give partner the keyboard** transfers control with the latest text. Check unfamiliar code carefully before explicitly running in a separate local Python worker. Only run trusted code. Pair runs are unscored. Copy the work before leaving or reloading, especially on the driver device. The service keeps pairing roles for reconnection, without saving the shared source. Use the normal notebook to submit individual checks.
+
+### Engineering expedition
+
+Open [the playground](https://engg1001.sciget.org/?learn=play&week=4). Each of the 14 stops has a starter, objective, visual result, text values and worked solution. Python produces a finite sequence called `samples`. Edit, run and replay the simulation or move its slider. A completed stop adds one field sample and 40 XP once. The Map tracks the collection. The models simplify engineering systems for practice. Week 11 assumes constant acceleration on each one-second interval. Week 13 replays a seeded sample. Week 9 checks the alarm values and presence of a plot. Discuss labels and interpretation by eye.
+
+In Live choose **Start optimisation challenge** between rounds for Weeks 3, 4, 7, 13 or 14. Use **Open engineering challenge** as a student, run the program and explicitly submit its numerical samples. The service computes the score, keeps each rover’s best in the current challenge and shows the top ten. Students can construct samples directly. Treat the leaderboard as a prompt to explain their algorithm.
+
+### Assessment practice
+
+The [quiz trainer](https://engg1001.sciget.org/?learn=quiz&quiz=6) has five items per set and 20 versions per quiz. Quizzes 1–10 follow practical Weeks 2, 3, 4, 6, 7, 8, 9, 10, 11 and 12 in the proposed Semester 1 2027 schedule. Week 5 is reserved for mid-semester practice. Week 13 has no scheduled quiz. Use [testing challenges](https://engg1001.sciget.org/?learn=tests) to critique eight simulated code suggestions with one literal assertion each. Check current course AI rules separately.
+
+The [printable bank](https://engg1001.sciget.org/?learn=bank) includes four grouped papers and a combined paper. Each of 14 topics has a tracing and a writing task with 20 parameter sets each. Print the student sheet and marking guide separately using the same set number. The one-plus-three practice marks allow credit for reasoning even with syntax mistakes. These are original practice exercises based on a proposed schedule. Confirm final coverage and allowed techniques against the published assessment brief. The timed simulator is still under Arcade.
+
+### Moving devices and working offline
+
+Use **Saved on this device → Download progress**. Backups include private solo code, notes, equipment, achievements and progress. Room credentials, pair drafts, personal data files and unfinished exam papers are excluded. A preview shows counts before replacing local work. Only import your own file. Importing runs no code. Browser storage can be evicted. Back up before switching devices, clearing storage or using a lab computer.
+
+On the course domain, choose **Download practice for offline use** while online. Wait for **Offline practice ready** before going offline. Open the course homepage without a room invitation. The app checks file hashes, keeps the previous version through incomplete updates and offers **Remove offline copy**. Updates can download a replacement bundle when connected. Live rooms, room links and the optional example require a network connection. The shared platform may retain its own cached Python runtime. Clearing personal progress and removing offline files are separate controls.
+
 ## Start a five-minute pair exercise
 
 Open [Code Scramble for Week 5](https://engg1001.sciget.org/?week=5&arcade=scramble). Ask pairs to put the four lines in order and predict which list changes. Run the order, swap roles, then open [the Week 5 Bug Hunt](https://engg1001.sciget.org/?week=5&hunt=1). Use **Visualise** to compare a slice with an alias. A shared number means the two names refer to the same object.
@@ -18,7 +54,7 @@ For a large lecture, ask students to open [Code Rover](https://engg1001.sciget.o
 
 If you lose the lecturer tab, go to **Live → Resume with lecturer key** and choose the private JSON file. This transfers control to the new tab. Anyone with the file can control that room until it closes. Keep it off shared drives and remove it afterwards. Only share the join link with students.
 
-Any visitor may host a separate practice room. The join link contains just the room code. The live service keeps a random seat key, assigned alias, votes, check results, help flags and finish outcomes for up to three hours. It receives the numerical finish answers for checking. It uses network prefixes to throttle bursts of new rooms or seats. The class sees the top ten aliases and scores, its own results and aggregate counts. It never receives another student's code or personal practice history. The class goal counts students online or participating in the current activity. A lecturer's downloaded copy is independent of the room lifetime.
+Any visitor may host a separate practice room. The join link contains just the room code. The live service keeps a random seat key, assigned alias, votes, check results, help flags and finish outcomes for up to three hours. It receives the numerical finish answers for checking. It uses network prefixes to throttle bursts of new rooms or seats. The class sees the top ten aliases and scores, its own results and aggregate counts. Only consenting partners receive shared cell text. Personal practice history stays private. The class goal counts students online or participating in the current activity. A lecturer's downloaded copy is independent of the room lifetime.
 
 Each tab keeps its seat key in session storage to resume after a reload or connection loss. Closing the tab can lose the seat. Only runs made after opening the active coding mission are shared. If disconnected, rerun when connected. Points are formative. The server controls timing, vote locks, answer validation and scores, but a student browser reports its own check results. Students can join under more than one alias. Use university assessment systems for marks.
 
@@ -158,4 +194,6 @@ The test creates a room, connects independent browsers, runs Python, recovers th
 
 Run `node apps/code-rover/test/local-class.mjs` to test 360 concurrent student connections on the local Worker. Add `--crews` to verify six equal crews, every scoreboard and the private pace totals. Use `--rescue` to exercise two ballots, six crews, matched results and a shared boss victory. The students share four test browsers, so this does not measure a lecture hall's wireless capacity or hundreds of Python downloads.
 
-The dedicated deployment checks the staged Worker before publishing and repeats the browser tests in two temporary rooms on the public site. For a rollback, keep the Classroom binding and migration in the Worker configuration. Restore a previously verified compatible Worker and assets together. To return to the original solo interface, use the earlier static assets with the current Worker and configuration so existing rooms can expire. Test the staged combination locally before release. Avoid removing the Durable Object class or applying a deletion migration.
+Use `node apps/code-rover/test/hall.mjs 800` or `1000` for local admission, acknowledgement and simultaneous reconnect tests using the real seat client. These measure browser connections on one computer. Validate campus bandwidth, large simultaneous kernel downloads and physical tablet behaviour separately. Run `test/curriculum.mjs` against the shipped Python and `test/offline-practice.mjs` against a staged course build. The deployment runs the staged browser suites, including a temporary lecture with moderation, projector, optimisation and pairing, before publishing. It uses four temporary classes for verification on the public site.
+
+For rollback, restore a verified Worker and its matching assets together. Keep the Classroom binding and migration. If offline content must be withdrawn, first publish a compatible worker whose activation deletes only caches with the prefix `engg1001-practice-`. Disconnected devices need to reconnect to receive a replacement. Avoid deleting the classroom migration. Run all public changes between teaching sessions and ask students to reopen the site.

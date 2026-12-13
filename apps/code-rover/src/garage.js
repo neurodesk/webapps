@@ -22,6 +22,8 @@ export function badges(data) {
     ['Paper pilot', 'Hand in a paper with every answer filled in', data.exam],
     ['Second opinion', 'Vote before and after a discussion', data.paired],
     ['Rescue crew', 'Land a hit in a class boss victory', data.boss],
+    ['Field engineer', 'Collect all 14 playground samples', missions.every(m => data[m.id]?.expedition)],
+    ['Test pilot', 'Expose all eight faulty suggestions', Array.from({ length: 8 }, (_, i) => data['case-' + i]).every(Boolean)],
   ];
 }
 

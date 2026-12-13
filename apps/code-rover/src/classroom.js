@@ -6,6 +6,8 @@ import { bossInfo } from './boss.js';
 import { landscape, crewIcon } from './landscape.js';
 import qrcode from 'qrcode-generator';
 import { roomClient, validCode } from './room-client.js';
+import { seminar } from './seminar.js';
+import { sharedCell } from './shared-cell.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, visible) => { $(id).hidden = !visible; };
@@ -36,7 +38,7 @@ const columns = ['Rover', 'Crew', 'Online', 'Voted', 'Runs', 'Checks', 'Help', '
 const historyColumns = ['Round', 'Week', 'Votes', 'Correct', 'Solved', 'Finished', 'Activity', 'Voted twice', 'Before correct', 'After correct', 'Boss HP'];
 const historyRow = h => [h.round, h.week, h.votes, h.correct, h.solved, h.finishes,
   h.custom ? 'Lecturer mission' : h.hunt ? 'Bug Hunt' : 'Mission',
-  h.comparison?.n ?? '', h.comparison?.before ?? '', h.comparison?.after ?? '', h.boss || ''];
+  ...(h.comparison?.n >= 3 ? [h.comparison.n, h.comparison.before, h.comparison.after] : ['', '', '']), h.boss || ''];
 const yes = value => value ? 'Yes' : '–';
 const rosterRow = (r, total) => [
   r.name, r.crew || '–', yes(r.online), yes(r.voted), r.runs, r.passed ? 'Passed' : total ? r.checks + '/' + total : '–',
@@ -86,6 +88,12 @@ function dashboard(s) {
 function exportProgress(s) {
   // All cells are controlled numeric values, fixed labels or server-assigned names.
   const rows = [columns, ...s.rows.map(r => rosterRow(r, s.misses.length)), [], historyColumns, ...s.history.map(historyRow)];
+  if (s.responses?.correct) {
+    rows.push([], ['Week', 'Activity', 'Question', 'Responses', 'Correct']);
+    s.responses.correct.forEach((n, i) => rows.push([s.segment.week, s.segment.part, i + 1, s.responses.n, n]));
+    const c = s.responses.comparison;
+    if (c) rows.push(['Matched', 'First', 'Second'], [c.n, c.before, c.after]);
+  }
   if (s.teams?.length) rows.push([], ['Crew', 'Rank', 'Members', 'Points'], ...s.teams.map(t => [t.name, t.rank, t.size, t.score]));
   const csv = rows.map(row => row.join(',')).join('\r\n');
   downloadFile(new File([csv], 'engg1001-round-' + s.round + '.csv', { type: 'text/csv;charset=utf-8' }));
@@ -189,7 +197,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current, notebook, earn, lesson }) {
+export function classroom({ view, select, current, notebook, earn, lesson, joinField }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
@@ -199,7 +207,9 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   $('classStats').after($('desk'));
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
-  const client = roomClient({ update, status, exit });
+  const pairs = sharedCell(send);
+  const lecture = seminar(send, joinField);
+  const client = roomClient({ update, status, exit, pairEvent: pairs.incoming });
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
   const inviteLink = () => {
@@ -266,6 +276,7 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   }
 
   function status(text, online = false) {
+    if (!online) lecture.revoke();
     if (!online || text) runNumber = state?.me?.runs || 0;
     connected = online;
     show('connection', Boolean(text));
@@ -279,6 +290,8 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   }
 
   function exit(message) {
+    pairs.clear();
+    lecture.clear();
     project(false);
     $('pace').open = false;
     show('missionPace', false);
@@ -436,6 +449,8 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
     $('classTitle').textContent = s.week ? 'Week ' + s.week + (s.hunt ? ' · Bug Hunt · ' : ' · ') + (s.title || task.title) : 'Rover rally';
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
+    pairs.update(s, task, reconnect);
+    lecture.update(s, id);
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
     $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
@@ -561,6 +576,7 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   }
   $('desk').ontoggle = () => {
     const open = $('desk').open;
+    if (!open) $('privateLesson').replaceChildren();
     if (state?.host) send({ type: 'dashboard', open });
     if (open) {
       project(false);
@@ -587,6 +603,16 @@ export function classroom({ view, select, current, notebook, earn, lesson }) {
   $('goLive').onclick = $('showRoom').onclick = () => view('live');
 
   return {
+    contest(week) {
+      const step = state?.segment, id = room;
+      if (!state?.me || step?.part !== 'field' || week !== step.week) return;
+      return values => {
+        if (id !== room || step.id !== state?.segment?.id || state?.segment?.part !== 'field') return false;
+        if (!send({ type: 'field', values, step: step.id })) return false;
+        view('live');
+        return true;
+      };
+    },
     clearDraft() { if (custom) delete custom.draft; },
     init() {
       show('classForms', hosted);

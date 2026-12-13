@@ -1,0 +1,106 @@
+import { traceCard } from '../src/study-bank.js';
+import { simulate } from '../src/fieldwork.js';
+
+const parts = ['intro', 'example', 'check', 'explain', 'retry', 'exit', 'field', 'off'];
+export const contests = [3, 4, 7, 13, 14];
+const validWeek = n => Number.isInteger(n) && n >= 1 && n <= 14;
+const open = r => ['lobby', 'results'].includes(r.phase);
+
+export function prompts(segment) {
+  const { week, part } = segment;
+  const sets = { check: [5], retry: [8], exit: [2, 7, 11] };
+  return (sets[part] || []).map(v => traceCard(week, v));
+}
+
+// A segment has its own step number and never advances the scored round.
+// Store only correct/incorrect for each response. Never store free text
+// in a seat, and never include identifying fields in a question.
+export function teaching(room, seat, msg) {
+  if (msg.round !== room.weeks.length || msg.phase !== room.phase) return false;
+  const step = room.segment?.id || 0;
+  if (msg.type === 'slide' && !seat) {
+    if (!open(room) || msg.step !== step || !validWeek(msg.week) || !parts.includes(msg.part)) return false;
+    if (msg.part === 'field' && !contests.includes(msg.week)) return false;
+    const last = room.segment;
+    const baseline = msg.part === 'check' ? step + 1 : last?.week === msg.week ? last.baseline : undefined;
+    room.segment = { part: msg.part, week: msg.week, id: step + 1, baseline };
+    return 'room';
+  }
+  if (msg.type === 'field' && seat && open(room) && step && msg.step === step && room.segment.part === 'field') {
+    let trial;
+    try { trial = simulate(room.segment.week, msg.values); } catch { return false; }
+    if (!trial.ok || !Number.isSafeInteger(trial.score) ||
+      (seat.field?.step === step && seat.field.score >= trial.score)) return false;
+    seat.field = { step, score: trial.score };
+    return 'seat';
+  }
+  if (msg.type === 'respond' && seat) {
+    if (!open(room) || !step || msg.step !== step || seat.reply?.step === step) return false;
+    const cards = prompts(room.segment);
+    if (!cards.length || !Array.isArray(msg.values) || msg.values.length !== cards.length ||
+      !msg.values.every(s => typeof s === 'string' && /^-?\d{1,8}$/.test(s))) return false;
+    const correct = cards.map((q, i) => Number(msg.values[i]) === Number(q.answer));
+    seat.reply = { step, correct };
+    if (room.segment.part === 'check') seat.before = { step, right: correct[0] };
+    return 'seat';
+  }
+  const wall = room.wall || [];
+  if (msg.type === 'ask' && seat) {
+    if (typeof msg.question !== 'string' || !msg.question.trim() || msg.question.length > 160 ||
+        wall.length >= 32 || (seat.asked || 0) >= 3) return false;
+    const question = msg.question.replace(/\s+/g, ' ').trim();
+    if (wall.some(q => q.text === question)) return false;
+    seat.asked = (seat.asked || 0) + 1;
+    room.questionId = (room.questionId || 0) + 1;
+    room.wall = [...wall, { id: room.questionId, text: question, approved: false }];
+    return 'both';
+  }
+  const q = wall.find(q => q.id === msg.qid);
+  if (!q) return false;
+  if (msg.type === 'moderate' && !seat && typeof msg.accept === 'boolean') {
+    if (msg.accept) {
+      if (q.approved || wall.filter(item => item.approved).length >= 8) return false;
+      q.approved = true;
+    } else room.wall = wall.filter(item => item !== q);
+    return 'room';
+  }
+  if (msg.type === 'upvote' && seat && q.approved && !seat.stars?.includes(q.id)) {
+    seat.stars ??= [];
+    if (seat.stars.length >= 100) return false;
+    seat.stars.push(q.id);
+    return 'seat';
+  }
+  return false;
+}
+
+export function publicLesson(room, seats) {
+  const segment = open(room) ? room.segment : null;
+  const wall = (room.wall || []).filter(q => q.approved).map(({ id, text }) =>
+    ({ id, text, votes: seats.filter(s => s.stars?.includes(id)).length }));
+  const field = segment?.part === 'field' ? seats.filter(s => s.field?.step === segment.id)
+    .sort((a, b) => b.field.score - a.field.score || a.id - b.id)
+    .slice(0, 10).map(s => ({ name: s.name, score: s.field.score })) : undefined;
+  return { segment, wall, field };
+}
+
+export function responseStats(room, seats) {
+  const step = room.segment;
+  if (!step || !open(room)) return;
+  const cards = prompts(step);
+  if (!cards.length) return;
+  const replies = seats.filter(s => s.reply?.step === step.id);
+  const n = replies.length;
+  if (n < 3) return { n };
+  const correct = cards.map((_, i) => replies.filter(s => s.reply.correct[i]).length);
+  const matched = step.part === 'retry' && step.baseline ? replies.filter(s => s.before?.step === step.baseline) : [];
+  const comparison = matched.length >= 3 ? {
+    n: matched.length, before: matched.filter(s => s.before.right).length, after: matched.filter(s => s.reply.correct[0]).length,
+  } : undefined;
+  return { n, correct, comparison };
+}
+export function ownLesson(room, seat) {
+  return { answered: seat.reply?.step === room.segment?.id && Boolean(room.segment), stars: seat.stars || [] };
+}
+export function privateLesson(room, seats) {
+  return { responses: responseStats(room, seats), pending: room.wall?.filter(q => !q.approved) || [] };
+}
