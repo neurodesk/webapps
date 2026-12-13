@@ -492,3 +492,76 @@ test('PR #1090 Round 1 regressions: handoff cancel, mutual exclusion with analys
   assert.equal(handoffs.isSending, false);
   void releaseHandoff;
 });
+
+test('PR #1090 Round 2 regressions: large-spot hit radius, microtask hover refresh after idle write, and independent AbortError reset', async () => {
+  const canvas = createMockCanvas(600, 400);
+
+  // 1. A 9 px Spatial Map spot must hit a pointer 8.5 px from its center (inside painted circle)
+  setCanvasHitRegions(canvas, [
+    { kind: 'point', x: 100, y: 100, r: 9, priority: 1, label: 'SP_BIG · Cortex' },
+  ], { width: 600, height: 400 });
+  assert.equal(findCanvasHit(canvas, 108.5, 100)?.label, 'SP_BIG · Cortex');
+
+  // 2. Redrawing while pointer stays stationary refreshes hover AFTER synchronous idle text write
+  const targetEl = { textContent: 'Idle' };
+  const destroy = bindCanvasHoverInspector(canvas, { targetEl, getIdleText: () => 'Idle' });
+  // Hover onto (100, 100) => clientX = 10 + 50 = 60, clientY = 20 + 50 = 70 (2x scale)
+  canvas.dispatch('pointermove', { clientX: 60, clientY: 70 });
+  assert.equal(targetEl.textContent, 'SP_BIG · Cortex');
+  // Simulate synchronous renderActiveView(): setCanvasHitRegions then immediate targetEl.textContent = 'Idle'
+  setCanvasHitRegions(canvas, [
+    { kind: 'point', x: 100, y: 100, r: 9, priority: 1, label: 'SP_BIG · Cortex (redrawn)' },
+  ], { width: 600, height: 400 });
+  targetEl.textContent = 'Idle';
+  await Promise.resolve();
+  assert.equal(targetEl.textContent, 'SP_BIG · Cortex (redrawn)');
+  destroy();
+
+  // 3. Independent IndexedDB AbortError (not caused by cancel()) resets progress and re-enables controls
+  function makeEl(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      type: '',
+      disabled: false,
+      hidden: false,
+      dataset: {},
+      children: [],
+      listeners: new Map(),
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      querySelectorAll() { return this.children.filter((c) => c.tagName === 'BUTTON'); },
+      addEventListener(type, fn) { this.listeners.set(type, fn); },
+      click() { if (!this.disabled) this.listeners.get('click')?.(); },
+    };
+  }
+  const container = makeEl('div');
+  container.ownerDocument = { createElement: makeEl };
+  const runButton = makeEl('button');
+  const progressCalls = [];
+  const statuses = [];
+  const handoffs = createHandoffActions({
+    container,
+    source: { app: 'expression-de', title: 'Expression DE' },
+    runButton,
+    actions: [{ target: 'volcano', targetTitle: 'Volcano Plot', label: 'Open Volcano', getFiles: () => [{ name: 'de.csv' }] }],
+    sendHandoff: async () => { throw new DOMException('Transaction aborted', 'AbortError'); },
+    progress: {
+      begin: (m) => progressCalls.push(['begin', m]),
+      reset: (m) => progressCalls.push(['reset', m]),
+      end: (m) => progressCalls.push(['end', m]),
+      setCancellable: () => {},
+    },
+    onStatus: (msg, isErr) => statuses.push({ msg, isErr }),
+  });
+  handoffs.render();
+  const btn = container.querySelectorAll()[0];
+  btn.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(handoffs.isSending, false);
+  assert.equal(runButton.disabled, false);
+  assert.equal(btn.disabled, false);
+  assert.ok(progressCalls.some(([k, m]) => k === 'reset' && m === 'Ready'));
+  assert.equal(statuses[0]?.isErr, true);
+});

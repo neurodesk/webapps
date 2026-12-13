@@ -181,7 +181,6 @@ export function createHandoffActions({
 } = {}) {
   let activeController = null;
   let committed = false;
-  let resetProgressOnAbort = false;
   let savedRunDisabled = null;
   let externalBusy = false;
   let activePageShow = null;
@@ -230,7 +229,6 @@ export function createHandoffActions({
     const wasCommitted = committed;
     activeController = null;
     committed = false;
-    resetProgressOnAbort = Boolean(resetProgress);
     restoreRunButton();
     syncButtonStates();
     if (!wasCommitted) {
@@ -259,7 +257,6 @@ export function createHandoffActions({
     const controller = new AbortController();
     activeController = controller;
     committed = false;
-    resetProgressOnAbort = false;
     if (runButton) {
       savedRunDisabled = Boolean(runButton.disabled);
       runButton.disabled = true;
@@ -298,10 +295,6 @@ export function createHandoffActions({
         clearPageShow();
         restoreRunButton();
         syncButtonStates();
-      }
-      if (error?.name === 'AbortError') {
-        if (wasActive && resetProgressOnAbort) progress?.reset?.('Ready');
-        return;
       }
       if (wasActive) {
         progress?.reset?.('Ready');

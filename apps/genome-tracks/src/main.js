@@ -271,6 +271,7 @@ function buildRegionExportArtifacts(result, region, inputName, plotFile) {
 
 function adjustRegion(factor, shiftFraction = 0) {
   if (!currentRun?.files?.regionBed?.file || !activeRegion) return;
+  handoffActions.cancel({ resetProgress: true });
   const maxEnd = Math.max(activeRegion.end, currentRun.result.chromBounds[activeRegion.chrom] || activeRegion.end);
   const curSpan = Math.max(20, activeRegion.end - activeRegion.start);
   const mid = (activeRegion.start + activeRegion.end) / 2 + curSpan * shiftFraction;

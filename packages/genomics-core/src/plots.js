@@ -76,10 +76,13 @@ const HIT_GRID_CELL = 12;
 function buildPointIndex(regions) {
   const buckets = new Map();
   const nonPoints = [];
+  let maxPointRadius = 0;
   for (let i = 0; i < regions.length; i++) {
     const reg = regions[i];
     if (!reg) continue;
     if (reg.kind === 'point') {
+      const r = reg.r || 2.5;
+      if (r > maxPointRadius) maxPointRadius = r;
       const cx = Math.floor(reg.x / HIT_GRID_CELL);
       const cy = Math.floor(reg.y / HIT_GRID_CELL);
       const key = `${cx},${cy}`;
@@ -93,7 +96,7 @@ function buildPointIndex(regions) {
       nonPoints.push(reg);
     }
   }
-  return { buckets, nonPoints };
+  return { buckets, nonPoints, maxPointRadius };
 }
 
 /**
@@ -109,11 +112,12 @@ export function setCanvasHitRegions(canvas, regions, { width, height } = {}) {
   if (!canvas || typeof canvas !== 'object') return;
   const prev = CANVAS_HIT_REGIONS.get(canvas);
   const list = Array.isArray(regions) ? regions : [];
-  const { buckets, nonPoints } = buildPointIndex(list);
+  const { buckets, nonPoints, maxPointRadius } = buildPointIndex(list);
   CANVAS_HIT_REGIONS.set(canvas, {
     regions: list,
     buckets,
     nonPoints,
+    maxPointRadius,
     width: width ?? prev?.width ?? 0,
     height: height ?? prev?.height ?? 0,
   });
@@ -188,12 +192,14 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 8 } = {}) {
   let bestNearDistSq = Infinity;
   let bestNearPriority = -Infinity;
 
-  // O(1) spatial grid lookup across 3x3 neighborhood for point regions
+  // O(1) spatial grid lookup across neighborhood sized for the largest point radius
   if (entry.buckets.size > 0) {
     const gx = Math.floor(cssX / HIT_GRID_CELL);
     const gy = Math.floor(cssY / HIT_GRID_CELL);
-    for (let dxCell = -1; dxCell <= 1; dxCell++) {
-      for (let dyCell = -1; dyCell <= 1; dyCell++) {
+    const searchReach = Math.max(maxDistance, (entry.maxPointRadius || 2.5) + 3.5);
+    const cellSpan = Math.max(1, Math.ceil(searchReach / HIT_GRID_CELL));
+    for (let dxCell = -cellSpan; dxCell <= cellSpan; dxCell++) {
+      for (let dyCell = -cellSpan; dyCell <= cellSpan; dyCell++) {
         const list = entry.buckets.get(`${gx + dxCell},${gy + dyCell}`);
         if (!list) continue;
         for (let i = 0; i < list.length; i++) {
@@ -203,7 +209,7 @@ export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 8 } = {}) {
           const distSq = dx * dx + dy * dy;
           const r = reg.r || 2.5;
           const directLimit = Math.max(r + 2.5, 5);
-          const nearLimit = Math.min(Math.max(maxDistance, 6.5), Math.max(r + 3.5, 6.5));
+          const nearLimit = Math.max(directLimit, Math.min(Math.max(maxDistance, 6.5), r + 3.5));
           if (distSq > nearLimit * nearLimit) continue;
           const pri = reg.priority || 0;
           if (distSq <= directLimit * directLimit) {
@@ -295,6 +301,7 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
   if (!canvas || !targetEl || typeof canvas.addEventListener !== 'function') return () => {};
   let hovered = false;
   let lastPointer = null;
+  let destroyed = false;
 
   const restore = () => {
     if (!hovered) return;
@@ -303,6 +310,7 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
   };
 
   const evaluateAt = (clientX, clientY) => {
+    if (destroyed) return;
     const entry = getCanvasHitRegions(canvas);
     if (!entry || !entry.regions.length) {
       restore();
@@ -337,7 +345,10 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
   };
 
   const onRegionsUpdated = () => {
-    if (lastPointer) evaluateAt(lastPointer.clientX, lastPointer.clientY);
+    if (!lastPointer || destroyed) return;
+    queueMicrotask(() => {
+      if (!destroyed && lastPointer) evaluateAt(lastPointer.clientX, lastPointer.clientY);
+    });
   };
 
   let set = CANVAS_HOVER_LISTENERS.get(canvas);
@@ -350,6 +361,7 @@ export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {})
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
   return () => {
+    destroyed = true;
     canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerleave', onLeave);
     CANVAS_HOVER_LISTENERS.get(canvas)?.delete(onRegionsUpdated);

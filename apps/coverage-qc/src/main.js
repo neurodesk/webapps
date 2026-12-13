@@ -192,10 +192,14 @@ const handoffActions = createHandoffActions({
       targetTitle: "Genome Tracks",
       label: () => {
         const hasBai = currentFiles.some((f) => /\.bai$/i.test(f.name));
-        const hasBed = Boolean(currentTargetFile);
         const parts = ["BAM"];
         if (hasBai) parts.push("BAI");
-        if (hasBed) parts.push("BED");
+        if (currentTargetFile) {
+          const clean = currentTargetFile.name.replace(/\.gz$/i, "");
+          if (/\.gff3?$/i.test(clean)) parts.push("GFF");
+          else if (/\.gtf$/i.test(clean)) parts.push("GTF");
+          else parts.push("BED");
+        }
         return `Open ${parts.join("+")} in Genome Tracks`;
       },
       getFiles: () => (currentRun ? [...new Set([...currentFiles, ...(currentTargetFile ? [currentTargetFile] : [])])].filter(Boolean) : []),
