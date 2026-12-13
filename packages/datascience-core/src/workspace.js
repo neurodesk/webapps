@@ -1,4 +1,3 @@
-import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createResultList, createExampleSelector, ProgressManager } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
@@ -84,10 +83,6 @@ function displayTable({ headers, rows, count = rows.length }) {
 
 export function mountTableWorkspace({ contract, version, examples, workerUrl, tableLabel, toolbar, log, info }) {
   const { app, title, operations: { analyze: { parameters: schema } } } = contract;
-  mountImagingWorkspace({
-    controls: '#controls', viewer: '#viewer', status: '#status', title,
-    controlsContract: { privacy: '#privacyBtn' },
-  });
   byId('viewer').prepend(toolbar);
   byId('viewer').append(log);
   byId('privacyBtn').onclick = () => info.open('Privacy', byId('privacyContent'));
