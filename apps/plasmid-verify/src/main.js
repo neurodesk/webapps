@@ -84,24 +84,25 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
-function csvCell(v) {
-  const s = String(v ?? "");
+function csvCell(v, { text = false } = {}) {
+  let s = String(v ?? "");
+  if (text && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
 function buildVariantsCsv(result) {
   const header = "plasmid,pos_1based,type,ref,alt,depth,alt_count,alt_fraction,features";
   const rows = result.variants.map((v) => [
-    result.plasmidName,
-    v.pos,
-    v.type,
-    v.ref,
-    v.alt,
-    v.depth,
-    v.altCount,
-    v.altFraction.toFixed(4),
-    v.features.join(";"),
-  ].map(csvCell).join(","));
+    csvCell(result.plasmidName, { text: true }),
+    csvCell(v.pos),
+    csvCell(v.type, { text: true }),
+    csvCell(v.ref, { text: true }),
+    csvCell(v.alt, { text: true }),
+    csvCell(v.depth),
+    csvCell(v.altCount),
+    csvCell(v.altFraction.toFixed(4)),
+    csvCell(v.features.join(";"), { text: true }),
+  ].join(","));
   return `${[header, ...rows].join("\n")}\n`;
 }
 
@@ -358,13 +359,23 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  const looksLikeRef = (f) => /\.(?:gb|gbk|gbff)(?:\.gz)?$/i.test(f.name || "")
-    || (/\.(?:fasta|fa|fna)(?:\.gz)?$/i.test(f.name || "") && /(?:ref|plasmid|vector|construct)/i.test(f.name || ""));
+  const isGenbank = (f) => /\.(?:gb|gbk|gbff)(?:\.gz)?$/i.test(f.name || "");
+  const isFasta = (f) => /\.(?:fasta|fa|fna)(?:\.gz)?$/i.test(f.name || "");
+  const isFastqOrAb1 = (f) => /\.(?:fastq|fq|ab1)(?:\.gz)?$/i.test(f.name || "");
+  const looksLikeNamedRef = (f) => isFasta(f) && /(?:ref|plasmid|vector|construct)/i.test(f.name || "");
   if (files.length >= 2) {
-    const droppedRef = files.find(looksLikeRef) ?? null;
+    const droppedRef = files.find(isGenbank)
+      ?? (files.some(isFastqOrAb1) ? files.find(isFasta) : null)
+      ?? files.find(looksLikeNamedRef)
+      ?? null;
     const droppedReads = files.filter((f) => f !== droppedRef);
     if (droppedRef && droppedReads.length > 0) {
-      setInputs(droppedReads, droppedRef, { announcePrimary: true, announceSecondary: true, fromExample: false });
+      setInputs(droppedReads, droppedRef, {
+        announcePrimary: true,
+        announceSecondary: true,
+        restoreSecondaryWithUndo: true,
+        fromExample: false,
+      });
       status(`Loaded ${droppedReads.length} read file(s) + ${droppedRef.name}`, false, "technical");
       return;
     }

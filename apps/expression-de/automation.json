@@ -55,6 +55,11 @@
           "default": 10,
           "description": "Minimum total raw count across contrast samples to include a gene."
         },
+        "groupColumn": {
+          "type": "string",
+          "default": "",
+          "description": "Optional design table column name holding group labels (auto-detected if omitted)."
+        },
         "controlGroup": {
           "type": "string",
           "default": "",

@@ -84,23 +84,24 @@ const runner = createGenomicsRunController({
   onLog: (msg, level) => log.log(msg, level, "analysis"),
 });
 
-function csvCell(v) {
-  const s = String(v ?? "");
+function csvCell(v, { text = false } = {}) {
+  let s = String(v ?? "");
+  if (text && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
 function buildDeCsv(result) {
   const header = "gene,baseMean,log2FoldChange,lfcSE,stat,pvalue,padj,direction";
   const rows = result.genes.map((g) => [
-    g.gene,
-    g.baseMean.toFixed(4),
-    g.log2FoldChange.toFixed(6),
-    g.lfcSE.toFixed(6),
-    g.stat.toFixed(6),
-    g.pvalue.toExponential(6),
-    g.padj.toExponential(6),
-    g.direction,
-  ].map(csvCell).join(","));
+    csvCell(g.gene, { text: true }),
+    csvCell(g.baseMean.toFixed(4)),
+    csvCell(g.log2FoldChange.toFixed(6)),
+    csvCell(g.lfcSE.toFixed(6)),
+    csvCell(g.stat.toFixed(6)),
+    csvCell(g.pvalue.toExponential(6)),
+    csvCell(g.padj.toExponential(6)),
+    csvCell(g.direction, { text: true }),
+  ].join(","));
   return `${[header, ...rows].join("\n")}\n`;
 }
 
@@ -114,6 +115,7 @@ function normalizeParams(raw = {}) {
   const fdrThreshold = raw.fdrThreshold !== undefined ? Number(raw.fdrThreshold) : Number($("fdrThreshold").value);
   const lfcThreshold = raw.lfcThreshold !== undefined ? Number(raw.lfcThreshold) : Number($("lfcThreshold").value);
   const minTotalCount = raw.minTotalCount !== undefined ? Number(raw.minTotalCount) : Number($("minTotalCount").value);
+  const groupColumn = raw.groupColumn !== undefined ? String(raw.groupColumn).trim() : $("groupColumn").value.trim();
   const controlGroup = raw.controlGroup !== undefined ? String(raw.controlGroup).trim() : $("controlGroup").value.trim();
   const treatedGroup = raw.treatedGroup !== undefined ? String(raw.treatedGroup).trim() : $("treatedGroup").value.trim();
   if (normalization !== "median-of-ratios" && normalization !== "cpm") {
@@ -133,6 +135,7 @@ function normalizeParams(raw = {}) {
     fdrThreshold,
     lfcThreshold,
     minTotalCount: Math.round(minTotalCount),
+    groupColumn,
     controlGroup,
     treatedGroup,
   };
@@ -369,10 +372,19 @@ $("datasetInput").addEventListener("change", (event) => {
   if (!files.length) return;
   exampleControl.cancel();
   if (files.length >= 2) {
-    const looksLikeDesign = (f) => /(?:design|meta|sample|coldata|group|pheno|annot)/i.test(f.name || "");
-    const design = files.find(looksLikeDesign) ?? (files[0].size < files[1].size ? files[0] : files[1]);
+    const looksLikeCounts = (f) => /(?:counts?|matrix|expr|tpm|fpkm|reads)/i.test(f.name || "");
+    const looksLikeDesign = (f) => !looksLikeCounts(f)
+      && /(?:design|coldata|samplesheet|sample_sheet|metadata|meta|pheno|group|manifest|annot)/i.test(f.name || "");
+    const design = files.find(looksLikeDesign)
+      ?? (files.find(looksLikeCounts) ? files.find((f) => !looksLikeCounts(f)) : null)
+      ?? (files[0].size < files[1].size ? files[0] : files[1]);
     const counts = files.find((f) => f !== design) ?? files[0];
-    setInputs(counts, design, { announcePrimary: true, announceSecondary: true, fromExample: false });
+    setInputs(counts, design, {
+      announcePrimary: true,
+      announceSecondary: true,
+      restoreSecondaryWithUndo: true,
+      fromExample: false,
+    });
     status(`Loaded ${counts.name} + ${design.name}`, false, "technical");
     return;
   }
@@ -440,6 +452,7 @@ registerAppAutomation({
       $("fdrThreshold").value = String(params.fdrThreshold);
       $("lfcThreshold").value = String(params.lfcThreshold);
       $("minTotalCount").value = String(params.minTotalCount);
+      $("groupColumn").value = params.groupColumn;
       $("controlGroup").value = params.controlGroup;
       $("treatedGroup").value = params.treatedGroup;
       setInputs(counts, design, { announcePrimary: true, announceSecondary: true });

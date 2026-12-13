@@ -2,6 +2,52 @@ import { GenomicsFormatError, GenomicsLimitError, readBoundedText, streamLines }
 import { mottQualityTrim, parseAb1, reverseComplement } from './ab1.js';
 import { parseSequenceRecord } from './genbank.js';
 import { buildBamAndBaiBytes } from './indexed.js';
+import corePkg from '../package.json' with { type: 'json' };
+
+const MAX_READ_BASES = 50_000;
+const MAX_TOTAL_READ_BASES = 20_000_000;
+const MAX_DP_CELLS = 16_000_000;
+const UTF8_ENCODER = new TextEncoder();
+
+function validateReadName(raw, fallback) {
+  const token = String(raw || '').trim().split(/\s+/)[0] || fallback;
+  if (!token || !/^[!-?A-~]+$/.test(token)) {
+    throw new GenomicsFormatError(`Invalid SAM/BAM read identifier "${token.slice(0, 48)}".`);
+  }
+  if (UTF8_ENCODER.encode(token).byteLength > 254) {
+    throw new GenomicsFormatError(`Read identifier "${token.slice(0, 48)}…" exceeds BAM 254-byte QNAME limit.`);
+  }
+  return token;
+}
+
+function escapeVcfInfoValue(val) {
+  return String(val ?? '')
+    .replace(/%/g, '%25')
+    .replace(/;/g, '%3B')
+    .replace(/=/g, '%3D')
+    .replace(/,/g, '%2C')
+    .replace(/\s+/g, '%20');
+}
+
+function normalizeFeatureSegments(f, L) {
+  if (Array.isArray(f.segments) && f.segments.length > 0) {
+    return f.segments
+      .map((s) => ({
+        start: Math.max(0, Math.min(L, (s.start ?? 1) - 1)),
+        end: Math.max(0, Math.min(L, s.end ?? L)),
+      }))
+      .filter((s) => s.end > s.start);
+  }
+  const s0 = Math.max(0, Math.min(L, (f.start ?? 1) - 1));
+  const e0 = Math.max(0, Math.min(L, f.end ?? L));
+  if (e0 >= s0) {
+    return e0 > s0 ? [{ start: s0, end: e0 }] : [];
+  }
+  const out = [];
+  if (s0 < L) out.push({ start: s0, end: L });
+  if (e0 > 0) out.push({ start: 0, end: e0 });
+  return out;
+}
 
 const BASE_TO_2BIT = new Int8Array(128).fill(-1);
 BASE_TO_2BIT[65] = 0; // A
@@ -131,13 +177,35 @@ export async function parseReferenceSequences(source, { maxTotalBases = 5_000_00
 /**
  * Parse sequencing reads from one or more FASTQ (`.fq`/`.fastq`/`.gz`), FASTA, or binary Sanger `.ab1` files.
  */
-export async function parseReadInputs(sources, { maxReads = 50_000, trimSanger = true, signal } = {}) {
+export async function parseReadInputs(sources, {
+  maxReads = 50_000,
+  maxReadBases = MAX_READ_BASES,
+  maxTotalReadBases = MAX_TOTAL_READ_BASES,
+  trimSanger = true,
+  signal,
+} = {}) {
   const list = Array.isArray(sources) ? sources.filter(Boolean) : (sources ? [sources] : []);
   if (!list.length) throw new GenomicsFormatError('Load at least one FASTQ, FASTA, or Sanger .ab1 read file.');
 
   const reads = [];
   const warnings = [];
   let truncated = false;
+  let totalBases = 0;
+
+  const pushRead = (entry) => {
+    if (entry.seq.length > maxReadBases) {
+      throw new GenomicsLimitError(
+        `Read "${entry.name}" (${entry.seq.length.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
+      );
+    }
+    totalBases += entry.seq.length;
+    if (totalBases > maxTotalReadBases) {
+      throw new GenomicsLimitError(
+        `Total read bases (${totalBases.toLocaleString()} bp) exceed ${maxTotalReadBases.toLocaleString()} bp browser mapping limit.`,
+      );
+    }
+    reads.push(entry);
+  };
 
   for (const src of list) {
     signal?.throwIfAborted();
@@ -164,20 +232,23 @@ export async function parseReadInputs(sources, { maxReads = 50_000, trimSanger =
           : new Uint8Array(await src.arrayBuffer());
       const ab1 = parseAb1(buf);
       let seq = ab1.sequence.toUpperCase();
-      let quals = ab1.qualities ? Array.from(ab1.qualities) : new Array(seq.length).fill(35);
-      if (trimSanger && seq.length > 20) {
-        const trim = mottQualityTrim(quals, 0.05, { hasQualities: ab1.hasQualities });
-        if (trim.trimEnd > trim.trimStart + 15) {
-          seq = seq.slice(trim.trimStart, trim.trimEnd);
-          quals = quals.slice(trim.trimStart, trim.trimEnd);
+      let quals = (ab1.hasQualities && ab1.qualities?.length === seq.length)
+        ? Array.from(ab1.qualities)
+        : null;
+      if (trimSanger && quals && seq.length > 20) {
+        const trim = mottQualityTrim(quals, 0.05, { hasQualities: true });
+        if (trim.end > trim.start + 15) {
+          seq = seq.slice(trim.start, trim.end);
+          quals = quals.slice(trim.start, trim.end);
         }
       }
-      const cleanName = (src.name || ab1.sampleName || `sanger_${reads.length + 1}`).replace(/\s+/g, '_');
+      const rawName = (src.name || ab1.sampleName || `sanger_${reads.length + 1}`).replace(/\s+/g, '_');
+      const cleanName = validateReadName(rawName, `sanger_${reads.length + 1}`);
       if (seq.length >= 15) {
-        reads.push({
+        pushRead({
           name: cleanName,
           seq: seq.replace(/[^ACGTN]/g, 'N'),
-          quals: Uint8Array.from(quals, (q) => Math.max(2, Math.min(60, Math.round(q)))),
+          quals: quals ? Uint8Array.from(quals, (q) => Math.max(0, Math.min(93, Math.round(q)))) : null,
           sourceKind: 'ab1',
         });
       }
@@ -190,70 +261,105 @@ export async function parseReadInputs(sources, { maxReads = 50_000, trimSanger =
     let curName = '';
     let curSeq = '';
     let faChunks = [];
+    let curFastaLen = 0;
 
     const flushFastaRead = () => {
       if (!curName) return;
       const seq = faChunks.join('').toUpperCase().replace(/[^ACGTN]/g, 'N');
       if (seq.length > 0 && reads.length < maxReads) {
-        reads.push({
+        pushRead({
           name: curName,
           seq,
-          quals: new Uint8Array(seq.length).fill(35),
+          quals: null,
           sourceKind: 'fasta',
         });
       }
       curName = '';
       faChunks = [];
+      curFastaLen = 0;
     };
 
-    const textSrc = typeof src === 'string' ? new TextEncoder().encode(src) : src;
+    const textSrc = typeof src === 'string' ? UTF8_ENCODER.encode(src) : src;
+    let lineNo = 0;
     for await (const rawLine of streamLines(textSrc, { maxDecompressedBytes: 64 * 1024 * 1024, signal })) {
+      lineNo += 1;
       const line = rawLine.trim();
-      if (!line && mode !== 'fastq') continue;
       if (mode === null) {
+        if (!line) continue;
         if (line.startsWith('@')) mode = 'fastq';
         else if (line.startsWith('>')) mode = 'fasta';
-        else continue;
+        else throw new GenomicsFormatError(`Unrecognized read format on line ${lineNo}: expected FASTQ (@) or FASTA (>).`);
       }
 
       if (mode === 'fastq') {
         if (fqState === 0) {
-          if (!line.startsWith('@')) continue;
-          curName = line.slice(1).trim().split(/\s+/)[0] || `read_${reads.length + 1}`;
+          if (!line) continue;
+          if (!line.startsWith('@')) {
+            throw new GenomicsFormatError(`Malformed FASTQ header on line ${lineNo}: expected "@".`);
+          }
+          curName = validateReadName(line.slice(1), `read_${reads.length + 1}`);
           fqState = 1;
         } else if (fqState === 1) {
+          if (line.length > maxReadBases) {
+            throw new GenomicsLimitError(
+              `Read "${curName}" (${line.length.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
+            );
+          }
           curSeq = line.toUpperCase().replace(/[^ACGTN]/g, 'N');
           fqState = 2;
         } else if (fqState === 2) {
+          if (!line.startsWith('+')) {
+            throw new GenomicsFormatError(`Malformed FASTQ separator for read "${curName}" on line ${lineNo}: expected "+".`);
+          }
           fqState = 3;
         } else if (fqState === 3) {
+          if (line.length !== curSeq.length) {
+            throw new GenomicsFormatError(
+              `FASTQ quality length (${line.length}) does not match sequence length (${curSeq.length}) for read "${curName}" on line ${lineNo}.`,
+            );
+          }
           const len = curSeq.length;
           const quals = new Uint8Array(len);
           for (let i = 0; i < len; i++) {
-            const code = i < line.length ? line.charCodeAt(i) - 33 : 30;
-            quals[i] = Math.max(0, Math.min(60, code));
+            const code = line.charCodeAt(i) - 33;
+            if (code < 0 || code > 93) {
+              throw new GenomicsFormatError(`Invalid Phred+33 quality character in read "${curName}" on line ${lineNo}.`);
+            }
+            quals[i] = code;
           }
           if (len > 0) {
             if (reads.length >= maxReads) {
               truncated = true;
+              fqState = 0;
               break;
             }
-            reads.push({ name: curName, seq: curSeq, quals, sourceKind: 'fastq' });
+            pushRead({ name: curName, seq: curSeq, quals, sourceKind: 'fastq' });
           }
           fqState = 0;
         }
       } else {
+        if (!line) continue;
         if (line.startsWith('>')) {
           flushFastaRead();
           if (reads.length >= maxReads) {
             truncated = true;
             break;
           }
-          curName = line.slice(1).trim().split(/\s+/)[0] || `read_${reads.length + 1}`;
+          curName = validateReadName(line.slice(1), `read_${reads.length + 1}`);
         } else if (curName) {
-          faChunks.push(line.replace(/\s+/g, ''));
+          const piece = line.replace(/\s+/g, '');
+          curFastaLen += piece.length;
+          if (curFastaLen > maxReadBases) {
+            throw new GenomicsLimitError(
+              `Read "${curName}" (${curFastaLen.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
+            );
+          }
+          faChunks.push(piece);
         }
       }
+    }
+    if (mode === 'fastq' && fqState !== 0) {
+      throw new GenomicsFormatError(`Truncated FASTQ record "${curName}" at end of file.`);
     }
     if (mode === 'fasta') flushFastaRead();
   }
@@ -354,13 +460,13 @@ function extractMinimizers(seq, k, w) {
  * Build a minimizer seed index across reference contigs.
  * For circular contigs, appends a wrap-around tail so origin-spanning reads seed cleanly.
  */
-function buildMinimizerIndex(refs, { k = 11, w = 5, maxHitsPerKmer = 60, circular = false } = {}) {
+function buildMinimizerIndex(refs, { k = 11, w = 5, maxHitsPerKmer = 60, circular = 'auto' } = {}) {
   const table = new Map();
   const indexedSeqs = [];
 
   for (let rId = 0; rId < refs.length; rId++) {
     const ref = refs[rId];
-    const isCirc = circular || ref.circular;
+    const isCirc = circular === true ? true : circular === false ? false : Boolean(ref.circular);
     const wrapExt = isCirc ? Math.min(ref.length, 20_000) : 0;
     const seq = wrapExt > 0 ? ref.sequence + ref.sequence.slice(0, wrapExt) : ref.sequence;
     indexedSeqs.push({ seq, origLength: ref.length, circular: isCirc });
@@ -403,15 +509,19 @@ function bandedSemiGlobalAlign(query, refSlice, {
   if (m === 0 || n === 0) return null;
 
   // Offset centering query inside refSlice (refSlice is chosen around expected anchor offset)
-  const band = Math.max(16, Math.min(bandWidth, Math.max(m, n)));
+  const rows = m + 1;
+  const maxBandForBudget = Math.max(16, Math.floor((MAX_DP_CELLS / Math.max(1, rows) - 1) / 2));
+  const band = Math.max(16, Math.min(bandWidth, maxBandForBudget, Math.max(m, n)));
   const NEG_INF = -1e9;
   const width = 2 * band + 1;
+  if (rows * width > MAX_DP_CELLS) {
+    throw new GenomicsLimitError(`Alignment DP matrix (${(rows * width).toLocaleString()} cells) exceeds ${MAX_DP_CELLS.toLocaleString()} cell browser limit.`);
+  }
   // Estimate diagonal center from length difference (refSlice is padded equally around anchor)
   const diagCenter = Math.floor((n - m) / 2);
 
   // Full DP tables over band only: row i in [0..m], col offset d = j - (i + diagCenter) + band in [0..width-1]
   const stride = width;
-  const rows = m + 1;
   const M = new Int32Array(rows * stride).fill(NEG_INF);
   const I = new Int32Array(rows * stride).fill(NEG_INF);
   const D = new Int32Array(rows * stride).fill(NEG_INF);
@@ -608,9 +718,10 @@ function alignSingleRead(read, index, {
 
   if (anchors.length < minSeedMatches) return null;
 
+  const adaptiveBand = Math.min(400, Math.max(bandWidth, Math.ceil(qLen * 0.05) + 20));
   // Cluster anchors by (refId, strand, diagonal within tolerance)
   anchors.sort((a, b) => (a.refId - b.refId) || (a.strand - b.strand) || (a.diag - b.diag));
-  const diagTol = Math.max(20, Math.min(bandWidth, Math.floor(qLen * 0.15)));
+  const diagTol = Math.max(20, Math.min(adaptiveBand, Math.floor(qLen * 0.15)));
   const clusters = [];
   let cStart = 0;
   for (let i = 1; i <= anchors.length; i++) {
@@ -653,7 +764,7 @@ function alignSingleRead(read, index, {
   let best = null;
   let secondScore = 0;
 
-  const pad = Math.max(24, Math.min(bandWidth, 64));
+  const pad = Math.max(24, Math.min(adaptiveBand, 400));
   const minScore = Math.max(24, Math.floor(qLen * matchScore * 0.35));
 
   for (const cand of candidates) {
@@ -668,7 +779,7 @@ function alignSingleRead(read, index, {
       mismatch: mismatchPenalty,
       gapOpen,
       gapExtend,
-      bandWidth,
+      bandWidth: adaptiveBand,
     });
     if (!aln || aln.score < minScore) continue;
     const fullStart = winStart + aln.refOffset;
@@ -682,7 +793,7 @@ function alignSingleRead(read, index, {
         rawStart: fullStart,
         rawEnd: fullEnd,
         seq: qSeq,
-        quals: cand.strand === 0 ? read.quals : Uint8Array.from(read.quals).reverse(),
+        quals: read.quals === null ? null : (cand.strand === 0 ? read.quals : Uint8Array.from(read.quals).reverse()),
         ...aln,
       };
     } else if (aln.score > secondScore) {
@@ -751,15 +862,196 @@ function buildIntegerProfile(events, length) {
   }));
 }
 
+function computeSegmentNm(refSeq, startPos, qSeq, cigarOps) {
+  let r = startPos;
+  let q = 0;
+  let nm = 0;
+  for (const [op, len] of cigarOps) {
+    if (op === 4) {
+      q += len;
+    } else if (op === 1) {
+      nm += len;
+      q += len;
+    } else if (op === 2) {
+      nm += len;
+      r += len;
+    } else if (op === 3) {
+      r += len;
+    } else if (op === 0 || op === 7 || op === 8) {
+      for (let t = 0; t < len; t++) {
+        const rb = refSeq.charCodeAt(r + t);
+        const qb = qSeq.charCodeAt(q + t);
+        if (rb !== qb) nm += 1;
+      }
+      r += len;
+      q += len;
+    }
+  }
+  return nm;
+}
+
+function cigarRefSpan(cigarOps) {
+  let span = 0;
+  for (const [op, len] of cigarOps) {
+    if (op === 0 || op === 2 || op === 3 || op === 7 || op === 8) span += len;
+  }
+  return span;
+}
+
+/**
+ * Partition an alignment that crosses a circular reference origin (`pos + refSpan > refLen`)
+ * into two SAMv1-compliant segments strictly inside `[0, refLen)`: primary `[pos1, refLen)`
+ * and supplementary `[pos2, end2)` with complementary soft-clips.
+ */
+function splitCircularAlignment(refSeq, pos1, qSeq, cigarOps) {
+  const L = refSeq.length;
+  const qLen = qSeq.length;
+  const ops1 = [];
+  const ops2 = [];
+  let rPos = pos1;
+  let qPos = 0;
+  let qEnd1 = 0;
+  let qStart2 = -1;
+  let pos2 = -1;
+  let crossed = false;
+
+  for (const [op, len] of cigarOps) {
+    if (op === 4) {
+      if (!crossed && ops1.length === 0) {
+        pushCigarOp(ops1, 4, len);
+        qPos += len;
+        qEnd1 = qPos;
+      } else if (crossed) {
+        pushCigarOp(ops2, 4, len);
+        qPos += len;
+      } else {
+        // Trailing soft-clip before crossing (unlikely if alignment crossed)
+        pushCigarOp(ops1, 4, len);
+        qPos += len;
+        qEnd1 = qPos;
+      }
+      continue;
+    }
+    if (op === 1) {
+      if (!crossed) {
+        pushCigarOp(ops1, 1, len);
+        qPos += len;
+        qEnd1 = qPos;
+      } else {
+        if (qStart2 < 0) qStart2 = qPos;
+        if (pos2 < 0) pos2 = rPos - L;
+        pushCigarOp(ops2, 1, len);
+        qPos += len;
+      }
+      continue;
+    }
+    if (op === 0 || op === 7 || op === 8) {
+      if (!crossed && rPos + len <= L) {
+        pushCigarOp(ops1, op, len);
+        rPos += len;
+        qPos += len;
+        qEnd1 = qPos;
+        if (rPos === L) crossed = true;
+      } else if (!crossed && rPos < L && rPos + len > L) {
+        const pre = L - rPos;
+        const post = len - pre;
+        if (pre > 0) {
+          pushCigarOp(ops1, op, pre);
+          qPos += pre;
+          qEnd1 = qPos;
+        }
+        crossed = true;
+        qStart2 = qPos;
+        pos2 = 0;
+        if (post > 0) {
+          pushCigarOp(ops2, op, post);
+          qPos += post;
+        }
+        rPos += len;
+      } else {
+        crossed = true;
+        if (qStart2 < 0) qStart2 = qPos;
+        if (pos2 < 0) pos2 = rPos - L;
+        pushCigarOp(ops2, op, len);
+        rPos += len;
+        qPos += len;
+      }
+      continue;
+    }
+    if (op === 2 || op === 3) {
+      if (!crossed && rPos + len <= L) {
+        pushCigarOp(ops1, op, len);
+        rPos += len;
+        if (rPos === L) crossed = true;
+      } else if (!crossed && rPos < L && rPos + len > L) {
+        const post = rPos + len - L;
+        crossed = true;
+        qStart2 = qPos;
+        pos2 = post;
+        rPos += len;
+      } else {
+        crossed = true;
+        if (pos2 < 0) {
+          pos2 = (rPos - L) + len;
+        } else {
+          pushCigarOp(ops2, op, len);
+        }
+        rPos += len;
+      }
+    }
+  }
+
+  // Strip trailing D/N on ops1 and leading D/N on ops2
+  while (ops1.length > 0 && (ops1[ops1.length - 1][0] === 2 || ops1[ops1.length - 1][0] === 3)) {
+    ops1.pop();
+  }
+  while (ops2.length > 0 && (ops2[0][0] === 2 || ops2[0][0] === 3)) {
+    const [, dl] = ops2.shift();
+    if (pos2 >= 0) pos2 += dl;
+  }
+
+  const tailClip1 = qLen - qEnd1;
+  if (tailClip1 > 0) pushCigarOp(ops1, 4, tailClip1);
+  const fullOps2 = [];
+  if (qStart2 > 0) pushCigarOp(fullOps2, 4, qStart2);
+  for (const [op, len] of ops2) pushCigarOp(fullOps2, op, len);
+
+  const hasAligned1 = ops1.some(([op]) => op === 0 || op === 7 || op === 8);
+  const hasAligned2 = fullOps2.some(([op]) => op === 0 || op === 7 || op === 8);
+  const span1 = cigarRefSpan(ops1);
+  const span2 = cigarRefSpan(fullOps2);
+
+  if (!hasAligned1 || !hasAligned2 || pos2 < 0 || pos2 + span2 > L || pos1 + span1 > L) {
+    return null;
+  }
+
+  return {
+    primary: {
+      pos: pos1,
+      end: pos1 + span1,
+      cigar: ops1,
+      cigarStr: cigarToString(ops1),
+      nm: computeSegmentNm(refSeq, pos1, qSeq, ops1),
+    },
+    supplementary: {
+      pos: pos2,
+      end: pos2 + span2,
+      cigar: fullOps2,
+      cigarStr: cigarToString(fullOps2),
+      nm: computeSegmentNm(refSeq, pos2, qSeq, fullOps2),
+    },
+  };
+}
+
 /**
  * Serialize mapped alignments into SAM v1.6 text.
  */
-export function serializeSam(refs, alignments) {
+export function serializeSam(refs, alignments, { programVersion = corePkg.version } = {}) {
   const lines = ['@HD\tVN:1.6\tSO:coordinate'];
   for (const r of refs) {
     lines.push(`@SQ\tSN:${r.name}\tLN:${r.length}`);
   }
-  lines.push('@PG\tID:read-mapper\tPN:SciGet Read Mapper\tVN:0.1');
+  lines.push(`@PG\tID:read-mapper\tPN:SciGet Read Mapper\tVN:${programVersion}`);
   const sorted = [...alignments].sort((a, b) => {
     const ra = a.mapped ? a.refId : 0x7fffffff;
     const rb = b.mapped ? b.refId : 0x7fffffff;
@@ -770,8 +1062,10 @@ export function serializeSam(refs, alignments) {
     const pos1 = a.mapped ? a.pos + 1 : 0;
     const cigar = a.mapped ? a.cigarStr : '*';
     const qualStr = a.quals ? Array.from(a.quals, (q) => String.fromCharCode(Math.min(126, q + 33))).join('') : '*';
-    const nm = a.mapped ? `\tNM:i:${a.mismatches + a.insertions + a.deletions}\tAS:i:${a.score}` : '';
-    lines.push(`${a.name}\t${a.flag}\t${rname}\t${pos1}\t${a.mapq}\t${cigar}\t*\t0\t0\t${a.seq}\t${qualStr}${nm}`);
+    const nmVal = Number.isInteger(a.nm) ? a.nm : (a.mismatches + a.insertions + a.deletions);
+    const saTag = a.sa ? `\tSA:Z:${a.sa}` : '';
+    const tags = a.mapped ? `\tNM:i:${nmVal}\tAS:i:${a.score}${saTag}` : '';
+    lines.push(`${a.name}\t${a.flag}\t${rname}\t${pos1}\t${a.mapq}\t${cigar}\t*\t0\t0\t${a.seq}\t${qualStr}${tags}`);
   }
   lines.push('');
   return lines.join('\n');
@@ -852,6 +1146,7 @@ export async function mapReadsToReference(referenceSource, readSources, {
         flag: 4,
         cigar: [],
         seq: read.seq,
+        quals: read.quals,
       });
       continue;
     }
@@ -860,6 +1155,7 @@ export async function mapReadsToReference(referenceSource, readSources, {
     const refLen = ref.length;
     const posWrapped = hit.rawStart % refLen;
     const flag = hit.strand === '-' ? 16 : 0;
+    const rawRefSpan = cigarRefSpan(hit.cigarOps);
 
     // Accumulate exact reference coverage blocks (wrapped modulo refLen for circular references)
     let rCursor = hit.rawStart;
@@ -885,41 +1181,132 @@ export async function mapReadsToReference(referenceSource, readSources, {
     sumIdentity += hit.identity;
     sumMapq += hit.mapq;
 
-    // For BAM output, keep coordinates strictly inside [0, refLen)
-    const bamEnd = Math.min(refLen, posWrapped + (hit.rawEnd - hit.rawStart));
-    alignments.push({
-      name: read.name,
-      mapped: true,
-      refId: hit.refId,
-      refName: ref.name,
-      pos: posWrapped,
-      end: bamEnd,
-      rawStart: hit.rawStart,
-      rawEnd: hit.rawEnd,
-      wrappedOrigin: (hit.rawStart < refLen && hit.rawEnd > refLen),
-      strand: hit.strand,
-      flag,
-      mapq: hit.mapq,
-      score: hit.score,
-      identity: hit.identity,
-      mismatches: hit.mismatches,
-      insertions: hit.insertions,
-      deletions: hit.deletions,
-      cigar: hit.cigarOps,
-      cigarStr: hit.cigarStr,
-      seq: hit.seq,
-      quals: hit.quals,
-      readLen: read.seq.length,
-    });
-    bamReads.push({
-      name: read.name,
-      refId: hit.refId,
-      pos: posWrapped,
-      mapq: hit.mapq,
-      flag,
-      cigar: hit.cigarOps,
-      seq: hit.seq,
-    });
+    const split = (posWrapped + rawRefSpan > refLen)
+      ? splitCircularAlignment(ref.sequence, posWrapped, hit.seq, hit.cigarOps)
+      : null;
+
+    if (split) {
+      const saPrimary = `${ref.name},${split.supplementary.pos + 1},${hit.strand},${split.supplementary.cigarStr},${hit.mapq},${split.supplementary.nm};`;
+      const saSupp = `${ref.name},${split.primary.pos + 1},${hit.strand},${split.primary.cigarStr},${hit.mapq},${split.primary.nm};`;
+      alignments.push({
+        name: read.name,
+        mapped: true,
+        refId: hit.refId,
+        refName: ref.name,
+        pos: split.primary.pos,
+        end: split.primary.end,
+        rawStart: hit.rawStart,
+        rawEnd: hit.rawEnd,
+        wrappedOrigin: true,
+        strand: hit.strand,
+        flag,
+        mapq: hit.mapq,
+        score: hit.score,
+        nm: split.primary.nm,
+        sa: saPrimary,
+        identity: hit.identity,
+        mismatches: hit.mismatches,
+        insertions: hit.insertions,
+        deletions: hit.deletions,
+        cigar: split.primary.cigar,
+        cigarStr: split.primary.cigarStr,
+        seq: hit.seq,
+        quals: hit.quals,
+        readLen: read.seq.length,
+      });
+      alignments.push({
+        name: read.name,
+        mapped: true,
+        supplementary: true,
+        refId: hit.refId,
+        refName: ref.name,
+        pos: split.supplementary.pos,
+        end: split.supplementary.end,
+        rawStart: hit.rawStart,
+        rawEnd: hit.rawEnd,
+        wrappedOrigin: true,
+        strand: hit.strand,
+        flag: flag | 0x800,
+        mapq: hit.mapq,
+        score: hit.score,
+        nm: split.supplementary.nm,
+        sa: saSupp,
+        identity: hit.identity,
+        mismatches: hit.mismatches,
+        insertions: hit.insertions,
+        deletions: hit.deletions,
+        cigar: split.supplementary.cigar,
+        cigarStr: split.supplementary.cigarStr,
+        seq: hit.seq,
+        quals: hit.quals,
+        readLen: read.seq.length,
+      });
+      bamReads.push({
+        name: read.name,
+        refId: hit.refId,
+        pos: split.primary.pos,
+        mapq: hit.mapq,
+        flag,
+        cigar: split.primary.cigar,
+        seq: hit.seq,
+        quals: hit.quals,
+        nm: split.primary.nm,
+        as: hit.score,
+        sa: saPrimary,
+      });
+      bamReads.push({
+        name: read.name,
+        refId: hit.refId,
+        pos: split.supplementary.pos,
+        mapq: hit.mapq,
+        flag: flag | 0x800,
+        cigar: split.supplementary.cigar,
+        seq: hit.seq,
+        quals: hit.quals,
+        nm: split.supplementary.nm,
+        as: hit.score,
+        sa: saSupp,
+      });
+    } else {
+      const nmVal = hit.mismatches + hit.insertions + hit.deletions;
+      alignments.push({
+        name: read.name,
+        mapped: true,
+        refId: hit.refId,
+        refName: ref.name,
+        pos: posWrapped,
+        end: Math.min(refLen, posWrapped + rawRefSpan),
+        rawStart: hit.rawStart,
+        rawEnd: hit.rawEnd,
+        wrappedOrigin: false,
+        strand: hit.strand,
+        flag,
+        mapq: hit.mapq,
+        score: hit.score,
+        nm: nmVal,
+        identity: hit.identity,
+        mismatches: hit.mismatches,
+        insertions: hit.insertions,
+        deletions: hit.deletions,
+        cigar: hit.cigarOps,
+        cigarStr: hit.cigarStr,
+        seq: hit.seq,
+        quals: hit.quals,
+        readLen: read.seq.length,
+      });
+      bamReads.push({
+        name: read.name,
+        refId: hit.refId,
+        pos: posWrapped,
+        mapq: hit.mapq,
+        flag,
+        cigar: hit.cigarOps,
+        seq: hit.seq,
+        quals: hit.quals,
+        nm: nmVal,
+        as: hit.score,
+      });
+    }
   }
 
   // Compute exact per-contig and global depth statistics via sweep-line
@@ -984,11 +1371,13 @@ export async function mapReadsToReference(referenceSource, readSources, {
   const profile = buildIntegerProfile(eventsByRef[primaryIdx], primaryRef.length);
 
   onProgress?.(0.9, 'Building coordinate-sorted BAM + BAI…');
+  const pgLine = `@PG\tID:read-mapper\tPN:SciGet Read Mapper\tVN:${corePkg.version}`;
   const { bamBytes, baiBytes } = buildBamAndBaiBytes(
     refs.map((r) => ({ name: r.name, length: r.length })),
     bamReads,
+    { pgLine },
   );
-  const samText = serializeSam(refs, alignments);
+  const samText = serializeSam(refs, alignments, { programVersion: corePkg.version });
 
   return {
     refs: refs.map((r) => ({ id: r.id, name: r.name, length: r.length, circular: r.circular })),
@@ -1030,7 +1419,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
 } = {}) {
   const { refs, warnings: refWarnings } = await parseReferenceSequences(referenceSource, { maxTotalBases: 500_000, signal });
   const ref = refs[0];
-  const isCircular = circular === 'auto' ? (ref.circular || refs.length === 1) : Boolean(circular);
+  const isCircular = circular === true ? true : circular === false ? false : Boolean(ref.circular);
   const { reads, warnings: readWarnings } = await parseReadInputs(readSources, { maxReads: 20_000, trimSanger, signal });
   const warnings = [...refWarnings, ...readWarnings];
   if (refs.length > 1) {
@@ -1042,16 +1431,18 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
   onProgress?.(0.15, `Indexing plasmid ${ref.name} (${L.toLocaleString()} bp, ${isCircular ? 'circular' : 'linear'})…`);
   const index = buildMinimizerIndex([ref], { k: 11, w: 3, circular: isCircular });
 
-  // Per-position pileup arrays: counts for A, C, G, T, DEL
+  // Per-position pileup arrays: counts for A, C, G, T and quality-filtered depth
   const baseCounts = [
     new Int32Array(L), // A
     new Int32Array(L), // C
     new Int32Array(L), // G
     new Int32Array(L), // T
-    new Int32Array(L), // DEL
   ];
   const depthArr = new Int32Array(L);
-  const insertionsByPos = new Map(); // pos -> Map(insSeq -> count)
+  const insSpanDepth = new Int32Array(L);
+  // Complete allele-level indel tracking (never merges distinct read deletions into phantom events)
+  const deletionsByKey = new Map(); // `${start}:${len}` -> { start, len, count }
+  const insertionsByPos = new Map(); // anchorPos -> Map(insSeq -> count)
 
   let mappedReads = 0;
   let unmappedReads = 0;
@@ -1073,9 +1464,10 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     sumIdentity += hit.identity;
     if (isCircular && hit.rawStart < L && hit.rawEnd > L) originSpanningReads += 1;
 
-    // Walk exact CIGAR onto circular pileup
+    // Walk exact CIGAR onto circular/linear pileup with strict quality filtering on bases & indels
     let rPos = hit.rawStart;
     let qPos = 0;
+    const hasQuals = hit.quals !== null;
     for (const [op, len] of hit.cigarOps) {
       if (op === 4) {
         qPos += len;
@@ -1083,53 +1475,103 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         for (let t = 0; t < len; t++) {
           const p = isCircular ? ((rPos + t) % L) : (rPos + t);
           if (p < 0 || p >= L) continue;
-          const q = hit.quals[qPos + t] ?? 30;
+          const q = hasQuals ? hit.quals[qPos + t] : minBaseQual;
           if (q < minBaseQual) continue;
           const b = BASE_TO_2BIT[hit.seq.charCodeAt(qPos + t)];
           if (b >= 0) {
             baseCounts[b][p] += 1;
             depthArr[p] += 1;
+            insSpanDepth[p] += 1;
           }
         }
         rPos += len;
         qPos += len;
       } else if (op === 2) {
-        for (let t = 0; t < len; t++) {
-          const p = isCircular ? ((rPos + t) % L) : (rPos + t);
-          if (p < 0 || p >= L) continue;
-          baseCounts[4][p] += 1;
-          depthArr[p] += 1;
+        // Require quality-passing flanking bases around deletion when base qualities exist
+        let delQualOk = true;
+        if (hasQuals) {
+          const qLeft = qPos > 0 ? hit.quals[qPos - 1] : null;
+          const qRight = qPos < hit.quals.length ? hit.quals[qPos] : null;
+          if ((qLeft !== null && qLeft < minBaseQual) || (qRight !== null && qRight < minBaseQual)) {
+            delQualOk = false;
+          }
+        }
+        if (delQualOk) {
+          const delStart = isCircular ? (((rPos % L) + L) % L) : rPos;
+          const delLen = Math.min(len, isCircular ? L : Math.max(0, L - delStart));
+          if (delStart >= 0 && delStart < L && delLen > 0) {
+            const key = `${delStart}:${delLen}`;
+            const cur = deletionsByKey.get(key);
+            if (cur) cur.count += 1;
+            else deletionsByKey.set(key, { start: delStart, len: delLen, count: 1 });
+            for (let t = 0; t < delLen; t++) {
+              const p = isCircular ? ((delStart + t) % L) : (delStart + t);
+              if (p >= 0 && p < L) depthArr[p] += 1;
+            }
+          }
         }
         rPos += len;
       } else if (op === 1) {
-        const anchorPos = isCircular ? (((rPos - 1) % L) + L) % L : Math.max(0, Math.min(L - 1, rPos - 1));
-        const insSeq = hit.seq.slice(qPos, qPos + len);
-        let imap = insertionsByPos.get(anchorPos);
-        if (!imap) {
-          imap = new Map();
-          insertionsByPos.set(anchorPos, imap);
+        // Require mean inserted base quality >= minBaseQual AND anchor base quality >= minBaseQual
+        let insQualOk = true;
+        if (hasQuals) {
+          let sumQ = 0;
+          for (let t = 0; t < len; t++) sumQ += hit.quals[qPos + t];
+          const meanInsQ = sumQ / Math.max(1, len);
+          const anchorQ = qPos > 0 ? hit.quals[qPos - 1] : meanInsQ;
+          if (meanInsQ < minBaseQual || anchorQ < minBaseQual) insQualOk = false;
         }
-        imap.set(insSeq, (imap.get(insSeq) || 0) + 1);
+        if (insQualOk) {
+          const anchorPos = isCircular ? (((rPos - 1) % L) + L) % L : Math.max(0, Math.min(L - 1, rPos - 1));
+          const insSeq = hit.seq.slice(qPos, qPos + len);
+          if (insSeq.length > 0 && /^[ACGTN]+$/.test(insSeq)) {
+            let imap = insertionsByPos.get(anchorPos);
+            if (!imap) {
+              imap = new Map();
+              insertionsByPos.set(anchorPos, imap);
+            }
+            imap.set(insSeq, (imap.get(insSeq) || 0) + 1);
+            // Guarantee anchorPos was counted in insSpanDepth if insertion was preceded by non-M
+            if (qPos === 0 || (hasQuals && hit.quals[qPos - 1] < minBaseQual)) {
+              insSpanDepth[anchorPos] += 1;
+            }
+          }
+        }
         qPos += len;
       }
     }
   }
 
+  // Normalize GenBank features preserving all compound & origin-spanning segments
+  const normalizedFeatures = (ref.features || []).map((f) => {
+    const segments = normalizeFeatureSegments(f, L);
+    return {
+      name: f.label || f.name || f.type || 'feature',
+      type: f.type || 'misc_feature',
+      start: segments.length ? segments[0].start : Math.max(0, (f.start ?? 1) - 1),
+      end: segments.length ? segments[segments.length - 1].end : Math.min(L, f.end ?? L),
+      segments,
+      strand: f.strand === -1 ? '-' : '+',
+    };
+  });
+
   const featuresForSpan = (start0, end0) => {
     const names = [];
-    for (const f of ref.features || []) {
-      const fStart = Math.max(0, (f.start ?? 1) - 1);
-      const fEnd = Math.min(L, f.end ?? L);
-      if (fEnd > start0 && fStart < end0) {
-        names.push(f.label || f.name || f.type || 'feature');
-      }
+    for (const f of normalizedFeatures) {
+      const overlaps = f.segments.some((seg) => seg.end > start0 && seg.start < end0);
+      if (overlaps) names.push(f.name);
     }
     return [...new Set(names)];
   };
 
-  // Call consensus, SNPs, merged multi-base deletions, insertions, and low-coverage dropout regions
+  // Helper: minimum alt count needed to report a discrepancy at given depth & allele fraction
+  const passesMinAltCount = (altCount, altFraction) => {
+    const required = (minDepth <= 1 || altFraction >= 0.5) ? 1 : 2;
+    return altCount >= required;
+  };
+
+  // Call consensus (majority > 50% only) and discrepancies (minDepth + minAltFraction)
   const LETTERS = ['A', 'C', 'G', 'T'];
-  const minAltCount = Math.max(2, Math.ceil(minDepth * 0.5));
   const consensusChars = new Array(L);
   const variants = [];
   const dropoutRegions = [];
@@ -1139,9 +1581,8 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
   let sumDepth = 0;
   let maxDepth = 0;
   let dropStart = -1;
-  let p = 0;
 
-  while (p < L) {
+  for (let p = 0; p < L; p++) {
     const d = depthArr[p];
     sumDepth += d;
     if (d > maxDepth) maxDepth = d;
@@ -1150,7 +1591,6 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     if (d < minDepth) {
       if (dropStart < 0) dropStart = p;
       consensusChars[p] = 'N';
-      p += 1;
       continue;
     }
     if (dropStart >= 0) {
@@ -1164,51 +1604,11 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
     coveredMinDepth += 1;
 
-    const delCount = baseCounts[4][p];
-    const delFrac = delCount / d;
-    if (delFrac >= minAltFraction && delCount >= minAltCount) {
-      // Collapse contiguous deleted positions into one canonical VCF deletion event
-      const delStart = p;
-      let delEnd = p + 1;
-      let delDepthSum = d;
-      let delCountSum = delCount;
-      while (delEnd < L && depthArr[delEnd] >= minDepth && (baseCounts[4][delEnd] / depthArr[delEnd]) >= minAltFraction && baseCounts[4][delEnd] >= minAltCount) {
-        delDepthSum += depthArr[delEnd];
-        delCountSum += baseCounts[4][delEnd];
-        coveredMinDepth += 1;
-        sumDepth += depthArr[delEnd];
-        if (depthArr[delEnd] >= 1) covered1x += 1;
-        if (depthArr[delEnd] > maxDepth) maxDepth = depthArr[delEnd];
-        delEnd += 1;
-      }
-      const delLen = delEnd - delStart;
-      for (let k = delStart; k < delEnd; k++) consensusChars[k] = '';
-      const anchorIdx = delStart > 0 ? delStart - 1 : 0;
-      const anchorBase = refSeq[anchorIdx];
-      const vcfPos1 = anchorIdx + 1;
-      const vcfRef = delStart > 0 ? refSeq.slice(anchorIdx, delEnd) : refSeq.slice(delStart, Math.min(L, delEnd + 1));
-      const vcfAlt = delStart > 0 ? anchorBase : refSeq[Math.min(L - 1, delEnd)];
-      variants.push({
-        pos: vcfPos1,
-        start: delStart,
-        end: delEnd,
-        type: 'DEL',
-        ref: vcfRef,
-        alt: vcfAlt,
-        lengthDelta: -delLen,
-        depth: Math.round(delDepthSum / delLen),
-        altCount: Math.round(delCountSum / delLen),
-        altFraction: delCountSum / delDepthSum,
-        features: featuresForSpan(delStart, delEnd),
-      });
-      p = delEnd;
-      continue;
-    }
-
-    // SNP / consensus base call
+    // Majority consensus base (ties keep reference base)
     const refBase = refSeq[p];
-    let bestIdx = 0;
-    let bestCount = -1;
+    const refIdx = BASE_TO_2BIT[refBase.charCodeAt(0)];
+    let bestIdx = refIdx >= 0 ? refIdx : 0;
+    let bestCount = refIdx >= 0 ? baseCounts[refIdx][p] : -1;
     let bestAltIdx = -1;
     let bestAltCount = 0;
     for (let b = 0; b < 4; b++) {
@@ -1222,54 +1622,26 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         bestAltIdx = b;
       }
     }
-    const calledBase = bestCount > 0 ? LETTERS[bestIdx] : refBase;
-    consensusChars[p] = calledBase;
+    consensusChars[p] = bestCount > 0 ? LETTERS[bestIdx] : refBase;
 
-    if (bestAltIdx >= 0 && bestAltCount >= minAltCount && (bestAltCount / d) >= minAltFraction) {
-      variants.push({
-        pos: p + 1,
-        start: p,
-        end: p + 1,
-        type: 'SNP',
-        ref: refBase,
-        alt: LETTERS[bestAltIdx],
-        lengthDelta: 0,
-        depth: d,
-        altCount: bestAltCount,
-        altFraction: bestAltCount / d,
-        features: featuresForSpan(p, p + 1),
-      });
-    }
-
-    // Check insertions anchored right after position p
-    const imap = insertionsByPos.get(p);
-    if (imap) {
-      let topIns = null;
-      let topInsCount = 0;
-      for (const [seqStr, cnt] of imap.entries()) {
-        if (cnt > topInsCount) {
-          topInsCount = cnt;
-          topIns = seqStr;
-        }
-      }
-      if (topIns && topInsCount >= minAltCount && (topInsCount / d) >= minAltFraction) {
-        consensusChars[p] = `${consensusChars[p]}${topIns}`;
+    if (bestAltIdx >= 0) {
+      const altFrac = bestAltCount / d;
+      if (altFrac >= minAltFraction && passesMinAltCount(bestAltCount, altFrac)) {
         variants.push({
           pos: p + 1,
           start: p,
           end: p + 1,
-          type: 'INS',
+          type: 'SNP',
           ref: refBase,
-          alt: `${refBase}${topIns}`,
-          lengthDelta: topIns.length,
+          alt: LETTERS[bestAltIdx],
+          lengthDelta: 0,
           depth: d,
-          altCount: topInsCount,
-          altFraction: topInsCount / d,
+          altCount: bestAltCount,
+          altFraction: altFrac,
           features: featuresForSpan(p, p + 1),
         });
       }
     }
-    p += 1;
   }
 
   if (dropStart >= 0) {
@@ -1281,18 +1653,109 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     });
   }
 
+  // Evaluate complete deletion alleles (each tracked directly from read CIGAR D ops)
+  const sortedDelAlleles = [...deletionsByKey.values()].sort((a, b) => (a.start - b.start) || (b.count - a.count));
+  const consensusDeletedPos = new Uint8Array(L);
+  for (const del of sortedDelAlleles) {
+    const delStart = del.start;
+    const delEnd = Math.min(L, delStart + del.len);
+    const delLen = delEnd - delStart;
+    if (delLen <= 0) continue;
+    let minSpanDepth = Infinity;
+    let sumSpanDepth = 0;
+    for (let k = delStart; k < delEnd; k++) {
+      if (depthArr[k] < minSpanDepth) minSpanDepth = depthArr[k];
+      sumSpanDepth += depthArr[k];
+    }
+    const avgDepth = Math.max(del.count, Math.round(sumSpanDepth / delLen));
+    if (minSpanDepth < minDepth) continue;
+    const altFrac = Math.min(1, del.count / Math.max(1, sumSpanDepth / delLen));
+    if (altFrac >= minAltFraction && passesMinAltCount(del.count, altFrac)) {
+      const anchorIdx = delStart > 0 ? delStart - 1 : 0;
+      const anchorBase = refSeq[anchorIdx];
+      const vcfPos1 = anchorIdx + 1;
+      const vcfRef = delStart > 0 ? refSeq.slice(anchorIdx, delEnd) : refSeq.slice(delStart, Math.min(L, delEnd + 1));
+      const vcfAlt = delStart > 0 ? anchorBase : refSeq[Math.min(L - 1, delEnd)];
+      variants.push({
+        pos: vcfPos1,
+        start: delStart,
+        end: delEnd,
+        type: 'DEL',
+        ref: vcfRef,
+        alt: vcfAlt,
+        lengthDelta: -delLen,
+        depth: avgDepth,
+        altCount: del.count,
+        altFraction: altFrac,
+        features: featuresForSpan(delStart, delEnd),
+      });
+      // Apply deletion to consensus ONLY if it is the strict majority allele (> 50%)
+      if (altFrac > 0.5) {
+        let canApply = true;
+        for (let k = delStart; k < delEnd; k++) {
+          if (consensusDeletedPos[k]) { canApply = false; break; }
+        }
+        if (canApply) {
+          for (let k = delStart; k < delEnd; k++) {
+            consensusChars[k] = '';
+            consensusDeletedPos[k] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  // Evaluate complete insertion alleles (quality-filtered, exact spanning denominator)
+  for (const [anchorPos, imap] of insertionsByPos.entries()) {
+    const refBase = refSeq[anchorPos];
+    const sortedIns = [...imap.entries()].sort((a, b) => b[1] - a[1]);
+    let appliedToConsensus = false;
+    for (const [insSeq, cnt] of sortedIns) {
+      const denom = Math.max(depthArr[anchorPos], insSpanDepth[anchorPos], cnt);
+      if (denom < minDepth) continue;
+      const altFrac = Math.min(1, cnt / denom);
+      if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
+        variants.push({
+          pos: anchorPos + 1,
+          start: anchorPos,
+          end: anchorPos + 1,
+          type: 'INS',
+          ref: refBase,
+          alt: `${refBase}${insSeq}`,
+          lengthDelta: insSeq.length,
+          depth: denom,
+          altCount: cnt,
+          altFraction: altFrac,
+          features: featuresForSpan(anchorPos, anchorPos + 1),
+        });
+        // Apply insertion to consensus ONLY if it is the strict majority allele (> 50%)
+        if (!appliedToConsensus && altFrac > 0.5 && consensusChars[anchorPos] !== '') {
+          consensusChars[anchorPos] = `${consensusChars[anchorPos]}${insSeq}`;
+          appliedToConsensus = true;
+        }
+      }
+    }
+  }
+
+  variants.sort((a, b) => (a.pos - b.pos) || a.type.localeCompare(b.type));
+
   const consensusSeq = consensusChars.join('');
+  const consensusMatchesRef = consensusSeq === refSeq;
   const coveredPct = (coveredMinDepth / L) * 100;
   const breadth1x = (covered1x / L) * 100;
   const meanDepth = sumDepth / L;
 
   let verdict = 'PASS — Exact match';
-  if (dropoutRegions.length > 0 && variants.length > 0) {
+  if (mappedReads === 0) {
+    verdict = 'NO MAPPED READS';
+  } else if (dropoutRegions.length > 0 && variants.length > 0) {
     verdict = `DISCREPANCIES & DROPOUTS (${variants.length} variant(s), ${dropoutRegions.length} low-depth gap(s))`;
   } else if (variants.length > 0) {
     verdict = `VARIANTS FOUND (${variants.length} discrepancy(ies))`;
   } else if (dropoutRegions.length > 0) {
     verdict = `INCOMPLETE COVERAGE (${coveredPct.toFixed(1)}% ≥ ${minDepth}×)`;
+  } else if (!consensusMatchesRef) {
+    verdict = 'CONSENSUS DIVERGENT (sub-threshold alternate majority)';
   }
 
   // Exact integer-aligned coverage profile (for linear & circular rings)
@@ -1314,7 +1777,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     };
   });
 
-  // Consensus FASTA & Discrepancy VCF 4.2
+  // Consensus FASTA & Spec-compliant Discrepancy VCF 4.2
   const fastaLines = [`>${ref.name}_consensus length=${consensusSeq.length} circular=${isCircular}`];
   for (let i = 0; i < consensusSeq.length; i += 70) {
     fastaLines.push(consensusSeq.slice(i, i + 70));
@@ -1325,14 +1788,16 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     '##fileformat=VCFv4.2',
     `##contig=<ID=${ref.name},length=${L}>`,
     '##INFO=<ID=TYPE,Number=1,Type=String,Description="Variant class (SNP, DEL, INS)">',
-    '##INFO=<ID=DP,Number=1,Type=Integer,Description="Read depth at locus">',
-    '##INFO=<ID=AF,Number=1,Type=Float,Description="Alternate allele fraction">',
-    '##INFO=<ID=FEATURE,Number=1,Type=String,Description="Overlapping reference feature(s)">',
+    '##INFO=<ID=DP,Number=1,Type=Integer,Description="Quality-filtered read depth at locus">',
+    '##INFO=<ID=AF,Number=A,Type=Float,Description="Alternate allele fraction">',
+    '##INFO=<ID=FEATURE,Number=.,Type=String,Description="Overlapping reference feature(s)">',
     '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
   ];
   for (const v of variants) {
-    const featStr = v.features.length ? `;FEATURE=${v.features.join(',').replace(/[;\s]+/g, '_')}` : '';
-    vcfLines.push(`${ref.name}\t${v.pos}\t.\t${v.ref}\t${v.alt}\t99\tPASS\tTYPE=${v.type};DP=${v.depth};AF=${v.altFraction.toFixed(4)}${featStr}`);
+    const featStr = v.features.length
+      ? `;FEATURE=${v.features.map(escapeVcfInfoValue).join(',')}`
+      : '';
+    vcfLines.push(`${ref.name}\t${v.pos}\t.\t${v.ref}\t${v.alt}\t.\tPASS\tTYPE=${v.type};DP=${v.depth};AF=${v.altFraction.toFixed(4)}${featStr}`);
   }
   const variantsVcf = `${vcfLines.join('\n')}\n`;
 
@@ -1340,14 +1805,9 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     plasmidName: ref.name,
     length: L,
     circular: isCircular,
-    features: (ref.features || []).map((f) => ({
-      name: f.label || f.name || f.type || 'feature',
-      type: f.type || 'misc_feature',
-      start: Math.max(0, (f.start ?? 1) - 1),
-      end: Math.min(L, f.end ?? L),
-      strand: f.strand === -1 ? '-' : '+',
-    })),
+    features: normalizedFeatures,
     verdict,
+    consensusMatchesRef,
     minDepth,
     minAltFraction,
     totalReads: reads.length,

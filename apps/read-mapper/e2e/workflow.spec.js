@@ -16,10 +16,23 @@ test("pinned synthetic amplicon maps 112/120 reads and downloads SAM and BAM", a
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Alignments", exact: true }).click();
   await expect(page.locator("#report")).toContainText("syn_amplicon_1");
 
-  const pending = page.waitForEvent("download");
+  const pendingSam = page.waitForEvent("download");
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Alignments (SAM)" }).getByRole("button", { name: "Download", exact: true }).click();
-  const dl = await pending;
-  const sam = readFileSync(await dl.path(), "utf8");
+  const dlSam = await pendingSam;
+  const sam = readFileSync(await dlSam.path(), "utf8");
   expect(sam).toContain("@HD\tVN:1.6\tSO:coordinate");
   expect(sam).toContain("syn_amplicon_1");
+
+  const pendingBam = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Aligned reads (BAM)" }).getByRole("button", { name: "Download", exact: true }).click();
+  const dlBam = await pendingBam;
+  const bamBytes = readFileSync(await dlBam.path());
+  expect(bamBytes[0]).toBe(0x1f);
+  expect(bamBytes[1]).toBe(0x8b);
+
+  const pendingBai = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "BAM index (BAI)" }).getByRole("button", { name: "Download", exact: true }).click();
+  const dlBai = await pendingBai;
+  const baiBytes = readFileSync(await dlBai.path());
+  expect(baiBytes.subarray(0, 4).toString("latin1")).toBe("BAI\x01");
 });

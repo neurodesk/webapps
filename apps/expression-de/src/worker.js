@@ -12,6 +12,7 @@ self.onmessage = async (event) => {
       fdrThreshold: options?.fdrThreshold !== undefined ? Number(options.fdrThreshold) : 0.05,
       lfcThreshold: options?.lfcThreshold !== undefined ? Number(options.lfcThreshold) : 1.0,
       minTotalCount: options?.minTotalCount !== undefined ? Number(options.minTotalCount) : 10,
+      groupColumn: options?.groupColumn || "",
       controlGroup: options?.controlGroup || "",
       treatedGroup: options?.treatedGroup || "",
     });

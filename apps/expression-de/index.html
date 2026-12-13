@@ -31,7 +31,7 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="normalization">Normalization
-              <span class="nd-info-icon" tabindex="0" aria-label="About count normalization">i<span class="nd-info-tooltip">Median-of-ratios (DESeq2 size factors) adjusts for library size and composition before voom log2-CPM empirical Bayes moderated t-testing.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About count normalization">i<span class="nd-info-tooltip">Median-of-ratios (DESeq2 size factors) adjusts for library size and composition before unweighted log2-CPM empirical Bayes moderated t-testing.</span></span>
             </label>
             <select id="normalization">
               <option value="median-of-ratios" selected>Median-of-ratios (DESeq2-style)</option>
@@ -60,6 +60,10 @@
       <details class="nd-sidebar-section" id="contrastSection">
         <summary class="nd-section-title">Contrast options</summary>
         <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="groupColumn">Design column (optional)</label>
+            <input id="groupColumn" type="text" placeholder="Auto-detect (e.g. condition)" />
+          </div>
           <div class="nd-field">
             <label for="controlGroup">Control group (optional)</label>
             <input id="controlGroup" type="text" placeholder="Auto-detect (e.g. Control)" />
@@ -104,7 +108,7 @@
 
     <template id="aboutContent">
       <p>Expression DE runs two-group differential gene expression directly from raw count matrices and sample design tables in your browser, producing volcano plots, MA plots, and Volcano-ready DE CSV tables.</p>
-      <p><strong>Methods.</strong> Computes DESeq2-style median-of-ratios size factors (or CPM), transforms counts to voom-style log2-CPM, applies Smyth (2004) empirical Bayes moderated variance shrinkage and two-sided Student t-tests, and adjusts p-values via Benjamini-Hochberg FDR in a Web Worker.</p>
+      <p><strong>Methods.</strong> Computes DESeq2-style median-of-ratios size factors (or CPM), transforms counts to log2-CPM (unweighted two-group linear model, without voom precision weights), applies Smyth (2004) empirical Bayes moderated variance shrinkage (matching limma fitFDist/squeezeVar) and two-sided Student t-tests, and adjusts p-values via Benjamini-Hochberg FDR in a Web Worker.</p>
       <p>For research use only; not validated for clinical diagnostic use.</p>
     </template>
     <template id="privacyContent">

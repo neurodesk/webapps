@@ -4938,8 +4938,8 @@ apps:
         title: Linear models and empirical Bayes methods for assessing differential expression in microarray experiments
         reference: "Smyth GK. Linear models and empirical Bayes methods for assessing differential expression in microarray experiments. Statistical Applications in Genetics and Molecular Biology. 2004;3(1):Article 3."
         doi: 10.2202/1544-6115.1027
-      - group: Log2-CPM linear modeling (voom)
-        title: voom precision weights unlock linear model analysis tools for RNA-seq read counts
+      - group: Log2-CPM linear modeling scale
+        title: voom precision weights unlock linear model analysis tools for RNA-seq read counts (log2-CPM scale; unweighted two-group fit)
         reference: "Law CW, Chen Y, Shi W, Smyth GK. voom: precision weights unlock linear model analysis tools for RNA-seq read counts. Genome Biology. 2014;15(2):R29."
         doi: 10.1186/gb-2014-15-2-r29
       - group: Median-of-ratios normalization

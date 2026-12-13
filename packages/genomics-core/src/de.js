@@ -136,14 +136,64 @@ function betacf(x, a, b) {
   return h;
 }
 
+/** High-precision complementary error function erfc(x) via Cody (1969) rational Chebyshev approximation (< 1e-15). */
+function erfc(x) {
+  const ax = Math.abs(x);
+  if (ax === 0) return 1;
+  if (ax > 26.5) return x > 0 ? 0 : 2;
+  let result;
+  if (ax < 0.46875) {
+    const a = [3.1611237438705655, 113.86415415105016, 377.485237685302, 3209.3775891384694, 0.18577770618460315];
+    const b = [23.601290952344122, 244.02463793444417, 1282.6165260773723, 2844.236833439171];
+    const y2 = ax * ax;
+    let num = a[4] * y2;
+    let den = y2;
+    for (let i = 0; i < 3; i++) {
+      num = (num + a[i]) * y2;
+      den = (den + b[i]) * y2;
+    }
+    const erfVal = ax * (num + a[3]) / (den + b[3]);
+    result = 1 - erfVal;
+  } else if (ax <= 4.0) {
+    const c = [0.5641884969886701, 8.883149794388377, 66.11919063714163, 298.6351381974001, 881.9522212417691, 1712.0476126340707, 2051.0783778260716, 1230.3393547979972, 2.15311535474404e-8];
+    const d = [15.744926110709835, 117.6939508913125, 537.1811018620099, 1621.3895745666903, 3290.7992357334597, 4362.619090143247, 3439.3676741437216, 1230.3393548037495];
+    let num = c[8] * ax;
+    let den = ax;
+    for (let i = 0; i < 7; i++) {
+      num = (num + c[i]) * ax;
+      den = (den + d[i]) * ax;
+    }
+    result = Math.exp(-ax * ax) * (num + c[7]) / (den + d[7]);
+  } else {
+    const p = [0.30532663496123236, 0.36034489994980445, 0.125781726111229, 0.0160837851487423, 6.587491615298378e-4, 0.016315387137302097];
+    const q = [2.568520192289822, 1.8729528499234604, 0.5279051029514285, 0.06051834131244132, 0.002335204976268692];
+    const y2 = 1 / (ax * ax);
+    let num = p[5] * y2;
+    let den = y2;
+    for (let i = 0; i < 4; i++) {
+      num = (num + p[i]) * y2;
+      den = (den + q[i]) * y2;
+    }
+    const r = y2 * (num + p[4]) / (den + q[4]);
+    result = Math.exp(-ax * ax) * (1 / Math.sqrt(Math.PI) - r) / ax;
+  }
+  return x < 0 ? 2 - result : result;
+}
+
 /** Exact two-sided Student's t-distribution p-value for statistic `t` and degrees of freedom `df > 0`. */
 export function studentTTwoSidedPValue(t, df) {
-  if (!Number.isFinite(t) || !Number.isFinite(df) || df <= 0) return 1;
-  const t2 = t * t;
-  if (t2 === 0) return 1;
+  if (Number.isNaN(t) || Number.isNaN(df) || df <= 0) return 1;
+  if (!Number.isFinite(t)) return 0;
+  const at = Math.abs(t);
+  if (at === 0) return 1;
+  // Normal limit for infinite or very large degrees of freedom (avoids catastrophic cancellation in x = df/(df+t^2))
+  if (!Number.isFinite(df) || df > 1e7) {
+    return Math.max(0, Math.min(1, erfc(at / Math.SQRT2)));
+  }
+  const t2 = at * at;
   const x = df / (df + t2);
   const p = betai(x, df / 2, 0.5);
-  return Math.max(1e-300, Math.min(1, p));
+  return Math.max(0, Math.min(1, p));
 }
 
 /** Exact Benjamini-Hochberg monotonic step-up FDR adjustment. */
@@ -163,63 +213,92 @@ export function benjaminiHochberg(pvalues) {
 }
 
 /**
- * Smyth (2004) empirical Bayes prior estimation (`fitFDist` / `squeezeVar`):
- * estimates prior degrees of freedom `d0` and prior variance `s0^2` by moment-matching log-variances.
+ * Smyth (2004) empirical Bayes prior estimation (`limma::fitFDist` / `squeezeVar`):
+ * estimates prior degrees of freedom `d0` and prior variance `s0^2` by moment-matching log-variances,
+ * offsetting zero sample variances away from zero and returning `priorDf = Infinity, priorVar = mean(x)`
+ * in the homogeneous-variance limit (matching R `limma 3.62`).
  */
 export function estimateEmpiricalBayesPrior(variances, df) {
-  const validLogs = [];
+  const x = [];
   for (let i = 0; i < variances.length; i++) {
     const v = variances[i];
-    if (Number.isFinite(v) && v > 1e-12) {
-      validLogs.push(Math.log(v));
+    if (Number.isFinite(v) && v > -1e-15) {
+      x.push(Math.max(0, v));
     }
   }
-  if (validLogs.length < 3 || df <= 0) {
-    const fallback = validLogs.length ? Math.exp(validLogs.reduce((a, b) => a + b, 0) / validLogs.length) : 0.05;
-    return { priorDf: 0, priorVar: fallback };
+  const n = x.length;
+  if (n === 0 || !Number.isFinite(df) || df <= 0) {
+    return { priorDf: 0, priorVar: 0.05, zeroVarCount: 0, majorityZeroVar: false };
+  }
+  if (n < 3) {
+    const avg = x.reduce((a, b) => a + b, 0) / n;
+    return { priorDf: 0, priorVar: avg, zeroVarCount: x.filter((v) => v === 0).length, majorityZeroVar: false };
   }
 
-  const n = validLogs.length;
-  let meanLog = 0;
-  for (let i = 0; i < n; i++) meanLog += validLogs[i];
-  meanLog /= n;
-
-  // e_g = log(s_g^2) - digamma(df/2) + log(df/2)
-  const shift = digamma(df / 2) - Math.log(df / 2);
-  const meanE = meanLog - shift;
-  let varE = 0;
+  // Exact limma::fitFDist zero-variance offsetting: x = pmax(x, 1e-5 * median(x))
+  const sorted = [...x].sort((a, b) => a - b);
+  const mid = Math.floor(n / 2);
+  let med = n % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+  let zeroVarCount = 0;
   for (let i = 0; i < n; i++) {
-    const d = validLogs[i] - meanLog;
-    varE += d * d;
+    if (x[i] === 0) zeroVarCount += 1;
   }
-  varE /= (n - 1);
+  const majorityZeroVar = med === 0;
+  if (majorityZeroVar) med = 1;
+  const floorVal = 1e-5 * med;
+  let sumX = 0;
+  const logX = new Float64Array(n);
+  let sumLog = 0;
+  for (let i = 0; i < n; i++) {
+    const xv = Math.max(x[i], floorVal);
+    x[i] = xv;
+    sumX += xv;
+    const lx = Math.log(xv);
+    logX[i] = lx;
+    sumLog += lx;
+  }
+  const meanLog = sumLog / n;
 
-  const targetTrigamma = varE - trigamma(df / 2);
-  let priorDf;
-  if (targetTrigamma <= 1e-6) {
-    // Effectively infinite prior df (homoscedastic genes); cap cleanly for numerical stability
-    priorDf = 1000;
+  // e_g = log(x_g) + log(df/2) - digamma(df/2)
+  const logmdigamma = (v) => Math.log(v) - digamma(v);
+  const emean = meanLog + logmdigamma(df / 2);
+  let evar = 0;
+  for (let i = 0; i < n; i++) {
+    const d = logX[i] - meanLog;
+    evar += d * d;
+  }
+  evar = evar / (n - 1) - trigamma(df / 2);
+
+  if (evar <= 0) {
+    // Homogeneous-variance limit (limma::fitFDist): df2 = Inf, s20 = mean(x)
+    return { priorDf: Infinity, priorVar: sumX / n, zeroVarCount, majorityZeroVar };
+  }
+
+  // Solve trigamma(y) = evar via Halley/Newton iteration (matching limma::trigammaInverse)
+  let y;
+  if (evar > 1e7) {
+    y = 1 / Math.sqrt(evar);
+  } else if (evar < 1e-6) {
+    y = 1 / evar;
   } else {
-    // Solve trigamma(y) = targetTrigamma via Newton-Raphson (using asymptotic seed)
-    let y = 0.5 + 1 / targetTrigamma;
-    for (let it = 0; it < 30; it++) {
-      const f = trigamma(y) - targetTrigamma;
-      if (Math.abs(f) < 1e-11) break;
-      // Derivative of trigamma (tetragamma) via finite difference
-      const h = Math.max(1e-6, y * 1e-5);
-      const fp = (trigamma(y + h) - trigamma(Math.max(1e-7, y - h))) / (2 * h);
-      if (!Number.isFinite(fp) || fp >= 0) break;
-      const nextY = y - f / fp;
-      y = nextY > 1e-4 ? nextY : y * 0.5;
+    y = 0.5 + 1 / evar;
+    for (let it = 0; it < 50; it++) {
+      const tri = trigamma(y);
+      const diff = tri - evar;
+      if (Math.abs(diff) <= 1e-12 * Math.max(1, evar)) break;
+      const h = Math.max(1e-7, y * 1e-5);
+      const tetra = (trigamma(y + h) - trigamma(Math.max(1e-9, y - h))) / (2 * h);
+      if (!Number.isFinite(tetra) || tetra >= 0) break;
+      // limma::trigammaInverse updates y via y + tri * (1 - tri/evar) / tetra
+      const delta = tri * (1 - tri / evar) / tetra;
+      const nextY = y + delta;
+      y = nextY > 1e-8 ? nextY : y * 0.5;
+      if (Math.abs(delta) <= 1e-12 * y) break;
     }
-    priorDf = Math.max(0, Math.min(1000, 2 * y));
   }
-
-  const priorVar = priorDf > 0
-    ? Math.exp(meanE + digamma(priorDf / 2) - Math.log(priorDf / 2))
-    : Math.exp(meanE);
-
-  return { priorDf, priorVar: Math.max(1e-12, priorVar) };
+  const priorDf = 2 * y;
+  const priorVar = Math.exp(emean - logmdigamma(priorDf / 2));
+  return { priorDf, priorVar: Math.max(1e-15, priorVar), zeroVarCount, majorityZeroVar };
 }
 
 function parseDesignTable(text) {
@@ -255,30 +334,71 @@ function parseDesignTable(text) {
   };
 }
 
+const SUMMARY_ROW_RE = /^(?:__(?:no_feature|ambiguous|too_low_aQual|not_aligned|alignment_not_unique)|N_(?:unmapped|multimapping|noFeature|ambiguous))$/i;
+
+function isValidCountCell(cell) {
+  if (cell === undefined || cell === null || cell === '') return false;
+  const v = Number(cell);
+  return Number.isFinite(v) && v >= 0;
+}
+
 function parseCountMatrix(text) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 3) throw new GenomicsFormatError('Count matrix must contain a header and at least 2 genes.');
   const sep = detectSep(lines[0]);
   const rawHeaders = splitDelimited(lines[0], sep);
+  // Strip single trailing empty header cell if present (e.g. Excel trailing delimiter)
+  const trimmedHeaders = (rawHeaders.length > 1 && rawHeaders[rawHeaders.length - 1] === '')
+    ? rawHeaders.slice(0, -1)
+    : rawHeaders;
 
-  // Detect standard (N+1 headers) vs R-style (N sample headers for N+1 columns) using first complete data row
+  // Vote across up to 50 valid data rows to distinguish standard (N+1 headers) vs R-style (N sample headers)
+  // without being fooled by a single short row or a trailing empty delimiter tab.
+  let stdVotes = 0;
+  let rStyleVotes = 0;
+  let trailingDelimVotes = 0;
+
+  for (let r = 1; r < Math.min(lines.length, 51); r++) {
+    let cols = splitDelimited(lines[r], sep);
+    if (cols.length < 2 || !cols[0]) continue;
+    let hadTrailingEmpty = false;
+    if (cols.length === trimmedHeaders.length + 1 && cols[cols.length - 1] === '') {
+      // Single trailing empty cell on a standard-width row (e.g. Excel trailing tab)
+      const withoutTail = cols.slice(0, -1);
+      if (trimmedHeaders.length >= 3 && withoutTail.slice(1).every(isValidCountCell)) {
+        stdVotes += 1;
+        trailingDelimVotes += 1;
+        continue;
+      }
+    }
+    if (cols.length === trimmedHeaders.length + 2 && cols[cols.length - 1] === '') {
+      const withoutTail = cols.slice(0, -1);
+      if (trimmedHeaders.length >= 2 && withoutTail.slice(1).every(isValidCountCell)) {
+        rStyleVotes += 1;
+        trailingDelimVotes += 1;
+        continue;
+      }
+    }
+    if (cols.length === trimmedHeaders.length + 1 && trimmedHeaders.length >= 2 && cols.slice(1).every(isValidCountCell)) {
+      rStyleVotes += 1;
+    } else if (cols.length === trimmedHeaders.length && trimmedHeaders.length >= 3 && cols.slice(1).every(isValidCountCell)) {
+      stdVotes += 1;
+    }
+    void hadTrailingEmpty;
+  }
+
   let sampleNames = null;
-  for (let r = 1; r < Math.min(lines.length, 25); r++) {
-    const cols = splitDelimited(lines[r], sep);
-    if (cols.length === rawHeaders.length + 1 && rawHeaders.length >= 2) {
-      sampleNames = rawHeaders;
-      break;
-    }
-    if (cols.length === rawHeaders.length && rawHeaders.length >= 3) {
-      sampleNames = rawHeaders.slice(1);
-      break;
-    }
+  if (rStyleVotes > stdVotes && trimmedHeaders.length >= 2) {
+    sampleNames = trimmedHeaders;
+  } else if (stdVotes > 0 && trimmedHeaders.length >= 3) {
+    sampleNames = trimmedHeaders.slice(1);
   }
   if (!sampleNames || sampleNames.length < 2) {
     throw new GenomicsFormatError('Count matrix must have a gene column and at least 2 numeric sample columns.');
   }
   const seenSamples = new Set();
   for (const s of sampleNames) {
+    if (!s) throw new GenomicsFormatError('Count matrix contains an empty sample column name.');
     if (seenSamples.has(s)) throw new GenomicsFormatError(`Duplicate sample column "${s}" in count matrix.`);
     seenSamples.add(s);
   }
@@ -288,27 +408,40 @@ function parseCountMatrix(text) {
   const counts = []; // array of Float64Array(nSamples)
   const seenGenes = new Set();
   let skippedMalformed = 0;
+  let skippedSummary = 0;
 
   for (let r = 1; r < lines.length; r++) {
-    const cols = splitDelimited(lines[r], sep);
-    if (cols.length < nSamples + 1) {
+    let cols = splitDelimited(lines[r], sep);
+    // Allow consistent trailing empty delimiter cell when trailing delimiter was detected
+    if (cols.length === nSamples + 2 && cols[cols.length - 1] === '') {
+      cols = cols.slice(0, -1);
+    }
+    if (cols.length !== nSamples + 1) {
       skippedMalformed += 1;
       continue;
     }
     const gene = cols[0];
-    if (!gene || seenGenes.has(gene)) {
+    if (!gene) {
+      skippedMalformed += 1;
+      continue;
+    }
+    if (SUMMARY_ROW_RE.test(gene)) {
+      skippedSummary += 1;
+      continue;
+    }
+    if (seenGenes.has(gene)) {
       skippedMalformed += 1;
       continue;
     }
     const rowVals = new Float64Array(nSamples);
     let ok = true;
     for (let s = 0; s < nSamples; s++) {
-      const v = Number(cols[s + 1]);
-      if (!Number.isFinite(v) || v < 0) {
+      const cell = cols[s + 1];
+      if (!isValidCountCell(cell)) {
         ok = false;
         break;
       }
-      rowVals[s] = v;
+      rowVals[s] = Number(cell);
     }
     if (!ok) {
       skippedMalformed += 1;
@@ -322,7 +455,7 @@ function parseCountMatrix(text) {
   if (genes.length < 2) {
     throw new GenomicsFormatError('Count matrix contained fewer than 2 valid non-negative gene count rows.');
   }
-  return { sampleNames, genes, counts, skippedMalformed };
+  return { sampleNames, genes, counts, skippedMalformed, skippedSummary, hadTrailingDelimiter: trailingDelimVotes > 0 };
 }
 
 /**
@@ -353,13 +486,20 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
   const mat = parseCountMatrix(countsText);
   const design = parseDesignTable(designText);
   const warnings = [];
+  if (mat.skippedSummary > 0) {
+    warnings.push(`Skipped ${mat.skippedSummary.toLocaleString()} aligner summary row(s) (e.g. __no_feature, N_unmapped).`);
+  }
   if (mat.skippedMalformed > 0) {
-    warnings.push(`Skipped ${mat.skippedMalformed.toLocaleString()} malformed, duplicate, or negative-count row(s).`);
+    warnings.push(`Skipped ${mat.skippedMalformed.toLocaleString()} malformed, blank, duplicate, or negative-count row(s).`);
   }
 
-  const resolvedGroupCol = groupColumn && design.groupColumns.includes(groupColumn)
-    ? groupColumn
-    : design.defaultGroupColumn;
+  const reqGroupCol = String(groupColumn ?? '').trim();
+  if (reqGroupCol && !design.groupColumns.includes(reqGroupCol)) {
+    throw new GenomicsFormatError(
+      `Requested group column "${reqGroupCol}" not found in design table (available: ${design.groupColumns.join(', ')}).`,
+    );
+  }
+  const resolvedGroupCol = reqGroupCol || design.defaultGroupColumn;
 
   const sampleIdxByName = new Map(mat.sampleNames.map((s, idx) => [s, idx]));
   const matchedSamples = [];
@@ -381,12 +521,29 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
     throw new GenomicsFormatError(`Design column "${resolvedGroupCol}" has only 1 group ("${availableGroups[0] || ''}"); need at least 2 groups.`);
   }
 
-  let ctrl = String(controlGroup ?? '').trim();
-  let trt = String(treatedGroup ?? '').trim();
-  if (!ctrl || !availableGroups.includes(ctrl)) {
-    ctrl = availableGroups.find((g) => /^(?:control|ctrl|wt|untreated|vehicle|normal|baseline)$/i.test(g)) || availableGroups[0];
+  const reqCtrl = String(controlGroup ?? '').trim();
+  const reqTrt = String(treatedGroup ?? '').trim();
+  if (reqCtrl && !availableGroups.includes(reqCtrl)) {
+    throw new GenomicsFormatError(
+      `Requested control group "${reqCtrl}" not found in column "${resolvedGroupCol}" (available: ${availableGroups.join(', ')}).`,
+    );
   }
-  if (!trt || !availableGroups.includes(trt) || trt === ctrl) {
+  if (reqTrt && !availableGroups.includes(reqTrt)) {
+    throw new GenomicsFormatError(
+      `Requested treated group "${reqTrt}" not found in column "${resolvedGroupCol}" (available: ${availableGroups.join(', ')}).`,
+    );
+  }
+  if (reqCtrl && reqTrt && reqCtrl === reqTrt) {
+    throw new GenomicsFormatError(`Control group and treated group cannot both be "${reqCtrl}".`);
+  }
+
+  let ctrl = reqCtrl;
+  let trt = reqTrt;
+  if (!ctrl) {
+    ctrl = availableGroups.find((g) => g !== trt && /^(?:control|ctrl|wt|untreated|vehicle|normal|baseline)$/i.test(g))
+      || availableGroups.find((g) => g !== trt);
+  }
+  if (!trt) {
     trt = availableGroups.find((g) => g !== ctrl);
   }
 
@@ -549,18 +706,38 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
     );
   }
 
-  // Empirical Bayes variance moderation (Smyth 2004)
-  const { priorDf, priorVar } = estimateEmpiricalBayesPrior(rawVars, dfResid);
-  const dfTotal = priorDf + dfResid;
+  // Empirical Bayes variance moderation (Smyth 2004, exact limma::fitFDist + squeezeVar + .ebayes parity)
+  const { priorDf, priorVar, zeroVarCount, majorityZeroVar } = estimateEmpiricalBayesPrior(rawVars, dfResid);
+  if (majorityZeroVar) {
+    warnings.push('More than half of gene residual variances are zero; empirical Bayes estimates may be unreliable.');
+  } else if (zeroVarCount > 0) {
+    warnings.push(`Offset ${zeroVarCount.toLocaleString()} zero-variance gene(s) away from zero for empirical Bayes prior estimation.`);
+  }
+  const dfPooled = testedGenes.length * dfResid;
+  const dfTotal = Math.min(dfResid + priorDf, dfPooled);
   const seFactor = Math.sqrt(1 / nCtrl + 1 / nTrt);
 
   const pvalues = new Float64Array(testedGenes.length);
   for (let i = 0; i < testedGenes.length; i++) {
     const g = testedGenes[i];
-    const postVar = dfTotal > 0 ? (priorDf * priorVar + dfResid * g.rawVar) / dfTotal : g.rawVar;
-    const lfcSE = Math.sqrt(Math.max(1e-12, postVar)) * seFactor;
-    const stat = g.log2FoldChange / lfcSE;
-    const pvalue = studentTTwoSidedPValue(stat, dfTotal);
+    let postVar;
+    if (!Number.isFinite(priorDf)) {
+      postVar = priorVar;
+    } else if (priorDf <= 0) {
+      postVar = g.rawVar;
+    } else {
+      postVar = (priorDf * priorVar + dfResid * g.rawVar) / (priorDf + dfResid);
+    }
+    const lfcSE = Math.sqrt(Math.max(0, postVar)) * seFactor;
+    let stat;
+    let pvalue;
+    if (lfcSE === 0) {
+      stat = g.log2FoldChange === 0 ? 0 : Math.sign(g.log2FoldChange) * Infinity;
+      pvalue = g.log2FoldChange === 0 ? 1 : 0;
+    } else {
+      stat = g.log2FoldChange / lfcSE;
+      pvalue = studentTTwoSidedPValue(stat, dfTotal);
+    }
     g.lfcSE = lfcSE;
     g.stat = stat;
     g.pvalue = pvalue;

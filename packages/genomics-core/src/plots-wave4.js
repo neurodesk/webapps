@@ -39,7 +39,12 @@ export function drawReadMapperPlot(canvas, result, { mode = 'coverage', palette 
       return;
     }
 
-    const minId = Math.max(50, Math.floor(Math.min(...mapped.map((a) => a.identity * 100)) / 5) * 5 - 5);
+    let rawMinId = 100;
+    for (let i = 0; i < mapped.length; i++) {
+      const pct = mapped[i].identity * 100;
+      if (pct < rawMinId) rawMinId = pct;
+    }
+    const minId = Math.max(50, Math.floor(rawMinId / 5) * 5 - 5);
     const maxId = 100;
     const spanId = Math.max(5, maxId - minId);
 
@@ -245,18 +250,30 @@ export function drawPlasmidVerifyPlot(canvas, result, { mode = 'circle', palette
     ctx.restore();
   }
 
-  // Annotated GenBank feature arcs
+  // Annotated GenBank feature arcs (handles compound & origin-spanning segments cleanly)
   const colors = seriesPalette(palette);
   (result.features || []).forEach((f, idx) => {
-    const a1 = angleOf(f.start);
-    const a2 = angleOf(f.end);
+    const segs = Array.isArray(f.segments) && f.segments.length
+      ? f.segments
+      : [{ start: f.start, end: f.end }];
     ctx.strokeStyle = colors[idx % colors.length];
     ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(cx, cy, featR, a1, a2);
-    ctx.stroke();
-
-    const mid = (a1 + a2) / 2;
+    let sumCos = 0;
+    let sumSin = 0;
+    for (const seg of segs) {
+      const a1 = angleOf(seg.start);
+      const a2 = angleOf(seg.end);
+      ctx.beginPath();
+      ctx.arc(cx, cy, featR, a1, a2);
+      ctx.stroke();
+      const segLen = Math.max(1, seg.end - seg.start);
+      const segMid = (a1 + a2) / 2;
+      sumCos += Math.cos(segMid) * segLen;
+      sumSin += Math.sin(segMid) * segLen;
+    }
+    const mid = (sumCos === 0 && sumSin === 0)
+      ? angleOf(segs[0].start)
+      : Math.atan2(sumSin, sumCos);
     const lx = cx + Math.cos(mid) * (featR + 18);
     const ly = cy + Math.sin(mid) * (featR + 18);
     ctx.fillStyle = palette.text;
@@ -326,11 +343,24 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
 
   if (mode === 'ma') {
     ctx.fillText(`MA Plot · ${result.contrastLabel} (${result.upRegulated} up · ${result.downRegulated} down)`, pad.left, 20);
-    const xs = genes.map((g) => Math.log10(Math.max(0.1, g.baseMean + 1)));
-    const ys = genes.map((g) => g.log2FoldChange);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(minX + 0.5, ...xs);
-    const maxAbsY = Math.max(2, ...ys.map((y) => Math.abs(y))) * 1.1;
+    const xs = new Float64Array(genes.length);
+    const ys = new Float64Array(genes.length);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let maxAbsY = 2;
+    for (let i = 0; i < genes.length; i++) {
+      const x = Math.log10(Math.max(0.1, genes[i].baseMean + 1));
+      const y = genes[i].log2FoldChange;
+      xs[i] = x;
+      ys[i] = y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      const ay = Math.abs(y);
+      if (ay > maxAbsY) maxAbsY = ay;
+    }
+    if (!Number.isFinite(minX)) minX = 0;
+    maxX = Math.max(minX + 0.5, maxX);
+    maxAbsY *= 1.1;
 
     const xOf = (x) => pad.left + ((x - minX) / (maxX - minX)) * plotW;
     const yOf = (y) => pad.top + plotH / 2 - (y / maxAbsY) * (plotH / 2);
@@ -349,13 +379,14 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.strokeStyle = palette.border;
     ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
-    // Threshold lines
-    const lfc = result.lfcThreshold || 1;
+    // Threshold lines (respect lfcThreshold === 0)
+    const lfc = result.lfcThreshold ?? 1;
     ctx.save();
     ctx.setLineDash([4, 4]);
     ctx.strokeStyle = palette.textDim;
-    for (const sign of [-1, 1]) {
-      const ty = yOf(sign * lfc);
+    const lfcGuides = lfc > 0 ? [-lfc, lfc] : [0];
+    for (const v of lfcGuides) {
+      const ty = yOf(v);
       ctx.beginPath(); ctx.moveTo(pad.left, ty); ctx.lineTo(pad.left + plotW, ty); ctx.stroke();
     }
     ctx.restore();
@@ -382,11 +413,20 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     return;
   }
 
-  // Volcano plot
+  // Volcano plot (iterative bounds so 150k+ genes never overflow call stack)
   ctx.fillText(`Volcano Plot · ${result.contrastLabel} (FDR ≤ ${result.fdrThreshold}, |log2FC| ≥ ${result.lfcThreshold})`, pad.left, 20);
-  const negLogs = genes.map((g) => -Math.log10(Math.max(1e-300, g.padj)));
-  const maxAbsX = Math.max(2, ...genes.map((g) => Math.abs(g.log2FoldChange))) * 1.1;
-  const maxY = Math.max(3, ...negLogs) * 1.08;
+  const negLogs = new Float64Array(genes.length);
+  let maxAbsX = 2;
+  let maxY = 3;
+  for (let i = 0; i < genes.length; i++) {
+    const nl = -Math.log10(Math.max(1e-300, genes[i].padj));
+    negLogs[i] = nl;
+    const ax = Math.abs(genes[i].log2FoldChange);
+    if (ax > maxAbsX) maxAbsX = ax;
+    if (nl > maxY) maxY = nl;
+  }
+  maxAbsX *= 1.1;
+  maxY *= 1.08;
 
   const xOf = (x) => pad.left + ((x + maxAbsX) / (2 * maxAbsX)) * plotW;
   const yOf = (y) => pad.top + plotH - (y / maxY) * plotH;
@@ -405,15 +445,16 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   ctx.strokeStyle = palette.border;
   ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
-  // Threshold dashed guides
+  // Threshold dashed guides (respect lfcThreshold === 0)
   const fdrY = yOf(-Math.log10(Math.max(1e-300, result.fdrThreshold || 0.05)));
-  const lfc = result.lfcThreshold || 1;
+  const lfc = result.lfcThreshold ?? 1;
   ctx.save();
   ctx.setLineDash([4, 4]);
   ctx.strokeStyle = palette.textDim;
   ctx.beginPath(); ctx.moveTo(pad.left, fdrY); ctx.lineTo(pad.left + plotW, fdrY); ctx.stroke();
-  for (const sign of [-1, 1]) {
-    const lx = xOf(sign * lfc);
+  const lfcGuides = lfc > 0 ? [-lfc, lfc] : [0];
+  for (const v of lfcGuides) {
+    const lx = xOf(v);
     ctx.beginPath(); ctx.moveTo(lx, pad.top); ctx.lineTo(lx, pad.top + plotH); ctx.stroke();
   }
   ctx.restore();

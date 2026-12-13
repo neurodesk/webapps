@@ -324,13 +324,23 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
-  const looksLikeRef = (f) => /\.(?:gb|gbk|gbff)(?:\.gz)?$/i.test(f.name || "")
-    || (/\.(?:fasta|fa|fna)(?:\.gz)?$/i.test(f.name || "") && /(?:ref|amplicon|genome|plasmid|target)/i.test(f.name || ""));
+  const isGenbank = (f) => /\.(?:gb|gbk|gbff)(?:\.gz)?$/i.test(f.name || "");
+  const isFasta = (f) => /\.(?:fasta|fa|fna)(?:\.gz)?$/i.test(f.name || "");
+  const isFastqOrAb1 = (f) => /\.(?:fastq|fq|ab1)(?:\.gz)?$/i.test(f.name || "");
+  const looksLikeNamedRef = (f) => isFasta(f) && /(?:ref|amplicon|genome|plasmid|target|chr)/i.test(f.name || "");
   if (files.length >= 2) {
-    const droppedRef = files.find(looksLikeRef) ?? null;
+    const droppedRef = files.find(isGenbank)
+      ?? (files.some(isFastqOrAb1) ? files.find(isFasta) : null)
+      ?? files.find(looksLikeNamedRef)
+      ?? null;
     const droppedReads = files.filter((f) => f !== droppedRef);
     if (droppedRef && droppedReads.length > 0) {
-      setInputs(droppedReads, droppedRef, { announcePrimary: true, announceSecondary: true, fromExample: false });
+      setInputs(droppedReads, droppedRef, {
+        announcePrimary: true,
+        announceSecondary: true,
+        restoreSecondaryWithUndo: true,
+        fromExample: false,
+      });
       status(`Loaded ${droppedReads.length} read file(s) + ${droppedRef.name}`, false, "technical");
       return;
     }
