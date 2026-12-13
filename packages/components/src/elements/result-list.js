@@ -1,5 +1,49 @@
 import { createElement } from '../core/dom.js';
+import { materializedResultFile } from '../core/resultFile.js';
 import { defineElement } from './define.js';
+
+let nextLabel = 0;
+
+function fileFormat(result) {
+  const filename = materializedResultFile(result)?.name ?? result?.filename;
+  if (typeof filename !== 'string') return '';
+  const extension = filename.toLowerCase().match(/\.(nii(?:\.gz)?|[a-z0-9]{1,8})$/)?.[1];
+  if (!extension) return '';
+  const names = { nii: 'NIfTI', 'nii.gz': 'NIfTI', tif: 'TIFF', jpg: 'JPEG', gii: 'GIfTI' };
+  return Object.hasOwn(names, extension) ? names[extension] : extension.toUpperCase();
+}
+
+function resultFormat(result, label) {
+  const format = fileFormat(result);
+  return String(label).toLowerCase().includes(format.toLowerCase()) ? '' : format;
+}
+
+// Link to the serving catalogue by format only. No data or filename travels
+// with this link, and the working viewer stays open in its original tab.
+function showNextSteps(list, rows) {
+  const doc = list.ownerDocument;
+  const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
+  const catalog = shell?.moreAppsHref;
+  // A single-app bundle has no catalogue. Desktop blocks new windows.
+  if (!catalog || !shell.catalogInputs) return;
+  const inputs = shell.catalogInputs.split(' ');
+  const formats = new Map([['NIfTI', 'nifti'], ['TIFF', 'tiff'], ['PNG', 'png'], ['JPEG', 'jpeg'], ['MGZ', 'mgz'], ['GIfTI', 'gifti']]);
+  const format = rows.filter(row => !row._result?.isInput).map(row => fileFormat(row._result))
+    .find(value => inputs.includes(formats.get(value)));
+  const previous = list.querySelector('.nd-next-apps');
+  if (!format) {
+    previous?.remove();
+    return;
+  }
+  const link = previous ?? createElement('a', {
+    className: 'nd-next-apps', target: '_blank', rel: 'noopener noreferrer', ownerDocument: doc,
+  });
+  const url = new URL(catalog, doc.baseURI);
+  url.hash = 'input=' + formats.get(format);
+  link.href = url.href;
+  link.textContent = `Find apps that open ${format} files`;
+  if (!previous) list.append(link);
+}
 
 export function defineResultList(view = globalThis.window) {
   return defineElement('nd-result-list', (window) => class ResultList extends window.HTMLElement {
@@ -8,6 +52,16 @@ export function defineResultList(view = globalThis.window) {
       this.stageLabels ??= {};
       this._rendered = false;
       this._editingEnabled = true;
+    }
+
+    // The owner calls this after a preview commits, including changes from
+    // toolbar actions. A failed load must never move the highlight.
+    setActive(stage) {
+      for (const button of this.querySelectorAll('.nd-view-btn:not([hidden])')) {
+        const active = button.closest('[data-stage]').dataset.stage === stage;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      }
     }
 
     // Off while an edit session is open: one result is edited at a time.
@@ -58,6 +112,8 @@ export function defineResultList(view = globalThis.window) {
       rows.forEach((row, index) => {
         if (this.children[index] !== row) this.insertBefore(row, this.children[index] ?? null);
       });
+      this.archive?.(this, rows.map(row => row._result));
+      showNextSteps(this, rows);
     }
 
     _createRow(stage, result, label, signature) {
@@ -69,11 +125,14 @@ export function defineResultList(view = globalThis.window) {
         composed: true,
       }));
       let row;
-      // A result that has no image (a table, a report) keeps the column but cannot be viewed.
+      const labelId = `nd-result-label-${++nextLabel}`;
+      // Preserve stage indexing for apps that address the View buttons by position.
       const viewButton = () => createElement('button', {
         className: 'nd-view-btn',
         type: 'button',
         title: result?.viewable === false ? 'Download to open' : 'View',
+        hidden: result?.viewable === false,
+        'aria-describedby': labelId,
         text: 'View',
         disabled: result?.viewable === false && typeof result?.visible !== 'boolean',
         ownerDocument: doc,
@@ -106,6 +165,8 @@ export function defineResultList(view = globalThis.window) {
         ...(typeof result?.visible === 'boolean' && result.viewable ? [viewButton()] : []),
         createElement('span', {
           className: 'nd-stage-label',
+          id: labelId,
+          'data-format': resultFormat(result, label) || null,
           text: label,
           ownerDocument: doc,
         }),
@@ -114,6 +175,7 @@ export function defineResultList(view = globalThis.window) {
           type: 'button',
           title: 'Edit in the viewer',
           text: 'Edit',
+          'aria-describedby': labelId,
           disabled: !this._editingEnabled,
           ownerDocument: doc,
           onclick: () => emit('nd-edit', { stage, result: row._result }),
@@ -123,6 +185,7 @@ export function defineResultList(view = globalThis.window) {
           type: 'button',
           title: 'Download',
           text: 'Download',
+          'aria-describedby': labelId,
           ownerDocument: doc,
           onclick: () => emit('nd-download', { stage, result: row._result }),
         }),
@@ -136,7 +199,7 @@ export function defineResultList(view = globalThis.window) {
 
 // What a row's markup depends on, besides the result it reports.
 function rowSignature(result, label) {
-  return JSON.stringify([label, typeof result?.visible === 'boolean', Boolean(result?.viewable), result?.viewable === false, result?.editable === true, result?.edited === true]);
+  return JSON.stringify([label, resultFormat(result, label), typeof result?.visible === 'boolean', Boolean(result?.viewable), result?.viewable === false, result?.editable === true, result?.edited === true]);
 }
 
 export function createResultList(options = {}, doc = globalThis.document) {
@@ -147,6 +210,7 @@ export function createResultList(options = {}, doc = globalThis.document) {
   defineResultList(doc.defaultView);
   const element = target?.localName === 'nd-result-list' ? target : doc.createElement('nd-result-list');
   element.stageLabels = options.stageLabels || element.stageLabels;
+  element.archive = options.archive;
   if (options.onView) {
     element.addEventListener('nd-view', ({ detail }) => options.onView(detail.stage, detail.result));
   }

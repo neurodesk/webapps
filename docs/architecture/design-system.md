@@ -83,7 +83,7 @@ impact:
 | Dialog | `dialog.nd-dialog` with `.nd-dialog-header`, `.nd-dialog-close`, `.nd-dialog-body`; `.nd-dialog-highlight`, `.nd-citation`, `.nd-command`, `.nd-dialog-actions` inside | `createInfoDialog()`, `renderCommand()`; a browser agent's prompts (`ui/agentPrompt.js`, loaded by the shell's WebMCP module) |
 
 Sizes are the same on every app: sections 12px/16px padding, controls 30px tall at
-0.8rem, hints 0.7rem, toolbar tabs 0.75rem, console 0.7rem monospace. Touch
+0.8rem, field labels 0.84375rem, hints 0.75rem, toolbar tabs 0.75rem and console text 0.7rem monospace. Touch
 devices get 44px targets and 16px inputs from the shared media query. Light and
 dark come from the hosted theme's tokens (`site/app-theme.css`); apps never set
 `color-scheme`. Inter ships with the theme (`site/fonts/`, Latin subset, OFL).
@@ -109,6 +109,13 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   output and secondary inputs (collapsed until useful). Nothing else sits in
   the sidebar: About, Cite, Privacy and Standalone are hidden buttons wired
   through `controlsContract`, and the shared app bar shows them.
+- On desktop, `mountImagingWorkspace` supplies the sidebar toggle, resize
+  separator and full-screen viewer. Drag the separator or use Left and Right.
+  Home and End choose the limits (280 and 520 px). Enter or a double-click
+  restores the app default (usually 320 px). Collapse retains the chosen width. Use Escape
+  or **Exit full screen** to return to the workspace.
+- When the input picker replaces an `.nd-file` control, it keeps the short format
+  hint from its direct child span. Keep that hint specific to the input.
 - The viewer is toolbar, canvas, one-line info bar, collapsed technical log.
   The log opens at 120px. A resizable log grows from its top edge by drag or
   keyboard up to the point where the canvas still has 160px, and keeps its
@@ -118,14 +125,26 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   an image anywhere, or choose an example." No hero copy, feature chips, logos or
   eyebrow labels. Apps never handle canvas drops themselves; NiiVue's own drop
   loading is pre-empted by the page drop.
-- Every result is a row in the Output section with View and Download. Which
-  image is displayed is a sidebar decision; the toolbar holds only how it is
-  displayed (layout, overlay opacity, window, colormap).
+  Image-only toolbars wait for the empty state to clear. For custom views or
+  actions, set `deferUntilImage: true` only when all tools require an image.
+- Give each result an Output row. `createResultList` shows file formats and
+  provides Download. Set `viewable: false` for download-only files. Call
+  `list.setActive(stage)` after a preview succeeds and `list.setActive(null)`
+  when no result is visible. Layers that can be combined keep their checkboxes.
+  To offer a grouped download for two or more materialized files, pass
+  `archive: createResultArchive("results.zip", onError)`. Mark any original
+  file in the list with `isInput: true` to exclude it from the ZIP.
+- `createVolumeComparison` supports two aligned, single-frame 3D volumes in
+  NiiVue. Supply the original via `setOriginal(file)` only while its result is
+  visible. Clear it with `setOriginal(null)` when changing data. The linked
+  viewer loads on demand for side-by-side and swipe modes. See N4 for usage.
 - Status is one line at the bottom: label, message, elapsed time, a 4px
   progress bar and a small × cancel that appears only while running. Before any
   input it reads "Drag and drop files" (the initial `#statusText`); an app that
   loads before it can take files starts at "Loading…" and then sets it. Once a
   session has inputs, `ProgressManager.reset()` returns it to "Ready".
+  On phones the shared workspace pins the footer during timed or cancellable
+  operations and reserves room for it below the content.
 - Say things once. A field label plus a short `.nd-hint` when needed; no
   paragraphs, no repeated instructions, no "Image workspace" captions.
   Visible help is at most 90 characters; anything longer is an

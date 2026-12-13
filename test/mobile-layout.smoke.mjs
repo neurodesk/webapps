@@ -34,6 +34,8 @@ async function checkInformationAccessibility(page, app) {
         : `#${action.toLowerCase()}Modal`);
       await expect(container.getByRole('button')).toHaveCount(0);
       for (const dismiss of ['click', 'Escape']) {
+        const menu = page.locator('.nd-app-bar:visible .nd-app-bar__disclosure');
+        if (viewport.width <= 1100) await menu.click();
         await control.click();
         const close = container.getByRole('button', { name: /^(Close|×)$/ });
         await expect(close).toHaveCount(1);
@@ -41,7 +43,7 @@ async function checkInformationAccessibility(page, app) {
         if (dismiss === 'click') await close.click();
         else await page.keyboard.press('Escape');
         await expect(container.getByRole('button')).toHaveCount(0);
-        await expect(control).toBeFocused();
+        await expect(viewport.width <= 1100 ? menu : control).toBeFocused();
         await page.keyboard.press('Tab');
         expect(await page.evaluate(() => Boolean(document.activeElement.closest('[inert]')))).toBe(false);
       }
@@ -101,6 +103,8 @@ try {
     const context = await browser.newContext({ viewport: viewports[1], isMobile: true, hasTouch: true });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
+    // Loading a viewer bundle or the Zarr fixture can take longer than a tap.
+    page.setDefaultNavigationTimeout(30000);
     // This suite measures layout, not inference. Avoid blocking Chromium's
     // renderer on BrowserQC's automatic full sample segmentation.
     if (app.id === 'browserqc') {
@@ -130,6 +134,9 @@ try {
         for (const viewport of viewports) {
           await page.setViewportSize(viewport);
           await checkLayout(page, `${app.id}/${phase}/${viewport.width}`);
+          if (app.id === 'catalog' && phase === 'entry' && viewport.width === 320) {
+            await expect(page.locator('#app-search')).toBeInViewport({ ratio: 1 });
+          }
           if (phase === 'entry') {
             const enter = page.locator('#enterAppButton, #landingLaunch').filter({ visible: true }).first();
             if (await enter.count()) await enter.tap({ trial: true });
@@ -145,6 +152,7 @@ try {
         await checkLayout(page, `${app.id}/light/320`);
         for (const viewport of [viewports[0], viewports[3]]) {
           await page.setViewportSize(viewport);
+          await page.locator('.nd-app-bar:visible .nd-app-bar__disclosure').tap();
           await page.locator('.nd-app-bar:visible button[title="Privacy"]').first().tap();
           const dialog = page.locator('dialog[open], .modal-overlay.active .modal, .nd-modal-overlay.active .nd-modal, [role="dialog"][aria-label="Privacy"]').last();
           await expect(dialog).toBeVisible();
@@ -154,6 +162,7 @@ try {
           await checkLayout(page, `${app.id}/privacy/${viewport.width}`);
           await dialog.locator('.modal-close, .nd-modal-close, .nd-dialog-close, .nd-app-dialog__close, [aria-label="Close privacy"]').first().tap();
           await expect(dialog).toBeHidden();
+          await page.locator('.nd-app-bar:visible .nd-app-bar__disclosure').tap();
           await page.locator('.nd-app-bar:visible [data-neurodesk-shell-control="standalone"]').first().tap();
           const standalone = page.locator('#neurodeskStandaloneDialog');
           await expect(standalone).toBeVisible();

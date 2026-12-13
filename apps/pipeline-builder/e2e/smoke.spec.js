@@ -356,6 +356,7 @@ for (const width of [390, 1440]) {
   test(`About uses the catalog title at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
+    if (width === 390) await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "About", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

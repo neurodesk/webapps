@@ -245,6 +245,7 @@ test("the shared app bar owns About, Cite and the theme", async ({ page }, testI
   await page.locator("dialog[open]").getByText(/Allow several gigabytes/).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("about-memory-phone.png") });
   await page.locator("dialog[open]").getByRole("button", { name: "Close", exact: true }).click();
+  await bar.getByRole("button", { name: "Menu", exact: true }).click();
   await bar.getByRole("button", { name: "Cite", exact: true }).click();
   await expect(page.locator("dialog[open]").last()).toContainText("10.1101/2025.05.19.25327707");
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);

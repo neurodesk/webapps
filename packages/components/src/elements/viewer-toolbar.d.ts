@@ -2,6 +2,7 @@ import type { ContrastSource, NiivueContrastOptions } from '../viewer/contrast.j
 import type { ContrastControlElement } from './contrast-control.js';
 
 export interface ViewerToolbarOptions {
+  deferUntilImage?: boolean;
   views?: false | { id: string; label: string; active?: boolean; disabled?: boolean; hidden?: boolean; buttonId?: string; onClick?(event: MouseEvent): void }[];
   viewsLabel?: string;
   contrast?: boolean | ContrastSource;

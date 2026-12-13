@@ -159,6 +159,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "fflate": "0.8.3",
     "geotiff": "3.0.5",
     "zod": "^4.6.5",
     "zarrita": "0.7.5"

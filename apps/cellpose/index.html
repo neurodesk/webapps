@@ -39,10 +39,11 @@
             <label for="model">Model
               <span class="nd-info-icon" tabindex="0" aria-label="About Cellpose models">i<span class="nd-info-tooltip">Choose cyto3 for whole cells and cytoplasm (fluorescence, phase contrast, brightfield) or nuclei for nuclear stains.</span></span>
             </label>
-            <select id="model">
+            <select id="model" aria-describedby="modelSize">
               <option value="cyto3">cyto3 (cells &amp; cytoplasm)</option>
               <option value="nuclei">nuclei (nuclear stain)</option>
             </select>
+            <p class="nd-hint" id="modelSize"></p>
           </div>
           <div class="nd-field">
             <label for="diameter">Cell diameter <small>px</small>

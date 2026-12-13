@@ -1,3 +1,4 @@
+import { bindWorkspaceLayout } from './workspaceLayout.js';
 import { createElement, resolveElement } from './dom.js';
 
 /**
@@ -76,6 +77,7 @@ export function mountImagingWorkspace(config = {}) {
 
   root.insertBefore(workspace, controls);
   workspace.append(appHeader, controls, viewer, status);
+  bindWorkspaceLayout(workspace, appHeader, controls);
   if (doc.defaultView?.ResizeObserver) {
     const observer = new doc.defaultView.ResizeObserver(() => {
       workspace.style.setProperty('--nd-status-height', `${status.getBoundingClientRect().height}px`);
