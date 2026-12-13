@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 2,
+  "app": "survival-analysis",
+  "title": "Survival Analysis",
+  "description": "Estimate Kaplan–Meier survival curves and Cox hazard ratios.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyse survival",
+      "description": "Report the Kaplan–Meier curve using event code 1 and censoring code 0. Optionally fit a univariate Cox proportional hazards model with Breslow ties.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "time": {
+          "type": "string",
+          "description": "Follow-up time."
+        },
+        "event": {
+          "type": "string",
+          "description": "Event indicator."
+        },
+        "covariate": {
+          "type": "string",
+          "description": "Cox predictor."
+        },
+        "cox": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fit Cox model."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

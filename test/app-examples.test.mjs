@@ -142,6 +142,9 @@ test('public measurements are the first menu choice and locked to the reviewed s
       assert.equal(study.id, cases[app.id] ?? 'palmer-penguins');
       assert.match(study.license, /^CC/);
       if (penguinResults[app.id]) {
+        const growth = examples.filter(example => example.id === 'orthodont-growth');
+        assert.equal(growth.length, 1, app.id);
+        assert.equal(growth[0].files[0].sha256, '35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2');
         assert.equal(study.files[0].sha256, 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93');
       }
     }

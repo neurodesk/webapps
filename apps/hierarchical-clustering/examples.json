@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-measurements",
+    "label": "Synthetic · Group measurements",
+    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Cut a dendrogram into three clusters.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "measurements.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      }
+    ]
+  }
+]

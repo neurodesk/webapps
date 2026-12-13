@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "app": "missing-data",
+  "title": "Missing Data",
+  "description": "Inspect gaps and fill missing measurements by column.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyse gaps",
+      "description": "Show gaps by column. Replace selected missing measurements with their observed mean or median, forward fill from earlier rows, or keep the gaps. Imputation can bias estimates.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "method": {
+          "type": "string",
+          "default": "Median",
+          "enum": [
+            "Median",
+            "Mean",
+            "Forward fill",
+            "Leave missing"
+          ],
+          "description": "Fill gaps."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

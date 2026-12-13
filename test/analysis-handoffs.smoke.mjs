@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { chromium, expect as baseExpect } from "@playwright/test";
 import { repoRoot } from "../scripts/lib/apps-registry.mjs";
+import { SITES_DIR } from "../scripts/lib/catalog-sites.mjs";
 import { exampleCachePath } from "../scripts/lib/example-asset-cache.mjs";
 import { siteUnderTest } from "../test-utils/site-catalog.mjs";
 import { navigateDeployed } from "../test-utils/deployed-navigation.mjs";
@@ -14,10 +15,13 @@ import { serveSite } from "../test-utils/serve-site.mjs";
 import { imageResult, series } from "../packages/analysis-workspace/src/volume.js";
 
 const expect = baseExpect.configure({ timeout: 120000 });
-const { apps, siteDir } = await siteUnderTest();
+const { apps, siteDir, catalog } = await siteUnderTest();
 const sources = smokeApps(apps).apps;
 const site = process.env.BASE_URL ? null : await serveSite(process.env.HANDOFF_SITE_DIR ?? siteDir);
-const base = (process.env.BASE_URL || site.origin).replace(/\/$/, "") + "/";
+// Only the projected Data Science site contains the contract-derived CSV menu.
+const tableSite = site && !catalog && !process.env.HANDOFF_SITE_DIR && sources.some(app => app.id === "table-cleaner")
+  ? await serveSite(join(repoRoot, SITES_DIR, "datascience"))
+  : null;
 const browser = await chromium.launch({
   args: ["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader"],
 });
@@ -41,6 +45,8 @@ async function check(id, target, exercise) {
   const page = await browser.newPage({ serviceWorkers: site ? "block" : "allow" });
   page.setDefaultTimeout(90000);
   try {
+    const localSite = id === "table-cleaner" && tableSite ? tableSite : site;
+    const base = (process.env.BASE_URL || localSite.origin).replace(/\/$/, "") + "/";
     const url = new URL(source.path + "/", base).href;
     await navigateDeployed(page, url);
     await waitForAppIsolation(page, id, url);
@@ -114,9 +120,11 @@ try {
     expect(csv.trimEnd().split("\n")).toHaveLength(8);
     expect(csv).toContain(",124437,");
   });
-  await check("table-cleaner", "cohort-explorer", async (page, send) => {
+  await check("table-cleaner", "cohort-explorer", async (page) => {
     await selectCase(page, "orthodont-growth");
-    await send('[data-transfer-target="cohort-explorer"]');
+    await page.locator("#runButton").click();
+    await page.locator("#openTableIn").selectOption("cohort-explorer");
+    await page.waitForURL(url => url.pathname.endsWith("/cohort-explorer/"));
     await expect(page.locator("#tablesFiles")).toContainText("orthodont_table-cleaner.csv");
     const csv = await readCsv(page, "metrics");
     expect(csv).toContain("8,distance_mm,27,22.185");
@@ -231,6 +239,7 @@ try {
   });
 } finally {
   await browser.close();
+  await tableSite?.close();
   await site?.close();
 }
 if (failures.length) throw new Error(failures.join("\n"));

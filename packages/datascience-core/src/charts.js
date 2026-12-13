@@ -1,4 +1,5 @@
-import { prepareCanvas, readGenomicsPalette } from '@neurodesk/genomics-core/plots';
+import { drawSpecial } from './figures.js';
+import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
 
 export function format(value, precision = 6) {
   if (value == null) return '—';
@@ -55,7 +56,11 @@ export function drawChart(canvas, plot) {
   if (!available) return;
   const height = Math.min(480, Math.max(250, Math.round(available * (plot.type === 'matrix' ? 0.8 : 0.44))));
   const { ctx, width } = prepareCanvas(canvas, { width: available, height });
-  const palette = readGenomicsPalette();
+  const regions = paintChart(ctx, width, height, plot, readGenomicsPalette());
+  if (regions) setCanvasHitRegions(canvas, regions, { width, height });
+}
+
+export function paintChart(ctx, width, height, plot, palette) {
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, width, height);
   ctx.font = '12px system-ui';
@@ -65,13 +70,16 @@ export function drawChart(canvas, plot) {
     return;
   }
 
+  const colors = [palette.baseC, palette.baseT, palette.baseA, palette.strandRev, palette.baseG,
+    palette.strandFwd, palette.text, palette.textDim, palette.primary, palette.sigNs];
+  if (drawSpecial(ctx, width, height, plot, palette, colors, format)) return;
   const bars = plot.type === 'histogram';
   const [xmin, xmax] = bars ? [plot.edges[0], plot.edges.at(-1)] : range(plot.points.map(p => p[0]));
   const [ymin, ymax] = bars ? [0, Math.max(...plot.counts)] : range(plot.points.map(p => p[1]).concat(plot.limits ?? []));
   const left = 78;
   const right = width - 30;
   const top = 28;
-  const bottom = height - 52;
+  const bottom = height - (plot.labels ? 74 : 52);
   const span = right - left;
   const x = value => xmin === xmax ? (right + left) / 2 : left + (value - xmin) / (xmax - xmin) * span;
   const y = value => bottom - (value - ymin) / (ymax - ymin) * (bottom - top);
@@ -87,7 +95,7 @@ export function drawChart(canvas, plot) {
   ctx.textAlign = 'left';
   ctx.fillText(plot.y, 12, 13, width - 24);
   ctx.textAlign = 'center';
-  ctx.fillText(plot.x, (left + right) / 2, height - 13, span);
+  ctx.fillText(plot.x, (left + right) / 2, bottom + 39, span);
   const ticks = width < 460 ? 2 : 5;
   ctx.fillStyle = palette.textMuted;
   for (let i = 0; i <= ticks; i++) {
@@ -110,10 +118,21 @@ export function drawChart(canvas, plot) {
     return;
   }
 
-  const colors = [palette.baseC, palette.baseT, palette.baseA, palette.strandRev, palette.baseG,
-    palette.strandFwd, palette.text, palette.textDim, palette.primary, palette.sigNs];
+  const regions = [];
+  if (plot.labels) {
+    const step = (width - 12) / plot.labels.length;
+    ctx.textAlign = 'center';
+    plot.labels.forEach((name, i) => {
+      ctx.fillStyle = colors[i];
+      ctx.fillText('● ' + name, 6 + step * (i + 0.5), height - 12, step - 3);
+    });
+  }
   ctx.globalAlpha = 0.78;
-  for (const [a, b, group = 0] of plot.points) {
+  for (const [a, b, group = 0, row] of plot.points) {
+    const prefix = row ? 'Record ' + row + ' · ' : '';
+    const label = prefix + plot.x + ' ' + format(a) + ' · ' + plot.y + ' ' + format(b) +
+      (plot.labels ? ' · ' + plot.labels[group] : '');
+    regions.push({ kind: 'point', x: x(a), y: y(b), r: 4, label });
     ctx.fillStyle = colors[group];
     ctx.beginPath();
     ctx.arc(x(a), y(b), plot.points.length > 1000 ? 1.6 : 3.4, 0, Math.PI * 2);
@@ -144,4 +163,5 @@ export function drawChart(canvas, plot) {
     ctx.fillStyle = palette.text;
     ctx.fillText(i + 1, a, b);
   }
+  return regions;
 }

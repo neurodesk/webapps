@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "app": "agreement-analysis",
+  "title": "Agreement Analysis",
+  "description": "Measure bias and limits of agreement for paired readings.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Assess agreement",
+      "description": "Plot paired differences against paired means. Limits are the mean difference plus and minus 1.96 sample standard deviations. Assess whether agreement varies with magnitude.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "x": {
+          "type": "string",
+          "description": "First measurement."
+        },
+        "y": {
+          "type": "string",
+          "description": "Second measurement."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

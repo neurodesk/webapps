@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "app": "roc-explorer",
+  "title": "ROC Explorer",
+  "description": "Inspect ROC, precision–recall curves and thresholds.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Evaluate scores",
+      "description": "Compare binary labels with scores where higher scores favour the positive class. Inspect all distinct thresholds, area under the ROC curve and average precision.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "target": {
+          "type": "string",
+          "description": "Target."
+        },
+        "score": {
+          "type": "string",
+          "description": "Score."
+        },
+        "positive": {
+          "type": "string",
+          "default": "",
+          "description": "Positive class (auto for 0/1, no/yes or control/case)."
+        },
+        "curve": {
+          "type": "string",
+          "default": "ROC",
+          "enum": [
+            "ROC",
+            "Precision–recall"
+          ],
+          "description": "Curve."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

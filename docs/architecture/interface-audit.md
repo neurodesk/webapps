@@ -7,8 +7,10 @@
   phantoms by their file digests.
 - At 390 px the serial cast viewer showed both visit years and filenames.
   The registration report now retains the names and hashes of both meshes.
-- Table Cleaner passed 27 participants at four visits to Cohort Explorer.
-  Table Profile and Histogram each read the exported visit summary.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
 - ROI Statistics passed the original PET volume and its labels to Radiomics.
   SynthSeg only offers that first measurement step for matching voxel grids.
 - Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
@@ -555,3 +557,23 @@ exposed the instruction to assistive technology. Table Profile then accepted
 a CSV and finished the analysis. All 16 selected workflows passed, including
 the ten Data Science apps. The interface audit covered eight apps at both widths,
 and the mobile checks covered nine apps and the catalogue.
+
+## Data Science expansion, 13 December 2026
+
+The projected catalogue listed 51 apps, including Cohort Explorer. The
+interface audit loaded checksum-verified examples at 1440 and 390 pixels in
+Table Profile, Table Join, Data Wrangler, Format Converter, Scatter Explorer,
+Heatmap Studio, Logistic Regression, Power Calculator, Decision Trees,
+Hierarchical Clustering, Cohort Explorer and Pipeline Builder.
+
+Workflow checks covered all 51 apps and Pipeline Builder. Chromium ran the
+first pinned example in each of the 40 new apps, checked the CSV and summary,
+and exercised figure downloads where applicable. A separate transfer test
+sent labels containing signs and formula-like text through Table Cleaner
+to Table Profile and verified the original cells in the receiving workspace.
+
+Reviewing the phone output exposed a missing horizontal axis label on grouped
+scatter plots. The plot now reserves separate lines for the axis title and
+legend. The revised view was checked at 390 and 1340 pixels. The
+[validation guide](../quality/datascience.md) describes the numerical checks
+and data handling limits.

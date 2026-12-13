@@ -167,7 +167,7 @@ site:
       hosting: worker
       title: Data Science Webapps
       heading: Run Data Science Tools in Your Browser
-      description: Clean CSV and TSV tables, explore distributions and relationships, and fit models locally without uploading your data.
+      description: Prepare tables, visualise measurements, test hypotheses, train models and explore signals locally without uploading your data.
       brand:
         name: SciGet
         logo: sciget-logo.svg
@@ -273,7 +273,13 @@ site:
       description: Compare groups, inspect distributions and find relationships between variables.
     - id: statistical-models
       title: Statistical Modelling
-      description: Fit a line, reduce the number of dimensions or discover clusters.
+      description: Estimate effects, compare groups and quantify uncertainty.
+    - id: machine-learning
+      title: Machine Learning
+      description: Predict outcomes, reduce dimensions and discover groups.
+    - id: scientific-analysis
+      title: Scientific Analysis
+      description: Assess agreement, explore signals and study networks.
     - id: pipelines
       title: Workflows
       description: Run preprocessing pipelines or compose workflows for the desktop suite.
@@ -4593,6 +4599,1046 @@ apps:
     hardware: cpu
     legacy_domain: null
     runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: table-join
+    path: table-join
+    catalog: datascience
+    title: Table Join
+    description: Join two tables by key and inspect unmatched rows.
+    categories: [data-preparation]
+    keywords: [merge, lookup, left, inner, outer]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: table-stack
+    path: table-stack
+    catalog: datascience
+    title: Table Stack
+    description: Append tables by column name and track each row’s source.
+    categories: [data-preparation]
+    keywords: [concatenate, union, CSV, combine]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: data-wrangler
+    path: data-wrangler
+    catalog: datascience
+    title: Data Wrangler
+    description: Filter, sort, rename and calculate columns.
+    categories: [data-preparation]
+    keywords: [filter, sort, mutate, transform]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: pivot-tables
+    path: pivot-tables
+    catalog: datascience
+    title: Pivot Tables
+    description: Reshape a grouped summary into a wide table.
+    categories: [data-preparation]
+    keywords: [pivot, reshape, crosstab, aggregate]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: missing-data
+    path: missing-data
+    catalog: datascience
+    title: Missing Data
+    description: Inspect gaps and fill missing measurements by column.
+    categories: [data-preparation]
+    keywords: [missingness, imputation, median, mean]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: format-converter
+    path: format-converter
+    catalog: datascience
+    title: Format Converter
+    description: Convert Excel, CSV, TSV, JSON and Parquet tables.
+    categories: [data-preparation]
+    keywords: [xlsx, parquet, JSON, CSV, TSV]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: scatter-explorer
+    path: scatter-explorer
+    catalog: datascience
+    title: Scatter Explorer
+    description: Explore grouped scatter plots with trend lines.
+    categories: [exploratory-analysis]
+    keywords: [scatterplot, trend, regression]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: distribution-plots
+    path: distribution-plots
+    catalog: datascience
+    title: Distribution Plots
+    description: Compare groups with box, violin, swarm and raincloud plots.
+    categories: [exploratory-analysis]
+    keywords: [density, quartiles, violin, raincloud, swarm]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: heatmap-studio
+    path: heatmap-studio
+    catalog: datascience
+    title: Heatmap Studio
+    description: Cluster and annotate rows in a measurement heatmap.
+    categories: [exploratory-analysis]
+    keywords: [heatmap, hierarchical, annotation]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: chart-studio
+    path: chart-studio
+    catalog: datascience
+    title: Chart Studio
+    description: Plot ordered observations as bars, lines or a filled area.
+    categories: [exploratory-analysis]
+    keywords: [bar, line, area, chart]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: group-comparison
+    path: group-comparison
+    catalog: datascience
+    title: Group Comparison
+    description: Compare independent groups or paired observations.
+    categories: [statistical-models]
+    keywords: [Welch, paired, t-test, Mann-Whitney, Wilcoxon]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: anova
+    path: anova
+    catalog: datascience
+    title: ANOVA
+    description: Test one factor, two factors or repeated measures.
+    categories: [statistical-models]
+    keywords: [variance, factorial, within subjects]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: contingency-tables
+    path: contingency-tables
+    catalog: datascience
+    title: Contingency Tables
+    description: Run chi-square and Fisher tests on categorical counts.
+    categories: [statistical-models]
+    keywords: [categorical, association, crosstab, Fisher]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: multiple-regression
+    path: multiple-regression
+    catalog: datascience
+    title: Multiple Regression
+    description: Fit multiple predictors and inspect residuals.
+    categories: [statistical-models]
+    keywords: [OLS, least squares, Cook distance]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: logistic-regression
+    path: logistic-regression
+    catalog: datascience
+    title: Logistic Regression
+    description: Estimate binary outcome probabilities and odds ratios.
+    categories: [statistical-models]
+    keywords: [logit, classification, confidence intervals]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: mixed-effects
+    path: mixed-effects
+    catalog: datascience
+    title: Mixed Effects Models
+    description: Fit random intercepts to repeated observations.
+    categories: [statistical-models]
+    keywords: [hierarchical, REML, longitudinal, random effects]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: survival-analysis
+    path: survival-analysis
+    catalog: datascience
+    title: Survival Analysis
+    description: Estimate Kaplan–Meier survival curves and Cox hazard ratios.
+    categories: [statistical-models]
+    keywords: [time to event, censoring, Kaplan Meier, Cox]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: power-calculator
+    path: power-calculator
+    catalog: datascience
+    title: Power Calculator
+    description: Plan sample size and estimate power for a two-sample test.
+    categories: [statistical-models]
+    keywords: [sample size, effect size, power]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: meta-analysis
+    path: meta-analysis
+    catalog: datascience
+    title: Meta-Analysis
+    description: Pool estimates and plot study confidence intervals.
+    categories: [statistical-models]
+    keywords: [forest plot, random effects, heterogeneity]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: bootstrap-explorer
+    path: bootstrap-explorer
+    catalog: datascience
+    title: Bootstrap Explorer
+    description: Bootstrap intervals and run permutation tests.
+    categories: [statistical-models]
+    keywords: [bootstrap, confidence interval, permutation]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: decision-trees
+    path: decision-trees
+    catalog: datascience
+    title: Decision Trees
+    description: Train and inspect a classification or regression tree.
+    categories: [machine-learning]
+    keywords: [CART, classification, regression, tree]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: random-forest
+    path: random-forest
+    catalog: datascience
+    title: Random Forest
+    description: Predict outcomes and rank features with a forest.
+    categories: [machine-learning]
+    keywords: [classification, regression, ensemble, forest]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: gradient-boosting
+    path: gradient-boosting
+    catalog: datascience
+    title: Gradient Boosting
+    description: Predict classes or measurements with boosted trees.
+    categories: [machine-learning]
+    keywords: [boosting, ensemble, classification, regression]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: support-vector-machines
+    path: support-vector-machines
+    catalog: datascience
+    title: Support Vector Machines
+    description: Classify or predict with linear and radial kernels.
+    categories: [machine-learning]
+    keywords: [SVM, SVC, SVR, kernel]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: nearest-neighbours
+    path: nearest-neighbours
+    catalog: datascience
+    title: K-Nearest Neighbours
+    description: Predict from the nearest training observations.
+    categories: [machine-learning]
+    keywords: [kNN, distance, classification, regression]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: umap-explorer
+    path: umap-explorer
+    catalog: datascience
+    title: UMAP Explorer
+    description: Project measurements onto two neighbourhood axes.
+    categories: [machine-learning]
+    keywords: [UMAP, embedding, dimension reduction]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: tsne-explorer
+    path: tsne-explorer
+    catalog: datascience
+    title: t-SNE Explorer
+    description: Explore local similarity in two dimensions.
+    categories: [machine-learning]
+    keywords: [t-SNE, embedding, dimension reduction]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: hierarchical-clustering
+    path: hierarchical-clustering
+    catalog: datascience
+    title: Hierarchical Clustering
+    description: Build a dendrogram and assign clusters from a tree cut.
+    categories: [machine-learning]
+    keywords: [Ward, linkage, dendrogram]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: dbscan
+    path: dbscan
+    catalog: datascience
+    title: DBSCAN
+    description: Find dense groups of observations and identify noise.
+    categories: [machine-learning]
+    keywords: [density, clustering, noise]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: model-benchmark
+    path: model-benchmark
+    catalog: datascience
+    title: Model Benchmark
+    description: Compare prediction models with cross-validation.
+    categories: [machine-learning]
+    keywords: [benchmark, classification, regression, cross validation]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: roc-explorer
+    path: roc-explorer
+    catalog: datascience
+    title: ROC Explorer
+    description: Inspect ROC, precision–recall curves and thresholds.
+    categories: [scientific-analysis]
+    keywords: [AUC, precision, recall, sensitivity]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: agreement-analysis
+    path: agreement-analysis
+    catalog: datascience
+    title: Agreement Analysis
+    description: Measure bias and limits of agreement for paired readings.
+    categories: [scientific-analysis]
+    keywords: [Bland Altman, agreement, bias]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: reliability-analysis
+    path: reliability-analysis
+    catalog: datascience
+    title: Reliability Analysis
+    description: Check rater agreement and internal consistency.
+    categories: [scientific-analysis]
+    keywords: [ICC, kappa, Cronbach alpha]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: time-series
+    path: time-series
+    catalog: datascience
+    title: Time Series Explorer
+    description: Inspect trend, seasonality and autocorrelation.
+    categories: [scientific-analysis]
+    keywords: [STL, autocorrelation, seasonality, trend]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: forecast-studio
+    path: forecast-studio
+    catalog: datascience
+    title: Forecast Studio
+    description: Forecast a series with smoothing or ARIMA.
+    categories: [scientific-analysis]
+    keywords: [time series, exponential smoothing, ARIMA]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: signal-explorer
+    path: signal-explorer
+    catalog: datascience
+    title: Signal Explorer
+    description: Inspect the frequency spectrum and filter a sampled signal.
+    categories: [scientific-analysis]
+    keywords: [Fourier, FFT, filter, frequency]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: feature-selection
+    path: feature-selection
+    catalog: datascience
+    title: Feature Selection
+    description: Rank predictors and flag redundant features.
+    categories: [machine-learning]
+    keywords: [mutual information, correlation, redundancy]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: anomaly-detection
+    path: anomaly-detection
+    catalog: datascience
+    title: Anomaly Detection
+    description: Detect outliers with isolation forests or robust distances.
+    categories: [machine-learning]
+    keywords: [isolation forest, Mahalanobis, outlier]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: network-explorer
+    path: network-explorer
+    catalog: datascience
+    title: Network Explorer
+    description: Draw an edge list and measure node degree and connectivity.
+    categories: [scientific-analysis]
+    keywords: [graph, centrality, components, network]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: synthetic-data
+    path: synthetic-data
+    catalog: datascience
+    title: Synthetic Data Generator
+    description: Simulate reproducible groups and correlated variables.
+    categories: [scientific-analysis]
+    keywords: [synthetic, simulation, random, seed]
+    anatomy: [any]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
