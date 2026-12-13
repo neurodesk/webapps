@@ -36,3 +36,13 @@ test("pinned synthetic amplicon maps 112/120 reads and downloads SAM and BAM", a
   const baiBytes = readFileSync(await dlBai.path());
   expect(baiBytes.subarray(0, 4).toString("latin1")).toBe("BAI\x01");
 });
+
+test("real SARS-CoV-2 SRR11140744 MiSeq example maps 356/400 reads onto NC_045512.2", async ({ page }) => {
+  const realExample = examples[1];
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("srr11140744-sars2-400reads.fastq", { timeout: 60000 });
+  await expect(page.locator("#refInfo")).toContainText("sars2-NC_045512.2.fasta");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Mapped 356 / 400 reads", { timeout: 60000 });
+});

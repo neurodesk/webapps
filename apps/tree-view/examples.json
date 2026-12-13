@@ -20,5 +20,20 @@
         "bytes": 293
       }
     ]
+  },
+  {
+    "id": "real-tp53-compara-ensembl",
+    "label": "Real TP53 gene family tree (Ensembl Compara, 663 tips)",
+    "description": "EMBL-EBI Ensembl Compara gene tree retrieved using human TP53 (ENSG00000141510), containing 663 tips total (chordates rooted on a Drosophila p53 outgroup) with evolutionary branch lengths (Ensembl Open Access data terms).",
+    "expectedResult": "Renders the 663-tip phylogram with midpoint or outgroup rerooting, human TP53 nested within vertebrate clades, and Newick/PNG/JSON exports.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-compara-ensembl.nwk",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk",
+        "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
+        "bytes": 30887
+      }
+    ]
   }
 ]

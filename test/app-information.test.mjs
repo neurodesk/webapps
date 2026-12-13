@@ -315,20 +315,25 @@ const REQUIRED_METHODS = {
     'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
     '10.1093/bioinformatics/bty560',
     '10.1093/bioinformatics/bty149',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
   ],
   'vcf-inspect': [
     '10.1093/gigascience/giab008',
+    '10.1093/nar/gkad1049',
   ],
   'sanger-trace': [
     '10.1002/dvdy.24183',
     '10.1016/0022-2836(82)90398-9',
+    '10.1093/bioinformatics/btp163',
   ],
   'plasmid-map': [
     '10.1093/nar/gkac975',
+    '10.1016/0378-1119(85)90120-9',
   ],
   volcano: [
     '10.1186/gb-2003-4-4-210',
     '10.1186/s13059-014-0550-8',
+    '10.1371/journal.pone.0099625',
   ],
   'gwas-view': [
     '10.21105/joss.00731',
@@ -352,26 +357,32 @@ const REQUIRED_METHODS = {
     '10.1038/nbt.1754',
     '10.1093/bioinformatics/btq351',
     '10.1093/bioinformatics/btq671',
+    '10.1093/nar/gkad1049',
   ],
   'expression-map': [
     '10.1073/pnas.95.25.14863',
     '10.1098/rsta.2015.0202',
+    '10.1371/journal.pone.0099625',
   ],
   'tree-view': [
     '10.1093/nar/gkab301',
+    '10.1093/nar/gkad1049',
   ],
   'interval-tools': [
     '10.1093/bioinformatics/btq033',
     '10.1371/journal.pcbi.1002529',
+    '10.1093/nar/gkad1049',
   ],
   'primer-check': [
     '10.1073/pnas.95.4.1460',
     '10.1021/bi702363u',
     '10.1146/annurev.biophys.32.110601.141800',
+    '10.1016/0378-1119(85)90120-9',
   ],
   'seq-align': [
     '10.1093/bioinformatics/btp033',
     '10.1002/prot.10146',
+    '10.1093/bioinformatics/btp163',
   ],
   'coverage-qc': [
     '10.1093/bioinformatics/btp352',
@@ -383,6 +394,7 @@ const REQUIRED_METHODS = {
   'variant-effects': [
     '10.1186/s13059-016-0974-4',
     '10.4161/fly.19695',
+    '10.1093/nar/gkad1049',
   ],
   'block-map': [
     '10.1093/bioinformatics/bty191',
@@ -403,6 +415,8 @@ const REQUIRED_METHODS = {
   'read-mapper': [
     '10.1093/bioinformatics/bty191',
     '10.1093/bioinformatics/btp352',
+    '10.1038/s41586-020-2008-3',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
   ],
   'plasmid-verify': [
     '10.1093/bioinformatics/bty191',
@@ -414,6 +428,7 @@ const REQUIRED_METHODS = {
     '10.1186/gb-2014-15-2-r29',
     '10.1186/gb-2010-11-10-r106',
     '10.1111/j.2517-6161.1995.tb02031.x',
+    '10.1371/journal.pone.0099625',
   ],
 };
 
