@@ -10,11 +10,12 @@ import {
   createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawReadMapperPlot } from "@neurodesk/genomics-core/plots-wave4";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -177,6 +178,28 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: APP_TITLE },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  actions: [
+    {
+      target: "coverage-qc",
+      targetTitle: "Coverage QC",
+      label: "Open BAM+BAI in Coverage QC",
+      getFiles: () => [currentRun?.files?.bam?.file, currentRun?.files?.bai?.file].filter(Boolean),
+    },
+    {
+      target: "genome-tracks",
+      targetTitle: "Genome Tracks",
+      label: "Open BAM+BAI in Genome Tracks",
+      getFiles: () => [currentRun?.files?.bam?.file, currentRun?.files?.bai?.file].filter(Boolean),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -209,7 +232,9 @@ function setInputs(readFiles, refFile, { announcePrimary = true, announceSeconda
   if (fromExample && currentRefFile) exampleRefFiles.add(currentRefFile);
   refFromExample = Boolean(currentRefFile && (fromExample || exampleRefFiles.has(currentRefFile)));
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
@@ -278,6 +303,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     };
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `Mapped ${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()} reads (${result.mappingRatePct.toFixed(1)}%)`;
@@ -299,6 +325,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentReadFiles.length && currentRefFile ? "Ready" : "Drag and drop files");
@@ -424,6 +451,7 @@ window.addEventListener("pagehide", (event) => {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    handoffActions.destroy();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

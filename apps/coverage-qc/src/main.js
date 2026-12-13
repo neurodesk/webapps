@@ -10,12 +10,13 @@ import {
   createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -177,6 +178,22 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: "Coverage QC" },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  actions: [
+    {
+      target: "genome-tracks",
+      targetTitle: "Genome Tracks",
+      label: "Open BAM+BAI in Genome Tracks",
+      getFiles: () => (currentRun ? [...new Set([...currentFiles, ...(currentTargetFile ? [currentTargetFile] : [])])].filter(Boolean) : []),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -209,7 +226,9 @@ function setInputs(files, targetFile, { announcePrimary = true, announceSecondar
   if (fromExample && currentTargetFile) exampleTargetFiles.add(currentTargetFile);
   targetFromExample = Boolean(currentTargetFile && (fromExample || exampleTargetFiles.has(currentTargetFile)));
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
@@ -284,6 +303,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     };
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `Coverage ready · mean ${result.meanDepth.toFixed(1)}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
@@ -303,6 +323,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
@@ -419,6 +440,7 @@ window.addEventListener("pagehide", (event) => {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    handoffActions.destroy();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

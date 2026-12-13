@@ -158,3 +158,128 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     log: (msg, level) => onLog?.(msg, level),
   };
 }
+
+/**
+ * Shared cross-app handoff action controller for genomics webapps.
+ * Renders secondary `.nd-btn` buttons inside `#outputSection` when outputs are ready,
+ * guards against concurrent handoffs, cancels cleanly on file replacement or `pagehide`,
+ * and restores cleanly if the browser returns from bfcache (`pageshow`).
+ */
+export function createHandoffActions({
+  container,
+  source,
+  actions = [],
+  sendHandoff,
+  progress,
+  onStatus,
+} = {}) {
+  let activeController = null;
+  let activePageShow = null;
+
+  function setDisabled(disabled) {
+    if (!container) return;
+    for (const btn of container.querySelectorAll('button[data-handoff-target]')) {
+      btn.disabled = disabled;
+    }
+  }
+
+  function clearPageShow() {
+    if (activePageShow && typeof globalThis.window?.removeEventListener === 'function') {
+      globalThis.window.removeEventListener('pageshow', activePageShow);
+    }
+    activePageShow = null;
+  }
+
+  function cancel() {
+    clearPageShow();
+    if (activeController) {
+      const controller = activeController;
+      activeController = null;
+      controller.abort();
+      setDisabled(false);
+    }
+  }
+
+  async function trigger(action) {
+    if (activeController || typeof sendHandoff !== 'function') return;
+    const files = (action.getFiles?.() || []).filter(Boolean);
+    if (!files.length) return;
+    const controller = new AbortController();
+    activeController = controller;
+    setDisabled(true);
+    const targetTitle = action.targetTitle || action.target;
+    progress?.begin?.(`Opening in ${targetTitle}…`);
+    try {
+      await sendHandoff({
+        target: action.target,
+        source,
+        files,
+        signal: controller.signal,
+      });
+      progress?.setCancellable?.(false);
+      clearPageShow();
+      if (typeof globalThis.window?.addEventListener === 'function') {
+        activePageShow = (event) => {
+          if (!event.persisted || activeController !== controller) return;
+          activeController = null;
+          clearPageShow();
+          setDisabled(false);
+          progress?.end?.(`Sent to ${targetTitle}`);
+        };
+        globalThis.window.addEventListener('pageshow', activePageShow, { once: true });
+      }
+    } catch (error) {
+      const wasActive = activeController === controller;
+      if (wasActive) {
+        activeController = null;
+        clearPageShow();
+        setDisabled(false);
+      }
+      if (error?.name === 'AbortError') {
+        if (wasActive) progress?.reset?.('Ready');
+        return;
+      }
+      if (wasActive) {
+        progress?.reset?.('Ready');
+        onStatus?.(error?.message || String(error), true, 'analysis');
+      }
+    }
+  }
+
+  function render() {
+    if (!container) return;
+    const doc = container.ownerDocument || globalThis.document;
+    const available = actions.filter((action) => (action.getFiles?.() || []).filter(Boolean).length > 0);
+    container.replaceChildren();
+    if (!available.length) {
+      container.hidden = true;
+      return;
+    }
+    const label = doc.createElement('span');
+    label.className = 'nd-label';
+    label.textContent = 'Continue in';
+    container.append(label);
+    for (const action of available) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nd-btn nd-btn-secondary nd-btn-sm nd-btn-block';
+      btn.dataset.handoffTarget = action.target;
+      btn.textContent = action.label;
+      btn.disabled = Boolean(activeController);
+      btn.addEventListener('click', () => {
+        void trigger(action);
+      });
+      container.append(btn);
+    }
+    container.hidden = false;
+  }
+
+  return {
+    render,
+    cancel,
+    destroy: cancel,
+    get isSending() {
+      return Boolean(activeController);
+    },
+  };
+}

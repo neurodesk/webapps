@@ -1,4 +1,4 @@
-import { prepareCanvas, readGenomicsPalette } from './plots.js';
+import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from './plots.js';
 
 function seriesPalette(palette) {
   return [
@@ -391,8 +391,12 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     }
     ctx.restore();
 
+    const maHits = [];
+    const nsStride = Math.max(1, Math.ceil(genes.length / 3000));
     for (let i = genes.length - 1; i >= 0; i--) {
       const g = genes[i];
+      const px = xOf(xs[i]);
+      const py = yOf(ys[i]);
       ctx.fillStyle = g.direction === 'UP'
         ? palette.sigUp
         : g.direction === 'DOWN'
@@ -401,10 +405,22 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
       ctx.save();
       ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.85;
       ctx.beginPath();
-      ctx.arc(xOf(xs[i]), yOf(ys[i]), g.direction === 'NS' ? 2.2 : 3.2, 0, Math.PI * 2);
+      ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+      if ((g.direction !== 'NS' && maHits.length < 4500) || (i % nsStride === 0 && maHits.length < 4000)) {
+        const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
+        maHits.push({
+          kind: 'point',
+          x: px,
+          y: py,
+          r: g.direction === 'NS' ? 3 : 4,
+          priority: g.direction === 'NS' ? 0 : 2,
+          label: `${g.gene} · baseMean ${g.baseMean.toFixed(1)} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
+        });
+      }
     }
+    setCanvasHitRegions(canvas, maHits, { width: w, height: h });
 
     ctx.fillStyle = palette.textMuted;
     ctx.font = '10px Inter, system-ui, sans-serif';
@@ -459,8 +475,12 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
   }
   ctx.restore();
 
+  const volHits = [];
+  const nsStride = Math.max(1, Math.ceil(genes.length / 3000));
   for (let i = genes.length - 1; i >= 0; i--) {
     const g = genes[i];
+    const px = xOf(g.log2FoldChange);
+    const py = yOf(negLogs[i]);
     ctx.fillStyle = g.direction === 'UP'
       ? palette.sigUp
       : g.direction === 'DOWN'
@@ -469,10 +489,22 @@ export function drawDePlot(canvas, result, { mode = 'volcano', palette = readGen
     ctx.save();
     ctx.globalAlpha = g.direction === 'NS' ? 0.35 : 0.85;
     ctx.beginPath();
-    ctx.arc(xOf(g.log2FoldChange), yOf(negLogs[i]), g.direction === 'NS' ? 2.2 : 3.4, 0, Math.PI * 2);
+    ctx.arc(px, py, g.direction === 'NS' ? 2.2 : 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    if ((g.direction !== 'NS' && volHits.length < 4500) || (i % nsStride === 0 && volHits.length < 4000)) {
+      const fcStr = `${g.log2FoldChange >= 0 ? '+' : ''}${g.log2FoldChange.toFixed(2)}`;
+      volHits.push({
+        kind: 'point',
+        x: px,
+        y: py,
+        r: g.direction === 'NS' ? 3 : 4,
+        priority: g.direction === 'NS' ? 0 : 2,
+        label: `${g.gene} · log2FC ${fcStr} · FDR ${g.padj.toExponential(2)} · ${g.direction}`,
+      });
+    }
   }
+  setCanvasHitRegions(canvas, volHits, { width: w, height: h });
 
   // Label top 8 significant genes
   let labeled = 0;

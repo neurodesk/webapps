@@ -12,6 +12,20 @@ test("pinned synthetic DE table plots Volcano and MA, shows FKBP5, and downloads
   await expect(page.locator("#statusText")).toContainText("Plot ready · 5 up · 4 down", { timeout: 60000 });
 
   await expect(page.locator("#canvas")).toHaveAttribute("data-plot-mode", "volcano");
+  const box = await page.locator("#canvas").boundingBox();
+  const idleSecondary = await page.locator("#viewerSecondary").textContent();
+  let sawHover = false;
+  for (let gx = 1; gx <= 19 && !sawHover; gx++) {
+    for (let gy = 1; gy <= 14 && !sawHover; gy++) {
+      await page.mouse.move(box.x + (box.width * gx) / 20, box.y + (box.height * gy) / 15);
+      const txt = await page.locator("#viewerSecondary").textContent();
+      if (txt && txt.includes("log2FC") && txt !== idleSecondary) sawHover = true;
+    }
+  }
+  expect(sawHover).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(page.locator("#viewerSecondary")).toHaveText(idleSecondary);
+
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "MA", exact: true }).click();
   await expect(page.locator("#canvas")).toHaveAttribute("data-plot-mode", "ma");
   await expect(page.locator("#viewerPrimary")).toContainText("MA ·");

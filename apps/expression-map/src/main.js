@@ -11,7 +11,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawExpressionHeatmap, drawSamplePca } from "@neurodesk/genomics-core/plots-wave2";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
@@ -170,6 +170,15 @@ function renderActiveView() {
   $("viewerPrimary").textContent = `${result.heatmap.genes.length} genes × ${result.totalSamples} samples · PC1 ${pc1}% · PC2 ${pc2}%`;
   $("viewerSecondary").textContent = `${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
 }
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: () => {
+    if (!currentRun?.result) return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
+    const { result } = currentRun;
+    return `${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
+  },
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -400,6 +409,7 @@ registerAppAutomation({
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   runner.supersedeActive();
+  stopHover();
   stopThemeWatch();
   resizeObserver?.disconnect();
 });

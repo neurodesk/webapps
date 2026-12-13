@@ -1,4 +1,4 @@
-import { prepareCanvas, readGenomicsPalette } from './plots.js';
+import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from './plots.js';
 import { packIntervalRows } from './intervals.js';
 import { sameChromName } from './indexed.js';
 
@@ -101,6 +101,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
 
   const availH = Math.max(80, h - pad.top - pad.bottom);
   const perTrackH = Math.max(44, Math.floor(availH / tracks.length));
+  const hitRegions = [];
 
   tracks.forEach((track, idx) => {
     const top = pad.top + idx * perTrackH;
@@ -148,6 +149,16 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         const yv = yOf(b.value);
         ctx.fillStyle = b.value >= 0 ? palette.strandFwd : palette.sigUp;
         ctx.fillRect(x1, Math.min(yv, yZero), x2 - x1, Math.max(1.5, Math.abs(yZero - yv)));
+        if (hitRegions.length < 3000) {
+          hitRegions.push({
+            kind: 'rect',
+            x: x1,
+            y: top,
+            w: Math.max(3, x2 - x1),
+            h: bodyH,
+            label: `${track.name} · ${b.chrom}:${(b.start + 1).toLocaleString()}-${b.end.toLocaleString()} · value ${b.value.toFixed(2)}`,
+          });
+        }
       }
       ctx.fillStyle = palette.textMuted;
       ctx.font = '10px ui-monospace, monospace';
@@ -201,6 +212,17 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         ctx.beginPath();
         ctx.arc(vx, top + 14, 3.5, 0, Math.PI * 2);
         ctx.fill();
+        if (hitRegions.length < 3000) {
+          const refAlt = v.ref && v.alt ? ` ${v.ref}>${v.alt}` : '';
+          hitRegions.push({
+            kind: 'point',
+            x: vx,
+            y: top + 14,
+            r: 5,
+            priority: 2,
+            label: `${v.name || 'variant'}${refAlt} · ${v.chrom}:${(v.start + 1).toLocaleString()} (${v.filter || '.'})`,
+          });
+        }
         if (vx - lastLabelX >= 48 && v.name) {
           ctx.fillStyle = palette.text;
           ctx.font = '9px ui-monospace, monospace';
@@ -225,6 +247,17 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         const y = top + 4 + r.row * (rowH + 1);
         ctx.fillStyle = r.strand === '-' ? palette.strandRev : palette.strandFwd;
         ctx.fillRect(x1, y, x2 - x1, Math.max(2, rowH - 1));
+        if (hitRegions.length < 3000) {
+          const mq = Number.isFinite(r.mapq) ? ` · MAPQ ${r.mapq}` : '';
+          hitRegions.push({
+            kind: 'rect',
+            x: x1,
+            y,
+            w: Math.max(4, x2 - x1),
+            h: Math.max(4, rowH),
+            label: `${r.name || 'read'} (${r.strand || '+'})${mq} · ${r.chrom}:${(r.start + 1).toLocaleString()}-${r.end.toLocaleString()}`,
+          });
+        }
       }
       if (!visible.length) {
         ctx.fillStyle = palette.textDim;
@@ -253,6 +286,18 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
         } else {
           ctx.fillRect(x1, y, x2 - x1, Math.max(4, rowH - 2));
         }
+        if (hitRegions.length < 3500) {
+          const kindLbl = iv.type || track.format.toUpperCase();
+          const strandLbl = iv.strand ? `, ${iv.strand}` : '';
+          hitRegions.push({
+            kind: 'rect',
+            x: x1,
+            y,
+            w: Math.max(4, x2 - x1),
+            h: Math.max(6, rowH),
+            label: `${iv.name || kindLbl} (${kindLbl}${strandLbl}) · ${iv.chrom}:${(iv.start + 1).toLocaleString()}-${iv.end.toLocaleString()}`,
+          });
+        }
         if (x2 - x1 >= 34 && iv.name) {
           ctx.fillStyle = palette.text;
           ctx.font = '10px system-ui, sans-serif';
@@ -275,6 +320,7 @@ export function drawGenomeTracks(canvas, { tracks, region, palette = readGenomic
     }
     ctx.restore();
   });
+  setCanvasHitRegions(canvas, hitRegions, { width: w, height: h });
 }
 
 /**
@@ -388,6 +434,23 @@ export function drawExpressionHeatmap(canvas, result, { colorScale = 'diverging'
   ctx.strokeStyle = palette.border;
   ctx.strokeRect(pad.left, pad.top, plotW, plotH);
 
+  const scaleLabel = result.scaleRows === 'zscore' ? 'z' : 'val';
+  setCanvasHitRegions(canvas, [{
+    kind: 'grid',
+    x: pad.left,
+    y: pad.top,
+    w: plotW,
+    h: plotH,
+    rows: nRows,
+    cols: nCols,
+    getLabel: (r, c) => {
+      const gene = hm.genes[r] ?? `Gene ${r + 1}`;
+      const sample = hm.samples[c] ?? `Sample ${c + 1}`;
+      const val = hm.values[r]?.[c];
+      return `${gene} · ${sample} · ${scaleLabel} = ${Number.isFinite(val) ? val.toFixed(2) : '—'}`;
+    },
+  }], { width: w, height: h });
+
   // Gene labels on right (show readable stride when many genes)
   const geneStride = Math.max(1, Math.ceil(11 / Math.max(1, cellH)));
   ctx.fillStyle = palette.textMuted;
@@ -487,6 +550,7 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
   const groups = [...new Set(scores.map((s) => s.group || 'All samples'))];
   const groupIdx = new Map(groups.map((g, i) => [g, i]));
 
+  const pcaHits = [];
   for (const s of scores) {
     const idx = groupIdx.get(s.group || 'All samples') ?? 0;
     const cx = xOf(s.pc1);
@@ -499,7 +563,17 @@ export function drawSamplePca(canvas, result, { palette = readGenomicsPalette() 
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText(s.sample.slice(0, 14), cx + 8, cy + 3);
+    const grp = s.group ? ` (${s.group})` : '';
+    pcaHits.push({
+      kind: 'point',
+      x: cx,
+      y: cy,
+      r: 6,
+      priority: 1,
+      label: `${s.sample}${grp} · PC1 ${s.pc1.toFixed(2)} · PC2 ${s.pc2.toFixed(2)}`,
+    });
   }
+  setCanvasHitRegions(canvas, pcaHits, { width: w, height: h });
 
   // Labels & legend
   const v1 = (result.pca.varianceExplained[0] ?? 0).toFixed(1);

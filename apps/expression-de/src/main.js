@@ -10,11 +10,12 @@ import {
   createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawDePlot } from "@neurodesk/genomics-core/plots-wave4";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -215,6 +216,17 @@ function renderActiveView() {
   $("viewerSecondary").textContent = `${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
 }
 
+function currentIdleSecondary() {
+  if (!currentRun?.result) return currentDesignFile ? `Design: ${currentDesignFile.name}` : "";
+  const { result } = currentRun;
+  return `${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
+}
+
+const stopHover = bindCanvasHoverInspector($("canvas"), {
+  targetEl: $("viewerSecondary"),
+  getIdleText: currentIdleSecondary,
+});
+
 const results = createResultList({
   element: $("resultList"),
   onView: (stage) => {
@@ -225,6 +237,22 @@ const results = createResultList({
     renderActiveView();
   },
   onDownload: (_stage, entry) => downloadFile(entry.file),
+});
+
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: APP_TITLE },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  actions: [
+    {
+      target: "volcano",
+      targetTitle: "Volcano Plot",
+      label: "Open DE CSV in Volcano Plot",
+      getFiles: () => [currentRun?.files?.deTableCsv?.file].filter(Boolean),
+    },
+  ],
 });
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
@@ -259,7 +287,9 @@ function setInputs(countsFile, designFile, { announcePrimary = true, announceSec
   if (fromExample && currentDesignFile) exampleDesignFiles.add(currentDesignFile);
   designFromExample = Boolean(currentDesignFile && (fromExample || exampleDesignFiles.has(currentDesignFile)));
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentCountsFile && currentDesignFile ? "Ready" : "Drag and drop files");
@@ -327,6 +357,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     };
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `${result.contrastLabel}: ${result.upRegulated} up, ${result.downRegulated} down (${result.testedGeneCount.toLocaleString()} tested)`;
@@ -346,6 +377,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentCountsFile && currentDesignFile ? "Ready" : "Drag and drop files");
@@ -474,6 +506,8 @@ window.addEventListener("pagehide", (event) => {
     runner.cancelActive();
   } else {
     runner.supersedeActive();
+    handoffActions.destroy();
+    stopHover();
     exampleControl.destroy();
     stopThemeWatch();
     resizeObserver?.disconnect();

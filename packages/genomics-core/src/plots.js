@@ -69,6 +69,163 @@ export function watchThemeChange(callback, doc = globalThis.document) {
   };
 }
 
+const CANVAS_HIT_REGIONS = new WeakMap();
+
+/**
+ * Store interactive hit regions for a rendered canvas in logical CSS coordinates.
+ * Supported shapes:
+ * - `{ kind: 'point', x, y, r?, label, priority? }`
+ * - `{ kind: 'segment', x1, y1, x2, y2, label }`
+ * - `{ kind: 'rect', x, y, w, h, label }`
+ * - `{ kind: 'grid', x, y, w, h, rows, cols, getLabel(row, col) }`
+ */
+export function setCanvasHitRegions(canvas, regions, { width, height } = {}) {
+  if (!canvas || typeof canvas !== 'object') return;
+  const prev = CANVAS_HIT_REGIONS.get(canvas);
+  CANVAS_HIT_REGIONS.set(canvas, {
+    regions: Array.isArray(regions) ? regions : [],
+    width: width ?? prev?.width ?? 0,
+    height: height ?? prev?.height ?? 0,
+  });
+}
+
+/** Retrieve the stored hit-region metadata for a canvas, or null. */
+export function getCanvasHitRegions(canvas) {
+  return (canvas && typeof canvas === 'object' ? CANVAS_HIT_REGIONS.get(canvas) : null) ?? null;
+}
+
+function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-9) return (px - x1) * (px - x1) + (py - y1) * (py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+}
+
+/**
+ * Find the best matching hit region at logical CSS coordinates `(cssX, cssY)` on `canvas`.
+ * Prefers nearest point hit, then nearest line segment, then smallest enclosing rect/grid cell.
+ */
+export function findCanvasHit(canvas, cssX, cssY, { maxDistance = 12 } = {}) {
+  const entry = getCanvasHitRegions(canvas);
+  if (!entry || !entry.regions.length || !Number.isFinite(cssX) || !Number.isFinite(cssY)) return null;
+
+  let bestPoint = null;
+  let bestPointDistSq = Infinity;
+  let bestPointPriority = -Infinity;
+
+  let bestSeg = null;
+  let bestSegDistSq = maxDistance * maxDistance;
+
+  let bestRect = null;
+  let bestRectArea = Infinity;
+
+  for (let i = 0; i < entry.regions.length; i++) {
+    const reg = entry.regions[i];
+    if (!reg) continue;
+    if (reg.kind === 'point') {
+      const dx = cssX - reg.x;
+      const dy = cssY - reg.y;
+      const distSq = dx * dx + dy * dy;
+      const limit = Math.max((reg.r || 3) + 6, maxDistance);
+      if (distSq > limit * limit) continue;
+      const pri = reg.priority || 0;
+      if (
+        !bestPoint
+        || distSq < bestPointDistSq - 4
+        || (Math.abs(distSq - bestPointDistSq) <= 4 && (pri > bestPointPriority || (pri === bestPointPriority && distSq < bestPointDistSq)))
+      ) {
+        bestPoint = reg;
+        bestPointDistSq = distSq;
+        bestPointPriority = pri;
+      }
+    } else if (reg.kind === 'segment') {
+      const distSq = pointToSegmentDistSq(cssX, cssY, reg.x1, reg.y1, reg.x2, reg.y2);
+      if (distSq <= bestSegDistSq) {
+        bestSeg = reg;
+        bestSegDistSq = distSq;
+      }
+    } else if (reg.kind === 'rect') {
+      if (cssX >= reg.x && cssX <= reg.x + reg.w && cssY >= reg.y && cssY <= reg.y + reg.h) {
+        const area = Math.max(1, reg.w * reg.h);
+        if (area <= bestRectArea) {
+          bestRect = reg;
+          bestRectArea = area;
+        }
+      }
+    } else if (reg.kind === 'grid') {
+      if (cssX >= reg.x && cssX < reg.x + reg.w && cssY >= reg.y && cssY < reg.y + reg.h && reg.rows > 0 && reg.cols > 0) {
+        const row = Math.min(reg.rows - 1, Math.max(0, Math.floor(((cssY - reg.y) / reg.h) * reg.rows)));
+        const col = Math.min(reg.cols - 1, Math.max(0, Math.floor(((cssX - reg.x) / reg.w) * reg.cols)));
+        const label = typeof reg.getLabel === 'function' ? reg.getLabel(row, col) : '';
+        if (label) {
+          const area = Math.max(1, (reg.w / reg.cols) * (reg.h / reg.rows));
+          if (area <= bestRectArea) {
+            bestRect = { kind: 'grid', row, col, label };
+            bestRectArea = area;
+          }
+        }
+      }
+    }
+  }
+
+  if (bestPoint) return { ...bestPoint, distance: Math.sqrt(bestPointDistSq) };
+  if (bestSeg) return { ...bestSeg, distance: Math.sqrt(bestSegDistSq) };
+  if (bestRect) return { ...bestRect, distance: 0 };
+  return null;
+}
+
+/**
+ * Bind pointer-hover inspection on a genomics plot canvas, displaying hovered datum details
+ * inside the viewer footer metadata slot (`#viewerSecondary`) and restoring idle text on leave.
+ * Returns a cleanup function suitable for `pagehide`.
+ */
+export function bindCanvasHoverInspector(canvas, { targetEl, getIdleText } = {}) {
+  if (!canvas || !targetEl || typeof canvas.addEventListener !== 'function') return () => {};
+  let hovered = false;
+
+  const restore = () => {
+    if (!hovered) return;
+    hovered = false;
+    targetEl.textContent = typeof getIdleText === 'function' ? (getIdleText() || '') : '';
+  };
+
+  const onMove = (event) => {
+    const entry = getCanvasHitRegions(canvas);
+    if (!entry || !entry.regions.length) {
+      restore();
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      restore();
+      return;
+    }
+    const scaleX = entry.width > 0 ? entry.width / rect.width : 1;
+    const scaleY = entry.height > 0 ? entry.height / rect.height : 1;
+    const cssX = (event.clientX - rect.left) * scaleX;
+    const cssY = (event.clientY - rect.top) * scaleY;
+    const hit = findCanvasHit(canvas, cssX, cssY);
+    if (hit?.label) {
+      hovered = true;
+      targetEl.textContent = hit.label;
+    } else {
+      restore();
+    }
+  };
+
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerleave', restore);
+  return () => {
+    canvas.removeEventListener('pointermove', onMove);
+    canvas.removeEventListener('pointerleave', restore);
+    restore();
+  };
+}
+
 /** Configure HiDPI backing store and return logical CSS dimensions + 2D context. */
 export function prepareCanvas(canvas, { width, height } = {}) {
   const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
@@ -81,6 +238,7 @@ export function prepareCanvas(canvas, { width, height } = {}) {
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  setCanvasHitRegions(canvas, [], { width: w, height: h });
   return { ctx, width: w, height: h };
 }
 
@@ -671,6 +829,8 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
   ctx.restore();
 
   // Points (non-colour shape encoding: upward/downward triangles for significant hits, circles for NS)
+  const hitRegions = [];
+  const nsStride = Math.max(1, Math.ceil(analysis.points.length / 3000));
   for (let i = 0; i < analysis.points.length; i++) {
     const pt = analysis.points[i];
     const xv = isMa ? pt.log10Mean : pt.log2fc;
@@ -684,6 +844,20 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       ctx.beginPath();
       ctx.arc(px, py, 2.2, 0, Math.PI * 2);
       ctx.fill();
+      if (i % nsStride === 0 && hitRegions.length < 4000) {
+        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
+        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
+        hitRegions.push({
+          kind: 'point',
+          x: px,
+          y: py,
+          r: 3,
+          priority: 0,
+          label: isMa
+            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · NS`
+            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · NS`,
+        });
+      }
     } else if (pt.direction === 'up') {
       ctx.fillStyle = palette.sigUp;
       ctx.globalAlpha = 0.92;
@@ -693,6 +867,20 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       ctx.lineTo(px - 3.2, py + 2.8);
       ctx.closePath();
       ctx.fill();
+      if (hitRegions.length < 4500) {
+        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
+        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
+        hitRegions.push({
+          kind: 'point',
+          x: px,
+          y: py,
+          r: 4,
+          priority: 2,
+          label: isMa
+            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · UP`
+            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · UP`,
+        });
+      }
     } else {
       ctx.fillStyle = palette.sigDown;
       ctx.globalAlpha = 0.92;
@@ -702,9 +890,24 @@ export function drawVolcanoOrMa(canvas, analysis, { palette = readGenomicsPalett
       ctx.lineTo(px - 3.2, py - 2.8);
       ctx.closePath();
       ctx.fill();
+      if (hitRegions.length < 4500) {
+        const fcStr = `${pt.log2fc >= 0 ? '+' : ''}${pt.log2fc.toFixed(2)}`;
+        const pStr = pt.pvalue !== null && pt.pvalue !== undefined ? pt.pvalue.toExponential(2) : `1e-${pt.negLog10P.toFixed(1)}`;
+        hitRegions.push({
+          kind: 'point',
+          x: px,
+          y: py,
+          r: 4,
+          priority: 2,
+          label: isMa
+            ? `${pt.gene} · log10 mean ${pt.log10Mean.toFixed(2)} · log2FC ${fcStr} · DOWN`
+            : `${pt.gene} · log2FC ${fcStr} · p ${pStr} · DOWN`,
+        });
+      }
     }
   }
   ctx.globalAlpha = 1;
+  setCanvasHitRegions(canvas, hitRegions, { width, height });
 
   // Top hit labels
   if (showLabels) {
@@ -807,6 +1010,32 @@ export function drawManhattanPlot(canvas, gwas, { palette = readGenomicsPalette(
       ctx.fillText(hit.snp, sx(hit.x) + 4, sy(hit.negLog10P) - 3);
     }
   }
+
+  const manhattanHits = [];
+  for (const hit of gwas.topHits || []) {
+    const posStr = hit.bp !== undefined ? `:${Number(hit.bp).toLocaleString()}` : '';
+    manhattanHits.push({
+      kind: 'point',
+      x: sx(hit.x),
+      y: sy(hit.negLog10P),
+      r: 4,
+      priority: 2,
+      label: `${hit.snp} (${hit.chrom}${posStr}) · -log10(p) ${hit.negLog10P.toFixed(2)}`,
+    });
+  }
+  const bgStride = Math.max(1, Math.ceil(gwas.validRows / 1500));
+  for (let i = 0; i < gwas.validRows; i += bgStride) {
+    const chromName = gwas.chromosomes[gwas.chrIndices[i]]?.chrom ?? `chr${gwas.chrIndices[i] + 1}`;
+    manhattanHits.push({
+      kind: 'point',
+      x: sx(gwas.xCoords[i]),
+      y: sy(gwas.yCoords[i]),
+      r: 2.5,
+      priority: 0,
+      label: `${chromName} · -log10(p) ${gwas.yCoords[i].toFixed(2)}`,
+    });
+  }
+  setCanvasHitRegions(canvas, manhattanHits, { width, height });
 }
 
 /** Render GWAS Quantile-Quantile plot with diagonal identity reference and lambda_GC. */
@@ -841,11 +1070,27 @@ export function drawQqPlot(canvas, gwas, { palette = readGenomicsPalette() } = {
   ctx.restore();
 
   ctx.fillStyle = palette.primary;
-  for (const pt of gwas.qqPoints) {
+  const qqHits = [];
+  const qqStride = Math.max(1, Math.ceil((gwas.qqPoints?.length || 1) / 2500));
+  for (let i = 0; i < gwas.qqPoints.length; i++) {
+    const pt = gwas.qqPoints[i];
+    const px = sx(pt.expected);
+    const py = sy(pt.observed);
     ctx.beginPath();
-    ctx.arc(sx(pt.expected), sy(pt.observed), 2.4, 0, Math.PI * 2);
+    ctx.arc(px, py, 2.4, 0, Math.PI * 2);
     ctx.fill();
+    if (i % qqStride === 0 || i >= gwas.qqPoints.length - 50) {
+      qqHits.push({
+        kind: 'point',
+        x: px,
+        y: py,
+        r: 3,
+        priority: pt.observed > pt.expected + 1 ? 1 : 0,
+        label: `Expected -log10(p) ${pt.expected.toFixed(2)} · Observed ${pt.observed.toFixed(2)}`,
+      });
+    }
   }
+  setCanvasHitRegions(canvas, qqHits, { width, height });
 
   ctx.fillStyle = palette.textMuted;
   ctx.font = '10px system-ui, sans-serif';
