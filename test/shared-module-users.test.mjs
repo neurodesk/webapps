@@ -6,7 +6,14 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { LISTED_READS, SHARED_MODULE_PACKAGE, sharedModuleUsers } from '../scripts/lib/shared-module-users.mjs';
+import {
+  LISTED_READS,
+  RUNTIME_SUPPORT_LISTED_READS,
+  RUNTIME_SUPPORT_PACKAGE,
+  SHARED_MODULE_PACKAGE,
+  SHARED_MODULE_PACKAGES,
+  sharedModuleUsers,
+} from '../scripts/lib/shared-module-users.mjs';
 import { SHELL_COMPONENTS } from '../scripts/lib/standalone.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 
@@ -133,6 +140,11 @@ test('each listed read still describes its script', async () => {
     assert.equal(text.split(expression).length, 2, `${file} holds ${expression} exactly once`);
     for (const module of modules) await readFile(join(repoRoot, SHARED_MODULE_PACKAGE, 'src', module));
   }
+  for (const { file, expression, modules } of RUNTIME_SUPPORT_LISTED_READS) {
+    const text = await readFile(join(repoRoot, file), 'utf8');
+    assert.equal(text.split(expression).length, 2, `${file} holds ${expression} exactly once`);
+    for (const module of modules) await readFile(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src', module));
+  }
   // The modules the import-map bundler names are the ones listed for it.
   const bundler = LISTED_READS.find(({ file }) => file === 'scripts/lib/operation-parameters-runtime.mjs');
   const bundled = [...(await readFile(join(repoRoot, bundler.file), 'utf8')).matchAll(/\bmodule: '([^']+)'/g)].map(([, module]) => module);
@@ -142,6 +154,42 @@ test('each listed read still describes its script', async () => {
   const loaded = [...shell.matchAll(/new URL\('([^']+)', metadata\.componentsHref\)/g)].map(([, module]) => module);
   assert.ok(loaded.length > 0);
   assert.deepEqual(loaded.filter((module) => !SHELL_COMPONENTS.includes(module)), []);
+  // runtime-assets.mjs copies only the files runtime-assets/manifest.json pins from runtime-support.
+  const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
+  const runtimeAssetsExpected = manifest.families
+    .flatMap((family) => family.files)
+    .filter((entry) => entry.source_package === 'runtime-support')
+    .map((entry) => entry.source.replace(/^src\//, ''));
+  const runtimeAssetsListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/lib/runtime-assets.mjs');
+  assert.deepEqual([...runtimeAssetsListed.modules].sort(), [...runtimeAssetsExpected].sort());
+  // vendor-runtime-support.mjs copies src/nifti-js and builds src/freebrowse-viewer.
+  const vendorListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/vendor-runtime-support.mjs');
+  const vendorExpected = [
+    ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/nifti-js'))).map((name) => `nifti-js/${name}`),
+    ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/freebrowse-viewer'))).map((name) => `freebrowse-viewer/${name}`),
+  ];
+  assert.deepEqual([...vendorListed.modules].sort(), vendorExpected.sort());
+});
+
+test('a change to one runtime-support module selects the apps that load it', () => {
+  const gpuUnet = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/gpu-unet/session.js`);
+  for (const app of ['lst-ai', 'synthseg', 'synthsr']) assert.ok(gpuUnet.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'niimath', 'dcm2niix']) assert.ok(!gpuUnet.includes(app), app);
+  assert.ok(gpuUnet.length < registry.apps.length / 3, `${gpuUnet.length} apps`);
+  const streamedOnnx = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/streamed-onnx/session.js`);
+  for (const app of ['lst-ai', 'synthsr', 'openads']) assert.ok(streamedOnnx.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) assert.ok(!streamedOnnx.includes(app), app);
+  const mindgrab = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/mindgrab/worker.js`);
+  for (const app of ['brain2print', 'noddi', 'sdc', 'hmc', 'n4']) assert.ok(mindgrab.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) assert.ok(!mindgrab.includes(app), app);
+  const dcm2niixClient = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/dcm2niix-client/index.ts`);
+  for (const app of ['dcm2niix', 'cbct-ceph', 'degibbs', 'dicomview']) assert.ok(dcm2niixClient.includes(app), app);
+  for (const app of ['dermoscope']) assert.ok(!dcm2niixClient.includes(app), app);
+  assert.ok(dcm2niixClient.length < registry.apps.length, `${dcm2niixClient.length} apps`);
+  // Declarations, WASM, COI service worker and scripts outside src/ still select the catalogue.
+  for (const path of ['src/mindgrab/backend.d.ts', 'src/niimath/index.d.ts', 'src/niimath/niimath.wasm', 'src/coi-serviceworker.js', 'scripts/build-freebrowse-viewer.mjs']) {
+    assert.equal(selected(`${RUNTIME_SUPPORT_PACKAGE}/${path}`).length, registry.apps.length, path);
+  }
 });
 
 test('a change to one component module selects the apps that load it', () => {
@@ -174,9 +222,9 @@ test('a change to one component module selects the apps that load it', () => {
 
 // esbuild resolves and bundles each export on its own, so its list of inputs
 // is a second opinion on what an import of that export loads.
-async function modulesLoadedBy(target) {
+async function modulesLoadedBy(pkgDir, target) {
   const result = await build({
-    entryPoints: [join(repoRoot, SHARED_MODULE_PACKAGE, target)],
+    entryPoints: [join(repoRoot, pkgDir, target)],
     bundle: true,
     write: false,
     metafile: true,
@@ -186,11 +234,10 @@ async function modulesLoadedBy(target) {
     absWorkingDir: repoRoot,
     logLevel: 'silent',
   });
-  return Object.keys(result.metafile.inputs).filter((path) => path.startsWith(`${SHARED_MODULE_PACKAGE}/src/`));
+  return Object.keys(result.metafile.inputs).filter((path) => path.startsWith(`${pkgDir}/src/`));
 }
 
-test('every module behind a component import an app writes selects that app', async () => {
-  const manifest = JSON.parse(await readFile(join(repoRoot, SHARED_MODULE_PACKAGE, 'package.json'), 'utf8'));
+test('every module behind a shared package import an app writes selects that app', async () => {
   const sources = async function* (dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -200,20 +247,33 @@ test('every module behind a component import an app writes selects that app', as
       }
     }
   };
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const packages = await Promise.all(SHARED_MODULE_PACKAGES.map(async (pkgDir) => {
+    const manifest = JSON.parse(await readFile(join(repoRoot, pkgDir, 'package.json'), 'utf8'));
+    return {
+      pkgDir,
+      manifest,
+      pattern: new RegExp(`['"]${escape(manifest.name)}(/[\\w./-]+)?['"]`, 'g'),
+    };
+  }));
   const loaded = new Map();
   const selections = new Map();
   let checked = 0;
   for (const app of registry.apps) {
     for await (const file of sources(join(repoRoot, 'apps', app.id))) {
-      for (const [, subpath] of (await readFile(file, 'utf8')).matchAll(/['"]@neurodesk\/webapp-components(\/[\w./-]+)?['"]/g)) {
-        const entry = manifest.exports[`.${subpath ?? ''}`];
-        const target = typeof entry === 'string' ? entry : entry?.default;
-        if (!target?.endsWith('.js')) continue;
-        if (!loaded.has(target)) loaded.set(target, await modulesLoadedBy(target));
-        for (const path of loaded.get(target)) {
-          if (!selections.has(path)) selections.set(path, selected(path));
-          assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
-          checked += 1;
+      const text = await readFile(file, 'utf8');
+      for (const { pkgDir, manifest, pattern } of packages) {
+        for (const [, subpath] of text.matchAll(pattern)) {
+          const entry = manifest.exports[`.${subpath ?? ''}`];
+          const target = typeof entry === 'string' ? entry : entry?.default;
+          if (!target || !/\.[cm]?[jt]s$/.test(target) || /\.d\.[cm]?ts$/.test(target)) continue;
+          const cacheKey = `${pkgDir}:${target}`;
+          if (!loaded.has(cacheKey)) loaded.set(cacheKey, await modulesLoadedBy(pkgDir, target));
+          for (const path of loaded.get(cacheKey)) {
+            if (!selections.has(path)) selections.set(path, selected(path));
+            assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
+            checked += 1;
+          }
         }
       }
     }

@@ -1087,7 +1087,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
     }
     // New export entries resolve every existing import as before.
     if (manifest && /^packages\/[^/]+\/package\.json$/.test(path) && onlyAddsExports(manifest)) continue;
-    // A module of the shared component package reaches the apps that load it.
+    // A module of a shared package reaches the apps that load it.
     const loadedBy = graph?.moduleUsers?.(path);
     if (loadedBy) {
       if (loadedBy.some((user) => site.has(user))) siteBuild(path);

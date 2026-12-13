@@ -17,8 +17,10 @@ import { SHELL_COMPONENTS } from './standalone.mjs';
 // user before.
 
 export const SHARED_MODULE_PACKAGE = 'packages/components';
+export const RUNTIME_SUPPORT_PACKAGE = 'packages/runtime-support';
+export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, RUNTIME_SUPPORT_PACKAGE]);
 
-// Root scripts that name the package's source directory and read a fixed list
+// Root scripts that name a shared package's directory and read a fixed list
 // of modules from it. `expression` is the reference as the script writes it;
 // when the script no longer contains it, the script loads the whole package.
 // test/shared-module-users.test.mjs holds each list to its script.
@@ -29,11 +31,52 @@ export const LISTED_READS = Object.freeze([
   { file: 'scripts/lib/operation-parameters-runtime.mjs', expression: "join(repoRoot, 'packages', 'components', 'src', module)", modules: ['automation/parameters.js', 'automation/nv-mcp.js'] },
 ]);
 
+export const RUNTIME_SUPPORT_LISTED_READS = Object.freeze([
+  {
+    file: 'scripts/lib/runtime-support.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support', 'src', 'coi-serviceworker.js')",
+    modules: ['coi-serviceworker.js'],
+  },
+  {
+    file: 'scripts/lib/license-staging.mjs',
+    expression: "Boolean(appPkg?.dependencies?.['@neurodesk/runtime-support'])",
+    modules: [],
+  },
+  {
+    file: 'scripts/lib/license-staging.mjs',
+    expression: "join(root, 'packages', 'runtime-support', 'package.json')",
+    modules: [],
+  },
+  {
+    file: 'scripts/lib/runtime-assets.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support', file.source)",
+    modules: ['nifti-js/index.js'],
+  },
+  {
+    file: 'scripts/vendor-runtime-support.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support')",
+    modules: [
+      'nifti-js/index.js',
+      'freebrowse-viewer/accessibility.js',
+      'freebrowse-viewer/drawing-lock.js',
+      'freebrowse-viewer/index.js',
+      'freebrowse-viewer/static.js',
+      'freebrowse-viewer/touch-gestures.js',
+    ],
+  },
+]);
+
+const DEFAULT_LISTED_READS = new Map([
+  [SHARED_MODULE_PACKAGE, LISTED_READS],
+  [RUNTIME_SUPPORT_PACKAGE, RUNTIME_SUPPORT_LISTED_READS],
+]);
+
 const WHOLE = Symbol('whole package');
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'dist-sites', 'target', '.turbo', '.vite', 'coverage', 'test-results', 'playwright-report']);
 const TEXT_FILE = /\.(?:[cm]?[jt]sx?|json|html|css|vue|svelte|sh|ya?ml|toml|py|rs)$|^Makefile$/;
 const MAX_TEXT_BYTES = 1024 * 1024;
-const MODULE = /\.[cm]?js$/;
+const MODULE = /\.[cm]?[jt]s$/;
+const DECLARATION = /\.d\.[cm]?ts$/;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
@@ -130,11 +173,7 @@ function referencesOf(user, context, listed) {
   return found;
 }
 
-// Returns `usersOf(path)`: the graph nodes that load the file at `path` in the
-// package at `dir`, or null when the analysis does not follow that file (the
-// caller then treats it as the whole package). It follows JavaScript modules
-// and JSON under `src/`.
-export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGE, listed = LISTED_READS) {
+function singlePackageModuleUsers(root, graph, dir, listed) {
   if (!isFile(join(root, dir, 'package.json'))) return () => null;
   const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
   const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports ?? { '.': manifest.main ?? './index.js' };
@@ -153,9 +192,24 @@ export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGE, list
   }
   // A declaration file stays with the whole package: TypeScript loads it
   // through other declarations, which the import closure of modules does not follow.
-  const followed = (path) => (path.startsWith(`${dir}/src/`) && (MODULE.test(path) || path.endsWith('.json')) ? path : null);
+  const followed = (path) => (path.startsWith(`${dir}/src/`) && ((MODULE.test(path) && !DECLARATION.test(path)) || path.endsWith('.json')) ? path : null);
   return (path) => {
     const module = followed(path);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));
+  };
+}
+
+// Returns `usersOf(path)`: the graph nodes that load the file at `path` in a
+// shared package (`dir`, or every package in SHARED_MODULE_PACKAGES by default),
+// or null when the analysis does not follow that file (the caller then treats it
+// as the whole package). It follows JS/TS source modules and JSON under `src/`.
+export function sharedModuleUsers(root, graph, dir, listed) {
+  if (dir !== undefined) return singlePackageModuleUsers(root, graph, dir, listed ?? DEFAULT_LISTED_READS.get(dir) ?? []);
+  const resolvers = new Map();
+  return (path) => {
+    const pkg = SHARED_MODULE_PACKAGES.find((candidate) => path.startsWith(`${candidate}/src/`));
+    if (!pkg) return null;
+    if (!resolvers.has(pkg)) resolvers.set(pkg, singlePackageModuleUsers(root, graph, pkg, DEFAULT_LISTED_READS.get(pkg) ?? []));
+    return resolvers.get(pkg)(path);
   };
 }
