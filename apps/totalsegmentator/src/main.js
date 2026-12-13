@@ -268,7 +268,7 @@ function renderOutputs() {
 function clearResults() {
   closeEdit();
   lastResult = null;
-  outputs = source ? { input: { description: "Input scan", file: source.file } } : {};
+  outputs = source ? { input: { description: "Input scan", isInput: true, file: source.file } } : {};
   populateReportGroups([]);
   if (activeView === "results") setViewMode("multiplanar");
   renderOutputs();
@@ -303,7 +303,7 @@ async function ensureViewer() {
         if (editing !== session || lastResult !== targetResult) return;
         lastResult = { ...targetResult, rows: built.rows, segFile, tableFile };
         outputs = {
-          input: { description: "Input scan", file: targetResult.sourceFile },
+          input: { description: "Input scan", isInput: true, file: targetResult.sourceFile },
           segmentation: { description: "Segmentation mask", file: segFile, editable: true },
           statistics: { description: "Structure statistics (TSV)", file: tableFile },
         };
@@ -554,7 +554,7 @@ function runSegmentation(overrideParams = null, reportProgress = null, { onJob }
             };
             overlayVisible = true;
             outputs = {
-              input: { description: "Input scan", file: runSource.file },
+              input: { description: "Input scan", isInput: true, file: runSource.file },
               segmentation: { description: "Segmentation mask", file: segFile, editable: true },
               statistics: { description: "Structure statistics (TSV)", file: tableFile },
             };

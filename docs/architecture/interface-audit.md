@@ -1,5 +1,34 @@
 # Interface consistency audit
 
+## Opening a result in another app, 13 December 2026
+
+The production build covered 165 apps across eight catalogues. Desktop
+and phone audits passed for all 47 selected apps, including every edited
+app and every destination. Mobile navigation and 34 workflow checks passed.
+The site tests checked each page's destination list against its own catalogue.
+
+- At 390 and 1440 px, ANTs DenoiseImage in the MSK catalogue offered
+  MRI2VID and NiiMath for its denoised scan. The input scan kept its View
+  and Download buttons and stayed out of the picker. Cancelling from the
+  phone footer left the result available. After a failed connection check
+  on desktop, focus returned to the app selector and retry worked.
+- Table Cleaner offered the cleaned CSV and left the JSON summary out.
+  Chromium, Firefox and WebKit opened the cleaned rows in Table Profile.
+  The receiving app waited for the user to run it. The browser removed the
+  transfer key after loading the file.
+- ANTs, EdgeReg, elastix, FireANTs and Greedy had the registered image
+  available but exposed only a label or name in the result list. Their
+  registered image rows now carry the file. Greedy's registered NIfTI
+  reached NiiMath with the same bytes as the individual download.
+  Transform downloads are unchanged.
+- In N4, selecting the bias field opened just that file in NiiMath.
+  The picker also listed the corrected image and mask. Both selectors
+  and the Open button measured 44 px high at phone width.
+- In a local multi-app build, each of the 18 destinations received a sample
+  NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
+  file sent and the transfer ID was removed from the URL. This checks file
+  delivery only. Each app still validates its own data requirements.
+
 ## Deployment review, 13 December 2026
 
 At this review, 131 of 139 apps used the shared workspace.

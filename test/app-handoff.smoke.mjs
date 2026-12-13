@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// DICOM View hands its converted image to White matter lesions, and through the shell's
-// receiver to Carotid Flow, on the built composite site,
-// in every engine: once with isolation headers, as the hosted site sends them, and once
-// without, so each app's isolation service worker installs and reloads the page on its first
-// visit, the receiving page included. Pass engine names to limit the run.
+// Check single-file results and DICOM View transfers on the built composite site.
+// DICOM View sends its image to White matter lesions with and without isolation
+// headers, so the latter also covers the isolation worker's first-visit reload.
+// Carotid Flow receives the unconverted series. Pass engine names to limit the run.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect as baseExpect, firefox, webkit } from '@playwright/test';
+import { biasedSeries, tissueMask } from '../apps/n4/e2e/fixtures.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
@@ -19,6 +19,12 @@ const launchArgs = { chromium: ['--enable-webgl', '--use-gl=angle', '--use-angle
 const LOADED = 'Loaded series7_test_scan_7.nii from DICOM View';
 // As patient as the page's own 60 s timeout: conversion and the isolation reloads take time.
 const expect = baseExpect.configure({ timeout: 60000 });
+
+// WebKit can reload even with isolation headers. A file chosen in the
+// first document disappears when the service worker replaces that page.
+async function waitForApp(page) {
+  await page.waitForFunction(() => window.crossOriginIsolated && typeof window.neurodeskAutomation?.dispatch === 'function');
+}
 
 async function handoff(engine, isolationHeaders) {
   const site = await serveSite(siteDir, { isolationHeaders });
@@ -47,8 +53,7 @@ async function handoff(engine, isolationHeaders) {
     });
     page.setDefaultTimeout(60000);
     await page.goto(`${site.origin}/dicomview/`);
-    // The isolation reload can expose the input before its module registers the change handler.
-    await page.waitForFunction(() => window.crossOriginIsolated && typeof window.neurodeskAutomation?.dispatch === 'function');
+    await waitForApp(page);
     await page.locator('#dicomInput').setInputFiles(dicomSeries({ series: 7, slices: 12 }).map(({ name, mimeType, buffer }) => ({ name, mimeType, buffer })));
     const menu = page.getByRole('combobox', { name: 'Open in another webapp', exact: true });
     await expect(menu.locator('option[value="white-matter-lesions"]')).toBeEnabled();
@@ -140,8 +145,102 @@ async function shellHandoff(engine) {
   }
 }
 
+// Real output bytes travel through the shared result list, the tab's
+// one-use handoff and the destination's normal input handler.
+async function resultHandoff(engine) {
+  const site = await serveSite(siteDir);
+  const profile = await mkdtemp(join(tmpdir(), `handoff-result-${engine}-`));
+  let context;
+  try {
+    context = await { chromium, firefox, webkit }[engine].launchPersistentContext(profile, { args: launchArgs[engine] ?? [] });
+    const page = context.pages()[0] ?? await context.newPage();
+    page.setDefaultTimeout(60000);
+    const panel = page.locator('#resultList .nd-result-handoff');
+    const summary = panel.locator('summary');
+    const app = panel.getByRole('combobox', { name: 'App', exact: true });
+    const open = panel.getByRole('button', { name: 'Open in this tab' });
+    await page.goto(`${site.origin}/table-cleaner/`);
+    await waitForApp(page);
+    await page.locator('#datasetInput').setInputFiles({
+      name: 'sample.csv', mimeType: 'text/csv', buffer: Buffer.from('id,value\nA,1\nA,1\nB,2\n'),
+    });
+    await page.locator('#runButton').click();
+    await summary.press('Enter');
+    await expect(panel.locator('select')).toHaveCount(1);
+    await expect(app.locator('option[value="table-cleaner"]')).toHaveCount(0);
+    await expect(open).toBeDisabled();
+    await app.selectOption('table-profile');
+    await summary.click();
+    await summary.click();
+    await expect(app).toHaveValue('table-profile');
+    assert.equal(page.url(), `${site.origin}/table-cleaner/`);
+    await open.click();
+    await page.waitForURL(`${site.origin}/table-profile/`);
+    await expect(page.locator('#fileInfo')).toHaveText('sample_table-cleaner.csv');
+    await expect(page.locator('#runButton')).toBeEnabled();
+    await expect(page.locator('#resultList [data-stage]')).toHaveCount(0);
+    assert.deepEqual(await page.evaluate(async () => {
+      const { source, files } = window[Symbol.for('neurodesk.handoff')];
+      return {
+        app: source.app, files: await Promise.all(files.map(file => file.text())),
+        secrets: Object.keys(sessionStorage).filter(key => key.startsWith('neurodesk-handoff:')),
+      };
+    }), { app: 'table-cleaner', files: ['id,value\nA,1\nB,2\n'], secrets: [] });
+
+    // Both N4 and NiiMath need WebGL2. Exercise a non-default row and a
+    // failed preflight without losing the original or the grouped download.
+    if (engine !== 'chromium') return;
+    await page.goto(`${site.origin}/n4/`);
+    await waitForApp(page);
+    const series = biasedSeries({ frames: 1, bvals: [0] });
+    await page.locator('#imageInput').setInputFiles(series.files[0]);
+    await expect(page.locator('#runButton')).toBeEnabled();
+    await page.locator('#advancedSettings > summary').click();
+    await page.locator('#maskInput').setInputFiles(tissueMask());
+    await expect(page.locator('#maskInfo')).toContainText('voxels');
+    await page.locator('#runButton').click();
+    await summary.click();
+    const result = panel.getByRole('combobox', { name: 'Result' });
+    assert.deepEqual(await result.locator('option').evaluateAll(options => options.map(o => o.value)), ['image', 'bias', 'mask']);
+    await result.selectOption('bias');
+    await app.selectOption('niimath');
+    // The isolation service worker can handle the HEAD before Playwright's
+    // page routes see it. Fail just that request and leave navigation real.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        if (options?.method === 'HEAD' && new URL(url, location.href).pathname === '/niimath/') {
+          window.fetch = original;
+          return Promise.resolve(new Response(null, { status: 503 }));
+        }
+        return original(url, options);
+      };
+    });
+    await open.click();
+    await expect(panel.locator('.nd-field-error')).toContainText('Try again');
+    await expect(page.locator('[data-stage="input"] .nd-download-btn')).toBeEnabled();
+    await expect(page.locator('.nd-result-archive')).toBeEnabled();
+    await open.click();
+    await page.waitForURL(`${site.origin}/niimath/`);
+    await expect(page.locator('#fileInfo')).toHaveText('sub-01_desc-n4_biasfield.nii.gz');
+    await expect(page.locator('#processButton')).toBeEnabled();
+    assert.equal(await page.evaluate(() => window[Symbol.for('neurodesk.handoff')].files.length), 1);
+  } finally {
+    await context?.close();
+    await site.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+
 const failures = [];
 for (const engine of engines) {
+  try {
+    await resultHandoff(engine);
+    console.log(`PASS ${engine}, opening selected results in another app`);
+  } catch (error) {
+    failures.push(`${engine}, result handoff: ${error.message}`);
+    console.error(`FAIL ${engine}, result handoff: ${error.message}`);
+  }
   for (const isolationHeaders of [true, false]) {
     const label = `${engine}, ${isolationHeaders ? 'isolation headers' : 'isolation service worker'}`;
     try {

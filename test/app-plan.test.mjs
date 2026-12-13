@@ -729,6 +729,15 @@ test('a registry change to what the handoff menus list selects the apps that ren
   assert.match(blind.reasons.fallback, /the apps that render one are unknown/);
 });
 
+test('single-file destinations affect the composite site, independently of the DICOM menu', async () => {
+  const plan = await registryPlan(after => {
+    delete entry(after, 'table-cleaner').result_inputs;
+  });
+  assert.deepEqual(plan.selected.map(app => app.id), ['table-cleaner']);
+  assert.equal(plan.siteCode, true);
+  assert.equal(plan.reasons.fallback, null);
+});
+
 test('removing or registering an app selects the builds that generate tools from every registered app', async () => {
   const registry = await loadAppsRegistry();
   const files = ['registry/apps.yml', 'registry/app-information.yml', 'registry/standalone.json'];

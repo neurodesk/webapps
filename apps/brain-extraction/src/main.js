@@ -159,7 +159,7 @@ function resetOutputs() {
   editing = null;
   const cancelled = editor?.cancel();
   results.setEditingEnabled(!editor || editor.session.state === 'idle');
-  outputs = source ? { original: { description: 'Original', file: source } } : {};
+  outputs = source ? { original: { description: 'Original', isInput: true, file: source } } : {};
   results.render(outputs);
   $('outputSection').open = false;
   $('reportBtn').disabled = true;

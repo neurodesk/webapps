@@ -133,7 +133,11 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   when no result is visible. Layers that can be combined keep their checkboxes.
   To offer a grouped download for two or more materialized files, pass
   `archive: createResultArchive("results.zip", onError)`. Mark any original
-  file in the list with `isInput: true` to exclude it from the ZIP.
+  file in the list with `isInput: true` to exclude it from the ZIP, direct
+  transfers and catalogue suggestions. On multi-app sites the list adds
+  **Open in another webapp** after the output rows when a neighbouring app
+  accepts an output. Use the shared list for this. Keep separate actions
+  for curated transfers that require several related files.
 - `createVolumeComparison` supports two aligned, single-frame 3D volumes in
   NiiVue. Supply the original via `setOriginal(file)` only while its result is
   visible. Clear it with `setOriginal(null)` when changing data. The linked

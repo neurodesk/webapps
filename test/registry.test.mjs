@@ -301,6 +301,17 @@ test('registry validation rejects a handoff form apps cannot receive', async () 
   await assert.rejects(loadAppsRegistry(path), /handoff for .* must be one of nifti, dicom, none/);
 });
 
+test('single-file destinations opt in only to formats the app accepts', async () => {
+  const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+  const app = raw.apps.find(app => app.id === 'niimath');
+  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
+  for (const invalid of ['nifti', [], ['nifti', 'nifti'], ['csv']]) {
+    app.result_inputs = invalid;
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /result_inputs for niimath/);
+  }
+});
+
 test('every app belongs to exactly one declared catalogue', async () => {
   const registry = await loadAppsRegistry();
   const ids = new Set(registry.site.catalogs.map(({ id }) => id));

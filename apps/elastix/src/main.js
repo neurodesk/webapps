@@ -360,9 +360,9 @@ const registration = createRegistrationRunner({
   createWebWorker: () => createWebWorker(null),
 });
 
-function resultRows(names, parameterNames, hdf5, tiff) {
+function resultRows(nifti, names, parameterNames, hdf5, tiff) {
   return {
-    registered: { description: "Registered NIfTI", file: names.nifti },
+    registered: { description: "Registered NIfTI", file: nifti },
     omeZarr: { description: "Registered OME-Zarr", file: names.omeZarr, viewable: false },
     ...(tiff ? { omeTiff: { description: "Registered OME-TIFF", file: names.omeTiff, viewable: false } } : {}),
     ...(hdf5 ? { transform: { description: "Transform (ITK HDF5)", file: names.transform, viewable: false } } : {}),
@@ -433,7 +433,7 @@ async function register({
   signal?.throwIfAborted();
   const parameterNames = parameterFileNames(names.stem, run.transformParameterObject.length);
   const tiffIssue = omeTiffIssue(run.result, fixed.spatialUnits, fixed.tiffMetadata);
-  const rows = resultRows(names, parameterNames, hdf5Writable(run.transform), !tiffIssue);
+  const rows = resultRows(nifti, names, parameterNames, hdf5Writable(run.transform), !tiffIssue);
   output = { ...run, fixed: fixed.image, moving: moving.image, spatialUnits: fixed.spatialUnits, tiffMetadata: fixed.tiffMetadata, names, rows, files: { nifti } };
   results.render(rows);
   $("omeTiffNote").textContent = tiffIssue ?? "";

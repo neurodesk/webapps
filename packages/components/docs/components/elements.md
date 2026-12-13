@@ -52,6 +52,13 @@ Otherwise the result has a View button. Factory callbacks retain the former
 option replaces a legacy placeholder and copies its attributes, but cannot copy
 listeners attached to that placeholder.
 
+For results backed by a `File`, the list can offer **Open in another webapp**
+on a site with compatible destinations. Set `isInput: true` on any source row.
+If a getter builds `file` on demand, give the row its `filename` so displaying
+the picker never starts encoding. The list sends only the selected file.
+Clear the list with `render()` when replacing inputs to cancel a pending
+transfer and release the previous files.
+
 Toolbar controls have instance-specific IDs. Use `toolbar.control('windowMin')`
 instead of a document-wide ID lookup. `WindowControls` accepts the toolbar as its
 `root`; its volume callbacks still belong to the app. App-supplied action nodes
