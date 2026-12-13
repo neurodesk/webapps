@@ -77,6 +77,7 @@ const TEXT_FILE = /\.(?:[cm]?[jt]sx?|json|html|css|vue|svelte|sh|ya?ml|toml|py|r
 const MAX_TEXT_BYTES = 1024 * 1024;
 const MODULE = /\.[cm]?[jt]s$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
+const CONFIG_JSON = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
@@ -190,9 +191,14 @@ function singlePackageModuleUsers(root, graph, dir, listed) {
     // A module that was deleted is still loaded by the module that imports it.
     loads.set(user, references.has(WHOLE) ? WHOLE : new Set(moduleClosure(root, [...references], { missing: true }).filter(within)));
   }
-  // A declaration file stays with the whole package: TypeScript loads it
-  // through other declarations, which the import closure of modules does not follow.
-  const followed = (path) => (path.startsWith(`${dir}/src/`) && ((MODULE.test(path) && !DECLARATION.test(path)) || path.endsWith('.json')) ? path : null);
+  // Declaration files and implicit package/tsconfig JSON files stay with the whole
+  // package: TypeScript, Vite and Node load them implicitly across sibling modules.
+  const followed = (path) => (
+    path.startsWith(`${dir}/src/`)
+    && ((MODULE.test(path) && !DECLARATION.test(path)) || (path.endsWith('.json') && !CONFIG_JSON.test(path)))
+      ? path
+      : null
+  );
   return (path) => {
     const module = followed(path);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));

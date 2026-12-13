@@ -26,7 +26,8 @@ const APP_AGENT_DOC = /^apps\/[^/]+\/(?:AGENTS|AGENT|CLAUDE)\.md$/;
 // that selection to esbuild's module graph instead.
 const SHARED_MODULE = /^packages\/(?:components|runtime-support)\/src\/.+\.(?:[cm]?[jt]s|json)$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
-const isNarrowedSharedModule = (path) => SHARED_MODULE.test(path) && !DECLARATION.test(path);
+const CONFIG_JSON = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
+const isNarrowedSharedModule = (path) => SHARED_MODULE.test(path) && !DECLARATION.test(path) && !CONFIG_JSON.test(path);
 
 function same(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);

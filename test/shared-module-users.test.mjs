@@ -6,6 +6,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { moduleClosure } from '../scripts/lib/module-closure.mjs';
 import {
   LISTED_READS,
   RUNTIME_SUPPORT_LISTED_READS,
@@ -70,10 +71,22 @@ test('a module reaches the users whose imports load it, through the package and 
   assert.deepEqual(repo.usersOf('src/extra/one.js'), []);
 });
 
-test('declarations, styles and files outside the sources stay with the whole package', async (t) => {
+test('declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
   const repo = await fixture(t, { 'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n" }, ['apps/stack']);
-  // TypeScript reaches a declaration through other declarations, not through the module it types.
-  for (const path of ['src/tiff-api.d.ts', 'src/strips.d.ts', 'src/base.css', 'package.json', 'test/fixtures/a.tif', 'scripts/build.mjs']) assert.equal(repo.usersOf(path), null, path);
+  // TypeScript reaches a declaration through other declarations, and Node/Vite/TS
+  // load nested package.json and tsconfig*.json implicitly across sibling modules.
+  for (const path of [
+    'src/tiff-api.d.ts',
+    'src/strips.d.ts',
+    'src/package.json',
+    'src/extra/package.json',
+    'src/extra/tsconfig.json',
+    'src/extra/tsconfig.build.json',
+    'src/base.css',
+    'package.json',
+    'test/fixtures/a.tif',
+    'scripts/build.mjs',
+  ]) assert.equal(repo.usersOf(path), null, path);
 });
 
 test('a deleted module still reaches the users that import it', async (t) => {
@@ -162,8 +175,17 @@ test('each listed read still describes its script', async () => {
     .map((entry) => entry.source.replace(/^src\//, ''));
   const runtimeAssetsListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/lib/runtime-assets.mjs');
   assert.deepEqual([...runtimeAssetsListed.modules].sort(), [...runtimeAssetsExpected].sort());
-  // vendor-runtime-support.mjs copies src/nifti-js and builds src/freebrowse-viewer.
+  // vendor-runtime-support.mjs copies src/nifti-js, resolves package.json, and builds src/freebrowse-viewer.
   const vendorListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/vendor-runtime-support.mjs');
+  const vendorText = await readFile(join(repoRoot, vendorListed.file), 'utf8');
+  const vendorUses = vendorText.split('\n').filter((line) => /\bruntimeSupport\b/.test(line) && !/^\s*\/\//.test(line)).map((line) => line.trim());
+  assert.deepEqual(vendorUses, [
+    "const runtimeSupport = join(repoRoot, 'packages', 'runtime-support');",
+    "await cp(join(runtimeSupport, 'src', 'nifti-js'), niftiJs, { recursive: true });",
+    "const dcm2niixDist = join(dirname(createRequire(join(runtimeSupport, 'package.json')).resolve('@niivue/dcm2niix/package.json')), 'dist');",
+  ]);
+  const freebrowseBuilder = await readFile(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'scripts/build-freebrowse-viewer.mjs'), 'utf8');
+  assert.ok(freebrowseBuilder.includes("const sourceDir = join(packageRoot, 'src', 'freebrowse-viewer');"));
   const vendorExpected = [
     ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/nifti-js'))).map((name) => `nifti-js/${name}`),
     ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/freebrowse-viewer'))).map((name) => `freebrowse-viewer/${name}`),
@@ -186,8 +208,29 @@ test('a change to one runtime-support module selects the apps that load it', () 
   for (const app of ['dcm2niix', 'cbct-ceph', 'degibbs', 'dicomview']) assert.ok(dcm2niixClient.includes(app), app);
   for (const app of ['dermoscope']) assert.ok(!dcm2niixClient.includes(app), app);
   assert.ok(dcm2niixClient.length < registry.apps.length, `${dcm2niixClient.length} apps`);
-  // Declarations, WASM, COI service worker and scripts outside src/ still select the catalogue.
-  for (const path of ['src/mindgrab/backend.d.ts', 'src/niimath/index.d.ts', 'src/niimath/niimath.wasm', 'src/coi-serviceworker.js', 'scripts/build-freebrowse-viewer.mjs']) {
+  // Explicit worker closure checks: esbuild's metafile omits new Worker(new URL(...)) targets.
+  const mindgrabClosure = moduleClosure(repoRoot, [`${RUNTIME_SUPPORT_PACKAGE}/src/mindgrab/index.js`]);
+  for (const dep of ['src/mindgrab/worker.js', 'src/mindgrab/backend.js']) {
+    assert.ok(mindgrabClosure.includes(`${RUNTIME_SUPPORT_PACKAGE}/${dep}`), dep);
+  }
+  for (const entry of ['src/niimath/index.js', 'src/niimath/command.js']) {
+    const closure = moduleClosure(repoRoot, [`${RUNTIME_SUPPORT_PACKAGE}/${entry}`]);
+    for (const dep of ['src/niimath/worker.js', 'src/niimath/niimath.js', 'src/niimath/niimath.wasm']) {
+      assert.ok(closure.includes(`${RUNTIME_SUPPORT_PACKAGE}/${dep}`), `${entry} -> ${dep}`);
+    }
+  }
+  const niimathWorker = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/niimath/worker.js`);
+  for (const app of ['deface', 'syncro']) assert.ok(niimathWorker.includes(app), app);
+  // Declarations, implicit config JSON, WASM, COI service worker and scripts outside src/ still select the catalogue.
+  for (const path of [
+    'src/mindgrab/backend.d.ts',
+    'src/mindgrab/package.json',
+    'src/dcm2niix-client/tsconfig.json',
+    'src/niimath/index.d.ts',
+    'src/niimath/niimath.wasm',
+    'src/coi-serviceworker.js',
+    'scripts/build-freebrowse-viewer.mjs',
+  ]) {
     assert.equal(selected(`${RUNTIME_SUPPORT_PACKAGE}/${path}`).length, registry.apps.length, path);
   }
 });
