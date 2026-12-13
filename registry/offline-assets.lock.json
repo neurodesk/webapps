@@ -10521,6 +10521,36 @@
     "spatial-map": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-spots.tsv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+    ],
+    "table-profile": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+    ],
+    "table-cleaner": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv"
+    ],
+    "feature-scaling": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+    ],
+    "group-summary": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+    ],
+    "histogram": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
+    ],
+    "outlier-check": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv"
+    ],
+    "correlation-matrix": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+    ],
+    "linear-regression": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+    ],
+    "pca-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv"
+    ],
+    "k-means": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv"
     ]
   }
 }

@@ -73,5 +73,15 @@
   "cell-atlas": "interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in @neurodesk/genomics-core",
   "variant-effects": "interactive VEP (CSQ) and SnpEff (ANN) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in @neurodesk/genomics-core",
   "block-map": "interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in @neurodesk/genomics-core",
-  "spatial-map": "interactive 2D spatial transcriptomics tissue expression map and Moran I autocorrelation explorer; shared spatial primitives live in @neurodesk/genomics-core"
+  "spatial-map": "interactive 2D spatial transcriptomics tissue expression map and Moran I autocorrelation explorer; shared spatial primitives live in @neurodesk/genomics-core",
+  "table-profile": "Table Profile uses the interactive table workspace and runs through its browser automation contract",
+  "table-cleaner": "Table Cleaner uses the interactive table workspace and runs through its browser automation contract",
+  "feature-scaling": "Feature Scaling uses the interactive table workspace and runs through its browser automation contract",
+  "group-summary": "Group Summary uses the interactive table workspace and runs through its browser automation contract",
+  "histogram": "Histogram uses the interactive table workspace and runs through its browser automation contract",
+  "outlier-check": "Outlier Check uses the interactive table workspace and runs through its browser automation contract",
+  "correlation-matrix": "Correlation Matrix uses the interactive table workspace and runs through its browser automation contract",
+  "linear-regression": "Linear Regression uses the interactive table workspace and runs through its browser automation contract",
+  "pca-explorer": "PCA Explorer uses the interactive table workspace and runs through its browser automation contract",
+  "k-means": "K-Means uses the interactive table workspace and runs through its browser automation contract"
 }

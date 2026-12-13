@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-table",
+    "label": "Synthetic effects (400 rows)",
+    "description": "Four columns with mixed-case names and nine deliberately extreme changes. Synthetic demonstration only. These data cannot validate a scientific model.",
+    "expectedResult": "Download 400 records with base_mean and log2_fold_change as normalized headers.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-de-results.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
+        "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
+        "bytes": 12881
+      }
+    ]
+  }
+]

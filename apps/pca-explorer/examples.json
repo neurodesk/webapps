@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-table",
+    "label": "Synthetic measurements (144 rows)",
+    "description": "Six measurements for each of 144 simulated locations. Synthetic demonstration only. These data cannot validate a scientific model.",
+    "expectedResult": "Plot 144 scores and inspect axis weights for six measurements.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-tissue-expr.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
+        "sha256": "ea6608b11617b616f817bde91bd378fc4a936e001415bb042fe0315cdeb67558",
+        "bytes": 6522
+      }
+    ]
+  }
+]

@@ -2,6 +2,19 @@
 
 All 16 registered apps were reviewed on 9 September 2026, starting from `e6ef75e`. The identified interface changes are implemented. Production workspaces were checked at 1440 × 900 and 390 × 844, with additional narrow-phone, landscape, and tablet checks.
 
+## Data Science catalogue
+
+The [ten table apps](../../packages/datascience-core/README.md) share the same
+input, result and summary views. The desktop and phone review used each app's
+pinned synthetic example. Group Summary now tolerates an empty input while a
+file loads. Numeric results use the shared non-wrapping table cells so a phone
+can scroll across a wide result without splitting the digits of one value.
+
+The browser suite covers selecting an example, cancellation, a failed download
+and retry, local and automated analysis, CSV and plot downloads, and clearing
+results on file replacement. The phone workflow closes and reopens the input
+and method sections before running the analysis and checking both downloads.
+
 ## Changes by app
 
 | App | Implemented behavior |

@@ -12,10 +12,14 @@ has one home catalogue and can also be served by others.
 | `dermatologyapps.sciget.org` | `dermatology` | Cloudflare Worker, assets only | Dermoscope ABCD, Skin Chromophore, Wound Planimetry, DermCompare, DermViT |
 | `dentalapps.sciget.org` | `dental` | Cloudflare Worker, assets only | Ceph Tracer, Mandible Indices, Bone Level, Canal Curvature, Bitewing Contact Overlap, Dental Film Ruler, CBCT Panorama, Mandibular Canal Tracer, Implant Site Planner, Airway & Sinus Volumetry, TMJ Joint Space, Third Molar Risk, CBCT-to-Ceph, PA Ceph, Ceph Superimpose, CVM Staging, Soft Profile, Dental Age, Arch Analysis, Occlusion Map, IOS Superimpose, Prep Checker, Ceph 3D, CBCT-IOS Fuse, Periapical CBCT, Root Resorption, Smile Design, CBCT QA, Ceph AI, DentalSegmentator; copies of dcm2niix, DICOM View, elastix, MedSAM2, MRI2VID and niimath |
 | `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View |
+| `datascienceapps.sciget.org` | `datascience` | Cloudflare Worker, assets only | Table Profile, Table Cleaner, Feature Scaling, Group Summary, Histogram, Outlier Check, Correlation Matrix, Linear Regression, PCA Explorer, K-Means |
 | `webapps.sciget.org` | hub | Cloudflare Worker, assets only | none: one card per catalogue |
 
 `neurodesk.org` DNS is on AWS Route 53, so the neuro catalogue stays on GitHub
 Pages. `sciget.org` DNS is on Cloudflare.
+
+The [Data Science guide](../../packages/datascience-core/README.md) describes the
+ten table workflows, their outputs and the conventions they share.
 
 ## Registry
 
@@ -225,7 +229,7 @@ Its model pack is tested with every app it serves that reads a model.
 `.github/workflows/deploy-pages.yml` builds once, then:
 
 - uploads `dist-sites/neuro` to GitHub Pages;
-- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics` and `dist-sites/hub` with
+- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics`, `dist-sites/datascience` and `dist-sites/hub` with
   `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets;
 - runs the deployed checks (`pnpm test:deployed`,

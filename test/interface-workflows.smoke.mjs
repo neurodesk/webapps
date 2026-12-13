@@ -133,6 +133,33 @@ async function check(id, workflow) {
   finally { await page.close(); }
 }
 try {
+  for (const id of [
+    'table-profile', 'table-cleaner', 'feature-scaling', 'group-summary', 'histogram',
+    'outlier-check', 'correlation-matrix', 'linear-regression', 'pca-explorer', 'k-means',
+  ]) {
+    await check(id, async page => {
+      await page.locator('#datasetInput').setInputFiles({
+        name: 'observations.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('group,x,y\nA,1,3\nA,2,5\nB,3,6\nB,4,10\nC,5,11\n'),
+      });
+      const run = page.locator('#runButton');
+      await expect(run).toBeEnabled();
+      const input = page.locator('#inputSection > summary');
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toBeHidden();
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toHaveText('observations.csv');
+      const task = page.locator('#taskSection > summary');
+      await task.tap();
+      await expect(run).toBeHidden();
+      await task.tap();
+      await run.tap();
+      await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+      await expect(page.locator('#resultList .nd-download-btn')).toHaveCount(2);
+      await expect(page.locator('#statusText')).toHaveText('Analysis complete');
+    });
+  }
   await check('bison', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('t1.nii'));
     await expect(page.locator('#fileInfo')).toContainText('t1.nii');

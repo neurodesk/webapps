@@ -19,6 +19,16 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'k-means': ['10.1109/TIT.1982.1056489', '10.1186/1471-2164-7-142'],
+  'pca-explorer': ['10.1098/rsta.2015.0202', '10.1186/1471-2164-7-142'],
+  'linear-regression': ['10.1186/cc2401'],
+  'correlation-matrix': ['10.1098/rsta.1896.0007', '10.1093/ije/dyq191'],
+  'outlier-check': ['10.1080/00031305.1978.10479236', '10.1080/00031305.1996.10473566'],
+  'histogram': ['10.1080/01621459.1926.10502161', '10.1080/00031305.1996.10473566'],
+  'group-summary': ['10.18637/jss.v040.i01', '10.1080/00031305.1996.10473566'],
+  'feature-scaling': ['10.1186/1471-2164-7-142'],
+  'table-cleaner': ['10.1145/2882903.2912574'],
+  'table-profile': ['10.1007/s00778-015-0389-y', '10.1080/00031305.1996.10473566'],
   hmc: ['10.58530/2025/3252', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.neuroimage.2010.09.025', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dcm2niix: ['10.1016/j.jneumeth.2016.03.001', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
   'brain-extraction': ['10.1002/hbm.10062', 'arxiv.org/abs/2506.11860', '10.1016/j.neuroimage.2022.119474', 'github.com/niivue/niivue'],
@@ -405,7 +415,7 @@ test('every registered app has app information with packages and cited methods',
         }
       }
     }
-    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png/i.test(item.name)), `${app.id} names its runtime`);
+    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
       assert.ok(cited.includes(method), `${app.id} must cite ${method}`);
