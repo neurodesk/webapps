@@ -13,7 +13,10 @@ import { formula } from '../src/lesson.js';
 const current = (r) =>
   ['lobby', 'results'].includes(r.phase) && r.campaign?.id === r.segment?.id ? r.campaign : null;
 const index = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
-const played = (s, e) => s.cadet?.id === e.id && s.cadet.stage === e.stage;
+const played = (s, e) =>
+  s.cadet?.id === e.id &&
+  s.cadet.stage === e.stage &&
+  (e.kind !== 'market' || e.offers.some((t) => t.n === s.cadet.n) || e.tools.some((t) => t.n === s.cadet.n));
 const missing = (e, seats, online) => seats.filter((s) => online.has(s.id) && s.cadet?.id !== e.id).length;
 const done = (r) => (r.relays || 0) | (r.earlier || 0);
 
@@ -69,6 +72,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
       if (pos < 0 || (m.accept && e.tools.length >= 10)) return false;
       const [item] = e.offers.splice(pos, 1);
       if (m.accept) e.tools.push(item);
+      else e.entries--;
       return 'room';
     }
     if (m.type !== 'sealCampaign') return false;
@@ -122,7 +126,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
   } else return false;
   if (seat.cadet?.id !== e.id) e.participants++;
   // No submitted code, individual answers, test inputs or scores go in the seat.
-  seat.cadet = { id: e.id, stage: e.stage };
+  seat.cadet = { id: e.id, stage: e.stage, ...(kind === 'market' ? { n: e.next - 1 } : {}) };
   e.entries++;
   return 'both';
 }
@@ -144,7 +148,18 @@ export function campaignReport(room, seats, online) {
       remaining: e.closed ? 0 : missing(e, seats, online),
       handoff: e.closed ? e.first : undefined,
     });
-  if (e.kind === 'market') desk.pending = e.offers;
+  if (e.kind === 'relay' && e.week === 14 && !e.closed) {
+    desk.waiting = seats.filter((s) => online.has(s.id) && s.cadet?.id !== e.id).map((s) => s.name);
+  }
+  if (e.kind === 'market') {
+    desk.pending = e.offers;
+    view.full =
+      e.tools.length >= 10
+        ? 'All ten tools have been shared.'
+        : e.offers.length >= 12
+        ? 'Review queue full. Try again after the lecturer reviews an offer.'
+        : '';
+  }
   if (e.kind === 'diagnose') {
     view.cards = diagnosticSet(e);
     if (e.entries >= 3) {
@@ -157,11 +172,10 @@ export function campaignReport(room, seats, online) {
           : method === 'concrete'
           ? 'Use a physical model · '
           : 'Try a second explanation · ') + explain(e.week, method);
-      if (e.closed) {
-        view.advice = desk.advice;
-        view.summary = view.cards.map((q) => ({ answer: q.options[q.key], why: q.why }));
-      }
+      if (e.closed) view.advice = desk.advice;
     }
+    // Reveal teaching material for small tutorials too. Keep group rates private.
+    if (e.closed) view.summary = view.cards.map((q) => ({ answer: q.options[q.key], why: q.why }));
   }
   return { public: screenCampaign(view), desk };
 }

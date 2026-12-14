@@ -66,6 +66,11 @@ test('Today prioritises the current week, schedules confident mistakes and recov
   await expect(p.locator('#mockOutput1')).toHaveValue('Tentative');
   p.once('dialog', (d) => d.accept());
   await click(p, 'mockSubmit');
+  await p.locator('#selfMark1-0').check();
+  await p.reload();
+  await expect(p.locator('#selfMark1-0')).toBeChecked();
+  await expect(p.locator('#mockOutput1')).toHaveCount(0);
+  await expect(p.locator('#today')).toContainText('Tentative');
   await click(p, 'saveMarks');
   await check(p, 'mockMessage', 'Self-rated syntax');
   expect(await p.evaluate(() => sessionStorage.getItem('engg1001:mock:1'))).toBeNull();
@@ -83,6 +88,9 @@ test('Pausing Python and changing both a global and a local value leaves the cel
   await p.locator('#changeValue').fill('12');
   await click(p, 'changeTrace');
   await check(p, 'traceNote', 'Value changed');
+  await click(p, 'tracePlay');
+  await p.locator('#changeValue').focus();
+  await expect(p.locator('#tracePlay')).toHaveText('Play');
   await p.locator('#traceSlider').press('End');
   await check(p, 'traceOutput', '14');
   await click(p, 'traceBack');
@@ -90,11 +98,9 @@ test('Pausing Python and changing both a global and a local value leaves the cel
   await edit(p, 'mission', 'def area(w):\n    return w * 3\nprint(area(2))');
   await click(p, 'runToLine');
   await check(p, 'traceNote', 'Paused before');
-  await p
-    .locator('#changeName')
-    .selectOption({
-      index: (await p.locator('#changeName option').allTextContents()).findIndex((t) => t.includes('Local · w')),
-    });
+  await p.locator('#changeName').selectOption({
+    index: (await p.locator('#changeName option').allTextContents()).findIndex((t) => t.includes('Local · w')),
+  });
   await p.locator('#changeValue').fill('5');
   await click(p, 'changeTrace');
   await check(p, 'traceNote', 'Value changed');
@@ -138,11 +144,13 @@ test('Engineering scenes come from real Python. Tycoon commits once and project 
   await click(p, 'sampleRecording');
   await click(p, 'replayAhead');
   await expect(p.locator('#replayAhead')).toBeDisabled();
-  await edit(p, 'today', 'print(4 * 3)');
+  await edit(p, 'today', 'speed = 4\ntime = 3\nprint(speed * time)');
   await click(p, 'runToday');
   await check(p, 'watchResult', 'Checkpoint passed');
-  await click(p, 'replayAhead');
+  await click(p, 'replayAuto');
   await expect(p.locator('#replayProgress')).toContainText('Step 3');
+  await click(p, 'runToday');
+  await check(p, 'watchResult', '12');
 });
 test('Today has accessible form labels and stays in bounds at 320 px with reduced motion', async ({ page: p }) => {
   test.setTimeout(110000);

@@ -169,9 +169,9 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
-    reset() {
+    reset(erase = false) {
       hide();
-      clearMock();
+      if (erase) clearMock();
       preferred = undefined;
       index = 0;
       mode = 'home';

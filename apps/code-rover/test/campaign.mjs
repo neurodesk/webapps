@@ -104,13 +104,24 @@ try {
   assert.ok(recording.some((f) => f.output === '927364'));
   assert.equal(recording.at(-1).code, 'print(800)');
   await expect(screen.locator('body')).toContainText('print(800)', { timeout: 20000 });
+  await teacher.locator('#codeAlong').fill('print(801)');
+  await see(a, 'campaignStage', 'print(801)');
+  await click(teacher, 'sealCampaign');
+  await expect(a.locator('#campaignCopies')).toContainText('MY_LOCAL_ONLY');
+  await teacher.locator('#campaignCopies > summary').click();
+  const saved = teacher.waitForEvent('download');
+  await teacher.locator('#campaignCopies button').filter({ hasText: 'Download replay' }).click();
+  const archived = readRecording(await readFile(await (await saved).path(), 'utf8'));
+  assert.equal(archived.at(-1).code, 'print(801)');
   await launch('market');
+  await expect(a.locator('#campaignCopies')).toContainText('MY_LOCAL_ONLY');
   await a.locator('#offerExpr').fill('x + 817362');
   await submit(a);
   await see(teacher, 'campaignDesk', '817362');
   await expect(screen.locator('body')).not.toContainText('817362');
   assert.ok(!JSON.stringify(frames).includes('817362'));
   await click(teacher, 'rejectTool1');
+  await see(a, 'campaignReceipt', 'declined');
   await b.locator('#offerExpr').fill('x + 38');
   await submit(b);
   await click(teacher, 'approveTool2');
@@ -118,7 +129,11 @@ try {
   await expect(a.locator('#tradeCell')).toHaveValue(/tool_2/);
   await click(a, 'testTools');
   await expect(a.locator('#campaignFeedback')).toContainText('43', { timeout: 90000 });
+  await click(teacher, 'sealCampaign');
+  await expect(a.locator('#offerExpr')).toHaveCount(0);
+  await expect(a.locator('#tradeCell')).toHaveValue(/tool_2/);
   await launch('breakCode');
+  await expect(a.locator('#campaignCopies')).toContainText('tool_2');
   await see(c, 'campaignStage', 'Break My Code');
   const q = faulty(latest('breakCode'));
   await c.locator('#testX').fill(String(q.example));
@@ -138,6 +153,8 @@ try {
   await click(teacher, 'sealCampaign');
   await see(a, 'campaignStage', 'points');
   await launch('relay');
+  await see(teacher, 'campaignDesk', '3 still to contribute');
+  await b.locator('#campaignPython').fill('# UNFINISHED_WORK');
   for (const [i, p] of students.entries()) {
     await see(p, 'campaignStage', 'Leg ' + (i + 1));
     const e = latest('relay');
@@ -150,11 +167,15 @@ try {
     await submit(p);
     await see(teacher, 'campaignStage', i + 1 + ' contributors');
     await click(teacher, 'sealCampaign');
+    if (i === 0) await expect(b.locator('#campaignCopies')).toContainText('UNFINISHED_WORK');
+    await expect(p.locator('#campaignCopies')).toContainText('LOCAL_ONLY_CODE');
   }
   await see(a, 'campaignStage', 'Liftoff');
   await expect(screen.locator('body')).toContainText('Liftoff', { timeout: 20000 });
   for (const marker of [
     'MY_LOCAL_ONLY',
+    'UNFINISHED_WORK',
+    '"waiting":[',
     'LOCAL_ONLY_CODE',
     '927364',
     '817362',
@@ -177,6 +198,7 @@ try {
   await click(teacher, 'leaveRoom');
   await click(teacher, 'endClass');
   await a.locator('#lounge:visible').waitFor();
+  assert.equal(await a.locator('#campaignCopies pre').count(), 0);
   const record = await teacher.evaluate(
     () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:1')).records)[0],
   );

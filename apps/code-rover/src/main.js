@@ -121,10 +121,6 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
-  if (compact.matches) {
-    if (id === 'today') $('inputSection').open = false;
-    else if (id === 'mission') $('inputSection').open = true;
-  }
   if (id === 'today') launch.render();
   else launch.hide();
   if (id !== 'mars') flight.hide();
@@ -551,7 +547,7 @@ $('erase').onclick = () => {
   clearTutor();
   player.clear();
   home.reset();
-  launch.reset();
+  launch.reset(true);
   flight.reset();
   clearImport();
   learn.reset();

@@ -37,6 +37,8 @@ function fixture(kind, week = 1) {
 }
 test('Relay passes actual output, rejects stale legs and the finale counts every connected student once', () => {
   const { act, room, post, seal, seats, report } = fixture('relay', 14);
+  assert.equal(report().desk.waiting.length, 3);
+  assert.ok(!JSON.stringify(report().public).includes(seats[0].name));
   const q = relayTask(room.campaign),
     values = q.target.map((v, i) => (i === room.campaign.seed % 4 ? 8 : v));
   assert.ok(!seal());
@@ -81,7 +83,9 @@ test('Diagnostic keeps no answer on a seat, reports private rates from three, hi
   const small = fixture('diagnose');
   small.post(0, { picks });
   small.seal();
-  assert.equal(small.report().public.summary, undefined);
+  assert.equal(small.report().public.summary.length, 3);
+  assert.equal(small.report().public.advice, undefined);
+  assert.equal(small.report().desk.rates, undefined);
   assert.deepEqual(campaignTerm(small.room), {});
 });
 test('Approved tools are arithmetic only, hidden from public views until the host accepts', () => {
@@ -95,6 +99,13 @@ test('Approved tools are arithmetic only, hidden from public views until the hos
   assert.ok(!f.act(f.seats[0], 'moderateTool', { accept: true, n: 1 }));
   assert.ok(f.act(null, 'moderateTool', { accept: true, n: 1 }));
   assert.deepEqual(f.report().public.tools, [{ n: 1, expr }]);
+  assert.ok(f.post(1, { expr: '2*x' }));
+  assert.ok(f.act(null, 'moderateTool', { accept: false, n: 2 }));
+  assert.equal(ownCampaign(f.room, f.seats[1]).cadet.sent, false);
+  assert.ok(f.post(1, { expr: '3*x' }));
+  for (let i = 0; i < 11; i++) assert.ok(f.act(newSeat(10 + i), 'contribute', { expr: 'x' }));
+  assert.match(f.report().public.full, /queue full/);
+  assert.ok(!f.post(2, { expr }));
   assert.ok(!f.post(0, { expr }));
   const marked = { ...f.report().public, term: 'private', tools: [{ n: 1, expr, key: 'private' }] };
   assert.ok(!JSON.stringify(screenCampaign(marked)).includes('private'));

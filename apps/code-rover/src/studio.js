@@ -141,10 +141,14 @@ export function recordingTools(read) {
     start.disabled = true;
     add(read());
   });
+  const file = () =>
+    frames.length
+      ? new File([JSON.stringify({ format, frames })], 'ENGG1001-replay.json', { type: 'application/json' })
+      : null;
   const controls = disclose(
     'Record a coding replay · private screen',
     note(
-      'Only code snapshots and checkpoints are recorded. No microphone, camera or class data. Download before changing activities. The file includes expected outputs.',
+      'Only code snapshots and checkpoints are recorded. No microphone, camera or class data. Download before leaving the room or reloading. The file includes expected outputs.',
     ),
     start,
     question,
@@ -164,14 +168,12 @@ export function recordingTools(read) {
           progress.textContent = 'Record at least one step.';
           return;
         }
-        downloadFile(
-          new File([JSON.stringify({ format, frames })], 'ENGG1001-replay.json', { type: 'application/json' }),
-        );
+        downloadFile(file());
       }),
     ),
     progress,
   );
-  return { controls, add };
+  return { controls, add, file };
 }
 
 export function watchRecording(panel, ctx) {
@@ -193,11 +195,11 @@ export function watchRecording(panel, ctx) {
     { at: 0, code: 'speed = 4\nprint(speed)', prompt: '', output: '' },
     {
       at: 4,
-      code: 'speed = 4\nforce = 3\nprint(speed)',
+      code: 'speed = 4\ntime = 3\nprint(speed)',
       prompt: 'Multiply speed by time and print the product.',
       output: '12',
     },
-    { at: 9, code: 'speed = 4\nforce = 3\nprint(speed * time)', prompt: '', output: '' },
+    { at: 9, code: 'speed = 4\ntime = 3\nprint(speed * time)', prompt: '', output: '' },
   ];
   function stop() {
     clearTimeout(timer);
@@ -207,7 +209,7 @@ export function watchRecording(panel, ctx) {
     if (timer !== undefined) {
       stop();
       play.textContent = 'Play';
-    } else show(index, true);
+    } else if (unlocked) show(frames[index].prompt ? index + 1 : index, true);
   });
   const next = action('replayAhead', 'Next step', () => {
     if (!next.disabled) show(index + 1);
@@ -250,6 +252,12 @@ export function watchRecording(panel, ctx) {
         result.textContent = '';
       });
       editor.open(f.code);
+    } else if (i === frames.length - 1) {
+      const result = status('watchResult');
+      stage.append(
+        action('runToday', 'Run the final example', () => ctx.execute(f.code, result)),
+        result,
+      );
     } else if (auto && !play.disabled) {
       play.textContent = 'Pause';
       timer = setTimeout(() => show(i + 1, true), Math.max(1000, (frames[i + 1].at - f.at) * 1000));

@@ -33,7 +33,7 @@ function rubric(task, id) {
 }
 export function marking(panel, ctx) {
   const w = ctx.week;
-  let v = 1;
+  let v = 1 + Math.floor(Math.random() * 20);
   const card = box();
   function show() {
     const q = markingExample(w, v),
@@ -52,7 +52,7 @@ export function marking(panel, ctx) {
           note(q.why),
           codeBlock(q.task.code),
           action('nextMarker', 'Another response', () => {
-            v = (v % 20) + 1;
+            v = 1 + ((v - 1 + 1 + Math.floor(Math.random() * 19)) % 20);
             show();
           }),
         );
@@ -253,7 +253,18 @@ export function readMock(raw, now = Date.now()) {
       )
     )
       return null;
-    return { end: s.end, items: s.items.map(({ w, v, c, answer, code }) => ({ w, v, c, answer, code })) };
+    return {
+      end: s.end,
+      submitted: s.submitted === true,
+      items: s.items.map(({ w, v, c, answer, code, mark }) => ({
+        w,
+        v,
+        c,
+        answer,
+        code,
+        mark: Number.isInteger(mark) && mark >= 0 && mark <= 7 ? mark : 0,
+      })),
+    };
   } catch {
     return null;
   }
@@ -295,15 +306,25 @@ export function personalMock(panel, ctx) {
     if (locked) return;
     locked = true;
     stop?.();
-    clearMock();
+    const first = !session.submitted;
+    session.submitted = true;
+    save();
     clock.textContent = 'Handed in';
     const items = session.items;
-    const results = items.map(({ w, v, answer, code, c }) => {
+    const results = items.map((item) => {
+      const { w, v, answer, code, c } = item;
       const { trace, task } = paperQuestion(w, v),
         right = traceGrade(trace, answer);
-      if (answer.trim()) recordAttempt(player.data, w, right, c);
+      if (first && answer.trim()) recordAttempt(player.data, w, right, c);
       const marks = rubric(task, 'selfMark' + w + '-'),
         out = status('sampleOut' + w);
+      marks.box.querySelectorAll('input').forEach((input, i) => {
+        input.checked = !!(item.mark & (4 >> i));
+        input.onchange = () => {
+          item.mark = marks.mask();
+          save();
+        };
+      });
       const card = box(
         node('strong', topic(w) + ' · trace ' + Number(right) + ' / 1'),
         note('Your prediction · ' + (answer || 'Blank') + ' · ' + confidence[c]),
@@ -334,7 +355,7 @@ export function personalMock(panel, ctx) {
     });
     player.save();
     form.replaceChildren(
-      note(advice),
+      note(advice + ' Your paper stays in this tab until you record your self-marks or discard it.'),
       ...results.map((r) => r.card),
       action('saveMarks', 'Record my self-marks', () => {
         let correct = 0,
@@ -350,6 +371,9 @@ export function personalMock(panel, ctx) {
           logic += row.handScore;
         }
         player.save();
+        clearMock();
+        form.querySelectorAll('input, #saveMarks').forEach((input) => (input.disabled = true));
+        form.querySelector('#closeMockReview').hidden = true;
         message.textContent =
           'Traces ' +
           correct +
@@ -364,13 +388,19 @@ export function personalMock(panel, ctx) {
           ' / ' +
           results.length * 2;
       }),
+      action('closeMockReview', 'Discard paper', () => {
+        if (window.confirm('Close this paper and discard any unrecorded marks?')) {
+          clearMock();
+          ctx.open('readiness');
+        }
+      }),
       action('', 'Review my evidence', () => ctx.open('readiness')),
     );
   }
   function write() {
     form.replaceChildren(
       note(
-        'Five minutes per topic. No hints, highlighting or execution here. Drafts stay in this tab until hand-in or discard. The timer keeps running if you leave.',
+        'Five minutes per topic. No hints, highlighting or execution here. Drafts stay in this tab until you record marks or discard. The timer keeps running if you leave.',
       ),
     );
     for (const item of session.items) {
@@ -428,7 +458,8 @@ export function personalMock(panel, ctx) {
     );
     stop = timer(clock, session.end, review);
   }
-  if (session) write();
+  if (session?.submitted) review();
+  else if (session) write();
   else {
     let through = week;
     const list = note('');

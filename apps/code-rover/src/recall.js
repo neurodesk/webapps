@@ -36,12 +36,12 @@ export function readinessRows(data, day = today()) {
       ? 'Confident miss · revisit'
       : !hit
       ? 'Review the last trace'
+      : due <= day
+      ? 'Due for recall'
       : days < 2
       ? 'First independent pass'
       : certainty === 0
       ? 'Correct · check again'
-      : due <= day
-      ? 'Due for recall'
       : 'Recalled on separate days';
     return {
       w,

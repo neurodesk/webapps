@@ -162,6 +162,48 @@ export function liveCampaign(send, book, notebook) {
   const control = $('campaignControl'),
     stage = $('campaignStage'),
     desk = $('campaignDesk');
+  // Keep local drafts outside the activity that the lecturer replaces.
+  // Nothing here is sent to the room or the one-way display.
+  let previous, recorder, toolbox;
+  const history = node('div', '', 'rover-stack');
+  const copies = disclose(
+    'Your last copies · private',
+    note('Download before reloading or leaving the room.'),
+    history,
+  );
+  copies.id = 'campaignCopies';
+  copies.hidden = true;
+  stage.after(copies);
+  function preserve(next) {
+    if (!previous) return;
+    const label =
+      titleOf(previous.kind) +
+      ' · Week ' +
+      previous.week +
+      ' · activity ' +
+      previous.id +
+      (is(previous, 'relay') ? ' · leg ' + (previous.stage + 1) : '');
+    const draft = stage.querySelector('#codeAlong, #tradeCell, #campaignPython');
+    const file = recorder?.file();
+    recorder = null;
+    if (file)
+      history.prepend(action('savedReplay' + previous.id, 'Download replay · ' + label, () => downloadFile(file)));
+    if (draft?.id === 'tradeCell' && next?.id === previous.id) toolbox = draft.value;
+    else if (draft?.value.trim()) {
+      const text = draft.value;
+      const previousFile = previous.id + '-' + previous.stage;
+      history.prepend(
+        disclose(
+          label,
+          codeBlock(text),
+          action('', 'Save Python file', () =>
+            downloadFile(new File([text], 'class-' + previousFile + '.py', { type: 'text/plain' })),
+          ),
+        ),
+      );
+    }
+    copies.hidden = !history.childElementCount;
+  }
   function stop() {
     job?.abort();
   }
@@ -199,6 +241,10 @@ export function liveCampaign(send, book, notebook) {
     cleanup?.();
     stop();
     hideDesk();
+    history.replaceChildren();
+    copies.hidden = true;
+    copies.open = false;
+    previous = recorder = toolbox = null;
     signature = controls = card = cleanup = display = state = null;
     stage.replaceChildren();
     control.replaceChildren();
@@ -250,7 +296,7 @@ export function liveCampaign(send, book, notebook) {
         dirty = false,
         waiting = null,
         last = e.version;
-      const recorder = host && recordingTools(() => editor.value);
+      recorder = host ? recordingTools(() => editor.value) : null;
       const publish = () => {
         clearTimeout(timer);
         if (!dirty || waiting !== null || state.hold) return;
@@ -338,7 +384,8 @@ export function liveCampaign(send, book, notebook) {
     }
     if (!host && is(e, 'market')) {
       const scratch = area('tradeCell', 'My Python toolbox');
-      scratch.value = '# Add a tool, then try it here.\n';
+      scratch.value = toolbox ?? '# Add a tool, then try it here.\n';
+      toolbox = null;
       const buttons = group();
       let tools = '';
       onUpdate = (latest) => {
@@ -477,8 +524,11 @@ export function liveCampaign(send, book, notebook) {
       entry.append(submit);
       if (!is(e, 'market')) entry.append(output);
       workspace.prepend(entry);
-      disable = () => {
+      disable = (latest) => {
         entry.hidden = !!state.me.cadet?.sent;
+        if (is(latest, 'market')) submit.disabled = !!latest.full;
+        if (state.me.cadet?.contributed && output.textContent === 'Waiting for confirmation…')
+          output.textContent = '';
       };
     }
     cleanup = dispose;
@@ -495,7 +545,12 @@ export function liveCampaign(send, book, notebook) {
       }
       disable(latest);
       onUpdate(latest);
-      const message = state.me?.cadet?.sent ? 'Contribution recorded.' : '';
+      const message = state.me?.cadet?.sent
+        ? 'Contribution recorded.'
+        : is(latest, 'market') && !latest.closed
+        ? latest.full ||
+          (state.me?.cadet?.contributed ? 'Offer declined. Revise the expression to try again.' : '')
+        : '';
       if (badge.textContent !== message) badge.textContent = message;
     };
   }
@@ -506,6 +561,8 @@ export function liveCampaign(send, book, notebook) {
     const e = s.campaign;
     const key = e ? [e.id, e.stage, e.closed].join('/') : '';
     if (signature !== key) {
+      preserve(e);
+      previous = e;
       cleanup?.();
       cleanup = null;
       stop();
@@ -522,6 +579,8 @@ export function liveCampaign(send, book, notebook) {
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if (priv.waiting?.length)
+      desk.append(disclose(priv.waiting.length + ' still to contribute · private', note(priv.waiting.join(', '))));
     if (priv.rates)
       desk.append(
         node('strong', 'Diagnostic · correct by question'),

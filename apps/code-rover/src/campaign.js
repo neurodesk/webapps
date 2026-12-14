@@ -205,7 +205,7 @@ export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
   if (kind === 'demo') return { ...out, code: e.code, version: e.version };
-  if (kind === 'market') return { ...out, tools: e.tools.map(({ n, expr }) => ({ n, expr })) };
+  if (kind === 'market') return { ...out, full: e.full, tools: e.tools.map(({ n, expr }) => ({ n, expr })) };
   if (kind === 'diagnose') {
     const cards = e.cards.map(({ code, options }) => ({ code, options }));
     return {

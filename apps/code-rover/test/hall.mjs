@@ -49,6 +49,16 @@ try {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.campaign?.kind === 'diagnose' && !s.campaign.closed) {
+              if (s.campaign.summary || s.campaign.correct || s.campaignDesk || s.campaign.seed !== undefined) {
+                window.traffic.errors.push('diagnostic disclosure');
+              }
+              if (!seat.preflight) {
+                seat.preflight = true;
+                client.send({type:'contribute',picks:[0,1,2],step:s.campaign.id,stage:0,round:s.round,phase:s.phase});
+              }
+              if (s.me.cadet?.sent) seat.assessed = true;
+            }
             if (s.colony?.mode==='colony') {
               if (!seat.launched) {
                 seat.launched = true;
@@ -80,6 +90,13 @@ try {
     k => window.students.every(seat => seat[k]), prop, { timeout: 165000 })));
   await all('ready');
   console.log(total, 'admitted in', (Date.now() - start) / 1000, 'seconds');
+  await host.locator('#campaignSetup summary').click();
+  await host.locator('#launchCampaign').click();
+  await all('assessed');
+  await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await host.locator('#campaignStage').filter({hasText:'Answer'}).waitFor({timeout:45000});
+  console.log(total,'pre-lecture checks counted without publishing early answers');
   await host.locator('#gameSettings summary').click();
   await host.locator('#launchGame').click();
   await all('built');

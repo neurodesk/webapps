@@ -98,7 +98,7 @@ export function visualiser(run) {
 
   $('tracePlay').onclick = () => timer ? pause() : play();
   $('tracePrev').onclick = () => { pause(); seek(index - 1); };
-  $('traceEdit').onfocusin = pause;
+  $('traceEdit').addEventListener('focusin', pause);
   $('changeTrace').onclick = () => {
     let value;
     try { value = JSON.parse($('changeValue').value); } catch { value = undefined; }
