@@ -165,10 +165,47 @@ test("displays McDonald regions, lesion stats, navigator, overlay toggle, cancel
   await overlayBtn.click();
   await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
 
-  // Switch to lesion probability overlay and confirm sub-threshold values stay transparent
+  // Switch to lesion probability overlay and verify sub-threshold 0.001 background stays transparent
   const probViewBtn = page.locator('#resultList .nd-volume-toggle[data-stage="probability"] .nd-view-btn');
   await probViewBtn.click();
   await expect(probViewBtn).toHaveClass(/active/);
+
+  async function measureProbabilityCanvas() {
+    const png = await page.locator("#gl1").screenshot();
+    return page.evaluate(async (bytes) => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const total = canvas.width * canvas.height;
+      let orangeBoxPixels = 0;
+      let brightLesionPixels = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        // Low-warm orange flood (e.g. rgb(180, 90, 0)) appears across the FOV if calMin defaults to 0
+        if (r > 120 && g > 40 && g < 160 && b < 40) orangeBoxPixels++;
+        // High-probability lesion voxels (0.88-0.92) map to bright yellow-white in the warm colormap
+        if (r > 200 && g > 180) brightLesionPixels++;
+      }
+      return { total, orangeRatio: orangeBoxPixels / total, brightLesionPixels };
+    }, Array.from(png));
+  }
+
+  await expect.poll(async () => (await measureProbabilityCanvas()).brightLesionPixels, { timeout: 10000 }).toBeGreaterThan(0);
+  const beforeToggle = await measureProbabilityCanvas();
+  expect(beforeToggle.orangeRatio).toBeLessThan(0.02);
+
+  // Toggling overlay off and back on preserves calMin transparency
+  await overlayBtn.click();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "false");
+  await overlayBtn.click();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await measureProbabilityCanvas()).brightLesionPixels, { timeout: 10000 }).toBeGreaterThan(0);
+  const afterToggle = await measureProbabilityCanvas();
+  expect(afterToggle.orangeRatio).toBeLessThan(0.02);
 
   // Download the annotated mask
   const [download] = await Promise.all([

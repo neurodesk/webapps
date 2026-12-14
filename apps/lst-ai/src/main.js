@@ -234,6 +234,7 @@ function renderLesionNavigator() {
 
 function inViewer(change) {
   viewQueue = viewQueue.then(change).catch((error) => logMessage(error.message, { level: "error" }));
+  return viewQueue;
 }
 
 function jumpToLesion(step) {
@@ -313,10 +314,15 @@ async function ensureViewer() {
         }
         renderOutputs();
         closeEdit();
+        status(`${outputs.mask.description} · edited`);
         await show(stage);
         logMessage(`Updated mask: ${lesionSummary(updated.summary)}`, { channel: "analysis" });
       },
-      onCancel: () => closeEdit(),
+      onCancel: () => {
+        if (!editing) return;
+        closeEdit();
+        status("Edit discarded");
+      },
     });
     editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
     editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
@@ -341,7 +347,7 @@ async function show(stage) {
   const baseKey = isBase ? stage : "flair";
   const baseEntry = outputs[baseKey];
   if (!baseEntry?.file) return;
-  inViewer(async () => {
+  return inViewer(async () => {
     if (revision !== viewRevision) return;
     const nv = await ensureViewer();
     if (revision !== viewRevision) return;
