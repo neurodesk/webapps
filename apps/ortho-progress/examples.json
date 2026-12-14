@@ -3,7 +3,7 @@
     "id": "orthodont-m01",
     "label": "Cephalometric growth · four ages",
     "description": "Four radiographic distances from the pituitary to the pterygomaxillary fissure for subject M01 in the UNC study (nlme Orthodont).",
-    "expectedResult": "Inspect the change from 26 mm at age eight to 31 mm at age fourteen.",
+    "expectedResult": "26 mm at age eight and 31 mm at fourteen. The 5 mm change describes a single participant.",
     "files": [
       {
         "role": "tables",

@@ -3,7 +3,7 @@
     "id": "s0175-thigh",
     "label": "Thigh MRI · vastus lateralis",
     "description": "TotalSegmentator MRI s0175, CC BY-NC-SA 2.0. A 34-slice slab with MuscleMap predictions for left (7101) and right (7102) vastus lateralis.",
-    "expectedResult": "Compare partial volumes and inspect the asymmetry summary. Predictions require review.",
+    "expectedResult": "Partial volumes for 7101 and 7102 are 127.099 and 85.521 mL (±0.001 mL). Review the predicted labels.",
     "files": [
       {
         "role": "image",

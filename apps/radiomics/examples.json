@@ -3,7 +3,7 @@
     "id": "hrrt-texture",
     "label": "Brain PET · regional texture",
     "description": "OpenNeuro ds001421, subject 01. Static [11C]SB207145 PET with FreeSurfer regions, CC0.",
-    "expectedResult": "Inspect seven rows of shape, intensity and texture features.",
+    "expectedResult": "Seven regions. The first has 124,437 face pairs and a voxel-face surface of 482,544 mm². Features depend on the grid and bins.",
     "files": [
       {
         "role": "image",

@@ -58,7 +58,7 @@ self.onmessage = async ({ data: job }) => {
       loadModel: () => modelBytes(job.model),
       createSession: createBrowserSession,
       onProgress: progress,
-      runtime: { app: 'SynthSeg web 0.11.20261124', ...browserRuntime(), preparation },
+      runtime: { app: 'SynthSeg web 0.11.20261213', ...browserRuntime(), preparation },
     });
     input = null;
     const { buffer, provenance, volumes, tissues } = await pending;

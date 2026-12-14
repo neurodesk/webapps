@@ -376,6 +376,29 @@ test('the result picker lists only outputs with a single-file destination, and k
   assert.equal(list.querySelector('.nd-next-apps'), null);
 });
 
+test('a row can narrow compatible destinations as its contents change without preparing the transfer', t => {
+  const { list } = hostedResults(t, [
+    { title: 'Profile', path: 'profile', formats: ['csv'] },
+    { title: 'Plot', path: 'plot', formats: ['csv'] },
+    imageTarget,
+  ]);
+  function render(count) {
+    list.render({
+      summary: {
+        ...fileRow('summary.csv'),
+        canOpenIn: path => count > 0 && (path !== 'plot' || count > 1),
+        get handoffFile() { throw new Error('only prepare the CSV on Open'); },
+      },
+    });
+    return [...list.querySelectorAll('.nd-result-handoff option')].map(option => option.value);
+  }
+  assert.deepEqual(render(2), ['', 'profile', 'plot']);
+  assert.deepEqual(render(1), ['profile']);
+  assert.deepEqual(render(0), []);
+  assert.equal(list.querySelector('.nd-result-handoff'), null);
+  assert.ok(list.querySelector('.nd-download-btn'));
+});
+
 test('a format link alone or the DICOM list does not authorize a result transfer', t => {
   const { list, window } = hostedResults(t, []);
   const info = window.document.querySelector('[data-neurodesk-app-information]');

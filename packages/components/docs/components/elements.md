@@ -57,9 +57,12 @@ on a site with compatible destinations. Set `isInput: true` on any source row.
 If a getter builds `file` on demand, give the row its `filename` so displaying
 the picker never starts encoding. The list sends only the selected file.
 When another app needs a different encoding of the same format, check
-`list.canOpen('CSV')` before preparing a separate `handoffFile`. Downloads
-and archives keep using `file`. Set `handoffFile: null` to omit a row from
-direct transfers while keeping its download.
+`list.canOpen('CSV')` before preparing a separate `handoffFile`, or use a
+`handoffFile` getter to defer encoding until the user opens the result.
+Downloads and archives keep using `file`. Set `handoffFile: null` to omit a
+row from direct transfers while keeping its download. To narrow the list of
+compatible apps for a row, return false from its `canOpenIn(path)` when the
+file exceeds a destination's limits.
 Clear the list with `render()` when replacing inputs to cancel a pending
 transfer and release the previous files.
 

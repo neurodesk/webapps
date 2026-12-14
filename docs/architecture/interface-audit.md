@@ -23,6 +23,12 @@ The site tests checked each page's destination list against its own catalogue.
   CSV downloads kept their spreadsheet protection. Empty tables had no
   transfer action. Chart Studio kept the destination selected while exporting
   SVG, PDF, PNG and settings, and cleared it when the input changed.
+- At 390 and 1440 px, all 16 measurement apps offered one picker for
+  single-file results. Changing the preview kept the selected destination.
+  Histogram appeared only for measurement tables with at least two rows.
+  Table Profile and Histogram each read all four visits from Cohort Explorer.
+  ROI Statistics kept a separate action to send the scan and labels together
+  to Radiomics.
 - ANTs, EdgeReg, elastix, FireANTs and Greedy had the registered image
   available but exposed only a label or name in the result list. Their
   registered image rows now carry the file. Greedy's registered NIfTI
@@ -40,6 +46,30 @@ The site tests checked each page's destination list against its own catalogue.
   NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
   file sent and the transfer ID was removed from the URL. This checks file
   delivery only. Each app still validates its own data requirements.
+
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
 
 ## Quantitative analysis workspaces, 13 December 2026
 

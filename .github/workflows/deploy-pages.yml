@@ -234,6 +234,11 @@ jobs:
         env:
           BASE_URL: ${{ steps.deployment.outputs.page_url }}
           SITE_CATALOG: neuro
+      - name: Process public examples, inspect downloads and verify same-site transfers
+        run: pnpm test:public-examples
+        env:
+          BASE_URL: ${{ steps.deployment.outputs.page_url }}
+          SITE_CATALOG: neuro
       - name: Verify deployed NIfTI and DICOM scan pickers
         run: pnpm test:image-uploads
         env:
@@ -336,5 +341,7 @@ jobs:
         run: pnpm test:deployed
       - name: Verify standalone downloads in every deployed application
         run: node test/standalone-downloads.smoke.mjs
+      - name: Process public examples, inspect downloads and verify same-site transfers
+        run: pnpm test:public-examples
       - name: Verify deployed NIfTI and DICOM scan pickers
         run: pnpm test:image-uploads

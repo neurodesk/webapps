@@ -18,6 +18,25 @@ export interface ImagingWorkspaceConfig {
 
 export function mountImagingWorkspace(config: ImagingWorkspaceConfig): HTMLElement;
 
+export function createResultTransfers(
+  anchor: HTMLElement,
+  source: import('./handoff/index.js').HandoffSource,
+  onError: (message: string) => void,
+): {
+  setDisabled(disabled: boolean): void;
+  render(actions?: { target: string; title: string; files: File[] }[]): void;
+};
+
+export function createTrackingFrames(
+  anchor: HTMLElement,
+  source: import('./handoff/index.js').HandoffSource,
+  status: (message: string, error?: boolean) => void,
+): {
+  setBusy(busy: boolean): void;
+  show(): void;
+  show(file: File, width: number, height: number, depth: number): void;
+};
+
 export interface VolumePreview {
   readonly file: File;
   readonly range?: readonly [minimum: number, maximum: number];

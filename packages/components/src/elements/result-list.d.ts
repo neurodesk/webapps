@@ -4,8 +4,10 @@ export interface StageResult {
   filename?: string;
   /** Exclude this source from archives, result handoffs and format suggestions. */
   isInput?: boolean;
-  /** Same-format copy for another app only. Set null to keep this row download-only. */
+  /** Same-format copy for another app only. A getter runs on Open. Set null to keep this row download-only. */
   handoffFile?: File | null;
+  /** Narrow the same-site destinations that accept this result's format. */
+  canOpenIn?(path: string): boolean;
   visible?: boolean;
   viewable?: boolean;
   /** Renders an Edit button that opens the result in the mask editor. */

@@ -3942,6 +3942,7 @@ apps:
   - id: table-profile
     path: table-profile
     catalog: datascience
+    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology]
     title: Table Profile
     description: Check column types, missing values and duplicate rows.
     categories: [data-preparation]
@@ -4050,6 +4051,7 @@ apps:
   - id: histogram
     path: histogram
     catalog: datascience
+    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology]
     title: Histogram
     description: Explore a distribution and export its bin counts.
     categories: [exploratory-analysis]

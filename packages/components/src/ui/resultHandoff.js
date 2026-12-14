@@ -53,11 +53,11 @@ function choicesFor(rows, targets) {
   const choices = [];
   for (const row of rows) {
     const result = row._result;
-    if (!result || result.isInput || result.handoffFile === null) continue;
+    if (!result || result.isInput || Object.getOwnPropertyDescriptor(result, 'handoffFile')?.value === null) continue;
     const file = materializedResultFile(result);
     if (!(file?.stream && file.name) && !Object.getOwnPropertyDescriptor(result, 'file')?.get) continue;
     const format = fileFormat(result);
-    const apps = targets.filter(app => inputFormat(format, app.formats));
+    const apps = targets.filter(app => inputFormat(format, app.formats) && (!result.canOpenIn || result.canOpenIn(app.path)));
     if (!apps.length) continue;
     const label = row.querySelector('.nd-stage-label');
     const text = label.dataset.format ? `${label.textContent} · ${format}` : label.textContent;
@@ -206,8 +206,9 @@ export function renderResultHandoff(list, rows, previous) {
     root,
     cancel,
     update(next) {
-      if (next.length !== choices.length || next.some(({ row, format, text }, i) =>
-        row.dataset.stage !== choices[i].row.dataset.stage || format !== choices[i].format || text !== choices[i].text)) return false;
+      if (next.length !== choices.length || next.some(({ row, format, text, apps }, i) =>
+        row.dataset.stage !== choices[i].row.dataset.stage || format !== choices[i].format || text !== choices[i].text
+        || apps.length !== choices[i].apps.length || apps.some((app, j) => app.path !== choices[i].apps[j].path))) return false;
       choices = next;
       return true;
     },

@@ -1,5 +1,6 @@
 ---
 "@neurodesk/webapp-components": minor
+"@neurodesk/analysis-workspace": patch
 "@neurodesk/datascience-core": patch
 "ants": patch
 "ants-denoise": patch
