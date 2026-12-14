@@ -59,7 +59,7 @@ test("displays McDonald regions, lesion stats, navigator, overlay toggle, cancel
   const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
   const maskData = new Uint8Array(512);
   const annData = new Uint8Array(512);
-  const probData = new Float32Array(512);
+  const probData = new Float32Array(512).fill(0.001); // sub-threshold sigmoid background
   maskData[2 + 8 * (2 + 8 * 2)] = 1;
   annData[2 + 8 * (2 + 8 * 2)] = 1; // Periventricular
   probData[2 + 8 * (2 + 8 * 2)] = 0.92;
@@ -162,6 +162,13 @@ test("displays McDonald regions, lesion stats, navigator, overlay toggle, cancel
   await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
   await overlayBtn.click();
   await expect(overlayBtn).toHaveAttribute("aria-pressed", "false");
+  await overlayBtn.click();
+  await expect(overlayBtn).toHaveAttribute("aria-pressed", "true");
+
+  // Switch to lesion probability overlay and confirm sub-threshold values stay transparent
+  const probViewBtn = page.locator('#resultList .nd-volume-toggle[data-stage="probability"] .nd-view-btn');
+  await probViewBtn.click();
+  await expect(probViewBtn).toHaveClass(/active/);
 
   // Download the annotated mask
   const [download] = await Promise.all([

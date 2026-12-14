@@ -25,6 +25,7 @@ import {
   APP,
   legendOfRegions,
   mcdonaldColormap,
+  overlayLayerOptions,
   parseLesionMin,
   parseThreshold,
   readinessHint,
@@ -317,23 +318,19 @@ async function ensureViewer() {
       },
       onCancel: () => closeEdit(),
     });
-    viewer.onLocationChange = (loc) => {
-      $("location").textContent = loc.string || "";
-    };
+    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
+    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
+    toolbar.after(editor);
+    viewer.createExtensionContext().on("locationChange", (event) => {
+      $("location").textContent = event.detail.string || "";
+    });
     return viewer;
   })();
   return viewerReady;
 }
 
 function overlayLayer(stage, file) {
-  const opacity = overlayVisible ? OVERLAY_OPACITY : 0;
-  if (stage === "annotated") {
-    return { url: file, name: file.name, cal_min: 0, cal_max: 4, opacity };
-  }
-  if (stage === "mask") {
-    return { url: file, name: file.name, colormap: "red", cal_min: 0.5, cal_max: 1, opacity };
-  }
-  return { url: file, name: file.name, colormap: "warm", cal_min: 0.1, cal_max: 1, isTransparentBelowCalMin: true, opacity };
+  return overlayLayerOptions(stage, file, overlayVisible ? OVERLAY_OPACITY : 0);
 }
 
 async function show(stage) {
