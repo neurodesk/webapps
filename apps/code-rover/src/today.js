@@ -1,3 +1,6 @@
+import {fade,examples,revision} from './teaching.js';
+import {planetWalk} from './red-planet.js';
+import {preflight} from './preflight.js';
 import { node, group, box, note, field, action, $ } from './study-tools.js';
 import { topic, quizzes } from './study-bank.js';
 import { names, nextWeek, weakest, atHome } from './recall.js';
@@ -19,9 +22,10 @@ const modes = [
   ['projects', 'Engineering projects'],
   ['tycoon', 'Mars Tycoon'],
   ['recording', 'Coding replay'],
+  ['examples','Worked examples'],['paper','Python to paper'],['revision','Revision planner'],['survey','Explore Mars in 3D'],['ready','Check my device'],
 ];
 const start = {
-  home: overview,
+  home: overview,examples,paper:fade,revision,survey:planetWalk,ready:preflight,
   daily,
   readiness,
   marker: marking,
@@ -88,10 +92,11 @@ function overview(panel, ctx) {
     note(live ? live.label : atHome(data, w)),
     group(cta, ...(!live ? [action('todayJoin', 'Join class', () => view('live'))] : [])),
     layout,
+    box(node('strong','From Python to the exam'),cards(11,14)),
     box(
       node('strong', 'Engineering workshop'),
       note('Try a robot rendezvous or run the base in Mars Tycoon. Each weekly mission lights another window.'),
-      cards(5),
+      cards(5,11),cards(14),
     ),
   );
   return art.stop;

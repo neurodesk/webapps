@@ -1,3 +1,4 @@
+import {staffTools} from './tutors.js';
 import { classroomTools } from './live-coach.js';
 import { classify } from './inference.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -71,7 +72,15 @@ function dashboard(s) {
   }) : [node('span', 'Waiting for three responses to show group totals.', 'rover-meta')]));
   const checks = s.custom ? s.assignment ? customMission(s.assignment, s).checks : [] : activity(s.week, s.hunt)?.checks || [];
   if (s.custom && !s.assignment) $('misses').replaceChildren();
-  else $('misses').replaceChildren(...s.misses.map((n, i) => node('span', n + ' still missing · ' + checks[i][0])));
+  else {
+    const attempted=s.rows.filter(r=>r.runs>0).length;
+    $('misses').replaceChildren(node('strong','Coding heatmap · '+attempted+' attempted'),...s.misses.map((n,i)=>{
+      const row=node('div','','rover-badge'), bar=node('progress');
+      bar.max=Math.max(1,attempted);bar.value=n;bar.setAttribute('aria-label',checks[i][0]+' still missing');
+      row.append(node('span',n+' still missing · '+checks[i][0]),bar);
+      return row;
+    }));
+  }
   const search = $('findRover').value.toLowerCase().trim();
   const rows = s.rows.filter(r => (!$('showHelp').checked || r.help) && r.name.toLowerCase().includes(search))
     .sort((a, b) => Number(b.help) - Number(a.help) || a.id - b.id);
@@ -211,7 +220,8 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const pairs = sharedCell(send);
   const lecture = seminar(send, joinField);
-  const client = roomClient({ update, status, exit, pairEvent: pairs.incoming });
+  const staff=staffTools(send);
+  const client = roomClient({ tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming });
   const tools = classroomTools({send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
@@ -275,7 +285,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
       return;
     }
     send({type:'ready',value:'waiting'});
-    const imports = taskFor(s)?.imports || [];
+    const imports = (s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
     const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
@@ -306,6 +316,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   function exit(message) {
     if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.lessons.length))
       message += ' Export your semester backup from Tutor before leaving this computer.';
+    staff.reset();
     tools.clear();
     pairs.clear();
     lecture.clear();
@@ -409,7 +420,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function update(s, id) {
     const reconnect = !connected;
-    const reheat = reconnect || state?.quiet !== s.quiet;
+    const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;
@@ -440,6 +451,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
         s.boss && !votes ? 'Rescue team · ' + s.solved + ' rovers passed' :
         'Class goal · ' + total + ' of ' + target + (votes ? ' voted' : ' finished');
     }
+    if(s.me?.cadet?.contributed && s.campaign?.closed && s.campaign.goal && s.campaign.participants>=s.campaign.goal)earn('supply-'+s.campaign.week);
     if (s.me?.both) earn('paired');
     if (s.colony?.mode==='escape' && s.me?.lock===3 && s.me.flight) earn('evacuated');
     if (s.me?.passed && s.hp && s.solved >= s.hp) earn('boss');
@@ -484,6 +496,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     $('classCode').textContent = 'Room ' + id;
     pairs.update(s, task, reconnect);
     lecture.update(s, id);
+    if(s.host)staff.update(s,id);
     tools.update(s,id);
     for(const name of ['currentSlide','classPlanet','sessionTools']) $(name).inert=!!s.hold;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';

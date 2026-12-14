@@ -1,3 +1,4 @@
+import {tournament,contestView,contests} from './contests.js';
 import { diagnostic } from './voyage-data.js';
 
 export const campaigns = [
@@ -6,6 +7,7 @@ export const campaigns = [
   ['relay', 'Mission Relay'],
   ['breakCode', 'Break My Code'],
   ['olympics', 'Rover Olympics'],
+  ...contests,
   ['market', 'Code Trading'],
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
@@ -204,6 +206,7 @@ export const usableDemo = (code) =>
 export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
+  if(tournament(kind))return {...out,...contestView(e)};
   if (kind === 'demo') return { ...out, code: e.code, version: e.version };
   if (kind === 'market') return { ...out, full: e.full, tools: e.tools.map(({ n, expr }) => ({ n, expr })) };
   if (kind === 'diagnose') {

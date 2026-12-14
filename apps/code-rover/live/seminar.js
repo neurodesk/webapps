@@ -1,7 +1,7 @@
 import { traceCard } from '../src/study-bank.js';
 import { simulate } from '../src/fieldwork.js';
 
-const parts = ['intro', 'example', 'check', 'explain', 'retry', 'exit', 'field', 'off'];
+const parts = ['intro', 'example', 'check', 'explain', 'retry', 'paper', 'exit', 'field', 'off'];
 export const contests = [3, 4, 7, 13, 14];
 const validWeek = n => Number.isInteger(n) && n >= 1 && n <= 14;
 const open = r => ['lobby', 'results'].includes(r.phase);

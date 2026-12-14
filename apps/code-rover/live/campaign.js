@@ -1,3 +1,6 @@
+import {traceCard} from '../src/study-bank.js';
+import {tournament} from '../src/contests.js';
+import {startContest,enterContest,sealContest} from './contests.js';
 import {
   titleOf,
   relayTask,
@@ -54,7 +57,8 @@ export function campaignAction(room, seat, m, seats, online, random) {
       entries: 0,
     });
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
-    if (kind === 'demo') Object.assign(e, { code: '# Week ' + week + '\nprint("Hello, class!")', version: 0 });
+    if(tournament(kind))startContest(e,online?.size||1);
+    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,3).code,version:0});
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
   }
@@ -76,6 +80,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
       return 'room';
     }
     if (m.type !== 'sealCampaign') return false;
+    if(tournament(kind))return sealContest(e)?'room':false;
     if (kind === 'relay') {
       if (!e.entries) return false;
       if (e.stage < 2) {
@@ -96,7 +101,9 @@ export function campaignAction(room, seat, m, seats, online, random) {
     return 'room';
   }
   if (m.type !== 'contribute' || played(seat, e) || kind === 'demo') return false;
-  if (kind === 'relay') {
+  if(tournament(kind)){
+    if(!enterContest(e,seat.id,m.values))return false;
+  } else if (kind === 'relay') {
     if (!relayTask(e).accepts(m.values)) return false;
     e.first ??= m.values;
   } else if (kind === 'breakCode') {

@@ -1,3 +1,4 @@
+import {tutorFeed,tutorAction} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
@@ -142,9 +143,20 @@ export class Classroom {
     }
     if (!this.room || this.closed || now >= this.room.expires) return this.reject('Room closed or code not found.');
     const protocols = req.headers.get('Sec-WebSocket-Protocol') || '';
-    const [, role, key] = /^rover-v1,\s*(seat|host)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols) || [];
+    const [, role, key] = /^rover-v1,\s*(seat|host|tutor)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols) || [];
     if (!key) return this.reject('Invalid session.');
     if ((role === 'host') !== (key === this.room.host)) return this.reject('Invalid lecturer key.');
+    if(role==='tutor'){
+      const tutor=this.room.tutors?.indexOf(key)+1;
+      if(!tutor)return this.reject('Tutor access unavailable.');
+      const label='tutor-'+tutor;
+      this.closeTutor(label);
+      const [client,socket]=Object.values(new globalThis.WebSocketPair());
+      this.ctx.acceptWebSocket(socket,[label]);
+      socket.serializeAttachment({tutor,key,since:now,messages:0});
+      this.queue();
+      return new Response(null,{status:101,webSocket:client,headers:{'Sec-WebSocket-Protocol':'rover-v1'}});
+    }
     let id = role === 'host' ? 0 : this.keys.get(key);
     if (id === undefined) {
       if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
@@ -174,6 +186,12 @@ export class Classroom {
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
   }
 
+  closeTutor(label){
+    for(const old of this.ctx.getWebSockets(label)){
+      old.serializeAttachment(null);
+      try{old.close(4409,'Tutor access ended.');}catch{/* offline */}
+    }
+  }
   queue() {
     if (this.pending || this.closed || !this.room) return;
     this.pending = setTimeout(() => this.broadcast(), this.room.quiet ? 5000 : 1500);
@@ -195,9 +213,15 @@ export class Classroom {
       if (now >= this.room.expires) return this.end();
       this.advance(now);
     }
-    const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
+    const sockets = this.ctx.getWebSockets().filter(s => s.readyState === 1)
       .map(s => [s, s.deserializeAttachment()]).filter(([, auth]) => auth);
+    const clients=sockets.filter(([,auth])=>!auth.tutor);
     const seats = [...this.seats.values()];
+    if(!ending&&sockets.length>clients.length){
+      const {queue}=support(this.room,seats,[]);
+      for(const [ws,a] of sockets)if(a.tutor&&this.room.tutors?.[a.tutor-1]===a.key)
+        send(ws,tutorFeed(this.room,a.tutor,queue));
+    }
     const online = new Set(clients.map(([, a]) => a.id));
     const report = summary(this.room, seats, online, now);
     const lesson = publicLesson(this.room, seats);
@@ -232,8 +256,10 @@ export class Classroom {
       if (id === 0) {
         const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
+        report.host.slowLinks=report.stage.slowLinks=clients.filter(([,a])=>a.id&&a.slow).length;
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if (auth.dashboard) {
+          report.host.staff=(this.room.tutors||[]).map((key,i)=>!key?'off':sockets.some(([,a])=>a.tutor===i+1)?'online':'invited');
           report.host.campaignDesk=campaign.desk;
           report.host.puzzles=this.room.puzzles||[];
           report.host.insight=voyage.insight;
@@ -294,7 +320,26 @@ export class Classroom {
       return send(ws, { error: 'Check the length of your message.' });
     }
     if (this.advance(now)) this.broadcast();
+    if(auth.tutor){
+      if(this.room.tutors?.[auth.tutor-1]!==auth.key)return;
+      msg=tutorAction(this.room,auth.tutor,msg,this.seats);
+      if(!msg)return send(ws,{error:'Request unavailable or outside tutor permissions.'});
+    }
+    if(auth.id===0&&auth.dashboard&&msg.type==='staff'){
+      const i=msg.slot-1;
+      if(!Number.isInteger(msg.slot)||i<0||i>=8||typeof msg.enable!=='boolean')return;
+      this.closeTutor('tutor-'+msg.slot);
+      const keys=this.room.tutors??=Array(8).fill(null);
+      keys[i]=msg.enable?crypto.randomUUID():null;
+      this.save('room',this.room);
+      if(keys[i])send(ws,{tutorFile:{slot:msg.slot,key:keys[i]}});
+      return this.broadcast();
+    }
     if (auth.id === 0 && msg?.type === 'end') return this.end();
+    if(auth.id && msg.type==='link'&&typeof msg.slow==='boolean'){
+       if(!!auth.slow!==msg.slow){auth.slow=msg.slow;ws.serializeAttachment(auth);this.queue();}
+       return;
+    }
     if(auth.id && msg.type==='ready' && ['ready','waiting','paper','failed'].includes(msg.value)) {
       if(auth.ready!==msg.value) {auth.ready=msg.value;ws.serializeAttachment(auth);this.queue();}
       return;
@@ -322,11 +367,11 @@ export class Classroom {
       this.queue();
       return;
     }
-    const seat = auth.id === 0 ? null : this.seats.get(auth.id);
+    const seat = auth.id === 0 || auth.tutor ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
     if(['campaign','contribute','sealCampaign','moderateTool','publishDemo'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
-      const online=close?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id)):null;
+      const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){
         return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.'});
       }

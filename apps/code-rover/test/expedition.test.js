@@ -54,7 +54,7 @@ test('old drafts migrate and awards merge while progress files reject unknown re
     assert.throws(() => exportProgress(value));
   }
   assert.throws(() => importProgress('{"format":"engg1001-progress-2","work":{"__proto__":{}}}'));
-  assert.throws(() => importProgress('{"format":"engg1001-progress-6","work":{"week-1":{}}}'));
+  assert.throws(() => importProgress('{"format":"engg1001-progress-7","work":{"week-1":{}}}'));
   assert.equal(importProgress('{"format":"engg1001-progress-2","work":{"week-1":{"solved":true}}}')['week-1'].solved,true);
 });
 
@@ -142,8 +142,8 @@ function storageFixture(t, entries) {
   return { stored, listeners };
 }
 const v1 = 'engg1001:rover:v1', v2 = 'engg1001:rover:v2';
-const v5 = 'engg1001:rover:v5';
-test('v4 remains readable across a v5 upgrade and later progress stays isolated',t=>{
+const v6 = 'engg1001:rover:v6';
+test('v4 remains readable across a v6 upgrade and later progress stays isolated',t=>{
   const name='engg1001:rover:v4', raw='{"log-3":{"code":"print(8)","decoded":true}}';
   const {stored}=storageFixture(t,{[name]:raw});
   const reader=journal({},{});
@@ -191,18 +191,18 @@ test('a tab paused by a reset cannot overwrite later work on the device', t => {
   const { stored, listeners } = storageFixture(t, { [v2]: '{"week-1":{"code":"draft"}}' });
   const first = journal({}, {}), second = journal({}, {});
   first.clear();
-  listeners[1]({ key: v5, newValue: stored.get(v5) });
+  listeners[1]({ key: v6, newValue: stored.get(v6) });
   first.data['week-3'] = { code: 'new work' };
   first.save();
   second.data['week-1'].code = 'stale edit';
   second.save();
-  assert.equal(JSON.parse(stored.get(v5))['week-3'].code, 'new work');
+  assert.equal(JSON.parse(stored.get(v6))['week-3'].code, 'new work');
 });
 test('migration preserves healthy parts of a damaged v1 record and leaves the original intact', t => {
   const raw = JSON.stringify({ paint: 5, gear: [0], 'week-1': null, 'week-2': { code: 'saved', misses: -1 } });
   const { stored } = storageFixture(t, { [v1]: raw });
   assert.equal(journal({}, {}).data['week-2'].code, 'saved');
-  assert.deepEqual(JSON.parse(stored.get(v5))['week-2'], { code: 'saved' });
+  assert.deepEqual(JSON.parse(stored.get(v6))['week-2'], { code: 'saved' });
   assert.equal(stored.get(v1), raw);
 });
 test('typing after a failed load cannot erase unreadable stored progress', t => {
@@ -214,7 +214,7 @@ test('typing after a failed load cannot erase unreadable stored progress', t => 
   remember.checked = true;
   remember.onchange();
   assert.equal(remember.checked, false);
-  assert.equal(stored.has(v5), false);
+  assert.equal(stored.has(v6), false);
   assert.equal(stored.get(v1), '{}');
   assert.equal(stored.get(v2), 'bad json');
   tab.restore({ 'week-3': { code: 'recovered' } });
@@ -230,11 +230,11 @@ test('large disaster seeds survive saving, reload and strict portable backups', 
   tab.save();
   const reopened = journal({}, {});
   assert.deepEqual(importProgress(exportProgress(reopened.data)), tab.data);
-  const damaged = JSON.parse(stored.get(v5));
+  const damaged = JSON.parse(stored.get(v6));
   damaged['mars-storm-7'].scenario = 100000001;
   damaged['week-1'].misses = -1;
   assert.throws(() => exportProgress(damaged));
-  stored.set(v5, JSON.stringify(damaged));
+  stored.set(v6, JSON.stringify(damaged));
   const restored = journal({}, {});
   assert.deepEqual(restored.data['week-1'], { solved: true });
   assert.deepEqual(restored.data['mars-storm-7'], { code: 'def save(): pass' });

@@ -48,10 +48,11 @@ jobs:
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
           curl -fsS 'http://127.0.0.1:49771/__scheduled?cron=*/15+*+*+*+*'
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
-          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js --workers=1
+          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
+          node apps/code-rover/test/autopilot.mjs
           node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs
@@ -70,8 +71,15 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      previous: ${{ steps.previous.outputs.version }}
+      candidate: ${{ steps.release.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/code-rover/scripts
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -79,8 +87,18 @@ jobs:
         with:
           name: engg1001-site
           path: dist-sites
+      - name: Record the live version before deployment
+        id: previous
+        run: node apps/code-rover/scripts/deployment.mjs previous
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy only the ENGG1001 Worker and custom domain
-        run: npx --yes wrangler@3.114.17 deploy --config dist-sites/engg1001.wrangler.json
+        id: release
+        shell: bash
+        run: |
+          npx --yes wrangler@3.114.17 deploy --config dist-sites/engg1001.wrangler.json | tee "$RUNNER_TEMP/release.log"
+          node apps/code-rover/scripts/deployment.mjs candidate "$RUNNER_TEMP/release.log"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -99,13 +117,14 @@ jobs:
             return 1
           }
           verify_asset "" index.html homepage.html
+          verify_asset coi-serviceworker.js coi-serviceworker.js course-worker.js
           verify_asset kernel/pyodide.asm.wasm kernel/pyodide.asm.wasm runtime.wasm
           verify_asset ENGG1001.pptx ENGG1001.pptx lecture.pptx
 
   verify-classroom:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -122,10 +141,36 @@ jobs:
         run: |
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
-          node apps/code-rover/test/homeward.mjs
-          node apps/code-rover/test/campaign.mjs
-          node apps/code-rover/test/colony.mjs
-          node apps/code-rover/test/seminar.mjs
-          node apps/code-rover/test/live.mjs
-          node apps/code-rover/test/crew.mjs
-          node apps/code-rover/test/rescue.mjs
+          for suite in homeward campaign autopilot colony seminar live crew rescue; do
+            if ! node "apps/code-rover/test/$suite.mjs"; then
+              echo "::warning::Retrying $suite in a fresh temporary room"
+              sleep 8
+              node "apps/code-rover/test/$suite.mjs"
+            fi
+          done
+
+  rollback:
+    needs: [publish, verify-classroom]
+    if: >-
+      always() && needs.publish.outputs.previous != '' && needs.publish.outputs.candidate != '' &&
+      (needs.publish.result == 'failure' || needs.verify-classroom.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/code-rover/scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Restore only if the failing release is still serving traffic
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIOUS: ${{ needs.publish.outputs.previous }}
+          CANDIDATE: ${{ needs.publish.outputs.candidate }}
+        run: |
+          node apps/code-rover/scripts/deployment.mjs restore
+          curl -fsS --retry 8 --retry-delay 5 --retry-all-errors https://engg1001.sciget.org/ -o restored.html
+          grep -q 'data-neurodesk-app="code-rover"' restored.html

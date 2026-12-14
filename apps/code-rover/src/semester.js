@@ -1,3 +1,4 @@
+import {lectures,route,minutes} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
 import {classStudio} from './studio.js';
 import {explain} from './recall.js';
@@ -9,7 +10,8 @@ import { missions } from './missions.js';
 import { modes, fields } from './orbit-data.js';
 import { games, standings } from '../live/colony.js';
 
-const key = 'engg1001:semester:1';
+const legacyTerm='engg1001:semester:1';
+const key = 'engg1001:semester:2';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
   ['intro', 'Objective'],
@@ -21,9 +23,9 @@ export const choices = [
   ...modes.filter(([id]) => games.includes(id)),
   ...operations,
   ...campaigns,
+  ['paper','Handwritten challenge'],
   ['exit', 'Exit ticket'],
 ];
-const template = ['intro', 'example', 'check', 'explain', 'retry', 'vote', 'colony', 'exit'];
 const empty = () => ({ schema: 1, records: {}, plans: {}, goal: 5 });
 const valid = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const scheduled = (value) =>
@@ -116,7 +118,7 @@ export function semester(start, current, active) {
   const editor = node('div', '', 'rover-stack');
   const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
   function readStored() {
-    const stored = localStorage.getItem(key);
+    const stored = localStorage.getItem(key)??localStorage.getItem(legacyTerm);
     return stored === null ? empty() : readTerm(stored);
   }
   try {
@@ -140,6 +142,7 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
+      if(!change)localStorage.removeItem(legacyTerm);
     } catch {
       available = false;
       feedback.textContent = 'Unable to save on this device. Export a semester backup.';
@@ -161,7 +164,7 @@ export function semester(start, current, active) {
     }
   });
   function plan(w) {
-    const src = data.plans[w] || { steps: [...template], when: '', discipline: 0 };
+    const src = data.plans[w] || { steps: route(w), when: '', discipline: 0 };
     return { week: w, ...src, steps: [...src.steps] };
   }
   function nearest() {
@@ -233,7 +236,11 @@ export function semester(start, current, active) {
   function configure(week) {
     planWeek = week;
     const dataForWeek = plan(week);
+    const timing=note('');
+    const describe=()=>timing.textContent='Lecturer Autopilot · '+dataForWeek.steps.reduce((t,id)=>t+minutes(id),0)+' min suggested. Adjust the clock in Live. You choose when to advance.';
+    describe();
     const savePlan = () => {
+      describe();
       const { steps, discipline, when } = dataForWeek;
       data.plans[week] = { steps: [...steps], discipline, when };
       save({ week });
@@ -316,10 +323,16 @@ export function semester(start, current, active) {
         feedback.textContent = 'Leave the current room before starting a new lecture.';
         return;
       }
-      start(plan(week));
+      start({...dataForWeek,week,steps:[...dataForWeek.steps]});
     });
     editor.replaceChildren(
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
+      node('strong',lectures[week-1][0]),
+      timing,
+      group(run,action('resetLecture','Use weekly plan',()=>{
+        if(data.plans[week]&&!window.confirm('Replace the activities for this week with the course plan?'))return;
+        dataForWeek.steps=route(week);savePlan();configure(week);
+      })),
       node('span', 'Scheduled start · local time'),
       date,
       note(
@@ -338,7 +351,7 @@ export function semester(start, current, active) {
       node('span', 'Contributions per station · same goal across the colony'),
       goal,
       outline,
-      group(add, run),
+      group(add),
     );
   }
   const file = node('input');

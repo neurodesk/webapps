@@ -29,7 +29,7 @@ export function waitingForAck(action, s) {
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
-export function roomClient({ update, status, exit, pairEvent }) {
+export function roomClient({ update, status, exit, pairEvent, tutorFile }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
   let failures = 0;
@@ -50,10 +50,11 @@ export function roomClient({ update, status, exit, pairEvent }) {
     old?.close();
   }
   function leave(message) {
+    const tutor=session?.tutor;
     pending.clear();
     disconnect();
     session = null;
-    remember();
+    if(!tutor) remember();
     exit(message);
   }
   function connect() {
@@ -62,12 +63,17 @@ export function roomClient({ update, status, exit, pairEvent }) {
     const url = new URL('/api/class/' + session.code, location.origin);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     status(failures ? 'Reconnecting to the rally…' : 'Connecting to the rally…');
-    const socket = new WebSocket(url, ['rover-v1', (session.host ? 'host-' : 'seat-') + session.key]);
+    const socket = new WebSocket(url, ['rover-v1', (session.tutor?'tutor-':session.host ? 'host-' : 'seat-') + session.key]);
     ws = socket;
     let since = Date.now(),
       snapshot;
+    let alerted=false;
     socket.onopen = () => {
       since = 0;
+      if(!session.host&&!session.tutor){
+        if(failures){alerted=true;socket.send(JSON.stringify({type:'link',slow:true}));}
+        else tick();
+      }
     };
     tick = () => {
       since = probe(socket, since, Date.now());
@@ -75,9 +81,17 @@ export function roomClient({ update, status, exit, pairEvent }) {
     heartbeat = setInterval(tick, 18000);
     socket.onmessage = (event) => {
       if (ws !== socket) return;
+      const probeStart=since;
       since = 0;
-      if (event.data === 'pong') return;
+      if (event.data === 'pong') {
+        if(probeStart&&!session.host&&!session.tutor&&!document.hidden&&socket.readyState===1){
+          const slow=Date.now()-probeStart>1800;
+          if(alerted!==slow){alerted=slow;socket.send(JSON.stringify({type:'link',slow}));}
+        }
+        return;
+      }
       const state = JSON.parse(event.data);
+      if(state.tutorFile){if(session.host)tutorFile?.(state.tutorFile);return;}
       if (state.error) {
         if (!state.held) pending.clear();
         status(state.error, true);
@@ -117,11 +131,11 @@ export function roomClient({ update, status, exit, pairEvent }) {
       retry = setTimeout(connect, Math.min(15000, 800 * 2 ** Math.min(failures, 5)) + Math.random() * 5000);
     };
   }
-  function join(code, key = crypto.randomUUID(), host = false) {
+  function join(code, key = crypto.randomUUID(), host = false,tutor=false) {
     pending.clear();
-    session = { code, key, host };
+    session = { code, key, host, ...(tutor?{tutor}: {}) };
     failures = 0;
-    remember();
+    if(!tutor)remember();
     connect();
   }
   function resume(code) {

@@ -1,3 +1,4 @@
+import {navigation} from './autopilot.js';
 import {liveCampaign} from './live-campaign.js';
 import {titleOf} from './campaign.js';
 import { $, action, field, group, box, node, note, disclose } from './study-tools.js';
@@ -167,6 +168,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   let unlock,
     selected = 'colony',
     discipline = 0;
+  const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
   const campaign = liveCampaign(send,book,notebook);
   const voyage = liveVoyage({send,book,notebook});
@@ -205,13 +207,15 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
       cups: book.cups(state.expires),
     });
   }
-  function advance() {
+  function advance({extra,jump}={}) {
     if (!plan || !state.host || waiting || !['results', 'lobby'].includes(state.phase)) return;
-    const mode = plan.steps[cursor];
+    if(state.campaign&&!state.campaign.closed && !confirm('Leave this activity without revealing the results? Cancel to close it first.'))return;
+    const index=jump??cursor;
+    const mode = extra||plan.steps[index];
     if (!mode) return;
     $('liveWeek').value = plan.week;
     if (play(mode, plan.week, plan.discipline)) {
-      waiting = { step: state.segment?.id || 0, round: state.round };
+      waiting = { next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
       $('advancePlan').disabled = true;
       clearTimeout(unlock);
       unlock = setTimeout(() => {
@@ -253,12 +257,12 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
       cursor = 0;
       advance();
     });
-    $('sessionTools').replaceChildren(group(next, restart), gamesBox);
+    $('sessionTools').replaceChildren(group(next, restart),pilot.panel, gamesBox);
   }
   function planUpdate(s) {
     book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
-      cursor++;
+      cursor=waiting.next;
       clearTimeout(unlock);
       waiting = null;
       try {
@@ -267,6 +271,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
         /* in memory */
       }
     }
+    pilot.update(s,plan,cursor,!!waiting);
     const playable = ['results', 'lobby'].includes(s.phase);
     $('gameSettings').hidden = !playable;
     $('followPlan').hidden = !playable || (plan && cursor < plan.steps.length);
@@ -446,6 +451,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     screen.update(event, s.me);
   }
   function clear() {
+    pilot.clear();
     voyage.clear();
     campaign.clear();
     clearTimeout(unlock);
@@ -455,6 +461,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     if (state?.host)
       try {
         sessionStorage.removeItem('engg1001:plan:' + state.expires);
+        sessionStorage.removeItem('engg1001:pilot:'+state.expires);
       } catch {
         /* optional */
       }

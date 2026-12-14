@@ -402,7 +402,7 @@ export function liveVoyage({ send, book, notebook }) {
         'Open in the lobby or after a round. Close voting to save crew decisions or concept checks. Use the private dashboard for student submissions.',
       ),
     );
-    controls.append(ready, group(pause, fallback, quiet), chooser);
+    controls.append(ready, status('techWarning'), group(pause, fallback, quiet), chooser);
     desk = node('div', '', 'rover-stack');
     pilotTest = pilot(read);
     $('privateVoyage').replaceChildren(desk, pilotTest.panel);
@@ -516,6 +516,9 @@ export function liveVoyage({ send, book, notebook }) {
           ' on demand · ' +
           r.failed +
           ' need help';
+      const connections=s.slowLinks||0;
+      const alert = r?.failed||connections ? 'Technical alert · '+(r?.failed||0)+' Python startup failures · '+connections+' slow or recently reconnected. Consider low bandwidth or a paper pause.' : '';
+      if($('techWarning').textContent!==alert)$('techWarning').textContent=alert;
       $('pauseLive').textContent = s.hold ? 'Resume class' : 'Pause class';
       $('slowLive').setAttribute('aria-pressed', String(!!s.quiet));
       $('launchVoyage').disabled = !!s.hold || !['lobby', 'results'].includes(s.phase);

@@ -159,6 +159,7 @@ export const WORKFLOWS = Object.freeze({
   'white-matter-lesions-native': TEST,
   'windows-signing-policy': TEST,
   'wound-planimetry-native': TEST,
+  'Deploy ENGG1001': Object.freeze({ build: 'test', publish: 'deliver', 'verify-classroom': 'test', rollback: 'deliver' }),
   'deploy-github-pages': 'deliver',
   'deploy-vessel-surfer-leaderboard': 'deliver',
   'release-apps': 'deliver',

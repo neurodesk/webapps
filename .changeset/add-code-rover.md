@@ -16,3 +16,5 @@ Add the shared Mars colony, racing, cooperative escapes, six discipline projects
 Add the Homeward voyage with 14 interactive chapters, six Python engineering simulations, beginner and written practice, a cooperative finale, group recall checks, accessible teaching materials, emergency paper mode and course health monitoring.
 
 Add Today, personalised exam preparation, Python breakpoints, interactive engineering labs and a 14-week classroom relay. Include diagnostics, live coding, moderated function sharing, Olympic scoring, coding replays and paired tutorial sheets.
+
+Add weekly lecture plans and Lecturer Autopilot, private tutor co-hosts, five live crew games, Python-to-paper practice, revision calendars and a 3D Mars survey. Check connections and Python readiness, recover interrupted classroom edits and guard the course release with automated rollback.

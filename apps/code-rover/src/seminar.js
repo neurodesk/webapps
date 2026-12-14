@@ -6,12 +6,12 @@ import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
 import { fieldwork } from './fieldwork.js';
-import { traceCard } from './study-bank.js';
+import { traceCard, writing } from './study-bank.js';
 import { $, action, node, group, box, status, codeBlock, note } from './study-tools.js';
 
 export const slides = [
   ['intro', 'Objective'], ['example', 'Trace together'], ['check', 'First check'],
-  ['explain', 'Explain again'], ['retry', 'Second check'], ['exit', 'Exit ticket'], ['off', 'Close slide'],
+  ['explain', 'Explain again'], ['retry', 'Second check'], ['paper','Handwritten challenge'], ['exit', 'Exit ticket'], ['off', 'Close slide'],
 ];
 function slideTitle(seg) {
   if (seg.part === 'field') return 'Engineering challenge · ' + fieldwork[seg.week - 1].title;
@@ -24,6 +24,10 @@ export function slide(seg, submit, answered) {
   if (seg.part === 'field') {
     body.append(node('p', fieldwork[seg.week - 1].goal), note(seg.week === 3 ? 'Score 10 points per Wh stored.'
       : seg.week === 13 ? 'One point per successful trial.' : 'Score 100 minus the number of moves.'));
+  }
+  if(seg.part==='paper'){
+    const q=writing(seg.week, 12);
+    body.append(node('strong','Put the keyboard aside · 6 min'),node('p',q.prompt),note('Write your solution by hand. Trade papers, trace a small input and discuss a boundary case. Pseudocode is welcome.'));
   }
   if (seg.part === 'intro') body.append(node('strong', m.topic), node('p', m.idea), node('p', m.goal), note('In pairs · ' + m.pair));
   if (['example', 'explain'].includes(seg.part)) {

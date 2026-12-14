@@ -1,3 +1,5 @@
+import {tournament,second} from './contests.js';
+import {arena,enter} from './contest-ui.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import {
   campaigns,
@@ -46,7 +48,8 @@ export function publicCampaign(e) {
   const counter = note(info(e));
   counter.dataset.info = '';
   panel.append(counter);
-  if (is(e, 'relay')) {
+  if(tournament(e.kind))arena(panel,e);
+  else if (is(e, 'relay')) {
     const q = relayTask(e);
     const list = relayStations.filter((_, i) => e.completed & (1 << i));
     panel.append(
@@ -238,6 +241,7 @@ export function liveCampaign(send, book, notebook) {
     privateSig = null;
   }
   function clear() {
+    try{sessionStorage.removeItem('engg1001:lab-draft');}catch{/* memory only */}
     cleanup?.();
     stop();
     hideDesk();
@@ -279,13 +283,13 @@ export function liveCampaign(send, book, notebook) {
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
-        is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
+        second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => transmit('sealCampaign'),
       );
       workspace.append(advance);
       disable = (latest) => {
         advance.disabled =
-          !!state.hold ||
+          !!state.hold || (second(e)&&!latest.entries)||
           (is(e, 'relay') && (!latest.entries || (e.week === 14 && e.stage === 2 && latest.remaining > 0)));
       };
     }
@@ -372,6 +376,7 @@ export function liveCampaign(send, book, notebook) {
               return;
             editor.value = state.campaign.code;
             editor.hidden = preview.hidden = false;
+            editor.dispatchEvent(new Event('input'));
             line.textContent = 'Private fork · revision ' + state.campaign.version;
           }),
           editor,
@@ -399,6 +404,7 @@ export function liveCampaign(send, book, notebook) {
           ...latest.tools.map(({ n, expr }) =>
             action('copyTool' + n, 'Add tool ' + n, () => {
               scratch.value = codeTrade(n, expr) + '\n\n' + scratch.value + '\nprint(tool_' + n + '(5))\n';
+              scratch.dispatchEvent(new Event('input'));
               scratch.focus();
             }),
           ),
@@ -418,7 +424,8 @@ export function liveCampaign(send, book, notebook) {
     }
     if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
-      if (is(e, 'diagnose')) {
+      if(tournament(e.kind)) enter({e,id:state.me.id,entry,area,output,run,stop,submit,contribute});
+      else if (is(e, 'diagnose')) {
         const choices = [-1, -1, -1];
         e.cards.forEach((q, i) =>
           entry.append(
@@ -530,6 +537,26 @@ export function liveCampaign(send, book, notebook) {
         if (state.me.cadet?.contributed && output.textContent === 'Waiting for confirmation…')
           output.textContent = '';
       };
+    }
+    // Restore local edits for this room and stage only. Never execute or publish a recovered draft.
+    const edit=workspace.querySelector('#codeAlong,#tradeCell,#campaignPython');
+    if(edit){
+      const storage='engg1001:lab-draft';
+      const tag=[state.expires,e.id,e.stage,state.me?.id||0,edit.id].join('/');
+      try{
+        const saved=JSON.parse(sessionStorage.getItem(storage));
+        if(saved?.tag===tag&&typeof saved.code==='string'&&saved.code.length<=edit.maxLength){
+          edit.value=saved.code;
+          if(edit.id==='codeAlong'&&!host){
+            edit.hidden=false;
+            workspace.querySelector('#runFork').hidden=false;
+          }
+          workspace.append(note('Recovered your last edit in this tab. Review it before running or publishing.'));
+        }
+      }catch{/* memory only */}
+      edit.addEventListener('input',()=>{
+        try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value}));}catch{/* memory only */}
+      });
     }
     cleanup = dispose;
     return (latest) => {
