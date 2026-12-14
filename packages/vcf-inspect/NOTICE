@@ -1,0 +1,9 @@
+VCF Inspector (@neurodesk/vcf-inspect)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only.
+References:
+- Danecek P et al. The variant call format and VCFtools. Bioinformatics 2011;27:2156-2158.
+- Danecek P et al. Twelve years of SAMtools and BCFtools. GigaScience 2021;10:giab008.

@@ -1,0 +1,9 @@
+Interval Tools (@neurodesk/interval-tools)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only.
+References:
+- Quinlan AR, Hall IM. BEDTools: a flexible suite of utilities for comparing genomic features. Bioinformatics 2010;26:841-842.
+- Favorov A et al. Exploring massive, genome scale datasets with the GenometriCorr package. PLoS Comput Biol 2012;8:e1002529.

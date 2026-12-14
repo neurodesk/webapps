@@ -1,0 +1,37 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "vcf-inspect-v",
+  "displayName": "VCF Inspector",
+  "app": "vcf-inspect",
+  "bundleModels": false,
+  "run": "variants.vcf.gz results",
+  "readme": {
+    "run": "Filter VCF/BGZF variant calls and compute Ts/Tv, allele-type, and per-sample genotype summaries",
+    "notes": [
+      "Input is a plain .vcf or gzip/BGZF .vcf.gz file.",
+      "Pass --pass-only, --min-qual N, --min-depth N, or --chrom C. Add --help for every option.",
+      "Writes a filtered VCF, a variant summary TSV table, and a provenance JSON report.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Shares the streaming parser in @neurodesk/genomics-core with the VCF Inspector web app."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "vcf-inspect"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "vcf-inspect.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "vcf-inspect"
+    }
+  }
+}
