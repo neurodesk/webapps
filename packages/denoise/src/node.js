@@ -611,12 +611,115 @@ async function recoverInterruptedStages(resolvedDir, outputDir) {
 }
 
 /**
+ * Returns true when a `.denoise-lock-tmp-<pid>-<token>` directory observed during the
+ * `!overwrite` emptiness check belongs to a concurrent lock contender (or already vanished
+ * while that contender cleaned up). Because contenders write `.owner-<token>.tmp` and
+ * atomically rename it to `owner-<token>.json`, `owner-<token>.json` is never observed
+ * half-written and no sleep/retry timeout budget is required. Never ignores symlinks,
+ * directories with unexpected entries, or persistent directories left by dead/invalid PIDs
+ * without a valid owner record.
+ */
+async function isTransientLockTmpDir(tmpPath, tmpPid, tmpToken, { onLockTmpInspect } = {}) {
+  const expectedOwner = `owner-${tmpToken}.json`;
+  const expectedTmpOwner = `.owner-${tmpToken}.tmp`;
+  const ownerPath = join(tmpPath, expectedOwner);
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await onLockTmpInspect?.({ phase: "before-lstat", tmpPath, ownerPath, attempt });
+    let tmpInfo;
+    try {
+      tmpInfo = await lstat(tmpPath);
+    } catch (error) {
+      if (error.code === "ENOENT") return true;
+      return false;
+    }
+    if (!tmpInfo.isDirectory()) return false;
+
+    let tmpEntries;
+    try {
+      tmpEntries = await readdir(tmpPath);
+    } catch (error) {
+      if (error.code === "ENOENT") return true;
+      return false;
+    }
+
+    if (tmpEntries.length === 0) {
+      if (isLocalProcessAlive(tmpPid)) return true;
+      return !(await pathExists(tmpPath).catch(() => true));
+    }
+
+    if (tmpEntries.length === 1 && tmpEntries[0] === expectedTmpOwner) {
+      let tmpOwnerInfo;
+      try {
+        tmpOwnerInfo = await lstat(join(tmpPath, expectedTmpOwner));
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        return false;
+      }
+      if (!tmpOwnerInfo.isFile()) return false;
+      if (isLocalProcessAlive(tmpPid)) return true;
+      return !(await pathExists(tmpPath).catch(() => true));
+    }
+
+    if (
+      tmpEntries.length === 2 &&
+      tmpEntries.includes(expectedTmpOwner) &&
+      tmpEntries.includes(expectedOwner)
+    ) {
+      // POSIX readdir may briefly observe both names during atomic rename(.owner-*.tmp -> owner-*.json).
+      if (isLocalProcessAlive(tmpPid) && attempt < 3) continue;
+      return !(await pathExists(tmpPath).catch(() => true));
+    }
+
+    if (tmpEntries.length === 1 && tmpEntries[0] === expectedOwner) {
+      await onLockTmpInspect?.({ phase: "before-owner-read", tmpPath, ownerPath, attempt });
+      const owner = await readJsonStatus(ownerPath);
+      if (
+        owner.status === "ok" &&
+        owner.value?.host === hostname() &&
+        owner.value?.pid === tmpPid &&
+        owner.value?.token === tmpToken
+      ) {
+        if (isLocalProcessAlive(tmpPid)) return true;
+        if (!(await pathExists(tmpPath).catch(() => true))) return true;
+        if (isLocalProcessDead(tmpPid)) {
+          await rm(tmpPath, { recursive: true, force: true }).catch(() => {});
+          return !(await pathExists(tmpPath).catch(() => true));
+        }
+        return false;
+      }
+      if (owner.status === "missing") {
+        // The contender unlinked expectedOwner mid-cleanup between readdir and readJsonStatus.
+        if (attempt < 3) continue;
+        return !(await pathExists(tmpPath).catch(() => true));
+      }
+      if (owner.status === "invalid") {
+        // If expectedOwner was unlinked between readJsonStatus's lstat and readFile, lstat now
+        // throws ENOENT (whereas a dangling symlink still exists to lstat and fails closed).
+        const stillExists = await pathExists(ownerPath).catch(() => true);
+        if (!stillExists) {
+          if (attempt < 3) continue;
+          return !(await pathExists(tmpPath).catch(() => true));
+        }
+      }
+      return false;
+    }
+
+    return false;
+  }
+  return false;
+}
+
+/**
  * Exclusively reserves `outputDir` before processing by atomically renaming a pre-populated
  * lock directory (containing `owner-<token>.json`) onto `.denoise-run.lock`. Because live lock
  * directories are never empty, concurrent renames fail atomically and stale-lock recovery can
  * unlink only a verified dead token file without ever disturbing a live owner.
  */
-async function reserveOutputDir(outputDir, { overwrite = false, onLockInspect } = {}) {
+async function reserveOutputDir(
+  outputDir,
+  { overwrite = false, onLockInspect, onLockTmpBeforeOwnerPublish, onLockTmpInspect } = {},
+) {
   const resolved = resolve(outputDir);
   let createdDir = false;
   try {
@@ -631,13 +734,17 @@ async function reserveOutputDir(outputDir, { overwrite = false, onLockInspect } 
   const lockPath = join(resolved, LOCK_NAME);
   const token = randomBytes(8).toString("hex");
   const ownerFile = `owner-${token}.json`;
+  const ownerTmpFile = `.owner-${token}.tmp`;
   const stageLockDir = join(resolved, `${LOCK_TMP_PREFIX}${process.pid}-${token}`);
   const lockPayload = `${JSON.stringify({ pid: process.pid, host: hostname(), startedAt: Date.now(), token })}\n`;
 
   await mkdir(stageLockDir, { recursive: false });
   let acquired = false;
   try {
-    await writeFile(join(stageLockDir, ownerFile), lockPayload, "utf8");
+    const ownerTmpPath = join(stageLockDir, ownerTmpFile);
+    await writeFile(ownerTmpPath, lockPayload, "utf8");
+    await onLockTmpBeforeOwnerPublish?.({ stageLockDir, ownerTmpPath, ownerPath: join(stageLockDir, ownerFile) });
+    await rename(ownerTmpPath, join(stageLockDir, ownerFile));
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -684,26 +791,8 @@ async function reserveOutputDir(outputDir, { overwrite = false, onLockInspect } 
         const lockTmpMatch = name.match(LOCK_TMP_DIR_RE);
         if (lockTmpMatch) {
           const tmpPath = join(resolved, name);
-          const tmpInfo = await lstat(tmpPath).catch(() => null);
-          if (tmpInfo?.isDirectory()) {
-            const tmpPid = Number(lockTmpMatch[1]);
-            const tmpToken = lockTmpMatch[2];
-            const tmpEntries = await readdir(tmpPath).catch(() => null);
-            const expectedOwner = `owner-${tmpToken}.json`;
-            if (tmpEntries && isLocalProcessAlive(tmpPid)) {
-              if (tmpEntries.length === 0) continue;
-              if (tmpEntries.length === 1 && tmpEntries[0] === expectedOwner) {
-                const owner = await readJsonStatus(join(tmpPath, expectedOwner));
-                if (
-                  owner.status === "ok" &&
-                  owner.value?.host === hostname() &&
-                  owner.value?.pid === tmpPid &&
-                  owner.value?.token === tmpToken
-                ) {
-                  continue;
-                }
-              }
-            }
+          if (await isTransientLockTmpDir(tmpPath, Number(lockTmpMatch[1]), lockTmpMatch[2], { onLockTmpInspect })) {
+            continue;
           }
         }
         nonInternal.push(name);
@@ -926,6 +1015,8 @@ export async function denoiseFile({
   maxFileBytes = maxBytes + CLI_METADATA_BYTES,
   renameFn = rename,
   onLockInspect,
+  onLockTmpBeforeOwnerPublish,
+  onLockTmpInspect,
 }) {
   if (!input) throw new Error("Input file path is required.");
   if (!outputDir) throw new Error("Output directory path is required.");
@@ -936,7 +1027,12 @@ export async function denoiseFile({
   const file = await readBoundedInputFile(resolvedInput, inputName, maxFileBytes);
   const volume = await readVolume(file, { maxBytes, maxFileBytes });
 
-  const reservation = await reserveOutputDir(outputDir, { overwrite, onLockInspect });
+  const reservation = await reserveOutputDir(outputDir, {
+    overwrite,
+    onLockInspect,
+    onLockTmpBeforeOwnerPublish,
+    onLockTmpInspect,
+  });
   const stageDir = join(reservation.dir, `${STAGE_PREFIX}${process.pid}-${randomBytes(4).toString("hex")}`);
   let published = false;
   let preserveStageDir = false;
