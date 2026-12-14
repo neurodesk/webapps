@@ -4,32 +4,41 @@ import { insideMask } from "./mask.js";
 import { TunnelCamera, clearSight, lumenExtent, lumenRadius } from "./chase.js";
 import { loadHumanData } from "./human-data.js";
 import { Flight } from "./flight.js";
-import { createRouteArrowGeometry } from "./route-arrow.js";
+import { Course, MAX_SPEED, GOALS, recordFinish, trackRecord } from "./course.js";
+import { Trail, submarine, tunnelMaterial, setPalette } from "./scenery.js";
+import { soundEffects } from "./sound.js";
+import { bindSheets } from "./sheets.js";
 import { Race, BUMP_PENALTY, TRACKS, bumpPenalty, speedScore } from "./race.js";
 import { OverviewMap, humanChallenge } from "./navigation-map.js";
 import { HeldInputs } from "./held-inputs.js";
 import { aimFromOffset } from "./controls.js";
 import { Tilt } from "./tilt.js";
-import { freeDistance } from "./assist.js";
 import { createLeaderboard, formatTime } from "./leaderboard.js";
 import { LEADERBOARD_URL } from "./config.js";
 import "./style.css";
+import "./race.css";
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)").matches;
 if (coarse) document.body.classList.add("is-touch");
-let storage;
-try {
-  storage = window.localStorage;
-} catch {
-  /* Storage can be disabled. */
-}
-const leaderboard = createLeaderboard({ url: LEADERBOARD_URL, storage });
 const SPEED_KEY = "vessel-surfer.speed.v1";
 const TRACK_KEY = "vessel-surfer.track.v1";
+let storage;
+let savedTrack;
+let savedSpeed;
+try {
+  storage = window.localStorage;
+  savedTrack = storage.getItem(TRACK_KEY);
+  savedSpeed = Number(storage.getItem(SPEED_KEY));
+} catch {
+  storage = undefined;
+}
+const leaderboard = createLeaderboard({ url: LEADERBOARD_URL, storage });
 const SPEED_MIN = 0.25;
-const SPEED_MAX = 3;
 const SPEED_STEP = 0.25;
+const playSound = soundEffects($("audio"), storage);
+const sheets = bindSheets();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let renderer;
 try {
@@ -40,6 +49,8 @@ try {
     powerPreference: "high-performance",
   });
 } catch {
+  $("menu").querySelector(".title").classList.add("is-shown");
+  $("instructions").hidden = $("rankings").hidden = $("audio").hidden = true;
   $("hint").textContent =
     "3D rendering is unavailable. Enable WebGL or try another browser.";
   $("play").textContent = "WebGL unavailable";
@@ -47,15 +58,26 @@ try {
 if (renderer) boot();
 
 function boot() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.setClearColor(0x071820);
+  const fullResolution = Math.min(devicePixelRatio, 1.5);
+  let frameCount = 0;
+  let frameSeconds = 0;
+  let fastFrames = 0;
+  renderer.setPixelRatio(fullResolution);
+  renderer.setClearColor(0x130b27);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x071820, 0.003);
+  scene.fog = new THREE.FogExp2(0x130b27, 0);
   const camera = new THREE.PerspectiveCamera(78, 1, 0.002, 600);
+  // Keep a useful horizontal field of view on a portrait phone.
+  const raceFov = () => THREE.MathUtils.clamp(116 - 38 * camera.aspect, 78, 102);
   const orbit = new OrbitControls(camera, $("ocean"));
-  orbit.enableDamping = true;
-  orbit.autoRotate = true;
+  let slowMapFrames = 0;
+  // Once the player chooses a view, let it stay still for inspection.
+  orbit.addEventListener("start", () => {
+    orbit.autoRotate = false;
+  });
+  orbit.enablePan = false;
+  orbit.enabled = false;
   orbit.autoRotateSpeed = 0.5;
   orbit.minDistance = 5;
   orbit.maxDistance = 260;
@@ -67,113 +89,42 @@ function boot() {
   fill.position.set(30, -30, -20);
   scene.add(fill);
   const vessels = new THREE.Group();
-  const beacons = new THREE.Group();
-  // Gold arrows along the validated route point the way to the destination.
-  const trail = new THREE.Group();
-  scene.add(vessels, beacons, trail);
-  const sub = new THREE.Group();
-  const gold = new THREE.MeshStandardMaterial({
-    color: 0xf6c653,
-    metalness: 0.45,
-    roughness: 0.28,
-  });
-  const dark = new THREE.MeshStandardMaterial({
-    color: 0x254451,
-    metalness: 0.7,
-    roughness: 0.3,
-  });
-  const glass = new THREE.MeshStandardMaterial({
-    color: 0x9eecf2,
-    emissive: 0x258d9e,
-    emissiveIntensity: 0.65,
-    metalness: 0.3,
-    roughness: 0.1,
-  });
-  function part(geometry, material, position, scale) {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(...position);
-    if (scale) mesh.scale.set(...scale);
-    sub.add(mesh);
-    return mesh;
-  }
-  part(new THREE.SphereGeometry(1, 24, 16), gold, [0, 0, 0], [0.7, 0.65, 1.35]);
-  part(
-    new THREE.SphereGeometry(0.46, 20, 12),
-    glass,
-    [0, 0.13, 0.99],
-    [1, 0.9, 0.4],
-  );
-  part(new THREE.CylinderGeometry(0.3, 0.37, 0.5, 12), gold, [0, 0.75, -0.2]);
-  part(new THREE.CylinderGeometry(0.09, 0.09, 0.65, 8), dark, [0, 1.23, -0.2]);
-  part(new THREE.BoxGeometry(1.8, 0.1, 0.65), gold, [0, -0.12, -0.75]);
-  const propeller = part(
-    new THREE.BoxGeometry(1.1, 0.13, 0.1),
-    dark,
-    [0, 0, -1.48],
-  );
-  scene.add(sub);
-  // Floating particles establish depth without external textures or assets.
-  const points = new Float32Array(1200);
-  let seed = 37;
-  for (let i = 0; i < points.length; i++) {
-    seed = (seed * 16807) % 2147483647;
-    points[i] = (seed / 2147483647 - 0.5) * 220;
-  }
-  const particles = new THREE.BufferGeometry();
-  particles.setAttribute("position", new THREE.BufferAttribute(points, 3));
-  scene.add(
-    new THREE.Points(
-      particles,
-      new THREE.PointsMaterial({
-        color: 0x7cacbe,
-        size: 0.19,
-        transparent: true,
-        opacity: 0.5,
-      }),
-    ),
-  );
+  const trail = new Trail();
+  const { model: sub, rotor } = submarine();
+  const shell = tunnelMaterial();
+  const tunnelProps = new THREE.Group();
+  scene.add(vessels, tunnelProps);
   const vesselMaterial = new THREE.MeshPhongMaterial({
-    color: 0xc94a68,
-    emissive: 0x471322,
+    color: 0xff6e87,
+    emissive: 0xa11d46,
+    fog: false,
     side: THREE.DoubleSide,
     shininess: 65,
   });
   // Vessels outside the playable lumen, shown only in the overview.
   const contextMaterial = new THREE.MeshPhongMaterial({
-    color: 0x8c3a50,
-    emissive: 0x2a0c16,
+    color: 0xdf4a72,
+    emissive: 0x67163c,
+    fog: false,
     side: THREE.DoubleSide,
     shininess: 30,
   });
   const tunnel = new TunnelCamera();
   const headlamp = new THREE.PointLight(0xffc6ac, 5, 12, 1);
-  scene.add(headlamp);
-  const beaconGeometry = new THREE.TorusGeometry(0.92, 0.13, 8, 24);
-  const beaconMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffd166,
-    emissive: 0xb57616,
-    emissiveIntensity: 2,
-  });
-  const arrowGeometry = createRouteArrowGeometry();
-  const arrowMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffc44d,
-    emissive: 0xff9a1c,
-    emissiveIntensity: 0.9,
-    roughness: 0.4,
-    side: THREE.DoubleSide,
-  });
-  // Inside the vessel the distance fades to a deep red so far walls read as
-  // vessel rather than as a black void; the overview keeps the ocean navy.
-  const OCEAN = 0x071820;
-  const DEPTHS = 0x1c0a12;
+  tunnelProps.add(sub, trail.group, headlamp);
+  let bank = 0;
+  let boosting = false;
+  const OCEAN = 0x130b27;
   let dirty = true;
   orbit.addEventListener("change", () => {
     dirty = true;
   });
 
-  // Game state: loading | ready | running | paused | complete.
   let state = "loading";
-  let overview = true;
+  let course;
+  let aim;
+  let feedbackUntil = 0;
+  const previous = new THREE.Vector3();
   let network = null;
   let human = null;
   let humanPromise = null;
@@ -185,7 +136,6 @@ function boot() {
   let routeLength = 0;
   let challenge = null;
   const challenges = new Map();
-  const savedTrack = storage?.getItem(TRACK_KEY);
   let track = TRACKS.find((item) => item.challenge ===
     (savedTrack === "pial-arteries-v2-tour" ? "pial-arteries-v3-tour" : savedTrack)) || TRACKS[0];
   const player = new THREE.Vector3();
@@ -193,8 +143,7 @@ function boot() {
   const swimUp = new THREE.Vector3(0, 1, 0);
   const keys = new HeldInputs();
   const flight = new Flight();
-  // Desktop steers with the keyboard only. Phones steer by tilting; the drag
-  // joystick is the fallback when motion sensors are unavailable or refused.
+  // A held drag steers on desktop or when phone motion is unavailable.
   const stick = { yaw: 0, pitch: 0, pointer: null, x: 0, y: 0 };
   const tilt = new Tilt();
   // off | requesting | on | unavailable
@@ -206,36 +155,52 @@ function boot() {
   let coachUntil = 0;
   let vesselBounds = new THREE.Sphere(new THREE.Vector3(), 60);
   const ocean = $("ocean");
+  const raceLabel = ocean.getAttribute("aria-label");
   const running = () => state === "running";
 
   function showMenu(next) {
+    sheets.close();
     state = next;
-    $("menu").hidden = next === "running";
-    $("menu").dataset.state = next;
-    for (const element of $("menu").querySelectorAll("[data-show]"))
-      element.classList.toggle(
-        "is-shown",
-        element.dataset.show.split(" ").includes(next),
-      );
+    document.body.dataset.state = next;
+    const menu = $("menu");
+    menu.hidden = running() || next === "map";
+    menu.dataset.state = next;
+    menu.scrollTop = 0;
+    for (const element of menu.querySelectorAll("[data-show]"))
+      element.classList.toggle("is-shown", element.dataset.show.split(" ").includes(next));
     $("play").textContent = {
       loading: "Loading brain…",
       ready: "Dive",
       running: "Pause",
       paused: "Resume",
       complete: "Race again",
+      map: "Dive",
     }[next];
     $("play").disabled = next === "loading";
-    $("quick-play").disabled = next === "loading" || next === "ready";
-    $("quick-play").textContent = next === "running" ? "Ⅱ" : "▶";
-    $("quick-play").setAttribute(
-      "aria-label",
-      next === "running" ? "Pause" : "Resume",
-    );
-    $("navigation-map").hidden = !target || next === "ready" || next === "loading";
-    $("touch").hidden = next !== "running";
-    $("speed-panel").hidden = next !== "running";
-    document.body.classList.toggle("is-running", next === "running");
+    $("play").classList.remove("retry");
+    $("explore").disabled = !network;
+    $("rankings").disabled = !network;
+    $("exit-map").hidden = $("map-info").hidden = next !== "map";
+    $("quick-play").hidden = !running();
+    $("stats").hidden = next !== "paused" && !running();
+    $("hud").hidden = $("navigation-map").hidden = !(running() || next === "paused");
+    $("hud").inert = !running();
+    $("touch").hidden = $("speed-panel").hidden = $("boost").hidden = !running();
+    $("cue").hidden = true;
     $("hint").textContent = "";
+    $("feedback").textContent = "";
+    feedbackUntil = 0;
+    if (next === "complete") $("results-board").append($("board"));
+    if (next === "ready") $("leaderboard").append($("board"));
+    ocean.tabIndex = running() || next === "map" ? 0 : -1;
+    ocean.setAttribute("aria-label", next === "map"
+      ? `${track.name} brain map. Use arrow keys to rotate and plus or minus to zoom.`
+      : raceLabel);
+    orbit.enabled = next === "map";
+    // The score, timer and canvas state change together, even if the next
+    // frame is delayed or the browser stops drawing a background tab.
+    if (course && next !== "map") updateHud();
+    syncTelemetry();
     dirty = true;
   }
 
@@ -278,47 +243,81 @@ function boot() {
   let boardRequest = 0;
   async function refreshBoard(mine) {
     const token = ++boardRequest;
+    $("board-title").textContent = `${track.name} leaderboard`;
+    $("board-status").textContent = "Loading…";
+    $("score-rows").replaceChildren();
     const board = await leaderboard.top(10, track.challenge);
     if (token === boardRequest) renderBoard(board, mine);
   }
   // Track picker: one button per track, the chosen one remembered.
   const picker = $("tracks");
-  function renderTracks() {
-    picker.replaceChildren();
-    for (const item of TRACKS) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "track";
-      button.dataset.track = item.challenge;
-      button.setAttribute("role", "radio");
+  function stars(container, goals, labels = false) {
+    container.replaceChildren();
+    goals.forEach((earned, i) => {
+      const star = document.createElement("span");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const use = document.createElementNS(svg.namespaceURI, "use");
+      use.setAttribute("href", "icons.svg#star");
+      svg.classList.add("star");
+      if (earned) svg.classList.add("earned");
+      svg.setAttribute("aria-hidden", "true");
+      svg.append(use);
+      star.append(svg);
+      if (labels) {
+        const status = document.createElement("span");
+        status.className = "sr-only";
+        status.textContent = earned ? " achieved" : " pending";
+        star.append(GOALS[i], status);
+      }
+      container.append(star);
+    });
+  }
+
+  function updateTrackButtons() {
+    for (const [i, item] of TRACKS.entries()) {
+      const button = picker.children[i];
+      const { best, goals } = trackRecord(storage, item.challenge);
       button.setAttribute("aria-checked", String(item === track));
-      const name = document.createElement("strong");
-      name.textContent = item.name;
-      const meta = document.createElement("span");
-      meta.className = "track__meta";
-      meta.textContent = `${item.length} mm`;
-      const blurb = document.createElement("span");
-      blurb.className = "track__blurb";
-      blurb.textContent = item.blurb;
-      button.append(name, meta, blurb);
-      button.onclick = () => selectTrack(item);
-      picker.append(button);
+      button.tabIndex = item === track ? 0 : -1;
+      button.title = best === null ? item.blurb : `Personal best · ${best.toLocaleString()} points`;
+      button.setAttribute("aria-label",
+        `${item.name}, ${item.length} mm, ${goals.filter(Boolean).length} of 3 stars. ${button.title}`);
+      stars(button.querySelector(".stars"), goals);
     }
   }
   function selectTrack(item) {
-    if (item === track && state !== "loading") return;
+    if (item === track) return;
     track = item;
+    playSound("select");
     try {
       storage?.setItem(TRACK_KEY, item.challenge);
     } catch {
       /* Storage can be disabled. */
     }
-    for (const button of picker.children)
-      button.setAttribute("aria-checked", String(button.dataset.track === item.challenge));
+    updateTrackButtons();
     if (network) reset();
   }
-  renderTracks();
+  for (const [i, item] of TRACKS.entries()) {
+    const button = $("track-template").content.firstElementChild.cloneNode(true);
+    button.dataset.track = item.challenge;
+    button.querySelector("strong").textContent = item.name;
+    button.querySelector(".track-meta span").textContent = `${item.length.toFixed(1)} mm`;
+    button.onclick = () => selectTrack(item);
+    button.onkeydown = (event) => {
+      const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      const next = (i + delta + TRACKS.length) % TRACKS.length;
+      selectTrack(TRACKS[next]);
+      picker.children[next].focus();
+    };
+    picker.append(button);
+  }
+  updateTrackButtons();
 
+  $("audio").addEventListener("click", () => {
+    if (running()) ocean.focus({ preventScroll: true });
+  });
   $("map-view").onclick = () => {
     const route = overviewMap.toggle() === "route";
     $("map-view").textContent = route ? "Route · show whole brain" : "Whole brain · zoom to route";
@@ -330,15 +329,6 @@ function boot() {
     if (running()) ocean.focus({ preventScroll: true });
     dirty = true;
   };
-  function clear(group) {
-    for (const child of [...group.children]) {
-      group.remove(child);
-      child.traverse((item) => {
-        if (!item.userData.sharedAsset && item.geometry !== beaconGeometry)
-          item.geometry?.dispose();
-      });
-    }
-  }
   function volumeOf() {
     return human.volume;
   }
@@ -375,23 +365,23 @@ function boot() {
     // dark window onto the fogged outside. The far plane sits well inside the
     // fog so long vessels fade instead of ending at a hard edge.
     camera.near = Math.max(0.0003, radius * 0.003);
-    camera.far = Math.max(4, viewRadius * 40);
+    camera.far = Math.max(4, viewRadius * 16);
     camera.updateProjectionMatrix();
-    const distance = Math.min(radius * 1.3, player.distanceTo(ahead) * 0.7);
-    const subPoint = player
-      .clone()
+    const distance = Math.min(radius * 1.25, player.distanceTo(ahead) * 0.72);
+    const subPoint = player.clone()
       .addScaledVector(tunnel.heading, distance)
-      .addScaledVector(tunnel.up, -radius * 0.22);
-    sub.visible =
-      distance > unit * 0.04 && clearSight(volume, player, subPoint);
+      .addScaledVector(tunnel.up, -distance * 0.30);
+    sub.visible = distance > unit * 0.04 && clearSight(volume, player, subPoint);
     sub.position.copy(subPoint);
-    sub.scale.setScalar(Math.min(radius * 0.1, distance * 0.12));
-    headlamp.position
-      .copy(player)
-      .addScaledVector(tunnel.heading, Math.min(radius * 0.1, distance * 0.1));
-    headlamp.intensity = viewRadius * 9;
+    sub.scale.setScalar(distance * Math.min(0.102, camera.aspect * 0.16));
+    sub.up.copy(tunnel.up);
+    sub.lookAt(subPoint.add(direction));
+    sub.rotateZ(bank);
+    headlamp.position.copy(player);
+    headlamp.intensity = viewRadius * 3.1;
     headlamp.distance = Math.max(unit * 6, viewRadius * 15);
-    scene.fog.density = 0.09 / viewRadius;
+    shell.uniforms.extent.value = viewRadius;
+    scene.fog.density = 0.105 / viewRadius;
     $("ocean").dataset.fogDensity = scene.fog.density.toFixed(3);
     const data = $("ocean").dataset;
     data.cameraInside = String(insideMask(volume, camera.position.toArray()));
@@ -399,68 +389,60 @@ function boot() {
     data.cameraTarget = JSON.stringify(tunnel.target.toArray());
     data.clearView = String(clearSight(volume, camera.position, tunnel.target));
   }
-  // On wide screens the menu panel sits centred, so shift the overview's
-  // projection to keep the vasculature visible beside it.
-  // On wide screens the menu panel sits centred, so the overview is centred in
-  // the free strip to its left and pushed back far enough to fit there whole.
-  function overviewStrip() {
-    const width = ocean.clientWidth;
-    const panel = Math.min(440, width - 24);
-    const free = (width - panel) / 2;
-    return { width, free, wide: width > 900 };
+  function showSurface(overview) {
+    for (const child of vessels.children)
+      child.visible = (child.name === "overview-surface") === overview;
+    tunnelProps.visible = !overview;
   }
   function frameOverview() {
-    const { width, free, wide } = overviewStrip();
+    const width = ocean.clientWidth;
     const height = ocean.clientHeight;
-    if (overview && wide)
-      camera.setViewOffset(width, height, width / 2 - free / 2, 0, width, height);
-    else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
+    const caption = height - $("map-info").getBoundingClientRect().top;
+    camera.setViewOffset(width, height, 0, caption / 2, width, height);
   }
-  function overviewDistance(radius) {
-    const { width, free, wide } = overviewStrip();
-    const height = ocean.clientHeight;
-    const visible = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const fit = (ratio) => (2 * radius) / (visible * ratio);
-    const byHeight = fit(0.8 * (height / width) * (width / height));
-    const byWidth = fit((0.85 * (wide ? free : width)) / height);
-    return Math.max(radius * 2.4, byHeight, byWidth);
-  }
-  function setView(value) {
-    dirty = true;
-    overview = value;
+  function explore() {
+    showMenu("map");
+    showSurface(true);
+    slowMapFrames = 0;
+    orbit.autoRotate = !reducedMotion.matches;
+    scene.fog.density = 0;
+    renderer.setClearColor(OCEAN);
+    camera.up.set(0, 1, 0);
+    camera.fov = 50;
+    camera.near = 0.05;
+    camera.far = vesselBounds.radius * 12;
+    camera.position.set(0.42, 1, 0.68).normalize()
+      .multiplyScalar(vesselBounds.radius * 1.95 / Math.min(1, camera.aspect))
+      .add(vesselBounds.center);
+    orbit.target.copy(vesselBounds.center);
+    orbit.minDistance = vesselBounds.radius * 0.12;
+    orbit.maxDistance = vesselBounds.radius * 8;
+    orbit.update();
+    $("map-title").textContent = `${track.name} · ${track.length} mm`;
+    $("map-caption").textContent = track.blurb;
     frameOverview();
-    headlamp.visible = !value;
-    scene.fog.density = value ? 0.003 : 0.12;
-    scene.fog.color.set(value ? OCEAN : DEPTHS);
-    renderer.setClearColor(value ? OCEAN : DEPTHS);
-    orbit.enabled = value;
-    for (const child of vessels.children) {
-      if (child.name === "overview-surface") child.visible = value;
-      if (child.name === "tunnel-surface") child.visible = !value;
-    }
-    if (value) {
-      // Frame whatever vasculature is loaded, whichever resolution it has.
-      const sphere = vesselBounds;
-      camera.far = Math.max(600, sphere.radius * 12);
-      camera.updateProjectionMatrix();
-      camera.up.set(0, 1, 0);
-      camera.position
-        .set(0.55, 0.4, 0.75)
-        .normalize()
-        .multiplyScalar(overviewDistance(sphere.radius))
-        .add(sphere.center);
-      orbit.target.copy(sphere.center);
-      orbit.minDistance = sphere.radius * 0.2;
-      orbit.maxDistance = sphere.radius * 6;
-      orbit.update();
-      sub.visible = true;
-      sub.position.copy(player);
-      sub.scale.setScalar(0.5);
-    } else {
-      updateTunnel(0, lumenRadius(volumeOf(), player), true);
-    }
+    $("exit-map").focus({ preventScroll: true });
   }
+  function navigateMap(key) {
+    const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+    const step = Math.PI / 18;
+    if (key === "arrowleft") offset.theta += step;
+    else if (key === "arrowright") offset.theta -= step;
+    else if (key === "arrowup") offset.phi -= step;
+    else if (key === "arrowdown") offset.phi += step;
+    else if (key === "+" || key === "=") offset.radius /= 1.15;
+    else if (key === "-" || key === "_") offset.radius *= 1.15;
+    else return false;
+    orbit.autoRotate = false;
+    camera.position.setFromSpherical(offset.makeSafe()).add(orbit.target);
+    orbit.update();
+    return true;
+  }
+  $("explore").onclick = explore;
+  $("exit-map").onclick = () => {
+    showMenu("ready");
+    $("explore").focus({ preventScroll: true });
+  };
   function measureVessels() {
     const bounds = new THREE.Box3().setFromObject(vessels);
     vesselBounds = bounds.isEmpty()
@@ -469,18 +451,15 @@ function boot() {
   }
   function reset() {
     const volume = volumeOf();
-    const unit = Math.min(...volume.scale);
-    measureVessels();
+    // The still map should always open at native quality after a slow race.
+    if (renderer.getPixelRatio() !== fullResolution) renderer.setPixelRatio(fullResolution);
+    frameCount = frameSeconds = fastFrames = 0;
     race = new Race(Math.min(...volume.scale) * 0.4, track.challenge);
     lastResult = null;
     travel = 0;
-    keys.clear();
-    flight.reset();
-    stick.yaw = stick.pitch = 0;
-    turnRequest = false;
+    clearInputs();
     swimUp.set(0, 1, 0);
-    clear(beacons);
-    clear(trail);
+    bank = 0;
     if (!challenges.has(track.challenge))
       challenges.set(track.challenge, humanChallenge(network, volume, track));
     challenge = challenges.get(track.challenge);
@@ -490,10 +469,10 @@ function boot() {
     direction.copy(challenge.path[1]).sub(challenge.path[0]).normalize();
     target = challenge.target.clone();
     targetRadius = 0.35;
-    const beacon = new THREE.Mesh(beaconGeometry, beaconMaterial);
-    beacon.position.copy(target);
-    beacon.scale.setScalar(targetRadius * 0.7);
-    beacons.add(beacon);
+    course = new Course(challenge, volume);
+    aim = course.locate(player);
+    trail.configure(course, challenge.directions);
+    scene.fog.color.copy(setPalette(shell, TRACKS.indexOf(track)));
     const path = challenge.path;
     routeLength = challenge.length;
     overviewMap.configure({
@@ -503,68 +482,47 @@ function boot() {
       path,
       minSpan: 18,
     });
-    if (path.length > 1) {
-      // One arrow per validated route sample (0.25 mm apart), laid on the
-      // vessel wall on the "floor" side of the route and pointing along it,
-      // so the way to go is readable at a glance and never in the eye's way.
-      const arrows = new THREE.InstancedMesh(arrowGeometry, arrowMaterial, path.length);
-      arrows.userData.sharedAsset = true;
-      const matrix = new THREE.Matrix4();
-      const worldDown = new THREE.Vector3(0, -1, 0);
-      arrows.userData.points = path.map((p, i) => {
-        const forward = challenge.directions[i].clone();
-        // Sized to the local lumen so arrows read alike in wide and narrow branches.
-        const size = THREE.MathUtils.clamp(lumenRadius(volume, p) * 0.6, unit * 0.6, unit * 2.4);
-        // The floor side: world-down made perpendicular to the route; in a
-        // near-vertical vessel use the sideways direction instead.
-        let down = worldDown.clone().addScaledVector(forward, -worldDown.dot(forward));
-        if (down.lengthSq() < 0.05) down = new THREE.Vector3(1, 0, 0).cross(forward);
-        down.normalize();
-        const floor = freeDistance(volume, p, down, unit * 8);
-        const spot = p.clone().addScaledVector(down, Math.max(0, floor - unit * 0.35));
-        const normal = down.clone().negate();
-        const right = normal.clone().cross(forward).normalize();
-        matrix.makeBasis(right, normal, forward).scale(new THREE.Vector3(size, size, size)).setPosition(spot);
-        arrows.setMatrixAt(i, matrix);
-        return { spot, size, right, normal, forward };
-      });
-      arrows.instanceMatrix.needsUpdate = true;
-      trail.add(arrows);
-    }
     // The validated reference route, for browser verification only.
     $("ocean").dataset.path = JSON.stringify(
       path.map((p) => p.toArray().map((v) => Number(v.toFixed(3)))),
     );
-    $("mission-text").textContent = `Pilot a tiny submarine through real human brain vessels. ${track.name}: follow the gold arrows ${Math.round(routeLength)} mm to the gold ring.`;
+    $("mission-text").replaceChildren("Race through real human brain vessels.");
+    const mission = document.createElement("span");
+    mission.className = "sr-only";
+    mission.textContent = ` ${track.name} · ${track.length} mm. Follow the gold arrows to the finish.`;
+    $("mission-text").append(mission);
+    $("scoring").textContent = `${track.speedPoints.toLocaleString()} ÷ seconds, minus ${BUMP_PENALTY} per bump. Boost tops out at ${MAX_SPEED}×.`;
     $("run-breakdown").replaceChildren();
+    $("race-track").textContent = track.name;
+    $("track-name").textContent = `${track.name} · ${track.length} mm`;
     swimUp.addScaledVector(direction, -swimUp.dot(direction)).normalize();
-    sub.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
     $("score").textContent = "0:00.0";
     $("bumps").textContent = "0 bumps";
     $("submit-status").textContent =
       "Only your name, time and bump count are sent to the Neurodesk leaderboard server.";
     $("submit").disabled = false;
-    setView(true);
     showMenu("ready");
     refreshBoard();
   }
+
   function start() {
-    if (state === "loading" || !network) return;
+    if (state === "loading" || !network || state === "map") return;
     if (state === "complete") reset();
-    if (overview) setView(false);
+    if (state === "ready") {
+      showSurface(false);
+      camera.clearViewOffset();
+      camera.fov = raceFov();
+      renderer.setClearColor(scene.fog.color);
+      updateTunnel(0, lumenRadius(volumeOf(), player), true);
+      playSound("start");
+    }
     race.resume(performance.now());
     showMenu("running");
     coachUntil = performance.now() + 6000;
     if (coarse) enableTilt();
     $("hint").textContent = coach();
-    $("ocean").focus({ preventScroll: true });
+    ocean.focus({ preventScroll: true });
   }
-  const steerHint = () =>
-    coarse
-      ? tiltState === "unavailable"
-        ? "Drag anywhere to steer · Turn flips around · hold Stop or Back"
-        : "Tilt the phone to steer · tap to recentre · Turn flips around · hold Stop or Back"
-      : "Arrow keys or WASD steer, or click and drag · +/− sets speed · R turns around · Shift brakes · Space pauses";
   // Motion steering starts from a user gesture (the Dive tap) because iOS
   // only grants orientation events after DeviceOrientationEvent.requestPermission.
   // Without a sensor sample soon after, the drag joystick takes over.
@@ -606,12 +564,12 @@ function boot() {
     }, 1500);
   }
   function coach() {
-    const distance = target ? player.distanceTo(target) : 0;
-    return `${track.name} · follow the gold arrows to the ring, ${distance.toFixed(1)} mm ahead · faster earns more, bumps cost ${BUMP_PENALTY} · ${steerHint()}`;
+    if (!coarse) return "Steer with WASD or drag · Collect blue rings · Hold E to boost";
+    return tiltState === "unavailable"
+      ? "Drag to steer · Fly through blue rings to refill boost"
+      : "Tilt to steer · Tap to recentre · Blue rings refill boost";
   }
-  function pause() {
-    if (!running()) return;
-    race.pause(performance.now());
+  function clearInputs() {
     keys.clear();
     flight.reset();
     turnRequest = false;
@@ -619,12 +577,28 @@ function boot() {
     stick.pointer = null;
     $("stick").hidden = true;
     tilt.reset();
+    boosting = false;
+    document.body.classList.remove("boosting");
+  }
+  function pause() {
+    if (!running()) return;
+    race.pause(performance.now());
+    clearInputs();
+    stars($("goals"), [false, race.bumps === 0, course.collected === course.rings.length], true);
     showMenu("paused");
+    $("play").focus({ preventScroll: true });
   }
   function finish() {
     lastResult = race.finish(performance.now());
-    keys.clear();
-    flight.reset();
+    course.progress = 1;
+    clearInputs();
+    playSound("finish");
+    const record = recordFinish(storage, lastResult, course);
+    stars($("goals"), record.earned, true);
+    $("record").textContent = record.improved
+      ? "New personal best!"
+      : `Personal best · ${record.best.toLocaleString()} points`;
+    updateTrackButtons();
     const message = `${lastResult.points.toLocaleString()} points · ${formatTime(lastResult.seconds)} · ${lastResult.bumps} wall bumps`;
     $("run-result").textContent = message;
     const breakdown = $("run-breakdown");
@@ -653,7 +627,7 @@ function boot() {
     showMenu("complete");
     $("submit-form").hidden = false;
     $("player-name").value = leaderboard.name;
-    $("player-name").focus({ preventScroll: true });
+    $("play").focus({ preventScroll: true });
     refreshBoard();
   }
   $("submit-form").onsubmit = async (event) => {
@@ -680,46 +654,6 @@ function boot() {
       $("submit").disabled = false;
     }
   };
-  // Switch the scene between its tunnel appearance and the overview drawn in
-  // the map window: whole surface instead of culled chunks, no fog, no
-  // headlamp, no trail or beacon (the map has its own markers).
-  let subShown = true;
-  let fogDensity = 0.12;
-  function mapPass(on) {
-    for (const child of vessels.children) {
-      if (child.name === "overview-surface") child.visible = on || overview;
-      if (child.name === "tunnel-surface") child.visible = !on && !overview;
-    }
-    if (on) {
-      subShown = sub.visible;
-      fogDensity = scene.fog.density;
-    }
-    sub.visible = on ? false : subShown;
-    scene.fog.density = on ? 0 : fogDensity;
-    trail.visible = !on;
-    beacons.visible = !on;
-    headlamp.visible = !on && !overview;
-  }
-  // Arrows right under the eye would fill the view, so each one shrinks away
-  // as the sub passes over it and grows back once it is behind.
-  const arrowMatrix = new THREE.Matrix4();
-  const arrowScale = new THREE.Vector3();
-  function fadeTrail() {
-    const unit = Math.min(...volumeOf().scale);
-    for (const arrows of trail.children) {
-      arrows.userData.points.forEach(({ spot, size, right, normal, forward }, i) => {
-        const t = THREE.MathUtils.smoothstep(
-          player.distanceTo(spot),
-          unit * 2.5,
-          unit * 5,
-        );
-        arrowScale.setScalar(Math.max(1e-4, size * t));
-        arrowMatrix.makeBasis(right, normal, forward).scale(arrowScale).setPosition(spot);
-        arrows.setMatrixAt(i, arrowMatrix);
-      });
-      arrows.instanceMatrix.needsUpdate = true;
-    }
-  }
   async function loadDemo() {
     showMenu("loading");
     $("hint").textContent = "Loading the human brain vessel segmentation…";
@@ -733,31 +667,29 @@ function boot() {
       network = human.network;
       challenge = null;
       challenges.clear();
-      clear(vessels);
+      vessels.clear();
       const overviewMesh = new THREE.Mesh(human.geometry, vesselMaterial);
       overviewMesh.name = "overview-surface";
-      overviewMesh.userData.sharedAsset = true;
       if (human.context) {
         const contextMesh = new THREE.Mesh(human.context, contextMaterial);
         contextMesh.name = "overview-surface";
-        contextMesh.userData.sharedAsset = true;
         vessels.add(contextMesh);
       }
       const detail = new THREE.Group();
       detail.name = "tunnel-surface";
       for (const geometry of human.chunks) {
-        const mesh = new THREE.Mesh(geometry, vesselMaterial);
-        mesh.userData.sharedAsset = true;
+        const mesh = new THREE.Mesh(geometry, shell);
         detail.add(mesh);
       }
       vessels.add(overviewMesh, detail);
-      $("source-label").firstChild.textContent =
-        "Human pial arteries · 7T TOF at 140 µm · Bollmann et al. 2022 · ";
+      measureVessels();
       reset();
     } catch (error) {
+      network = null;
       showMenu("ready");
       $("play").disabled = false;
       $("play").textContent = "Retry loading brain";
+      $("play").classList.add("retry");
       $("mission-text").textContent = `Could not load brain data: ${error.message}`;
     }
   }
@@ -766,7 +698,7 @@ function boot() {
     else if (state === "running") pause();
     else start();
   };
-  $("quick-play").onclick = $("play").onclick;
+  $("quick-play").onclick = pause;
   $("reset").onclick = () => {
     if (state === "loading" || !network) return;
     reset();
@@ -775,12 +707,13 @@ function boot() {
   $("menu-button").onclick = () => {
     if (state === "loading" || !network) return;
     reset();
+    picker.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
   };
   // One cruising speed, shown on the menu slider and the in-run slider, and
   // adjustable mid-run from the keyboard.
   const speedInputs = [$("speed"), $("speed-hud")];
   function setSpeed(value, announce = false) {
-    const clamped = Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(value / SPEED_STEP) * SPEED_STEP));
+    const clamped = Math.min(MAX_SPEED, Math.max(SPEED_MIN, Math.round(value / SPEED_STEP) * SPEED_STEP));
     for (const input of speedInputs) input.value = String(clamped);
     for (const id of ["speed-value", "speed-hud-value"]) $(id).textContent = `${clamped}×`;
     try {
@@ -788,12 +721,11 @@ function boot() {
     } catch {
       /* Storage can be full or disabled. */
     }
-    if (announce && running()) $("hint").textContent = `Speed ${clamped}× · faster earns more points, bumps cost ${BUMP_PENALTY}`;
+    if (announce && running()) feedback(`Speed ${clamped}×`, "select");
     return clamped;
   }
   const cruise = () => Number($("speed").value);
-  const savedSpeed = Number(storage?.getItem(SPEED_KEY));
-  setSpeed(savedSpeed >= SPEED_MIN && savedSpeed <= SPEED_MAX ? savedSpeed : 0.5);
+  setSpeed(savedSpeed >= SPEED_MIN && savedSpeed <= MAX_SPEED ? savedSpeed : 1);
   for (const input of speedInputs)
     input.oninput = () => setSpeed(Number(input.value));
   $("speed-hud").onchange = () => {
@@ -809,6 +741,7 @@ function boot() {
     if (!e.repeat) turnRequest = true;
   };
   for (const [id, key] of [
+    ["boost", "e"],
     ["brake", "shift"],
     ["reverse", "b"],
   ]) {
@@ -846,6 +779,7 @@ function boot() {
     "w",
     "s",
     "shift",
+    "e",
     "b",
   ];
   window.addEventListener("keydown", (e) => {
@@ -857,7 +791,13 @@ function boot() {
     if (e.target.closest("button") && (e.key === " " || e.key === "Enter"))
       return;
     const k = e.key.toLowerCase();
+    if (sheets.current()) return;
+    if (state === "map" && !e.ctrlKey && !e.metaKey && !e.altKey && navigateMap(k)) {
+      e.preventDefault();
+      return;
+    }
     if (k === "escape" && !e.repeat) {
+      if (state === "map") $("exit-map").click();
       if (running()) pause();
       else if (state === "paused") start();
       return;
@@ -882,7 +822,7 @@ function boot() {
       setSpeed(cruise() + (faster ? SPEED_STEP : -SPEED_STEP), true);
       return;
     }
-    if (flightKeys.includes(k)) {
+    if (running() && flightKeys.includes(k)) {
       e.preventDefault();
       keys.press(`keyboard:${k}`, k);
     }
@@ -900,7 +840,7 @@ function boot() {
   // With tilt steering, a tap on the canvas recentres the neutral pose.
   const stickRadius = 56;
   ocean.addEventListener("pointermove", (e) => {
-    if (!running() || overview || stick.pointer !== e.pointerId) return;
+    if (!running() || stick.pointer !== e.pointerId) return;
     const dx = e.clientX - stick.x;
     const dy = e.clientY - stick.y;
     const scale = Math.min(1, stickRadius / (Math.hypot(dx, dy) || 1));
@@ -910,7 +850,7 @@ function boot() {
   });
   ocean.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") document.body.classList.add("is-touch");
-    if (!running() || overview || stick.pointer !== null) return;
+    if (!running() || stick.pointer !== null) return;
     e.preventDefault();
     ocean.focus({ preventScroll: true });
     if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -944,7 +884,8 @@ function boot() {
     const height = ocean.clientHeight;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    frameOverview();
+    if (state === "map") frameOverview();
+    else camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(ocean);
   ocean.addEventListener("webglcontextlost", (e) => {
@@ -957,13 +898,111 @@ function boot() {
   loadDemo();
   resize();
   let last = 0;
-  let frames = 0;
+  function feedback(message, effect) {
+    playSound(effect);
+    feedbackUntil = performance.now() + 1100;
+    const element = $("feedback");
+    element.textContent = message;
+    element.dataset.effect = effect;
+    if (!reducedMotion.matches)
+      element.animate([{ transform: "scale(.8)" }, { transform: "scale(1.12)" }, { transform: "scale(1)" }], 240);
+  }
+
+  const viewAim = new THREE.Vector3();
+  const viewRotation = new THREE.Quaternion();
+  function guidance(turning, braking, blocked) {
+    const cue = $("cue");
+    cue.hidden = true;
+    if (turning) return "Turning around…";
+    if (braking) return "Braking · Steer, then release to go";
+    if (blocked) return "Wall ahead · Steer away or reverse";
+    if (!aim) return "Off course · Turn back to find the gold arrows";
+    if (aim.dot(direction) < -0.4)
+      return coarse ? "Wrong way · Tap Turn" : "Wrong way · Press R to turn around";
+    // Peripheral chevrons point to a visible stretch of the route, never
+    // through a wall toward the straight-line destination.
+    if (aim.dot(direction) < 0.93) {
+      viewAim.copy(aim).applyQuaternion(viewRotation.copy(camera.quaternion).invert());
+      const angle = Math.atan2(-viewAim.y, viewAim.x);
+      cue.style.transform = `rotate(${angle}rad) translateX(min(25vw, 24vh))`;
+      cue.hidden = false;
+    }
+    if (performance.now() < coachUntil) return coach();
+    return "";
+  }
+
+  function setText(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+  function updateHud() {
+    setText($("score"), formatTime(race.seconds));
+    setText($("bumps"), `${race.bumps} bump${race.bumps === 1 ? "" : "s"}`);
+    const rings = `${course.collected}/${course.rings.length}`;
+    if ($("ring-count").textContent !== rings) {
+      $("ring-count").textContent = rings;
+      $("ring-count").setAttribute("aria-label", `${course.collected} of ${course.rings.length} rings`);
+    }
+    $("progress").value = course.progress;
+    setText($("percent"), `${Math.floor(100 * course.progress)}%`);
+    setText($("target-distance"), `${((1 - course.progress) * routeLength).toFixed(1)} mm away`);
+    $("boost").style.setProperty("--charge", `${course.fuel * 100}%`);
+    setText($("boost-state"), cruise() === MAX_SPEED
+      ? "Max speed" : course.fuel > 0 ? "Boost" : "Empty");
+    $("boost").setAttribute("aria-pressed", String(boosting));
+    if (performance.now() >= feedbackUntil && $("feedback").textContent)
+      $("feedback").textContent = "";
+  }
+
+  // GPU stalls can alternate with quick catch-up frames. Average short
+  // windows, capping outliers so a single shader compile won't blur a race.
+  function adaptResolution(seconds) {
+    frameSeconds += Math.min(seconds, 0.12);
+    frameCount++;
+    if (frameCount < 8) return;
+    const average = frameSeconds / frameCount;
+    fastFrames = average < 0.022 ? fastFrames + frameCount : 0;
+    frameCount = 0;
+    frameSeconds = 0;
+    const current = renderer.getPixelRatio();
+    if (average > 0.045 && current > 0.6) {
+      renderer.setPixelRatio(Math.max(0.6, current * 0.75));
+    } else if (fastFrames >= 180 && current < fullResolution) {
+      renderer.setPixelRatio(Math.min(fullResolution, current + 0.15));
+      fastFrames = 0;
+    }
+  }
+
+  function advance(dt, playerDemand, braking, reversing) {
+    const boostHeld = keys.has("e") && !braking && !reversing && !flight.uturn.active && !turnRequest;
+    const speed = cruise();
+    const pace = course.boost(dt, speed, boostHeld);
+    if (!boosting && pace > speed) playSound("boost");
+    boosting = pace > speed;
+    previous.copy(player);
+    const result = flight.step(
+      volumeOf(), player, direction, swimUp,
+      { dt, cruise: pace, braking, reversing, playerDemand, turnRequest, routeAim: aim },
+    );
+    turnRequest = false;
+    const bumps = race.bumps;
+    race.movement(Math.abs(dt * result.speed), result.moved);
+    travel += result.moved;
+    if (course.collect(previous, player))
+      feedback(`Ring ${course.collected}/${course.rings.length} · Boost full`, "ring");
+    if (race.bumps > bumps) feedback(`Bump! −${BUMP_PENALTY}`, "bump");
+    aim = course.locate(player);
+    if (player.distanceTo(target) <= targetRadius && clearSight(volumeOf(), player, target))
+      finish();
+    return result;
+  }
+
   renderer.setAnimationLoop((time) => {
-    const dt = Math.min((time - last) / 1000, 0.08);
+    const dt = Math.min((time - last) / 1000, 0.24);
     last = time;
+    if (!dirty && !running() && !(state === "map" && orbit.autoRotate)) return;
     if (running()) {
       race.tick(performance.now());
-      const volume = volumeOf();
+      adaptResolution(dt);
       const braking = keys.has("shift");
       const reversing = keys.has("b");
       const playerDemand = {
@@ -978,70 +1017,48 @@ function boot() {
           tilt.pitch +
           stick.pitch,
       };
-      const { moved, speed, radius, turning, blocked } = flight.step(
-        volume, player, direction, swimUp,
-        { dt, cruise: cruise(), braking, reversing, playerDemand, turnRequest },
-      );
-      turnRequest = false;
-      race.movement(Math.abs(dt * speed), moved);
-      travel += moved;
-      if (frames % 10 === 0)
-        $("hint").textContent = turning
-          ? "Turning around…"
-          : braking
-            ? "Braking · steer, release to go"
-            : blocked
-              ? "Wall · steer away, press R or Turn to turn around, or hold Back"
-              : performance.now() < coachUntil
-                ? coach()
-                : steerHint();
-      sub.quaternion.slerp(
-        new THREE.Quaternion().setFromUnitVectors(
-          new THREE.Vector3(0, 0, 1),
-          direction,
-        ),
-        1 - Math.exp(-dt * 7),
-      );
-      propeller.rotation.z += dt * 24;
-      if (
-        target &&
-        player.distanceTo(target) <= targetRadius &&
-        clearSight(volume, player, target)
-      )
-        finish();
-      else updateTunnel(dt, radius);
-      if (frames % 3 === 0) fadeTrail();
+      // Short, swept steps keep narrow bends and ring hits consistent on
+      // slower devices. The scoring clock still counts the whole frame.
+      const steps = Math.max(1, Math.ceil(dt * 30));
+      let motion;
+      for (let i = 0; i < steps && running(); i++)
+        motion = advance(dt / steps, playerDemand, braking, reversing);
+      const { speed, radius, turning, blocked } = motion;
+      document.body.classList.toggle("boosting", boosting && !reducedMotion.matches);
+      bank += ((reducedMotion.matches ? 0 : flight.steering.yawRate * 0.26) - bank)
+        * (1 - Math.exp(-dt * 9));
+      rotor.rotation.z += dt * (5 + Math.abs(speed) * 11);
+      const fov = raceFov() + (boosting && !reducedMotion.matches ? 9 : 0);
+      camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 6));
+      updateTunnel(dt, radius);
+      trail.animate(player, reducedMotion.matches ? 0 : race.seconds);
+      const hint = running() ? guidance(turning, braking, blocked) : "";
+      setText($("hint"), hint);
       dirty = true;
-    } else if (overview) {
-      orbit.update();
-      sub.position.copy(player);
+    } else if (state === "map" && orbit.autoRotate) {
+      // Ignore the initial upload and shader compilation hitches.
+      slowMapFrames = dt > 0.1 ? slowMapFrames + 1 : 0;
+      if (slowMapFrames >= 4 || reducedMotion.matches) orbit.autoRotate = false;
+      else orbit.update(Math.min(dt, 0.1));
     }
-    $("score").textContent = formatTime(race.seconds);
-    $("bumps").textContent = `${race.bumps} bump${race.bumps === 1 ? "" : "s"}`;
-    if (target && !$("navigation-map").hidden) {
-      $("target-distance").textContent =
-        `${player.distanceTo(target).toFixed(1)} mm away · ${Math.abs(target.y - player.y).toFixed(1)} ${target.y >= player.y ? "above" : "below"}`;
+    if (running()) {
+      updateHud();
+      syncTelemetry();
     }
-    for (const b of beacons.children) {
-      b.userData.baseScale ??= b.scale.x;
-      b.scale.setScalar(
-        overview
-          ? b.userData.baseScale
-          : Math.min(
-              b.userData.baseScale,
-              camera.position.distanceTo(b.position) * 0.045,
-            ),
-      );
-      b.lookAt(camera.position);
-    }
-    if (dirty) {
+    if (dirty && state === "map") {
+      ocean.dataset.cameraPosition = JSON.stringify(camera.position.toArray());
       renderer.render(scene, camera);
-      if (target && !overview && !$("navigation-map").hidden)
-        overviewMap.render(player, direction, dt, ocean, mapPass);
-      dirty = false;
+      overviewMap.explore(camera);
+    } else if (dirty && (running() || state === "paused" || state === "complete")) {
+      renderer.render(scene, camera);
+      if (!$("navigation-map").hidden)
+        overviewMap.render(player, direction, dt, ocean, showSurface);
     }
-    frames++;
-    // Read-only telemetry for accessible integrations and browser verification.
+    dirty = false;
+  });
+
+  // Read-only telemetry for accessible integrations and browser verification.
+  function syncTelemetry() {
     const data = ocean.dataset;
     data.state = state;
     data.distance = travel.toFixed(2);
@@ -1059,6 +1076,9 @@ function boot() {
     data.track = track.challenge;
     data.tiltRecentres = String(tiltRecentres);
     data.mapZoom = overviewMap.zoom;
+    data.rings = String(course?.collected ?? 0);
+    data.boosting = String(boosting);
+    data.fuel = String(course?.fuel ?? 0);
     for (const [id, names] of [
       ["brake", ["shift"]],
       ["reverse", ["b"]],
@@ -1067,5 +1087,5 @@ function boot() {
         "aria-pressed",
         String(names.some((key) => keys.has(key))),
       );
-  });
+  }
 }

@@ -31,6 +31,7 @@ export class Flight {
     reversing = false,
     playerDemand = { yaw: 0, pitch: 0 },
     turnRequest = false,
+    routeAim = null,
   }) {
     const unit = Math.min(...volume.scale);
     const radius = lumenRadius(volume, player);
@@ -90,6 +91,16 @@ export class Flight {
                 ? probeLumen(volume, player, direction, swimUp, probe.reach, 1.05)
                 : probe,
             );
+      // Open space alone favours the wider, wrong branch at a fork. Blend
+      // in the visible course only while facing forward. A U-turn, braking,
+      // reversing and steering away all retain their normal authority.
+      // Restore the original wall-only steering at racing speeds and in boost.
+      const guide = 1 - THREE.MathUtils.smoothstep(cruise, 2, 2.5);
+      if (guide > 0 && routeAim && !braking && !reversing && direction.dot(routeAim) > 0.15) {
+        const right = direction.clone().cross(swimUp);
+        assist.yaw = assist.yaw * (1 - 0.25 * guide) + routeAim.dot(right) * 1.8 * guide;
+        assist.pitch = assist.pitch * (1 - 0.25 * guide) + routeAim.dot(swimUp) * 1.8 * guide;
+      }
       const demand = pinned
         ? combineDemand(playerDemand, assist, 1, 0.25)
         : combineDemand(playerDemand, assist, 0.6);
