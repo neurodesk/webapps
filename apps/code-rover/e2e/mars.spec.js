@@ -15,6 +15,11 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   await page.locator('#classTarget').fill('7');
   await page.locator('#classTarget').blur();
   await page.locator('#step0').selectOption('race');
+  await page.locator('#lectureDate').evaluate((input) => {
+    input.value = '20270-03-01T10:00';
+    input.dispatchEvent(new Event('change'));
+  });
+  await expect(page.locator('#plannerNote')).toContainText('four-digit year');
   await other.locator('#lectureWeek').selectOption('3');
   // Simulate a room closing just before an old tab receives the storage event.
   const saved = await other.evaluate(() => {
@@ -29,6 +34,7 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   });
   expect(saved.goal).toBe(7);
   expect(saved.plans['1'].steps[0]).toBe('race');
+  expect(saved.plans['1'].when).toBe('');
   expect(saved.plans['3'].steps[0]).toBe('golf');
   expect(saved.records['1800000000000'].units[0]).toBe(2);
   await expect(page.locator('#planner')).toContainText('2 contributions');

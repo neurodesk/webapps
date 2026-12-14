@@ -333,6 +333,10 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function send(action) {
     if (!connected || !state) return false;
+    const race = state.colony;
+    if (state.host && race?.top && race.done && !race.closed &&
+      ['slide', 'start', 'launch', 'end'].includes(action.type) &&
+      !window.confirm('Leave this tournament without awarding pennants or showing the replay? Cancel to close entries first.')) return false;
     return client.send({ round: state.round, phase: state.phase, ...action });
   }
 

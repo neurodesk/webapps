@@ -179,6 +179,7 @@ export function journal(remember, label) {
     },
     restore(reviewed) {
       const next = validated(reviewed);
+      if (unreadable) remember.checked = true;
       unreadable = false;
       for (const id of Object.keys(data)) delete data[id];
       Object.assign(data, next);

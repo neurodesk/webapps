@@ -184,6 +184,9 @@ test('typing after a failed load cannot erase unreadable stored progress', t => 
   assert.equal(stored.has(v3), false);
   assert.equal(stored.get(v1), '{}');
   assert.equal(stored.get(v2), 'bad json');
+  tab.restore({ 'week-3': { code: 'recovered' } });
+  assert.equal(remember.checked, true);
+  assert.equal(journal({}, {}).data['week-3'].code, 'recovered');
 });
 test('large disaster seeds survive saving, reload and strict portable backups', t => {
   const { stored } = storageFixture(t, {});

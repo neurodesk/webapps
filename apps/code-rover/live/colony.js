@@ -71,12 +71,13 @@ export function launch(room, msg, seed) {
   if (!foundation(room, msg)) return false;
   room.locks = {};
   room.drivers = {};
+  room.relayUntil = {};
   room.segment = { id: msg.step + 1, part: 'orbit', mode: msg.mode, week: msg.week, seed, variant: msg.variant };
   return true;
 }
 function waitForPartner(room, seat, online) {
   const team = squad(seat.id);
-  if (room.drivers?.[team] !== seat.id) return false;
+  if (room.drivers?.[team] !== seat.id || !(room.relayUntil?.[team] > Date.now())) return false;
   for (let i = 4 * team - 3; i <= 4 * team; i++) if (i !== seat.id && online?.has(i)) return true;
   return false;
 }
@@ -92,6 +93,7 @@ export function myEvent(room, seat, online) {
           squad: squad(seat.id),
           lock: room.locks?.[squad(seat.id)] || 0,
           relay: waitForPartner(room, seat, online),
+          relayMs: Math.max(0, (room.relayUntil?.[squad(seat.id)] || 0) - Date.now()),
         }
       : {}),
   };
@@ -109,6 +111,7 @@ export function contribute(room, seat, msg, online) {
   if (escape) {
     room.locks[team] = variant + 1;
     (room.drivers ??= {})[team] = seat.id;
+    (room.relayUntil ??= {})[team] = Date.now() + 75000;
   }
   const race = racing(seg);
   seat.flight = { step: seg.id, score: result.score, ...(race ? { speeds: msg.values } : {}) };

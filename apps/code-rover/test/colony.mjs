@@ -81,6 +81,14 @@ try {
   await Promise.all([play(b, 'race'), play(c, 'race')]);
   await see(host, 'classPlanet', '3 contributors');
   assert.ok(frames.every((f) => !f.colony?.paceCar));
+  let warning = '';
+  host.once('dialog', async (dialog) => {
+    warning = dialog.message();
+    await dialog.dismiss();
+  });
+  await click(host, 'advancePlan');
+  assert.match(warning, /without awarding pennants/);
+  await see(host, 'classPlanet', '3 contributors');
   await click(a, 'joinColony');
   await expect(a.locator('#marsMode')).toBeDisabled();
   await click(host, 'sealRace');

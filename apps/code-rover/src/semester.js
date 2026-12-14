@@ -19,6 +19,9 @@ export const choices = [
 const template = ['intro', 'example', 'check', 'explain', 'retry', 'vote', 'colony', 'exit'];
 const empty = () => ({ schema: 1, records: {}, plans: {}, goal: 5 });
 const valid = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const scheduled = (value) =>
+  typeof value === 'string' &&
+  (!value || (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value) && Number.isFinite(Date.parse(value))));
 const check = (ok) => {
   if (!ok) throw new Error('Choose a valid lecturer semester backup.');
 };
@@ -47,10 +50,7 @@ export function readTerm(text) {
   for (const [week, plan] of Object.entries(input.plans)) {
     check(/^(?:[1-9]|1[0-4])$/.test(week) && Array.isArray(plan.steps) && valid(plan.steps.length, 1, 24));
     check(plan.steps.every((id) => choices.some((c) => c[0] === id)) && valid(plan.discipline, 0, 5));
-    check(
-      typeof plan.when === 'string' &&
-        (!plan.when || (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(plan.when) && Number.isFinite(Date.parse(plan.when)))),
-    );
+    check(scheduled(plan.when));
     data.plans[week] = { steps: plan.steps, when: plan.when, discipline: plan.discipline };
   }
   return data;
@@ -208,11 +208,19 @@ export function semester(start, current, active) {
     };
     const date = node('input');
     date.type = 'datetime-local';
+    date.max = '9999-12-31T23:59';
     date.id = 'lectureDate';
     date.value = dataForWeek.when;
     date.setAttribute('aria-label', 'Scheduled local date and time');
     date.onchange = () => {
+      if (!date.validity.valid || !scheduled(date.value)) {
+        date.value = dataForWeek.when;
+        feedback.textContent =
+          'Enter a valid local date with a four-digit year. The previous schedule is unchanged.';
+        return;
+      }
       dataForWeek.when = date.value;
+      if (available) feedback.textContent = '';
       savePlan();
     };
     const goal = node('input');

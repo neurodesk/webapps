@@ -69,6 +69,9 @@ test('squads advance sequentially, including after serialisation', () => {
       assert.equal(myEvent(r, a, online).relay, true);
       assert.equal(myEvent(r, a, new Set([1, 6])).relay, false);
       assert.ok(!contribute(r, a, message, online));
+      const idle = structuredClone(r);
+      idle.relayUntil[1] = Date.now() - 1;
+      assert.ok(contribute(idle, structuredClone(a), message, online));
     }
     assert.ok(contribute(r, i === 1 ? b : a, message, online));
     assert.ok(!contribute(r, b, message));

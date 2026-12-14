@@ -39,6 +39,7 @@ export function seasonLabel(summary) {
 export function planet(initial, join, finish) {
   const scene = diorama();
   let c = initial,
+    releaseTurn,
     visual;
   const i = c.week - 1;
   const station = chapters[i][1];
@@ -85,10 +86,16 @@ export function planet(initial, join, finish) {
       systems.filter(Boolean).length +
       ' / 14 systems online';
     if (open) {
+      clearTimeout(releaseTurn);
       open.hidden = !!c.closed || me.lock === 3;
       open.disabled = !!me.relay;
       open.textContent =
         c.mode === 'escape' ? (me.relay ? 'Pass to a squadmate' : 'Open lock ' + (me.lock + 1)) : 'Open in Mars';
+      if (me.relay && !open.hidden)
+        releaseTurn = setTimeout(() => {
+          open.disabled = false;
+          open.textContent = 'Open lock ' + (me.lock + 1);
+        }, me.relayMs);
     }
     if (seal) {
       seal.hidden = !!c.closed;
@@ -96,6 +103,8 @@ export function planet(initial, join, finish) {
     }
     result.replaceChildren();
     if (c.mode === 'escape') {
+      if (me?.relay && me.lock < 3)
+        result.append(note('Squadmates have up to 75 seconds to take the next turn. Then anyone can play.'));
       result.append(node('span', c.locks + ' locks cleared · ' + c.escaped + ' squads escaped'));
       if (me)
         result.append(

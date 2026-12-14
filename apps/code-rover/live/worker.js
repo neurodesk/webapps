@@ -310,7 +310,11 @@ export class Classroom {
       }
       if (msg.type==='flight' && seat) {
         const online = { has: id => this.ctx.getWebSockets('seat-' + id).some(socket => socket.readyState === 1) };
-        if (!contribute(this.room,seat,msg,online))return reject();
+        if (!contribute(this.room,seat,msg,online)) {
+          if (myEvent(this.room,seat,online).relay)
+            return send(ws,{error:'A squadmate has the next turn. Try again after 75 seconds.'});
+          return reject();
+        }
         this.save(seat.key,seat);
         this.save('room',this.room);
         send(ws,{...delta,me:myEvent(this.room,seat,online)});
