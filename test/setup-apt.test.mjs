@@ -68,6 +68,28 @@ test('repairs 0-byte ubuntu.sources using mirror+file when apt-mirrors.txt is po
   assert.match(restored, /^Signed-By: \/usr\/share\/keyrings\/ubuntu-archive-keyring\.gpg$/m);
 });
 
+test('isolates the optional Microsoft feed only on hosted Ubuntu 26.04 runners', (t) => {
+  const root = makeFakeRoot(t, { ubuntuSources: 'URIs: https://archive.ubuntu.com/ubuntu/\n' });
+  const dir = join(root, 'etc/apt/sources.list.d');
+  const url = 'https://packages.microsoft.com/ubuntu/26.04/prod';
+  const feeds = {
+    'microsoft-prod.list': `deb [arch=amd64] ${url} resolute main\n`,
+    'microsoft-prod.sources': `Types: deb\nURIs: ${url}/\nSuites: resolute\nComponents: main\n`,
+  };
+  for (const [name, contents] of Object.entries(feeds)) writeFileSync(join(dir, name), contents);
+  runRepair(root, { RUNNER_ENVIRONMENT: 'self-hosted' });
+  for (const name of Object.keys(feeds)) assert.ok(existsSync(join(dir, name)));
+  for (let attempt = 0; attempt < 2; attempt++) runRepair(root, { RUNNER_ENVIRONMENT: 'github-hosted' });
+  for (const [name, contents] of Object.entries(feeds)) {
+    assert.equal(existsSync(join(dir, name)), false);
+    assert.equal(readFileSync(join(dir, name + '.disabled'), 'utf8'), contents);
+  }
+  const unrelated = join(dir, 'microsoft-prod.list');
+  writeFileSync(unrelated, 'deb https://packages.microsoft.com/ubuntu/24.04/prod noble main\n');
+  runRepair(root, { RUNNER_ENVIRONMENT: 'github-hosted' });
+  assert.ok(existsSync(unrelated));
+});
+
 test('falls back to archive.ubuntu.com and security.ubuntu.com when apt-mirrors.txt is missing', (t) => {
   const root = makeFakeRoot(t, { ubuntuSources: '', mirrors: null });
   runRepair(root, { NEURODESK_DPKG_ARCH: 'amd64' });
