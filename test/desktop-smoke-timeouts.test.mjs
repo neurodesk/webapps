@@ -394,6 +394,14 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
     } catch {
       continue;
     }
+    // Desktop discovery imports every test/offline.mjs by this named export.
+    const exportsVerifier = parseModuleAst(source, offlinePath).body.some(node => {
+      if (node.type !== 'ExportNamedDeclaration') return false;
+      return node.declaration?.id?.name === 'verifyOffline'
+        || node.declaration?.declarations?.some(item => item.id.name === 'verifyOffline')
+        || node.specifiers.some(item => item.exported.name === 'verifyOffline');
+    });
+    assert.ok(exportsVerifier, `${offlinePath} must export verifyOffline by name`);
     checkedOfflineModules += 1;
     const moduleBudgetMs = sumSourceBudgetMs(source, offlinePath, offlineHelpers);
     budgets.set(entry.name, (budgets.get(entry.name) ?? 0) + moduleBudgetMs);
