@@ -37,12 +37,12 @@ import { reachableFrom } from './workspace-graph.mjs';
 
 const ROOT_MANIFESTS = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
 const SHARED_TREE = /^(?:packages|exes|scripts|test|test-utils|registry|models)\/\*\*$/;
-// Packages every app is built from. A glob into one is shared; a single file
-// in one is a generated command-line import and stays the workflow's own.
-// Consumer workflows' generated node-drivers files are also shared so a change
-// to a driver routes through native.yml instead of firing 15+ separate runs
-// (node-drivers.yml itself owns `packages/node-drivers/**`).
-export const SHARED_PACKAGES = ['packages/components', 'packages/runtime-support'];
+// Shared packages consumed by multiple apps and native workflows. A glob into
+// one is shared; a single file in one is a generated command-line import and
+// stays the workflow's own. Consumer workflows' generated node-drivers files
+// are also shared so a change to a driver routes through native.yml instead of
+// firing 15+ separate runs (node-drivers.yml itself owns `packages/node-drivers/**`).
+export const SHARED_PACKAGES = ['packages/components', 'packages/runtime-support', 'packages/genomics-core'];
 const SHARED_NODE_DRIVER = /^packages\/node-drivers\/(?:package\.json|src\/[^/*]+\.js)$/;
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_MANIFEST = /^(?:packages|exes)\/[^/]+\/package\.json$/;

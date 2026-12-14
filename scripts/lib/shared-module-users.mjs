@@ -17,6 +17,7 @@ import { SHELL_COMPONENTS } from './standalone.mjs';
 // user before.
 
 export const SHARED_MODULE_PACKAGE = 'packages/components';
+export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core']);
 
 // Root scripts that name the package's source directory and read a fixed list
 // of modules from it. `expression` is the reference as the script writes it;
@@ -130,11 +131,7 @@ function referencesOf(user, context, listed) {
   return found;
 }
 
-// Returns `usersOf(path)`: the graph nodes that load the file at `path` in the
-// package at `dir`, or null when the analysis does not follow that file (the
-// caller then treats it as the whole package). It follows JavaScript modules
-// and JSON under `src/`.
-export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGE, listed = LISTED_READS) {
+function singlePackageModuleUsers(root, graph, dir, listed) {
   if (!isFile(join(root, dir, 'package.json'))) return () => null;
   const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
   const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports ?? { '.': manifest.main ?? './index.js' };
@@ -157,5 +154,21 @@ export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGE, list
   return (path) => {
     const module = followed(path);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));
+  };
+}
+
+// Returns `usersOf(path)`: the graph nodes that load the file at `path` in one
+// of the shared module packages (`dir`, either a single package directory or a
+// list of directories), or null when the analysis does not follow that file
+// (the caller then treats it as the whole package). It follows JavaScript
+// modules and JSON under `src/`.
+export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed = LISTED_READS) {
+  if (!Array.isArray(dir)) return singlePackageModuleUsers(root, graph, dir, listed);
+  const resolvers = dir.map((entry) => ({ prefix: `${entry}/`, entry, resolve: null }));
+  return (path) => {
+    const match = resolvers.find(({ prefix }) => path.startsWith(prefix));
+    if (!match) return null;
+    match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : []);
+    return match.resolve(path);
   };
 }
