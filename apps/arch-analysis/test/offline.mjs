@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from "../../../test-utils/dental-offline.mjs";
 import { generateDentalArchPairPhantom } from "@neurodesk/dental-core";
 
 export function syntheticArchPairFiles() {
@@ -15,3 +16,5 @@ export function syntheticArchPairFiles() {
     },
   };
 }
+
+export const verifyOffline = dentalReportWorkflow("arch-analysis", "synthetic-dental-arch-pair", "Bolton Ant 77.2%");
