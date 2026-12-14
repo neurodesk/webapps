@@ -3,7 +3,7 @@
     "id": "migration",
     "label": "Cell migration · six frames",
     "description": "Six consecutive cancer cell label frames from Tinevez, Jacquemet and Pylvänäinen, Zenodo 5221424, CC BY 4.0.",
-    "expectedResult": "Review tracks and neighbours in pixels per frame. Physical calibration is unavailable.",
+    "expectedResult": "568 object observations and four candidate parent links. Review divisions manually. Speeds are in pixels per frame.",
     "files": [
       {
         "role": "frames",

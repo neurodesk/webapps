@@ -3,7 +3,7 @@
     "id": "hrrt-cerebellum",
     "label": "Brain PET · cerebellum reference",
     "description": "OpenNeuro ds001421, subject 01. [11C]SB207145 uptake from 60–120 minutes with cerebellum (6) as the example reference, CC0.",
-    "expectedResult": "Reference mean SUVR is one. Review tracer-specific reference selection before research use.",
+    "expectedResult": "Mean SUVR equals 1 in label 6 and 4.288 ± 0.001 in label 3. Reference choice is tracer dependent.",
     "files": [
       {
         "role": "image",

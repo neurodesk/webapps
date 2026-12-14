@@ -297,14 +297,31 @@ Mozilla roots.
 
 ### Quick start
 
+Run as yourself on a host that permits both the server and Slurm submissions.
+If you want to keep the session in tmux, start it **on its own** and wait for
+the new shell prompt.
+
 ```sh
 tmux new -s cryo-em
-neurodesk-compute cryo-em [--account NAME] [--gpu-partition NAME]
 ```
 
-does the deployment below in one command, as yourself on a named submit host.
-In the data directory (`--data-dir`, default the platform data dir, which
-every compute node must read and write) it:
+From the extracted server folder on shared scratch, check that
+`apptainer --version` works. If your site provides a module, load it in
+this shell (for example, `module load apptainer`). On **UQ Bunya**, follow
+the Bunya setup in [Cryo-EM → Standalone](https://microscopyapps.sciget.org/cryo-em/)
+before the first start. It supplies the GPU QoS and GPU type in `slurm.json`.
+
+On other clusters you can add `--account NAME`, `--cpu-partition NAME` or
+`--gpu-partition NAME` when creating `slurm.json`. Omit those flags once
+the file exists.
+
+```sh
+./neurodesk-compute cryo-em --data-dir ../data
+```
+
+Keep the terminal open. Every compute node needs read and write access to
+`../data`. The server uses the platform data directory if you omit
+`--data-dir`. On first start the server
 
 1. writes `slurm.json` once, from `sinfo -h -o "%P %G"` and `apptainer` on
    `PATH`: a `cpu` profile (8 CPUs, 32G, 12 h) on the default partition without
@@ -313,13 +330,22 @@ every compute node must read and write) it:
    (`src/runner/slurm/quickstart.rs`). Later starts keep the file, so edit it to
    change partitions or resources;
 2. fetches the RELION image into `images/` when the file `slurm.json` names is
-   missing, and the tutorial into `examples/`, both as below;
+   missing, and the tutorial into `examples/` (about 17 GB combined);
 3. runs `check-slurm` on both profiles whenever `slurm.json` differs from the
    copy saved after the last passing check (`slurm-check.json`), unless
    `--skip-check`;
 4. serves single-owner Slurm on `127.0.0.1:<--port, default 8765>` over HTTP
    with the built app, data root `examples` and any `--data-root`, and prints
    the SSH tunnel command for its host and the pairing code.
+
+On [Bunya](https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md#using-software-containers-on-bunya),
+`salloc` alone leaves your shell on a login node where Apptainer is absent.
+For an existing allocation, start a compute shell with
+`srun --export=PATH,TERM,HOME,LANG --pty /bin/bash -l`.
+For the interactive app, run the server in MATE Terminal on an
+[onBunya desktop](https://github.com/UQ-RCC/hpc-docs/blob/main/guides/OnDemand-Guide.md)
+and open `http://localhost:8765/cryo-em/` in Firefox on that same desktop.
+This uses the server's loopback address directly. Skip the SSH tunnel.
 
 ### Deployment
 
@@ -351,7 +377,7 @@ every compute node must read and write) it:
    credential and the pairing code file is private. Two users on one host need
    different ports.
 4. From your computer, open an SSH tunnel to that named host and port, then
-   open `http://localhost:8765` and pair with the code from
+   open `http://localhost:8765/cryo-em/` and pair with the code from
    `<data-dir>/token`:
 
    ```sh
@@ -359,8 +385,9 @@ every compute node must read and write) it:
    ```
 
    The page and the API share one origin, and `localhost` is a secure context.
-   This tunnel is the only supported route for now; the hosted page, Open
-   OnDemand and site gateways are not.
+   Use a tunnel only where permitted. A browser running on the server host
+   can open the loopback URL directly. The hosted catalogue page and web
+   gateway proxies do not provide this connection.
 
 ### One server per data directory
 

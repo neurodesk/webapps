@@ -1,48 +1,13 @@
 import { createElement } from '../core/dom.js';
-import { materializedResultFile } from '../core/resultFile.js';
+import { fileFormat } from '../core/resultFile.js';
+import { canOpenResult, renderResultHandoff } from '../ui/resultHandoff.js';
 import { defineElement } from './define.js';
 
 let nextLabel = 0;
 
-function fileFormat(result) {
-  const filename = materializedResultFile(result)?.name ?? result?.filename;
-  if (typeof filename !== 'string') return '';
-  const extension = filename.toLowerCase().match(/\.(nii(?:\.gz)?|[a-z0-9]{1,8})$/)?.[1];
-  if (!extension) return '';
-  const names = { nii: 'NIfTI', 'nii.gz': 'NIfTI', tif: 'TIFF', jpg: 'JPEG', gii: 'GIfTI' };
-  return Object.hasOwn(names, extension) ? names[extension] : extension.toUpperCase();
-}
-
 function resultFormat(result, label) {
   const format = fileFormat(result);
   return String(label).toLowerCase().includes(format.toLowerCase()) ? '' : format;
-}
-
-// Link to the serving catalogue by format only. No data or filename travels
-// with this link, and the working viewer stays open in its original tab.
-function showNextSteps(list, rows) {
-  const doc = list.ownerDocument;
-  const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
-  const catalog = shell?.moreAppsHref;
-  // A single-app bundle has no catalogue. Desktop blocks new windows.
-  if (!catalog || !shell.catalogInputs) return;
-  const inputs = shell.catalogInputs.split(' ');
-  const formats = new Map([['NIfTI', 'nifti'], ['TIFF', 'tiff'], ['PNG', 'png'], ['JPEG', 'jpeg'], ['MGZ', 'mgz'], ['GIfTI', 'gifti']]);
-  const format = rows.filter(row => !row._result?.isInput).map(row => fileFormat(row._result))
-    .find(value => inputs.includes(formats.get(value)));
-  const previous = list.querySelector('.nd-next-apps');
-  if (!format) {
-    previous?.remove();
-    return;
-  }
-  const link = previous ?? createElement('a', {
-    className: 'nd-next-apps', target: '_blank', rel: 'noopener noreferrer', ownerDocument: doc,
-  });
-  const url = new URL(catalog, doc.baseURI);
-  url.hash = 'input=' + formats.get(format);
-  link.href = url.href;
-  link.textContent = `Find apps that open ${format} files`;
-  if (!previous) list.append(link);
 }
 
 export function defineResultList(view = globalThis.window) {
@@ -52,6 +17,10 @@ export function defineResultList(view = globalThis.window) {
       this.stageLabels ??= {};
       this._rendered = false;
       this._editingEnabled = true;
+    }
+
+    canOpen(format) {
+      return canOpenResult(this.ownerDocument, format);
     }
 
     // The owner calls this after a preview commits, including changes from
@@ -68,10 +37,17 @@ export function defineResultList(view = globalThis.window) {
     setEditingEnabled(enabled) {
       this._editingEnabled = enabled;
       for (const button of this.querySelectorAll('.nd-edit-btn')) button.disabled = !enabled;
+      this._handoff?.setEnabled(enabled);
     }
 
     connectedCallback() {
       if (!this._rendered) this.render();
+    }
+
+    disconnectedCallback() {
+      queueMicrotask(() => {
+        if (!this.isConnected) this._handoff?.cancel();
+      });
     }
 
     // Rows are kept, keyed by stage, when a re-render leaves their structure
@@ -82,6 +58,8 @@ export function defineResultList(view = globalThis.window) {
       this._rendered = true;
       const doc = this.ownerDocument;
       if (!stageOrder.length) {
+        this._handoff?.cancel();
+        this._handoff = null;
         this.replaceChildren(createElement('p', {
           className: 'nd-empty-state',
           text: 'No results yet',
@@ -113,7 +91,8 @@ export function defineResultList(view = globalThis.window) {
         if (this.children[index] !== row) this.insertBefore(row, this.children[index] ?? null);
       });
       this.archive?.(this, rows.map(row => row._result));
-      showNextSteps(this, rows);
+      this._handoff = renderResultHandoff(this, rows, this._handoff);
+      this._handoff?.setEnabled(this._editingEnabled);
     }
 
     _createRow(stage, result, label, signature) {

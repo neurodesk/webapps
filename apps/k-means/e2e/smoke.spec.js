@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { penguinResults } from '../../../test-utils/public-tables.mjs';
 import { tableWorkflowTests } from '../../../test-utils/table-workflow.mjs';
 import { iterationLimitTable } from '../test/iteration-limit.js';
 import { verifyOffline } from '../test/offline.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
+const [rows, expected] = penguinResults['k-means'];
 tableWorkflowTests(example, {
-  expected: '1,CELL_0001-1',
-  rows: 120,
+  expected,
+  rows,
   plot: true,
   verifyOffline,
 });

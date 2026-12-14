@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateSmileDesignPhantom } from '@neurodesk/dental-core';
 import examples from '../examples.json' with { type: 'json' };
 
@@ -11,3 +12,5 @@ export async function routeExampleAssets(page) {
     body: Buffer.from(phantom.pngBytes),
   }));
 }
+
+export const verifyOffline = dentalReportWorkflow('smile-design', 'synthetic-frontal-smile-photo', '80.95%');

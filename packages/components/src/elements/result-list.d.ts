@@ -2,8 +2,12 @@ export interface StageResult {
   description?: string;
   /** Supply the name separately when the file is generated on download. */
   filename?: string;
-  /** Exclude this source from output archives and file-format suggestions. */
+  /** Exclude this source from archives, result handoffs and format suggestions. */
   isInput?: boolean;
+  /** Same-format copy for another app only. A getter runs on Open. Set null to keep this row download-only. */
+  handoffFile?: File | null;
+  /** Narrow the same-site destinations that accept this result's format. */
+  canOpenIn?(path: string): boolean;
   visible?: boolean;
   viewable?: boolean;
   /** Renders an Edit button that opens the result in the mask editor. */
@@ -26,6 +30,8 @@ export interface ResultListOptions<Result extends StageResult = StageResult> {
 export interface ResultListElement<Result extends StageResult = StageResult> extends HTMLElement {
   stageLabels: Record<string, string>;
   render(results?: Record<string, Result>, stageOrder?: string[]): void;
+  /** Whether another app on this site accepts the format, e.g. CSV. */
+  canOpen(format: string): boolean;
   /** Disables every Edit button while an edit session is open. */
   setEditingEnabled(enabled: boolean): void;
   setActive(stage: string | null): void;

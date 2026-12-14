@@ -255,7 +255,7 @@ function resetOutputs() {
   const cancelled = editor?.cancel();
   activeLut = null;
   activeModelId = null;
-  outputs = source ? { original: { description: 'Original', file: source } } : {};
+  outputs = source ? { original: { description: 'Original', isInput: true, file: source } } : {};
   results.render(outputs);
   $('outputSection').open = false;
   syncControls();

@@ -583,7 +583,10 @@ alone. Two places keep the other dependencies inside the selection:
   app's page carries the handoff catalog of every app its hosts serve, so a
   `registry/apps.yml` change to what that catalog lists (an app's id, path,
   title, `handoff`, `support_status` or hosts) selects the apps that render it:
-  those whose code names `HANDOFF_CATALOG_READERS` (DICOM View). A change to
+  those whose code names `HANDOFF_CATALOG_READERS` (DICOM View).
+  Single-file result destinations are added during composite assembly.
+  Changing their paths, titles, formats, availability or hosts expands
+  the site checks to every app. A change to
   which apps are registered also selects the apps that reach
   `AUTOMATION_CATALOG_READERS` (Pipeline Builder, whose bundle has a tool per
   operation of every registered app). A file of one app that another app's code

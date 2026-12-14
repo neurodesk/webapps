@@ -41,12 +41,17 @@ const FACETS = [
 ];
 
 function renderFacets(apps) {
-  return FACETS.map(([key, label, labels]) => {
+  const selects = FACETS.map(([key, label, labels]) => {
     const present = new Set(apps.flatMap(app => app[key]));
     const options = [...labels].filter(([id]) => present.has(id))
       .map(([id, text]) => `<option value="${escape(id)}">${escape(text)}</option>`).join('');
     return `<select aria-label="${label}" data-facet="${key}"><option value="">${key === 'inputs' ? 'Format' : label}</option>${options}</select>`;
   }).join('');
+  return `
+      <div class="catalog-facets" role="group" aria-label="Filter by data and hardware">
+        ${selects}
+        <button type="button" id="clear-facets" hidden>Clear filters</button>
+      </div>`;
 }
 
 function renderCard(app, category, categories, standalone) {
@@ -81,11 +86,25 @@ function renderCategory(category, apps, index, categories, standalone) {
             <p class="category-section__index">${String(index + 1).padStart(2, '0')}</p>
             <h2 id="heading-${escape(category.id)}">${escape(category.title)}</h2>
           </div>
-          <p>${escape(category.description)}</p>
+          ${category.description ? `<p>${escape(category.description)}</p>` : ''}
         </header>
         <div class="app-grid">${cards}
         </div>
       </section>`;
+}
+
+function listedCategories(registry, catalog, tasksOnly) {
+  const categories = registry.site.categories.filter(category =>
+    registry.apps.some(app => app.categories.includes(category.id)));
+  if (!tasksOnly) return categories;
+
+  // Lead with the catalogue's own tasks. A category borrowed from another
+  // discipline can describe work its shared apps don't do (e.g. sequencing QC).
+  const home = new Set(registry.apps.filter(app => app.catalog === catalog.id).flatMap(app => app.categories));
+  return [
+    ...categories.filter(category => home.has(category.id)),
+    ...categories.filter(category => !home.has(category.id)).map(({ id, title }) => ({ id, title })),
+  ];
 }
 
 /**
@@ -166,10 +185,9 @@ function desktopLink(catalog, standalone) {
  */
 export function renderLandingPage(registry, standalone, catalog = primaryCatalog(registry), { allApps = [] } = {}) {
   const primary = catalog.host === registry.site.domain;
+  const tasksOnly = catalog.id === 'datascience';
   const { brand } = catalog;
-  const categories = registry.site.categories.filter((category) => (
-    registry.apps.some((app) => app.categories.includes(category.id))
-  ));
+  const categories = listedCategories(registry, catalog, tasksOnly);
   const totalApps = registry.apps.length;
   const totalCategories = categories.length;
   const categoryButtons = categories.map((category) => {
@@ -245,21 +263,17 @@ ${desktopLink(catalog, standalone)}
       </aside>
     </section>
 
-    <section class="catalog-controls" aria-label="Find a webapp">
+    <section class="catalog-controls${tasksOnly ? ' catalog-controls--tasks' : ''}" aria-label="Find a webapp">
       <div class="search-box">
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
         <label class="sr-only" for="app-search">Search webapps</label>
-        <input id="app-search" type="search" autocomplete="off" placeholder="Search apps or tasks…">
+        <input id="app-search" type="search" autocomplete="off" placeholder="${tasksOnly ? 'Search apps or methods…' : 'Search apps or tasks…'}">
         <kbd aria-hidden="true">/</kbd>
         <button id="clear-search" class="clear-search" type="button" hidden>Clear</button>
-      </div>
-      <div class="catalog-facets" role="group" aria-label="Filter by data and hardware">
-        ${renderFacets(registry.apps)}
-        <button type="button" id="clear-facets" hidden>Clear filters</button>
-      </div>
+      </div>${tasksOnly ? '' : renderFacets(registry.apps)}
       <div class="catalog-controls__meta">
-        <p id="result-summary" aria-live="polite">${totalApps} apps across ${totalCategories} categories</p>
-        <div class="filter-chips" aria-label="Filter by category">
+        <p id="result-summary"${tasksOnly ? ' class="sr-only"' : ''} aria-live="polite">${totalApps} apps across ${totalCategories} categories</p>
+        <div class="filter-chips" role="group" aria-label="Filter by category">
           <button class="filter-chip is-active" type="button" data-category-filter="all" aria-pressed="true">All apps <span>${totalApps}</span></button>
           ${categoryButtons}
         </div>
@@ -278,8 +292,8 @@ ${desktopLink(catalog, standalone)}
     <section id="no-results" class="no-results" hidden>
       <div aria-hidden="true">⌕</div>
       <h2>No apps match these filters</h2>
-      <p>Try a broader term, another category, or search for a file format${escape(formatHint)}.</p>
-      <button id="reset-filters" type="button">Show all apps</button>${elsewhereData}
+      <p>${tasksOnly ? 'Try a shorter search term or a different method.' : `Try a broader term, another category, or search for a file format${escape(formatHint)}.`}</p>
+      <button id="reset-filters" type="button">${tasksOnly ? 'Clear search and show all apps' : 'Show all apps'}</button>${elsewhereData}
     </section>
 
 ${analyticsSection}

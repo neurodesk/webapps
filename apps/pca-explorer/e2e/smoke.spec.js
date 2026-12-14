@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { penguinResults } from '../../../test-utils/public-tables.mjs';
 import { tableWorkflowTests } from '../../../test-utils/table-workflow.mjs';
 import { verifyOffline } from '../test/offline.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
+const [rows, expected] = penguinResults['pca-explorer'];
 tableWorkflowTests(example, {
-  expected: '-1.32452',
-  rows: 144,
+  expected,
+  rows,
   plot: true,
   verifyOffline,
 });

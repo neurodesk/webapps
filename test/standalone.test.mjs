@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -228,21 +228,79 @@ test('compute server setup leads with download, startup and pairing for the curr
   dom.window.close();
 });
 
-test('cryo-em setup walks through a Slurm cluster, not a Docker GPU machine', async () => {
+test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://microscopyapps.sciget.org/cryo-em/' });
   const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'] }, dom.window.document);
+  assert.doesNotMatch(dialog.root.textContent, /Standalone downloads have not been published/);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
   assert.match(section.textContent, /Slurm cluster/);
   assert.doesNotMatch(section.textContent, /docker|NeSVoR/i);
   for (const id of ['compute-fetch', 'compute-slurm-config', 'compute-check']) assert.equal(section.querySelector(`#${id}`), null, id);
-  assert.equal(section.querySelector('#compute-start').textContent, 'tmux new -s cryo-em\n./neurodesk-compute cryo-em');
+  const command = id => section.querySelector(`#compute-${id}`).textContent;
+  assert.equal(command('login'), 'ssh YOUR_ID@bunya.rcc.uq.edu.au');
+  assert.match(command('allocate'), /^salloc .*--partition=general .*--account=a_YOUR_GROUP$/s);
+  assert.match(command('shell'), /^srun .*--pty \/bin\/bash -l$/);
+  assert.equal(command('tmux'), 'tmux new -s cryo-em');
+  assert.equal(command('module'), 'module load apptainer');
+  assert.match(command('check-host'), /apptainer --version/);
+  assert.equal(command('start'), './neurodesk-compute cryo-em --data-dir ../data');
+  assert.equal(command('unlock'), './neurodesk-compute unlock --data-dir ../data');
+  assert.match(section.textContent, /onBunya/);
+  assert.match(section.textContent, /Firefox inside the same desktop/);
+  assert.match(section.textContent, /Pairing code.*Connect/);
   assert.match(section.querySelector('#compute-tunnel').textContent, /^ssh -N -L 8765:127\.0\.0\.1:8765 /);
   assert.match(section.textContent, /localhost:8765\/cryo-em\//);
   const download = catalog.apps['cryo-em'].computeServer.download;
   assert.equal(section.querySelector('a[download]').href, download.url);
-  assert.match(section.textContent, new RegExp(`tar -xzf ${download.filename.replaceAll('.', '\\.')}`));
+  assert.ok(command('extract').includes(`wget -O ${download.filename} '${download.url}'`));
+  const folder = download.filename.replace(/\.tar\.gz$/, '');
+  assert.equal(command('unpack'), `tar -xzf ${download.filename} &&\ncd ${folder}`);
+  assert.ok(command('extract').endsWith(command('unpack')));
+  assert.ok(command('resume').includes(`/scratch/user/$USER/cryo-em/${folder}`));
   dom.window.close();
+});
+
+test('Bunya setup writes a usable Slurm profile for every RELION step and keeps user edits', async t => {
+  const app = (await loadStandalone(await loadAppsRegistry())).apps['cryo-em'];
+  // The copy served by the archive itself has no download link.
+  delete app.computeServer.download;
+  const dom = new JSDOM('<html><body></body></html>');
+  const dialog = openStandalone({ title: 'Cryo-EM', app }, dom.window.document);
+  assert.equal(dialog.root.querySelector('#compute-extract'), null);
+  const setup = dialog.root.querySelector('#compute-bunya').textContent;
+  dom.window.close();
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cryo-em-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, 'server');
+  await mkdir(cwd);
+  const apptainer = join(cwd, 'apptainer');
+  await writeFile(apptainer, '#!/bin/sh\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${cwd}:${process.env.PATH}`, SLURM_JOB_ACCOUNT: 'a_lab' };
+  // Pasting from the opening "if" must work without a separate preamble or data folder.
+  assert.match(setup, /^if /);
+  const run = () => execFileSync('bash', ['-c', setup], { cwd, env, encoding: 'utf8' });
+  assert.match(run(), /\.\.\/data\/slurm\.json/);
+  const path = join(root, 'data/slurm.json');
+  const config = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(config.apptainer, apptainer);
+  assert.equal(config.scratch, '$TMPDIR', 'expand scratch in each batch job');
+  const image = app.containers.find(container => container.id === 'relion').apptainerUrl.split('/').at(-1);
+  assert.equal(config.image.path, join(root, 'data/images/relion', image));
+  assert.equal(config.profiles.cpu.account, 'a_lab');
+  assert.equal(config.profiles.cpu.partition, 'general');
+  assert.equal(config.profiles.gpu.account, 'a_lab');
+  assert.equal(config.profiles.gpu.partition, 'gpu_cuda');
+  assert.equal(config.profiles.gpu.qos, 'gpu');
+  assert.equal(config.profiles.gpu.gres, 'gpu:a100:1');
+  const { commands } = JSON.parse(await readFile(join(repoRoot, 'packages/cryo-em/src/commands.json'), 'utf8'));
+  for (const [name, { launch }] of Object.entries(commands)) {
+    assert.equal(config.defaults[name], launch.gpu ? 'gpu' : 'cpu', name);
+  }
+  await writeFile(path, 'custom configuration');
+  delete env.SLURM_JOB_ACCOUNT;
+  run();
+  assert.equal(await readFile(path, 'utf8'), 'custom configuration');
 });
 
 test('compute server setup does not fabricate an unpublished backend download', async () => {

@@ -255,7 +255,7 @@ async function analyse(signal, settings = formSettings()) {
     current.throwIfAborted();
     await show(built.outputs.colour.view, { signal: current });
     outputs = built.outputs;
-    results.render({ input: { description: "Input image", file: input.file, view: input.view, viewable: true }, ...outputs });
+    results.render({ input: { description: "Input image", isInput: true, file: input.file, view: input.view, viewable: true }, ...outputs });
     $("outputSection").open = true;
     const { dominant } = result;
     const counted = Object.values(result.distributions)[0].total;

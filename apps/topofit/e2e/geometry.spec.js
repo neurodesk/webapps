@@ -342,10 +342,17 @@ async function runAlignedCase(page, scanFile, expectedAffine) {
   expect(locationNumbers[0]).toBeGreaterThanOrEqual(10);
   expect(locationNumbers[1]).toBeGreaterThanOrEqual(2400);
 
+  async function viewResult(name, label) {
+    const view = page.locator('.nd-volume-toggle').filter({ hasText: name }).getByRole('button', { name: 'View', exact: true });
+    await view.click();
+    // The viewer disables the result controls until the scene and crosshair are ready.
+    await expect(view).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator('#viewerError')).toBeHidden();
+    await expect(page.locator('#imageLabel')).toContainText(label);
+  }
+
   // Source-grid QC overlay shares the exact same millimetre affine as the anatomy.
-  await page.locator('.nd-volume-toggle').filter({ hasText: 'Source-grid QC overlay' }).getByRole('button', { name: 'View', exact: true }).click();
-  await expect(page.locator('#imageLabel')).toContainText('TOPOFIT QC');
-  await expect(page.locator('#viewerError')).toBeHidden();
+  await viewResult('Source-grid QC overlay', 'TOPOFIT QC');
   const qcDescribed = (await dispatch(page, 'viewers.niivue', {
     viewerId: 'image',
     method: 'describe_volume',
@@ -354,9 +361,7 @@ async function runAlignedCase(page, scanFile, expectedAffine) {
   expectAffineClose(qcDescribed.affine, expectedAffine, 2);
 
   // Region mask overlay shares the exact millimetre affine and places Left V1 at the crosshair centroid.
-  await page.locator('.nd-volume-toggle').filter({ hasText: 'V1 mask in the cortical ribbon' }).getByRole('button', { name: 'View', exact: true }).click();
-  await expect(page.locator('#imageLabel')).toContainText('V1 SEARCH REGION');
-  await expect(page.locator('#viewerError')).toBeHidden();
+  await viewResult('V1 mask in the cortical ribbon', 'V1 SEARCH REGION');
   await expect(page.locator('#location')).toContainText('Left V1');
   const maskDescribed = (await dispatch(page, 'viewers.niivue', {
     viewerId: 'image',
@@ -366,9 +371,7 @@ async function runAlignedCase(page, scanFile, expectedAffine) {
   expectAffineClose(maskDescribed.affine, expectedAffine, 2);
 
   // Flat patch mesh overlay aligns with the anatomy slice and crosshair in mm.
-  await page.locator('.nd-volume-toggle').filter({ hasText: 'Left flat patch 1' }).getByRole('button', { name: 'View', exact: true }).click();
-  await expect(page.locator('#imageLabel')).toContainText('Left flat patch 1');
-  await expect(page.locator('#viewerError')).toBeHidden();
+  await viewResult('Left flat patch 1', 'Left flat patch 1');
   const wherePatch = (await dispatch(page, 'viewers.niivue', { viewerId: 'image', method: 'where_am_i' })).result;
   for (let axis = 0; axis < 3; axis += 1) {
     expect(wherePatch.crosshair.mm[axis]).toBeCloseTo(patchCenter[axis], 0);

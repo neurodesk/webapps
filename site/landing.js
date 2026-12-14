@@ -12,6 +12,7 @@ const cards = [...document.querySelectorAll('[data-app-card]')];
 const sections = [...document.querySelectorAll('[data-category-section]')];
 const totalApps = new Set(cards.map((card) => card.dataset.appId)).size;
 const categoryFilters = [...document.querySelectorAll('[data-category-filter]')];
+const tasksOnly = Boolean(document.querySelector('.catalog-controls--tasks'));
 const elsewhere = document.querySelector('#elsewhere');
 const elsewhereResults = document.querySelector('#elsewhere-results');
 const elsewhereApps = JSON.parse(document.querySelector('#elsewhere-apps')?.textContent ?? '[]');
@@ -112,14 +113,19 @@ function filterCatalog() {
   const visibleApps = new Set();
   const selected = facets.filter(select => select.value);
   const filtering = Boolean(query || selected.length || activeCategory !== 'all');
-  clearFacets.hidden = !selected.length;
+  if (clearFacets) clearFacets.hidden = !selected.length;
   recent.hidden = filtering || !document.querySelector('#recent-links a');
-  let localMatch = false;
+  const searchMatches = new Set();
+  const categoryCounts = new Map();
 
   for (const card of cards) {
     const matchesCategory = activeCategory === 'all' || card.dataset.category === activeCategory;
     const matchesSearch = matchesTerms(card.dataset.search, terms);
-    localMatch ||= matchesSearch;
+    if (matchesSearch) searchMatches.add(card.dataset.appId);
+    if (tasksOnly && matchesSearch) {
+      const category = card.dataset.category;
+      categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
+    }
     const matchesFacets = selected.every(select => {
       const key = select.dataset.facet;
       const values = card.dataset[key].split(' ');
@@ -127,6 +133,15 @@ function filterCatalog() {
     });
     card.hidden = !(matchesCategory && matchesSearch && matchesFacets);
     if (!card.hidden) visibleApps.add(card.dataset.appId);
+  }
+
+  // On the task-only page the buttons show how many results switching to each
+  // category would give for the current search, regardless of the active button.
+  if (tasksOnly) {
+    categoryCounts.set('all', searchMatches.size);
+    for (const button of categoryFilters) {
+      button.querySelector('span').textContent = categoryCounts.get(button.dataset.categoryFilter) ?? 0;
+    }
   }
 
   for (const section of sections) {
@@ -143,7 +158,7 @@ function filterCatalog() {
   clearSearch.hidden = !query;
   noResults.hidden = visibleApps.size !== 0;
   // Another host's apps only when no app here matches, whatever the category.
-  showElsewhere(localMatch || selected.length ? [] : terms);
+  showElsewhere(searchMatches.size || selected.length ? [] : terms);
 }
 
 function selectCategory(category) {
@@ -177,12 +192,13 @@ for (const select of facets) {
     filterCatalog();
   });
 }
-clearFacets.addEventListener('click', () => {
+clearFacets?.addEventListener('click', () => {
   clearFacetValues();
   filterCatalog();
   inputFacet.focus();
 });
 function applyFormatLink(event) {
+  if (!inputFacet) return filterCatalog();
   const input = new URLSearchParams(location.hash.slice(1)).get('input');
   if (input) {
     inputFacet.value = input;

@@ -301,6 +301,17 @@ test('registry validation rejects a handoff form apps cannot receive', async () 
   await assert.rejects(loadAppsRegistry(path), /handoff for .* must be one of nifti, dicom, none/);
 });
 
+test('single-file destinations opt in only to formats the app accepts', async () => {
+  const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+  const app = raw.apps.find(app => app.id === 'niimath');
+  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
+  for (const invalid of ['nifti', [], ['nifti', 'nifti'], ['csv']]) {
+    app.result_inputs = invalid;
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /result_inputs for niimath/);
+  }
+});
+
 test('every app belongs to exactly one declared catalogue', async () => {
   const registry = await loadAppsRegistry();
   const ids = new Set(registry.site.catalogs.map(({ id }) => id));
@@ -335,7 +346,14 @@ test('registry rejects unknown, missing and repeated catalogue membership', asyn
 
 test('analysis handoffs have a receiver on every catalogue hosting the sender', async () => {
   const registry = await loadAppsRegistry();
+  const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
   const transfers = [
+    ['synthseg', 'roi-statistics'],
+    ['roi-statistics', 'radiomics'],
+    ['table-cleaner', 'cohort-explorer'],
+    ['cellpose', 'cell-tracker'],
+    ['stardist', 'cell-tracker'],
+    ...analysisApps.flatMap(id => [[id, 'table-profile'], [id, 'histogram']]),
     ['ants', 'transform-studio'],
     ['brkraw', 'brainchomp'],
     ['dwi2trx', 'tractstudio'],
@@ -468,4 +486,15 @@ test('every catalogue serving vesselboost also serves vesselcharter for direct s
   const plan = routeFiles([{ name: 'sub-01_vesselboost_segmentation.nii' }], inputs, primary);
   assert.equal(plan.length, 1, 'a single handed-off segmentation must route to exactly one input');
   assert.equal(plan[0][0].id, 'imageInput', 'vesselcharter must route a handed-off NIfTI segmentation to #imageInput');
+});
+
+test('both deployment paths verify public examples and transfers on their own host', async () => {
+  const { jobs } = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  for (const name of ['deploy', 'verify-workers']) {
+    const job = jobs[name];
+    const step = job.steps.find(item => item.run === 'pnpm test:public-examples');
+    assert.ok(step, name);
+    const environment = { ...job.env, ...step.env };
+    assert.ok(environment.BASE_URL && environment.SITE_CATALOG, name);
+  }
 });
