@@ -12,6 +12,8 @@ import { isMirrored } from "./section-geometry.js";
 
 /** histo2mri release the engine reproduces (the container the parity fixtures came from). */
 export const REFERENCE_VERSION = "0.1.1";
+/** cleanslide release the engine reproduces for raw-slide cleaning. */
+export const CLEANSLIDE_VERSION = "0.2.0";
 const TIFF = /\.tiff?$/i;
 const RAW_SLIDE = /\.(tiff?|png)$/i;
 
@@ -161,7 +163,7 @@ export function cleanslideRecord(settings, info, seconds) {
   if (!settings.cleanslide) return { enabled: false };
   return {
     enabled: true,
-    version: "0.2.0",
+    version: CLEANSLIDE_VERSION,
     backgroundThreshold: info?.info?.background_threshold ?? settings.cleanslide.backgroundThreshold,
     backgroundThresholdRequested: settings.cleanslide.backgroundThreshold,
     inputPixelSizeUm: info?.raw_pixel_size_um ?? settings.pixelSizeUm[0],

@@ -53,7 +53,7 @@ export function readTransformGrid(arrays) {
   if (!arrays.version) throw new Error("This .npz has no version field: it is not a histo2mri transform grid.");
   const version = Number(scalar(arrays.version));
   if (version !== TRANSFORM_VERSION) {
-    throw new Error(`This transform grid is version ${version}; the viewer reads version ${TRANSFORM_VERSION} (histo2mri 0.1.0). Re-run histo2mri to rewrite it.`);
+    throw new Error(`This transform grid is version ${version}; the viewer reads version ${TRANSFORM_VERSION} (histo2mri 0.1.1). Re-run histo2mri to rewrite it.`);
   }
   const xyzArray = arrays.xyz_norm_final;
   if (!xyzArray || xyzArray.shape.length !== 3 || xyzArray.shape[2] !== 3) throw new Error("xyz_norm_final must be a height × width × 3 array.");
