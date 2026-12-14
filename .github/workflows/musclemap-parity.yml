@@ -75,7 +75,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
       - name: Install comparison dependencies
         run: |
           python -m venv apps/musclemap/.tmp_model_env

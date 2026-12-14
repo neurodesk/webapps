@@ -146,6 +146,21 @@ test('fails loudly when ubuntu.sources is empty and VERSION_CODENAME or keyring 
   assert.throws(() => runRepair(noKeyring), /keyring .* was not found/);
 });
 
+test('Ubuntu browser jobs use the shared Chromium installer with apt repair', () => {
+  for (const [workflow, job] of [
+    ['ci', 'homepage-easter-egg'],
+    ['hmc-registration', 'browser-worker'],
+    ['musclemap-parity', 'parity'],
+    ['node-drivers', 'browser'],
+  ]) {
+    const { jobs } = YAML.parse(readFileSync(join(REPO_ROOT, `.github/workflows/${workflow}.yml`), 'utf8'));
+    const { steps } = jobs[job];
+    const install = steps.findIndex(step => step.run === 'pnpm install --frozen-lockfile');
+    const browser = steps.findIndex(step => step.uses === './.github/actions/setup-playwright');
+    assert.ok(install >= 0 && browser > install, `${workflow}/${job}`);
+  }
+});
+
 test('setup-playwright and ci.yml package-tests invoke setup-apt before installing packages', () => {
   const setupPlaywright = YAML.parse(readFileSync(join(REPO_ROOT, '.github/actions/setup-playwright/action.yml'), 'utf8'));
   const aptIndex = setupPlaywright.runs.steps.findIndex((step) => step.uses === './.github/actions/setup-apt');
