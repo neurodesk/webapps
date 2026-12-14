@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'prediction', 24, 'Accuracy', 0.8333333333);
+export const verifyOffline = verifyExampleTable(...studyResults['gradient-boosting']);

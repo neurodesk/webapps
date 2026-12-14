@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'probability', 96, 'Pseudo R²', 0.42047744);
+export const verifyOffline = verifyExampleTable(...studyResults['logistic-regression']);

@@ -5,8 +5,8 @@ import { expect, test } from '@playwright/test';
 const stage = key => '#resultList [data-stage="' + key + '"] .nd-download-btn';
 const picker = 'select[data-neurodesk-example]';
 
-export function verifyExampleTable(id, header, count, statistic, value) {
-  return async (page, { download }) => {
+export function verifyExampleTable(id, header, count, statistic, value, verifyRows) {
+  return async (page, { download, example }) => {
     await page.locator(picker).selectOption(id);
     await expect(page.locator('nd-example-selector')).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
     await page.locator('#runButton').click();
@@ -16,9 +16,17 @@ export function verifyExampleTable(id, header, count, statistic, value) {
     assert.ok(lines[0].split(',').includes(header), lines[0]);
     assert.equal(lines.length, count + 1);
     const { bytes } = await download(stage('summary'));
-    const { summary } = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    const { summary, parameters } = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    if (example?.automation?.parameters) {
+      assert.equal(example.id, id);
+      assert.deepEqual(summary.inputs.map(input => input.name), example.files.map(file => file.name));
+      for (const [field, expected] of Object.entries(example.automation.parameters)) {
+        assert.deepEqual(parameters[field], expected, field);
+      }
+    }
     assert.equal(summary.outputRows, count);
     assert.ok(Math.abs(summary[statistic] - value) <= 0.00001, statistic + ' was ' + summary[statistic]);
+    verifyRows?.(lines, summary);
     return { filename: csv.filename, bytes: csv.bytes.length };
   };
 }
@@ -35,7 +43,7 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
     test.setTimeout(240000);
     await page.goto('./');
     await expect(page.locator('#runButton')).toBeEnabled({ enabled: optional });
-    await verify(page, { download: selector => download(page, selector) });
+    await verify(page, { example, download: selector => download(page, selector) });
     await expect(page.locator('#report table').last()).toBeVisible();
     if (plot) {
       await expect(page.locator('#chart')).toBeVisible();

@@ -12,20 +12,27 @@ import { waitForAppIsolation } from '../test-utils/deployed-isolation.mjs';
 import { gpuBrowser } from '../test-utils/hardware-gpu.mjs';
 import { publicDentalApps, verifyPublicDental } from '../test-utils/public-dental.mjs';
 import { verifyThighReconstruction } from '../test-utils/public-limb.mjs';
-import { penguinResults } from '../test-utils/public-tables.mjs';
+import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
+import { verifyExampleTable } from '../test-utils/analysis-workflow.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
 const { apps, siteDir } = await siteUnderTest();
-const covered = new Set([...analysisApps, ...publicDentalApps, ...Object.keys(penguinResults), 'agreement-analysis', 'limbstack', 'seedseg', 'volcano']);
+const covered = new Set([
+  ...analysisApps, ...publicDentalApps, ...Object.keys(penguinResults), ...Object.keys(studyResults),
+  'agreement-analysis', 'limbstack', 'seedseg', 'volcano',
+]);
 const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
 assert.ok(selected.length, 'No real example checks for this catalogue.');
 const server = process.env.BASE_URL ? null : await serveSite(siteDir);
 const base = (process.env.BASE_URL || server.origin).replace(/\/$/, '') + '/';
 const browser = await chromium.launch(gpuBrowser.launchOptions);
+// The table apps share the same pinned Pyodide runtime and wheels. Give them
+// a normal browser cache while keeping each analysis in a fresh page.
+const tables = await browser.newContext();
 
 async function verify({ id, path, ...app }) {
-  const page = await browser.newPage();
+  const page = studyResults[id] ? await tables.newPage() : await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(60000);
@@ -50,7 +57,9 @@ async function verify({ id, path, ...app }) {
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
     const picker = page.locator('select[data-neurodesk-example]');
     await expect(picker.locator('option').nth(1)).toHaveAttribute('value', example.id, { timeout: 60000 });
-    if (publicDentalApps.includes(id)) {
+    if (studyResults[id]) {
+      await verifyExampleTable(...studyResults[id])(page, { example, download });
+    } else if (publicDentalApps.includes(id)) {
       await verifyPublicDental(page, example);
     } else if (analysisApps.includes(id)) {
       await exampleWorkflow(page, id, download);
@@ -136,6 +145,7 @@ try {
   }
   if (failures.length) throw new AggregateError(failures, 'Published example checks failed');
 } finally {
+  await tables.close();
   await browser.close();
   await server?.close();
 }

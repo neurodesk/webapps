@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { penguinResults } from '../test-utils/public-tables.mjs';
+import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppExamples, exampleAssets } from '../scripts/lib/app-examples.mjs';
 import { modelManifestAssets } from '../scripts/lib/model-assets.mjs';
@@ -102,8 +102,19 @@ test('all catalog apps retain a browser workflow command', async () => {
 test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', async () => {
   const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
   const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
-  for (const id of [...analysisApps, ...Object.keys(penguinResults), 'agreement-analysis', 'seedseg']) {
+  for (const id of [...analysisApps, ...Object.keys(penguinResults), ...Object.keys(studyResults), 'agreement-analysis', 'seedseg']) {
     const examples = await loadAppExamples({ id, ci: { browser_test: true } });
+    if (studyResults[id]) {
+      const [study] = examples;
+      assert.equal(study.id, studyResults[id][0], id);
+      assert.ok(['CC0-1.0', 'CC-BY-4.0'].includes(study.license), id);
+      const parameters = study.automation.parameters;
+      assert.ok(Object.keys(parameters).length, id);
+      if (parameters.features) {
+        assert.ok(!parameters.features.includes(parameters.target), id);
+        assert.ok(!parameters.features.includes('year'), id);
+      }
+    }
     for (const example of examples) {
       assert.doesNotMatch(JSON.stringify(example), /phantom|synthetic|simulated/i, id);
       for (const file of example.files) {

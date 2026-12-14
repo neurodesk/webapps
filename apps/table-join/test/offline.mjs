@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'site', 96, 'Unmatched left', 0);
+export const verifyOffline = verifyExampleTable(...studyResults['table-join']);

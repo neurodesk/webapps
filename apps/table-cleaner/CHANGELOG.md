@@ -1,5 +1,12 @@
 # table-cleaner
 
+## 0.2.20261214
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/datascience-core@0.1.20261214
+
 ## 0.2.20261213
 
 ### Minor Changes

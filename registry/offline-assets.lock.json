@@ -9009,20 +9009,6 @@
       "kind": "runtime-cdn",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv": {
-      "sha256": "ec1a0aafeeed5e503d9ac4d3c2d376713826f7add50354c32b33029d1b6acc6c",
-      "bytes": 1511,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv": {
-      "sha256": "9ad68d0f54b846ef8547ba2239f12ec8673d670ddf4337b61674cbf7a00189a3",
-      "bytes": 1492,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/missing.csv": {
       "sha256": "1d6b65b4daecc5e300d91fe5cf0ca9f5a99eba97a9f5eefdf16be5b8f9b9631b",
       "bytes": 2652,
@@ -9037,13 +9023,6 @@
       "kind": "example",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv": {
-      "sha256": "656c4c93b497fa24a583b286d3645b00ceac89a053fb21957fd9e174a328c3f3",
-      "bytes": 2335,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv": {
       "sha256": "ea1799387a11b9d88bf419e78096d7146c0e6d44002ddce736a23bf88436bb50",
       "bytes": 216,
@@ -9054,13 +9033,6 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/pipeline-builder/examples/measurement-analysis.workflow.json": {
       "sha256": "69fb852f90fe2c15732aa3c62b7ca971be7c1edde75003163311618c91b6d13b",
       "bytes": 1384,
-      "contentType": "text/plain; charset=utf-8",
-      "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv": {
-      "sha256": "bd64fd5c05e6cbe0dd05f16d1d5b9dc6fc1cedaea43749d07a8b1164fd4ec187",
-      "bytes": 1064,
       "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
@@ -9145,6 +9117,76 @@
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2/systolic.csv": {
       "sha256": "bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17",
       "bytes": 2007,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv": {
+      "sha256": "993f75507ad84be7f9a3af8b365c3458eb28e2f71d36a455ec5e89c7fbf129b8",
+      "bytes": 11690,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2011.csv": {
+      "sha256": "b0793fa9c49b072d1ce7c109a91abfebbaa873c6bb525c4a749a58403aed8754",
+      "bytes": 28291,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2012.csv": {
+      "sha256": "6837f97d1520f5595b6282d1f16f3fd2ef0782b5e361fa8f174c2a111a23dcb2",
+      "bytes": 28661,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/weather.csv": {
+      "sha256": "c7a47d2cec21c4d82dc11e8f923feca85d7a5e2305e8d043699b2db593cd6596",
+      "bytes": 26670,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/adelie.csv": {
+      "sha256": "f427b96024cbfa225b111918f0c06e90d7a2bbb1c9eb4fc8ca8cfbbe4f0ea0ad",
+      "bytes": 6770,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/followup-days.csv": {
+      "sha256": "86ae9291652aacab12f7c0be937242397c7208de0260d66489d2fe41da03fff6",
+      "bytes": 1673,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv": {
+      "sha256": "824e2c4404680b2d9b398b883702fa9ec960614296b5c282fd36ec2833f8e933",
+      "bytes": 12146,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin-scores.csv": {
+      "sha256": "1832ad2b936fc9547984041bac3cdc28ad61329d126549d4bf91c26e305a6024",
+      "bytes": 8549,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals-training.csv": {
+      "sha256": "13b1b8f7f82651fa3d72bae6998be0212b624d8a7f47da69ded1f3c5a1a7941a",
+      "bytes": 12135,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin-train.csv": {
+      "sha256": "f0edbd85298ee90b08abc051153e58851a92ad9efc02f6f980a2d1fc7ac96de4",
+      "bytes": 9111,
       "contentType": "text/plain; charset=utf-8",
       "kind": "example",
       "dependencies": []
@@ -11320,12 +11362,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-14.csv"
     ],
     "table-join": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/weather.csv"
     ],
     "table-stack": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2011.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2012.csv"
     ],
     "data-wrangler": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
@@ -11353,7 +11395,6 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "heatmap-studio": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11361,14 +11402,14 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "chart-studio": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
     ],
     "group-comparison": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11376,7 +11417,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/adelie.csv"
     ],
     "anova": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
@@ -11398,7 +11440,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
     ],
     "contingency-tables": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11406,7 +11447,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "multiple-regression": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
@@ -11428,7 +11470,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
     ],
     "logistic-regression": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11443,7 +11484,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "mixed-effects": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
@@ -11464,7 +11506,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
     ],
     "survival-analysis": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11479,7 +11520,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/followup-days.csv"
     ],
     "power-calculator": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
@@ -11517,7 +11559,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
     ],
     "decision-trees": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11528,10 +11569,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "random-forest": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11542,10 +11583,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "gradient-boosting": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11556,10 +11597,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "support-vector-machines": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11570,10 +11611,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "nearest-neighbours": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11584,13 +11625,13 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "umap-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "tsne-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11601,10 +11642,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "hierarchical-clustering": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11612,10 +11653,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "dbscan": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11626,10 +11667,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "model-benchmark": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11640,10 +11681,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv"
     ],
     "roc-explorer": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11654,7 +11695,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin-scores.csv"
     ],
     "agreement-analysis": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2/systolic.csv"
@@ -11671,7 +11713,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
     ],
     "time-series": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11686,10 +11727,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv"
     ],
     "forecast-studio": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11704,7 +11745,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals-training.csv"
     ],
     "signal-explorer": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv",
@@ -11718,7 +11760,6 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip"
     ],
     "feature-selection": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11729,10 +11770,10 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin-train.csv"
     ],
     "anomaly-detection": [
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
@@ -11743,7 +11784,8 @@
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
       "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
-      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl"
+      "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"
     ],
     "network-explorer": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/edges.csv"

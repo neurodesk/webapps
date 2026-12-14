@@ -298,8 +298,8 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
 
   const picker = createExampleSelector({
     examples,
-    onLoad: async (_, { signal, fetchFiles, assertCurrent, setMessage }) => {
-      await load(fetchFiles(), { signal, assertCurrent });
+    onLoad: async (example, { signal, fetchFiles, assertCurrent, setMessage }) => {
+      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters });
       setMessage('Ready', { inline: false });
     },
   });

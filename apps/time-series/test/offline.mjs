@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-monthly', 'seasonal', 96, 'Lag 1', 0.89349568);
+export const verifyOffline = verifyExampleTable(...studyResults['time-series']);
