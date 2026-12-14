@@ -6,7 +6,8 @@ import { renderSidebarSection } from './renderSidebarSection.js';
 
 let nextId = 0;
 
-function destinations(doc) {
+function destinations(doc, shell) {
+  if (!shell?.appId || !shell.appTitle) return [];
   try {
     const info = doc.querySelector('script[data-neurodesk-app-information]');
     const targets = JSON.parse(info?.textContent || '{}').resultTargets;
@@ -17,6 +18,11 @@ function destinations(doc) {
   } catch {
     return [];
   }
+}
+
+export function canOpenResult(doc, format) {
+  const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
+  return destinations(doc, shell).some(app => inputFormat(format, app.formats));
 }
 
 // Catalogue discovery works even for results that are built by the app's
@@ -47,7 +53,7 @@ function choicesFor(rows, targets) {
   const choices = [];
   for (const row of rows) {
     const result = row._result;
-    if (!result || result.isInput) continue;
+    if (!result || result.isInput || result.handoffFile === null) continue;
     const file = materializedResultFile(result);
     if (!(file?.stream && file.name) && !Object.getOwnPropertyDescriptor(result, 'file')?.get) continue;
     const format = fileFormat(result);
@@ -89,7 +95,7 @@ async function openResult({ row, format }, target, source, controller) {
   const timer = progress?.timer;
   let sent = false;
   try {
-    const file = row._result.file;
+    const file = row._result.handoffFile ?? row._result.file;
     if (!file?.stream || fileFormat({ file }) !== format) throw new Error('Result unavailable');
     await sendHandoff({ document: doc, target: target.path, source, files: [file], signal });
     sent = true;
@@ -115,7 +121,7 @@ async function openResult({ row, format }, target, source, controller) {
 export function renderResultHandoff(list, rows, previous) {
   const doc = list.ownerDocument;
   const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
-  const targets = shell?.appId && shell.appTitle ? destinations(doc) : [];
+  const targets = destinations(doc, shell);
   let choices = targets.length ? choicesFor(rows, targets) : [];
   previous?.cancel();
   if (!choices.length) {

@@ -1,10 +1,11 @@
 # Interface consistency audit
 
-## Opening a result in another app, 13 December 2026
+## Opening a result in another app, 13–14 December 2026
 
-The production build covered 165 apps across eight catalogues. Desktop
-and phone audits passed for all 47 selected apps, including every edited
-app and every destination. Mobile navigation and 34 workflow checks passed.
+The production build covered 205 apps across eight catalogues. Desktop and
+phone layout audits and mobile navigation passed for 87 selected apps,
+including every edited app and every destination. All 74 applicable
+workflow checks passed.
 The site tests checked each page's destination list against its own catalogue.
 
 - At 390 and 1440 px, ANTs DenoiseImage in the MSK catalogue offered
@@ -16,6 +17,12 @@ The site tests checked each page's destination list against its own catalogue.
   Chromium, Firefox and WebKit opened the cleaned rows in Table Profile.
   The receiving app waited for the user to run it. The browser removed the
   transfer key after loading the file.
+- Integrating the expanded Data Science catalogue exposed a duplicate CSV
+  menu. Table Cleaner and Format Converter now show one picker with 46 other apps.
+  Data Wrangler received values such as `+/-` and `@lab` unchanged, while
+  CSV downloads kept their spreadsheet protection. Empty tables had no
+  transfer action. Chart Studio kept the destination selected while exporting
+  SVG, PDF, PNG and settings, and cleared it when the input changed.
 - ANTs, EdgeReg, elastix, FireANTs and Greedy had the registered image
   available but exposed only a label or name in the result list. Their
   registered image rows now carry the file. Greedy's registered NIfTI
@@ -24,7 +31,7 @@ The site tests checked each page's destination list against its own catalogue.
 - In N4, selecting the bias field opened just that file in NiiMath.
   The picker also listed the corrected image and mask. Both selectors
   and the Open button measured 44 px high at phone width.
-- In a local multi-app build, each of the 18 destinations received a sample
+- In a local multi-app build, each of the 54 destinations received a sample
   NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
   file sent and the transfer ID was removed from the URL. This checks file
   delivery only. Each app still validates its own data requirements.

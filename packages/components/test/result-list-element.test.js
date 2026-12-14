@@ -329,8 +329,11 @@ test('the result picker lists only outputs with a single-file destination, and k
     { title: 'Self', path: 'origin', formats: ['nifti'] },
     { title: 'Off site', path: '//other.example', formats: ['nifti'] },
   ]);
+  assert.equal(list.canOpen('CSV'), true);
+  assert.equal(list.canOpen('JSON'), false);
   const rows = {
     source: { ...fileRow('source.nii.gz'), isInput: true },
+    empty: { ...fileRow('no-rows.csv'), handoffFile: null },
     meta: fileRow('scan.json'),
     scan: { ...fileRow('private.NII.GZ'), description: 'Corrected' },
     labels: { ...fileRow('labels.TSV'), viewable: false },
@@ -378,6 +381,7 @@ test('a format link alone or the DICOM list does not authorize a result transfer
   const info = window.document.querySelector('[data-neurodesk-app-information]');
   for (const payload of ['{', '{}', JSON.stringify({ catalog: [imageTarget] })]) {
     info.textContent = payload;
+    assert.equal(list.canOpen('NIfTI'), false);
     list.render({ output: fileRow('volume.nii') });
     assert.equal(list.querySelector('.nd-result-handoff'), null);
     assert.equal(list.querySelector('.nd-next-apps').hash, '#input=nifti');

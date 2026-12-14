@@ -4,7 +4,7 @@
 // headers, so the latter also covers the isolation worker's first-visit reload.
 // Carotid Flow receives the unconverted series. Pass engine names to limit the run.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect as baseExpect, firefox, webkit } from '@playwright/test';
@@ -162,13 +162,20 @@ async function resultHandoff(engine) {
     await page.goto(`${site.origin}/table-cleaner/`);
     await waitForApp(page);
     await page.locator('#datasetInput').setInputFiles({
-      name: 'sample.csv', mimeType: 'text/csv', buffer: Buffer.from('id,value\nA,1\nA,1\nB,2\n'),
+      name: 'sample.csv', mimeType: 'text/csv', buffer: Buffer.from('id,value\nA,1\nA,1\n+/-,2\n'),
     });
     await page.locator('#runButton').click();
     await summary.press('Enter');
-    await expect(panel.locator('select')).toHaveCount(1);
+    await expect(page.locator('#outputSection select')).toHaveCount(1);
     await expect(app.locator('option[value="table-cleaner"]')).toHaveCount(0);
     await expect(open).toBeDisabled();
+    // A spreadsheet-safe download escapes the label. A neighbouring app must
+    // receive the original cell text, with no extra apostrophe.
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#resultList [data-stage="table"] .nd-download-btn').click(),
+    ]);
+    assert.equal(await readFile(await download.path(), 'utf8'), "id,value\nA,1\n'+/-,2\n");
     await app.selectOption('table-profile');
     await summary.click();
     await summary.click();
@@ -185,7 +192,7 @@ async function resultHandoff(engine) {
         app: source.app, files: await Promise.all(files.map(file => file.text())),
         secrets: Object.keys(sessionStorage).filter(key => key.startsWith('neurodesk-handoff:')),
       };
-    }), { app: 'table-cleaner', files: ['id,value\nA,1\nB,2\n'], secrets: [] });
+    }), { app: 'table-cleaner', files: ['"id","value"\n"A","1"\n"+/-","2"\n'], secrets: [] });
 
     // Both N4 and NiiMath need WebGL2. Exercise a non-default row and a
     // failed preflight without losing the original or the grouped download.

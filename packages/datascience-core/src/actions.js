@@ -1,5 +1,4 @@
 import { createFileField, renderSidebarSection } from '@neurodesk/webapp-components/ui';
-import { sendHandoff } from '@neurodesk/webapp-components/handoff';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 
 function action(label, handle) {
@@ -53,56 +52,21 @@ export function installSettings({ app, version, read, validate, current, restore
   document.getElementById('outputSection').after(root);
 }
 
-export function installOutputActions({ app, title, getResult, exportChart, progress }) {
+export function installOutputActions({ exportChart }) {
   const output = document.getElementById('resultList');
   const figures = document.createElement('div');
   figures.className = 'nd-row';
   for (const extension of ['svg', 'pdf', 'png']) {
     figures.append(action(extension.toUpperCase(), () => exportChart(extension)));
   }
-  const information = document.querySelector('script[data-neurodesk-app-information]');
-  const targets = JSON.parse(information?.textContent ?? '{}').tableTargets ?? [];
-  const menu = document.createElement('select');
-  menu.id = 'openTableIn';
-  menu.setAttribute('aria-label', 'Open CSV in another app');
-  menu.add(new Option('Open CSV in another app…', ''));
-  for (const item of targets.sort((a, b) => a.title.localeCompare(b.title))) {
-    menu.add(new Option(item.title, item.path));
-  }
-  let pending;
-  menu.onchange = async () => {
-    const target = menu.value;
-    const result = getResult();
-    if (!result || !target) return;
-    pending = new AbortController();
-    menu.disabled = true;
-    try {
-      const file = result.transferCsv
-        ? new File([result.transferCsv], result.table.name, { type: result.table.type })
-        : result.table;
-      await sendHandoff({ target, files: [file], source: { app, title }, signal: pending.signal });
-    } catch (error) {
-      if (getResult() === result) progress.setError(error.message.replaceAll('the image', 'the table'));
-    } finally {
-      if (getResult() === result) {
-        menu.disabled = false;
-        menu.value = '';
-      }
-    }
-  };
-  output.after(figures, menu);
-  menu.hidden = figures.hidden = true;
+  output.after(figures);
+  figures.hidden = true;
   return {
-    canTransfer: targets.length > 0,
     reset() {
-      pending?.abort();
-      menu.hidden = figures.hidden = true;
-      menu.disabled = false;
-      menu.value = '';
+      figures.hidden = true;
     },
     show(result) {
       figures.hidden = !result.plot;
-      menu.hidden = !targets.length || !result.count;
     },
   };
 }

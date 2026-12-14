@@ -57,7 +57,10 @@ ten table workflows, their outputs and the conventions they share.
   NiiMath accepts `nifti` results and Table Cleaner accepts `csv` and `tsv`.
   The `table` facet accepts either table extension. Leave out formats that need
   companion files, a particular acquisition or a different input slot. The
-  separate `handoff` field controls what DICOM View sends.
+  separate `handoff` field controls what DICOM View sends. On Data Science,
+  the catalogue tests compare these destinations with the default operation
+  in each app's `automation.json`. Register CSV and TSV when the operation
+  requires one table and accepts those formats.
 
 Every catalogue host sends to one GA4 stream; the hub sends nothing. The
 stream's cross-domain and unwanted-referral lists match `sciget.org` and

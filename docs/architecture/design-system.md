@@ -137,7 +137,11 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   transfers and catalogue suggestions. On multi-app sites the list adds
   **Open in another webapp** after the output rows when a neighbouring app
   accepts an output. Use the shared list for this. Keep separate actions
-  for curated transfers that require several related files.
+  for curated transfers that require several related files. If a download
+  escapes spreadsheet formulas, use `list.canOpen('CSV')` to decide whether
+  to prepare a separate `handoffFile` with the original cell text. Downloads
+  and archives always use `file`. Set `handoffFile: null` on an empty table
+  or a second export of the same data to omit it from the picker.
 - `createVolumeComparison` supports two aligned, single-frame 3D volumes in
   NiiVue. Supply the original via `setOriginal(file)` only while its result is
   visible. Clear it with `setOriginal(null)` when changing data. The linked

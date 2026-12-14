@@ -1,6 +1,6 @@
 import { createElement } from '../core/dom.js';
 import { fileFormat } from '../core/resultFile.js';
-import { renderResultHandoff } from '../ui/resultHandoff.js';
+import { canOpenResult, renderResultHandoff } from '../ui/resultHandoff.js';
 import { defineElement } from './define.js';
 
 let nextLabel = 0;
@@ -17,6 +17,10 @@ export function defineResultList(view = globalThis.window) {
       this.stageLabels ??= {};
       this._rendered = false;
       this._editingEnabled = true;
+    }
+
+    canOpen(format) {
+      return canOpenResult(this.ownerDocument, format);
     }
 
     // The owner calls this after a preview commits, including changes from
