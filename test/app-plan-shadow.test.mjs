@@ -51,6 +51,15 @@ test('package tests and documents are exempt, not expected', () => {
   const { expected, exempt } = expectedApps({ apps, changedPaths: ['packages/core/test/a.test.js', 'packages/core/README.md', 'apps/alpha/AGENTS.md', 'apps/beta/CLAUDE.md', 'apps/gamma/AGENT.md'], workspace });
   assert.equal(expected.size, 0);
   assert.deepEqual(exempt.map((entry) => entry.path), ['packages/core/test/a.test.js', 'packages/core/README.md', 'apps/alpha/AGENTS.md', 'apps/beta/CLAUDE.md', 'apps/gamma/AGENT.md']);
+  const sharedManifests = new Map([
+    ...manifests,
+    ['apps/alpha', { name: 'alpha', dependencies: { '@neurodesk/genomics-core': 'workspace:*' } }],
+    ['packages/genomics-core', { name: '@neurodesk/genomics-core' }],
+  ]);
+  const sharedWorkspace = { before: workspaceClosures(sharedManifests), after: workspaceClosures(sharedManifests) };
+  const shared = expectedApps({ apps, changedPaths: ['packages/genomics-core/src/fastq.js'], workspace: sharedWorkspace });
+  assert.equal(shared.expected.size, 0);
+  assert.deepEqual(shared.exempt, [{ app: 'alpha', path: 'packages/genomics-core/src/fastq.js' }]);
 });
 
 test('own files and model manifests select their app', () => {
