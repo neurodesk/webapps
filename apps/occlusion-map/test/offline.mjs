@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from "../../../test-utils/dental-offline.mjs";
 import { generateDentalArchPairPhantom } from "@neurodesk/dental-core";
 
 export function syntheticOcclusionPairFiles() {
@@ -7,3 +8,5 @@ export function syntheticOcclusionPairFiles() {
     lower: { name: phantom.lowerFilename, mimeType: "model/stl", buffer: Buffer.from(phantom.lowerStlBytes) },
   };
 }
+
+export const verifyOffline = dentalReportWorkflow("occlusion-map", "synthetic-articulated-arches", "Occlusion map ready");

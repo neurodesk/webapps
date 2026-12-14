@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateCbctQaPhantom } from '@neurodesk/dental-core';
 import examples from '../examples.json' with { type: 'json' };
 
@@ -11,3 +12,5 @@ export async function routeExampleAssets(page) {
     body: Buffer.from(phantom.niftiGzBytes),
   }));
 }
+
+export const verifyOffline = dentalReportWorkflow('cbct-qa', 'synthetic-sedentexct-qa-phantom', 'MTF50');

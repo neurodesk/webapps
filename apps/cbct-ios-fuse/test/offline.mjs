@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateCbctIosFusePhantom } from '@neurodesk/dental-core';
 import examples from '../examples.json' with { type: 'json' };
 
@@ -17,3 +18,5 @@ export async function routeExampleAssets(page) {
     body: Buffer.from(phantom.iosStlBytes),
   }));
 }
+
+export const verifyOffline = dentalReportWorkflow('cbct-ios-fuse', 'synthetic-cbct-ios-arch', 'Fusion complete');
