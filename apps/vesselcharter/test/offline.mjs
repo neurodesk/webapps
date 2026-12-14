@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { characterizeVesselNifti } from '@neurodesk/vesselcharter';
+import { assertSummary } from './summary.mjs';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -17,7 +18,7 @@ const LAUSANNE_FIXTURE = fileURLToPath(
 
 // Runs VesselCharter offline on the Lausanne TOF VesselBoost mask fixture and verifies
 // that the browser app's downloaded JSON, CSV, decompressed NIfTI, and MZ3 outputs match
-// the pure Node package byte-for-byte.
+// the Node package, allowing only roundoff in unrounded JSON measurements.
 export async function verifyOffline(page, { download }) {
   await page.locator('#imageInput').setInputFiles(LAUSANNE_FIXTURE);
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
@@ -37,7 +38,7 @@ export async function verifyOffline(page, { download }) {
   });
 
   assert.equal(summaryDl.filename, expected.artifacts.summary.name);
-  assert.equal(sha256(summaryDl.bytes), sha256(expected.artifacts.summary.bytes));
+  assertSummary(JSON.parse(summaryDl.bytes.toString('utf8')), JSON.parse(expected.artifacts.summary.text));
   assert.equal(segmentsDl.filename, expected.artifacts.segments.name);
   assert.equal(sha256(segmentsDl.bytes), sha256(expected.artifacts.segments.bytes));
   assert.equal(junctionsDl.filename, expected.artifacts.junctions.name);
