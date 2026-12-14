@@ -185,7 +185,6 @@ function desktopLink(catalog, standalone) {
  */
 export function renderLandingPage(registry, standalone, catalog = primaryCatalog(registry), { allApps = [] } = {}) {
   const primary = catalog.host === registry.site.domain;
-  // The table apps all accept CSV and TSV, including those labelled CSV/TSV.
   const tasksOnly = catalog.id === 'datascience';
   const { brand } = catalog;
   const categories = listedCategories(registry, catalog, tasksOnly);
@@ -293,8 +292,8 @@ ${desktopLink(catalog, standalone)}
     <section id="no-results" class="no-results" hidden>
       <div aria-hidden="true">⌕</div>
       <h2>No apps match these filters</h2>
-      <p>${tasksOnly ? 'Try another method or choose All apps to search every category.' : `Try a broader term, another category, or search for a file format${escape(formatHint)}.`}</p>
-      <button id="reset-filters" type="button">Show all apps</button>${elsewhereData}
+      <p>${tasksOnly ? 'Try a shorter search term or a different method.' : `Try a broader term, another category, or search for a file format${escape(formatHint)}.`}</p>
+      <button id="reset-filters" type="button">${tasksOnly ? 'Clear search and show all apps' : 'Show all apps'}</button>${elsewhereData}
     </section>
 
 ${analyticsSection}

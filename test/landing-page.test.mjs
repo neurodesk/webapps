@@ -247,6 +247,7 @@ test('Data Science uses task buttons and search without imaging or hardware filt
   button('machine-learning').click();
   assert.equal(button('machine-learning').getAttribute('aria-pressed'), 'true');
   assert.equal(document.querySelector('#no-results').hidden, false);
+  assert.equal(document.querySelector('#reset-filters').textContent, 'Clear search and show all apps');
   assert.equal(count('data-preparation'), 1);
   button('data-preparation').click();
   assert.deepEqual(visible(), ['format-converter']);
@@ -298,6 +299,7 @@ test('format links, facets, search and recent apps are scoped to the current cat
   const search = document.querySelector('#app-search');
   search.value = 'N4';
   search.dispatchEvent(new window.Event('input'));
+  assert.equal(Number(document.querySelector('[data-category-filter="all"] span').textContent), registry.apps.length);
   assert.ok(visible().some(card => card.dataset.appId === 'n4'));
   assert.ok(visible().every(card => card.dataset.hardware === n4.hardware));
   assert.equal(document.querySelector('#recent-apps').hidden, true);

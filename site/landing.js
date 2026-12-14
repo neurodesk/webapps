@@ -12,6 +12,7 @@ const cards = [...document.querySelectorAll('[data-app-card]')];
 const sections = [...document.querySelectorAll('[data-category-section]')];
 const totalApps = new Set(cards.map((card) => card.dataset.appId)).size;
 const categoryFilters = [...document.querySelectorAll('[data-category-filter]')];
+const tasksOnly = Boolean(document.querySelector('.catalog-controls--tasks'));
 const elsewhere = document.querySelector('#elsewhere');
 const elsewhereResults = document.querySelector('#elsewhere-results');
 const elsewhereApps = JSON.parse(document.querySelector('#elsewhere-apps')?.textContent ?? '[]');
@@ -120,8 +121,8 @@ function filterCatalog() {
   for (const card of cards) {
     const matchesCategory = activeCategory === 'all' || card.dataset.category === activeCategory;
     const matchesSearch = matchesTerms(card.dataset.search, terms);
-    if (matchesSearch) {
-      searchMatches.add(card.dataset.appId);
+    if (matchesSearch) searchMatches.add(card.dataset.appId);
+    if (tasksOnly && matchesSearch) {
       const category = card.dataset.category;
       categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
     }
@@ -136,7 +137,7 @@ function filterCatalog() {
 
   // On the task-only page the buttons show how many results switching to each
   // category would give for the current search, regardless of the active button.
-  if (!facets.length) {
+  if (tasksOnly) {
     categoryCounts.set('all', searchMatches.size);
     for (const button of categoryFilters) {
       button.querySelector('span').textContent = categoryCounts.get(button.dataset.categoryFilter) ?? 0;

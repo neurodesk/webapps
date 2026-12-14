@@ -720,6 +720,7 @@ h1 {
 .catalog-controls--tasks .filter-chip span {
   flex: 0 0 2ch;
   font-variant-numeric: tabular-nums;
+  text-align: start;
 }
 
 @media (max-width: 64rem) {
