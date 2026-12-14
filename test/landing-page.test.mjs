@@ -214,6 +214,56 @@ test('the offline desktop landing page carries no fallback to other hosts', asyn
   assert.doesNotMatch(html, /https:\/\/[a-z]+apps\.sciget\.org\/[a-z0-9-]+\//);
 });
 
+test('Data Science uses task buttons and search without imaging or hardware filters', async t => {
+  const { catalogApps, findCatalog } = await import('../scripts/lib/apps-registry.mjs');
+  const registry = await loadAppsRegistry();
+  const catalog = findCatalog(registry, 'datascience');
+  const apps = catalogApps(registry, catalog);
+  const html = renderLandingPage({ ...registry, apps }, await loadStandalone(registry), catalog, { allApps: registry.apps });
+  const { window } = new JSDOM(html, { url: 'https://datascienceapps.sciget.org/#input=csv', runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const { document } = window;
+  assert.equal(document.querySelector('.catalog-facets, [data-facet], #clear-facets'), null);
+  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
+  document.querySelector('[data-analytics-apps]')?.remove();
+  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  const visible = () => [...document.querySelectorAll('[data-app-card]:not([hidden])')].map(card => card.dataset.appId);
+  const button = id => document.querySelector(`[data-category-filter="${id}"]`);
+  const count = id => Number(button(id).querySelector('span').textContent);
+  const search = document.querySelector('#app-search');
+  const query = value => {
+    search.value = value;
+    search.dispatchEvent(new window.Event('input'));
+  };
+
+  assert.deepEqual(new Set(visible()), new Set(apps.map(app => app.id)));
+  assert.equal(document.querySelector('[data-category-section]').dataset.categorySection, 'data-preparation');
+  assert.equal(button('all').nextElementSibling, button('data-preparation'));
+  assert.doesNotMatch(document.querySelector('#app-catalog').textContent, /sequencing quality/);
+  assert.equal(count('all'), apps.length);
+  query('parquet');
+  assert.deepEqual(visible(), ['format-converter']);
+  assert.equal(count('all'), 1);
+  assert.equal(count('data-preparation'), 1);
+  assert.equal(count('machine-learning'), 0);
+  button('machine-learning').click();
+  assert.equal(button('machine-learning').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.querySelector('#no-results').hidden, false);
+  assert.equal(document.querySelector('#reset-filters').textContent, 'Clear search and show all apps');
+  assert.equal(count('data-preparation'), 1);
+  button('data-preparation').click();
+  assert.deepEqual(visible(), ['format-converter']);
+  document.querySelector('#clear-search').click();
+  assert.equal(visible().length, apps.filter(app => app.categories.includes('data-preparation')).length);
+  assert.equal(count('all'), apps.length);
+  query('no matching apps here');
+  document.querySelector('#reset-filters').click();
+  assert.equal(button('all').getAttribute('aria-pressed'), 'true');
+  assert.equal(visible().length, apps.length);
+  assert.equal(window.location.hash, '');
+  assert.equal(document.activeElement, search);
+});
+
 test('format links, facets, search and recent apps are scoped to the current catalogue', async () => {
   const registry = await loadAppsRegistry();
   const html = renderLandingPage(registry, await loadStandalone(registry));
@@ -251,6 +301,7 @@ test('format links, facets, search and recent apps are scoped to the current cat
   const search = document.querySelector('#app-search');
   search.value = 'N4';
   search.dispatchEvent(new window.Event('input'));
+  assert.equal(Number(document.querySelector('[data-category-filter="all"] span').textContent), registry.apps.length);
   assert.ok(visible().some(card => card.dataset.appId === 'n4'));
   assert.ok(visible().every(card => card.dataset.hardware === n4.hardware));
   assert.equal(document.querySelector('#recent-apps').hidden, true);

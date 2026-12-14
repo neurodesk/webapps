@@ -696,3 +696,46 @@ h1 {
   .catalog-facets select { font-size: 16px; min-height: 44px; }
   #recent-links a, #clear-recent, #clear-facets { line-height: 44px; }
 }
+
+/* Give the task buttons the full search width. Keep each count in place
+   when the search narrows from two digits to one. */
+.catalog-controls--tasks .filter-chips {
+  width: 100%;
+  flex-wrap: nowrap;
+  padding: 0;
+  overflow: visible;
+}
+
+.catalog-controls--tasks .filter-chip {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 0.5rem;
+  font-size: 0.8125rem;
+  text-wrap: balance;
+}
+
+.catalog-controls--tasks .filter-chip span {
+  flex: 0 0 2ch;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+@media (max-width: 64rem) {
+  .catalog-controls--tasks .filter-chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .catalog-controls--tasks .filter-chip:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 40rem) {
+  .catalog-controls--tasks .filter-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -655,3 +655,14 @@ scatter plots. The plot now reserves separate lines for the axis title and
 legend. The revised view was checked at 390 and 1340 pixels. The
 [validation guide](../quality/datascience.md) describes the numerical checks
 and data handling limits.
+
+## Data Science search, 14 December 2026
+
+The search panel now leads with Data Preparation and shows all six task
+categories without horizontal scrolling. At 12 widths from 320 to 1440 pixels,
+Chromium found Format Converter by searching for Parquet, showed zero matches
+in Machine Learning, and restored all 51 apps and keyboard focus on reset.
+The category counts changed without moving the buttons.
+
+The interface audit, mobile layout and workflow checks covered Table Profile,
+Linear Regression, K-Means, Cohort Explorer, Scatter Explorer and Signal Explorer.
