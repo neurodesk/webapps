@@ -125,6 +125,20 @@ function archiveStem(id, spec, platform) {
   return spec ? spec.targets[platform].executable.replace(/\.exe$/, '') : id;
 }
 
+// Historical release tags predate `usesModels`; inherit a model-free classification from HEAD
+// when the tagged spec has `bundleModels: false` and omits `usesModels`.
+export function inheritHistoricalModelMetadata(taggedSpecs, currentSpecs) {
+  const merged = new Map();
+  for (const [app, entry] of taggedSpecs) {
+    if (entry.spec.usesModels === undefined && entry.spec.bundleModels === false && currentSpecs.get(app)?.spec.usesModels === false) {
+      merged.set(app, { ...entry, spec: { ...entry.spec, usesModels: false } });
+    } else {
+      merged.set(app, entry);
+    }
+  }
+  return merged;
+}
+
 // Only a released (not draft, not prerelease) GitHub release with every target of its source verified is
 // published, one archive per platform, each named for the release's own version.
 export async function releaseDownloads({ id, version, release, native, previous = [], fetchText }) {
@@ -136,7 +150,17 @@ export async function releaseDownloads({ id, version, release, native, previous 
   if (spec && spec.usesModels === false && spec.bundleModels !== false) {
     throw new Error(`${id}: release.json cannot set usesModels: false without bundleModels: false`);
   }
-  const embeddedModels = previous.some((download) => download.kind === 'cli' && native.targets.includes(download.platform) && download.modelsIncluded);
+  const previousOwned = previous.filter((download) => download.kind === 'cli' && native.targets.includes(download.platform));
+  const embeddedModels = previousOwned.some((download) => download.modelsIncluded);
+  // Historical release tags predating `usesModels` omitted the field on model-free CLIs
+  // (`bundleModels: false`). Preserve an existing model-free catalog classification unless
+  // the release's own spec explicitly sets `usesModels` (true or false).
+  const modelFree = Boolean(
+    spec && (
+      spec.usesModels === false
+      || (spec.usesModels === undefined && spec.bundleModels === false && previousOwned.length > 0 && previousOwned.every((download) => download.modelsIncluded === undefined))
+    ),
+  );
   const downloads = [];
   for (const asset of release.assets) {
     const platform = releasePlatform(spec, asset.name);
@@ -158,7 +182,7 @@ export async function releaseDownloads({ id, version, release, native, previous 
       validationUrl: receipt.browser_download_url,
       ...(spec
         ? {
-            ...(spec.usesModels === false ? {} : { modelsIncluded: spec.bundleModels !== false }),
+            ...(modelFree ? {} : { modelsIncluded: spec.bundleModels !== false }),
             command: portableCommand(spec, platform, asset.name),
           }
         : {}),

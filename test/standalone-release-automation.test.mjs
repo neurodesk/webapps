@@ -11,7 +11,7 @@ import { openStandalone } from '../packages/components/src/ui/renderStandalone.j
 import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { EMBEDDED_VERSION_SITES } from '../scripts/lib/app-versions.mjs';
 import { nativeReleases, portableSpecs, portableSpecsAt } from '../scripts/lib/native-releases.mjs';
-import { applyCatalogUpdate, catalogReleases, catalogUpdate, checkReceipt, checkUpdateAssets, filterVerifiedUpdate, parseReleases, releaseFromTag, suiteReleases as registrySuiteReleases, unlistedReleases } from '../scripts/lib/standalone-import.mjs';
+import { applyCatalogUpdate, catalogReleases, catalogUpdate, checkReceipt, checkUpdateAssets, filterVerifiedUpdate, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, suiteReleases as registrySuiteReleases, unlistedReleases } from '../scripts/lib/standalone-import.mjs';
 
 const CATALOG_DISPATCH = 'gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=standalone-catalog -f "client_payload[releases]=$RELEASE"';
 
@@ -99,6 +99,36 @@ test('portable downloads describe model bundling from their release specificatio
     const releaseSpec = { ...spec, bundleModels: false, usesModels: 'false' };
     const natives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: releaseSpec }]]));
     await assert.rejects(update({ apps: { tool: { downloads: [] } } }, verifiedRelease(archives), natives), /usesModels must be boolean/);
+  });
+  await t.test('refreshing a legacy bundleModels=false tag preserves model-free entries unless usesModels=true', async () => {
+    const legacySpec = { ...spec, bundleModels: false };
+    const legacyNatives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: legacySpec }]]));
+    const modelFreeCatalog = { apps: { tool: { downloads: [{ kind: 'cli', platform: 'linux-x64' }] } } };
+    applyCatalogUpdate(modelFreeCatalog, await update(modelFreeCatalog, verifiedRelease(archives), legacyNatives));
+    assert.ok(modelFreeCatalog.apps.tool.downloads.every((download) => !Object.hasOwn(download, 'modelsIncluded')));
+
+    const emptyCatalog = { apps: { tool: { downloads: [] } } };
+    applyCatalogUpdate(emptyCatalog, await update(emptyCatalog, verifiedRelease(archives), legacyNatives));
+    assert.deepEqual(emptyCatalog.apps.tool.downloads.map((download) => download.modelsIncluded), [false, false, false]);
+
+    const explicitOnDemandNatives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: { ...spec, bundleModels: false, usesModels: true } }]]));
+    applyCatalogUpdate(modelFreeCatalog, await update(modelFreeCatalog, verifiedRelease(archives), explicitOnDemandNatives));
+    assert.deepEqual(modelFreeCatalog.apps.tool.downloads.map((download) => download.modelsIncluded), [false, false, false]);
+
+    const currentSpecs = new Map([
+      ['tool', { packageDir: 'packages/tool', spec: { ...spec, bundleModels: false, usesModels: false } }],
+      ['qsmbly', { packageDir: 'packages/qsmbly', spec: { ...spec, app: 'qsmbly', bundleModels: false } }],
+    ]);
+    const taggedSpecs = new Map([
+      ['tool', { packageDir: 'packages/tool', spec: { ...spec, bundleModels: false } }],
+      ['qsmbly', { packageDir: 'packages/qsmbly', spec: { ...spec, app: 'qsmbly', bundleModels: false } }],
+    ]);
+    const inherited = inheritHistoricalModelMetadata(taggedSpecs, currentSpecs);
+    assert.equal(inherited.get('tool').spec.usesModels, false);
+    assert.equal(inherited.get('qsmbly').spec.usesModels, undefined);
+    const emptyInheritedCatalog = { apps: { tool: { downloads: [] } } };
+    applyCatalogUpdate(emptyInheritedCatalog, await update(emptyInheritedCatalog, verifiedRelease(archives), nativeReleases(inherited)));
+    assert.ok(emptyInheritedCatalog.apps.tool.downloads.every((download) => !Object.hasOwn(download, 'modelsIncluded')));
   });
 });
 

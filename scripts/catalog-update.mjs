@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { nativeReleases, portableSpecs, portableSpecsAt } from './lib/native-releases.mjs';
 import { loadAppsRegistry } from './lib/apps-registry.mjs';
 import { validateStandalone } from './lib/standalone.mjs';
-import { applyCatalogUpdate, catalogUpdate, parseReleases, releaseFromTag, releaseSources, suiteReleases, unlistedReleases } from './lib/standalone-import.mjs';
+import { applyCatalogUpdate, catalogUpdate, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, releaseSources, suiteReleases, unlistedReleases } from './lib/standalone-import.mjs';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, tag: { type: 'string' }, missing: { type: 'boolean' }, 'partial-ok': { type: 'boolean' } } });
 if (!values.out) throw new Error('--out is required');
@@ -32,7 +32,8 @@ async function fetchText(url) {
   return response.text();
 }
 
-const nativeAt = (tag) => nativeReleases(portableSpecsAt(`refs/tags/${tag}`));
+const currentSpecs = await portableSpecs();
+const nativeAt = (tag) => nativeReleases(inheritHistoricalModelMetadata(portableSpecsAt(`refs/tags/${tag}`), currentSpecs));
 let releases = parseReleases(positionals);
 if (values.tag && suites.has(releaseFromTag(values.tag)?.id)) {
   releases = [releaseFromTag(values.tag)];
@@ -72,7 +73,7 @@ async function computeValidatedRelease(release) {
 let update;
 if (values.missing) {
   update = [];
-  for (const release of unlistedReleases(catalog, await allReleases(), nativeReleases(await portableSpecs()), suites)) {
+  for (const release of unlistedReleases(catalog, await allReleases(), nativeReleases(currentSpecs), suites)) {
     try {
       update.push(...await computeValidatedRelease(release));
     } catch (error) {
