@@ -2,8 +2,8 @@
 
 ## Opening a result in another app, 13–14 December 2026
 
-The production build covered 205 apps across eight catalogues. Desktop and
-phone layout audits and mobile navigation passed for 87 selected apps,
+The production build covered 205 apps across eight catalogues. Across the
+review, desktop and phone layout audits and mobile navigation passed for 108 apps,
 including every edited app and every destination. All 74 applicable
 workflow checks passed.
 The site tests checked each page's destination list against its own catalogue.
@@ -31,6 +31,11 @@ The site tests checked each page's destination list against its own catalogue.
 - In N4, selecting the bias field opened just that file in NiiMath.
   The picker also listed the corrected image and mask. Both selectors
   and the Open button measured 44 px high at phone width.
+- In PhantomKit, finishing a scan import replaced the report picker and
+  dropped its file from the list WebMCP could offer for confirmation. The
+  picker now survives a redraw. At 390 and 1440 px, the session controls
+  left the picker and Clear button unobstructed. Clearing reports removed
+  the report from the list and kept the scan.
 - In a local multi-app build, each of the 54 destinations received a sample
   NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
   file sent and the transfer ID was removed from the URL. This checks file
