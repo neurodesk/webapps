@@ -19,4 +19,4 @@ export async function routeExampleAssets(page) {
   }));
 }
 
-export const verifyOffline = dentalReportWorkflow('cbct-ios-fuse', 'synthetic-cbct-ios-arch', 'Fusion complete');
+export const verifyOffline = dentalReportWorkflow('cbct-ios-fuse', 'synthetic-cbct-ios-arch', 'Surface RMS 0.828 mm');

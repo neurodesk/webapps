@@ -10,4 +10,4 @@ export async function syntheticCeph3dFile() {
   };
 }
 
-export const verifyOffline = dentalReportWorkflow("ceph-3d", "synthetic-ceph3d-cbct", "Ceph 3D ready");
+export const verifyOffline = dentalReportWorkflow("ceph-3d", "synthetic-ceph3d-cbct", "Ceph 3D ready · ANB 0.6°");

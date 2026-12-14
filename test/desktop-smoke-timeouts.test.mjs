@@ -416,7 +416,7 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
   }
   assert.ok(checkedOfflineModules >= 20, `expected to inspect app offline.mjs modules, found ${checkedOfflineModules}`);
   assert.equal(budgets.get('samsrf'), 36 * 60 * 1000, 'samsrf must include example load, run, and download budgets');
-  assert.equal(budgets.get('arch-analysis'), 4 * 60 * 1000, 'dental workflows must include example load, analysis, and report download');
+  assert.equal(budgets.get('arch-analysis'), 5 * 60 * 1000, 'dental workflows must include example load, Run readiness, analysis, and report download');
 
   for (const [appId, sequentialBudgetMs] of budgets) {
     const outerMs = resolveAppTimeoutMs(appId, { workflows: true });

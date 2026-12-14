@@ -13,4 +13,4 @@ export async function routeExampleAssets(page) {
   }));
 }
 
-export const verifyOffline = dentalReportWorkflow('cbct-qa', 'synthetic-sedentexct-qa-phantom', 'MTF50');
+export const verifyOffline = dentalReportWorkflow('cbct-qa', 'synthetic-sedentexct-qa-phantom', 'MTF50 0.295 lp/mm');
