@@ -729,6 +729,15 @@ test('a registry change to what the handoff menus list selects the apps that ren
   assert.match(blind.reasons.fallback, /the apps that render one are unknown/);
 });
 
+test('single-file destinations affect the composite site, independently of the DICOM menu', async () => {
+  const plan = await registryPlan(after => {
+    delete entry(after, 'table-cleaner').result_inputs;
+  });
+  assert.deepEqual(plan.selected.map(app => app.id), ['table-cleaner']);
+  assert.equal(plan.siteCode, true);
+  assert.equal(plan.reasons.fallback, null);
+});
+
 test('removing or registering an app selects the builds that generate tools from every registered app', async () => {
   const registry = await loadAppsRegistry();
   const files = ['registry/apps.yml', 'registry/app-information.yml', 'registry/standalone.json'];
@@ -1168,6 +1177,23 @@ test('every file an app build or app test runs that loads the registry has its s
   assert.equal(siteKeysRead(nested, callees).size, SITE_KEYS.length);
 });
 
+test('a source pin reaches its readers through the real graph without widening unrelated changes', async () => {
+  const inventory = 'registry/offline-assets.sources.json';
+  const registry = await loadAppsRegistry();
+  const workspace = await graph;
+  for (const id of ['bison', 'brain-extraction']) {
+    const before = { schemaVersion: 1, apps: { [id]: [{ url: 'https://example.test/model.onnx', sha256: '1'.repeat(64) }] }, python: {}, exclusions: [] };
+    const after = { ...before, apps: { [id]: [{ url: 'https://example.test/model.onnx', sha256: '2'.repeat(64) }] } };
+    const plan = createAppPlan(registry, [inventory], workspace, new Map([[inventory, manifest(before, after)]]));
+    assert.equal(plan.reasons.fallback, null);
+    assert.equal(plan.site, true);
+    assert.equal(plan.siteCode, false);
+    const selected = plan.selected.map((app) => app.id);
+    if (id === 'bison') assert.deepEqual(selected, [id]);
+    else assert.ok(selected.includes(id) && selected.includes('syncro'));
+  }
+});
+
 test('an offline asset lock change selects the apps whose assets changed', async () => {
   const registry = await loadAppsRegistry();
   const before = { schemaVersion: 1, assets: { u1: { sha256: 'a' }, u2: { sha256: 'b' } }, apps: { lcmodel: ['u1'], zarro: ['u2'] } };
@@ -1331,7 +1357,13 @@ test('the jobs a ci.yml change can narrow to test what CI_JOB_SCOPES says', asyn
   assert.equal(ci.jobs['app-plan'].outputs.easter_egg, '${{ steps.plan.outputs.easter_egg }}');
   assert.equal(ci.jobs['app-plan'].outputs.package_tests, '${{ steps.plan.outputs.package_tests }}');
   assert.equal(ci.jobs['workspace-contracts'].needs, undefined);
-  for (const step of ci.jobs['workspace-contracts'].steps.filter((step) => step.run)) assert.equal(step.if, step.run === 'pnpm lint:correctness' ? "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}" : undefined, step.run);
+  const conditions = new Map([
+    ['pnpm lint:correctness', "${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}"],
+    ['node --test test/ci-required-jobs.test.mjs', "steps.draft.outputs.reuse == 'true'"],
+    ['pnpm test:contracts', "steps.draft.outputs.reuse != 'true'"],
+    ['node scripts/lint-workspaces.mjs', "steps.draft.outputs.reuse != 'true'"],
+  ]);
+  for (const step of ci.jobs['workspace-contracts'].steps.filter((step) => step.run)) assert.equal(step.if, conditions.get(step.run), step.run);
   assert.equal(ci.jobs['package-tests'].needs, 'app-plan');
   assert.ok(ci.jobs['package-tests'].steps.some((step) => step.run === 'pnpm test:packages'));
 });
@@ -1412,9 +1444,14 @@ test('a change to the Playwright reporter ci.yml names runs the easter egg, as d
 test("the easter egg's input table holds every file its job reads", async () => {
   const ci = parse(await readFile(join(repoRoot, '.github/workflows/ci.yml'), 'utf8'));
   // The job's commands. A new one needs its inputs in EASTER_EGG_INPUTS before this list changes.
-  assert.deepEqual(ci.jobs[EASTER_EGG_JOB].steps.filter((step) => step.run).map((step) => step.run), [
+  const steps = ci.jobs[EASTER_EGG_JOB].steps;
+  const actions = steps.map(step => step.uses).filter(uses => uses?.startsWith('./'));
+  assert.deepEqual(actions, ['./.github/actions/setup-playwright']);
+  for (const action of [...actions, './.github/actions/setup-apt']) {
+    assert.ok(EASTER_EGG_INPUTS.includes(action.slice(2) + '/'), action);
+  }
+  assert.deepEqual(steps.filter((step) => step.run).map((step) => step.run), [
     'pnpm install --frozen-lockfile',
-    'node node_modules/@playwright/test/cli.js install --with-deps chromium',
     'node --test test/easter-egg.test.mjs',
     'pnpm --filter @neurodesk/vessel-surfer-easter-egg test',
     'pnpm --filter @neurodesk/vessel-surfer-leaderboard test',
@@ -1678,13 +1715,13 @@ test('removing a root script still selects the CI job that calls it', async (t) 
   assert.equal(plan.site, true);
 });
 
-async function plannerFixture(t) {
+async function plannerFixture(t, event = '') {
   const root = await mkdtemp(join(tmpdir(), 'app-plan-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
     await mkdir(join(root, path), { recursive: true });
   }
-  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
+  for (const path of ['scripts/app-plan.mjs', 'scripts/lib/app-plan.mjs', 'scripts/lib/offline-inputs.mjs', 'scripts/lib/offline-impact.mjs', 'scripts/lib/lockfile-impact.mjs', 'scripts/lib/module-closure.mjs', 'scripts/lib/shared-module-users.mjs', 'scripts/lib/workspace-graph.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/tested-base.mjs', 'scripts/lib/ci-usage.mjs', 'scripts/lib/github-actions.mjs', 'scripts/lib/full-plan-budget.mjs', 'scripts/lib/release-bookkeeping.mjs', 'scripts/lib/embedded-version-sites.mjs', 'scripts/lib/standalone.mjs', 'scripts/lib/app-information.mjs', 'registry/apps.yml']) {
     await copyFile(join(repoRoot, path), join(root, path));
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: {} }));
@@ -1692,14 +1729,33 @@ async function plannerFixture(t) {
   const ci = { jobs: Object.fromEntries(['composite-site', ...CATALOG_JOBS].map(name => [name, { steps: [{ run: 'echo fixture' }] }])) };
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '' },
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   });
   return { root, ci, run };
 }
 
+test('the planner pairs unit tests only when the browser job can run them', async (t) => {
+  const { root, ci, run } = await plannerFixture(t, 'push');
+  const pilot = () => {
+    const result = run('--only', 'bone-level');
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    const unit = JSON.parse(output.apps).include.some(row => row.app === 'bone-level');
+    const browser = JSON.parse(output.browser_apps).include.find(row => row.app === 'bone-level');
+    assert.ok(browser);
+    return { unit, paired: browser.run_unit === true };
+  };
+  assert.deepEqual(pilot(), { unit: false, paired: true });
+  delete ci.jobs['browser-e2e'];
+  await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
+  assert.deepEqual(pilot(), { unit: true, paired: false });
+});
+
 test('missing, renamed and reusable CI jobs trigger a visible full-coverage fallback', async (t) => {
-  const { root, ci, run } = await plannerFixture(t);
+  const { root, ci, run } = await plannerFixture(t, 'pull_request');
   const registry = await loadAppsRegistry();
+  const complete = createAppPlan(registry);
   for (const name of ['composite-site', ...CATALOG_JOBS]) {
     for (const variant of ['missing', 'renamed', 'reusable', 'empty', 'non-array']) {
       const altered = structuredClone(ci);
@@ -1718,8 +1774,9 @@ test('missing, renamed and reusable CI jobs trigger a visible full-coverage fall
       assert.equal(output.has_site, 'true');
       assert.match(output.fallback_reason, new RegExp(name));
       assert.match(result.stderr, /selecting the full catalog and site/);
-      assert.deepEqual(JSON.parse(output.browser_apps), createAppPlan(registry).browserApps);
-      assert.deepEqual(JSON.parse(output.gpu_apps), createAppPlan(registry).gpuApps);
+      assert.deepEqual(JSON.parse(output.apps), complete.apps);
+      assert.deepEqual(JSON.parse(output.browser_apps), complete.browserApps);
+      assert.deepEqual(JSON.parse(output.gpu_apps), complete.gpuApps);
     }
   }
 });

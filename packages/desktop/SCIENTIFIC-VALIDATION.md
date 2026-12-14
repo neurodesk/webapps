@@ -143,9 +143,11 @@ from SynthSeg's validated 2 GiB single-buffer cap. The helper does not raise
 the cap. An advertised 4 GiB adapter limit does not validate larger inference;
 that needs its own reference output and parity run on the target hardware.
 
-Hosted macOS CI uses CPU for full-volume SynthSeg cases because of its memory
-budget. Hosted CPU success does not establish native Metal or browser WebGPU
-parity on your Mac.
+Hosted macOS CI verifies full-volume native CPU and Metal parity in
+`.github/workflows/synthseg-native.yml` (`SYNTHSEG_REAL_DEVICES=cpu,metal`) and
+full-volume WebGPU parity in `browser-e2e-gpu (synthseg)`. Use this helper when
+validating a personal Apple-silicon Mac or the full desktop adapter and catalog
+stages together.
 
 ## Run the CPU checks on Linux
 

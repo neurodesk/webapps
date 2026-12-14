@@ -459,10 +459,10 @@ async function computeLayers(abortSignal, settings = formSettings()) {
     const seconds = (performance.now() - started) / 1000;
     const artifacts = [];
     const resultRows = {
-      input_rim: { description: "Input rim", file: rim.file },
+      input_rim: { description: "Input rim", isInput: true, file: rim.file },
     };
     if (signal) {
-      resultRows.input_signal = { description: "Input signal", file: signal.file };
+      resultRows.input_signal = { description: "Input signal", isInput: true, file: signal.file };
     }
 
     const specs = [

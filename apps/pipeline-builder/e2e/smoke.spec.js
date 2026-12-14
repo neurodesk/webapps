@@ -50,9 +50,20 @@ test("the page publishes a NeuroFlow registry beside itself", async ({ page }) =
   await page.goto("/");
   const index = await page.evaluate(async () => (await fetch("neuroflow/neuroflow-registry.json")).json());
   expect(index.kind).toBe("neuroflow/registry-index");
-  expect(index.workflows).toEqual(["workflows/dwi-preprocessing.workflow.json", "workflows/t1-segmentation.workflow.json"]);
+  expect(index.workflows).toEqual(["workflows/dwi-preprocessing.workflow.json", "workflows/measurement-analysis.workflow.json", "workflows/t1-segmentation.workflow.json"]);
   const statuses = await page.evaluate(paths => Promise.all(paths.map(async path => (await fetch(`neuroflow/${path}`)).status)), [...index.tools.slice(0, 3), "scripts/neurodesk.mjs"]);
   expect(statuses).toEqual([200, 200, 200, 200]);
+});
+
+test("the measurement analysis example validates and exports all four steps", async ({ page }) => {
+  const workflow = JSON.parse(readFileSync(new URL("../src/workflows/measurement-analysis.workflow.json", import.meta.url), "utf8"));
+  await page.goto("/");
+  await expect(page.locator("#toolSelect")).toBeEnabled();
+  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption("measurement-analysis");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await expect(page.locator("#stepRows tr")).toHaveCount(4);
+  await expect(page.locator("#validationSummary")).toHaveText("Valid · 4 steps.");
+  expect(await exported(page)).toEqual(workflow);
 });
 
 test("the hosted example is the shipped template and exports unchanged", async ({ page }) => {
@@ -356,6 +367,7 @@ for (const width of [390, 1440]) {
   test(`About uses the catalog title at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
+    if (width === 390) await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "About", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

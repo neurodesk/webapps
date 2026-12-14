@@ -18,5 +18,24 @@
         "bytes": 248480
       }
     ]
+  },
+  {
+    "id": "bitewing-27",
+    "label": "Bitewing radiograph · 27",
+    "description": "Kybic, Tichý and Kunt, Mendeley Data, CC BY-NC 3.0. This image has no physical scale or contact annotations.",
+    "expectedResult": "Move the guides to visible contacts and measure in pixels. Initial guides are for placement only.",
+    "license": "CC-BY-NC-3.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "bitewing-27.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/bitewing-27.png",
+        "bytes": 1211267,
+        "sha256": "a8dda14473beb83938778254eabf950b1e577b4536d2f87b2d12453d2aafe56c"
+      }
+    ],
+    "automation": {
+      "unavailable": "Contact edges require manual placement."
+    }
   }
 ]

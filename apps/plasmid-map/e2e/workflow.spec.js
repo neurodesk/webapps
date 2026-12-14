@@ -23,3 +23,15 @@ test("pinned synthetic pSYN19 plasmid maps features, switches views, and downloa
   const gb = readFileSync(await dl.path(), "utf8");
   expect(gb).toContain("LOCUS       pSYN19");
 });
+
+test("real pUC19 M77789.2 GenBank example maps 2,686 bp circular vector with EcoRI and HindIII sites", async ({ page }) => {
+  const realExample = examples[1];
+  await page.goto("./");
+  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("puc19-M77789.gb", { timeout: 60000 });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("2,686 bp", { timeout: 60000 });
+  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Features & Sites", exact: true }).click();
+  await expect(page.locator("#report")).toContainText("EcoRI");
+  await expect(page.locator("#report")).toContainText("HindIII");
+});

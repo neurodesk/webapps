@@ -16,6 +16,7 @@ const sourceDirectory = ({ name, sources }) => {
   assert.ok(directory, `${name} needs a source directory for its canaries`);
   return directory;
 };
+import { isolatedLintRepository } from './isolated-lint-repository.mjs';
 import { preservedLintFilters } from '../scripts/lint-workspaces.mjs';
 
 const eslint = new ESLint({ cwd: root, overrideConfigFile: join(root, 'eslint.config.js') });
@@ -140,18 +141,29 @@ test('existing findings do not hide changed defective source', () => {
 });
 
 test('the root lint command rejects new untracked source in shared packages', async () => {
-  const directory = await canaryDirectory('packages/components/src/lint-canary-');
-  await mkdir(join(root, '.audit'), { recursive: true });
-  const aliasDirectory = await canaryDirectory('.audit/lint-alias-');
-  const alias = join(aliasDirectory, 'repository');
-  await symlink(root, alias, 'junction');
+  // Run the real entry points on a minimal workspace. Inventory, project
+  // compilation and promise canaries below still use the full checkout.
+  const fixture = await isolatedLintRepository(root, {
+    include: (path) => [
+      '.gitignore', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json', 'eslint.config.js',
+      'scripts/lint.mjs', 'scripts/lint-workspaces.mjs',
+      'scripts/quality/lint-inventory.mjs', 'scripts/quality/typed-projects.mjs',
+      'scripts/quality/package.json', 'packages/analytics/package.json', 'packages/analytics/src/index.js',
+    ].includes(path),
+  });
   try {
+    await writeFile(join(fixture.root, 'scripts/quality/lint-baseline.json'), '{}');
+    const directory = join(fixture.root, 'packages/components/src');
+    await mkdir(directory, { recursive: true });
+    const alias = join(fixture.root, '.audit/repository');
+    await mkdir(join(fixture.root, '.audit'), { recursive: true });
+    await symlink(fixture.root, alias, 'junction');
     const canary = join(directory, 'canary.js');
     await writeFile(canary, 'missingLintCanary();\n');
-    const { scripts } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    const { scripts } = JSON.parse(await readFile(join(fixture.root, 'package.json'), 'utf8'));
     assert.equal(scripts['lint:correctness'], 'node scripts/lint.mjs');
     assert.match(scripts.lint, /^pnpm lint:correctness &&/);
-    const result = spawnSync('pnpm', ['lint'], { cwd: root, encoding: 'utf8' });
+    const result = spawnSync('pnpm', ['lint'], { cwd: fixture.root, encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /canary\.js:1:1 no-undef/);
     const linked = spawnSync(process.execPath, [join(alias, 'scripts/lint.mjs')], { cwd: alias, encoding: 'utf8' });
@@ -161,8 +173,7 @@ test('the root lint command rejects new untracked source in shared packages', as
     assert.equal(workspaceChecks.status, 0, workspaceChecks.stdout + workspaceChecks.stderr);
     assert.match(workspaceChecks.stdout, /successful/);
   } finally {
-    await rm(directory, { recursive: true, force: true });
-    await rm(aliasDirectory, { recursive: true, force: true });
+    await fixture.cleanup();
   }
 });
 

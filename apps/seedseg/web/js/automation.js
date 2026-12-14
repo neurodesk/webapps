@@ -13,6 +13,7 @@ export function registerSeedSegAutomation(app) {
       segment: async ({ inputs, parameters, signal, progress }) => {
         const executor = app.inferenceExecutor;
         if (executor.isRunning()) throw new Error('SeedSeg is already processing an image.');
+        app.exampleSelector?.cancel();
         const request = segmentRequest(parameters);
         const selected = resolveModels(request.pipeline === 'legacy-v1' ? request.models : request.folds, request);
         const previousProgress = executor.setProgress;

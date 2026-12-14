@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
-import { createAppPlan, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
+import { createAppPlan, pairLinuxTests, changedManifests, changedPathsFromGit, EASTER_EGG_OUTPUT, UnreadableDiffError } from './lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { FULL_CI_LABEL } from './lib/ci-usage.mjs';
 import { eventPullRequest, fullPlanBudget } from './lib/full-plan-budget.mjs';
+import { OFFLINE_SOURCES, offlineImpact } from './lib/offline-impact.mjs';
 import { resolveCiBase, TESTED_BASE } from './lib/tested-base.mjs';
-import { loadConservativeWorkspaceGraph, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
+import { loadConservativeWorkspaceGraph, reachableFrom, SITE, WorkspaceGraphConfigurationError } from './lib/workspace-graph.mjs';
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -108,9 +109,13 @@ if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && process.env.GI
 const scope = option('--scope') || 'affected';
 if (!['affected', 'all', 'gpu', 'site'].includes(scope)) throw new Error(`Unknown scope ${scope}`);
 const none = { include: [] };
+// A malformed workflow may be missing the browser job that would take
+// over the unit tests. Keep both complete matrices when the graph failed.
+const matrices = graph && !draft && !withheld && !release && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)
+  ? pairLinuxTests(plan) : plan;
 const scoped = {
-  apps: ['gpu', 'site'].includes(scope) ? none : plan.apps,
-  browserApps: ['gpu', 'site'].includes(scope) ? none : plan.browserApps,
+  apps: ['gpu', 'site'].includes(scope) ? none : matrices.apps,
+  browserApps: ['gpu', 'site'].includes(scope) ? none : matrices.browserApps,
   gpuApps: scope === 'site' ? none : plan.gpuApps,
   releaseApps: ['gpu', 'site'].includes(scope) ? none : plan.releaseApps,
   site: scope === 'site' || (scope !== 'gpu' && plan.site && !withheld),
@@ -164,6 +169,16 @@ const summary = fallback && !draft
     ...Object.entries(reasons.apps).map(([app, list]) => `- ${app}: ${list.join('; ')}`),
     ...reasons.site.map((reason) => `- site: ${reason}`),
   ];
+if (graph && changedPaths.includes(OFFLINE_SOURCES)) {
+  // Show the old whole-file rule next to the pin comparison, independently
+  // of apps also selected by other files or deferred by draft policy.
+  const previous = registry.apps.filter(({ id }) => reachableFrom(graph, `apps/${id}`).has(OFFLINE_SOURCES));
+  const fullSite = reachableFrom(graph, SITE).has(OFFLINE_SOURCES);
+  const impact = offlineImpact(OFFLINE_SOURCES, manifests.get(OFFLINE_SOURCES), graph, registry);
+  const current = impact.shared ? 'full catalogue' : [...impact.owners].sort().join(', ') || 'none';
+  summary.push(`Offline sources — previous file readers (${fullSite ? 'full site' : 'affected site'}) — ${previous.map(({ id }) => id).join(', ') || 'none'}.`,
+    `Changed pin owners — ${current}. The plan above includes downstream readers and the rest of the diff.`);
+}
 summary.push(easterEgg ? `Homepage easter egg runs: ${scope === 'site' ? 'scope site' : everyRun ? `it runs on every ${process.env.GITHUB_EVENT_NAME} run` : reasons.easter_egg.join('; ')}.` : scope === 'gpu' ? 'Homepage easter egg skipped: scope gpu.' : 'Homepage easter egg skipped: every changed path lies in a tree it cannot read.');
 if (plan.bookkeeping.length) summary.push(`Release bookkeeping set aside (changelogs and version bumps, checked by workspace-contracts): ${plan.bookkeeping.length} ${plan.bookkeeping.length === 1 ? 'file' : 'files'}.`);
 if (scope === 'gpu') summary.unshift('Scope gpu: only the macOS GPU suite of the selected apps runs.');

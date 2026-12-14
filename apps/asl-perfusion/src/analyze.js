@@ -1,0 +1,46 @@
+import { volume, imageResult, voxelSize } from "@neurodesk/analysis-workspace/volume";
+import { moments } from "@neurodesk/analysis-workspace/statistics";
+import { table } from "@neurodesk/analysis-workspace/tables";
+
+// Single-delay pCASL consensus equation. The T1 multiplier is in seconds.
+export function bloodFlowFactor({ delay, duration, bloodT1, efficiency, partition }) {
+  return (
+    (6000 * partition * Math.exp(delay / bloodT1)) /
+    (2 * efficiency * (bloodT1 / 1000) * -Math.expm1(-duration / bloodT1))
+  );
+}
+
+export async function analyze({ control, label, m0 }, parameters) {
+  const grid = await volume(control[0]);
+  const tagged = await volume(label[0], grid);
+  const baseline = await volume(m0[0], grid);
+  const factor = bloodFlowFactor(parameters);
+  if (!Number.isFinite(factor)) throw new Error("Check T1 and timing in milliseconds.");
+  const valid = new Uint8Array(grid.data.length);
+  const flow = new Float32Array(grid.data.length);
+  let negative = 0;
+  function* measurements() {
+    for (let i = 0; i < flow.length; i++) {
+      if (baseline.data[i] <= parameters.floor) continue;
+      flow[i] = (factor * (grid.data[i] - tagged.data[i])) / baseline.data[i];
+      valid[i] = 1;
+      if (flow[i] < 0) negative++;
+      yield flow[i];
+    }
+  }
+  const { n, mean, sd, min, max } = moments(measurements());
+  return {
+    tables: {
+      metrics: table(
+        "CBF summary (mL/100 g/min)",
+        ["valid_voxels", "excluded", "negative", "volume_mm3", "mean", "sd", "min", "max"],
+        [[n, flow.length - n, negative, n * voxelSize(grid), mean, sd, min, max]]
+      ),
+    },
+    images: {
+      cbf: imageResult("CBF (mL/100 g/min)", grid, flow),
+      valid: imageResult("Valid voxels", grid, valid, true),
+    },
+    note: "Values outside the valid mask are stored as zero.",
+  };
+}

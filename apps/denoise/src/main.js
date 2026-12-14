@@ -460,7 +460,7 @@ async function denoise(signal, settings = formSettings()) {
       nifti: { description: "Denoised (NIfTI)", file: nifti, view: nifti },
       residual: { description: "Noise residual · input − denoised (TIFF)", file: residualTiff, view: residualView },
     };
-    results.render({ input: { description: "Input image", file: input.file, view: input.view }, ...outputs });
+    results.render({ input: { description: "Input image", isInput: true, file: input.file, view: input.view }, ...outputs });
     $("outputSection").open = true;
 
     const acParts = [

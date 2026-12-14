@@ -23,6 +23,16 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   };
   let standaloneStylesReady;
 
+  // Local to this catalogue origin. Never retain a path, query, file or run.
+  try {
+    const key = 'neurodesk.recentApps';
+    const saved = JSON.parse(window.localStorage.getItem(key) || '[]');
+    const ids = Array.isArray(saved) ? saved.filter(id => typeof id === 'string' && /^[a-z0-9-]+$/.test(id)) : [];
+    if (metadata.id) window.localStorage.setItem(key, JSON.stringify([...new Set([metadata.id, ...ids])].slice(0, 5)));
+  } catch {
+    // Storage may be denied in an embedded or private session.
+  }
+
   const informationScript = document.querySelector('script[data-neurodesk-app-information]');
   let information = null;
   try { information = informationScript ? JSON.parse(informationScript.textContent) : null; }
@@ -52,7 +62,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     .catch((error) => {
       console.warn('Neurodesk handoff could not be opened:', error);
       const text = document.querySelector('#statusText');
-      if (text) text.textContent = `Could not open the image sent from another app: ${error.message}`;
+      if (text) text.textContent = 'Could not open the file from the other app. Try sending it again.';
     });
 
   // A browser's built-in agent reaches the app through WebMCP. Browsers without it load none of that code.
@@ -64,6 +74,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   }
 
   const icons = {
+    menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     about: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
     cite: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h12a2 2 0 0 1 2 2V21H7a2 2 0 0 1-2-2V3.5Z"/><path d="M7 17h12M9 7h6"/></svg>',
     privacy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s8-3.8 8-10V5l-8-3-8 3v6c0 6.2 8 10 8 10Z"/></svg>',
@@ -233,7 +244,13 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   // Privacy dialog, the app's own included.
   function agentPrivacyHtml() {
     if (!information?.shared?.agents) return '';
-    return `<section class="nd-app-info" data-neurodesk-app-info="privacy"><h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
+    const resultPrivacy = information.resultTargets?.length
+      ? '<h3>Opening a result in another webapp</h3><p>Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.</p>'
+      : '';
+    return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
+      + `<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>`
+      + resultPrivacy
+      + `<h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
   }
 
   function citationHtml(item) {
@@ -389,7 +406,10 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       createControlAction('cite', 'Cite', 'cite'),
     ];
     informationActions.push(createControlAction('standalone', 'Standalone', 'standalone'));
-    informationActions.push(createControlAction('privacy', 'Privacy', 'privacy'));
+    const privacy = createControlAction('privacy', 'Privacy', 'privacy');
+    const execution = information?.execution || information?.shared?.execution;
+    if (execution) privacy.setAttribute('aria-description', execution);
+    informationActions.push(privacy);
     informationActions.push(createSupportAction());
     navigation.append(
       ...informationActions,
@@ -402,6 +422,48 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       createLink('More Apps', 'apps', metadata.moreAppsHref, metadata.moreAppsLabel),
       createLink('GitHub', 'github', metadata.sourceHref, 'View this app on GitHub'),
     );
+    // Move the real actions, keeping their handlers and the shell's control contract.
+    // Older browsers keep the full navigation, wrapped onto additional lines.
+    const panel = element('div', { className: 'nd-app-bar__menu' });
+    if (panel.showPopover && window.matchMedia) {
+      const github = navigation.lastElementChild;
+      const menu = createAction('Menu', 'menu');
+      menu.classList.add('nd-app-bar__disclosure');
+      menu.setAttribute('aria-expanded', 'false');
+      panel.popover = 'auto';
+      menu.popoverTargetElement = panel;
+      panel.addEventListener('beforetoggle', event => {
+        menu.setAttribute('aria-expanded', String(event.newState === 'open'));
+      });
+      // Dialog managers remember the focused element when they open. Restore
+      // focus to the visible trigger before an action launches its dialog.
+      panel.addEventListener('click', event => {
+        if (!event.target.closest('button, a')) return;
+        panel.hidePopover();
+        menu.focus({ preventScroll: true });
+      }, true);
+      const narrow = window.matchMedia('(max-width: 1100px)');
+      function arrange() {
+        if (narrow.matches === navigation.contains(menu)) return;
+        if (narrow.matches) {
+          panel.replaceChildren(...informationActions, github);
+          if (execution) panel.append(element('div', {
+            className: 'nd-app-bar__processing',
+            text: information.execution ? 'Compute server access. See Privacy for details.' : 'Runs in your browser',
+            title: execution,
+          }));
+          navigation.append(menu, panel);
+        } else {
+          if (panel.matches(':popover-open')) panel.hidePopover();
+          navigation.prepend(...informationActions);
+          navigation.append(github);
+          menu.remove();
+          panel.remove();
+        }
+      }
+      arrange();
+      bar.arrangeNavigation = arrange;
+    }
     bar.append(identity, navigation);
     return bar;
   }
@@ -409,7 +471,10 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   function replaceHeader(header) {
     if (!header || header.querySelector(':scope > .nd-app-bar')) return;
     header.dataset.neurodeskTopBarHost = '';
-    header.append(createBar());
+    const bar = createBar();
+    const tools = header.querySelector(':scope > .nd-workspace-tools');
+    if (tools) bar.prepend(tools);
+    header.append(bar);
   }
 
   function preserveUtilityControls(header, selector) {
@@ -479,10 +544,11 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     document.querySelectorAll('.nd-app-bar').forEach((bar) => {
       const identity = bar.querySelector('.nd-app-bar__identity');
       if (!identity) return;
+      bar.arrangeNavigation?.();
       bar.classList.remove('nd-app-bar--compact', 'nd-app-bar--no-description');
       const clipped = (node) => node && node.scrollWidth > node.clientWidth + 1;
       if (clipped(identity.querySelector('.nd-app-bar__description'))) bar.classList.add('nd-app-bar--no-description');
-      if (clipped(identity)) bar.classList.add('nd-app-bar--compact');
+      if (!bar.querySelector('.nd-app-bar__disclosure') && clipped(identity)) bar.classList.add('nd-app-bar--compact');
     });
   }
 

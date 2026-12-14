@@ -8,7 +8,7 @@
     "dev": "node scripts/copy-brainchop.mjs && vite",
     "build": "node scripts/copy-brainchop.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app brain2print",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/brain2print test",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

@@ -1,5 +1,12 @@
 # @neurodesk/sdc
 
+## 0.6.20261212
+
+### Patch Changes
+
+- @neurodesk/hmc@0.5.20261212
+- @neurodesk/n4@0.7.20261124
+
 ## 0.6.20261124
 
 ### Minor Changes

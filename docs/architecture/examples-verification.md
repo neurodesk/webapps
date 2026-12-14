@@ -21,7 +21,7 @@ inventories record all declared files and checksums. Large files stay outside Gi
 | Spinal Cord Toolbox | Cord-centred T2 MRI. |
 | CALMaR | Stroke T1 from OpenNeuro ds004884; the app computes the lesion mask for review before network mapping. |
 | QSMbly | Real 3 T single-echo magnitude and phase images with acquisition metadata from the QSMxT example dataset. |
-| SeedSeg | No example. The synthetic phantom was withdrawn on 2026-09-18 as unsuitable. |
+| SeedSeg | PROSTATEx-0000, first T1-weighted dynamic acquisition. Tests inference and mask download with no marker annotations. |
 | dicompare | Complete 120-slice DICOM series, used as matching reference and test acquisition. |
 | Easy MP2RAGE | Real 7 T UNI, INV1, INV2 and measured B1 images from the Marques MP2RAGE reference dataset. |
 | MRI2VID | Full-head anatomical MRI for video rendering. |
@@ -36,7 +36,7 @@ inventories record all declared files and checksums. Large files stay outside Gi
 | NiiMath | Anatomical T1/T2 inputs for image arithmetic. |
 | NeSVoR | Six simulated, motion-corrupted fetal brain stacks with one brain mask from the SVRTK regression tests (Apache-2.0). Reconstruction needs a connected compute server; the browser test uses the Node reference server's simulated tool. |
 
-SeedSeg has no example: its synthetic phantom was withdrawn because a real seed42 run produced no detections on it, so it could not demonstrate marker detection.
+SeedSeg’s [public example](../quality/analysis-examples.md) exercises input handling, inference and the native-grid output on a diagnostic scan. The [browser suite](../../apps/seedseg/e2e/automation.spec.js) separately checks a generated geometry fixture with known marker positions. Only the latter has location assertions.
 
 The MP2RAGE example produces a B1-corrected T1 map from real brain data; the browser test checks the map's grid, finiteness and a plausible median T1.
 

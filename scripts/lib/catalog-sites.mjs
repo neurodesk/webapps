@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { appUrl, catalogApps, findCatalog } from './apps-registry.mjs';
+import { appUrl, catalogApps, findCatalog, resultTarget } from './apps-registry.mjs';
 import { appInformationPayload } from './app-information.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { renderHubPage } from './hub-page.mjs';
@@ -71,6 +71,12 @@ async function exists(path) {
  * page as canonical, so search engines index one page per app.
  */
 export function hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog = findCatalog(registry, app.catalog) }) {
+  // Only a multi-app build has neighbours. Resolve them here so a copy
+  // lists the apps on its actual host, including in the offline suite.
+  const resultTargets = registry.apps
+    .filter(target => target.id !== app.id && (!siteAppIds || siteAppIds.includes(target.id)))
+    .map(resultTarget).filter(Boolean)
+    .sort((a, b) => a.title.localeCompare(b.title, 'en'));
   return {
     appId: app.id,
     shell: app.shell,
@@ -85,7 +91,7 @@ export function hostedThemeOptions({ registry, information, app, version, siteAp
     brandTheme: catalog.brand.theme,
     moreAppsLabel: catalog.brand.more_apps,
     iconHref: `../${catalog.brand.icon}`,
-    information: appInformationPayload(information, app.id, siteAppIds),
+    information: { ...appInformationPayload(information, app.id, siteAppIds), resultTargets },
     // app-shell.js itself is loaded from the site root (`../app-shell.js`), so
     // these URLs resolve relative to it without climbing above a subpath host.
     standaloneHref: './standalone.json',
@@ -208,9 +214,10 @@ export function catalogAnalytics(report, apps, catalog) {
  * runtime families they reference, its landing page, usage report, 404
  * redirects and the standalone entries of its apps.
  */
-export async function projectCatalogSite({ repoRoot, siteDist, destination, registry, catalog, information, standalone, notFoundTemplate }) {
+export async function projectCatalogSite({ repoRoot, siteDist, destination, registry, catalog, information, standalone, notFoundTemplate, allowResultLinks = true }) {
   const apps = catalogApps(registry, catalog);
   const siteAppIds = apps.map((app) => app.id);
+  const catalogInputs = allowResultLinks ? [...new Set(apps.flatMap(app => app.inputs))].join(' ') : '';
   const listed = { ...registry, apps };
   const primary = catalog.host === registry.site.domain;
   await rm(destination, { recursive: true, force: true });
@@ -227,6 +234,7 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
     await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(await readFile(indexPath, 'utf8'), {
       ...hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog }),
       catalogId: catalog.id,
+      catalogInputs,
       originTrial: catalog.webmcp_origin_trial ?? '',
     })));
   }

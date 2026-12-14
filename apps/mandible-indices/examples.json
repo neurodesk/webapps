@@ -13,5 +13,24 @@
         "bytes": 264151
       }
     ]
+  },
+  {
+    "id": "sts2d-panoramic",
+    "label": "Panoramic radiograph · mixed dentition",
+    "description": "STS-2D-Tooth C_L_01, CC BY 4.0. Pediatric panoramic radiograph without a verified calibration.",
+    "expectedResult": "Place bilateral landmarks for ratios only. Absolute thicknesses and adult screening thresholds do not apply.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sts2d-clinical-panoramic.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png",
+        "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+        "bytes": 97180
+      }
+    ],
+    "automation": {
+      "unavailable": "Requires manual mandibular landmark placement."
+    }
   }
 ]

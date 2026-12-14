@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plasmid Verify — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Plasmid &amp; reads</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".fastq,.fq,.fasta,.fa,.fna,.ab1,.gb,.gbk,.gbff,.gz" aria-label="Choose sequencing reads FASTQ, FASTA, or Sanger AB1 files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop reads (.fastq, .fasta, .ab1)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="refDropZone">
+            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".gb,.gbk,.gbff,.fasta,.fa,.fna,.gz" aria-label="Choose reference plasmid GenBank or FASTA file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Reference plasmid (.gb or .fasta)</span>
+          </label>
+          <p id="refInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Verification thresholds</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="minDepth">Min depth
+                <span class="nd-info-icon" tabindex="0" aria-label="About minimum verification depth">i<span class="nd-info-tooltip">Minimum read depth required to call a consensus base; lower positions are flagged as coverage dropouts.</span></span>
+              </label>
+              <input id="minDepth" type="number" min="1" max="100" step="1" value="3" inputmode="numeric" />
+            </div>
+            <div class="nd-field">
+              <label for="minAltFraction">Min alt AF</label>
+              <input id="minAltFraction" type="number" min="0.05" max="1" step="0.05" value="0.25" inputmode="decimal" />
+            </div>
+          </div>
+          <label class="nd-checkbox"><input id="circularToggle" type="checkbox" checked /><span>Circular plasmid (wrap origin)</span></label>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Verify plasmid</button>
+          <p class="nd-hint">Research use only. Plasmid sequences stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+          <div id="handoffActions" class="nd-field" hidden></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Circular plasmid verification map"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop Sanger (.ab1) or sequencing reads and a plasmid (.gb/.fasta), or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Plasmid verification discrepancy table" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Plasmid Verify checks circular or linear plasmids against Sanger (.ab1) or long/short sequencing reads directly in your browser, calling consensus sequences, SNPs, deletions, insertions, and coverage dropouts mapped onto GenBank plasmid features.</p>
+      <p><strong>Methods.</strong> Reads are aligned onto a circularized reference with minimizer seed-and-extend DP (spanning position 0 seamlessly), followed by base-quality-filtered circular pileup consensus and discrepancy calling in a Web Worker.</p>
+      <p>For research use only; not validated for GMP or clinical construct release.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All plasmid references and sequencing reads are verified locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

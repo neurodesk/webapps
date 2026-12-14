@@ -1,0 +1,10 @@
+Variant Effects (@neurodesk/variant-effects)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only (not for clinical or diagnostic interpretation).
+References:
+- McLaren W et al. The Ensembl Variant Effect Predictor. Genome Biol 2016;17:122.
+- Cingolani P et al. A program for annotating and predicting the effects of single nucleotide polymorphisms, SnpEff. Fly 2012;6:80-92.
+- Eilbeck K et al. The Sequence Ontology: a tool for the unification of genome annotations. Genome Biol 2005;6:R44.

@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { dentalFileDropTests, checkReportReplacement } from '../../../test-utils/dental-file-drop.mjs';
 import { routeExampleAssets } from '../test/offline.mjs';
 import examples from '../examples.json' with { type: 'json' };
+
+dentalFileDropTests(test, routeExampleAssets, examples[0].files, ['#t1Field', '#t2Field']);
 
 test('loads T1/T2 periapical pair, computes magnification-corrected EARR, and downloads CSV', async ({ page }) => {
   await routeExampleAssets(page);
@@ -20,6 +23,7 @@ test('loads T1/T2 periapical pair, computes magnification-corrected EARR, and do
     page.locator('#resultList .nd-volume-toggle').last().getByRole('button', { name: /download/i }).click(),
   ]);
   expect(download.suggestedFilename()).toBe('root-resorption-metrics.csv');
+  await checkReportReplacement(page, examples[0].files[0]);
 });
 
 test('cancels in-flight example download via footer cancel button', async ({ page }) => {

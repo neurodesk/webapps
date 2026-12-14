@@ -710,6 +710,7 @@ function renderReportView() {
     onClearHistory: () => {
       multiSessionState.importedSessions = [];
       multiSessionState.selectedSessionIds = null;
+      $('longitudinalInput').dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
       renderReportView();
       setStatus('Cleared imported longitudinal reports');
     },

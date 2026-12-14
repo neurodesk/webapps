@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Read Mapper — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Reads &amp; reference</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".fastq,.fq,.fasta,.fa,.fna,.ab1,.gb,.gbk,.gbff,.gz" aria-label="Choose sequencing reads FASTQ, FASTA, or AB1 files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop reads (.fastq, .fasta, .ab1)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <label class="nd-file" id="refDropZone">
+            <input id="maskInput" type="file" data-neurodesk-input="mask" accept=".fasta,.fa,.fna,.gb,.gbk,.gbff,.gz" aria-label="Choose reference FASTA or GenBank sequence" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Reference sequence (.fasta or .gb)</span>
+          </label>
+          <p id="refInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Mapping settings</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="kmerSize">Seed k-mer
+                <span class="nd-info-icon" tabindex="0" aria-label="About seed k-mer length">i<span class="nd-info-tooltip">Minimizer k-mer length (7–15 bp) used to index the reference sequence before banded affine-gap alignment.</span></span>
+              </label>
+              <input id="kmerSize" type="number" min="7" max="15" step="1" value="11" inputmode="numeric" />
+            </div>
+            <div class="nd-field">
+              <label for="minMapq">Min MAPQ</label>
+              <input id="minMapq" type="number" min="0" max="60" step="1" value="0" inputmode="numeric" />
+            </div>
+          </div>
+          <label class="nd-checkbox"><input id="circularRef" type="checkbox" /><span>Circular reference (wrap origin)</span></label>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Map reads</button>
+          <p class="nd-hint">Research use only. Reads and references stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+          <div id="handoffActions" class="nd-field" hidden></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Mapped read depth and identity plot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop reads (.fastq/.fasta/.ab1) and a reference (.fasta/.gb), or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Read mapping alignment summary" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Read Mapper aligns FASTQ, FASTA, or Sanger AB1 reads against local FASTA or GenBank references (amplicons, viral genomes, plasmids, or small contigs up to 5 Mb) directly in your browser and exports coordinate-sorted BAM + BAI and SAM alignments.</p>
+      <p><strong>Methods.</strong> Canonical (k, w) minimizer seeding and diagonal clustering locate primary and secondary candidate chains, followed by banded affine-gap semi-global dynamic programming and minimap2-style MAPQ estimation in a Web Worker.</p>
+      <p>For research use only; not validated for clinical diagnostic sequencing workflows.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All sequencing reads and reference files are indexed and aligned locally in your browser Web Worker and are never uploaded. Only optional synthetic and public biological examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

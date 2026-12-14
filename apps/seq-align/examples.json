@@ -13,5 +13,20 @@
         "bytes": 445
       }
     ]
+  },
+  {
+    "id": "real-opuntia-rpl16-msa",
+    "label": "Real Opuntia chloroplast rpl16 intron MSA (Biopython ClustalW, 7 taxa)",
+    "description": "Unmodified Biopython Tests/Clustalw/opuntia.aln shortened 156-column ClustalW alignment excerpt of 7 Opuntia chloroplast rpl16 intron accessions (AF191658–AF191661, AF191663–AF191665; Biopython License Agreement).",
+    "expectedResult": "Displays the 7-taxon × 156-column DNA alignment with Shannon conservation profile, consensus sequence, pairwise identity matrix, and FASTA/CSV/PNG exports.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "opuntia-rpl16-intron.aln",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
+        "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
+        "bytes": 2482
+      }
+    ]
   }
 ]

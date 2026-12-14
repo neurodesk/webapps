@@ -1276,6 +1276,12 @@
         "bytes": 408830,
         "kind": "python-wheel",
         "license": null
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/PROSTATEx-0000-T1w.nii",
+        "sha256": "cc4a913396a7e33c115b7ea19be0315c2bf9c0cbb10bb81cd630777cb927e5b4",
+        "bytes": 319840,
+        "kind": "example"
       }
     ],
     "dicompare": [
@@ -5950,15 +5956,21 @@
     "pipeline-builder": [
       {
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/19e3b7602d4e70abc740bc8fe1288ef01848a8db/pipeline-builder/examples/t1-segmentation.workflow.json",
+        "kind": "example",
         "sha256": "5513cd2f32e3e533ca1b9f768f92f1b1d232ab6cbf558552a4ea71dfcc965c63",
-        "bytes": 1007,
-        "kind": "example"
+        "bytes": 1007
       },
       {
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5fefd28435b9dde73b63629ee4de1381a962de8a/pipeline-builder/examples/dwi-preprocessing.workflow.json",
+        "kind": "example",
         "sha256": "c47a4024d6fb542ae719cdda6de08474b34a683d00c269dfbbc79a66fc161c88",
-        "bytes": 4986,
-        "kind": "example"
+        "bytes": 4986
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/pipeline-builder/examples/measurement-analysis.workflow.json",
+        "kind": "example",
+        "sha256": "69fb852f90fe2c15732aa3c62b7ca971be7c1edde75003163311618c91b6d13b",
+        "bytes": 1384
       }
     ],
     "hmc": [
@@ -10220,6 +10232,24 @@
         "kind": "model",
         "sha256": "a26c0547fd70eea60025b7cb77084f392725a22e6baf6c748f3d7dc066d44d8f",
         "bytes": 53665289
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/thigh-anatomy-00.nii.gz",
+        "sha256": "afe91304945979ceec65473050eca31a0eb659513c4466b4b91fa64abc4b4b71",
+        "bytes": 792038,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/thigh-anatomy-14.nii.gz",
+        "sha256": "7728a056411dbf20faa348a7fad8081b445f77864db941e4625010a336e5dcac",
+        "bytes": 807509,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-references.nii.gz",
+        "sha256": "f083070ef8f50288d207710bbbc00eb64b357da4195ad2a985263a25173db682",
+        "bytes": 99945,
+        "kind": "example"
       }
     ],
     "tractstudio": [
@@ -10264,6 +10294,12 @@
         "sha256": "905284549795aafdec2fcd7e9263b371e8e9ae3e99bd111f48027ad53c7302f8",
         "bytes": 264151,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/sts2d-clinical-panoramic.png",
+        "sha256": "e1b2e1a858fbfa21ccd39d2ca0ecfb373cb7d2116698ab39e279b33ce52c9d67",
+        "bytes": 97180,
+        "kind": "example"
       }
     ],
     "bone-level": [
@@ -10275,6 +10311,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-periapical-molar.png",
         "sha256": "863210f1cadbe334137b4cb8eaaf8f8cf421b36ca3ccf04fa9e17ddb3d0f27af",
         "bytes": 242623,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
+        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406",
+        "bytes": 792052,
         "kind": "example"
       }
     ],
@@ -10288,6 +10330,12 @@
         "sha256": "fe18958f10f3fe1c72768cfedc8941bf6f85ea9a3134af282895c0a9bb12a844",
         "bytes": 216555,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
+        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406",
+        "bytes": 792052,
+        "kind": "example"
       }
     ],
     "bitewing-overlap": [
@@ -10300,6 +10348,12 @@
         "sha256": "45ebc43372602196e457446735495eccbaaf48473828431969f9cdd37b7e6c5b",
         "bytes": 248480,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/bitewing-27.png",
+        "sha256": "a8dda14473beb83938778254eabf950b1e577b4536d2f87b2d12453d2aafe56c",
+        "bytes": 1211267,
+        "kind": "example"
       }
     ],
     "dental-film-ruler": [
@@ -10311,6 +10365,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/989b7e214d64992e158091b6525229a51dbfadfb/dental/wave-1/synthetic-calibration-film.png",
         "sha256": "91dee92dd0ed7d515ade4c596bdeceeee1a1fba5a67c53a1de92ecd25ad0d498",
         "bytes": 205557,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
+        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406",
+        "bytes": 792052,
         "kind": "example"
       }
     ],
@@ -10474,6 +10534,18 @@
         "sha256": "5bf427d8233102f67cfe90b8785e895046e8a3955ac348415a47eb5c44e5442f",
         "bytes": 80484,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/upper-1992.stl",
+        "sha256": "3f9c7838e5f1a4bb39cc13379cff57f950aabc6b7d0257e867d5b7dd1756d390",
+        "bytes": 7500034,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
+        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448",
+        "bytes": 7500034,
+        "kind": "example"
       }
     ],
     "occlusion-map": [
@@ -10504,6 +10576,18 @@
         "sha256": "5bf427d8233102f67cfe90b8785e895046e8a3955ac348415a47eb5c44e5442f",
         "bytes": 80484,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/upper-1992.stl",
+        "sha256": "3f9c7838e5f1a4bb39cc13379cff57f950aabc6b7d0257e867d5b7dd1756d390",
+        "bytes": 7500034,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
+        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448",
+        "bytes": 7500034,
+        "kind": "example"
       }
     ],
     "ios-superimpose": [
@@ -10533,6 +10617,18 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-arch-t2.stl",
         "sha256": "fa469ee39d6f678ef0672ed84ec804054466704e1d29bacf103ecaecc0a0e635",
         "bytes": 80484,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
+        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448",
+        "bytes": 7500034,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1994.stl",
+        "sha256": "d539c47c46997002b48645093004cab27e515186884a397ae126658680d14f1f",
+        "bytes": 7500084,
         "kind": "example"
       }
     ],
@@ -10662,6 +10758,12 @@
         "sha256": "4a303a660deb8df75ddb6aca2a94fb759206f823befc32060b0e523573e47cfe",
         "bytes": 7884,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+        "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+        "bytes": 216994,
+        "kind": "example"
       }
     ],
     "vcf-inspect": [
@@ -10669,6 +10771,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz",
         "sha256": "d1213c67dd3d25114d2b4ca48a3138be6eaab006b85ab021e472ebfe4f886399",
         "bytes": 663,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712,
         "kind": "example"
       }
     ],
@@ -10684,6 +10792,20 @@
         "sha256": "e96ec62c2a43de0b2dfc21258e6c72c97f34e1081416e5941288f6aaf7745ddc",
         "bytes": 131,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/abi3730-biopython.ab1",
+        "sha256": "e4663e4db40232576ccdda5b878dddb01ef80a3d1b032941ba053146ce53f77b",
+        "bytes": 299987,
+        "kind": "example",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md",
+        "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+        "bytes": 6930,
+        "kind": "attribution",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
       }
     ],
     "plasmid-map": [
@@ -10692,6 +10814,12 @@
         "sha256": "930949b787957c814e08ca69072815613abc5450df2b641b09bdddeebd337262",
         "bytes": 3543,
         "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801,
+        "kind": "example"
       }
     ],
     "volcano": [
@@ -10699,6 +10827,12 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
         "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
         "bytes": 12881,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-de.csv",
+        "sha256": "ed68bb8b9cd074aba5468735b8a85ba086415532c5e6c9cbf00006643fb9eccf",
+        "bytes": 57446,
         "kind": "example"
       }
     ],
@@ -10776,6 +10910,12 @@
         "kind": "example",
         "sha256": "420eef131943bac4d1ba1873f07e061c996cea741bfe1cf92034c834491fa439",
         "bytes": 94
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3",
+        "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
+        "bytes": 153484,
+        "kind": "example"
       }
     ],
     "expression-map": [
@@ -10792,6 +10932,18 @@
         "contentType": "text/tab-separated-values",
         "sha256": "b9d6e32325f5422bc606a8299244e55a9e0fd919020e6705973b076743396627",
         "bytes": 171
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405,
+        "kind": "example"
       }
     ],
     "tree-view": [
@@ -10808,6 +10960,12 @@
         "contentType": "text/tab-separated-values",
         "sha256": "b93daac9436ae2f50c99028a7103d0186c6ace3797e04c33ec0578fe60edba57",
         "bytes": 293
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-compara-ensembl.nwk",
+        "sha256": "60aff01a5253cd6b01a8a8b79b864f913f188efbe5ce5fd91a4b8c0567be66c3",
+        "bytes": 30887,
+        "kind": "example"
       }
     ],
     "interval-tools": [
@@ -10824,6 +10982,18 @@
         "contentType": "text/tab-separated-values",
         "sha256": "39cfa202e5ae5be9ca2c9cff15d87f7fb5555023788ff35c04e692cf8e3ea2ed",
         "bytes": 67
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-exons-grch38.bed",
+        "sha256": "fef82105c256043a95b8502be59dbec11c353abef2ae7bfedba47bac15318820",
+        "bytes": 2347,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-cds-grch38.bed",
+        "sha256": "8f79bdea094833df1fd9af45b99b878a1f202bbf5585023a314a67afa9dc13fa",
+        "bytes": 1128,
+        "kind": "example"
       }
     ],
     "primer-check": [
@@ -10833,6 +11003,12 @@
         "contentType": "text/plain",
         "sha256": "af3847452b85c41016829b9ab55e123719b16e61eb9ae66bdbc4d9af3d064f41",
         "bytes": 966
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801,
+        "kind": "example"
       }
     ],
     "seq-align": [
@@ -10842,6 +11018,20 @@
         "contentType": "text/plain",
         "sha256": "39b5efde9e3098061d2158464c6bb1d1a74b8d85bc332da2f1833c49c9171027",
         "bytes": 445
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/opuntia-rpl16-intron.aln",
+        "sha256": "89bb44cc2339f48b7aa4fec3278e85e6d331eafeb921c95d7e499543510267e1",
+        "bytes": 2482,
+        "kind": "example",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a6d4ef2129b891018cab11150b96f99f27485825/genomics/real-examples/PROVENANCE.md",
+        "sha256": "25fab5e77a0fa76772624daa5ae2fecee446a72112b38f81dccf245d949ccbf3",
+        "bytes": 6930,
+        "kind": "attribution",
+        "license": "Biopython License Agreement (full notice in genomics/real-examples/PROVENANCE.md)"
       }
     ],
     "coverage-qc": [
@@ -10896,6 +11086,12 @@
         "kind": "example",
         "sha256": "459fffe7f5c00204ce35e4362b3fdf9b706d1f614e4ef3ef1830c22d8bb9c98b",
         "bytes": 1155
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712,
+        "kind": "example"
       }
     ],
     "block-map": [
@@ -10918,6 +11114,2742 @@
         "kind": "example",
         "sha256": "ea6608b11617b616f817bde91bd378fc4a936e001415bb042fe0315cdeb67558",
         "bytes": 6522
+      }
+    ],
+    "lst-ai": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d16b3a04f7b7799420bbcd4ab3c7890b11d7f700/white-matter-lesions/examples/MSLesSeg_P57_T1_FLAIR.nii.gz",
+        "sha256": "179472456b8591364c0a1d4912d95c69e2b5743c87a9397aa9409fb58436f70c",
+        "bytes": 1827303,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/examples/MSLesSeg_P57_T1_T1.nii.gz",
+        "sha256": "182cef498474835c411c5464c5219a3a2b0511f374a3b05db69e1c8f49e1f56f",
+        "bytes": 6654970,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/models/lst-ai-mdlA.onnx",
+        "sha256": "037056bf22dc41dc45799f711ecb50c23e689d4bb3340fc1371b1819638f8546",
+        "bytes": 28754799,
+        "kind": "model",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/models/lst-ai-mdlB.onnx",
+        "sha256": "5bce4a1e821c41278997b5c7aea25aed61ac4590d2bff33ddd87b5ab65fa1a0e",
+        "bytes": 21137261,
+        "kind": "model",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/models/lst-ai-mdlC.onnx",
+        "sha256": "65e17795b680c9bbeca10f68de7b8e4fe481b4b9e331dca07b448f3cc07dc5b1",
+        "bytes": 35015670,
+        "kind": "model",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/atlas/sub-mni152_space-mni_t1.nii.gz",
+        "sha256": "d4104bbda56ad46c898135c805b394856993aea239b942f3a705136cd2b4476b",
+        "bytes": 15490751,
+        "kind": "model",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/atlas/sub-mni152_space-mni_t1bet.nii.gz",
+        "sha256": "4a390c2b325aad35a0b8a34c7419993f223e367411d80c581537a75d9d985657",
+        "bytes": 4885537,
+        "kind": "model",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/54c14abbd35ca30834914f1eca83aa7f839a7025/lst-ai/atlas/sub-mni152_space-mni_msmask.nii.gz",
+        "sha256": "2ad50b1433a040a4d5b58ac064f984211b466f83081fc5d344ff13eff56cdd0f",
+        "bytes": 277729,
+        "kind": "model",
+        "license": "MIT"
+      }
+    ],
+    "read-mapper": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-reads.fastq",
+        "kind": "example",
+        "sha256": "e54735ff7cffa11b4fedf20321f5bbe9e6eb5adf84ed867df6f4f7c69bd99b1d",
+        "bytes": 30388
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-amplicon.fasta",
+        "kind": "example",
+        "sha256": "35bd19ef6f6c627ae7151b6f73e54f32c158307f7ebbb93c2324d002d2d4db4d",
+        "bytes": 3704
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/srr11140744-sars2-400reads.fastq",
+        "sha256": "3ed8f113a1327a09b61f10c1dd289a6890cd8a04d3b656d2b3125462f61f244c",
+        "bytes": 216994,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/sars2-NC_045512.2.fasta",
+        "sha256": "0891c00cc2d503f58e0c600ce5ee64e9c64b939525c70d5486bc46cbc7cb073e",
+        "bytes": 30429,
+        "kind": "example"
+      }
+    ],
+    "plasmid-verify": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/pSYN-verify-reads.fastq",
+        "kind": "example",
+        "sha256": "aa7877a0bce376bd101b443c32e116ca06e4d17c108683b26bea621ff3d4f2d0",
+        "bytes": 33335
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/pSYN-verify.gb",
+        "kind": "example",
+        "sha256": "eff9ed2468fe33053f15ffdbb9de3f805d1f2afc345829fd8b20ccb54e3bceca",
+        "bytes": 4492
+      }
+    ],
+    "expression-de": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-counts.tsv",
+        "kind": "example",
+        "sha256": "b875a793193cd6247056285c449862e295e45d1e1203ffbffd2d26038b4b97fd",
+        "bytes": 4594
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-design.tsv",
+        "kind": "example",
+        "sha256": "f050a3c96eac22a7f963ff23f931ee16bfbe020d63008d0daf583df9e8775c52",
+        "bytes": 140
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405,
+        "kind": "example"
+      }
+    ],
+    "table-profile": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "table-cleaner": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181,
+        "kind": "example"
+      }
+    ],
+    "feature-scaling": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "group-summary": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "histogram": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "outlier-check": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "correlation-matrix": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "linear-regression": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "pca-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "k-means": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "mask-compare": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/epi-mask.nii.gz",
+        "sha256": "57f3718239c802d245ff3360a01ad430c6c9748eef371ed370b4fa214748ae66",
+        "bytes": 8696,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/multi-echo-mask.nii.gz",
+        "sha256": "e3d6a2157069d4ba241390a165e347f029af4b4273b6e95a42540e9a2fd9ac56",
+        "bytes": 9131,
+        "kind": "example"
+      }
+    ],
+    "roi-statistics": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
+        "sha256": "e21160c965305f2986d46ed6f1deebf0985886bea93fe00383f0b377757864f0",
+        "bytes": 1962012,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz",
+        "sha256": "683163b342d136c0cad2975123a88c7c5101d27afdf2541b0c42a6841753b8a3",
+        "bytes": 67866,
+        "kind": "example"
+      }
+    ],
+    "transform-studio": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-10.nii.gz",
+        "sha256": "ac4e0b357a0f4c1ef1b490c68d967fb95432966d2859e23a7d161323982ad9c2",
+        "bytes": 144686,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-01.nii.gz",
+        "sha256": "ec77f178663e2a4f2f8d5ceb3351b8c2483e4191e954d5f620acc65a005eff5c",
+        "bytes": 144585,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-to-first.txt",
+        "sha256": "bc74cec48d482edafd2b7b23e2a926a5ec1f88945e2896d52e7479aa19faa269",
+        "bytes": 71,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-centroid.csv",
+        "sha256": "6fc20de78b5869df652da98123d688d9882126b67bcd85d983eb72a1f009d3db",
+        "bytes": 63,
+        "kind": "example"
+      }
+    ],
+    "cohort-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181,
+        "kind": "example"
+      }
+    ],
+    "connectome-studio": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/motor-bold.nii.gz",
+        "sha256": "27d3f108cb7db715eea11faba1d565e94bacdda5fe1671dc0667460f48690749",
+        "bytes": 23182306,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ica-labels.nii.gz",
+        "sha256": "6a0ce688714ec59d9f5469963afdbe99734919d383ec78959ae4ba5738378501",
+        "bytes": 43258,
+        "kind": "example"
+      }
+    ],
+    "radiomics": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
+        "sha256": "e21160c965305f2986d46ed6f1deebf0985886bea93fe00383f0b377757864f0",
+        "bytes": 1962012,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz",
+        "sha256": "683163b342d136c0cad2975123a88c7c5101d27afdf2541b0c42a6841753b8a3",
+        "bytes": 67866,
+        "kind": "example"
+      }
+    ],
+    "cell-tracker": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-00.tif",
+        "sha256": "112ae86e29467d967155317b88f287bc6bf3866dc834192d527fc8656f58da42",
+        "bytes": 583408,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-01.tif",
+        "sha256": "5113f7b8c7c6a82a849a6f03c6b7c001010b301df011e2f7e14bcd622c7154b0",
+        "bytes": 583408,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-02.tif",
+        "sha256": "ccfb45530228c28ef07fba14223bb3b24127cf4d89dc041900014d248f20a769",
+        "bytes": 583408,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-03.tif",
+        "sha256": "cb3f4b2474a6409ef72bbbe3cd8df2b250ce2bbe65d1f3d5c91696a2ee42b35f",
+        "bytes": 583408,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-04.tif",
+        "sha256": "f17f9ba22cf6330a3e47ed7cd6edb1aa7d5c79b2c302487eb874a4a61d03a6ea",
+        "bytes": 583408,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-05.tif",
+        "sha256": "7a852a6c5ff7d82ae2cf9468c27f175707ca59bb731d5478f73496eb3dbd61e1",
+        "bytes": 583408,
+        "kind": "example"
+      }
+    ],
+    "colocalisation": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/allen-channel-1.tif",
+        "sha256": "38e0aed49e8299376c4f1823ce3ae4e1802261508e0c3a86e983643a8fcf3bf5",
+        "bytes": 131280,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/allen-channel-2.tif",
+        "sha256": "18c15b40ebb5e63804ba4172ab1c0754789af27740a7625a8b347c05e941ad9d",
+        "bytes": 131280,
+        "kind": "example"
+      }
+    ],
+    "asl-perfusion": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/control.nii.gz",
+        "sha256": "31612e29f331621361918a9f325ea0ae3e9bc053d4642f50db145d650382be7b",
+        "bytes": 182196,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/label.nii.gz",
+        "sha256": "ad74cba902bb10da5b30a04e9583b898aed2a128d4a038b02f07594c94ec7242",
+        "bytes": 181962,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0scan.nii.gz",
+        "sha256": "0f767e96fcb51ea3a8e327d85f6c35a6f4600c4f081db38a8bbde020391b5ba8",
+        "bytes": 183851,
+        "kind": "example"
+      }
+    ],
+    "t2-mapping": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/renal-spin-echoes.nii.gz",
+        "sha256": "fa794a30574cac9794fc09a68a79c0341544c3f4144f2f3238d03cac9f4811f6",
+        "bytes": 937454,
+        "kind": "example"
+      }
+    ],
+    "pet-suvr": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
+        "sha256": "e21160c965305f2986d46ed6f1deebf0985886bea93fe00383f0b377757864f0",
+        "bytes": 1962012,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz",
+        "sha256": "683163b342d136c0cad2975123a88c7c5101d27afdf2541b0c42a6841753b8a3",
+        "bytes": 67866,
+        "kind": "example"
+      }
+    ],
+    "msk-measures": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-inputs.nii.gz",
+        "sha256": "f07af39475fae6fc52aae37a9cdf5cb78943f22ce4c4ac13daa3f992077f31ea",
+        "bytes": 1366570,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-references.nii.gz",
+        "sha256": "f083070ef8f50288d207710bbbc00eb64b357da4195ad2a985263a25173db682",
+        "bytes": 99945,
+        "kind": "example"
+      }
+    ],
+    "rodent-atlas": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/camri.nii.gz",
+        "sha256": "a8cf69d1aea24f6722cbd831ceafbd164814563bfb77456bb40595532f602128",
+        "bytes": 651851,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ccf.nii.gz",
+        "sha256": "049689697ec6459f0d9aa997bf432f9fdaafb7cbc6735969cb6638696ee14ef9",
+        "bytes": 537235,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ccf-divisions.nii.gz",
+        "sha256": "23cb57c5fe561e64a5ac56d52c1ae24b48e0363d2af8db9f8580708f68b6ead5",
+        "bytes": 23359,
+        "kind": "example"
+      }
+    ],
+    "tooth-segmentation": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/sts3d-partial.nii.gz",
+        "sha256": "5eb82864b561d2b3c90d54ee493871e45fb7ab00a858120d71e12bc9a1453a4d",
+        "bytes": 1116625,
+        "kind": "example"
+      }
+    ],
+    "photo-followup": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011414_1024.jpg",
+        "sha256": "519c6d516470221e837307532771c59644ef941adba09de8554bd3affcae4401",
+        "bytes": 145916,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ISIC_0011415_1024.jpg",
+        "sha256": "3b49df2fdd3b755a9a56ebae7f44f6a0d95f008083d279bd337df1b2d3aab77d",
+        "bytes": 196049,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/captures.csv",
+        "sha256": "d55ecbb51d6f2a953d55d1fc529c5c304aca8148cba95ae30488188a82d69e99",
+        "bytes": 141,
+        "kind": "example"
+      }
+    ],
+    "ortho-progress": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-08.csv",
+        "sha256": "28ab6c3fd194710ddb42bb6efa3f1ba0efc799c8a5dbac35ffeb5205431308ac",
+        "bytes": 83,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-10.csv",
+        "sha256": "971cd6088864bd012d6c9976a9370d3318406be3d686187fa460f896522408b1",
+        "bytes": 83,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-12.csv",
+        "sha256": "975812f0a7afee26221cfecc3862742d49a5c010834c6f7bc1a1b1b97c0f7068",
+        "bytes": 83,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/age-14.csv",
+        "sha256": "26c5e15a53382f44eec8f2dea614c793587383e568b2c4972354f07a7e8042f3",
+        "bytes": 83,
+        "kind": "example"
+      }
+    ],
+    "table-join": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv",
+        "kind": "example",
+        "sha256": "bd64fd5c05e6cbe0dd05f16d1d5b9dc6fc1cedaea43749d07a8b1164fd4ec187",
+        "bytes": 1064
+      }
+    ],
+    "table-stack": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-a.csv",
+        "kind": "example",
+        "sha256": "ec1a0aafeeed5e503d9ac4d3c2d376713826f7add50354c32b33029d1b6acc6c",
+        "bytes": 1511
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/batch-b.csv",
+        "kind": "example",
+        "sha256": "9ad68d0f54b846ef8547ba2239f12ec8673d670ddf4337b61674cbf7a00189a3",
+        "bytes": 1492
+      }
+    ],
+    "data-wrangler": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "pivot-tables": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "missing-data": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/missing.csv",
+        "kind": "example",
+        "sha256": "1d6b65b4daecc5e300d91fe5cf0ca9f5a99eba97a9f5eefdf16be5b8f9b9631b",
+        "bytes": 2652
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "format-converter": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "828ee46ad8cca8d3f50fe47ed3b9415bb6494e776764fa3603711f68676f06ab",
+        "bytes": 38372638
+      }
+    ],
+    "scatter-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "distribution-plots": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "heatmap-studio": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "chart-studio": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+        "kind": "example",
+        "sha256": "7cbde062a9e75a3f1353fed8019fe87a440dbc23b77982dcf904b7dad621d47e",
+        "bytes": 1126
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ],
+    "group-comparison": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "anova": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "contingency-tables": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "multiple-regression": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "logistic-regression": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "mixed-effects": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "survival-analysis": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv",
+        "kind": "example",
+        "sha256": "656c4c93b497fa24a583b286d3645b00ceac89a053fb21957fd9e174a328c3f3",
+        "bytes": 2335
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "power-calculator": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "meta-analysis": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv",
+        "kind": "example",
+        "sha256": "ea1799387a11b9d88bf419e78096d7146c0e6d44002ddce736a23bf88436bb50",
+        "bytes": 216
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "bootstrap-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "decision-trees": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "random-forest": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "gradient-boosting": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "support-vector-machines": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "nearest-neighbours": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "umap-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      }
+    ],
+    "tsne-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "hierarchical-clustering": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "dbscan": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "model-benchmark": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "roc-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "agreement-analysis": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2/systolic.csv",
+        "kind": "example",
+        "sha256": "bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17",
+        "bytes": 2007
+      }
+    ],
+    "reliability-analysis": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "time-series": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+        "kind": "example",
+        "sha256": "7cbde062a9e75a3f1353fed8019fe87a440dbc23b77982dcf904b7dad621d47e",
+        "bytes": 1126
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "forecast-studio": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/monthly.csv",
+        "kind": "example",
+        "sha256": "7cbde062a9e75a3f1353fed8019fe87a440dbc23b77982dcf904b7dad621d47e",
+        "bytes": 1126
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/statsmodels-0.14.4-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "29ce82436fabec09fc1cc6093e4ef1b1068b8e5f8e2c3d034f4d8677d8fe4b50",
+        "bytes": 31133781,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "1818fc2fed99f0464488bbd699d209708757b1581df9cfaea903a695af051979",
+        "bytes": 23774182,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+        "sha256": "4fb331abf67d8590201c29dd6e73e40699667a26440a1df04318831a9a5ff479",
+        "bytes": 444927,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/six-1.16.0-py2.py3-none-any.whl",
+        "sha256": "b8d069ae521a27110f9c147261172bfe168da0267c13edc1a8cdb0b7988e69b0",
+        "bytes": 38737,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pytz-2024.1-py2.py3-none-any.whl",
+        "sha256": "cbe9677d98cac379578f10742efab99e31e6ff870ca7d2391f7f954fab7bd232",
+        "bytes": 1083571,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/patsy-0.5.6-py2.py3-none-any.whl",
+        "sha256": "43231645d880e934ab592f56e6ce10de90d0ed74b5055c3a3f8e32725e1da820",
+        "bytes": 420433,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/packaging-23.2-py3-none-any.whl",
+        "sha256": "1b2d8e2658c66d163aa25d1d2bf648010b495c33a05e2ec1b5cbb3cf49f5196f",
+        "bytes": 194236,
+        "kind": "python-runtime"
+      }
+    ],
+    "signal-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv",
+        "kind": "example",
+        "sha256": "8b0e84a43352bc33b53dd2b997164ac4c6833f17150fcb05bab74de2982b6e8a",
+        "bytes": 3436
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      }
+    ],
+    "feature-selection": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "anomaly-detection": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.mjs",
+        "sha256": "35f389c06f4c791ed5cc27f412b801bcbbffb447d566394dd6590d0932c91a0a",
+        "bytes": 13879,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.js",
+        "sha256": "adf46cdb1c1b3fbc7fa68e2b015368156f9c9ccce91880e8150cca909e541b1a",
+        "bytes": 1253545,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide.asm.wasm",
+        "sha256": "bde4193eb41f6356126d4b21077fee498cef393009eaf27a3a4ba798c571e591",
+        "bytes": 10104029,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/python_stdlib.zip",
+        "sha256": "1c86cd198ab1de5d9e1ad7fea4c88f1eeca917f059c01764523e7b7acab81dde",
+        "bytes": 2358641,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/pyodide-lock.json",
+        "sha256": "92bc66cf0095ea9dbbdab7f86dd6a1c51dc0e1a21f8ed90794304dc5f220dc64",
+        "bytes": 106813,
+        "kind": "runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scikit_learn-1.5.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "749407ac8f499f80e81a995224776d6601ccc9c95a71cd85ede19f70e918d5d2",
+        "bytes": 23727883,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/scipy-1.14.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "79bef26f529e6bd48def51d72a3fa3b03cbdf6df224859a825c1de0f34ef364c",
+        "bytes": 48058017,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+        "sha256": "a6ccf853fa81e17c00ef594298410284a9cdde836efd7664dcc28c3b7ecad819",
+        "bytes": 12461368,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/openblas-0.3.26.zip",
+        "sha256": "ab914da96f9ae92417d71f3834f679b119f4bdfdb9da8f8a64c41ceb454e6726",
+        "bytes": 6117592,
+        "kind": "python-runtime"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/joblib-1.4.0-py3-none-any.whl",
+        "sha256": "4c864394541a13acdb4241fcd1ecbe01c4cc714da3e4f1c5f9db72c2c95ff366",
+        "bytes": 580318,
+        "kind": "runtime-cdn"
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/threadpoolctl-3.5.0-py3-none-any.whl",
+        "sha256": "4c7da345fa5f576654012d2422210b57493e0cc8c06b261e39cdf7f3f0cf0cc8",
+        "bytes": 66580,
+        "kind": "runtime-cdn"
+      }
+    ],
+    "network-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/edges.csv",
+        "kind": "example",
+        "sha256": "ccfa87fe7ac634d3934121d9a82e6d5e03fdf1619bd22a7ae0744155bc60beeb",
+        "bytes": 43
+      }
+    ],
+    "synthetic-data": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "kind": "example",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "kind": "example",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
       }
     ]
   },

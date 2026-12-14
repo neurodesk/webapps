@@ -56,5 +56,25 @@
         "bytes": 94
       }
     ]
+  },
+  {
+    "id": "real-tp53-grch38-gff3",
+    "label": "Real human TP53 / WRAP53 locus (Ensembl GRCh38 GFF3, 818 features)",
+    "description": "EMBL-EBI Ensembl GRCh38 overlap GFF3 retrieved for human TP53 (ENSG00000141510, chr17), spanning TP53 and overlapping adjacent WRAP53 annotations up to 17:7,703,505 (Ensembl Open Access data terms).",
+    "expectedResult": "Auto-focuses 17:7,661,000-7,704,000, renders 818 multi-transcript gene/exon/CDS features across TP53 and WRAP53, and exports region BED, PNG, and JSON summary.",
+    "automation": {
+      "parameters": {
+        "region": "17:7661000-7704000"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-grch38-ensembl.gff3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3",
+        "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
+        "bytes": 153484
+      }
+    ]
   }
 ]

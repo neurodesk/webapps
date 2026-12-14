@@ -143,7 +143,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
 }
 
 function inputRows() {
-  return t1cFile ? { t1c: { description: "T1c input", file: t1cFile } } : {};
+  return t1cFile ? { t1c: { description: "T1c input", isInput: true, file: t1cFile } } : {};
 }
 
 function renderOutputs() {

@@ -173,7 +173,7 @@ async function editResult(stage, result) {
 function resetOutputs() {
   editing = null;
   const cancelled = editor?.cancel();
-  outputs = source ? { original: { description: 'Original', file: source } } : {};
+  outputs = source ? { original: { description: 'Original', isInput: true, file: source } } : {};
   results.render(outputs);
   $('outputSection').open = false;
   refreshControls();

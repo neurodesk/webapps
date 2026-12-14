@@ -803,8 +803,8 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   assert.equal(flow.jobs.release.if, "github.event_name == 'workflow_dispatch' && inputs.sign_release");
   assert.equal(flow.jobs.release.needs, 'verify');
   assert.ok(!JSON.stringify(flow.jobs.verify).includes('secrets.'));
-  assert.equal(flow.jobs.verify.env.SYNTHSEG_REAL_DEVICES, 'cpu');
-  assert.equal(flow.jobs.release.env.SYNTHSEG_REAL_DEVICES, 'cpu');
+  assert.equal(flow.jobs.verify.env.SYNTHSEG_REAL_DEVICES, 'cpu,metal');
+  assert.equal(flow.jobs.release.env.SYNTHSEG_REAL_DEVICES, 'cpu,metal');
   const verifySteps = flow.jobs.verify.steps;
   assert.ok(verifySteps.some(step => /make -C exes\/synthseg fmt lint test(?:\n|$)/.test(step.run || '')));
   assert.ok(verifySteps.some(step => step.run === 'make -C exes/synthseg test-real'));

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "app": "multiple-regression",
+  "title": "Multiple Regression",
+  "description": "Fit multiple predictors and inspect residuals.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit regression",
+      "description": "Fit ordinary least squares with an intercept to complete cases. Inspect confidence intervals, leverage and Cook’s distance. In-sample diagnostics do not measure performance on new data.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "target": {
+          "type": "string",
+          "description": "Response."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Numeric features."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

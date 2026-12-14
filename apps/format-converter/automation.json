@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "app": "format-converter",
+  "title": "Format Converter",
+  "description": "Convert Excel, CSV, TSV, JSON and Parquet tables.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Convert table",
+      "description": "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv",
+            "xlsx",
+            "json",
+            "parquet"
+          ],
+          "description": "One flat spreadsheet, delimited, Parquet or JSON table.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "format": {
+          "type": "string",
+          "default": "XLSX",
+          "enum": [
+            "XLSX",
+            "CSV",
+            "TSV",
+            "JSON",
+            "Parquet"
+          ],
+          "description": "Output format."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "converted": {
+          "type": "file:table",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

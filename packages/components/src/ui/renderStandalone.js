@@ -8,6 +8,39 @@ const platforms = {
   'linux-x64': 'Linux · x64',
 };
 
+// Bunya requires a GPU QoS and a typed GPU request. The server's automatic
+// slurm.json cannot set these, so supply them before the first node checks.
+const bunyaSetup = `if [ ! -e ../data/slurm.json ]; then
+  mkdir -p ../data &&
+  data=$(cd ../data && pwd -P) &&
+  account=\${SLURM_JOB_ACCOUNT:?Set SLURM_JOB_ACCOUNT to your a_ group} &&
+  apptainer=$(command -v apptainer) &&
+  cat > "$data/slurm.json" <<EOF
+{
+  "apptainer": "$apptainer",
+  "image": {"path": "$data/images/relion/relion_5.1.1.sif"},
+  "scratch": "\\$TMPDIR",
+  "profiles": {
+    "cpu": {
+      "account": "$account", "partition": "general", "qos": "normal",
+      "cpus": 8, "gpus": 0, "memory": "32G", "time": "12:00:00"
+    },
+    "gpu": {
+      "account": "$account", "partition": "gpu_cuda", "qos": "gpu",
+      "cpus": 8, "gpus": 1, "gres": "gpu:a100:1",
+      "memory": "64G", "time": "24:00:00"
+    }
+  },
+  "defaults": {
+    "import": "cpu", "motioncorr": "cpu", "ctffind": "cpu",
+    "autopick": "cpu", "extract": "cpu", "select": "cpu",
+    "maskcreate": "cpu", "postprocess": "cpu",
+    "class2d": "gpu", "initialmodel": "gpu", "refine3d": "gpu"
+  }
+}
+EOF
+fi && ls -l ../data/slurm.json`;
+
 export function openStandalone({ title, app, installed = false }, doc = globalThis.document) {
   const content = doc.createElement('div');
   const element = (tag, text, attributes = {}) => createElement(tag, { text, ...attributes, ownerDocument: doc });
@@ -35,47 +68,104 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     }
     root.append(row);
   };
-  const serverDownload = (root, server, missing) => {
-    const download = server.download;
+  if (app.computeServer?.runner === 'slurm') {
+    const { download, documentation } = app.computeServer;
+    const root = section('standalone-compute', 'Compute server · Slurm cluster',
+      'Use your own account on a Linux x86-64 host with Slurm accounting (sacct) and Apptainer.');
+    const disclosure = title => {
+      const details = element('details');
+      details.append(element('summary', title));
+      root.append(details);
+      return details;
+    };
+    root.append(element('p', 'Movies stay on the cluster. RELION runs in separate CPU and NVIDIA GPU jobs.'));
+    root.append(element('h4', '1. Open a cluster terminal'));
+    const desktop = element('p', 'For UQ Bunya, launch a CPU desktop in ');
+    desktop.append(element('a', 'onBunya', { href: 'https://onbunya.rcc.uq.edu.au/', target: '_blank', rel: 'noopener' }),
+      doc.createTextNode(' and open MATE Terminal.'));
+    root.append(desktop);
+    const ssh = disclosure('Bunya over SSH · get a compute shell for installation');
+    ssh.append(element('p', 'Replace YOUR_ID and a_YOUR_GROUP. Wait for a new prompt after each command.'));
+    command(ssh, 'compute-login', 'ssh YOUR_ID@bunya.rcc.uq.edu.au');
+    ssh.append(element('p', 'Run “groups” to find your a_ account. Skip salloc if you already have an allocation.'));
+    command(ssh, 'compute-allocate', 'salloc --nodes=1 --ntasks-per-node=1 --cpus-per-task=1 --mem=50G \\\n  --job-name=cryo-em --time=05:00:00 --partition=general \\\n  --account=a_YOUR_GROUP');
+    ssh.append(element('p', 'salloc leaves you on a login node such as bunya5. Enter the allocated node with srun.'));
+    command(ssh, 'compute-shell', 'srun --export=PATH,TERM,HOME,LANG --pty /bin/bash -l');
+    ssh.append(element('p', 'After step 2, type exit twice to leave the compute shell and release the allocation.'));
+    ssh.append(element('p', 'For steps 3 and 4, use the same onBunya desktop for the server and Firefox.'));
+    ssh.append(element('a', 'Bunya user guide', { href: 'https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md' }));
+    const other = disclosure('Other clusters · choose a submit host');
+    other.append(element('p', 'Use a host that permits running the server and submitting Slurm jobs.'));
+    other.append(element('p', 'If you use tmux, start it separately and wait for its prompt before continuing.'));
+    command(other, 'compute-tmux', 'tmux new -s cryo-em');
+    other.append(element('p', 'If Apptainer needs a module, load it in this shell. Use your site’s module name.'));
+    command(other, 'compute-module', 'module load apptainer');
+    root.append(element('p', 'Check for Apptainer before continuing. Bunya installs it only on compute nodes.'));
+    command(root, 'compute-check-host', 'hostname\napptainer --version');
+
+    root.append(element('h4', '2. Install on shared scratch'));
+    const scratch = '/scratch/user/$USER/cryo-em';
+    const folder = download?.filename.replace(/\.tar\.gz$/, '');
     if (download) {
       if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
       const links = element('p');
-      links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
+      const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
+      links.append(archive);
       if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+      root.append(element('p', 'Download and extract on the cluster. Adjust the scratch path for your site.'));
+      command(root, 'compute-extract', [
+        `mkdir -p "${scratch}" &&`,
+        `cd "${scratch}" &&`,
+        `wget -O ${download.filename} '${archive.href.replaceAll("'", "'\\''")}' &&`,
+        `tar -xzf ${download.filename} &&`,
+        `cd ${folder}`,
+      ].join('\n'));
       root.append(links);
-      root.append(element('p', 'In a terminal, open the folder where you saved the archive, then run:'));
-      command(root, 'compute-extract', `tar -xzf ${download.filename}\ncd ${download.filename.replace(/\.tar\.gz$/, '')}`);
-      return;
+      const manual = disclosure('Install a manually downloaded archive');
+      manual.append(element('p', 'Transfer the archive to your cryo-em scratch folder and extract it there.'));
+      command(manual, 'compute-unpack', `tar -xzf ${download.filename} &&\ncd ${folder}`);
+    } else {
+      root.append(element('p', 'Open the extracted server folder on shared scratch.'));
+      root.append(element('a', 'Source and build instructions', { href: documentation }));
     }
-    const notice = element('p', `${missing} `);
-    notice.append(element('a', 'Source and build instructions', { href: server.documentation }));
-    root.append(notice);
-    root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
-  };
-  if (app.computeServer?.runner === 'slurm') {
-    const server = app.computeServer;
-    const root = section('standalone-compute', 'Compute server · Slurm cluster',
-      'Run the server as yourself on a cluster host that submits Slurm jobs. Your movies stay on the cluster; only the results you open reach this page.');
-    root.append(element('p', 'The cluster needs Slurm with job accounting (sacct), Apptainer and, for the GPU steps, NVIDIA GPUs. Python and Node.js are not required. Never run the server as root or as a shared account.'));
-    root.append(element('h4', '1. Download the server on a login host'));
-    serverDownload(root, server, 'A released server with Slurm support is not available yet.');
-    root.append(element('h4', '2. Start Cryo-EM on that host'));
-    command(root, 'compute-start', 'tmux new -s cryo-em\n./neurodesk-compute cryo-em');
-    root.append(element('p', 'The first start fetches RELION and the tutorial (17 GB), writes slurm.json and tests nodes.'));
-    root.append(element('p', 'Add --account NAME or --gpu-partition NAME if your site needs them.'));
-    root.append(element('h4', '3. Connect from your computer'));
-    root.append(element('p', 'On your computer, run the tunnel command the server prints:'));
-    command(root, 'compute-tunnel', 'ssh -N -L 8765:127.0.0.1:8765 you@login2.cluster.example');
-    root.append(element('p', 'Open http://localhost:8765/cryo-em/, pair with the printed code, run the tutorial.'));
-    const details = element('details');
-    details.append(element('summary', 'Restarts, cancelling and problems'));
-    details.append(element('p', 'Jobs keep running in Slurm when the server stops. Start it again with the same command and it follows them again.'));
-    details.append(element('p', 'Change partitions, accounts or resources in the slurm.json it names; the next start checks the nodes again. Add --data-root facility=/path/to/movies for your own data, and --data-dir PATH when home is too small.'));
-    details.append(element('p', 'The × in the status bar cancels the running job with scancel. Each job folder holds job.sbatch, run.out and run.err.'));
-    details.append(element('p', 'If the server refuses to start after a crash because the data directory is in use, confirm no server is running, then:'));
-    command(details, 'compute-unlock', './neurodesk-compute unlock');
-    details.append(element('a', 'Compute server documentation', { href: server.documentation }));
-    root.append(details);
+    root.append(element('p', 'All compute nodes need read and write access. Save important results off scratch.'));
+
+    root.append(element('h4', '3. Configure and start Cryo-EM'));
+    if (folder) {
+      const resume = disclosure('New terminal · return to the server folder');
+      command(resume, 'compute-resume', `cd "${scratch}/${folder}"`);
+    }
+    const bunya = disclosure('First run on Bunya · set up CPU and GPU jobs');
+    bunya.append(element('p', 'Paste the whole block in the extracted server folder. It creates ../data if needed.'));
+    bunya.append(element('p', 'This uses your desktop’s Slurm account and requests one A100 per GPU job.'));
+    bunya.append(element('p', 'If SLURM_JOB_ACCOUNT is unset, run “export SLURM_JOB_ACCOUNT=a_YOUR_GROUP” first.'));
+    command(bunya, 'compute-bunya', bunyaSetup);
+    bunya.append(element('p', 'Check that ../data/slurm.json is listed. Existing settings are preserved.'));
+    root.append(element('p', 'On Bunya, run the setup above first. Other clusters can let the server write slurm.json.'));
+    root.append(element('p', 'Use --account NAME or --gpu-partition NAME only when creating slurm.json.'));
+    command(root, 'compute-start', './neurodesk-compute cryo-em --data-dir ../data');
+    root.append(element('p', 'The server downloads RELION and the tutorial (17 GB), then checks CPU and GPU jobs.'));
+    root.append(element('p', 'Wait for the pair code and leave the server running. The checks may queue.'));
+
+    root.append(element('h4', '4. Connect to the cluster copy of Cryo-EM'));
+    root.append(element('p', 'On Bunya, use Firefox inside the same desktop. Skip the printed SSH tunnel command.'));
+    const tunnel = disclosure('Other clusters · SSH tunnel from your computer');
+    tunnel.append(element('p', 'Where permitted, run the printed command in a second local terminal and leave it open.'));
+    tunnel.append(element('p', 'Use the exact server host and port. This example assumes direct SSH access.'));
+    command(tunnel, 'compute-tunnel', 'ssh -N -L 8765:127.0.0.1:8765 you@login2.cluster.example');
+    root.append(element('p', 'Open http://localhost:8765/cryo-em/ in the browser. Use the printed port if different.'));
+    root.append(element('p', 'Enter the terminal’s pair code in Pairing code and select Connect.'));
+    root.append(element('p', 'Create a project, choose RELION tutorial movies, then run Import movies.'));
+    const details = disclosure('Restarts, cancelling and problems');
+    details.append(element('p', 'A weak GLIBC_2.39 warning is nonfatal if startup continues. Check the next error.'));
+    details.append(element('p', 'If Apptainer is missing on bunya5, use srun or an onBunya desktop as in step 1.'));
+    details.append(element('p', 'Ctrl+C stops the server. Restart with the same data directory to follow Slurm jobs.'));
+    details.append(element('p', 'Edit ../data/slurm.json to change the account, partitions or resources. Then restart.'));
+    details.append(element('p', 'Add --data-root facility=/path/to/movies to use your own data.'));
+    details.append(element('p', 'The status bar × cancels a job. Its folder holds job.sbatch, run.out and run.err.'));
+    details.append(element('p', 'After a crash, confirm the old server has stopped before removing a stale lock.'));
+    command(details, 'compute-unlock', './neurodesk-compute unlock --data-dir ../data');
+    details.append(element('a', 'Compute server documentation', { href: documentation }));
   } else if (app.computeServer) {
     const server = app.computeServer;
     const root = section('standalone-compute', 'Compute server · Linux with NVIDIA GPU',
@@ -177,7 +267,7 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     }
     for (const [index, download] of downloads.entries()) addDownload(root, download, `platform-${index}`);
   }
-  if (!downloads.length && !installed) content.append(element('p', 'Standalone downloads have not been published yet.'));
+  if (!downloads.length && !app.computeServer && !installed) content.append(element('p', 'Standalone downloads have not been published yet.'));
   doc.getElementById('neurodeskStandaloneDialog')?.remove();
   const dialog = createInfoDialog({ id: 'neurodeskStandaloneDialog' }, doc);
   dialog.open(`${title} · Standalone`, content, { wide: true });

@@ -1,5 +1,19 @@
 # dwi2trx
 
+## 0.9.20261213
+
+### Patch Changes
+
+- Verify tract transfers with the handoff receiver shipped at the standalone app path.
+  - @neurodesk/dwi2trx@0.9.20261213
+
+## 0.9.20261212
+
+### Patch Changes
+
+- Open generated TRX streamlines and the FA map together in TractStudio.
+  - @neurodesk/dwi2trx@0.9.20261212
+
 ## 0.9.20261124
 
 ### Minor Changes

@@ -43,6 +43,7 @@ export function buildProvenanceReport({
   app,
   version,
   inputName,
+  inputs,
   imageWidth,
   imageHeight,
   calibration,
@@ -57,6 +58,7 @@ export function buildProvenanceReport({
     app,
     version,
     disclaimer: DENTAL_DISCLAIMER,
+    ...(inputs && { inputs }),
     input: {
       name: inputName || '',
       width: imageWidth,

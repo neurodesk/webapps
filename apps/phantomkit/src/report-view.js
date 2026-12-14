@@ -107,7 +107,7 @@ function collectUnionTemperatures(phantom) {
   return Array.from(set).sort((a, b) => Number(a) - Number(b));
 }
 
-function renderMultiSessionSection(container, multiState, callbacks) {
+function renderMultiSessionSection(container, multiState, callbacks, reportInput) {
   const {
     sessions = [],
     metric = 'T1',
@@ -119,7 +119,7 @@ function renderMultiSessionSection(container, multiState, callbacks) {
   } = multiState || {};
 
   const shouldBeOpen = sectionOpen != null ? Boolean(sectionOpen) : sessions.length >= 2;
-  const details = el('details', { class: 'nd-sidebar-section', id: 'longitudinalSection', open: shouldBeOpen ? '' : null });
+  const details = el('details', { class: 'nd-sidebar-section nd-report-form', id: 'longitudinalSection', open: shouldBeOpen ? '' : null });
   details.addEventListener('toggle', () => {
     callbacks.onHistoryStateChange?.({ sectionOpen: details.open }, { rerender: false });
   });
@@ -127,21 +127,23 @@ function renderMultiSessionSection(container, multiState, callbacks) {
   const body = el('div', { class: 'nd-section-content' });
 
   const loaderRow = el('div', { class: 'nd-report-controls' });
-  const fileInput = el('input', {
+  const fileInput = reportInput ?? el('input', {
     id: 'longitudinalInput',
     type: 'file',
     'data-neurodesk-input': 'metadata',
     accept: '.json,.html,.htm',
     multiple: '',
-    'aria-label': 'Add PhantomKit JSON or HTML reports for multi-session comparison',
-    onChange: (event) => {
-      const files = Array.from(event.target.files || []);
-      event.target.value = '';
-      if (files.length) callbacks.onLoadHistoryFiles?.(files);
-    },
   });
+  fileInput.onchange = () => {
+    const files = Array.from(fileInput.files);
+    fileInput.value = '';
+    if (files.length) callbacks.onLoadHistoryFiles?.(files);
+  };
   loaderRow.append(
-    el('div', { class: 'nd-field' }, [el('label', { for: 'longitudinalInput', text: 'Load QA reports (JSON / HTML)' }), fileInput]),
+    el('label', { class: 'nd-file nd-file-button', for: 'longitudinalInput' }, [
+      fileInput,
+      el('span', { text: 'Add reports (JSON or HTML)…' }),
+    ]),
   );
 
   const availableMetrics = Array.from(new Set(sessions.flatMap((s) => Object.keys(s.metrics || {}))));
@@ -195,7 +197,7 @@ function renderMultiSessionSection(container, multiState, callbacks) {
   const activeIdSet =
     selectedSessionIds instanceof Set ? selectedSessionIds : new Set(eligibleSessions.map((s) => s.id));
 
-  const toggleRow = el('div', { class: 'nd-report-controls' });
+  const toggleRow = el('div', { class: 'nd-viewer-actions' });
   const allChecked = eligibleSessions.every((s) => activeIdSet.has(s.id));
   toggleRow.append(
     el('button', {
@@ -300,7 +302,7 @@ function renderMultiSessionSection(container, multiState, callbacks) {
     body.append(vialRow);
 
     if (activeVial === 'ALL' && trend.vials.length > 1) {
-      const vialToggleRow = el('div', { class: 'nd-report-controls' });
+      const vialToggleRow = el('div', { class: 'nd-viewer-actions' });
       const allVialsOn = trend.vials.every((v) => activeVialSet.has(v));
       vialToggleRow.append(
         el('button', {
@@ -363,6 +365,8 @@ function renderMultiSessionSection(container, multiState, callbacks) {
 
 export function renderPhantomReport(container, state, callbacks = {}) {
   const prevScrollTop = container.scrollTop;
+  // The shell associates picked files with their input node across report redraws.
+  const reportInput = container.querySelector('#longitudinalInput');
   container.replaceChildren();
   const multiState = callbacks.multiSessionState || { sessions: [] };
 
@@ -373,7 +377,7 @@ export function renderPhantomReport(container, state, callbacks = {}) {
         text: 'Run Phantom QA to view per-vial statistics, relaxometry fits, SNR/CNR, and calibration charts — or load saved QA reports below for longitudinal analysis.',
       }),
     );
-    renderMultiSessionSection(container, multiState, callbacks);
+    renderMultiSessionSection(container, multiState, callbacks, reportInput);
     container.scrollTop = prevScrollTop;
     return;
   }
@@ -972,7 +976,7 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     container.append(vcSection);
   }
 
-  renderMultiSessionSection(container, multiState, callbacks);
+  renderMultiSessionSection(container, multiState, callbacks, reportInput);
   container.scrollTop = prevScrollTop;
 }
 

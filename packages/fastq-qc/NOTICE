@@ -1,0 +1,9 @@
+FASTQ QC (@neurodesk/fastq-qc)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only.
+References:
+- Cock PJA et al. The Sanger FASTQ file format for sequences with quality scores. Nucleic Acids Res 2010;38:1767-1771.
+- Andrews S. FastQC: a quality control tool for high throughput sequence data. Babraham Bioinformatics (2010).

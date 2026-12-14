@@ -2,7 +2,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
-  bindFileDrop,
+  bindFileInputDrop,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -53,7 +53,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = 'compare';
 const toolbar = createViewerToolbar({
   views: [
-    { id: 'compare', label: 'T1 / T2 Compare' },
+    { active: true, id: 'compare', label: 'T1 / T2 Compare' },
     { id: 'report', label: 'Report' },
   ],
   contrast: false,
@@ -62,10 +62,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener('nd-view-change', ({ detail }) => {
+  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $('viewer').prepend(toolbar);
 
@@ -90,6 +91,7 @@ const results = createResultList({
 
 let t1State = null;
 let t2State = null;
+const loadRevision = { t1: 0, t2: 0 };
 let t1Landmarks = {};
 let t2Landmarks = {};
 let lastRun = null;
@@ -276,21 +278,27 @@ function maybeLoadVerifiedPhantomLandmarks() {
   }
 }
 
-async function loadRadiograph(file, slot) {
-  if (!file) return;
-  const bytes = await readImageFileChecked(file);
-  const sha256 = await sha256Hex(bytes);
-  const img = await decodeRadiographBytes(bytes, file.name);
-  const state = {
-    img,
-    offscreen: radiographToOffscreen(img),
-    meta: { name: file.name, sha256, size: bytes.byteLength, width: img.width, height: img.height },
-  };
+async function loadRadiograph(file, slot, signal) {
+  const revision = ++loadRevision[slot];
+  let state = null;
+  if (file) {
+    const bytes = await readImageFileChecked(file);
+    const sha256 = await sha256Hex(bytes);
+    const img = await decodeRadiographBytes(bytes, file.name);
+    signal?.throwIfAborted();
+    if (revision !== loadRevision[slot]) return;
+    state = {
+      img,
+      offscreen: radiographToOffscreen(img),
+      meta: { name: file.name, sha256, size: bytes.byteLength, width: img.width, height: img.height },
+    };
+  }
+  // Undo can return either slot to empty while the other stays loaded.
   if (slot === 't1') {
     t1State = state;
-    $('emptyState').hidden = true;
     t1Landmarks = {};
-    if (isCalibrated(img.calibration) && Number.isFinite(img.calibration.mmPerPixel)) {
+    const img = state?.img;
+    if (img && isCalibrated(img.calibration) && Number.isFinite(img.calibration.mmPerPixel)) {
       $('t1MmPerPx').value = String(Number(img.calibration.mmPerPixel.toFixed(4)));
       log.log(`Extracted T1 calibration (${img.calibration.kind}: ${img.calibration.mmPerPixel.toFixed(4)} mm/px).`);
     } else {
@@ -300,13 +308,21 @@ async function loadRadiograph(file, slot) {
     t2State = state;
     t2Landmarks = {};
   }
+  const input = $(`${slot}Input`);
+  input.value = '';
+  input.dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: file ? [file] : [] } }));
+  $('emptyState').hidden = Boolean(t1State || t2State);
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
   maybeLoadVerifiedPhantomLandmarks();
   populateToothSelect();
   updateRunButton();
-  renderCompareCanvas();
-  status(`Loaded ${slot.toUpperCase()} "${file.name}" (${img.width}×${img.height} px).`);
+  viewMode = 'compare';
+  toolbar.setActive(viewMode);
+  updateViewMode();
+  if (state) status(`Loaded ${slot.toUpperCase()} "${file.name}" (${state.img.width}×${state.img.height} px).`);
+  else status(t1State || t2State ? `Cleared ${slot.toUpperCase()}.` : 'Drag and drop files');
 }
 
 function runAnalysis(overrideOptions = null) {
@@ -397,8 +413,8 @@ $('runBtn').addEventListener('click', () => {
   try { runAnalysis(); } catch { /* reported */ }
 });
 
-bindFileDrop($('t1Field'), (files) => loadRadiograph(files?.[0], 't1').catch((err) => status(err.message, true)));
-bindFileDrop($('t2Field'), (files) => loadRadiograph(files?.[0], 't2').catch((err) => status(err.message, true)));
+bindFileInputDrop($('t1Input'), (err) => status(err.message, true));
+bindFileInputDrop($('t2Input'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,
@@ -411,9 +427,9 @@ const exampleSelector = createExampleSelector({
       const f1 = files.find((f) => /t1/i.test(f.name)) || files[0];
       const f2 = files.find((f) => /t2/i.test(f.name)) || files[1];
       if (!f1 || !f2) throw new Error('Example bundle missing T1 or T2 radiograph.');
-      await loadRadiograph(f1, 't1');
+      await loadRadiograph(f1, 't1', signal);
       assertCurrent();
-      await loadRadiograph(f2, 't2');
+      await loadRadiograph(f2, 't2', signal);
       assertCurrent();
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);

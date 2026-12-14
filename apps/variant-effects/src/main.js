@@ -304,6 +304,11 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
+    const params = example.automation?.parameters;
+    $("impactSelect").value = params?.impactFilter !== undefined ? String(params.impactFilter) : "ALL";
+    $("geneQuery").value = params?.geneQuery !== undefined ? String(params.geneQuery) : "";
+    $("pickWorst").checked = params?.pickWorst !== undefined ? Boolean(params.pickWorst) : true;
+    $("passOnly").checked = params?.passOnly !== undefined ? Boolean(params.passOnly) : false;
     setFile(files[0], { announce: true });
     status(`Ready · ${files[0].name}`, false, "technical");
   },

@@ -53,6 +53,8 @@ export const MODALITIES = new Map([
   ['molecular-biology', 'Molecular biology'],
   ['transcriptomics', 'Transcriptomics'],
   ['genetic-association', 'Genetic association'],
+  ['tabular', 'Tabular data'],
+  ['measurements', 'Measurements'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -78,6 +80,9 @@ export const INPUT_FORMATS = new Map([
   ['genbank', 'GenBank'],
   ['tsv', 'TSV'],
   ['csv', 'CSV'],
+  ['table', 'CSV/TSV'],
+  ['tractogram', 'TRX/TRK/TCK'],
+  ['transform', 'ANTs/affine'],
 ]);
 export const HARDWARE = new Map([
   ['cpu', 'No GPU needed'],
@@ -271,6 +276,15 @@ export function parseAppsRegistry(text) {
     if (app.handoff !== undefined && !HANDOFF_FORMS.has(app.handoff)) {
       errors.push(`handoff for ${app.id} must be one of ${[...HANDOFF_FORMS].join(', ')}`);
     }
+    // A result is a single file. An app can advertise other formats for
+    // discovery that need companions or belong to a secondary input.
+    if (app.result_inputs !== undefined) {
+      const formats = app.result_inputs;
+      if (!Array.isArray(formats) || !formats.length || new Set(formats).size !== formats.length
+          || formats.some(format => !Array.isArray(app.inputs) || !app.inputs.includes(format))) {
+        errors.push(`result_inputs for ${app.id} must be a non-empty, unique subset of inputs`);
+      }
+    }
     if (!Array.isArray(app.maintainers) || app.maintainers.length === 0) {
       errors.push(`maintainers are required for ${app.id}`);
     }
@@ -395,6 +409,12 @@ export function primaryCatalog(registry) {
 /** Every catalogue that serves an app: its home first, then `also_in`. */
 export function appCatalogIds(app) {
   return [app.catalog, ...(app.also_in ?? [])];
+}
+
+/** Single-file destinations are independent of the DICOM series menu. */
+export function resultTarget(app) {
+  if (!app?.result_inputs || app.support_status === 'retired') return null;
+  return { path: app.path, title: app.title, formats: app.result_inputs };
 }
 
 /** The apps a catalogue's host serves. */

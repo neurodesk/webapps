@@ -301,13 +301,24 @@ test('registry validation rejects a handoff form apps cannot receive', async () 
   await assert.rejects(loadAppsRegistry(path), /handoff for .* must be one of nifti, dicom, none/);
 });
 
+test('single-file destinations opt in only to formats the app accepts', async () => {
+  const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+  const app = raw.apps.find(app => app.id === 'niimath');
+  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
+  for (const invalid of ['nifti', [], ['nifti', 'nifti'], ['csv']]) {
+    app.result_inputs = invalid;
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /result_inputs for niimath/);
+  }
+});
+
 test('every app belongs to exactly one declared catalogue', async () => {
   const registry = await loadAppsRegistry();
   const ids = new Set(registry.site.catalogs.map(({ id }) => id));
   for (const app of registry.apps) assert.ok(ids.has(app.catalog), `${app.id} must name a declared catalogue`);
   assert.deepEqual(
     registry.apps.filter(({ catalog }) => catalog === 'msk').map(({ id }) => id).sort(),
-    ['carotid-flow', 'limbstack', 'musclemap', 'seedseg', 'totalsegmentator'],
+    ['carotid-flow', 'limbstack', 'msk-measures', 'musclemap', 'seedseg', 'totalsegmentator'],
   );
 });
 
@@ -331,6 +342,45 @@ test('registry rejects unknown, missing and repeated catalogue membership', asyn
   raw.apps[0].catalog = original;
   await writeFile(path, stringify(raw));
   await loadAppsRegistry(path);
+});
+
+test('analysis handoffs have a receiver on every catalogue hosting the sender', async () => {
+  const registry = await loadAppsRegistry();
+  const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
+  const transfers = [
+    ['synthseg', 'roi-statistics'],
+    ['roi-statistics', 'radiomics'],
+    ['table-cleaner', 'cohort-explorer'],
+    ['cellpose', 'cell-tracker'],
+    ['stardist', 'cell-tracker'],
+    ...analysisApps.flatMap(id => [[id, 'table-profile'], [id, 'histogram']]),
+    ['ants', 'transform-studio'],
+    ['brkraw', 'brainchomp'],
+    ['dwi2trx', 'tractstudio'],
+    ['limbstack', 'tractstudio'],
+    ['cbct-ceph', 'ceph-tracer'],
+    ['cbct-ceph', 'pa-ceph'],
+  ];
+  for (const [source, target] of transfers) {
+    const sender = registry.apps.find(app => app.id === source);
+    assert.ok(sender, source);
+    for (const host of [sender.catalog, ...(sender.also_in ?? [])]) {
+      const apps = catalogApps(registry, findCatalog(registry, host));
+      assert.ok(apps.some(app => app.path === target), `${source} needs ${target} on ${host}`);
+    }
+  }
+});
+
+test('catalogue search exposes supported image formats and spectroscopy workflows', async () => {
+  const registry = await loadAppsRegistry();
+  const byId = new Map(registry.apps.map(app => [app.id, app]));
+  for (const id of ['stardist', 'structure-tensor', 'microsam', 'histo2mri', 'cellpose', 'instanseg']) {
+    assert.ok(byId.get(id).inputs.includes('png'), id);
+  }
+  for (const id of ['structure-tensor', 'histo2mri']) assert.ok(byId.get(id).inputs.includes('jpeg'), id);
+  for (const key of ['MRSI', 'fMRS', 'CSI']) assert.ok(byId.get('lcmodel').keywords.includes(key), key);
+  assert.ok(byId.get('tractstudio').inputs.includes('tractogram'));
+  assert.ok(catalogApps(registry, findCatalog(registry, 'preclinical')).some(app => app.id === 'lightsheet-atlas'));
 });
 
 test('also_in lists other declared catalogues, each once', async () => {
@@ -436,4 +486,15 @@ test('every catalogue serving vesselboost also serves vesselcharter for direct s
   const plan = routeFiles([{ name: 'sub-01_vesselboost_segmentation.nii' }], inputs, primary);
   assert.equal(plan.length, 1, 'a single handed-off segmentation must route to exactly one input');
   assert.equal(plan[0][0].id, 'imageInput', 'vesselcharter must route a handed-off NIfTI segmentation to #imageInput');
+});
+
+test('both deployment paths verify public examples and transfers on their own host', async () => {
+  const { jobs } = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  for (const name of ['deploy', 'verify-workers']) {
+    const job = jobs[name];
+    const step = job.steps.find(item => item.run === 'pnpm test:public-examples');
+    assert.ok(step, name);
+    const environment = { ...job.env, ...step.env };
+    assert.ok(environment.BASE_URL && environment.SITE_CATALOG, name);
+  }
 });

@@ -51,13 +51,14 @@ export function selectionFromLog(log) {
 }
 
 // What the planner selected for a run: its logged summary, or, for runs from
-// before it logged one, the number of app-tests jobs it created. Only a planner
+// before it logged one, the number of standalone and paired unit jobs. Only a planner
 // job that succeeded selected anything; otherwise the run stays unknown.
 export function classifyRun({ planJob, log, jobs, catalogSize }) {
   if (planJob?.conclusion !== 'success') return null;
   const logged = selectionFromLog(log);
   if (logged) return logged;
-  const created = jobs.filter((job) => /^app-tests \(/.test(job.name)).length;
+  const created = jobs.filter((job) => /^app-tests \(/.test(job.name)
+    || (/^browser-e2e \(/.test(job.name) && job.steps?.some((step) => step.name === 'Run paired unit tests' && step.conclusion !== 'skipped'))).length;
   // A pull request that adds an app tests one more than main's catalog.
   const kind = created >= catalogSize ? 'full' : created === 0 ? 'no apps' : 'narrowed';
   return { kind: `${kind} (inferred)`, selected: created };

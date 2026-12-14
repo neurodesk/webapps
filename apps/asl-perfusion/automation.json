@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 2,
+  "app": "asl-perfusion",
+  "title": "ASL Perfusion",
+  "description": "Map blood flow from single-delay pCASL pairs and M0.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Map perfusion",
+      "description": "Single-delay pCASL using matched, motion-corrected mean control, label and calibrated M0 images on the same intensity scale. Confirm all sequence settings. The model assumes full delivery of the tagged bolus. Negative values are retained.",
+      "mode": "batch",
+      "inputs": {
+        "control": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Mean control image",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "label": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Mean label image",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "m0": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Calibrated M0 image",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "delay": {
+          "type": "number",
+          "description": "Post-label delay (ms)",
+          "default": 1800,
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "duration": {
+          "type": "number",
+          "description": "Labelling duration (ms)",
+          "default": 1800,
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "bloodT1": {
+          "type": "number",
+          "description": "Blood T1 (ms)",
+          "default": 1650,
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "efficiency": {
+          "type": "number",
+          "description": "Labelling efficiency",
+          "default": 0.85,
+          "minimum": 0.01,
+          "maximum": 1
+        },
+        "partition": {
+          "type": "number",
+          "description": "Partition coefficient (mL/g)",
+          "default": 0.9,
+          "minimum": 0.01,
+          "maximum": 2
+        },
+        "floor": {
+          "type": "number",
+          "description": "Minimum M0",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1000000000
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "cbf": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid": {
+          "type": "neuro:mask",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

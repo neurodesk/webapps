@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateRootResorptionPhantom } from '@neurodesk/dental-core';
 import examples from '../examples.json' with { type: 'json' };
 
@@ -17,3 +18,5 @@ export async function routeExampleAssets(page) {
     body: Buffer.from(phantom.t2PngBytes),
   }));
 }
+
+export const verifyOffline = dentalReportWorkflow('root-resorption', 'synthetic-earr-magnified-pair', '2.5 mm');

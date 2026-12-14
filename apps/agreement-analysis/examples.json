@@ -1,0 +1,18 @@
+[
+  {
+    "id": "osc-aus-systolic",
+    "label": "Systolic blood pressure · 247 pairs",
+    "description": "One pair per participant from the same cuff cycle. Oscillometric and auscultatory readings in mmHg. Adapted from Kauzlaričová et al., OSC-AUS-BPM v2, doi.org/10.5281/zenodo.20627164 (CC BY 4.0).",
+    "expectedResult": "Oscillometric minus auscultatory mean difference 2.62 mmHg, limits −9.40 to 14.64 mmHg.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "systolic.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2/systolic.csv",
+        "sha256": "bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17",
+        "bytes": 2007
+      }
+    ]
+  }
+]

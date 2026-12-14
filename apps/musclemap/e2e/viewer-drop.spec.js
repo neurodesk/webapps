@@ -43,6 +43,47 @@ async function dropNifti(page, target, name) {
   });
 }
 
+test('a first scan opens once and a scan cleared during editor shutdown stays cleared', async ({ page }) => {
+  await page.goto('/index.html');
+  await expect(page.locator('#fileInput')).toBeEnabled();
+  const result = await page.evaluate(async () => {
+    const app = window.app;
+    const previews = [];
+    const preview = async file => {
+      previews.push(file.name);
+      return true;
+    };
+    app.viewerController.loadBaseVolume = preview;
+    app.renderFallbackPreview = preview;
+    app.fileIOController.addFiles([new File([], 'first_T1w.nii')]);
+    await app.inputReady;
+    app.fileIOController.setFiles([new File([], 'removed_T1w.nii')]);
+    app.fileIOController.clearFiles();
+    await app.inputReady;
+    return { previews, active: app.inputFile?.name ?? null };
+  });
+  expect(result).toEqual({ previews: ['first_T1w.nii'], active: null });
+  await expect(page.locator('#runSegmentation')).toBeDisabled();
+});
+
+test('a preview finishing after Clear cannot re-enable segmentation', async ({ page }) => {
+  await page.goto('/index.html');
+  await expect(page.locator('#fileInput')).toBeEnabled();
+  await page.evaluate(async () => {
+    const app = window.app;
+    const clearDuringPreview = async () => {
+      app.fileIOController.clearFiles();
+      return true;
+    };
+    app.viewerController.loadBaseVolume = clearDuringPreview;
+    app.renderFallbackPreview = clearDuringPreview;
+    app.fileIOController.addFiles([new File([], 'removed_T1w.nii')]);
+    await app.inputReady;
+  });
+  await expect(page.locator('#fileList .file-name')).toHaveCount(0);
+  await expect(page.locator('#runSegmentation')).toBeDisabled();
+});
+
 for (const [label, selector] of [
   ['the sidebar', '#musclemap-section-1'],
   ['the NiiVue canvas', '#gl1'],

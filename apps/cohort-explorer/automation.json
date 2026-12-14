@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "cohort-explorer",
+  "title": "Cohort Explorer",
+  "description": "Compare measurements, outliers and visits across subjects.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compare visits",
+      "description": "Use one row per subject and visit with a numeric measurement. Leave the visit column blank for a cross-sectional cohort. Visit order is natural numeric or ISO date order. Outlier flags are descriptive.",
+      "mode": "batch",
+      "inputs": {
+        "tables": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "CSV or TSV measurements",
+          "minimum": 1,
+          "maximum": 512
+        }
+      },
+      "parameters": {
+        "metric": {
+          "type": "string",
+          "description": "Metric column (blank picks first numeric)",
+          "default": ""
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject column",
+          "default": "subject"
+        },
+        "visit": {
+          "type": "string",
+          "description": "Visit column (blank for one visit)",
+          "default": "visit"
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Outlier fence (IQR multiple)",
+          "default": 1.5,
+          "minimum": 0.1,
+          "maximum": 10
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "visits": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

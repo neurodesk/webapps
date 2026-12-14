@@ -1,0 +1,37 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "variant-effects-v",
+  "displayName": "Variant Effects",
+  "app": "variant-effects",
+  "bundleModels": false,
+  "run": "vep.vcf.gz results",
+  "readme": {
+    "run": "Summarize Ensembl VEP (CSQ) and SnpEff (ANN) Sequence Ontology variant consequences",
+    "notes": [
+      "Input is a VEP- or SnpEff-annotated .vcf or .vcf.gz file.",
+      "Pass --impact ALL|HIGH|MODERATE|LOW|MODIFIER, --gene GENE, --all-transcripts, or --pass-only. Add --help for every option.",
+      "Writes an annotated variants CSV table and a provenance JSON summary.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only (not for clinical or diagnostic interpretation)."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "variant-effects"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "variant-effects.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "variant-effects"
+    }
+  }
+}

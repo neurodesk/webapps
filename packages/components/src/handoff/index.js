@@ -1,7 +1,7 @@
 // Passes files from one app to another on the same site. The sender stores them in IndexedDB
 // and navigates to the receiver with the entry's id in the hash; the receiver claims the entry,
 // copies the files out and deletes it before it loads them, so an entry exists only between
-// send and receive. The sender stores Blobs as they are, never reading them into memory.
+// send and receive. The sender stores Blobs as they are, without buffering whole files.
 // Self-contained: the app shell imports this file directly to sweep expired entries.
 
 const DATABASE = 'neurodesk-handoff';
@@ -140,6 +140,12 @@ export async function sendHandoff({ target, source, files, document = globalThis
   const storage = document.defaultView.sessionStorage;
   try {
     await sweepHandoffs();
+    // Chromium can commit a Blob reference before its bytes have left the
+    // sending renderer. If that renderer goes away, the receiver cannot read
+    // the entry. Wait for the last byte of each file in one bounded read.
+    signal?.throwIfAborted();
+    await new Blob(files.map(file => file.slice(-1))).arrayBuffer();
+    signal?.throwIfAborted();
     const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     storage.setItem(key, secret);
     const proof = await digest(secret);

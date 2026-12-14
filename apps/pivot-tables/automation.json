@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "pivot-tables",
+  "title": "Pivot Tables",
+  "description": "Reshape a grouped summary into a wide table.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Build pivot",
+      "description": "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "across": {
+          "type": "string",
+          "description": "Columns."
+        },
+        "column": {
+          "type": "string",
+          "description": "Measurement."
+        },
+        "summary": {
+          "type": "string",
+          "default": "Mean",
+          "enum": [
+            "Mean",
+            "Sum",
+            "Count",
+            "Median",
+            "Minimum",
+            "Maximum"
+          ],
+          "description": "Summary."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

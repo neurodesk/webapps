@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { penguinResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppExamples, exampleAssets } from '../scripts/lib/app-examples.mjs';
 import { modelManifestAssets } from '../scripts/lib/model-assets.mjs';
@@ -98,6 +99,59 @@ test('all catalog apps retain a browser workflow command', async () => {
   }
 });
 
-test('SeedSeg has withdrawn its unsuitable example', async () => {
-  assert.deepEqual(await loadAppExamples({ id: 'seedseg', ci: { browser_test: true } }), []);
+test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', async () => {
+  const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
+  const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
+  for (const id of [...analysisApps, ...Object.keys(penguinResults), 'agreement-analysis', 'seedseg']) {
+    const examples = await loadAppExamples({ id, ci: { browser_test: true } });
+    for (const example of examples) {
+      assert.doesNotMatch(JSON.stringify(example), /phantom|synthetic|simulated/i, id);
+      for (const file of example.files) {
+        const locked = lock.assets[file.url];
+        assert.equal(locked.sha256, file.sha256, file.name);
+        assert.equal(locked.bytes, file.bytes, file.name);
+      }
+    }
+  }
+  const [scan] = await loadAppExamples({ id: 'seedseg', ci: { browser_test: true } });
+  assert.equal(scan.files[0].sha256, 'cc4a913396a7e33c115b7ea19be0315c2bf9c0cbb10bb81cd630777cb927e5b4');
+  assert.match(scan.description, /no verified fiducial annotations/);
+  assert.equal(scan.automation?.parameters?.pipeline, undefined);
+});
+
+test('public measurements are the first menu choice and locked to the reviewed studies', async () => {
+  const { apps } = await loadAppsRegistry();
+  const cases = {
+    'agreement-analysis': 'osc-aus-systolic',
+    'arch-analysis': 'serial-casts',
+    'occlusion-map': 'serial-casts',
+    'ios-superimpose': 'serial-growth',
+    'mandible-indices': 'sts2d-panoramic',
+    'bone-level': 'periapical-101',
+    'dental-film-ruler': 'periapical-101',
+    'canal-curvature': 'periapical-101',
+    'bitewing-overlap': 'bitewing-27',
+    limbstack: 's0175-slabs',
+  };
+  for (const app of apps) {
+    const examples = await loadAppExamples(app);
+    if (examples.some(ex => !ex.id.startsWith('synthetic-'))) {
+      assert.ok(!examples[0].id.startsWith('synthetic-'), app.id);
+    }
+    if (cases[app.id] || penguinResults[app.id]) {
+      const [study] = examples;
+      assert.equal(study.id, cases[app.id] ?? 'palmer-penguins');
+      assert.match(study.license, /^CC/);
+      if (app.id === 'agreement-analysis') {
+        assert.equal(examples.length, 1);
+        assert.equal(study.files[0].sha256, 'bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17');
+      }
+      if (penguinResults[app.id]) {
+        const growth = examples.filter(example => example.id === 'orthodont-growth');
+        assert.equal(growth.length, 1, app.id);
+        assert.equal(growth[0].files[0].sha256, '35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2');
+        assert.equal(study.files[0].sha256, 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93');
+      }
+    }
+  }
 });

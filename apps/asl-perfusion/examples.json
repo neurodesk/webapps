@@ -1,0 +1,39 @@
+[
+  {
+    "id": "aging-pcasl",
+    "label": "Resting pCASL · 50 pairs",
+    "description": "Galiano et al., OpenNeuro ds000240, CC0. Mean control, label and M0 from subject 01. Delay 1500 ms, duration 1600 ms, efficiency 0.72.",
+    "expectedResult": "20,351 valid voxels with mean 40.868 ± 0.001. This estimate depends on timing and calibration.",
+    "files": [
+      {
+        "role": "control",
+        "name": "control.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/control.nii.gz",
+        "sha256": "31612e29f331621361918a9f325ea0ae3e9bc053d4642f50db145d650382be7b",
+        "bytes": 182196
+      },
+      {
+        "role": "label",
+        "name": "label.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/label.nii.gz",
+        "sha256": "ad74cba902bb10da5b30a04e9583b898aed2a128d4a038b02f07594c94ec7242",
+        "bytes": 181962
+      },
+      {
+        "role": "m0",
+        "name": "m0scan.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0scan.nii.gz",
+        "sha256": "0f767e96fcb51ea3a8e327d85f6c35a6f4600c4f081db38a8bbde020391b5ba8",
+        "bytes": 183851
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "delay": 1500,
+        "duration": 1600,
+        "efficiency": 0.72,
+        "floor": 500
+      }
+    }
+  }
+]

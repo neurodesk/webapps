@@ -1,5 +1,12 @@
 # hmc
 
+## 0.5.20261212
+
+### Patch Changes
+
+- @neurodesk/dwi2trx@0.9.20261212
+- @neurodesk/hmc@0.5.20261212
+
 ## 0.5.20261124
 
 ### Minor Changes

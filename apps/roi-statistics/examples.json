@@ -1,0 +1,24 @@
+[
+  {
+    "id": "hrrt-regions",
+    "label": "Brain PET · seven regions",
+    "description": "OpenNeuro ds001421, subject 01. Static [11C]SB207145 PET with FreeSurfer regions, CC0.",
+    "expectedResult": "Seven regions. The first contains 61,585 voxels with mean activity 13,531.008 ± 0.001 Bq/mL. Results depend on the supplied labels.",
+    "files": [
+      {
+        "role": "image",
+        "name": "hrrt-pet.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-pet.nii.gz",
+        "sha256": "e21160c965305f2986d46ed6f1deebf0985886bea93fe00383f0b377757864f0",
+        "bytes": 1962012
+      },
+      {
+        "role": "labels",
+        "name": "hrrt-parc.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/hrrt-parc.nii.gz",
+        "sha256": "683163b342d136c0cad2975123a88c7c5101d27afdf2541b0c42a6841753b8a3",
+        "bytes": 67866
+      }
+    ]
+  }
+]

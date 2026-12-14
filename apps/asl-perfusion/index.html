@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ASL Perfusion — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="controlInput">Mean control image</label>
+            <div id="controlSlot"></div>
+            <p class="nd-file-info" id="controlFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="labelInput">Mean label image</label>
+            <div id="labelSlot"></div>
+            <p class="nd-file-info" id="labelFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="m0Input">Calibrated M0 image</label>
+            <div id="m0Slot"></div>
+            <p class="nd-file-info" id="m0Files" hidden></p>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="delay">Post-label delay (ms)</label>
+            <input id="delay" type="number" min="0" max="10000" step="any" value="1800" />
+          </div>
+          <div class="nd-field">
+            <label for="duration">Labelling duration (ms)</label>
+            <input id="duration" type="number" min="1" max="10000" step="any" value="1800" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="bloodT1">Blood T1 (ms)</label>
+                <input id="bloodT1" type="number" min="1" max="5000" step="any" value="1650" />
+              </div>
+              <div class="nd-field">
+                <label for="efficiency">Labelling efficiency</label>
+                <input id="efficiency" type="number" min="0.01" max="1" step="any" value="0.85" />
+              </div>
+              <div class="nd-field">
+                <label for="partition">Partition coefficient (mL/g)</label>
+                <input id="partition" type="number" min="0.01" max="2" step="any" value="0.9" />
+              </div>
+              <div class="nd-field">
+                <label for="floor">Minimum M0</label>
+                <input id="floor" type="number" min="0" max="1000000000" step="any" value="0" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Map perfusion</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Single-delay pCASL using matched, motion-corrected mean control, label and calibrated M0 images on the same intensity scale. Confirm all sequence settings. The model assumes full delivery of the tagged bolus. Negative values are retained. Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+[
+  {
+    "id": "camri-ccf",
+    "label": "CAMRI mouse MRI · Allen atlas",
+    "description": "Brainchomp-extracted T2w MRI of CAMRI mouse 012 and Allen CCFv3 template with 12 major brain divisions at 0.2 mm.",
+    "expectedResult": "12 labels at 0.008 mm³ per voxel. Parent regions can overlap, so do not sum across levels.",
+    "files": [
+      {
+        "role": "image",
+        "name": "camri.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/camri.nii.gz",
+        "sha256": "a8cf69d1aea24f6722cbd831ceafbd164814563bfb77456bb40595532f602128",
+        "bytes": 651851
+      },
+      {
+        "role": "template",
+        "name": "ccf.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ccf.nii.gz",
+        "sha256": "049689697ec6459f0d9aa997bf432f9fdaafb7cbc6735969cb6638696ee14ef9",
+        "bytes": 537235
+      },
+      {
+        "role": "labels",
+        "name": "ccf-divisions.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/ccf-divisions.nii.gz",
+        "sha256": "23cb57c5fe561e64a5ac56d52c1ae24b48e0363d2af8db9f8580708f68b6ead5",
+        "bytes": 23359
+      }
+    ]
+  }
+]

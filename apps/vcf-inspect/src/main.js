@@ -10,11 +10,12 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { buildFilteredVcf, classifyAllele, extractFormatDepth, parseInfoField } from "@neurodesk/genomics-core/vcf";
 import { clearCanvas, drawBarHistogram, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -239,6 +240,24 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: "VCF Inspector" },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
+  actions: [
+    {
+      target: "variant-effects",
+      targetTitle: "Variant Effects",
+      label: "Open filtered VCF in Variant Effects",
+      getFiles: () => [currentRun?.files?.filteredVcf?.file].filter(Boolean),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -248,7 +267,9 @@ function setFile(file, { announce = true } = {}) {
   runner.supersedeActive();
   currentFile = file ?? null;
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   $("fileInfo").textContent = currentFile ? `${currentFile.name} (${currentFile.size.toLocaleString()} B)` : "";
   $("fileInfo").hidden = !currentFile;
@@ -262,6 +283,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   if (!currentFile) throw new Error("Load a VCF file first.");
   const runFile = currentFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Inspecting ${runFile.name}…`);
 
@@ -306,6 +328,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     toolbar.setActive("table");
     renderActiveView();
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const tstv = result.tsTvRatio === null ? "—" : result.tsTvRatio.toFixed(2);
@@ -327,6 +350,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentFile ? "Ready" : "Drag and drop files");
@@ -337,6 +361,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !currentFile;
     }
   }
@@ -344,6 +369,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -369,6 +395,11 @@ const exampleControl = createExampleSelector({
     assertCurrent();
     signal?.throwIfAborted();
     if (!files.length) throw new Error("Example returned no files");
+    const params = example.automation?.parameters;
+    $("passOnly").checked = params?.passOnly !== undefined ? Boolean(params.passOnly) : true;
+    $("minQual").value = params?.minQual !== undefined ? String(params.minQual) : "0";
+    $("minDepth").value = params?.minDepth !== undefined ? String(params.minDepth) : "0";
+    $("chromFilter").value = params?.chrom !== undefined ? String(params.chrom) : "";
     setFile(files[0]);
     status(`Ready · ${files[0].name}`, false, "technical");
   },
@@ -400,11 +431,17 @@ registerAppAutomation({
   },
 });
 
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  runner.abortActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
+window.addEventListener("pagehide", (event) => {
+  exampleControl.cancel();
+  handoffActions.onPageHide(event);
+  if (event.persisted) {
+    runner.cancelActive();
+  } else {
+    exampleControl.destroy();
+    runner.abortActive();
+    stopThemeWatch();
+    resizeObserver?.disconnect();
+  }
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

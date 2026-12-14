@@ -175,6 +175,8 @@ test('only a deploy on main, of the push or of a commit created after it, puts a
   // A deploy on main runs main's head when it is created: after the push, it covers it.
   const unnamed = deploy({ head_sha: 'y', created_at: '2026-11-10T10:30:00Z', updated_at: '2026-11-10T10:50:00Z' });
   assert.equal(mergeToLive(pushes, [unnamed]).median, 50);
+  const skipped = new Map([[unnamed.id, [{ name: 'deploy', conclusion: 'skipped' }]]]);
+  assert.deepEqual(mergeToLive(pushes, [unnamed], skipped).pending, ['a']);
   assert.deepEqual(mergeToLive([{ ...pushes[0], head_sha: 'b', created_at: '2026-11-10T11:00:00Z' }], [unnamed]).pending, ['b']);
   // Created in the same second as the push, it may have run the commit before it.
   const same = deploy({ head_sha: 'z', created_at: '2026-11-10T10:00:00Z', updated_at: '2026-11-10T10:20:00Z' });
@@ -190,6 +192,10 @@ test('a pull request merged late in the window keeps the push runs its merge com
   assert.deepEqual(measures.perMergedPullRequest.largest, [{ number: 880, runs: 2, minutes: 12 }]);
   // The runs after the window count in the next report's totals, not this one's.
   assert.equal(measures.minutes.total, 5);
+  const missing = summarizeMeasures({ runs: [inWindow], jobs, pullRequests: [pullRequest], deploys: [], unavailable: { lateRuns: 'rate limited' } });
+  assert.equal(missing.mergeToLive.unavailable, 'rate limited');
+  assert.equal(missing.perMergedPullRequest.unavailable, 'rate limited');
+  assert.equal(missing.minutes.total, 5);
 });
 
 test('a merged pull request costs every run on its branch from opening to merge and its merge commit\'s push runs', () => {
@@ -250,7 +256,7 @@ test('a workflow removed from the tree keeps its role while its runs are in the 
 
 test('cancelled runs keep the job minutes they used', () => {
   const runs = [run({ conclusion: 'cancelled' }), run({ name: 'ants-native', conclusion: 'cancelled' }), run({})];
-  const jobs = new Map([[runs[0].id, [job('app-tests (a)', 6), job('browser-e2e (a)', null, 'cancelled')]], [runs[1].id, [job('gate / decide', 1)]], [runs[2].id, [job('app-tests (a)', 50)]]]);
+  const jobs = new Map([[runs[0].id, [job('app-tests (a)', 6), { ...job('browser-e2e (a)', 75, 'cancelled'), runner_name: null }]], [runs[1].id, [job('gate / decide', 1)]], [runs[2].id, [job('app-tests (a)', 50)]]]);
   assert.deepEqual(cancelledMinutes(runs, jobs), { runs: 2, minutes: 7, pullRequestCiMinutes: 6 });
   // A job still running when the report is made counts up to then.
   assert.equal(cancelledMinutes([runs[0]], new Map([[runs[0].id, [{ ...job('app-tests (a)', 0), completed_at: null }]]]), '2026-11-10T10:12:00Z').minutes, 12);
@@ -330,7 +336,7 @@ async function reportWith(t, options = {}) {
   // A report that hangs fails here with status null.
   const result = spawnSync(process.execPath, argv, { encoding: 'utf8', timeout: 60e3, env });
   const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  const requests = calls.filter((call) => call[1] === 'graphql' || call.some((arg) => /&page=\d+$/.test(arg)));
+  const requests = calls.filter((call) => call[1] === 'graphql' || call.some((arg) => /&page=\d+$/.test(arg) && !arg.includes('filter=latest')));
   return { ...result, seconds: (Date.now() - begun) / 1000, requests, summaryPath, log };
 }
 
@@ -418,7 +424,7 @@ async function reportIntoFullPipe(t, options, lateBy) {
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
   const exitedBeforeReader = await Promise.race([exited.then(() => true), sleep(lateBy).then(() => false)]);
-  const sentBeforeReader = readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('&page=') || line.includes('"graphql"')).length;
+  const sentBeforeReader = readFileSync(log, 'utf8').split('\n').filter((line) => (line.includes('&page=') && !line.includes('filter=latest')) || line.includes('"graphql"')).length;
   const chunks = [];
   const buffer = Buffer.alloc(65536);
   for (;;) {
@@ -477,12 +483,12 @@ test('a refused job listing makes the measures that read jobs unavailable, after
   const result = await reportWith(t, { mode: ['fail-jobs'] });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /### Inside every budget/);
-  assert.match(result.stdout, /- #864: run 1 aaaaaaaaa \(120 jobs, 40 min, success\)/);
+  assert.match(result.stdout, /- #864: run 1 aaaaaaaaa \(45 jobs, 40 min, success\)/);
   assert.match(result.stdout, /\| Ready to green, median and 90th percentile \| unavailable: gh: You have exceeded a secondary rate limit \(HTTP 403\) \| - \|/);
   assert.match(result.stdout, /\| Job minutes per merged pull request, median \| unavailable: gh: You have exceeded/);
   assert.match(result.stdout, /Job minutes by role unavailable: gh: You have exceeded/);
-  // Merge to live reads no jobs.
-  assert.match(result.stdout, /\| Merge to live, median and maximum \| 130 and 130 min over 1 of 1 pushes \| - \|/);
+  // Main pushes now publish through jobs of ci itself.
+  assert.match(result.stdout, /\| Merge to live, median and maximum \| unavailable: gh: You have exceeded/);
   // The first refusal halts the reads: no job listing after it.
   assert.equal(result.requests.filter((call) => call.some((arg) => arg.includes('/jobs?'))).length <= 6, true);
 });
@@ -494,7 +500,7 @@ test('a request that never answers ends the report at the time limit with the bu
     assert.match(result.stdout, code ? /### Over budget/ : /### Inside every budget/);
     assert.ok(result.seconds < 3 + 2, `ended after ${result.seconds} s`);
     assert.match(result.stdout, /\| Ready to green, median and 90th percentile \| unavailable: the time limit of 0\.05 minutes was reached \| - \|/);
-    assert.match(result.stdout, /\| Merge to live, median and maximum \| 130 and 130 min/);
+    assert.match(result.stdout, /\| Merge to live, median and maximum \| unavailable: the time limit of 0\.05 minutes was reached/);
   }
 });
 
@@ -542,4 +548,18 @@ test('the window\'s runs, deploys, pull requests and jobs are checked for the fi
   // A run whose records fail makes every measure unavailable with the reason.
   const measures = summarizeMeasures({ runs: [], jobs: new Map(), pullRequests: [], deploys: [], unavailable: { runs: 'the API answered a run record without a valid id' } });
   for (const measure of Object.values(measures)) assert.deepEqual(measure, { unavailable: 'the API answered a run record without a valid id' });
+});
+
+test('planner scope survives consolidation and retries count toward cost, failures and elapsed time', () => {
+  const retry = run({ run_started_at: '2026-11-10T10:20:00Z' });
+  const scope = { ...job('app-plan', 1), steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] };
+  assert.equal(ciPullRequestTier([scope]), 'whole');
+  const jobs = new Map([[retry.id, [scope, job('site-audit', 10, 'failure'), job('site-audit', 5)]]]);
+  const report = summarizeMeasures({ runs: [retry], jobs, pullRequests: [], deploys: [] });
+  assert.equal(report.includingRetries.whole.median, 30);
+  assert.equal(report.readyToGreen.whole.median, 10);
+  assert.deepEqual(report.failures, [{ name: 'site-audit', failures: 1, attempts: 2 }]);
+  assert.equal(report.minutes.total, 16);
+  const attempts = [1, 2].flatMap((run_attempt) => many(60, 'site-audit', 1).map((each) => ({ ...each, run_attempt })));
+  assert.equal(ciPullRequestTier(attempts), 'ready');
 });

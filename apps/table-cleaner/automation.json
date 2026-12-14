@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "app": "table-cleaner",
+  "title": "Table Cleaner",
+  "description": "Trim whitespace and remove duplicate or incomplete rows.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Clean table",
+      "description": "Clean a table by trimming values, optionally excluding incomplete rows and keeping the first occurrence of each remaining record. Header normalization separates camel case and replaces punctuation with underscores. The original file is unchanged.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "trim": {
+          "type": "boolean",
+          "description": "Trim surrounding whitespace.",
+          "default": true
+        },
+        "deduplicate": {
+          "type": "boolean",
+          "description": "Keep the first copy of each row.",
+          "default": true
+        },
+        "dropMissing": {
+          "type": "boolean",
+          "description": "Drop rows with missing cells.",
+          "default": false
+        },
+        "normalizeHeaders": {
+          "type": "boolean",
+          "description": "Convert headers to lower snake case.",
+          "default": true
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,6 +1,196 @@
 # Interface consistency audit
 
+## Opening a result in another app, 13–14 December 2026
+
+The production build covered 205 apps across eight catalogues. Across the
+review, desktop and phone layout audits and mobile navigation passed for 108 apps,
+including every edited app and every destination. All 74 applicable
+workflow checks passed.
+The site tests checked each page's destination list against its own catalogue.
+
+- At 390 and 1440 px, ANTs DenoiseImage in the MSK catalogue offered
+  MRI2VID and NiiMath for its denoised scan. The input scan kept its View
+  and Download buttons and stayed out of the picker. Cancelling from the
+  phone footer left the result available. After a failed connection check
+  on desktop, focus returned to the app selector and retry worked.
+- Table Cleaner offered the cleaned CSV and left the JSON summary out.
+  Chromium, Firefox and WebKit opened the cleaned rows in Table Profile.
+  The receiving app waited for the user to run it. The browser removed the
+  transfer key after loading the file.
+- Integrating the expanded Data Science catalogue exposed a duplicate CSV
+  menu. Table Cleaner and Format Converter now show one picker with 46 other apps.
+  Data Wrangler received values such as `+/-` and `@lab` unchanged, while
+  CSV downloads kept their spreadsheet protection. Empty tables had no
+  transfer action. Chart Studio kept the destination selected while exporting
+  SVG, PDF, PNG and settings, and cleared it when the input changed.
+- At 390 and 1440 px, all 16 measurement apps offered one picker for
+  single-file results. Changing the preview kept the selected destination.
+  Histogram appeared only for measurement tables with at least two rows.
+  Table Profile and Histogram each read all four visits from Cohort Explorer.
+  ROI Statistics kept a separate action to send the scan and labels together
+  to Radiomics.
+- ANTs, EdgeReg, elastix, FireANTs and Greedy had the registered image
+  available but exposed only a label or name in the result list. Their
+  registered image rows now carry the file. Greedy's registered NIfTI
+  reached NiiMath with the same bytes as the individual download.
+  Transform downloads are unchanged.
+- In N4, selecting the bias field opened just that file in NiiMath.
+  The picker also listed the corrected image and mask. Both selectors
+  and the Open button measured 44 px high at phone width.
+- In PhantomKit, finishing a scan import replaced the report picker and
+  dropped its file from the list WebMCP could offer for confirmation. The
+  picker now survives a redraw. At 390 and 1440 px, the session controls
+  left the picker and Clear button unobstructed. Clearing reports removed
+  the report from the list and kept the scan.
+- In a local multi-app build, each of the 54 destinations received a sample
+  NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
+  file sent and the transfer ID was removed from the URL. This checks file
+  delivery only. Each app still validates its own data requirements.
+
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
+
+## Quantitative analysis workspaces, 13 December 2026
+
+The [16 analysis apps](../quality/analysis-examples.md) share a results list
+and a viewer. Three issues appeared after processing the research examples.
+
+- ASL Perfusion and T2 Mapping gave the image and its summary the same name
+  in the viewer menu. The table names now include “summary” and retain the
+  measurement units.
+- Selecting a result left every View button unpressed. The list now marks
+  the current result both visually and with `aria-pressed` after a preview
+  opens. Switching via the toolbar or the list updates both controls.
+  Editing the inputs clears the result.
+- At 390 px, Photo Follow-up split a visit number across two lines and
+  Orthodontic Progress put each letter of “mm” on a separate line.
+  Analysis tables now wrap text between words and scroll inside the viewer.
+
+The [example tests](../../test-utils/analysis-workflows.mjs) check distinct
+menu labels, the initial selection, a switch to an alternate result where
+available, and the return to the summary through the list.
+All 16 apps processed the pinned examples and exported results in Chromium
+at 1440 × 900 in the light theme and 390 × 844 in the dark theme. At phone
+width the tests also measured the rendered visit number and unit. Both
+fit on one line.
+
+## Deployment review, 13 December 2026
+
+At this review, 131 of 139 apps used the shared workspace.
+The other eight layouts also use the application bar and catalogue filters.
+The review reproduced and checked the following cases.
+
+- In SamSrf, a preset repaired invalid model JSON but left the warning and
+  `aria-invalid` behind. The workspace now clears resolved native errors
+  after related edits. Separate application errors remain until corrected.
+- ANTs changes Cancel visibility directly. At 320 × 568 the active footer
+  stayed in view at both ends of the page and returned to its normal layout
+  when Cancel disappeared.
+- BrowserQC opens About, Cite and Privacy through Menu at 320 px. DWIDenoise
+  announces a successful retry separately from the input format guidance.
+- Calcium Imaging displays the registered movie's TIFF format without
+  encoding the movie. A browser test counted zero encodes while displaying
+  results and one when downloading the movie.
+- LST-AI loaded the paired T1 and FLAIR example, kept settings across
+  disclosure changes and recovered from a failed download. A simulated
+  worker supplied the results for the overlay and download checks.
+- Each catalogue advertises its own input formats to result lists. For example,
+  the genomics catalogue has no PNG reader for FASTQ QC's plot. Single-app
+  bundles and the desktop suite omit links that would open new catalogue tabs.
+- Reusing the checked build for deployment preserved the same 325 index pages
+  and 33 shared scripts and stylesheets across the assembly, seven catalogues
+  and the hub. Phone navigation, input filters and recent apps worked on all
+  seven catalogues. Read Mapper, Plasmid Verify and Expression DE passed the
+  desktop and phone interface checks.
+- A failed N4 comparison releases the incomplete viewer before retry. ZIP
+  downloads group streamed bytes into Blob parts to limit retained JavaScript
+  buffers. Large archives still require browser storage.
+
+## Shared UI review, 12 December 2026
+
+The catalogue contained 116 apps at review time. The application bar and
+catalogue changes are shared across hosts. The sidebar controls, full-screen
+viewer and pinned phone progress bar apply to the 108 apps that mount the
+shared imaging workspace. Apps with other layouts retain their own viewer
+and scrolling behavior.
+
+| Area | Change | Review focus |
+| --- | --- | --- |
+| Catalogue | Search within the first phone screen, four registry filters and a clearable list of recent app IDs | Combine filters with search, follow a result format link and clear history |
+| Application bar | A compact Menu on narrow screens keeps theme and More Apps visible | Open and close dialogs by keyboard and touch, return focus to Menu |
+| Imaging workspace | Sidebar toggle, adjustable width, full-screen viewer, file hints and image-only toolbars that appear on import | Resize and reset by keyboard, load an image, keep Cancel reachable when scrolling |
+| N4 | Active result marking, grouped downloads and linked side-by-side or swipe views for aligned 3D images | Check the original against the corrected volume, switch back to single view, inspect the ZIP and cancel a phone run |
+| Cellpose | Model size before download, settings errors at the field, active labels and grouped output | Restore defaults after an error, segment nine synthetic cells, change inputs |
+| Dermoscope ABCD | Field errors, linked image and metrics rows, a download-only provenance file and grouped downloads | Correct a hidden setting on a phone, keep the image, inspect the report |
+| QSMbly, DICOM View, dicompare and elastix | Shared navigation alongside each app's existing workflow | Preserve disclosures, information dialogs, image import and registration controls |
+| ZARRo and SurfAnnotate | Adjustable sidebars that respect custom starting widths | Restore the original width, retain surface settings and check touch measurement in ZARRo |
+
+The interface audit passed at 1440 × 900 and 390 × 844 for the nine apps
+in the table, using fresh production bundles and checksum-verified examples.
+They cover the imaging workspace, static HTML and React. The catalogue and
+all nine apps passed mobile checks at 320 × 568, 390 × 844, 768 × 1024 and
+844 × 390. The workflow suite passed for seven of these apps.
+
+Separate checks exercised the Dermoscope report,
+ZARRo touch measurement, DICOM import in QSMbly and elastix, and PNG import
+in Dermoscope. Pipeline Builder and White Matter Lesions passed focused
+browser tests for About and Cite across viewport changes.
+
+Keyboard and pointer checks resized and collapsed the sidebar, then restored
+the default desktop width of 320 px in N4, 372 px in SurfAnnotate and 376 px
+in ZARRo. All three also entered and exited full screen.
+
+The full catalogue build was interrupted. These checks used `SMOKE_APPS` and
+the selected production bundles with the generated catalogue. The shared
+component suite passed 862 tests. The source checks cover the registry, but
+these results do not establish browser coverage for all 116 apps.
+
+The catalogue stores only the five most recent app IDs for the current
+origin. A result link sends a format to the catalogue without a file name
+or scan.
+
+Result highlighting and ZIP downloads require explicit adoption. This lets an
+app mark a preview active only after it loads, identify original files and
+keep multi-layer visibility controls. N4 leaves comparison off for time series
+because the two viewers need matching time points.
+
+## Original audit, 9 September 2026
+
 All 16 registered apps were reviewed on 9 September 2026, starting from `e6ef75e`. The identified interface changes are implemented. Production workspaces were checked at 1440 × 900 and 390 × 844, with additional narrow-phone, landscape, and tablet checks.
+
+## Data Science catalogue
+
+The [ten table apps](../../packages/datascience-core/README.md) share the same
+input, result and summary views. The desktop and phone review used each app's
+pinned synthetic example. Group Summary now tolerates an empty input while a
+file loads. Numeric results use the shared non-wrapping table cells so a phone
+can scroll across a wide result without splitting the digits of one value.
+
+The browser suite covers selecting an example, cancellation, a failed download
+and retry, local and automated analysis, CSV and plot downloads, and clearing
+results on file replacement. The phone workflow closes and reopens the input
+and method sections before running the analysis and checking both downloads.
 
 ## Changes by app
 
@@ -203,7 +393,7 @@ All 25 apps now declare examples and render the shared Example selector in their
 
 The shared lifecycle replaces QSMbly's disabled-after-failure button and TopoFit's uncancellable fetch. SynthSR now offers curated FLAIR, T1, T2 and head CT examples. SYNcro's tutorial bundles and TopoFit's scan are registered in the offline inventories.
 
-SeedSeg's synthetic phantom is generated by a source-only export script and served from the same pinned dataset as other examples. It demonstrates software operation only. Real seed42 inference on it produced no detections at the default threshold. It is not a positive marker-detection or accuracy example. A representative, approved prostate scan with implanted markers remains desirable.
+SeedSeg uses the public PROSTATEx diagnostic scan. The example checks the model workflow and native-grid download. Marker locations are unknown.
 
 Verification results and remaining environment/data-source constraints are recorded in `docs/architecture/examples-verification.md`.
 
@@ -347,7 +537,7 @@ leaves these per-app changes open:
 - Resolved: Deface, BrowserQC, EdgeReg, Greedy, ANTs and Brain2Print now open
   without WebGPU. The catalog marks EdgeReg "No GPU needed" and the other five
   "WebGPU optional". Their browser suites exercise startup without WebGPU.
-- SeedSeg has no built-in example.
+- Resolved on 13 December 2026. SeedSeg loads a real T1-weighted prostate MRI through the shared selector and preserves the current model selection.
 
 ## Diffusion viewer cancellation, 18 October 2026
 
@@ -380,3 +570,99 @@ The BISON model files are published at a pinned dataset revision, with the
 permission of the BISON authors (2026-10-24). Both complete model tests are
 untagged and need no data gate, so they run in the PR suite, and the examples
 complete processing and downloads.
+
+## File imports and dental reports, 12 December 2026
+
+The shared importer preserves the order of dropped files, including mixed file
+and folder drops. An unreadable entry now ends the import with an error. Clearing
+the input cancels a pending folder selection. A failed or cancelled example no
+longer loses the previous file selection, and Undo frees an emptied image slot
+for the next drop.
+
+In SimCortex a slow replacement could exhaust the eight-second Undo interval
+before the new filename appeared. The shared control stays available while a
+running import disables its input and restarts the interval when the app
+reports the replacement. A phone workflow restored the original MRI after
+the replacement preview finished.
+
+MuscleMap used to start the same preview twice when the first file arrived.
+It now marks the selected file before waiting for the mask editor to close.
+Browser checks count one preview, clear the input during editor shutdown and
+during preview rendering, and verify segmentation stays disabled after Clear.
+The phone layout test waits for the selected image before measuring the canvas.
+
+In BISON, Undo clears a first scan, removes a newly added FLAIR or restores the
+original T1 and FLAIR after replacing T1. Browser tests check that the restored
+inputs select the original segmentation mode.
+
+CBCT QA, CBCT–IOS Fusion, Periapical CBCT, Root Resorption and Smile Design now
+wait for files dropped onto individual fields. Periapical CBCT and Root
+Resorption also clear a newly filled baseline on Undo. Tests process the
+synthetic examples, download the results and check that replacing an image
+removes the old report.
+
+Those five apps and Arch Analysis, Ceph 3D, IOS Superimpose, Occlusion Map and
+Prep Checker now respond to the shared toolbar's view changes. The browser
+checks switch from the image to the report and back, then reopen the report
+from the result list. They check visibility because hidden reports also
+contained the expected text before the fix.
+
+On phones the CBCT QA graph used to overlap the phantom slice and crop its
+labels. It now sits below the slice when the canvas is narrow. Its title and
+MTF values use separate lines when needed. The browser test measures the
+rendered labels before and after analysis. PNG downloads from 320, 390 and
+1440 pixel viewports were inspected with the synthetic QA phantom.
+
+The production audit covered all 116 apps at 1440 and 390 pixels, using the
+checksum-verified cache for the first example in each app that offers one.
+Mobile layout and navigation passed across the catalogue, including focused
+reruns. All 56 workflow checks and 20 upload checks passed. TractStudio's
+phone screenshot needed a longer capture timeout on this host. The interface
+checks also passed separately with the standard timeouts. The audit covers
+the workspace and selected workflows. Scientific validation requires separate
+reference tests.
+
+## File picker follow-up, 13 December 2026
+
+The input menu clears its format hint when the underlying field becomes
+unavailable and restores it with the file actions. If the browser blocks
+the picker, the file box reappears and the menu describes how to use it.
+This also clears the old hint from the menu's accessible description.
+
+On the 149-app build, Chromium checks simulated a blocked picker in Table
+Profile and CBCT QA at 390 and 1440 pixels. Both showed the fallback and
+exposed the instruction to assistive technology. Table Profile then accepted
+a CSV and finished the analysis. All 16 selected workflows passed, including
+the ten Data Science apps. The interface audit covered eight apps at both widths,
+and the mobile checks covered nine apps and the catalogue.
+
+## Data Science expansion, 13 December 2026
+
+The projected catalogue listed 51 apps, including Cohort Explorer. The
+interface audit loaded checksum-verified examples at 1440 and 390 pixels in
+Table Profile, Table Join, Data Wrangler, Format Converter, Scatter Explorer,
+Heatmap Studio, Logistic Regression, Power Calculator, Decision Trees,
+Hierarchical Clustering, Cohort Explorer and Pipeline Builder.
+
+Workflow checks covered all 51 apps and Pipeline Builder. Chromium ran the
+first pinned example in each of the 40 new apps, checked the CSV and summary,
+and exercised figure downloads where applicable. A separate transfer test
+sent labels containing signs and formula-like text through Table Cleaner
+to Table Profile and verified the original cells in the receiving workspace.
+
+Reviewing the phone output exposed a missing horizontal axis label on grouped
+scatter plots. The plot now reserves separate lines for the axis title and
+legend. The revised view was checked at 390 and 1340 pixels. The
+[validation guide](../quality/datascience.md) describes the numerical checks
+and data handling limits.
+
+## Data Science search, 14 December 2026
+
+The search panel now leads with Data Preparation and shows all six task
+categories without horizontal scrolling. At 12 widths from 320 to 1440 pixels,
+Chromium found Format Converter by searching for Parquet, showed zero matches
+in Machine Learning, and restored all 51 apps and keyboard focus on reset.
+The category counts changed without moving the buttons.
+
+The interface audit, mobile layout and workflow checks covered Table Profile,
+Linear Regression, K-Means, Cohort Explorer, Scatter Explorer and Signal Explorer.

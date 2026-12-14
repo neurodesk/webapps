@@ -200,8 +200,8 @@ function end(current, message, { success = true, error = false, value } = {}) {
 
 function inputRows() {
   const rows = {};
-  if (t1cInput) rows.t1c = { description: "Input T1c", file: t1cInput.file };
-  if (maskInput) rows.suppliedMask = { description: "Supplied mask", file: maskInput.file, viewable: false };
+  if (t1cInput) rows.t1c = { description: "Input T1c", isInput: true, file: t1cInput.file };
+  if (maskInput) rows.suppliedMask = { description: "Supplied mask", isInput: true, file: maskInput.file, viewable: false };
   return rows;
 }
 

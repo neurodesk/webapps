@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "app": "outlier-check",
+  "title": "Outlier Check",
+  "description": "Flag unusual values with adjustable quartile fences.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Flag outliers",
+      "description": "Flag observations below Q1 minus a multiple of the interquartile range or above Q3 plus that amount. Quartiles use linear interpolation. Flags invite investigation and never remove observations.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "column": {
+          "type": "string",
+          "description": "Numeric column. Defaults to the first numeric column excluding likely IDs."
+        },
+        "factor": {
+          "type": "number",
+          "description": "Interquartile range multiplier for the lower and upper fences.",
+          "default": 1.5,
+          "minimum": 0,
+          "maximum": 20
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

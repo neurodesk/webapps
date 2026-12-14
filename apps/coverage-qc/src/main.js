@@ -10,12 +10,13 @@ import {
   createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -177,6 +178,35 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+const handoffActions = createHandoffActions({
+  container: $("handoffActions"),
+  source: { app: APP_ID, title: "Coverage QC" },
+  sendHandoff,
+  progress,
+  onStatus: status,
+  runButton: $("runButton"),
+  isAnalysisRunning: () => runner.isRunning,
+  actions: [
+    {
+      target: "genome-tracks",
+      targetTitle: "Genome Tracks",
+      label: () => {
+        const hasBai = currentFiles.some((f) => /\.bai$/i.test(f.name));
+        const parts = ["BAM"];
+        if (hasBai) parts.push("BAI");
+        if (currentTargetFile) {
+          const clean = currentTargetFile.name.replace(/\.gz$/i, "");
+          if (/\.gff3?$/i.test(clean)) parts.push("GFF");
+          else if (/\.gtf$/i.test(clean)) parts.push("GTF");
+          else parts.push("BED");
+        }
+        return `Open ${parts.join("+")} in Genome Tracks`;
+      },
+      getFiles: () => (currentRun ? [...new Set([...currentFiles, ...(currentTargetFile ? [currentTargetFile] : [])])].filter(Boolean) : []),
+    },
+  ],
+});
+
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   activeView = detail.value;
   renderActiveView();
@@ -209,7 +239,9 @@ function setInputs(files, targetFile, { announcePrimary = true, announceSecondar
   if (fromExample && currentTargetFile) exampleTargetFiles.add(currentTargetFile);
   targetFromExample = Boolean(currentTargetFile && (fromExample || exampleTargetFiles.has(currentTargetFile)));
   currentRun = null;
+  handoffActions.cancel();
   results.render();
+  handoffActions.render();
   $("outputSection").open = false;
   updateInputUi();
   progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
@@ -223,6 +255,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   const runFiles = [...currentFiles];
   const runTarget = currentTargetFile;
   const run = runner.beginRun(externalSignal);
+  handoffActions.setBusy(true);
   $("runButton").disabled = true;
   progress.begin(`Analyzing ${runFiles[0].name}…`);
 
@@ -284,6 +317,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     };
     results.render(currentRun.files);
+    handoffActions.render();
     $("outputSection").open = true;
 
     const doneMsg = `Coverage ready · mean ${result.meanDepth.toFixed(1)}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
@@ -303,6 +337,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     if (run.isOwner()) {
       currentRun = null;
       results.render();
+      handoffActions.render();
       $("outputSection").open = false;
       renderActiveView();
       progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
@@ -313,6 +348,7 @@ async function runAnalysis(externalSignal, overrideParams) {
   } finally {
     run.dispose();
     if (run.isOwner()) {
+      handoffActions.setBusy(false);
       $("runButton").disabled = !currentFiles.length;
     }
   }
@@ -320,6 +356,7 @@ async function runAnalysis(externalSignal, overrideParams) {
 
 $("cancelButton").onclick = () => {
   exampleControl.cancel();
+  handoffActions.cancel({ resetProgress: true });
   runner.cancelActive();
 };
 
@@ -415,6 +452,7 @@ registerAppAutomation({
 
 window.addEventListener("pagehide", (event) => {
   exampleControl.cancel();
+  handoffActions.onPageHide(event);
   if (event.persisted) {
     runner.cancelActive();
   } else {

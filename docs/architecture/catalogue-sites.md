@@ -11,11 +11,15 @@ has one home catalogue and can also be served by others.
 | `preclinicalapps.sciget.org` | `preclinical` | Cloudflare Worker, assets only | Brainchomp; copies of dcm2niix, DICOM View, dicompare, MRI2vid, niimath, Degibbs, ANTs Denoise, dwidenoise, Denoise, elastix, QSMbly, ZARRo, Stitching, Structure Tensor, Calcium imaging, NeuroMorph |
 | `dermatologyapps.sciget.org` | `dermatology` | Cloudflare Worker, assets only | Dermoscope ABCD, Skin Chromophore, Wound Planimetry, DermCompare, DermViT |
 | `dentalapps.sciget.org` | `dental` | Cloudflare Worker, assets only | Ceph Tracer, Mandible Indices, Bone Level, Canal Curvature, Bitewing Contact Overlap, Dental Film Ruler, CBCT Panorama, Mandibular Canal Tracer, Implant Site Planner, Airway & Sinus Volumetry, TMJ Joint Space, Third Molar Risk, CBCT-to-Ceph, PA Ceph, Ceph Superimpose, CVM Staging, Soft Profile, Dental Age, Arch Analysis, Occlusion Map, IOS Superimpose, Prep Checker, Ceph 3D, CBCT-IOS Fuse, Periapical CBCT, Root Resorption, Smile Design, CBCT QA, Ceph AI, DentalSegmentator; copies of dcm2niix, DICOM View, elastix, MedSAM2, MRI2VID and niimath |
-| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View |
+| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View, Genome Tracks, Expression Map, Tree View, Interval Tools, Primer Check, Seq Align, Coverage QC, Cell Atlas, Variant Effects, Block Map, Spatial Map, Read Mapper, Plasmid Verify, Expression DE |
+| `datascienceapps.sciget.org` | `datascience` | Cloudflare Worker, assets only | Table Profile, Table Cleaner, Feature Scaling, Group Summary, Histogram, Outlier Check, Correlation Matrix, Linear Regression, PCA Explorer, K-Means |
 | `webapps.sciget.org` | hub | Cloudflare Worker, assets only | none: one card per catalogue |
 
 `neurodesk.org` DNS is on AWS Route 53, so the neuro catalogue stays on GitHub
 Pages. `sciget.org` DNS is on Cloudflare.
+
+The [Data Science guide](../../packages/datascience-core/README.md) describes the
+ten table workflows, their outputs and the conventions they share.
 
 ## Registry
 
@@ -48,6 +52,15 @@ Pages. `sciget.org` DNS is on Cloudflare.
   carries the brand, title and URL of the host that serves it, and appears in that
   host's landing page and DICOM View menu. Analytics counts every copy.
 - `former_paths:` on an app: paths it was served from before a rename.
+- An optional `result_inputs` list names the subset of `inputs` a neighbouring
+  result list can open as a single file through the primary input. For example,
+  NiiMath accepts `nifti` results and Table Cleaner accepts `csv` and `tsv`.
+  The `table` facet accepts either table extension. Leave out formats that need
+  companion files, a particular acquisition or a different input slot. The
+  separate `handoff` field controls what DICOM View sends. On Data Science,
+  the catalogue tests compare these destinations with the default operation
+  in each app's `automation.json`. Register CSV and TSV when the operation
+  requires one table and accepts those formats.
 
 Every catalogue host sends to one GA4 stream; the hub sends nothing. The
 stream's cross-domain and unwanted-referral lists match `sciget.org` and
@@ -83,6 +96,9 @@ A catalogue site holds:
   that audience (ZARRo opens on an OME-Zarr URL on `microscopy`). The all-app
   assembly in `dist/`, standalone builds and the dev server carry no attribute;
   a catalogue's desktop suite is projected the same way and keeps it.
+  Only multi-app builds include `resultTargets` in the app information.
+  Each page lists the other active destinations on its own site, in title
+  order. The desktop suite supports these same-tab transfers too.
   Each page's `rel=canonical` names the app's home URL, so a copy points search
   engines at its home; `og:url` stays the host's own URL, so a shared link opens
   where it was shared from;
@@ -222,10 +238,19 @@ Its model pack is tested with every app it serves that reads a model.
 
 ## Deployment
 
-`.github/workflows/deploy-pages.yml` builds once, then:
+On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and
+the composite build pass. The called workflow checks the checkout SHA and
+unpacks the checksummed `dist/` artifact for that SHA from the same run.
+It generates fresh analytics and runs `node scripts/build-site.mjs --project-only`
+to project the sites. A scheduled or manual refresh builds from main itself.
+
+Publication requires the artifact audit, threaded runtime startup, catalogue
+integrity checks and shell smoke tests. GPU and full model suites run separately.
+An older commit is skipped if main has advanced before upload. The workflow
+then takes these steps.
 
 - uploads `dist-sites/neuro` to GitHub Pages;
-- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics` and `dist-sites/hub` with
+- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology`, `dist-sites/dental`, `dist-sites/genomics`, `dist-sites/datascience` and `dist-sites/hub` with
   `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets;
 - runs the deployed checks (`pnpm test:deployed`,

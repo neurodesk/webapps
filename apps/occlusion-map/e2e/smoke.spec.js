@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticOcclusionPairFiles } from "../test/offline.mjs";
@@ -24,7 +25,7 @@ test("boots cleanly, runs pinned synthetic occlusion map, and exports 4 verified
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(4);
 
-  await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Report", exact: true }).click();
+  await checkReportViews(page);
   await expect(page.locator("#report")).toContainText("Minimum clearance");
   await expect(page.locator("#report")).toContainText("Right / Left contact area");
 });
