@@ -1335,6 +1335,8 @@ nd-result-list {
 
 .nd-data-table select { min-width: 96px; }
 .nd-data-table th { white-space: nowrap; }
+/* In a scrolling report, let a word set the minimum column width. */
+.nd-data-table.nd-wrap-words td { overflow-wrap: normal; }
 
 /* A report shown in place of the canvas, e.g. a volume table with charts. */
 .nd-viewer-report {
