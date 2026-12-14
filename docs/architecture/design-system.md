@@ -73,7 +73,7 @@ impact:
 | Mask editing | `.nd-mask-editor` (second toolbar row under the viewer toolbar) `> .nd-viewer-label + .nd-tool-group > .nd-tool-btn[aria-pressed]`, a Label `select`, `.nd-brush-control`, Undo/Apply/Cancel `.nd-btn-sm`; `.nd-edit-btn` in result rows | `createMaskEditor({ nv, onApply, onCancel, labelNames })`, `createResultList({ onEdit })`; see [mask editing](mask-editing.md) |
 | Viewer | `.nd-viewer-canvas-wrapper > canvas + p.nd-viewer-empty + p.nd-viewer-notice` (or `.nd-viewer-split > .nd-viewer-stage + aside.nd-viewer-aside` for a docked results panel that stacks below 1100 px), optional `.nd-viewer-legend` (colour-scale ramp + ticks or inline categorical swatches), then `.nd-viewer-info` | |
 | Image comparison | `.nd-compare-grid[data-count] > .nd-compare-panel[aria-current] > button.nd-compare-title[aria-pressed] + canvas`, over the viewer wrapper; two columns, the active panel outlined | |
-| Report view | `section.nd-viewer-report[hidden]` inside the canvas wrapper, shown by its own view tab; `.nd-report-controls` (sticky row of `.nd-field`, `.nd-check`, `.nd-btn-sm`), `.nd-report-notes`, `.nd-table-scroll > table.nd-data-table` with `tr[data-flag]` for emphasis | |
+| Report view | `section.nd-viewer-report[hidden]` inside the canvas wrapper, shown by its own view tab, `.nd-report-controls` (sticky row of `.nd-field`, `.nd-check`, `.nd-btn-sm`), `.nd-report-notes`, `.nd-table-scroll > table.nd-data-table` with `tr[data-flag]` for emphasis. Add `.nd-wrap-words` to the table to keep units and identifiers intact while scrolling horizontally. | |
 | Report metadata editor | `.nd-report-form` containing shared `.nd-field` controls and `.nd-sidebar-section` disclosures; uses sidebar field metrics and phone sizing | |
 | dicompare report | `.dicompare-*` markup from the renderer, token-styled in the shared sheet | `DicompareReportRenderer` |
 | Technical log | `.nd-console-container[data-disclosure].collapsed` with header, Copy, Clear | `createConsole()` |
@@ -133,7 +133,18 @@ restates the brand tokens under `data-neurodesk-brand="sciget"`, which the catal
   when no result is visible. Layers that can be combined keep their checkboxes.
   To offer a grouped download for two or more materialized files, pass
   `archive: createResultArchive("results.zip", onError)`. Mark any original
-  file in the list with `isInput: true` to exclude it from the ZIP.
+  file in the list with `isInput: true` to exclude it from the ZIP, direct
+  transfers and catalogue suggestions. On multi-app sites the list adds
+  **Open in another webapp** after the output rows when a neighbouring app
+  accepts an output. Use the shared list for this. Keep separate actions
+  for curated transfers that require several related files. If a download
+  escapes spreadsheet formulas, use `list.canOpen('CSV')` to decide whether
+  to prepare a separate `handoffFile` with the original cell text. A getter
+  can defer that work until the user clicks Open. Downloads and archives
+  always use `file`. Set `handoffFile: null` on an empty table or a second
+  export of the same data to omit it from the picker. Use `canOpenIn(path)`
+  to exclude destinations that cannot accept a row, such as Histogram for
+  a table with only one observation.
 - `createVolumeComparison` supports two aligned, single-frame 3D volumes in
   NiiVue. Supply the original via `setOriginal(file)` only while its result is
   visible. Clear it with `setOriginal(null)` when changing data. The linked

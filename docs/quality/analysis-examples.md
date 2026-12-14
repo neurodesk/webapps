@@ -22,3 +22,39 @@ These are public research acquisitions and measurements, with derived inputs pre
 The [source inventory](../../scripts/examples/analysis-sources.json) records download URLs and SHA-256 digests. Save the CPU Brainchomp brain output from the CAMRI example as `$work/src/camri-brain.nii`. Use an empty working directory under `$TMPDIR` for `$work`. Run `python scripts/examples/analysis-real.py "$work"` with the dependencies listed in the [preparation script](../../scripts/examples/analysis-real.py). The script verifies downloaded bytes, discards free-text headers and writes only derived inputs and the two public dermoscopy captures to `$work/assets`. It does not upload data.
 
 Each application pins its example files by dataset commit, size and digest. The browser suite checks the downloaded measurements, input digests and settings against those pins. Retain the original attributions and licence conditions when reusing a subset.
+
+## Check exported maps independently
+
+The [browser checks](../../test-utils/analysis-workflows.mjs) read the downloaded CSVs and sample exported images. To compare every voxel, use the [Python verifier](../../scripts/examples/verify-analysis-maps.py) with NumPy, SciPy and NiBabel. It reads the original studies from the example cache, checks their digests and computes the references without using the apps' image readers or numerical routines.
+
+Run the first example with its supplied settings in each of the six apps below. Save the listed NIfTI downloads together under `$work/exports`, keeping the suggested filenames. Use the storage volume for `$work`.
+
+| App | Download | Independent check |
+| --- | --- | --- |
+| Mask Compare | Disagreement labels | Additions, removals and changes by voxel |
+| Transform Studio | Resampled image | SciPy linear interpolation on the fixed grid using the inverse RAS transform |
+| PET SUVR | SUVR | Uptake divided by the mean of label 6 |
+| Connectome Studio | Seed correlation | Detrended time courses and normalised dot products with region 1 |
+| ASL Perfusion | CBF and valid voxels | Difference signal divided by the integrated decay over the labelling interval |
+| T2 Mapping | T2, signal at TE zero, log fit R² and valid voxels | NumPy regression of log signal against the ten echo times |
+
+```sh
+SMOKE_APPS=mask-compare,transform-studio,pet-suvr,connectome-studio,asl-perfusion,t2-mapping \
+  node scripts/fetch-example-cache.mjs "$work/examples"
+python3 scripts/examples/verify-analysis-maps.py "$work/examples" "$work/exports"
+```
+
+The verifier checks spatial units, image dimensions and the voxel-to-world transform. It compares masks exactly and permits an absolute error of 0.0001 plus five parts per million of each reference value for floating-point maps. These checks test numerical agreement for specific acquisitions. Recounting the exported atlas and tooth labels in the browser tests checks consistency with the reported volumes. Anatomical accuracy needs independent annotations.
+
+## Large files and recovery
+
+The analysis worker accepts at most 512 MiB of input files per run, counting all roles together. The [Cohort Explorer test](../../apps/cohort-explorer/e2e/smoke.spec.js) submits two files one byte over that combined limit, checks for a warning and no downloads, then processes a small table in the same tab.
+
+The shared file transfer has a separate stress test. With the Playwright browsers installed, run it from the repository root on a machine with several GiB free.
+
+```sh
+node --test-name-pattern='transferred image stays readable' \
+  packages/components/scripts/test-handoff-browser.mjs --large
+```
+
+The test transfers 512 MiB plus 37 bytes to exercise a partial final chunk. After navigation and deletion of the IndexedDB entry, a new worker checks every byte. Chromium, Firefox and WebKit run in sequence. Append an engine name to run it alone. The worker reads the entire result for verification, so process memory during this test includes that copy. The transfer itself only reads one byte per file on the sending page to wait for generated files to become readable.

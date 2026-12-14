@@ -143,7 +143,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
 }
 
 function inputRows() {
-  return ctFile ? { ct: { description: "Head CT input", file: ctFile } } : {};
+  return ctFile ? { ct: { description: "Head CT input", isInput: true, file: ctFile } } : {};
 }
 
 function renderOutputs() {

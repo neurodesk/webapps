@@ -148,6 +148,8 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     'cell-tracker': 'morphometry',
     colocalisation: 'morphometry',
     'cohort-explorer': 'quality-control',
+    'table-profile': 'data-preparation',
+    histogram: 'exploratory-analysis',
     stitching: 'registration',
     'cryo-em': 'reconstruction',
     'structure-tensor': 'fibre-orientation',
@@ -161,7 +163,7 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     denoise: 'preprocessing',
   };
   const cards = [...document.querySelectorAll('[data-app-card]')];
-  assert.equal(cards.length, Object.keys(expected).length);
+  assert.deepEqual(cards.map(card => card.dataset.appId).sort(), Object.keys(expected).sort());
   for (const [id, category] of Object.entries(expected)) {
     assert.deepEqual(cards.filter(card => card.dataset.appId === id).map(card => card.dataset.category), [category]);
   }

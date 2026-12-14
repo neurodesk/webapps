@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { dentalReportWorkflow } from "../../../test-utils/dental-offline.mjs";
 import { generateCrownPrepPhantom } from "@neurodesk/dental-core";
 
 export function syntheticPrepFiles() {
@@ -7,3 +9,7 @@ export function syntheticPrepFiles() {
     opposing: { name: phantom.opposingFilename, mimeType: "model/stl", buffer: Buffer.from(phantom.opposingStlBytes) },
   };
 }
+
+export const verifyOffline = dentalReportWorkflow("prep-checker", "synthetic-crown-prep", "TOC 13.4°", report => {
+  assert.equal(report.results.clearance.evaluated, true, "The opposing arch must be included");
+});

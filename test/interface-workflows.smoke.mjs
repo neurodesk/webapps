@@ -360,6 +360,26 @@ try {
     await page.locator('#viewPick').selectOption('background')
     await expect(page.locator('#viewPick')).toHaveValue('background')
   })
+  await check('cryo-em', async page => {
+    await openInformation(page, 'Standalone');
+    const dialog = page.locator('#neurodeskStandaloneDialog');
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText(text) { window.copiedCommand = text; } },
+      });
+    });
+    for (const id of ['compute-tmux', 'compute-extract', 'compute-bunya', 'compute-start']) {
+      const command = dialog.locator(`#${id}`);
+      const details = dialog.locator('details').filter({ has: page.locator(`#${id}`) });
+      if (await details.count()) await details.locator('summary').tap();
+      await dialog.locator(`[data-copy-target="${id}"]`).tap();
+      expect(await page.evaluate(() => window.copiedCommand)).toBe(await command.textContent());
+      if (await details.count()) await details.locator('summary').tap();
+    }
+    await dialog.getByRole('button', { name: 'Close' }).tap();
+    await expect(dialog).toBeHidden();
+  });
   await check('nesvor', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('stack.nii'));
     await expect(page.locator('#fileInfo')).toContainText('1 stack loaded');

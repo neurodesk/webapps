@@ -7,7 +7,7 @@ import { onlyAddsExports } from './module-closure.mjs';
 import { EMBEDDED_VERSION_FILES, releaseBookkeeping } from './release-bookkeeping.mjs';
 import { CATALOG, INDEPENDENT_CONFIG, SITE, reachableFrom } from './workspace-graph.mjs';
 import { handoffCatalogEntry, validateAppInformation } from './app-information.mjs';
-import { appCatalogIds, parseAppsRegistry } from './apps-registry.mjs';
+import { appCatalogIds, parseAppsRegistry, resultTarget } from './apps-registry.mjs';
 import { validateStandalone } from './standalone.mjs';
 
 const NON_CODE_PREFIXES = ['docs/', '.changeset/'];
@@ -253,7 +253,7 @@ export const CLASSIFIED_ENTRY_FIELDS = Object.freeze([
   'id', 'path', 'catalog', 'also_in', 'title', 'description', 'categories', 'keywords', 'anatomy', 'modalities',
   'inputs', 'hardware', 'legacy_domain', 'runtime', 'model_manifest', 'asset_manifest_schema', 'artifact_budget_bytes',
   'source', 'license', 'maintainers', 'support_status', 'shell', 'app_scoped_runtime_families', 'ci', 'remote_compute',
-  'handoff', 'former_paths',
+  'handoff', 'result_inputs', 'former_paths',
 ]);
 // The handoff module's functions that read the catalog an app page carries
 // (packages/components/src/handoff/index.js); test/app-plan.test.mjs holds
@@ -261,8 +261,8 @@ export const CLASSIFIED_ENTRY_FIELDS = Object.freeze([
 export const HANDOFF_CATALOG_READERS = Object.freeze(['handoffTargets']);
 
 // What another app's handoff menu shows of an app entry, or null for none.
-function handoffMenuEntry(app) {
-  const entry = app ? handoffCatalogEntry(app) : null;
+function handoffMenuEntry(app, project = handoffCatalogEntry) {
+  const entry = app ? project(app) : null;
   return entry ? { ...entry, hosts: appCatalogIds(app) } : null;
 }
 
@@ -323,6 +323,7 @@ function registryImpact({ before, after }) {
   return {
     changed,
     menu: changed.some((id) => !same(handoffMenuEntry(was.get(id)), handoffMenuEntry(is.get(id)))),
+    resultMenu: changed.some((id) => !same(handoffMenuEntry(was.get(id), resultTarget), handoffMenuEntry(is.get(id), resultTarget))),
     registered: !same([...was.keys()].sort(), [...is.keys()].sort()),
     siteKeys,
   };
@@ -1004,6 +1005,9 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
         continue;
       }
       siteData(`${path}: the landing page lists the catalog`);
+      // Only the composite build supplies result destinations. A changed
+      // target can affect result lists throughout the sites serving it.
+      if (impact.resultMenu) siteBuild(`${path}: the destinations for opening results changed`);
       for (const id of impact.changed) {
         if (appIds.has(id)) select(id, `${path}: the ${id} entry changed`);
       }
@@ -1167,7 +1171,11 @@ export function easterEggCannotRead(path) {
 // site/ files and packages/analytics/src/index.js; Playwright loads the
 // reporter ci.yml names in PW_TEST_REPORTER. test/app-plan.test.mjs holds the
 // table to the job and to the skip trees.
-export const EASTER_EGG_INPUTS = Object.freeze(['site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml', 'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']);
+export const EASTER_EGG_INPUTS = Object.freeze([
+  'site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml',
+  'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  '.github/actions/setup-playwright/', '.github/actions/setup-apt/',
+]);
 
 // The app-plan job's easter_egg output: a pull request skips the job only on
 // `skip`; every other value, an empty one included, runs it (ci.yml).

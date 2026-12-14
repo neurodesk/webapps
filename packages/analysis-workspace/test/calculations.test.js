@@ -1,10 +1,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { table, csv, parseTable, ordered } from "../src/tables.js";
+import { table, csv, parseTable, ordered, withTableHandoff } from "../src/tables.js";
 import { moments, correlation, quantile } from "../src/statistics.js";
-import { requireGrid, checkLabels, voxelSize } from "../src/volume.js";
+import { requireGrid, checkLabels, voxelSize, volume, series } from "../src/volume.js";
+import { writeNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { regionsOf, shape } from "../src/regions.js";
 import { processFiles } from "../src/worker.js";
+
+test("measurement transfers keep raw labels and respect receiver limits without changing downloads", async () => {
+  const metrics = table("Summary", ["label", "value"], [["@prior", 7]]);
+  const file = new File([csv(metrics)], "metrics.csv", { type: "text/csv" });
+  const row = withTableHandoff({ file, table: metrics });
+  assert.equal(await row.file.text(), "label,value\n'@prior,7\n");
+  assert.equal(await row.handoffFile.text(), "label,value\n@prior,7\n");
+  assert.equal(row.handoffFile.name, file.name);
+  assert.equal(row.canOpenIn("table-profile"), true);
+  assert.equal(row.canOpenIn("histogram"), false);
+  const allowed = (count, size, target = "table-profile", width = 1) =>
+    withTableHandoff({
+      table: { rows: { length: count }, columns: { length: width } },
+      file: { size },
+    }).canOpenIn(target);
+  assert.equal(allowed(0, 10), false);
+  assert.equal(allowed(2, 10, "histogram"), true);
+  assert.equal(allowed(100000, 16 * 1024 * 1024), true);
+  assert.equal(allowed(100001, 10), false);
+  assert.equal(allowed(2, 16 * 1024 * 1024 + 1), false);
+  assert.equal(allowed(2, 2048, "table-profile", 257), false);
+  assert.equal(allowed(10000, 2000000, "table-profile", 100), true);
+  assert.equal(allowed(10001, 2000200, "table-profile", 100), false);
+  assert.equal(allowed(2, 16000000, "cohort-explorer"), true);
+  assert.equal(allowed(2, 16000001, "cohort-explorer"), false);
+});
 
 test("CSV, quoted cells, carriage returns, tabs and missing values", () => {
   const report = table(
@@ -72,4 +99,25 @@ test("invalid parameter values and missing required outputs cannot succeed", asy
     processFiles({ id: "test" }, contract, async () => ({ tables: {} }), {}, settings);
   for (const bins of [NaN, 4, 0.3, "2"]) await assert.rejects(run({ bins }), /Check/);
   await assert.rejects(run({}), /Missing output metrics/);
+});
+
+test("the 512 MiB budget applies across roles before hashing or reading any file", async () => {
+  const input = { minimum: 1, maximum: 1 };
+  const analyze = { inputs: { image: input, labels: input }, parameters: {} };
+  const file = (size) => ({ size, arrayBuffer: () => assert.fail("Read an oversized study") });
+  const inputs = { image: [file(256 * 1024 * 1024)], labels: [file(256 * 1024 * 1024 + 1)] };
+  await assert.rejects(processFiles({}, { operations: { analyze } }, null, inputs, {}), /512 MiB/);
+});
+
+test("oversized NIfTI dimensions are rejected before allocating or reading missing samples", async () => {
+  const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const bytes = writeNiftiVolume({ data: new Uint8Array(8), dims: [2, 2, 2], affine });
+  const header = new DataView(bytes);
+  // Leave the payload tiny, changing only the NIfTI-1 dimensions.
+  const file = (dims) => {
+    [dims.length, ...dims].forEach((n, i) => header.setInt16(40 + i * 2, n, true));
+    return new File([bytes], "scan.nii");
+  };
+  await assert.rejects(volume(file([512, 512, 257])), /voxel limit/);
+  await assert.rejects(series(file([256, 256, 128, 17])), /128 million samples/);
 });

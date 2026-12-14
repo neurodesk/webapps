@@ -189,7 +189,7 @@ function renderInputs() {
 function inputRows() {
   const rows = {};
   for (const { role, label } of SEQUENCES) {
-    if (assigned[role] !== null) rows[role] = { role, description: label, file: files[assigned[role]] };
+    if (assigned[role] !== null) rows[role] = { role, description: label, isInput: true, file: files[assigned[role]] };
   }
   return rows;
 }

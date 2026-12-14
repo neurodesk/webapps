@@ -1,5 +1,12 @@
 # stardist
 
+## 0.2.20261213
+
+### Patch Changes
+
+- Collect successive 2D label frames for Cell Tracker in acquisition order.
+  - @neurodesk/stardist@0.2.20261213
+
 ## 0.2.20261124
 
 ### Minor Changes

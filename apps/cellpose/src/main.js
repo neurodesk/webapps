@@ -6,6 +6,7 @@ import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
+  createTrackingFrames,
   createResultArchive,
   showFieldError,
   clearFieldError,
@@ -344,13 +345,16 @@ const results = createResultList({
   onDownload: (_stage, result) => downloadFile(result.file),
 });
 
+const tracking = createTrackingFrames($("resultList"), { app: "cellpose", title: "Cellpose" }, status);
 function clearOutputs() {
+  tracking.show();
   outputs = {};
   results.render();
   $("outputSection").open = false;
 }
 
 function setBusy(busy) {
+  tracking.setBusy(busy);
   results.inert = busy;
   for (const id of ["imageInput", "channel", "nuclearChannel", "model", "diameter", "do3D", "anisotropy", "flowThresh", "cellprobThresh", "minSize", "resetSettings"]) {
     $(id).disabled = busy;
@@ -633,6 +637,7 @@ async function executeSegmentation(targetInput, model, settings, current) {
   current.throwIfAborted();
   outputs = nextOutputs;
   results.render(outputs);
+  tracking.show(labelsFile, targetInput.width, targetInput.height, prepared.depth);
   results.setActive(display !== "image" && opacity > 0 ? "labels" : null);
   $("outputSection").open = true;
   const seconds = result.seconds.toFixed(1);

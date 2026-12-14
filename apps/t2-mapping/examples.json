@@ -3,7 +3,7 @@
     "id": "renal-spin-echo",
     "label": "Renal MRI · ten spin echoes",
     "description": "Siemens renal MRI from A. J. Daniel, Zenodo 8160856, CC BY 4.0. Ten echoes from 12.9 to 129 ms.",
-    "expectedResult": "Review T2, fit quality and the mask of decays above the signal floor with log fit R² of at least 0.90.",
+    "expectedResult": "46,502 valid voxels with mean T2 of 88.776 ± 0.001 ms. Check the echo times and fit exclusions.",
     "files": [
       {
         "role": "echoes",

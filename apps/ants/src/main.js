@@ -287,8 +287,7 @@ async function brainExtract(name) {
   $("progress").value = 0;
 }
 
-const RESULTS = {
-  registered: { description: "Registered moving image" },
+const TRANSFORM_ROWS = {
   affine: { description: "Affine transform (.mat)" },
   warp: { description: "Forward warp" },
   "inverse-warp": { description: "Inverse warp" },
@@ -338,7 +337,10 @@ async function register({
     signal?.throwIfAborted();
     referenceFile = fixed;
     $("reuseTransforms").hidden = false;
-    results.render(RESULTS);
+    results.render({
+      registered: { description: "Registered moving image", file: output },
+      ...TRANSFORM_ROWS,
+    });
     $("outputSection").open = true;
     $("progress").value = 1;
     status(`Registration complete in ${((performance.now() - started) / 1000).toFixed(1)} s`);

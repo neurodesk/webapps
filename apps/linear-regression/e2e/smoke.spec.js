@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { penguinResults } from '../../../test-utils/public-tables.mjs';
 import { tableWorkflowTests } from '../../../test-utils/table-workflow.mjs';
 import { verifyOffline } from '../test/offline.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
+const [rows, expected] = penguinResults['linear-regression'];
 tableWorkflowTests(example, {
-  expected: /^2\.635095\d*,-2\.170095\d*,SPOT_001,/m,
-  rows: 144,
+  expected,
+  rows,
   plot: true,
   verifyOffline,
 });

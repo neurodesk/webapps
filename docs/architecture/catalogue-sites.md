@@ -52,6 +52,15 @@ ten table workflows, their outputs and the conventions they share.
   carries the brand, title and URL of the host that serves it, and appears in that
   host's landing page and DICOM View menu. Analytics counts every copy.
 - `former_paths:` on an app: paths it was served from before a rename.
+- An optional `result_inputs` list names the subset of `inputs` a neighbouring
+  result list can open as a single file through the primary input. For example,
+  NiiMath accepts `nifti` results and Table Cleaner accepts `csv` and `tsv`.
+  The `table` facet accepts either table extension. Leave out formats that need
+  companion files, a particular acquisition or a different input slot. The
+  separate `handoff` field controls what DICOM View sends. On Data Science,
+  the catalogue tests compare these destinations with the default operation
+  in each app's `automation.json`. Register CSV and TSV when the operation
+  requires one table and accepts those formats.
 
 Every catalogue host sends to one GA4 stream; the hub sends nothing. The
 stream's cross-domain and unwanted-referral lists match `sciget.org` and
@@ -87,6 +96,9 @@ A catalogue site holds:
   that audience (ZARRo opens on an OME-Zarr URL on `microscopy`). The all-app
   assembly in `dist/`, standalone builds and the dev server carry no attribute;
   a catalogue's desktop suite is projected the same way and keeps it.
+  Only multi-app builds include `resultTargets` in the app information.
+  Each page lists the other active destinations on its own site, in title
+  order. The desktop suite supports these same-tab transfers too.
   Each page's `rel=canonical` names the app's home URL, so a copy points search
   engines at its home; `og:url` stays the host's own URL, so a shared link opens
   where it was shared from;

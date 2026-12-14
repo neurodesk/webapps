@@ -278,7 +278,7 @@ async function denoise(signal, settings = formSettings()) {
     const runProvenance = provenance({ input: input.file.name, settings, mask: mask && { name: mask.file.name, voxels: mask.voxels } });
     outputs = { image: { description: `Denoised image · ${settings.noiseModel}, patch ${settings.patchRadius}, search ${settings.searchRadius}`, file } };
     // The input leads the list, so the viewer can go back to the image before denoising.
-    results.render({ input: { description: "Input image", file: input.file }, ...outputs });
+    results.render({ input: { description: "Input image", isInput: true, file: input.file }, ...outputs });
     $("outputSection").open = true;
     log.log(`Denoised in ${seconds.toFixed(1)} s. Native equivalent: ${runProvenance.nativeCommand}`, "info");
     progress.end("Image denoised");

@@ -3,7 +3,7 @@
     "id": "m0-centres",
     "label": "Brain perfusion · align M0 scans",
     "description": "OpenNeuro ds000240, subject 01, CC0. First and tenth calibration frames with a translation estimated from their intensity centroids.",
-    "expectedResult": "Resample the tenth frame and inspect the transformed centroid in RAS millimetres.",
+    "expectedResult": "Linear interpolation produces a 64 × 57 × 16 grid and one transformed landmark. Check alignment visually.",
     "files": [
       {
         "role": "moving",

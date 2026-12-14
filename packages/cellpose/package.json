@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/cellpose",
-  "version": "0.2.20261124",
+  "version": "0.2.20261213",
   "description": "Cellpose 3 2D and 3D generalist cell and nucleus segmentation core and portable command line",
   "type": "module",
   "license": "BSD-3-Clause",

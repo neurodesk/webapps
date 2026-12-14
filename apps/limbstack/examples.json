@@ -321,5 +321,44 @@
         "trackScale": 0.05
       }
     }
+  },
+  {
+    "id": "s0175-slabs",
+    "label": "Thigh MRI · overlapping slabs",
+    "description": "TotalSegmentator MRI s0175, CC BY-NC-SA 2.0. Two crops of one acquisition share six slices. Includes predicted MuscleMap labels.",
+    "expectedResult": "Use header alignment to reconstruct 34 slices. The shared voxels test geometry only. No independent motion or diffusion data.",
+    "license": "CC-BY-NC-SA-2.0",
+    "files": [
+      {
+        "role": "fse",
+        "name": "thigh-anatomy-00.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/thigh-anatomy-00.nii.gz",
+        "bytes": 792038,
+        "sha256": "afe91304945979ceec65473050eca31a0eb659513c4466b4b91fa64abc4b4b71"
+      },
+      {
+        "role": "fse",
+        "name": "thigh-anatomy-14.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/thigh-anatomy-14.nii.gz",
+        "bytes": 807509,
+        "sha256": "7728a056411dbf20faa348a7fad8081b445f77864db941e4625010a336e5dcac"
+      },
+      {
+        "role": "segmentation",
+        "name": "thigh-muscle-labels.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/thigh-references.nii.gz",
+        "sha256": "f083070ef8f50288d207710bbbc00eb64b357da4195ad2a985263a25173db682",
+        "bytes": 99945
+      }
+    ],
+    "automation": {
+      "roles": {
+        "fse": "images"
+      },
+      "parameters": {
+        "registrationMode": "none",
+        "segmentationMode": "uploaded"
+      }
+    }
   }
 ]

@@ -1,10 +1,12 @@
 # SciGet Data Science
 
 The [Data Science catalogue](../../docs/architecture/catalogue-sites.md) covers a
-single-table workflow. Each app runs on a CPU in a browser worker, accepts a CSV
-or TSV table and offers a synthetic example. Download the CSV from one app to use
-it as input to another. The JSON summary records the input name, app version,
-settings, row counts and method-specific results.
+range of table workflows. Each app runs on a CPU in a browser worker.
+Under **Output**, choose **Open in another webapp** to send one result table
+to an app on the same site. This preserves the original cell text. Download
+any other results before leaving. CSV downloads retain their protection
+against spreadsheet formulas. The JSON summary records the input name,
+app version, settings, row counts and method-specific results.
 
 | Task | App | Result |
 | --- | --- | --- |

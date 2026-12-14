@@ -1,31 +1,17 @@
 [
   {
-    "id": "synthetic-measurements",
-    "label": "Synthetic · Group measurements",
-    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Inspect mean bias and limits for x minus y.",
+    "id": "osc-aus-systolic",
+    "label": "Systolic blood pressure · 247 pairs",
+    "description": "One pair per participant from the same cuff cycle. Oscillometric and auscultatory readings in mmHg. Adapted from Kauzlaričová et al., OSC-AUS-BPM v2, doi.org/10.5281/zenodo.20627164 (CC BY 4.0).",
+    "expectedResult": "Oscillometric minus auscultatory mean difference 2.62 mmHg, limits −9.40 to 14.64 mmHg.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "measurements.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
-        "bytes": 2980
-      }
-    ]
-  },
-  {
-    "id": "orthodont-growth",
-    "label": "Orthodontic growth · 27 subjects",
-    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
-    "files": [
-      {
-        "role": "dataset",
-        "name": "orthodont.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
-        "bytes": 1181
+        "name": "systolic.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2/systolic.csv",
+        "sha256": "bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17",
+        "bytes": 2007
       }
     ]
   }

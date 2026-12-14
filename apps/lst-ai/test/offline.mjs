@@ -1,8 +1,7 @@
-// Offline desktop smoke test for LST-AI: loads the bundled example, verifies both slots
-// and controls, and runs a mocked worker result through display, legend, and downloads.
+// Verify that the bundled pair populates both inputs and enables segmentation.
 import { expect } from "@playwright/test";
 
-export default async function verifyLstAiOffline(page) {
+export async function verifyOffline(page) {
   await expect(page.locator("#runButton")).toBeDisabled();
   const exampleSelect = page.locator("select[data-neurodesk-example]");
   await expect(exampleSelect).toBeVisible({ timeout: 30000 });

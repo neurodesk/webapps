@@ -62,6 +62,14 @@ The generator uses the same component and manifest. Replace its T1 sample when t
 
 ## Catalogue discovery
 
+**Open in another webapp** lets a person choose one output and an app on
+the same site. Changing a selection leaves the workspace in place. Only
+**Open in this tab** passes the chosen file to the receiving app's normal
+input handling. Save any other results before leaving. A receiving app
+still checks the contents and its own data requirements. The transfer uses
+the same temporary browser storage as DICOM View. Only a random handoff ID
+appears in the URL. The receiver removes the stored copy after reading it.
+
 Every catalogue offers search and category selection. Data Science shows how many apps in each category match the search. Its apps work with tables and run without a GPU, so it omits the extra filter row. Other catalogues also offer input format, modality, anatomy and hardware filters derived from the apps on that host.
 
 A result list can open a filtered catalogue in another tab when the current host lists an app that accepts the format. A link such as `#input=nifti` contains only a format. It does not transfer data or verify that an app supports a particular acquisition. The desktop suite blocks new windows and single-app bundles have no catalogue, so both omit these links.

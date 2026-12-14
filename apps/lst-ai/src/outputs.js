@@ -33,8 +33,8 @@ export function buildOutputEntries(flairFile, t1File, payload) {
     modelProbabilities: (payload.modelProbabilities || []).map((item) => item.variant),
   });
   const baseEntries = {
-    flair: { description: "FLAIR", file: flairFile },
-    t1: { description: "T1-weighted", file: t1File },
+    flair: { description: "FLAIR", isInput: true, file: flairFile },
+    t1: { description: "T1-weighted", isInput: true, file: t1File },
   };
   const maskFile = new File([payload.mask], names.mask, { type: "application/octet-stream" });
   const probFile = new File([payload.probability], names.probability, { type: "application/octet-stream" });

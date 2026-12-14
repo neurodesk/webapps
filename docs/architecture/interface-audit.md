@@ -1,5 +1,100 @@
 # Interface consistency audit
 
+## Opening a result in another app, 13–14 December 2026
+
+The production build covered 205 apps across eight catalogues. Across the
+review, desktop and phone layout audits and mobile navigation passed for 108 apps,
+including every edited app and every destination. All 74 applicable
+workflow checks passed.
+The site tests checked each page's destination list against its own catalogue.
+
+- At 390 and 1440 px, ANTs DenoiseImage in the MSK catalogue offered
+  MRI2VID and NiiMath for its denoised scan. The input scan kept its View
+  and Download buttons and stayed out of the picker. Cancelling from the
+  phone footer left the result available. After a failed connection check
+  on desktop, focus returned to the app selector and retry worked.
+- Table Cleaner offered the cleaned CSV and left the JSON summary out.
+  Chromium, Firefox and WebKit opened the cleaned rows in Table Profile.
+  The receiving app waited for the user to run it. The browser removed the
+  transfer key after loading the file.
+- Integrating the expanded Data Science catalogue exposed a duplicate CSV
+  menu. Table Cleaner and Format Converter now show one picker with 46 other apps.
+  Data Wrangler received values such as `+/-` and `@lab` unchanged, while
+  CSV downloads kept their spreadsheet protection. Empty tables had no
+  transfer action. Chart Studio kept the destination selected while exporting
+  SVG, PDF, PNG and settings, and cleared it when the input changed.
+- At 390 and 1440 px, all 16 measurement apps offered one picker for
+  single-file results. Changing the preview kept the selected destination.
+  Histogram appeared only for measurement tables with at least two rows.
+  Table Profile and Histogram each read all four visits from Cohort Explorer.
+  ROI Statistics kept a separate action to send the scan and labels together
+  to Radiomics.
+- ANTs, EdgeReg, elastix, FireANTs and Greedy had the registered image
+  available but exposed only a label or name in the result list. Their
+  registered image rows now carry the file. Greedy's registered NIfTI
+  reached NiiMath with the same bytes as the individual download.
+  Transform downloads are unchanged.
+- In N4, selecting the bias field opened just that file in NiiMath.
+  The picker also listed the corrected image and mask. Both selectors
+  and the Open button measured 44 px high at phone width.
+- In PhantomKit, finishing a scan import replaced the report picker and
+  dropped its file from the list WebMCP could offer for confirmation. The
+  picker now survives a redraw. At 390 and 1440 px, the session controls
+  left the picker and Clear button unobstructed. Clearing reports removed
+  the report from the list and kept the scan.
+- In a local multi-app build, each of the 54 destinations received a sample
+  NIfTI, CSV or PNG through its normal input. The SHA-256 digest matched the
+  file sent and the transfer ID was removed from the URL. This checks file
+  delivery only. Each app still validates its own data requirements.
+
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
+
+## Quantitative analysis workspaces, 13 December 2026
+
+The [16 analysis apps](../quality/analysis-examples.md) share a results list
+and a viewer. Three issues appeared after processing the research examples.
+
+- ASL Perfusion and T2 Mapping gave the image and its summary the same name
+  in the viewer menu. The table names now include “summary” and retain the
+  measurement units.
+- Selecting a result left every View button unpressed. The list now marks
+  the current result both visually and with `aria-pressed` after a preview
+  opens. Switching via the toolbar or the list updates both controls.
+  Editing the inputs clears the result.
+- At 390 px, Photo Follow-up split a visit number across two lines and
+  Orthodontic Progress put each letter of “mm” on a separate line.
+  Analysis tables now wrap text between words and scroll inside the viewer.
+
+The [example tests](../../test-utils/analysis-workflows.mjs) check distinct
+menu labels, the initial selection, a switch to an alternate result where
+available, and the return to the summary through the list.
+All 16 apps processed the pinned examples and exported results in Chromium
+at 1440 × 900 in the light theme and 390 × 844 in the dark theme. At phone
+width the tests also measured the rendered visit number and unit. Both
+fit on one line.
+
 ## Deployment review, 13 December 2026
 
 At this review, 131 of 139 apps used the shared workspace.

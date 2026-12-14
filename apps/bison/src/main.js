@@ -203,8 +203,8 @@ function markViewed() {
 
 function inputRows() {
   const rows = {};
-  if (inputs.t1) rows.t1 = { description: "T1", file: inputs.t1.file };
-  if (inputs.flair) rows.flair = { description: "FLAIR", file: inputs.flair.file };
+  if (inputs.t1) rows.t1 = { description: "T1", isInput: true, file: inputs.t1.file };
+  if (inputs.flair) rows.flair = { description: "FLAIR", isInput: true, file: inputs.flair.file };
   return rows;
 }
 

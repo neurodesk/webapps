@@ -27,6 +27,7 @@
     "test:smoke": "node test/composite-site.smoke.mjs",
     "test:app-handoff": "node test/app-handoff.smoke.mjs",
     "test:interface-workflows": "node test/interface-workflows.smoke.mjs",
+    "test:public-examples": "node test/public-examples.smoke.mjs && node test/analysis-handoffs.smoke.mjs",
     "test:image-uploads": "node test/image-upload.smoke.mjs",
     "test:mobile": "node test/mobile-layout.smoke.mjs",
     "test:e2e:catalog": "node scripts/run-agentic-tests.mjs",

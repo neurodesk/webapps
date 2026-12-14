@@ -3,7 +3,7 @@
     "id": "motor-ica",
     "label": "Motor fMRI · 100 volumes",
     "description": "Rorden motor task, CC0. Motion-corrected multi-echo BOLD after tedana, with regions derived from the strongest absolute ICA loading.",
-    "expectedResult": "Inspect the 13-region correlation matrix and seed map. These task-derived regions are exploratory.",
+    "expectedResult": "13 regions. The ROI 1–4 correlation is 0.5167 ± 0.001. These short time series are for workflow checks.",
     "files": [
       {
         "role": "bold",

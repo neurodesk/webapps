@@ -2,11 +2,13 @@ import {
   createExampleSelector,
   createFileField,
   createResultList,
+  createResultTransfers,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { withTableHandoff } from "./tables.js";
 import { showReport, showSlices } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -92,6 +94,7 @@ export function createAnalysis({
     $("emptyState").hidden = true;
     if (item.table) showReport($("report"), item.table, output.note, role === "metrics" ? output.plot : null);
     if (item.preview) stopView = showSlices($("gl1"), $("plane"), $("location"), item.preview);
+    results.setActive(role);
   }
   const results = createResultList({
     element: $("resultList"),
@@ -101,7 +104,13 @@ export function createAnalysis({
     },
     onDownload: (_, result) => downloadFile(result.file),
   });
+  const transfers = createResultTransfers(
+    $("resultList"),
+    { app: app.id, title: app.title },
+    (message) => progress.setError(message)
+  );
   function invalidate() {
+    transfers.render();
     stopView?.();
     stopView = null;
     output = null;
@@ -113,6 +122,7 @@ export function createAnalysis({
     $("emptyState").hidden = false;
     $("gl1").width = 1;
     $("location").textContent = "";
+    results.setActive(null);
     results.render();
     $("outputSection").open = false;
   }
@@ -275,7 +285,16 @@ export function createAnalysis({
       const result = await compute(makeWorker, inputs, parameters, signal);
       signal.throwIfAborted();
       output = result;
-      results.render(result.results);
+      results.render(Object.fromEntries(Object.entries(result.results).map(([role, item]) => [role, withTableHandoff(item)])));
+      const actions = [];
+      if (app.id === "roi-statistics") {
+        actions.push({
+          target: "radiomics",
+          title: "Radiomics",
+          files: [inputs.image[0], inputs.labels[0]],
+        });
+      }
+      transfers.render(actions);
       for (const [role, r] of Object.entries(result.results)) {
         if (r.viewable) resultSelector.add(new Option(r.description, role));
       }
