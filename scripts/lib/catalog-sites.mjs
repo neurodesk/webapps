@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { appUrl, catalogApps, findCatalog } from './apps-registry.mjs';
+import { appUrl, catalogApps, findCatalog, resultTarget } from './apps-registry.mjs';
 import { appInformationPayload } from './app-information.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { renderHubPage } from './hub-page.mjs';
@@ -71,6 +71,12 @@ async function exists(path) {
  * page as canonical, so search engines index one page per app.
  */
 export function hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog = findCatalog(registry, app.catalog) }) {
+  // Only a multi-app build has neighbours. Resolve them here so a copy
+  // lists the apps on its actual host, including in the offline suite.
+  const resultTargets = registry.apps
+    .filter(target => target.id !== app.id && (!siteAppIds || siteAppIds.includes(target.id)))
+    .map(resultTarget).filter(Boolean)
+    .sort((a, b) => a.title.localeCompare(b.title, 'en'));
   return {
     appId: app.id,
     shell: app.shell,
@@ -85,7 +91,7 @@ export function hostedThemeOptions({ registry, information, app, version, siteAp
     brandTheme: catalog.brand.theme,
     moreAppsLabel: catalog.brand.more_apps,
     iconHref: `../${catalog.brand.icon}`,
-    information: appInformationPayload(information, app.id, siteAppIds),
+    information: { ...appInformationPayload(information, app.id, siteAppIds), resultTargets },
     // app-shell.js itself is loaded from the site root (`../app-shell.js`), so
     // these URLs resolve relative to it without climbing above a subpath host.
     standaloneHref: './standalone.json',
@@ -213,18 +219,6 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
   const siteAppIds = apps.map((app) => app.id);
   const catalogInputs = allowResultLinks ? [...new Set(apps.flatMap(app => app.inputs))].join(' ') : '';
   const listed = { ...registry, apps };
-  // The table workspace can transfer exactly one CSV. Derive destinations
-  // from the contracts served alongside it, independently of DICOM routing.
-  const tableTargets = [];
-  if (catalog.id === 'datascience') {
-    for (const { id, title, path } of apps) {
-      const contract = JSON.parse(await readFile(join(siteDist, path, 'automation.json'), 'utf8'));
-      const inputs = Object.values(contract.operations[contract.defaultOperation].inputs);
-      if (inputs.length === 1 && inputs[0].minimum === 1 && inputs[0].formats?.includes('csv')) {
-        tableTargets.push({ id, title, path });
-      }
-    }
-  }
   const primary = catalog.host === registry.site.domain;
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
@@ -236,11 +230,9 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
     await cp(join(siteDist, app.path), join(destination, app.path), { recursive: true });
     const indexPath = join(destination, app.path, 'index.html');
     const version = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8')).version;
-    const theme = hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog });
-    if (tableTargets.length) theme.information.tableTargets = tableTargets.filter(target => target.id !== app.id);
     // Only a catalogue site, hosted or in its desktop suite, names its catalogue; the all-app assembly has none.
     await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(await readFile(indexPath, 'utf8'), {
-      ...theme,
+      ...hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog }),
       catalogId: catalog.id,
       catalogInputs,
       originTrial: catalog.webmcp_origin_trial ?? '',

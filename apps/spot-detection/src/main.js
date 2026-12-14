@@ -356,7 +356,7 @@ async function detect(signal, settings = detectionSettings(formParameters())) {
       for (const cell of result.cells.cells) log.log(`Cell ${cell.id}: ${cell.spots} spots (${cell.area} px)`, "info", "analysis");
       log.log(`${result.cells.outside} spots outside every cell`, "info", "analysis");
     }
-    results.render({ input: { description: "Input image", file: input.file }, ...outputs });
+    results.render({ input: { description: "Input image", isInput: true, file: input.file }, ...outputs });
     $("outputSection").open = true;
     log.log(`Detected in ${seconds.toFixed(1)} s`, "info", "technical");
     progress.end(`${result.spots.length} spots detected`);

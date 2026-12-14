@@ -62,7 +62,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     .catch((error) => {
       console.warn('Neurodesk handoff could not be opened:', error);
       const text = document.querySelector('#statusText');
-      if (text) text.textContent = `Could not open the image sent from another app: ${error.message}`;
+      if (text) text.textContent = 'Could not open the file from the other app. Try sending it again.';
     });
 
   // A browser's built-in agent reaches the app through WebMCP. Browsers without it load none of that code.
@@ -244,8 +244,12 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   // Privacy dialog, the app's own included.
   function agentPrivacyHtml() {
     if (!information?.shared?.agents) return '';
+    const resultPrivacy = information.resultTargets?.length
+      ? '<h3>Opening a result in another webapp</h3><p>Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.</p>'
+      : '';
     return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
       + `<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>`
+      + resultPrivacy
       + `<h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
   }
 

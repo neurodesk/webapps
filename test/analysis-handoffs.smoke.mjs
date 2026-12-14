@@ -18,7 +18,7 @@ const expect = baseExpect.configure({ timeout: 120000 });
 const { apps, siteDir, catalog } = await siteUnderTest();
 const sources = smokeApps(apps).apps;
 const site = process.env.BASE_URL ? null : await serveSite(process.env.HANDOFF_SITE_DIR ?? siteDir);
-// Only the projected Data Science site contains the contract-derived CSV menu.
+// Exercise Table Cleaner on its published Data Science catalogue in local runs too.
 const tableSite = site && !catalog && !process.env.HANDOFF_SITE_DIR && sources.some(app => app.id === "table-cleaner")
   ? await serveSite(join(repoRoot, SITES_DIR, "datascience"))
   : null;
@@ -100,6 +100,18 @@ async function selectCase(page, id) {
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
 }
 
+async function openTable(page, stage, target) {
+  await page.locator("#runButton").click();
+  const picker = page.locator("#resultList .nd-result-handoff");
+  await picker.locator("summary").click();
+  await expect(page.locator(`[data-transfer-target="${target}"]`)).toHaveCount(0);
+  const result = picker.getByRole("combobox", { name: "Result", exact: true });
+  if (await result.count()) await result.selectOption(stage);
+  await picker.getByRole("combobox", { name: "App", exact: true }).selectOption(target);
+  await picker.getByRole("button", { name: "Open in this tab" }).click();
+  await page.waitForURL(url => url.pathname.endsWith("/" + target + "/"));
+}
+
 async function readCsv(page, stage) {
   await page.locator("#runButton").click();
   const button = page.locator(`#resultList [data-stage="${stage}"] .nd-download-btn`);
@@ -122,18 +134,16 @@ try {
   });
   await check("table-cleaner", "cohort-explorer", async (page) => {
     await selectCase(page, "orthodont-growth");
-    await page.locator("#runButton").click();
-    await page.locator("#openTableIn").selectOption("cohort-explorer");
-    await page.waitForURL(url => url.pathname.endsWith("/cohort-explorer/"));
+    await openTable(page, "table", "cohort-explorer");
     await expect(page.locator("#tablesFiles")).toContainText("orthodont_table-cleaner.csv");
     const csv = await readCsv(page, "metrics");
     expect(csv).toContain("8,distance_mm,27,22.185");
     expect(csv).toContain("14,distance_mm,27,26.092");
   });
   for (const target of ["table-profile", "histogram"]) {
-    await check("cohort-explorer", target, async (page, send) => {
+    await check("cohort-explorer", target, async (page) => {
       await selectCase(page, "orthodont-growth");
-      await send(`[data-transfer-target="${target}"]`);
+      await openTable(page, "metrics", target);
       await expect(page.locator("#fileInfo")).toHaveText("cohort-explorer_metrics.csv");
       const csv = await readCsv(page, "table");
       if (target === "table-profile") expect(csv).toContain("visit,Numeric,0,4,11,");

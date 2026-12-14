@@ -385,8 +385,8 @@ function setSlot(slot, file, summary) {
   infoEl.textContent = summary;
   infoEl.hidden = false;
   outputs = {};
-  if (inputs.flair) outputs.flair = { description: "FLAIR", file: inputs.flair.file };
-  if (inputs.t1) outputs.t1 = { description: "T1-weighted", file: inputs.t1.file };
+  if (inputs.flair) outputs.flair = { description: "FLAIR", isInput: true, file: inputs.flair.file };
+  if (inputs.t1) outputs.t1 = { description: "T1-weighted", isInput: true, file: inputs.t1.file };
   shownBaseKey = null;
   renderOutputs();
   refreshControls();

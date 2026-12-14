@@ -286,7 +286,7 @@ async function checkQuality(signal, settings = formSettings()) {
       outputs[role] = { description: label, file: textFile(name, text), viewable: false };
     }
     // The input leads the list, so the viewer can go back to the image without the map.
-    results.render({ input: { description: "T1-weighted image", file: input.file }, ...outputs });
+    results.render({ input: { description: "T1-weighted image", isInput: true, file: input.file }, ...outputs });
     renderVerdict(summary);
     $("outputSection").open = true;
     log.log(`Classified ${result.predictions.length} slices in ${result.seconds.toFixed(1)} s on ${result.backend === "wasm" ? "WebAssembly" : "WebGPU"}`, "info", "technical");

@@ -535,6 +535,7 @@ apps:
     anatomy: [any]
     modalities: [mri, ct]
     inputs: [dicom, nifti]
+    result_inputs: [nifti]
     hardware: cpu
     legacy_domain: niivue.github.io/niivue-niimath
     runtime: vite-wasm
@@ -562,6 +563,7 @@ apps:
     anatomy: [any]
     modalities: [mri, ct]
     inputs: [dicom, nifti, mgz]
+    result_inputs: [nifti, mgz]
     hardware: cpu
     legacy_domain: thomshaw92.github.io/MRI2Vid
     runtime: static-esm
@@ -1224,6 +1226,7 @@ apps:
     anatomy: [any]
     modalities: [mri]
     inputs: [dicom, nifti]
+    result_inputs: [nifti]
     hardware: webgpu-optional
     legacy_domain: null
     runtime: vite-wasm
@@ -1784,6 +1787,7 @@ apps:
     anatomy: [any]
     modalities: [microscopy]
     inputs: [tiff, nifti, png, jpeg]
+    result_inputs: [tiff, nifti, png, jpeg]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -1915,6 +1919,7 @@ apps:
     anatomy: [any]
     modalities: [microscopy]
     inputs: [tiff, nifti]
+    result_inputs: [tiff, nifti]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -1993,6 +1998,7 @@ apps:
     anatomy: [any]
     modalities: [microscopy]
     inputs: [tiff, nifti]
+    result_inputs: [tiff, nifti]
     hardware: webgpu-optional
     handoff: none
     legacy_domain: null
@@ -2749,6 +2755,7 @@ apps:
     anatomy: [teeth, jaws]
     modalities: [intraoral-xray, panoramic]
     inputs: [dicom, png, jpeg]
+    result_inputs: [png, jpeg]
     hardware: cpu
     legacy_domain: null
     runtime: vite-wasm
@@ -3943,6 +3950,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -3969,6 +3977,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -3995,6 +4004,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4021,6 +4031,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4048,6 +4059,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4074,6 +4086,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4100,6 +4113,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4126,6 +4140,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4152,6 +4167,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4178,6 +4194,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4285,6 +4302,7 @@ apps:
     anatomy: [any]
     modalities: [measurements]
     inputs: [table]
+    result_inputs: [table]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4673,6 +4691,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4699,6 +4718,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4725,6 +4745,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4751,6 +4772,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4777,6 +4799,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4803,6 +4826,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4829,6 +4853,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4855,6 +4880,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4881,6 +4907,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4907,6 +4934,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4933,6 +4961,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4959,6 +4988,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -4985,6 +5015,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5011,6 +5042,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5037,6 +5069,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5089,6 +5122,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5115,6 +5149,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5141,6 +5176,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5167,6 +5203,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5193,6 +5230,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5219,6 +5257,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5245,6 +5284,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5271,6 +5311,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5297,6 +5338,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5323,6 +5365,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5349,6 +5392,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5375,6 +5419,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5401,6 +5446,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5427,6 +5473,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5453,6 +5500,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5479,6 +5527,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5505,6 +5554,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5531,6 +5581,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5557,6 +5608,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5583,6 +5635,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null
@@ -5609,6 +5662,7 @@ apps:
     anatomy: [any]
     modalities: [tabular]
     inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
     handoff: none
     hardware: cpu
     legacy_domain: null

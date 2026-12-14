@@ -113,6 +113,10 @@ for (const catalog of registry.site.catalogs) {
       assert.deepEqual(resultFormats(html), inputs, app.id);
       const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
       for (const entry of payload.catalog) assert.ok(ids.includes(entry.id), `${app.id} offers ${entry.id}, which ${catalog.host} does not serve`);
+      const targets = apps.filter(other => other.id !== app.id && other.result_inputs && other.support_status !== 'retired');
+      assert.deepEqual(payload.resultTargets, targets.map(other => ({
+        path: other.path, title: other.title, formats: other.result_inputs,
+      })).sort((a, b) => a.title.localeCompare(b.title, 'en')), `${catalog.host}/${app.path}`);
       assert.match(html, new RegExp(`data-app-url="https://${catalog.host.replaceAll('.', '\\.')}/${app.path}/"`));
       assert.match(html, new RegExp(`data-brand-name="${catalog.brand.name}"`));
       assert.match(html, new RegExp(`<html\\b[^>]*\\sdata-neurodesk-catalog="${catalog.id}"`));

@@ -373,10 +373,10 @@ nd-imaging-brand {
   align-content: start;
 }
 .nd-imaging-controls .nd-section-content > p { margin: 0; }
-.nd-section-content > .nd-sidebar-section { border: 0; }
-.nd-section-content > .nd-sidebar-section > .nd-section-title { padding: var(--nd-space-xs) 0; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
-.nd-section-content > .nd-sidebar-section > .nd-section-title:hover { background: transparent; }
-.nd-section-content > .nd-sidebar-section > .nd-section-content { padding: 0; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section { border: 0; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-title { padding: var(--nd-space-xs) 0; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-title:hover { background: transparent; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-content { padding: 0; }
 
 /* --------------------------------------------------------------------------
    3. Fields (QSMbly: 0.8rem labels, 0.8rem controls, 0.7rem hints)
@@ -840,6 +840,9 @@ input[type="color"].nd-color-swatch {
 }
 .nd-comparison-label-end { left: auto; right: var(--nd-space-md); }
 .nd-result-archive { width: 100%; margin-top: var(--nd-space-sm); }
+.nd-result-handoff { margin-top: var(--nd-space-sm); }
+.nd-result-handoff .nd-label { overflow-wrap: anywhere; }
+.nd-result-handoff > .nd-section-title { color: var(--nd-color-primary); }
 .nd-next-apps {
   display: block;
   margin-top: var(--nd-space-sm);

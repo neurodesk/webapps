@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createResultList, defineResultList } from '../src/elements/result-list.js';
+import { ProgressManager } from '../src/ui/ProgressManager.js';
 
 test('result list registers explicitly and upgrades preconfigured declarative markup', () => {
   const { window } = new JSDOM('<nd-result-list></nd-result-list>');
@@ -296,4 +297,181 @@ test('ZIP output preserves file names and bytes and refuses duplicate names', as
   list.render({ input, output: { file: files[0] }, table: { file: files[1] } });
   assert.ok(list.querySelector('.nd-result-archive'));
   window.close();
+});
+
+function hostedResults(t, targets) {
+  const { window } = new JSDOM(`
+    <script data-neurodesk-app-shell data-app-id="origin" data-app-title="Test app"
+      data-more-apps-href="../" data-catalog-inputs="nifti tiff table"></script>
+    <script type="application/json" data-neurodesk-app-information></script>
+    <footer id="status"><span></span><progress></progress><button id="cancelButton" hidden></button></footer>
+  `, { url: 'https://apps.test/site/origin/' });
+  t.after(() => window.close());
+  const doc = window.document;
+  doc.querySelector('[data-neurodesk-app-information]').textContent = JSON.stringify({ resultTargets: targets });
+  const progress = new ProgressManager({
+    textElement: doc.querySelector('span'), barElement: doc.querySelector('progress'),
+    cancelElement: doc.querySelector('button'),
+  });
+  const list = createResultList({}, doc);
+  doc.body.append(list);
+  return { window, list, progress };
+}
+
+const imageTarget = { title: 'Image maths', path: 'maths', formats: ['nifti'] };
+const fileRow = name => ({ file: new File(['contents'], name) });
+
+test('the result picker lists only outputs with a single-file destination, and keeps the stage order', t => {
+  const { list, window } = hostedResults(t, [
+    imageTarget,
+    { title: 'Table analysis', path: 'tables', formats: ['table'] },
+    { title: 'Video', path: 'video', formats: ['nifti', 'mgz'] },
+    { title: 'Self', path: 'origin', formats: ['nifti'] },
+    { title: 'Off site', path: '//other.example', formats: ['nifti'] },
+  ]);
+  assert.equal(list.canOpen('CSV'), true);
+  assert.equal(list.canOpen('JSON'), false);
+  const rows = {
+    source: { ...fileRow('source.nii.gz'), isInput: true },
+    empty: { ...fileRow('no-rows.csv'), handoffFile: null },
+    meta: fileRow('scan.json'),
+    scan: { ...fileRow('private.NII.GZ'), description: 'Corrected' },
+    labels: { ...fileRow('labels.TSV'), viewable: false },
+    text: { filename: 'unavailable.nii.gz' },
+  };
+  list.render(rows);
+  const panel = list.querySelector('.nd-result-handoff');
+  assert.equal(panel.open, false);
+  assert.equal(panel.previousElementSibling.dataset.stage, 'text');
+  panel.open = true;
+  const [result, app] = panel.querySelectorAll('select');
+  const open = panel.querySelector('button');
+  assert.deepEqual([...result.options].map(item => item.textContent), ['Corrected · NIfTI', 'labels · TSV']);
+  assert.deepEqual([...app.options].map(item => item.value), ['', 'maths', 'video']);
+  assert.ok(open.disabled);
+  assert.equal(result.labels[0].textContent, 'Result');
+  assert.equal(app.labels[0].textContent, 'App');
+  assert.equal(list.querySelector('.nd-next-apps').href, 'https://apps.test/site/#input=nifti');
+  assert.ok(!panel.textContent.includes('private'));
+  result.value = 'labels';
+  result.dispatchEvent(new window.Event('change'));
+  assert.deepEqual([...app.options].map(item => item.value), ['tables']);
+  assert.equal(list.querySelector('.nd-next-apps').hash, '#input=table');
+  assert.ok(!open.disabled);
+  list.setEditingEnabled(false);
+  assert.ok(open.disabled);
+  list.setEditingEnabled(true);
+  app.focus();
+  list.render({ ...rows, labels: fileRow('updated.tsv') });
+  assert.equal(list.querySelector('.nd-result-handoff'), panel);
+  assert.equal(window.document.activeElement, app);
+  assert.equal(result.value, 'labels');
+  list.render({ labels: rows.labels });
+  assert.equal(list.querySelector('.nd-next-apps').hash, '#input=table');
+  assert.equal(list.querySelectorAll('select').length, 1);
+  list.render({ source: rows.source, text: rows.text, meta: rows.meta });
+  assert.equal(list.querySelector('.nd-result-handoff'), null);
+  assert.equal(list.querySelector('.nd-next-apps').hash, '#input=nifti', 'a filename alone still supports discovery');
+  list.render({ source: rows.source, meta: rows.meta });
+  assert.equal(list.querySelector('.nd-next-apps'), null);
+});
+
+test('a row can narrow compatible destinations as its contents change without preparing the transfer', t => {
+  const { list } = hostedResults(t, [
+    { title: 'Profile', path: 'profile', formats: ['csv'] },
+    { title: 'Plot', path: 'plot', formats: ['csv'] },
+    imageTarget,
+  ]);
+  function render(count) {
+    list.render({
+      summary: {
+        ...fileRow('summary.csv'),
+        canOpenIn: path => count > 0 && (path !== 'plot' || count > 1),
+        get handoffFile() { throw new Error('only prepare the CSV on Open'); },
+      },
+    });
+    return [...list.querySelectorAll('.nd-result-handoff option')].map(option => option.value);
+  }
+  assert.deepEqual(render(2), ['', 'profile', 'plot']);
+  assert.deepEqual(render(1), ['profile']);
+  assert.deepEqual(render(0), []);
+  assert.equal(list.querySelector('.nd-result-handoff'), null);
+  assert.ok(list.querySelector('.nd-download-btn'));
+});
+
+test('a format link alone or the DICOM list does not authorize a result transfer', t => {
+  const { list, window } = hostedResults(t, []);
+  const info = window.document.querySelector('[data-neurodesk-app-information]');
+  for (const payload of ['{', '{}', JSON.stringify({ catalog: [imageTarget] })]) {
+    info.textContent = payload;
+    assert.equal(list.canOpen('NIfTI'), false);
+    list.render({ output: fileRow('volume.nii') });
+    assert.equal(list.querySelector('.nd-result-handoff'), null);
+    assert.equal(list.querySelector('.nd-next-apps').hash, '#input=nifti');
+  }
+});
+
+test('a failed transfer can retry with the latest lazy file and never encodes on render', async t => {
+  const { list, window, progress } = hostedResults(t, [{ title: 'Viewer', path: 'viewer', formats: ['tiff'] }]);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push([url.href, options.method]);
+    return { ok: false };
+  });
+  let builds = 0;
+  list.render({ movie: { filename: 'old.tif', get file() { throw new Error('stale file read'); } } });
+  const panel = list.querySelector('details');
+  panel.open = true;
+  const open = panel.querySelector('button');
+  list.render({ movie: {
+    filename: 'private.tiff',
+    get file() {
+      builds++;
+      return new File(['data'], 'private.tiff');
+    },
+  } });
+  assert.equal(builds, 0);
+  assert.equal(requests.length, 0);
+  for (const attempt of [1, 2]) {
+    open.click();
+    open.click();
+    assert.ok(open.disabled);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(builds, attempt);
+    assert.deepEqual(requests.at(-1), ['https://apps.test/site/viewer/', 'HEAD']);
+    assert.equal(window.document.activeElement, panel.querySelector('select'));
+    assert.equal(panel.querySelectorAll('.nd-field-error').length, 1);
+    assert.ok(!progress.isRunActive());
+    assert.ok(!open.disabled);
+    assert.ok(!list.querySelector('.nd-download-btn').disabled);
+  }
+});
+
+test('cancelling, replacing or removing results aborts the pending navigation and leaves no error', async t => {
+  const { list, progress } = hostedResults(t, [imageTarget]);
+  let signal;
+  t.mock.method(globalThis, 'fetch', (_, options) => new Promise((resolve, reject) => {
+    signal = options.signal;
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }));
+  let appCancels = 0;
+  progress.cancelElement.onclick = () => { appCancels++; };
+  for (const stop of [
+    () => progress.cancelElement.click(),
+    () => list.render({ scan: fileRow('new.nii') }),
+    () => list.render(),
+    () => list.replaceChildren(),
+    () => list.remove(),
+  ]) {
+    list.render({ scan: fileRow('scan.nii') });
+    list.querySelector('details button').click();
+    assert.ok(progress.isRunActive());
+    assert.equal(signal.aborted, false);
+    stop();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(signal.aborted);
+    assert.ok(!progress.isRunActive());
+    assert.equal(list.querySelector('.nd-field-error'), null);
+  }
+  assert.equal(appCancels, 0);
 });

@@ -266,7 +266,7 @@ async function register({
       await clearOutput();
       return;
     }
-    results.render({ registered: { description: "Registered moving image" } });
+    results.render({ registered: { description: "Registered moving image", file: output } });
     $("outputSection").open = true;
     $("progress").value = 1;
     status("Registration complete");

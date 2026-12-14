@@ -642,11 +642,12 @@ async function runCorrection(abortSignal, settings = formSettings()) {
 
     const artifacts = [];
     const resultRows = {
-      input_pet: { description: "Input PET", file: pet.file },
+      input_pet: { description: "Input PET", isInput: true, file: pet.file },
     };
     if (mask && mask.meta.kind === "discrete") {
       resultRows.input_mask = {
         description: "Parcellation overlay",
+        isInput: true,
         file: mask.file,
         overlayOn: pet.file,
         overlayOptions: { colormap: "plasma", opacity: 0.45, calMin: 0.5 },

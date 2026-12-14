@@ -1,7 +1,7 @@
 // Numeric CSV cells round-trip at full precision. Do not interpret input labels as formulas.
-function cell(value) {
+function cell(value, protect) {
   if (value == null || (typeof value === "number" && !Number.isFinite(value))) return "";
-  const text = typeof value === "string" && /^\s*[=+@-]/.test(value) ? "'" + value : String(value);
+  const text = protect && typeof value === "string" && /^\s*[=+@-]/.test(value) ? "'" + value : String(value);
   return /[",\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
 
@@ -9,8 +9,28 @@ export function table(title, columns, rows) {
   return { title, columns, rows };
 }
 
-export function csv(result) {
-  return [result.columns, ...result.rows].map((row) => row.map(cell).join(",")).join("\n") + "\n";
+export function csv(result, { protect = true } = {}) {
+  return [result.columns, ...result.rows].map((row) => row.map(value => cell(value, protect)).join(",")).join("\n") + "\n";
+}
+
+// Only the in-browser transfer uses the original labels. Downloads keep spreadsheet protection.
+export function withTableHandoff(result) {
+  const { table, file } = result;
+  if (!table) return result;
+  const count = table.rows.length;
+  return {
+    ...result,
+    canOpenIn(path) {
+      if (!count) return false;
+      if (path === "cohort-explorer") return file.size <= 16000000;
+      if (path === "histogram" && count < 2) return false;
+      return file.size <= 16 * 1024 * 1024 && count <= 100000 &&
+        table.columns.length <= 256 && count * table.columns.length <= 1000000;
+    },
+    get handoffFile() {
+      return new File([csv(table, { protect: false })], file.name, { type: file.type });
+    },
+  };
 }
 
 export function parseTable(text) {

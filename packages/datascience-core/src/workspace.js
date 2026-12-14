@@ -108,10 +108,7 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
   });
   let source = optional ? empty : null;
   let outcome;
-  const actions = installOutputActions({
-    app, title, getResult: () => outcome, progress,
-    exportChart: format => saveFigure(format),
-  });
+  const actions = installOutputActions({ exportChart: saveFigure });
   const shot = toolbar.control('screenshotViewer');
   const redraw = () => {
     const canvas = byId('chart');
@@ -255,7 +252,7 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
       const { files } = source;
       const file = files[0] ?? { name: 'generated' };
       validate(parameters);
-      const result = await run.executeWorker({ files, parameters, transfer: actions.canTransfer }, {
+      const result = await run.executeWorker({ files, parameters, transfer: results.canOpen('CSV') }, {
         onProgress: ({ fraction, message }) => {
           if (message) progress.setText(message);
           progress.setProgress(fraction);
@@ -272,16 +269,21 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
         (provisional ? '_provisional' : '');
       const table = new File([result.csv], stem + '.csv', { type: 'text/csv' });
       const summary = new File([JSON.stringify(provenance, null, 2)], stem + '.json', { type: 'application/json' });
-      outcome = { ...result, provenance, table };
+      outcome = { ...result, provenance };
       show('table');
+      // Only downloads carry spreadsheet formula protection. Preserve the
+      // original cell text when the receiving app parses this table.
+      const handoffFile = result.transferCsv
+        ? new File([result.transferCsv], table.name, { type: table.type })
+        : table;
       const entries = {
-        table: { description: tableLabel + ' (CSV)', file: table },
+        table: { description: tableLabel + ' (CSV)', file: table, handoffFile: result.count ? handoffFile : null },
         summary: { description: 'Summary (JSON)', file: summary },
       };
       if (result.converted) {
         const { blob, extension } = result.converted;
         const file = new File([blob], stem + '_converted.' + extension, { type: blob.type });
-        entries.converted = { description: extension.toUpperCase(), file, viewable: false };
+        entries.converted = { description: extension.toUpperCase(), file, viewable: false, handoffFile: null };
       }
       results.render(entries);
       results.setActive('table');
