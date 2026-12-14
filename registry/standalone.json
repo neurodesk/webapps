@@ -3904,7 +3904,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-linux-x64.tar.gz",
+          "sha256": "958146bf08f66b46e310b456ec240b5ba0894f96f0310fb15e46662f92e37f1e",
+          "bytes": 43632217,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf plasmid-verify-0.1.20261213-linux-x64.tar.gz\n./plasmid-verify-0.1.20261213-linux-x64/plasmid-verify reads.fq ref.gb results"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-macos-arm64.pkg",
+          "sha256": "16b9f8e67c0cdab600d7e772ce1d5c03ec0c390bc7234cb2bbe46c7b02bcdf0c",
+          "bytes": 37082546,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg plasmid-verify-0.1.20261213-macos-arm64.pkg -target /\nplasmid-verify self-check\nplasmid-verify reads.fq ref.gb results"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-windows-x64.zip",
+          "sha256": "a4144081796081d17ed413c7f3536bbcae3d8b89b3fd9292396e16471efefca3",
+          "bytes": 33317940,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/plasmid-verify-v0.1.20261213/plasmid-verify-0.1.20261213-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\plasmid-verify-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\plasmid-verify-0.1.20261213-windows-x64\\plasmid-verify.exe reads.fq ref.gb results"
+        }
+      ],
       "containers": []
     },
     "expression-de": {
