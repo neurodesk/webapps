@@ -1,6 +1,7 @@
 // The handoff module in real browsers: IndexedDB, Blobs, sessionStorage and navigation behave
 // differently in each engine, so the module runs unmodified in a page per app path. Pass engine
-// names to limit the run (default: chromium firefox webkit).
+// names to limit the run (default: chromium firefox webkit). Add --large for a
+// 512 MiB transfer with a short final slice, running one engine at a time.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import playwright from '@playwright/test';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
-const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
+const large = process.argv.includes('--large');
+const requested = process.argv.slice(2).filter(arg => arg !== '--large');
+const engines = requested.length ? requested : ['chromium', 'firefox', 'webkit'];
 const SENDER = 'dicomview';
 const RECEIVER = 'white-matter-lesions';
 const MINUTE = 60 * 1000;
@@ -130,8 +133,8 @@ async function sentInTab(context, hash = (value) => value) {
 
 const receiveError = (page, fail) => page.evaluate((shouldFail) => window.receive(shouldFail).then(() => null, (error) => error.message), fail);
 
-// The engines run side by side; each engine's tests run one at a time.
-describe('handoff', { concurrency: true }, () => {
+// Avoid holding several large images in memory at once during the stress run.
+describe('handoff', { concurrency: !large }, () => {
   for (const engine of engines) suite(engine);
 });
 
@@ -167,6 +170,23 @@ function suite(engine) {
       assert.ok(events.indexOf('complete:readwrite') >= 0 && events.lastIndexOf('complete:readwrite') < events.indexOf('assign'), events.join(', '));
       assert.deepEqual(await sender.evaluate(() => window.keys()), [id]);
       assert.deepEqual(await sender.evaluate(() => window.secrets()), [`neurodesk-handoff:${id}`]);
+    });
+
+    test('a file that is still being prepared must be readable before leaving the sender', async () => {
+      const page = await open(await fresh(), `/${SENDER}/`);
+      const result = await page.evaluate(async () => {
+        const slice = File.prototype.slice;
+        File.prototype.slice = function (...args) {
+          if (this.name === 'pending.nii') throw new DOMException('File unavailable', 'NotReadableError');
+          return slice.apply(this, args);
+        };
+        const error = await window.send(['ready.nii', 'pending.nii']).then(() => null, e => e.message);
+        return { error, navigated: !!window.assigned, entries: await window.keys(), secrets: window.secrets() };
+      });
+      assert.deepEqual(result, {
+        error: 'This browser cannot pass the image on. Download the image instead.',
+        navigated: false, entries: [], secrets: [],
+      });
     });
 
     test('the receiving tab takes the entry before loading, gets every file, and clears only its hash parameter', async () => {
@@ -330,9 +350,10 @@ function suite(engine) {
       assert.deepEqual(await page.evaluate(() => window.changed), [['scan.nii', 'scan.json']]);
     });
 
-    test('a taken image of several megabytes stays readable in a new worker after its entry is gone', async () => {
+    test('a transferred image stays readable in a new worker after its entry is gone', { timeout: large ? 5 * MINUTE : MINUTE }, async () => {
       const sender = await open(await fresh(), `/${SENDER}/`);
-      const size = 8 * 1024 * 1024;
+      // Exercise every 64 MiB boundary and a partial last piece in WebKit.
+      const size = large ? 512 * 1024 * 1024 + 37 : 8 * 1024 * 1024;
       const url = await sender.evaluate((size) => {
         const bytes = new Uint8Array(size);
         for (let index = 0; index < size; index++) bytes[index] = (index * 31) % 251;
@@ -356,9 +377,10 @@ function suite(engine) {
         const source = `onmessage = async ({ data }) => {
           try {
             const bytes = new Uint8Array(await data.arrayBuffer());
-            let sum = 0;
-            for (let i = 0; i < bytes.length; i++) sum = (sum + bytes[i] * (i % 7 + 1)) % 1000000007;
-            postMessage({ length: bytes.length, sum });
+            for (let i = 0; i < bytes.length; i++) {
+              if (bytes[i] !== (i * 31) % 251) throw new Error('Unexpected byte at offset ' + i);
+            }
+            postMessage({ length: bytes.length });
           } catch (error) {
             postMessage({ error: error.message });
           }
@@ -372,9 +394,7 @@ function suite(engine) {
         worker.terminate();
         return { keys, ...result };
       });
-      let sum = 0;
-      for (let index = 0; index < size; index++) sum = (sum + ((index * 31) % 251) * (index % 7 + 1)) % 1000000007;
-      assert.deepEqual(read, { keys: [], length: size, sum });
+      assert.deepEqual(read, { keys: [], length: size });
     });
 
     test('a failed load leaves nothing behind and is not retried', async () => {
