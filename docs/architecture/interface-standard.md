@@ -62,7 +62,9 @@ The generator uses the same component and manifest. Replace its T1 sample when t
 
 ## Catalogue discovery
 
-The catalogue combines search and category selection with input format, modality, anatomy and hardware filters derived from the apps on that host. A result list can open a filtered catalogue in another tab when the current host lists an app that accepts the format. A link such as `#input=nifti` contains only a format. It does not transfer data or verify that an app supports a particular acquisition. The desktop suite blocks new windows and single-app bundles have no catalogue, so both omit these links.
+Every catalogue offers search and category selection. Data Science shows how many apps in each category match the search. All its apps accept CSV and TSV and run without a GPU, so it omits the extra filter row. Other catalogues also offer input format, modality, anatomy and hardware filters derived from the apps on that host.
+
+A result list can open a filtered catalogue in another tab when the current host lists an app that accepts the format. A link such as `#input=nifti` contains only a format. It does not transfer data or verify that an app supports a particular acquisition. The desktop suite blocks new windows and single-app bundles have no catalogue, so both omit these links.
 
 The app bar records up to five recently opened app IDs in local storage on the current origin. File names, input data and settings stay out of this list. **Clear history** removes the list. Search and filters work even if storage is blocked.
 
