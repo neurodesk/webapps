@@ -1,5 +1,11 @@
 # pipeline-builder
 
+## 0.3.20261213
+
+### Minor Changes
+
+- Add a four-step Data Science workflow that cleans and scales measurements, fits a regression and profiles the result.
+
 ## 0.2.20261124
 
 ### Patch Changes

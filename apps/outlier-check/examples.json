@@ -1,16 +1,32 @@
 [
   {
-    "id": "synthetic-table",
-    "label": "Synthetic effects (400 rows)",
-    "description": "Four columns with mixed-case names and nine deliberately extreme changes. Synthetic demonstration only. These data cannot validate a scientific model.",
-    "expectedResult": "Select log2FoldChange to inspect both high and low outliers among 400 rows.",
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "The first 39.1 mm bill lies within the pooled 1.5 IQR fences. Flags depend on grouping.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "synthetic-de-results.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-de-results.tsv",
-        "sha256": "f503432b16507b47a92a516044b1133cd803e2d3cfda752bfe0c0bce879de070",
-        "bytes": 12881
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
+      }
+    ]
+  },
+  {
+    "id": "orthodont-growth",
+    "label": "Orthodontic growth · 27 subjects",
+    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
+    "expectedResult": "Inspect 108 observations of age and distance in 27 participants.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "orthodont.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
       }
     ]
   }

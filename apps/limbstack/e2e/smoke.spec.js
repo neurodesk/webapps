@@ -1,3 +1,4 @@
+import { verifyThighReconstruction } from "../../../test-utils/public-limb.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
@@ -145,4 +146,14 @@ test.describe("LimbStack MRI", () => {
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
     await expect(page.locator("#runButton")).toBeEnabled();
   });
+});
+
+test("public thigh slabs reconstruct the 34-slice anatomical grid", async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto("./");
+  const picker = page.locator("select[data-neurodesk-example]");
+  await expect(picker.locator("option").nth(1)).toHaveAttribute("value", "s0175-slabs");
+  await picker.selectOption("s0175-slabs");
+  await expect(page.locator("#fileInfo")).toContainText("FSE 2", { timeout: 60000 });
+  await verifyThighReconstruction(page);
 });

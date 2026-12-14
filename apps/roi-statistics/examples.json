@@ -3,7 +3,7 @@
     "id": "hrrt-regions",
     "label": "Brain PET · seven regions",
     "description": "OpenNeuro ds001421, subject 01. Static [11C]SB207145 PET with FreeSurfer regions, CC0.",
-    "expectedResult": "Compare regional activity in Bq/mL, voxel counts and histograms.",
+    "expectedResult": "Seven regions. The first contains 61,585 voxels with mean activity 13,531.008 ± 0.001 Bq/mL. Results depend on the supplied labels.",
     "files": [
       {
         "role": "image",

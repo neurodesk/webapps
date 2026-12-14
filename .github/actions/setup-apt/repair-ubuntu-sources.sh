@@ -49,6 +49,16 @@ mirrors_file="${apt_root}/etc/apt/apt-mirrors.txt"
 keyring="${apt_root}/usr/share/keyrings/ubuntu-archive-keyring.gpg"
 
 run_root rm -f "${sources_dir}/google-chrome.list" "${sources_dir}/google-chrome.sources"
+# The hosted Resolute image includes Microsoft's Ubuntu feed. Its InRelease
+# can return 403 and abort apt update before Playwright installs Ubuntu packages.
+# Keep signature verification intact and leave other runner images untouched.
+if [ "$codename" = resolute ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+  for feed in "$sources_dir"/microsoft-prod.{list,sources}; do
+    if [ -f "$feed" ] && grep -Eq 'https?://packages[.]microsoft[.]com/ubuntu/26[.]04/prod/?([[:space:]]|$)' "$feed"; then
+      run_root mv -- "$feed" "$feed.disabled"
+    fi
+  done
+fi
 run_root mkdir -p "$apt_conf_dir"
 printf 'Acquire::Retries "5";\n' | run_root tee "${apt_conf_dir}/99-ci-retries" > /dev/null
 

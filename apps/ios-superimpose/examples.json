@@ -20,5 +20,28 @@
         "bytes": 80484
       }
     ]
+  },
+  {
+    "id": "serial-growth",
+    "label": "Serial lower casts · 1992 and 1994",
+    "description": "Scanned plaster casts from Abdi and Nouri, Serial 3D Dental Models, CC BY 4.0. Two visits from the same growing participant, two years apart.",
+    "expectedResult": "Check alignment and download deviations. Growth, eruption and cast bases confound any estimate of tooth wear.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "lower-1992.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
+        "bytes": 7500034,
+        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448"
+      },
+      {
+        "role": "followup",
+        "name": "lower-1994.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1994.stl",
+        "bytes": 7500084,
+        "sha256": "d539c47c46997002b48645093004cab27e515186884a397ae126658680d14f1f"
+      }
+    ]
   }
 ]

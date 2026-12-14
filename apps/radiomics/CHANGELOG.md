@@ -8,5 +8,6 @@
 
 ### Patch Changes
 
+- Describe expected measurements and limitations for public cases. Open result tables in local Data Science tools and pass ROI inputs to Radiomics.
 - Updated dependencies
   - @neurodesk/analysis-workspace@0.1.2

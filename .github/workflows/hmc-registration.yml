@@ -63,6 +63,6 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
         run: pnpm install --frozen-lockfile
       - name: Install browser
-        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+        uses: ./.github/actions/setup-playwright
       - name: Run the module worker in Chromium
         run: pnpm --filter @neurodesk/hmc-registration test:browser

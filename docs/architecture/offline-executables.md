@@ -30,6 +30,46 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
+| `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |
+| `anomaly-detection` | No separate command line | Anomaly Detection runs through the browser table workspace and its automation contract. |
+| `feature-selection` | No separate command line | Feature Selection runs through the browser table workspace and its automation contract. |
+| `signal-explorer` | No separate command line | Signal Explorer runs through the browser table workspace and its automation contract. |
+| `forecast-studio` | No separate command line | Forecast Studio runs through the browser table workspace and its automation contract. |
+| `time-series` | No separate command line | Time Series Explorer runs through the browser table workspace and its automation contract. |
+| `reliability-analysis` | No separate command line | Reliability Analysis runs through the browser table workspace and its automation contract. |
+| `agreement-analysis` | No separate command line | Agreement Analysis runs through the browser table workspace and its automation contract. |
+| `roc-explorer` | No separate command line | ROC Explorer runs through the browser table workspace and its automation contract. |
+| `model-benchmark` | No separate command line | Model Benchmark runs through the browser table workspace and its automation contract. |
+| `dbscan` | No separate command line | DBSCAN runs through the browser table workspace and its automation contract. |
+| `hierarchical-clustering` | No separate command line | Hierarchical Clustering runs through the browser table workspace and its automation contract. |
+| `tsne-explorer` | No separate command line | t-SNE Explorer runs through the browser table workspace and its automation contract. |
+| `umap-explorer` | No separate command line | UMAP Explorer runs through the browser table workspace and its automation contract. |
+| `nearest-neighbours` | No separate command line | K-Nearest Neighbours runs through the browser table workspace and its automation contract. |
+| `support-vector-machines` | No separate command line | Support Vector Machines runs through the browser table workspace and its automation contract. |
+| `gradient-boosting` | No separate command line | Gradient Boosting runs through the browser table workspace and its automation contract. |
+| `random-forest` | No separate command line | Random Forest runs through the browser table workspace and its automation contract. |
+| `decision-trees` | No separate command line | Decision Trees runs through the browser table workspace and its automation contract. |
+| `bootstrap-explorer` | No separate command line | Bootstrap Explorer runs through the browser table workspace and its automation contract. |
+| `meta-analysis` | No separate command line | Meta-Analysis runs through the browser table workspace and its automation contract. |
+| `power-calculator` | No separate command line | Power Calculator runs through the browser table workspace and its automation contract. |
+| `survival-analysis` | No separate command line | Survival Analysis runs through the browser table workspace and its automation contract. |
+| `mixed-effects` | No separate command line | Mixed Effects Models runs through the browser table workspace and its automation contract. |
+| `logistic-regression` | No separate command line | Logistic Regression runs through the browser table workspace and its automation contract. |
+| `multiple-regression` | No separate command line | Multiple Regression runs through the browser table workspace and its automation contract. |
+| `contingency-tables` | No separate command line | Contingency Tables runs through the browser table workspace and its automation contract. |
+| `anova` | No separate command line | ANOVA runs through the browser table workspace and its automation contract. |
+| `group-comparison` | No separate command line | Group Comparison runs through the browser table workspace and its automation contract. |
+| `chart-studio` | No separate command line | Chart Studio runs through the browser table workspace and its automation contract. |
+| `heatmap-studio` | No separate command line | Heatmap Studio runs through the browser table workspace and its automation contract. |
+| `distribution-plots` | No separate command line | Distribution Plots runs through the browser table workspace and its automation contract. |
+| `scatter-explorer` | No separate command line | Scatter Explorer runs through the browser table workspace and its automation contract. |
+| `format-converter` | No separate command line | Format Converter runs through the browser table workspace and its automation contract. |
+| `missing-data` | No separate command line | Missing Data runs through the browser table workspace and its automation contract. |
+| `pivot-tables` | No separate command line | Pivot Tables runs through the browser table workspace and its automation contract. |
+| `data-wrangler` | No separate command line | Data Wrangler runs through the browser table workspace and its automation contract. |
+| `table-stack` | No separate command line | Table Stack runs through the browser table workspace and its automation contract. |
+| `table-join` | No separate command line | Table Join runs through the browser table workspace and its automation contract. |
 | `k-means` | No separate command line | K-Means uses the interactive table workspace and runs through its browser automation contract. |
 | `pca-explorer` | No separate command line | PCA Explorer uses the interactive table workspace and runs through its browser automation contract. |
 | `linear-regression` | No separate command line | Linear Regression uses the interactive table workspace and runs through its browser automation contract. |
@@ -40,9 +80,14 @@ Paths in this table are relative to the repository root. Existing implementation
 | `feature-scaling` | No separate command line | Feature Scaling uses the interactive table workspace and runs through its browser automation contract. |
 | `table-cleaner` | No separate command line | Table Cleaner uses the interactive table workspace and runs through its browser automation contract. |
 | `table-profile` | No separate command line | Table Profile uses the interactive table workspace and runs through its browser automation contract. |
-| `expression-de` | Empirical Bayes differential expression from raw count matrices + sample design (DE CSV, volcano/MA PNG, JSON summary) | Median-of-ratios normalization, log2-CPM transformation, Smyth (2004) empirical Bayes variance moderation, and Benjamini-Hochberg FDR live in `packages/genomics-core/src/de.js`; `apps/expression-de/test/offline.mjs` verifies offline execution. |
-| `plasmid-verify` | Circular/linear plasmid verification against Sanger (.ab1) or FASTQ/FASTA reads (consensus FASTA, discrepancy VCF/CSV, map PNG, JSON summary) | Origin-spanning minimizer alignment, circular pileup consensus, and feature-aware discrepancy calling live in `packages/genomics-core/src/mapper.js`; `apps/plasmid-verify/test/offline.mjs` verifies offline execution. |
-| `read-mapper` | Minimizer seed-and-extend read mapping for small references (coordinate-sorted BAM, BAI, SAM, depth PNG, JSON summary) | Canonical `(k,w)`-minimizer indexing, banded affine-gap DP alignment, and BGZF BAM/BAI encoding live in `packages/genomics-core/src/mapper.js`; `apps/read-mapper/test/offline.mjs` verifies offline execution. |
+| `expression-de` | Empirical Bayes differential expression from raw count matrices + sample design (DE CSV, JSON summary) | Packaged portable Node CLI in `packages/expression-de` (`bin/expression-de.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/expression-de-native.yml`. |
+| `plasmid-verify` | Circular/linear plasmid verification against Sanger (.ab1) or FASTQ/FASTA reads (consensus FASTA, discrepancy VCF/CSV, JSON summary) | Packaged portable Node CLI in `packages/plasmid-verify` (`bin/plasmid-verify.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/plasmid-verify-native.yml`. |
+| `read-mapper` | Minimizer seed-and-extend read mapping for small references (coordinate-sorted BAM, BAI, SAM, JSON summary) | Packaged portable Node CLI in `packages/read-mapper` (`bin/read-mapper.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/read-mapper-native.yml`. |
+| `fastq-qc` | Streaming FASTQ and multi-member `.fastq.gz` quality, GC, duplication, and adapter QC (JSON summary, per-base TSV) | Packaged portable Node CLI in `packages/fastq-qc` (`bin/fastq-qc.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/fastq-qc-native.yml`. |
+| `vcf-inspect` | Streaming VCF and BGZF `.vcf.gz` variant filtering, Ts/Tv, and genotype summary (filtered VCF, TSV, JSON summary) | Packaged portable Node CLI in `packages/vcf-inspect` (`bin/vcf-inspect.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/vcf-inspect-native.yml`. |
+| `coverage-qc` | BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC (coverage CSV, JSON summary) | Packaged portable Node CLI in `packages/coverage-qc` (`bin/coverage-qc.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/coverage-qc-native.yml`. |
+| `variant-effects` | Ensembl VEP (`CSQ`) and SnpEff (`ANN`) Sequence Ontology consequence summary (effects CSV, JSON summary; research use only) | Packaged portable Node CLI in `packages/variant-effects` (`bin/variant-effects.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/variant-effects-native.yml`. |
+| `interval-tools` | BED/GFF3 genomic interval intersect, merge, subtract, complement, and Jaccard algebra (result BED, per-chromosome CSV, JSON summary) | Packaged portable Node CLI in `packages/interval-tools` (`bin/interval-tools.js`, `release.json`, `validation/cli-check.mjs`) on `@neurodesk/genomics-core`, built through `exes/node-cli` and `.github/workflows/interval-tools-native.yml`. |
 | `dental-segmentator` | 3D dental CT/CBCT 5-class nnU-Net v2 segmentation (NIfTI mask, binary STL, volumetric report) | Core nnU-Net v2 preprocessing, sliding-window ONNX Runtime Web inference, and STL/NIfTI export live in `apps/dental-segmentator/src/`. The offline desktop bundle includes the pinned `dental-segmentator-v100.onnx` checkpoint and clinical example, and `apps/dental-segmentator/test/offline.mjs` verifies full offline inference and downloads; upstream Python/Slicer CLI is provided by `gaudot/SlicerDentalSegmentator`. |
 | `ceph-ai` | Automatic 29-landmark HRNet-W32 lateral cephalometry (Steiner, Downs, Tweed, Wits, McNamara, Ricketts) | Core Pillow-equivalent preprocessing, ONNX Runtime Web HRNet-W32 inference, and cephalometric reporting live in `apps/ceph-ai/src/`. The offline desktop bundle includes the pinned `landmarks-cepha29-fp16w.onnx` checkpoint and Aariz clinical example, and `apps/ceph-ai/test/offline.mjs` verifies full offline inference and downloads; no separate native CLI is packaged. |
 | `lst-ai` | Paired T1+FLAIR MS lesion segmentation and McDonald classification | Packaged in `packages/lst-ai` (`lst-ai` CLI, `release.json`, `.github/workflows/lst-ai-native.yml`). |
@@ -178,8 +223,6 @@ Paths in this table are relative to the repository root. Existing implementation
 | `dicomview` | No default batch equivalent | Interactive DICOM browsing. Its batch steps already ship as command lines: dcm2niix for conversion and dicompare for protocol summaries and checks. |
 | `pipeline-builder` | No default batch equivalent | Writes NeuroFlow workflows rather than processing images. `neuroflow-mcp` validates and runs exported workflows from the command line. |
 | `dcm2niix` | No default batch equivalent | Interactive BIDS curation: scan types, fieldmap targets and metadata are user decisions. Upstream dcm2niix already ships the converter command line. |
-| `fastq-qc` | No default batch equivalent | Interactive browser-local FASTQ quality, GC, and adapter QC workspace; shared streaming primitives live in `@neurodesk/genomics-core` (upstream batch QC uses FastQC/fastp). |
-| `vcf-inspect` | No default batch equivalent | Interactive browser-local VCF filtering and Ts/Tv inspection workspace; shared parsers live in `@neurodesk/genomics-core` (upstream batch CLI uses bcftools). |
 | `sanger-trace` | No default batch equivalent | Interactive four-channel AB1 Sanger chromatogram viewer, trimming, and reference alignment workspace; shared ABIF primitives live in `@neurodesk/genomics-core`. |
 | `plasmid-map` | No default batch equivalent | Interactive circular and linear plasmid map, ORF, and restriction digest workspace; shared GenBank primitives live in `@neurodesk/genomics-core`. |
 | `volcano` | No default batch equivalent | Interactive Volcano and MA differential expression explorer; shared tabular plotting primitives live in `@neurodesk/genomics-core`. |
@@ -187,12 +230,9 @@ Paths in this table are relative to the repository root. Existing implementation
 | `genome-tracks` | No default batch equivalent | Interactive multi-track BED, bedGraph, GFF3, and FASTA genome browser; shared track parsers live in `@neurodesk/genomics-core`. |
 | `expression-map` | No default batch equivalent | Interactive clustered expression heatmap and sample PCA workspace; shared clustering and PCA primitives live in `@neurodesk/genomics-core`. |
 | `tree-view` | No default batch equivalent | Interactive Newick phylogenetic tree viewer with midpoint/outgroup rerooting and metadata coloring; shared tree primitives live in `@neurodesk/genomics-core`. |
-| `interval-tools` | No default batch equivalent | Interactive browser-local genomic interval intersect, merge, subtract, complement, and Jaccard workspace with visual chromosome coverage summaries; shared sweep-line algebra lives in `@neurodesk/genomics-core`. |
 | `primer-check` | No default batch equivalent | Interactive primer Tm, hairpin, dimer, and in-silico PCR QC workspace; shared SantaLucia/Owczarzy thermodynamics live in `@neurodesk/genomics-core`. |
 | `seq-align` | No default batch equivalent | Interactive aligned FASTA and Clustal multiple sequence alignment conservation and identity viewer; shared MSA primitives live in `@neurodesk/genomics-core`. |
-| `coverage-qc` | No default batch equivalent | Interactive BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC workspace; shared binary BAM/BAI primitives live in `@neurodesk/genomics-core` (upstream batch CLI uses samtools/mosdepth). |
 | `cell-atlas` | No default batch equivalent | Interactive single-cell 10x MatrixMarket UMAP embedding and marker dotplot explorer; shared CSR matrix primitives live in `@neurodesk/genomics-core`. |
-| `variant-effects` | No default batch equivalent | Interactive VEP (`CSQ`) and SnpEff (`ANN`) Sequence Ontology consequence explorer (research use only); shared VCF annotation parsers live in `@neurodesk/genomics-core`. |
 | `block-map` | No default batch equivalent | Interactive minimap2 PAF comparative synteny dotplot and chromosome ribbon viewer; shared PAF primitives live in `@neurodesk/genomics-core`. |
 | `spatial-map` | No default batch equivalent | Interactive 2D spatial transcriptomics tissue expression map and Moran's I autocorrelation explorer; shared spatial primitives live in `@neurodesk/genomics-core`. |
 

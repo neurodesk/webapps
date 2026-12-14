@@ -978,7 +978,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Install browser
+        uses: ./.github/actions/setup-playwright
       - run: node --test test/easter-egg.test.mjs
       - run: pnpm --filter @neurodesk/vessel-surfer-easter-egg test
       - run: pnpm --filter @neurodesk/vessel-surfer-leaderboard test

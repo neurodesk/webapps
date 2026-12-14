@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "power-calculator",
+  "title": "Power Calculator",
+  "description": "Plan sample size and estimate power for a two-sample test.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Calculate power",
+      "description": "Plan a two-sided independent t-test with equal group sizes and variance using a noncentral t distribution. Compare planned power to the power at a specified sample size. A reference table is optional.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Optional reference table for comparison. Parameters determine the result.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "effect": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0.01,
+          "maximum": 5,
+          "description": "Standardized difference."
+        },
+        "alpha": {
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0.0001,
+          "maximum": 0.25,
+          "description": "Significance level."
+        },
+        "power": {
+          "type": "number",
+          "default": 0.8,
+          "minimum": 0.3,
+          "maximum": 0.9999,
+          "description": "Target power."
+        },
+        "size": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 2,
+          "maximum": 1000000,
+          "description": "Planned observations per arm."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
     "id": "orthodont-growth",
     "label": "Orthodontic growth · 27 subjects",
     "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
-    "expectedResult": "Compare 27 subjects at each age and changes since age eight.",
+    "expectedResult": "27 participants at each age. Means at 8 and 14 years are 22.185 and 26.093 mm (±0.001 mm). This is a repeated-measures sample.",
     "files": [
       {
         "role": "tables",

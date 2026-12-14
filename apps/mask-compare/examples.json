@@ -3,7 +3,7 @@
     "id": "motor-masks",
     "label": "Motor fMRI · two brain masks",
     "description": "Compare the EPI brain mask with the region retaining at least two usable echoes in the same motor run (Rorden, CC0).",
-    "expectedResult": "Inspect the difference map and overlap measures. Neither mask is a reference standard.",
+    "expectedResult": "Dice 0.981271 ± 0.00001 and Hausdorff distance 42.4347 ± 0.001 mm. Agreement does not establish either mask as ground truth.",
     "files": [
       {
         "role": "reference",

@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { penguinResults } from '../../../test-utils/public-tables.mjs';
 import { tableWorkflowTests } from '../../../test-utils/table-workflow.mjs';
 import { verifyOffline } from '../test/offline.mjs';
 
 const [example] = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url)));
+const [rows, expected] = penguinResults['table-cleaner'];
 tableWorkflowTests(example, {
-  expected: 'gene,base_mean,log2_fold_change,padj',
-  rows: 400,
+  expected,
+  rows,
   plot: false,
   verifyOffline,
 });

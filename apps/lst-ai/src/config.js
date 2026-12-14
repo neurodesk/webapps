@@ -43,3 +43,13 @@ export function parseLesionMin(value) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
+
+export function overlayLayerOptions(stage, file, opacity) {
+  if (stage === "annotated") {
+    return { url: file, name: file.name, calMin: 0, calMax: 4, opacity };
+  }
+  if (stage === "mask") {
+    return { url: file, name: file.name, colormap: "red", calMin: 0.5, calMax: 1, isTransparentBelowCalMin: true, opacity };
+  }
+  return { url: file, name: file.name, colormap: "warm", calMin: 0.1, calMax: 1, isTransparentBelowCalMin: true, opacity };
+}

@@ -46,6 +46,8 @@ const MEICA_UPSTREAM_COMMITS = Object.freeze({
 // Note: Pyodide 0.27.0's npm package.json says Apache-2.0, while upstream Pyodide
 // 0.27.0 itself is licensed under MPL-2.0 (https://github.com/pyodide/pyodide/blob/0.27.0/LICENSE).
 const NPM_REPO_FALLBACK_LICENSES = Object.freeze({
+  // @duckdb/duckdb-wasm 1.30.0: https://github.com/duckdb/duckdb-wasm/blob/7a914dccce44397b9a2a7899621989b49a20390c/LICENSE
+  '@duckdb/duckdb-wasm': [['apps/format-converter/vendor/duckdb-wasm/LICENSE', 'LICENSE']],
   'onnxruntime-web': [['exes/node-cli/licenses/onnxruntime-LICENSE', 'LICENSE']],
   pyodide: [['packages/degibbs/LICENSE', 'LICENSE']],
 });

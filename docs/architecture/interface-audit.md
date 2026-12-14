@@ -1,5 +1,53 @@
 # Interface consistency audit
 
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
+
+## Quantitative analysis workspaces, 13 December 2026
+
+The [16 analysis apps](../quality/analysis-examples.md) share a results list
+and a viewer. Three issues appeared after processing the research examples.
+
+- ASL Perfusion and T2 Mapping gave the image and its summary the same name
+  in the viewer menu. The table names now include “summary” and retain the
+  measurement units.
+- Selecting a result left every View button unpressed. The list now marks
+  the current result both visually and with `aria-pressed` after a preview
+  opens. Switching via the toolbar or the list updates both controls.
+  Editing the inputs clears the result.
+- At 390 px, Photo Follow-up split a visit number across two lines and
+  Orthodontic Progress put each letter of “mm” on a separate line.
+  Analysis tables now wrap text between words and scroll inside the viewer.
+
+The [example tests](../../test-utils/analysis-workflows.mjs) check distinct
+menu labels, the initial selection, a switch to an alternate result where
+available, and the return to the summary through the list.
+All 16 apps processed the pinned examples and exported results in Chromium
+at 1440 × 900 in the light theme and 390 × 844 in the dark theme. At phone
+width the tests also measured the rendered visit number and unit. Both
+fit on one line.
+
 ## Deployment review, 13 December 2026
 
 At this review, 131 of 139 apps used the shared workspace.
@@ -540,3 +588,23 @@ exposed the instruction to assistive technology. Table Profile then accepted
 a CSV and finished the analysis. All 16 selected workflows passed, including
 the ten Data Science apps. The interface audit covered eight apps at both widths,
 and the mobile checks covered nine apps and the catalogue.
+
+## Data Science expansion, 13 December 2026
+
+The projected catalogue listed 51 apps, including Cohort Explorer. The
+interface audit loaded checksum-verified examples at 1440 and 390 pixels in
+Table Profile, Table Join, Data Wrangler, Format Converter, Scatter Explorer,
+Heatmap Studio, Logistic Regression, Power Calculator, Decision Trees,
+Hierarchical Clustering, Cohort Explorer and Pipeline Builder.
+
+Workflow checks covered all 51 apps and Pipeline Builder. Chromium ran the
+first pinned example in each of the 40 new apps, checked the CSV and summary,
+and exercised figure downloads where applicable. A separate transfer test
+sent labels containing signs and formula-like text through Table Cleaner
+to Table Profile and verified the original cells in the receiving workspace.
+
+Reviewing the phone output exposed a missing horizontal axis label on grouped
+scatter plots. The plot now reserves separate lines for the axis title and
+legend. The revised view was checked at 390 and 1340 pixels. The
+[validation guide](../quality/datascience.md) describes the numerical checks
+and data handling limits.
