@@ -52,7 +52,7 @@ export async function analyze({ echoes }, { times, floor, minR2 }) {
   return {
     tables: {
       metrics: table(
-        "T2 (ms)",
+        "T2 summary (ms)",
         ["valid_voxels", "excluded", "mean_ms", "sd_ms", "min_ms", "max_ms"],
         [[n, t2.length - n, mean, sd, min, max]]
       ),

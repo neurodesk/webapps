@@ -7,23 +7,6 @@ import { diffusion } from './diffusion.mjs';
 
 test.use(gpuBrowser);
 
-// Resolve the receiver while the sender is still loaded. Vite mounts the
-// standalone shell below the app path and the catalogue serves it at the root.
-function receiverModule(page) {
-  return page.locator('script[data-neurodesk-app-shell]').evaluate(script => {
-    const components = new URL(script.dataset.componentsHref || 'shell-adapters/components/', script.src);
-    return new URL('handoff/index.js', components).href;
-  });
-}
-
-test('the shipped transfer receiver is loadable from the standalone app', async ({ page }) => {
-  await page.goto('/');
-  const receiver = await receiverModule(page);
-  await page.route('**/tractstudio/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
-  await page.goto('/tractstudio/');
-  expect(await page.evaluate(async url => typeof (await import(url)).takeHandoff, receiver)).toBe('function');
-});
-
 test('explicit roles fit a known tensor through the real CPU worker and download measured FA', async ({ page }) => {
   test.setTimeout(180_000);
   // Exercise the documented unmasked fallback without running a full neural model on SwiftShader.
@@ -49,6 +32,50 @@ test('explicit roles fit a known tensor through the real CPU worker and download
   const fa = gunzipSync(bytes);
   expect(fa.readInt16LE(70)).toBe(16);
   expect(fa.readFloatLE(fa.readFloatLE(108) + 256 * 4)).toBeCloseTo(Math.sqrt(1 / 2.75), 3);
+});
+
+async function receiveInTractStudio(page, send) {
+  // Resolve the shipped module before navigation. The standalone preview
+  // and the full catalogue mount the shell at different paths.
+  const receiver = await page.locator('script[data-neurodesk-app-shell]').evaluate(script => {
+    const components = new URL(script.dataset.componentsHref || 'shell-adapters/components/', script.src);
+    return new URL('handoff/index.js', components).href;
+  });
+  await page.context().route('**/tractstudio/', route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
+  await send(receiver);
+  await page.waitForURL('**/tractstudio/#handoff=*');
+  return page.evaluate(async url => {
+    const { takeHandoff } = await import(url);
+    const { source, files } = await takeHandoff();
+    const payload = await Promise.all(files.map(async file => {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      return { name: file.name, sha256 };
+    }));
+    return { app: source.app, payload, consumed: await takeHandoff() === null };
+  }, receiver);
+}
+
+// Exercise the same receiver and navigation without a GPU or reference acquisition.
+test('the standalone preview can claim results at the TractStudio path', async ({ page }) => {
+  await page.goto('/');
+  const received = await receiveInTractStudio(page, receiver => page.evaluate(async url => {
+    const { sendHandoff } = await import(url);
+    await sendHandoff({
+      source: { app: 'dwi2trx', title: 'dwi2trx' },
+      target: 'tractstudio',
+      files: [new File(['tracks'], 'scan.trx'), new File(['map'], 'scan_FA.nii.gz')],
+    });
+  }, receiver));
+  expect(received).toEqual({
+    app: 'dwi2trx',
+    payload: [
+      { name: 'scan.trx', sha256: createHash('sha256').update('tracks').digest('hex') },
+      { name: 'scan_FA.nii.gz', sha256: createHash('sha256').update('map').digest('hex') },
+    ],
+    consumed: true,
+  });
 });
 
 test('hardware tractography returns tensor maps and a hashed TRX for the reference DWI', async ({ page }) => {
@@ -81,23 +108,7 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
   }
 
-  // The standalone test server hosts only dwi2trx. Claim the files at TractStudio's
-  // path with the shipped receiver and compare them with the downloaded results.
-  const receiver = await receiverModule(page);
-  await page.context().route('**/tractstudio/', route =>
-    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
-  await page.locator('#openTractStudio').click();
-  await page.waitForURL('**/tractstudio/#handoff=*');
-  const received = await page.evaluate(async url => {
-    const { takeHandoff } = await import(url);
-    const { source, files } = await takeHandoff();
-    const payload = await Promise.all(files.map(async file => {
-      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-      const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-      return { name: file.name, sha256 };
-    }));
-    return { app: source.app, payload, consumed: await takeHandoff() === null };
-  }, receiver);
+  const received = await receiveInTractStudio(page, () => page.locator('#openTractStudio').click());
   const digestFor = role => Object.values(snapshot.report.artifacts).find(artifact => artifact.role === role).sha256;
   expect(received).toEqual({
     app: 'dwi2trx',

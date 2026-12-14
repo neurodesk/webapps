@@ -93,6 +93,7 @@ export function createAnalysis({
     $("emptyState").hidden = true;
     if (item.table) showReport($("report"), item.table, output.note, role === "metrics" ? output.plot : null);
     if (item.preview) stopView = showSlices($("gl1"), $("plane"), $("location"), item.preview);
+    results.setActive(role);
   }
   const results = createResultList({
     element: $("resultList"),
@@ -120,6 +121,7 @@ export function createAnalysis({
     $("emptyState").hidden = false;
     $("gl1").width = 1;
     $("location").textContent = "";
+    results.setActive(null);
     results.render();
     $("outputSection").open = false;
   }

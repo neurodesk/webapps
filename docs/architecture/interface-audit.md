@@ -17,6 +17,30 @@
   rejecting mismatched frame dimensions and invalidating a pending transfer
   are covered by component tests.
 
+## Quantitative analysis workspaces, 13 December 2026
+
+The [16 analysis apps](../quality/analysis-examples.md) share a results list
+and a viewer. Three issues appeared after processing the research examples.
+
+- ASL Perfusion and T2 Mapping gave the image and its summary the same name
+  in the viewer menu. The table names now include “summary” and retain the
+  measurement units.
+- Selecting a result left every View button unpressed. The list now marks
+  the current result both visually and with `aria-pressed` after a preview
+  opens. Switching via the toolbar or the list updates both controls.
+  Editing the inputs clears the result.
+- At 390 px, Photo Follow-up split a visit number across two lines and
+  Orthodontic Progress put each letter of “mm” on a separate line.
+  Analysis tables now wrap text between words and scroll inside the viewer.
+
+The [example tests](../../test-utils/analysis-workflows.mjs) check distinct
+menu labels, the initial selection, a switch to an alternate result where
+available, and the return to the summary through the list.
+All 16 apps processed the pinned examples and exported results in Chromium
+at 1440 × 900 in the light theme and 390 × 844 in the dark theme. At phone
+width the tests also measured the rendered visit number and unit. Both
+fit on one line.
+
 ## Deployment review, 13 December 2026
 
 At this review, 131 of 139 apps used the shared workspace.
