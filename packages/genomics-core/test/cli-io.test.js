@@ -56,8 +56,11 @@ test("option validators, Windows stem sanitizer, and path guards enforce strict 
   assert.equal(safeOutputStem("CON.gb", /\.gb$/i, "fallback"), "CON_out");
   assert.equal(safeOutputStem("aux.", null, "fallback"), "aux_out");
   assert.equal(safeOutputStem("aux.r1.fastq", /\.fastq$/i, "fallback"), "aux_out.r1");
+  assert.equal(safeOutputStem("aux .r1.fastq", /\.fastq$/i, "fallback"), "aux_out.r1");
   assert.equal(safeOutputStem("nul.tar.fastq", /\.fastq$/i, "fallback"), "nul_out.tar");
   assert.equal(safeOutputStem("COM1.sample.vcf", /\.vcf$/i, "fallback"), "COM1_out.sample");
+  assert.equal(safeOutputStem("aux", null, "fallback", 3), "_au");
+  assert.equal(safeOutputStem("COM1", null, "fallback", 4), "_COM");
   assert.equal(safeOutputStem("a\x01b*?\"<>", null, "fallback"), "a_b_");
   assert.ok(safeOutputStem("x".repeat(250), null, "fallback").length <= 120);
 
@@ -453,6 +456,42 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
       await claimStatErr.release({ removeDirIfEmpty: true });
     }
     assert.ok(existsSync(join(outStatErr, OUTPUT_LOCK_FILE)));
+
+    // 6. Signal while open("wx") is in flight retains lock (never leaves an unlocked partial)
+    const outSigOpen = join(work, "out-sig-open");
+    const claimSigOpen = await claimOutputDirectory(outSigOpen);
+    const prevKill = process.kill;
+    let signaled = false;
+    let lockAfterSignal = false;
+    try {
+      process.kill = () => {
+        signaled = true;
+        lockAfterSignal = existsSync(join(outSigOpen, OUTPUT_LOCK_FILE));
+      };
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimSigOpen.directory,
+            [{ name: "a.json", bytes: encoder.encode("payload") }],
+            {
+              claim: claimSigOpen,
+              async openFn(p, flags) {
+                const fh = await open(p, flags);
+                // Simulate SIGTERM arriving after OS created the partial file, before openFn returns
+                process.emit("SIGTERM");
+                await fh.close();
+                throw new Error("terminated by signal");
+              },
+            },
+          ),
+        /terminated by signal/,
+      );
+    } finally {
+      process.kill = prevKill;
+      await claimSigOpen.release();
+    }
+    assert.equal(signaled, true);
+    assert.equal(lockAfterSignal, true, "lock must stay on disk when SIGTERM hits during open(wx)");
   } finally {
     await rm(work, { recursive: true, force: true });
   }

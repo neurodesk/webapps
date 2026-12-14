@@ -22,7 +22,7 @@ import { basename, join, resolve } from "node:path";
 export const OUTPUT_LOCK_FILE = ".neurodesk-cli.lock";
 const LINK_FALLBACK_CODES = new Set(["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EXDEV"]);
 const DEFAULT_MAX_EAGER_BYTES = 128 * 1024 * 1024; // 128 MiB for eager in-memory inputs
-const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i;
 const LIKELY_INPUT_FILE_RE = /\.(?:bam|bai|bed|gff3?|gtf|vcf|fastq|fq|fasta|fa|fna|gb|gbk|gbff|ab1|tsv|csv|fai|genome|sizes)(?:\.gz)?$/i;
 
 /** Validates that `values` is a plain object containing only keys in `allowedKeys`. */
@@ -188,13 +188,20 @@ export function safeOutputStem(fileName, stripRegex, fallback = "output", maxLen
   }
   if (!cleaned) return fallback;
   const firstDot = cleaned.indexOf(".");
-  const baseSegment = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
-  if (WINDOWS_RESERVED_NAME.test(baseSegment)) {
+  const baseRaw = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
+  const baseTrimmed = baseRaw.replace(/\s+$/g, "");
+  if (WINDOWS_RESERVED_NAME.test(baseTrimmed)) {
     const rest = firstDot === -1 ? "" : cleaned.slice(firstDot);
-    cleaned = `${baseSegment}_out${rest}`;
-    if (cleaned.length > maxLength) {
-      cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, "");
-    }
+    cleaned = `${baseTrimmed}_out${rest}`;
+  }
+  if (cleaned.length > maxLength) {
+    cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, "");
+  }
+  const postDot = cleaned.indexOf(".");
+  const postBase = (postDot === -1 ? cleaned : cleaned.slice(0, postDot)).replace(/\s+$/g, "");
+  if (!cleaned || WINDOWS_RESERVED_NAME.test(postBase)) {
+    const safePrefix = `_${baseTrimmed || fallback}`.slice(0, Math.max(1, maxLength)).replace(/[.\s]+$/g, "");
+    cleaned = safePrefix || "_";
   }
   return cleaned;
 }
@@ -285,9 +292,9 @@ function rollbackPublishSync(pub, claim = null) {
   for (const item of [...pub.staged].reverse()) {
     if (item.owned) {
       if (!unlinkOwnedFileSync(item.partialPath, item.dev, item.ino)) clean = false;
-    } else if (item.created) {
-      // File was exclusively created by this run, but failed/interrupted before stat() pinned (dev, ino):
-      // cannot safely unlink by pathname without identity, so mark rollback incomplete to retain lock.
+    } else if (item.created || item.pendingCreate) {
+      // File creation is in flight or succeeded without stat() pinning (dev, ino):
+      // cannot safely unlink by pathname without identity, so retain lock.
       clean = false;
     }
   }
@@ -526,11 +533,18 @@ export async function writeStagedOutputs(
       claim?.verifyOwnership?.();
       const partialPath = join(directory, `.${name}.${runId}.partial`);
       const finalPath = join(directory, name);
-      const item = { name, partialPath, finalPath, dev: null, ino: null, created: false, owned: false };
+      const item = { name, partialPath, finalPath, dev: null, ino: null, pendingCreate: false, created: false, owned: false };
       pub.staged.push(item);
 
       if (writeFileFn) {
-        await writeFileFn(partialPath, bytes, { flag: "wx" });
+        item.pendingCreate = true;
+        try {
+          await writeFileFn(partialPath, bytes, { flag: "wx" });
+        } catch (error) {
+          item.pendingCreate = false;
+          throw error;
+        }
+        item.pendingCreate = false;
         item.created = true;
         const stagedInfo = await lstat(partialPath);
         if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
@@ -540,9 +554,17 @@ export async function writeStagedOutputs(
         item.ino = stagedInfo.ino;
         item.owned = true;
       } else {
-        // Open exclusively and pin (dev, ino) from the open file descriptor BEFORE writing any bytes
-        // so both mid-write failures/signals AND mid-write pathname replacement are handled safely.
-        const handle = await openFn(partialPath, "wx");
+        // Track pendingCreate conservatively BEFORE open("wx") so a signal arriving while the
+        // exclusive open is in flight retains the lock instead of leaving an unlocked partial.
+        item.pendingCreate = true;
+        let handle;
+        try {
+          handle = await openFn(partialPath, "wx");
+        } catch (error) {
+          item.pendingCreate = false;
+          throw error;
+        }
+        item.pendingCreate = false;
         item.created = true;
         let writeFailed = false;
         try {
