@@ -4,6 +4,7 @@
   "displayName": "FASTQ QC",
   "app": "fastq-qc",
   "bundleModels": false,
+  "usesModels": false,
   "run": "reads.fastq.gz results",
   "readme": {
     "run": "Compute per-base Phred quality, GC, length, duplication, and adapter QC from FASTQ or .fastq.gz reads",

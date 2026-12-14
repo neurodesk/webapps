@@ -4,6 +4,7 @@
   "displayName": "Interval Tools",
   "app": "interval-tools",
   "bundleModels": false,
+  "usesModels": false,
   "run": "a.bed b.bed results",
   "readme": {
     "run": "Perform BED/GFF3 interval intersect, merge, subtract, complement, and Jaccard algebra",

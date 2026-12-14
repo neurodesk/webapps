@@ -4,6 +4,7 @@
   "displayName": "Plasmid Verify",
   "app": "plasmid-verify",
   "bundleModels": false,
+  "usesModels": false,
   "run": "reads.fq ref.gb results",
   "readme": {
     "run": "Verify a circular or linear plasmid construct against Sanger AB1 or FASTQ/FASTA sequencing reads",

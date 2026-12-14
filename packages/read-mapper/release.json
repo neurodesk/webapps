@@ -4,6 +4,7 @@
   "displayName": "Read Mapper",
   "app": "read-mapper",
   "bundleModels": false,
+  "usesModels": false,
   "run": "reads.fq ref.fa results",
   "readme": {
     "run": "Map FASTQ/FASTA/AB1 reads to a small FASTA or GenBank reference and export BAM, BAI, and SAM",

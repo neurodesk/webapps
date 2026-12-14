@@ -4,6 +4,7 @@
   "displayName": "OME-Zarr Converter",
   "app": "omezarr-convert",
   "bundleModels": false,
+  "usesModels": false,
   "run": "input.tif results",
   "readme": {
     "run": "Convert microscopy TIFF, PNG/JPEG sequences or NIfTI to multiscale OME-Zarr",

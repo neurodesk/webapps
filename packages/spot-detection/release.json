@@ -4,6 +4,7 @@
   "displayName": "Spot Detection",
   "app": "spot-detection",
   "bundleModels": false,
+  "usesModels": false,
   "run": "stack.tif results",
   "readme": {
     "run": "Detect smFISH spots in a 2D or 3D TIFF stack (Big-FISH LoG detector)",

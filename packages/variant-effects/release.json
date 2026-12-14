@@ -4,6 +4,7 @@
   "displayName": "Variant Effects",
   "app": "variant-effects",
   "bundleModels": false,
+  "usesModels": false,
   "run": "vep.vcf.gz results",
   "readme": {
     "run": "Summarize Ensembl VEP (CSQ) and SnpEff (ANN) Sequence Ontology variant consequences",

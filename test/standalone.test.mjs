@@ -61,6 +61,9 @@ test('desktop suites are keyed by catalogue, and a catalogue may have none yet',
   assert.throws(() => validateStandalone({ ...withoutSuites, suites: { msk: { ...suites.neuro, version: undefined } } }, registry), /suites\.msk: missing version/);
   const unverified = { ...suites.neuro, downloads: [{ ...suites.neuro.downloads[0], sha256: 'unknown' }] };
   assert.throws(() => validateStandalone({ ...withoutSuites, suites: { neuro: unverified } }, registry), /suites\.neuro: download must have a checksum/);
+  const invalidModelFlag = structuredClone(withoutSuites);
+  invalidModelFlag.apps.topofit.downloads[0].modelsIncluded = 'none';
+  assert.throws(() => validateStandalone(invalidModelFlag, registry), /topofit: modelsIncluded must be boolean when present/);
 });
 
 test('shared dialog displays verified releases and keeps unpublished platforms unlinked', () => {
@@ -389,6 +392,50 @@ test('external command lines are the pinned release assets, linked with their pr
   assert.match(section.textContent, /xattr -dr com\.apple\.quarantine reproinx-0\.1\.20261030-macos-arm64\n\.\/reproinx-0\.1\.20261030-macos-arm64\/reproinx dicom_dir bids_dir/);
   assert.match(section.textContent, /\.\\reproinx-0\.1\.20261030-windows-x64\\reproinx\.exe dicom_dir bids_dir/);
   dom.window.close();
+});
+
+test('model-free portable command lines omit the model note while on-demand and bundled CLIs keep theirs', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const specs = await portableSpecs();
+  for (const [app, { spec }] of specs) {
+    if (spec.tag) continue;
+    assert.ok(spec.usesModels === undefined || typeof spec.usesModels === 'boolean', `${app}: usesModels must be boolean when present`);
+    const hasModels = (sources.apps[app] ?? []).some(entry => entry.kind === 'model') || existsSync(join(repoRoot, 'models', `${app}.manifest.json`));
+    if (spec.usesModels === false) {
+      assert.equal(spec.bundleModels, false, `${app}: usesModels: false requires bundleModels: false`);
+      assert.equal(hasModels, false, `${app}: usesModels: false cannot declare offline models or a model manifest`);
+      for (const download of catalog.apps[app].downloads) {
+        assert.equal(download.modelsIncluded, undefined, `${app}: model-free CLI downloads must omit modelsIncluded`);
+      }
+    } else if (spec.bundleModels === false) {
+      assert.equal(hasModels, true, `${app}: bundleModels: false without usesModels: false is reserved for tools that download models on first use`);
+      for (const download of catalog.apps[app].downloads) {
+        assert.equal(download.modelsIncluded, false, `${app}: on-demand model CLI downloads must record modelsIncluded: false`);
+      }
+    }
+  }
+  const dom = new JSDOM('<html><body></body></html>');
+  try {
+    const noteOf = (title, app) => {
+      const dialog = openStandalone({ title, app }, dom.window.document);
+      const text = dialog.root.querySelector('section[aria-labelledby="standalone-downloads"] > p').textContent;
+      dialog.root.remove();
+      return text;
+    };
+    assert.equal(noteOf('TopoFit', catalog.apps.topofit), 'Download the archive for your platform. Models are included.');
+    assert.equal(noteOf('QSMbly', catalog.apps.qsmbly), 'Download the archive for your platform. Models download when first used.');
+    assert.equal(noteOf('Calcium imaging', catalog.apps['calcium-imaging']), 'Download the archive for your platform.');
+    // Mixed downloads stay conservative and never promise bundled models unless every platform includes them.
+    const base = { kind: 'cli', platform: 'linux-x64', version: '0.1.20261214', url: 'https://github.com/neurodesk/webapps/releases/download/demo-v0.1.20261214/demo.tar.gz' };
+    assert.equal(
+      noteOf('Mixed', { downloads: [{ ...base, modelsIncluded: true }, { ...base, platform: 'windows-x64' }], containers: [] }),
+      'Download the archive for your platform. Models download when first used.',
+    );
+  } finally {
+    dom.window.close();
+  }
 });
 
 // REPROIN_RELEASE_DIR: a folder holding the downloaded release assets, to check the pins offline.

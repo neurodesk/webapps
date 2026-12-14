@@ -4,6 +4,7 @@
   "displayName": "Tile stitching",
   "app": "stitching",
   "bundleModels": false,
+  "usesModels": false,
   "run": "tiles/ results",
   "readme": {
     "run": "Stitch a grid or collection of microscopy TIFF tiles into a blended mosaic",
